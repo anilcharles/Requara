@@ -72,8 +72,8 @@ func Diff(published, draft *openapi3.T) ([]Change, error) {
 		return nil, nil
 	}
 	d, src, err := diff.GetWithOperationsSourcesMap(diff.NewConfig(),
-		&load.SpecInfo{Url: "published", Spec: published},
-		&load.SpecInfo{Url: "draft", Spec: draft})
+		&load.SpecInfo{Source: load.NewFileSource("published"), Spec: published},
+		&load.SpecInfo{Source: load.NewFileSource("draft"), Spec: draft})
 	if err != nil {
 		return nil, fmt.Errorf("diff: %w", err)
 	}
