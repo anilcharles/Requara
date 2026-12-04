@@ -85,6 +85,12 @@ function schemaFromFields(fields: Field[]): object {
   return root;
 }
 
+/** The breadcrumb: the API or collection, then the folder; "Scratch" when neither exists. */
+function crumbs(where: { api?: string | null; folder?: string | null } | undefined): string[] {
+  const parts = [where?.api, where?.folder].filter((x): x is string => !!x);
+  return [...new Set(parts.length ? parts : ["Scratch"])];
+}
+
 /** The address field: {{variables}} are drawn in the variable colour behind a transparent input. */
 function UrlInput({ value, onChange, onEnter }: { value: string; onChange: (v: string) => void; onEnter: () => void }) {
   const mirror = useRef<HTMLDivElement>(null);
@@ -539,16 +545,19 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
       {/* The request reads like a document: where it lives, then its name as a title. */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "22px 28px 14px" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 12, color: "var(--rq-mute)", marginBottom: 3 }}>{[...new Set([where?.api ?? "Requests", where?.folder || "Scratch"])].join("  /  ")}</div>
+          <div style={{ fontSize: 12, color: "var(--rq-mute)", marginBottom: 3 }}>{crumbs(where).join("  /  ")}</div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
-            <TextInput
-              bare
-              value={draft.name}
-              disabled={!!readOnly}
-              onChange={(e) => set({ name: e.target.value })}
-              aria-label="Request name"
-              style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.6, lineHeight: 1.2, height: 32, flex: "0 1 auto", width: Math.max(140, draft.name.length * 14 + 16), minWidth: 0 }}
-            />
+            {/* Sized to its text, so the chip sits right after the title. */}
+            <span style={{ display: "inline-flex" }}>
+              <TextInput
+                bare
+                value={draft.name}
+                disabled={!!readOnly}
+                onChange={(e) => set({ name: e.target.value })}
+                aria-label="Request name"
+                style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.6, lineHeight: 1.2, height: 32, minWidth: 0, width: `calc(${Math.max(draft.name.length, 1)} * 0.55em + 4px)` }}
+              />
+            </span>
             {/* Saved or Unsaved, beside the title (C15). Unsaved is neutral, never warning. */}
             <span className="rq-chip" role="status">
               {dirty ? (

@@ -441,3 +441,10 @@ a.rq-btn { text-decoration: none; }
 .rq-avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--rq-select); color: var(--rq-accent-text); display: grid; place-items: center; font-size: 11px; font-weight: 600; flex-shrink: 0; }
 .rq-resp-head > .rq-tabs { gap: 2px; }
 .rq-resp-head .rq-tab { padding: 0 9px; }
+
+/* A text input sized to its own text (the grid's hidden copy sets the width). */
+.rq-autosize { display: inline-grid; max-width: 100%; }
+.rq-autosize::after { content: attr(data-value); visibility: hidden; white-space: pre; grid-area: 1 / 1; font-size: 24px; font-weight: 800; letter-spacing: -0.6px; line-height: 1.2; padding: 0 2px; }
+.rq-autosize > .rq-input { grid-area: 1 / 1; width: 0; min-width: 100%; padding: 0 2px; }
+.rq-resp-head .rq-tab { padding: 0 8px; }
+.rq-resp-meta { gap: 6px; }

@@ -96,6 +96,12 @@ const nonNil = (kv?: KV[]) => kv ?? [];
 
 // ----- personal preferences (kept in this browser) -----
 
+/** The stored prefs, once the local database is ready (the first read must wait for it). */
+export async function loadPrefs(): Promise<Record<string, any>> {
+  await init();
+  return prefs();
+}
+
 export function prefs(): Record<string, any> {
   return (db.get<any>("meta", "prefs")?.value as Record<string, any>) ?? {};
 }

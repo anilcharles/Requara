@@ -4,7 +4,7 @@
 //   - team workspaces on the organization's server, after signing in.
 // Signed out, everything is the personal workspace. Signed in, the workspace
 // switcher picks; the choice is remembered in this browser.
-import { handle, onMockCall, PERSONAL_ID, prefs as personalPrefs, setPrefs as setPersonalPrefs, specFile } from "./personal/backend";
+import { handle, loadPrefs, onMockCall, PERSONAL_ID, prefs as personalPrefs, setPrefs as setPersonalPrefs, specFile } from "./personal/backend";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -67,7 +67,7 @@ async function me(): Promise<unknown> {
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       signedIn = false;
-      return { ...PERSONAL_ME, workspaceId: PERSONAL_ID, prefs: personalPrefs() };
+      return { ...PERSONAL_ME, workspaceId: PERSONAL_ID, prefs: await loadPrefs() };
     }
     throw e;
   }

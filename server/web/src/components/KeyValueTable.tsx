@@ -30,7 +30,7 @@ export default function KeyValueTable({ rows, onChange, keyLabel = "Key", readOn
             <tr key={i}>
               <td>{!blank && <input type="checkbox" className="rq-check" checked={r.enabled} disabled={readOnly} aria-label={`Send ${r.key || "this row"}`} onChange={(e) => set(i, { enabled: e.target.checked })} />}</td>
               <td className={off ? "rq-off" : undefined}>
-                <TextInput bare mono placeholder={keyLabel.toLowerCase()} value={r.key} readOnly={readOnly} aria-label={keyLabel} onChange={(e) => set(i, { key: e.target.value })} />
+                <TextInput bare mono placeholder={blank ? "Add parameter" : keyLabel.toLowerCase()} value={r.key} readOnly={readOnly} aria-label={keyLabel} onChange={(e) => set(i, { key: e.target.value })} />
               </td>
               <td className={off ? "rq-off" : undefined}>
                 <TextInput
