@@ -31,7 +31,7 @@ function defineThemes() {
     base: "vs",
     inherit: true,
     rules: [
-      { token: "string.key.json", foreground: "#1D4ED8" },
+      { token: "string.key.json", foreground: "#1D5FD6" },
       { token: "string.value.json", foreground: "#166534" },
       { token: "number", foreground: "#B45309" },
       { token: "keyword.json", foreground: "#B45309" },

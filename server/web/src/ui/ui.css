@@ -465,3 +465,7 @@ a.rq-btn { text-decoration: none; }
 /* Design weights: active items 700; method labels 10px 800, tracked. */
 .rq-row[aria-current="page"] { font-weight: 700; }
 .rq-method, .rq-method-label { font: 800 10px/1 "JetBrains Mono Variable", ui-monospace, monospace; letter-spacing: 0.08em; }
+
+/* A selected request row in the tree: the same raised fill and weight as the selected nav row. */
+.rq-row[aria-selected="true"] { background: var(--rq-raise); color: var(--rq-text); font-weight: 700; }
+:root[data-theme="light"] .rq-row[aria-selected="true"] { background: #ffffff; box-shadow: 0 0 0 1px var(--rq-line2), 0 1px 2px rgba(0, 0, 0, 0.06); }

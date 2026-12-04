@@ -1,7 +1,7 @@
 import { Folder, Globe, Layers, Server, ChevronDown, ChevronRight, Filter, History, MoreHorizontal, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button as AntButton, Layout, Result, Spin } from "../ui/kit";
-import { Button, Menu, TextInput, type MenuItem } from "../ui";
+import { Button, IconButton, Menu, TextInput, type MenuItem } from "../ui";
 import { methodColor } from "../lib";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -189,6 +189,27 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
   };
   const cols = useCollections();
   const [filter, setFilter] = useState("");
+  // The filter row is hidden until asked for: the header's filter button, or "/". Esc hides it again.
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        setFilterOpen(true);
+      } else if (e.key === "Escape" && filterOpen) {
+        setFilterOpen(false);
+        setFilter("");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [filterOpen]);
+  useEffect(() => {
+    if (filterOpen) filterRef.current?.focus();
+  }, [filterOpen]);
   const [open, setOpen] = useStored<Record<string, boolean>>("requara.tree", {});
 
   const tree = useMemo(() => {
@@ -246,6 +267,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
       <NavList />
       <div className="rq-section">
         <span>Collections</span>
+        <IconButton label="Filter collections" icon={<Filter />} aria-pressed={filterOpen} onClick={() => setFilterOpen((v) => !v)} />
         <Menu
           align="end"
           trigger={<Button variant="ghost" size="sm" icon={<Plus />} aria-label="New" />}
@@ -266,10 +288,12 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
           }}
         />
       </div>
-      <div style={{ position: "relative", margin: "2px 0 4px" }}>
-        <Filter style={{ position: "absolute", left: 10, top: 8, width: 13, height: 13, color: "var(--rq-mute)" }} />
-        <TextInput placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter collections" style={{ paddingLeft: 29, borderColor: "transparent" }} />
-      </div>
+      {filterOpen && (
+        <div style={{ position: "relative", margin: "2px 0 4px" }}>
+          <Filter style={{ position: "absolute", left: 10, top: 8, width: 13, height: 13, color: "var(--rq-mute)" }} />
+          <TextInput ref={filterRef} placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter collections" style={{ paddingLeft: 29, borderColor: "transparent" }} />
+        </div>
+      )}
       <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 1 }}>
         {cols.isLoading && <div style={{ padding: 10, color: "var(--rq-mute)" }}>Loading…</div>}
         {tree.map((c, ci) => {
