@@ -163,7 +163,7 @@ function Workspace({ id }: { id: string }) {
             requestAnimationFrame(() => (document.querySelector(`[data-tab-id="${visible[j]}"]`) as HTMLElement | null)?.focus());
           };
           return (
-            <div key={t} role="presentation" style={{ display: "flex", alignItems: "center", flexShrink: 0 }}>
+            <div key={t} role="presentation" className={`rq-tabwrap${active ? " rq-tabwrap--on" : ""}`}>
               <button
                 type="button"
                 role="tab"
@@ -180,7 +180,7 @@ function Workspace({ id }: { id: string }) {
                   else if (e.key === "Home") { e.preventDefault(); go(0); }
                   else if (e.key === "End") { e.preventDefault(); go(visible.length - 1); }
                 }}
-                style={{ maxWidth: 240, gap: 8, overflow: "hidden" }}
+                style={{ maxWidth: 240, gap: 8, overflow: "hidden", height: 30 }}
               >
                 <span className="rq-mono" style={{ fontSize: 11, fontWeight: 600, color: methodColor[r?.method ?? "GET"] }}>{r?.method === "DELETE" ? "DEL" : (r?.method ?? "GET")}</span>
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
@@ -188,13 +188,14 @@ function Workspace({ id }: { id: string }) {
               {/* The close target sits beside the pill, not inside it. */}
               <button
                 type="button"
-                className="rq-clear"
+                className="rq-clear rq-tabclose"
                 aria-label={`Close ${name}`}
                 title={dirtyTab ? "Unsaved changes" : undefined}
                 onClick={(e) => { e.stopPropagation(); close(t); }}
                 style={{ width: 24, height: 24, margin: 0 }}
               >
-                {dirtyTab ? <span className="rq-dot" aria-hidden style={{ width: 8, height: 8, background: "var(--rq-unsaved)" }} /> : <X size={12} />}
+                {dirtyTab && <span className="rq-dot rq-tabclose-dot" aria-hidden style={{ width: 8, height: 8, background: "var(--rq-unsaved)" }} />}
+                <X size={12} className="rq-tabclose-x" aria-hidden />
               </button>
             </div>
           );
@@ -274,6 +275,14 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   });
   const schema = useMemo(() => (op.data?.fields?.length ? schemaFromFields(op.data.fields) : null), [op.data]);
 
+  // Default sub-tab per request: Body when it has a body, Params otherwise.
+  const tabFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (draft && tabFor.current !== id) {
+      tabFor.current = id;
+      setTab(draft.bodyMode !== "none" ? "body" : "params");
+    }
+  }, [id, draft]);
   const dirty = !!draft && !!saved.data && JSON.stringify({ ...draft, updatedAt: "" }) !== JSON.stringify({ ...saved.data, updatedAt: "" });
   const set = (p: Partial<RequestDoc>) => setDraft((d) => (d ? { ...d, ...p } : d));
   useEffect(() => storeDraft(id, dirty ? draft : null), [id, dirty, draft]);

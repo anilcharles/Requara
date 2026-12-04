@@ -331,7 +331,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                             r.id,
                             depth,
                             <>
-                              <span className="rq-mono" style={{ width: 34, flexShrink: 0, fontSize: 10.5, fontWeight: 500, letterSpacing: 0.2, color: methodColor[r.method] ?? "var(--rq-mute)" }}>{r.method === "DELETE" ? "DEL" : r.method}</span>
+                              <span className="rq-mono" style={{ width: 40, flexShrink: 0, textAlign: "right", fontSize: 11, fontWeight: 600, letterSpacing: 0, color: methodColor[r.method] ?? "var(--rq-mute)" }}>{r.method === "DELETE" ? "DEL" : r.method}</span>
                               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</span>
                             </>,
                             () => onPick(r, c),

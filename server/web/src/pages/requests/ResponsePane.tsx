@@ -209,17 +209,17 @@ export default function ResponsePane({ result: raw, sending, onCancel, onSaveExa
           label="Response"
           value={tab}
           onChange={setTab}
-          end={<span style={{ display: "inline-flex", alignItems: "center", gap: 10, whiteSpace: "nowrap", flexShrink: 0, paddingLeft: 12 }}>{meta}</span>}
           items={[
             { key: "body", label: "Body" },
             ...(events.length ? [{ key: "events", label: "Events", count: events.length }] : []),
             { key: "headers", label: "Headers", count: result?.headers.length },
             ...(result?.cookies?.length ? [{ key: "cookies", label: "Cookies", count: result.cookies.length }] : []),
             // Tests appear only when the request has test results (C12).
-            ...(showTests || tests.length ? [{ key: "tests", label: "Tests", count: tests.length ? `${passed}/${tests.length}` : undefined, tone: passed === tests.length ? ("ok" as const) : ("err" as const) }] : []),
+            ...(showTests ? [{ key: "tests", label: "Tests", count: tests.length ? `${passed}/${tests.length}` : undefined, tone: passed === tests.length ? ("ok" as const) : ("err" as const) }] : []),
             { key: "timeline", label: "Timeline" },
           ]}
         />
+        <div style={{ display: "flex", alignItems: "center", gap: 10, whiteSpace: "nowrap", minHeight: 28, marginTop: 8 }}>{meta}</div>
       </div>
       {result?.scriptError && !sending && (
         <div style={{ borderLeft: "2px solid var(--rq-warn)", padding: "2px 0 2px 10px", marginBottom: 12, color: "var(--rq-dim)", fontSize: 12.5 }}>{result.scriptError}</div>

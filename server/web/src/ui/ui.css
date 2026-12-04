@@ -410,3 +410,14 @@ a.rq-btn { text-decoration: none; }
 .rq-url-mirror { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 12px; overflow: hidden; white-space: pre; pointer-events: none; font-size: 13px; line-height: 1; color: var(--rq-text); }
 .rq-url-input { position: relative; color: transparent; caret-color: var(--rq-text); }
 .rq-url-input::placeholder { color: var(--rq-text-muted); }
+
+/* An open-request tab: the pill and its close slot share one surface. */
+.rq-tabwrap { display: flex; align-items: center; flex-shrink: 0; height: 32px; border-radius: 8px; padding-right: 4px; }
+.rq-tabwrap:hover { background: var(--rq-state-hover); }
+.rq-tabwrap--on { background: var(--rq-sel-chrome); box-shadow: inset 0 0 0 1px var(--rq-control-line); }
+.rq-tabwrap .rq-tab, .rq-tabwrap .rq-tab:hover, .rq-tabwrap .rq-tab[aria-selected="true"] { background: transparent; box-shadow: none; }
+.rq-tabwrap .rq-tab[aria-selected="true"] { font-weight: 600; color: var(--rq-text); }
+/* Close slot: the unsaved dot by default; the close cross on hover, focus, or on the active tab. */
+.rq-tabclose-x { display: none; }
+.rq-tabwrap--on .rq-tabclose-x, .rq-tabwrap:hover .rq-tabclose-x, .rq-tabwrap:focus-within .rq-tabclose-x { display: block; }
+.rq-tabwrap--on .rq-tabclose-dot, .rq-tabwrap:hover .rq-tabclose-dot, .rq-tabwrap:focus-within .rq-tabclose-dot { display: none; }
