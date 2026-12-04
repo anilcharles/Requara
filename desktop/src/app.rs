@@ -39,7 +39,13 @@ pub use style::{ThemePref, apply_theme, load_fonts};
 
 actions!(
     requara,
-    [SaveRequest, SendRequest, ToggleConsole, OpenSearch]
+    [
+        SaveRequest,
+        SendRequest,
+        ToggleConsole,
+        OpenSearch,
+        FocusFilter
+    ]
 );
 
 /// ⌘S saves and ⌘↵ sends the open request, ⌘K searches (Ctrl on Windows and Linux).
@@ -57,6 +63,8 @@ pub fn bind_keys(cx: &mut App) {
         // ⌥⌘C, as in the web app.
         KeyBinding::new(key("cmd-alt-c", "ctrl-alt-c"), ToggleConsole, None),
         KeyBinding::new(key("cmd-k", "ctrl-k"), OpenSearch, None),
+        // "/" opens the sidebar filter, unless a text field has focus.
+        KeyBinding::new("/", FocusFilter, Some("!Input")),
     ]);
 }
 
@@ -144,6 +152,7 @@ enum RespTab {
     Body,
     Headers,
     Tests,
+    Cookies,
     Timeline,
 }
 
@@ -322,12 +331,13 @@ fn text_area(
 
 fn kv_row(
     kv: &Kv,
+    key_hint: &'static str,
     subs: &mut Vec<Subscription>,
     window: &mut Window,
     cx: &mut Context<RequaraApp>,
 ) -> KvRow {
     KvRow {
-        key: text_input("Key", &kv.key, subs, window, cx),
+        key: text_input(key_hint, &kv.key, subs, window, cx),
         value: text_input("Value", &kv.value, subs, window, cx),
         desc: text_input("Description", &kv.description, subs, window, cx),
         enabled: kv.enabled,
@@ -395,12 +405,12 @@ impl Editor {
             params: doc
                 .params
                 .iter()
-                .map(|kv| kv_row(kv, s, window, cx))
+                .map(|kv| kv_row(kv, "Key", s, window, cx))
                 .collect(),
             headers: doc
                 .headers
                 .iter()
-                .map(|kv| kv_row(kv, s, window, cx))
+                .map(|kv| kv_row(kv, "Key", s, window, cx))
                 .collect(),
             auth_kind: if a.kind.is_empty() {
                 "inherit".into()
@@ -456,13 +466,17 @@ impl Editor {
 
     /// Keeps one empty row at the end of each table; typing in it makes a new entry.
     fn ensure_blank_rows(&mut self, window: &mut Window, cx: &mut Context<RequaraApp>) {
-        for rows in [&mut self.params, &mut self.headers] {
+        for (rows, hint) in [
+            (&mut self.params, "Add parameter"),
+            (&mut self.headers, "Add header"),
+        ] {
             if rows.last().is_none_or(|r| !r.is_blank(cx)) {
                 rows.push(kv_row(
                     &Kv {
                         enabled: true,
                         ..Default::default()
                     },
+                    hint,
                     &mut self._subs,
                     window,
                     cx,
@@ -1541,6 +1555,12 @@ impl RequaraApp {
                                     }))
                             }),
                         )
+                        .child(menu_item("more-cookies", &p).child("Cookies").on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.menu = None;
+                                this.open_dialog(Dialog::Cookies, window, cx);
+                            }),
+                        ))
                         .child(menu_item("more-console", &p).child("Console").on_click(
                             cx.listener(|this, _, _, cx| {
                                 this.menu = None;
@@ -1713,7 +1733,7 @@ impl RequaraApp {
             .flatten();
 
         // ----- sections -----
-        let mut nav: Vec<AnyElement> = View::NAV
+        let nav: Vec<AnyElement> = View::NAV
             .iter()
             .map(|&v| {
                 let on = self.view == v;
@@ -1724,17 +1744,6 @@ impl RequaraApp {
                     .into_any_element()
             })
             .collect();
-        nav.push(
-            row("Cookies", false, &p)
-                .child(icon(IconName::Cookie, 15., p.mute))
-                .child("Cookies")
-                .on_click(
-                    cx.listener(|this, _, window, cx| {
-                        this.open_dialog(Dialog::Cookies, window, cx)
-                    }),
-                )
-                .into_any_element(),
-        );
 
         // ----- collections -----
         let tree_row = |id: SharedString, depth: f32, active: bool| {
@@ -1972,6 +1981,15 @@ impl RequaraApp {
                     .px(px(10.))
                     .rounded(px(7.))
                     .bg(p.raise)
+                    .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                        if ev.keystroke.key == "escape" {
+                            this.filter_open = false;
+                            this.filter.update(cx, |s, cx| s.set_value("", window, cx));
+                            window.blur(cx);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }))
                     .child(filter_input)
             }))
             .child(
@@ -2211,31 +2229,23 @@ impl RequaraApp {
                     .border_b_1()
                     .border_color(p.line)
                     .child(
-                        h_flex()
-                            .w(px(30.))
-                            .flex_none()
-                            .pl(px(6.))
-                            .when(!blank, |d| {
-                                d.child(
-                                    Checkbox::new(SharedString::from(format!(
-                                        "kv-on-{params}-{i}"
-                                    )))
-                                    .checked(r.enabled)
-                                    .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                                        if let Some(e) = this.editors.get_mut(this.active) {
-                                            let rows = if params {
-                                                &mut e.params
-                                            } else {
-                                                &mut e.headers
-                                            };
-                                            if let Some(r) = rows.get_mut(i) {
-                                                r.enabled = *on;
-                                            }
+                        h_flex().w(px(30.)).flex_none().pl(px(6.)).child(
+                            Checkbox::new(SharedString::from(format!("kv-on-{params}-{i}")))
+                                .checked(r.enabled && !blank)
+                                .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                                    if let Some(e) = this.editors.get_mut(this.active) {
+                                        let rows = if params {
+                                            &mut e.params
+                                        } else {
+                                            &mut e.headers
+                                        };
+                                        if let Some(r) = rows.get_mut(i) {
+                                            r.enabled = *on;
                                         }
-                                        cx.notify();
-                                    })),
-                                )
-                            }),
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
                     )
                     .child(
                         cell()
@@ -2405,6 +2415,7 @@ impl RequaraApp {
                             .h(px(36.))
                             .w(px(420.))
                             .flex_none()
+                            .line_height(px(32.))
                             .font_weight(FontWeight::EXTRA_BOLD)
                             .child(
                                 Input::new(&e.name)
@@ -2966,6 +2977,15 @@ impl RequaraApp {
                 )
             }))
             .child(Self::page_tab(
+                "r-cookies",
+                "Cookies".into(),
+                None,
+                current == RespTab::Cookies,
+                &p,
+                cx,
+                move |this| set(this, RespTab::Cookies),
+            ))
+            .child(Self::page_tab(
                 "r-timeline",
                 "Timeline".into(),
                 None,
@@ -3080,6 +3100,32 @@ impl RequaraApp {
                     d.child(div().p_3().rounded_lg().bg(t.muted).text_xs().font_family(MONO).child(r.logs.join("\n")))
                 })
                 .into_any_element(),
+            (Load::Ready(r), RespTab::Cookies) => {
+                let set: Vec<&String> = r
+                    .headers
+                    .iter()
+                    .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
+                    .map(|(_, v)| v)
+                    .collect();
+                if set.is_empty() {
+                    empty("No cookies were set by this response.").into_any_element()
+                } else {
+                    v_flex()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(border)
+                        .children(set.into_iter().enumerate().map(|(i, v)| {
+                            div()
+                                .px_4()
+                                .py_2()
+                                .text_xs()
+                                .font_family(MONO)
+                                .when(i > 0, |d| d.border_t_1().border_color(border))
+                                .child(v.clone())
+                        }))
+                        .into_any_element()
+                }
+            }
             (Load::Ready(r), RespTab::Timeline) if r.timeline.is_empty() => {
                 empty("The timeline is recorded when the request is sent from your organization's server.").into_any_element()
             }
@@ -3134,7 +3180,7 @@ impl RequaraApp {
             .pr(px(24.))
             .pt(px(10.))
             .pb(px(16.))
-            .gap(px(12.))
+            .gap(px(16.))
             .overflow_y_scroll()
             .child(tabs)
             .children(script_error.map(|s| {
@@ -3450,6 +3496,11 @@ impl Render for RequaraApp {
             .text_color(p.text)
             .font_family(SANS)
             .text_size(FS)
+            .on_action(cx.listener(|this, _: &FocusFilter, window, cx| {
+                this.filter_open = true;
+                this.filter.update(cx, |s, cx| s.focus(window, cx));
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &SaveRequest, _, cx| {
                 if this.view == View::Requests {
                     this.save_active(cx);
