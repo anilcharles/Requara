@@ -10,11 +10,12 @@ use anyhow::{Context as _, Result, bail};
 use serde::{Deserialize, Deserializer, Serialize};
 
 pub const METHODS: [&str; 7] = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
+/// Body types, named and ordered as in the web app.
 pub const BODY_MODES: [(&str, &str); 5] = [
-    ("none", "none"),
-    ("form-urlencoded", "urlencoded"),
+    ("none", "None"),
     ("json", "JSON"),
-    ("raw", "raw"),
+    ("form-urlencoded", "URL-encoded"),
+    ("raw", "Raw"),
     ("graphql", "GraphQL"),
 ];
 pub const AUTH_TYPES: [(&str, &str); 5] = [

@@ -232,7 +232,7 @@ impl RequaraApp {
     pub(super) fn render_console(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme();
         let (muted, border, danger) = (t.muted_foreground, t.border, t.danger);
-        let primary: Hsla = rgb(PRIMARY).into();
+        let primary: Hsla = pal(cx).accent;
         let c = &self.console;
         let unseen = c.problems().saturating_sub(c.seen);
 
@@ -590,8 +590,8 @@ impl RequaraApp {
                 .id(SharedString::from(format!("{id}-{}", e.id)))
                 .pb_1()
                 .font_family(t.font_family.clone())
-                .text_color(if on { rgb(PRIMARY).into() } else { muted })
-                .when(on, |el| el.border_b_2().border_color(rgb(PRIMARY)))
+                .text_color(if on { pal(cx).accent } else { muted })
+                .when(on, |el| el.border_b_2().border_color(pal(cx).accent))
                 .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.console.detail = d;

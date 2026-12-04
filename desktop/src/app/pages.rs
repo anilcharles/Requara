@@ -195,6 +195,7 @@ impl RequaraApp {
                 );
             }
             View::Docs => self.load_docs(cx),
+            View::Monitors => self.load_monitors(cx),
             View::History => self.load_history(cx),
             View::Mocks => self.load_mocks(cx),
             View::Environments => {
@@ -915,7 +916,7 @@ impl RequaraApp {
     pub(super) fn render_environments(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme();
         let (muted, border) = (t.muted_foreground, t.border);
-        let primary: Hsla = rgb(PRIMARY).into();
+        let primary: Hsla = pal(cx).accent;
         let p = &self.pages;
         let envs = self
             .envs

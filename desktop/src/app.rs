@@ -1,13 +1,15 @@
 //! The Requara desktop window, laid out like the Requara web app:
 //!
-//!   header:   logo · workspace · APIs / Requests / Design / Docs · environment · account
-//!   sidebar:  Collections tree (filter, APIs → folders → requests) · History / Mock servers / Environments
-//!   content:  request tabs, the request editor (Params, Authorization, Headers, Body, Scripts)
-//!             and the response pane (Response, Headers, Tests, Timeline)
+//!   top bar:  logo · workspace · search (⌘K) · environment · theme · Share · account
+//!   sidebar:  Requests / APIs / Environments / History / Mock servers / Monitors /
+//!             Design / Docs / Cookies, then the Collections tree
+//!   canvas:   the page on an inset panel; for Requests the open tabs, the request
+//!             (name, method and address, Send) with the editor and the response
+//!             side by side
 //!
 //! It works with no account: "My requests" are kept on this computer and sent
 //! straight from it. Signing in to the organization's Requara server adds the
-//! team's collections, environments, APIs and mock servers.
+//! team's collections, environments, APIs, monitors and mock servers.
 
 use std::collections::HashMap;
 
@@ -16,9 +18,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{
-    ActiveTheme as _, Disableable as _, Sizable as _, Theme, h_flex, v_flex,
-};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -29,64 +29,34 @@ use crate::settings::{Settings, normalize_server_url};
 
 mod console;
 mod design;
+mod extras;
 mod pages;
+mod style;
 
-actions!(requara, [SaveRequest, SendRequest, ToggleConsole]);
+use style::*;
+pub use style::{ThemePref, apply_theme, load_fonts};
 
-/// ⌘S saves and ⌘↵ sends the open request (Ctrl on Windows and Linux).
+actions!(
+    requara,
+    [SaveRequest, SendRequest, ToggleConsole, OpenSearch]
+);
+
+/// ⌘S saves and ⌘↵ sends the open request, ⌘K searches (Ctrl on Windows and Linux).
 pub fn bind_keys(cx: &mut App) {
+    let key = |mac: &'static str, other: &'static str| {
+        if cfg!(target_os = "macos") {
+            mac
+        } else {
+            other
+        }
+    };
     cx.bind_keys([
-        KeyBinding::new(
-            if cfg!(target_os = "macos") {
-                "cmd-s"
-            } else {
-                "ctrl-s"
-            },
-            SaveRequest,
-            None,
-        ),
-        KeyBinding::new(
-            if cfg!(target_os = "macos") {
-                "cmd-enter"
-            } else {
-                "ctrl-enter"
-            },
-            SendRequest,
-            None,
-        ),
+        KeyBinding::new(key("cmd-s", "ctrl-s"), SaveRequest, None),
+        KeyBinding::new(key("cmd-enter", "ctrl-enter"), SendRequest, None),
         // ⌥⌘C, as in the web app.
-        KeyBinding::new(
-            if cfg!(target_os = "macos") {
-                "cmd-alt-c"
-            } else {
-                "ctrl-alt-c"
-            },
-            ToggleConsole,
-            None,
-        ),
+        KeyBinding::new(key("cmd-alt-c", "ctrl-alt-c"), ToggleConsole, None),
+        KeyBinding::new(key("cmd-k", "ctrl-k"), OpenSearch, None),
     ]);
-}
-
-/// The web app's primary blue (Ant Design).
-const PRIMARY: u32 = 0x1677FF;
-const LOGO_DOT: u32 = 0x4F46E5;
-const MONO: &str = "Menlo";
-
-/// Buttons and highlights use the same blue as the web app.
-pub fn apply_brand(cx: &mut App) {
-    // `Theme::update` keeps the colours and the tokens buttons paint from in step.
-    Theme::update(cx, |theme| {
-        let c = &mut theme.colors;
-        c.primary = rgb(PRIMARY).into();
-        c.primary_hover = rgb(0x4096FF).into();
-        c.primary_active = rgb(0x0958D9).into();
-        c.primary_foreground = rgb(0xFFFFFF).into();
-        c.ring = rgb(PRIMARY).into();
-        c.button_primary = rgb(PRIMARY).into();
-        c.button_primary_hover = rgb(0x4096FF).into();
-        c.button_primary_active = rgb(0x0958D9).into();
-        c.button_primary_foreground = rgb(0xFFFFFF).into();
-    });
 }
 
 /// Something loaded or sent in the background.
@@ -118,11 +88,22 @@ enum View {
     History,
     Mocks,
     Environments,
+    Monitors,
 }
 
 impl View {
-    const NAV: [View; 4] = [View::Apis, View::Requests, View::Design, View::Docs];
-    const FOOTER: [View; 3] = [View::History, View::Mocks, View::Environments];
+    /// The sidebar's sections, in the web app's order; Design and Docs are the
+    /// desktop's own.
+    const NAV: [View; 8] = [
+        View::Requests,
+        View::Apis,
+        View::Environments,
+        View::History,
+        View::Mocks,
+        View::Monitors,
+        View::Design,
+        View::Docs,
+    ];
 
     fn label(self) -> &'static str {
         match self {
@@ -133,19 +114,21 @@ impl View {
             View::History => "History",
             View::Mocks => "Mock servers",
             View::Environments => "Environments",
+            View::Monitors => "Monitors",
         }
     }
-    /// Shown next to the Collections sidebar.
-    fn has_sidebar(self) -> bool {
-        matches!(
-            self,
-            View::Requests
-                | View::Design
-                | View::Docs
-                | View::History
-                | View::Mocks
-                | View::Environments
-        )
+
+    fn icon(self) -> IconName {
+        match self {
+            View::Requests => IconName::Send,
+            View::Apis => IconName::Boxes,
+            View::Environments => IconName::SlidersHorizontal,
+            View::History => IconName::RotateCcwClock,
+            View::Mocks => IconName::SquareTerminal,
+            View::Monitors => IconName::Activity,
+            View::Design => IconName::PencilRuler,
+            View::Docs => IconName::BookOpen,
+        }
     }
 }
 
@@ -175,6 +158,21 @@ enum Menu {
     SendMore,
     Env,
     Account,
+    Workspace,
+    Theme,
+    NewItem,
+    Examples,
+    ResponseMore,
+}
+
+/// The one dialog that can be open over the window.
+#[derive(Clone, PartialEq, Eq)]
+enum Dialog {
+    Search,
+    Share,
+    Code,
+    Cookies,
+    Example(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -570,6 +568,8 @@ pub struct RequaraApp {
     settings: Settings,
     view: View,
     menu: Option<Menu>,
+    dialog: Option<Dialog>,
+    theme: ThemePref,
 
     // ----- requests -----
     store: LocalStore,
@@ -600,6 +600,15 @@ pub struct RequaraApp {
     design: design::Design,
     /// The log of this session's sends, at the bottom of the window.
     console: console::Console,
+    /// Search, Share, Code, Cookies, Monitors and Examples.
+    extras: extras::Extras,
+    /// Set when the workspace changed: reload everything on the next frame.
+    reload_org: bool,
+    /// Screenshot mode: the dialog or menu to open once the window exists.
+    #[allow(dead_code)]
+    shot_dialog: Option<String>,
+    #[allow(dead_code)]
+    shot_send: Option<String>,
 
     _subs: Vec<Subscription>,
 }
@@ -617,11 +626,12 @@ impl RequaraApp {
             window,
             cx,
         );
-        apply_brand(cx);
-        // Follow the system's light/dark setting, like the web app's default.
-        subs.push(cx.observe_window_appearance(window, |_, window, cx| {
-            Theme::sync_system_appearance(Some(window), cx);
-            apply_brand(cx);
+        let theme = ThemePref::parse(settings.theme.as_deref());
+        // With "Match system", follow the system's light/dark changes.
+        subs.push(cx.observe_window_appearance(window, |this, window, cx| {
+            if this.theme == ThemePref::System {
+                apply_theme(ThemePref::System, Some(window), cx);
+            }
         }));
 
         // Signed in before? Reconnect quietly; the app still opens on the requests.
@@ -634,10 +644,13 @@ impl RequaraApp {
         let pages = pages::Pages::new(&mut subs, window, cx);
         let design = design::Design::new(&mut subs, window, cx);
         let console = console::Console::new(&mut subs, window, cx);
+        let extras = extras::Extras::new(&mut subs, window, cx);
         let mut this = Self {
             settings,
             view: View::Requests,
             menu: None,
+            dialog: None,
+            theme,
             store,
             editors: vec![],
             active: 0,
@@ -659,6 +672,10 @@ impl RequaraApp {
             pages,
             design,
             console,
+            extras,
+            reload_org: false,
+            shot_dialog: None,
+            shot_send: None,
             _subs: subs,
         };
         if let Some(first) = this.store.requests.first().cloned() {
@@ -695,9 +712,25 @@ impl RequaraApp {
             Some("history") => View::History,
             Some("mocks") => View::Mocks,
             Some("environments") => View::Environments,
+            Some("monitors") => View::Monitors,
             _ => View::Requests,
         };
         self.open_view(view, cx);
+        // A team request by id, e.g. to show it sent.
+        if let Some(id) = var("REQUARA_SHOT_OPEN") {
+            self.open_team(
+                id,
+                var("REQUARA_SHOT_API").unwrap_or_default(),
+                var("REQUARA_SHOT_FOLDER").unwrap_or_default(),
+                cx,
+            );
+        }
+        if let Some(t) = var("REQUARA_SHOT_THEME") {
+            self.theme = ThemePref::parse(Some(&t));
+            apply_theme(self.theme, None, cx);
+        }
+        // A dialog or menu over the window.
+        self.shot_dialog = var("REQUARA_SHOT_DIALOG");
         if let Some(e) = self.editors.get_mut(self.active) {
             e.tab = match var("REQUARA_SHOT_TAB").as_deref() {
                 Some("params") => ConfigTab::Params,
@@ -763,7 +796,11 @@ impl RequaraApp {
             None => {}
         }
         if var("REQUARA_SHOT_SEND").is_some() {
-            self.send_active(cx);
+            match var("REQUARA_SHOT_OPEN") {
+                // Send once the team request has loaded (see render).
+                Some(id) => self.shot_send = Some(id),
+                None => self.send_active(cx),
+            }
         }
     }
 
@@ -1183,6 +1220,8 @@ impl RequaraApp {
         self.collections = Load::Idle;
         self.pages.reset();
         self.design.reset();
+        self.extras.reset();
+        self.dialog = None;
         self.opening = None;
         self.confirm_close = None;
         // Team tabs can't be saved or sent any more; local ones stay.
@@ -1232,213 +1271,387 @@ impl RequaraApp {
         )
     }
 
+    /// The workspace calls go to, when signed in.
+    fn current_workspace(&self) -> Option<&Workspace> {
+        let (me, ws) = self.me.ready()?;
+        ws.iter()
+            .find(|w| w.id == me.workspace_id)
+            .or_else(|| ws.first())
+    }
+
+    fn switch_workspace(&mut self, id: String, cx: &mut Context<Self>) {
+        self.menu = None;
+        if self.current_workspace().is_some_and(|w| w.id == id) {
+            return;
+        }
+        // Team tabs belong to the old workspace; local ones stay.
+        self.editors.retain(|e| e.origin == Origin::Local);
+        self.active = 0;
+        self.pages.reset();
+        self.design.reset();
+        self.extras.reset();
+        self.fetch(
+            cx,
+            move |c| c.set_workspace(&id),
+            |this, r| match r {
+                Ok(()) => this.reload_org = true,
+                Err(e) => this.banner = Some(e),
+            },
+        );
+        cx.notify();
+    }
+
+    fn set_theme(&mut self, pref: ThemePref, window: &mut Window, cx: &mut Context<Self>) {
+        self.theme = pref;
+        self.menu = None;
+        self.settings.theme = Some(pref.key().to_string());
+        let _ = self.settings.save();
+        apply_theme(pref, Some(window), cx);
+        cx.notify();
+    }
+
     fn render_header(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme();
-        let primary: Hsla = rgb(PRIMARY).into();
-        let workspace = match &self.me {
-            Load::Ready((_, ws)) => ws
-                .first()
-                .map(|w| w.name.clone())
-                .unwrap_or_else(|| "Workspace".into()),
-            _ if self.client.is_some() => "Workspace".into(),
-            // Signed out there is no workspace to name.
-            _ => String::new(),
+        let p = pal(cx);
+        let signed_in = self.client.is_some();
+
+        // ----- brand and workspace, as wide as the sidebar -----
+        let ws_name = match self.current_workspace() {
+            Some(w) => w.name.clone(),
+            None if signed_in => "Workspace".into(),
+            None => "My requests".into(),
         };
-
-        let nav = h_flex().h_full().children(View::NAV.map(|v| {
-            let active = v == self.view;
-            h_flex()
-                .id(v.label())
-                .h_full()
-                .px_4()
-                .text_sm()
-                .border_b_2()
-                .border_color(if active { primary } else { transparent_black() })
-                .when(active, |d| d.text_color(primary))
-                .hover(|d| d.text_color(primary))
-                .child(v.label())
-                .on_click(cx.listener(move |this, _, _, cx| this.open_view(v, cx)))
-        }));
-
-        let right: AnyElement = match &self.client {
-            None => Button::new("open-sign-in")
-                .primary()
-                .label("Sign in to your organization")
-                .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx)))
-                .into_any_element(),
-            Some(client) => {
-                let envs: Vec<_> = self
-                    .envs
-                    .ready()
-                    .map(|e| e.items.iter().filter(|e| !e.is_global).cloned().collect())
-                    .unwrap_or_default();
-                let current = envs
-                    .iter()
-                    .find(|e| Some(&e.id) == self.active_env.as_ref());
-                let env_label = current
-                    .map(|e| e.name.clone())
-                    .unwrap_or_else(|| "No environment".into());
-                let env_color = current
-                    .and_then(|e| parse_hex(&e.color))
-                    .unwrap_or(t.muted_foreground);
-                let env_picker = div()
-                    .relative()
-                    .child(
-                        h_flex()
-                            .id("env")
-                            .w(px(160.))
-                            .h(px(32.))
-                            .px_3()
-                            .gap_2()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(t.border)
-                            .text_sm()
-                            .child(dot(env_color, 6.))
-                            .child(div().flex_1().truncate().child(env_label))
-                            .child(div().text_xs().text_color(t.muted_foreground).child("▾"))
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Env, cx)),
-                            ),
-                    )
-                    .when(self.menu == Some(Menu::Env), |d| {
-                        d.child(deferred(
-                            popup(t.border, t.popover)
-                                .top(px(38.))
-                                .right_0()
-                                .w(px(200.))
-                                .children(envs.iter().map(|e| {
-                                    let id = e.id.clone();
-                                    menu_item(
-                                        SharedString::from(format!("env-{}", e.id)),
-                                        t.list_active,
-                                    )
-                                    .child(dot(
-                                        parse_hex(&e.color).unwrap_or(t.muted_foreground),
-                                        6.,
-                                    ))
-                                    .child(e.name.clone())
-                                    .on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            this.active_env = Some(id.clone());
-                                            this.menu = None;
-                                            cx.notify();
-                                        },
-                                    ))
-                                })),
-                        ))
-                    });
-
-                let (name, sub) = match &self.me {
-                    Load::Ready((me, _)) => (me.name.clone(), me.email.clone()),
-                    Load::Failed(e) => ("Signed in".into(), e.clone()),
-                    _ => ("…".into(), String::new()),
+        let workspaces: Vec<Workspace> = self
+            .me
+            .ready()
+            .map(|(_, ws)| ws.clone())
+            .unwrap_or_default();
+        let current_id = self.current_workspace().map(|w| w.id.clone());
+        let ws_menu = div()
+            .relative()
+            .min_w_0()
+            .child(
+                btn("workspace", Btn::Ghost, false, &p)
+                    .max_w(px(160.))
+                    .child(div().truncate().child(ws_name))
+                    .child(icon(IconName::ChevronDown, 12., p.mute))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Workspace, cx))),
+            )
+            .when(self.menu == Some(Menu::Workspace), |d| {
+                let check = |on: bool| {
+                    div()
+                        .w(px(14.))
+                        .when(on, |d| d.child(icon(IconName::Check, 14., p.mute)))
                 };
-                let is_admin = matches!(&self.me, Load::Ready((me, _)) if me.is_admin);
-                let server = client.base().to_string();
-                let admin_url = format!("{}/admin/overview", server.trim_end_matches('/'));
-                let account = div()
-                    .relative()
+                let mut m = menu(&p).top(px(32.)).right_0().w(px(250.));
+                m = m
+                    .child(menu_label("On this computer", &p))
                     .child(
-                        h_flex()
-                            .id("avatar")
-                            .w(px(32.))
-                            .h(px(32.))
-                            .justify_center()
-                            .rounded_full()
-                            .bg(primary.opacity(0.15))
-                            .text_color(primary)
-                            .text_xs()
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(initials(&name))
-                            .on_click(
-                                cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Account, cx)),
-                            ),
+                        menu_item("ws-local", &p)
+                            .child(check(!signed_in))
+                            .child(div().flex_1().child("My requests"))
+                            .child(div().text_size(FS_SM).text_color(p.mute).child("only you")),
                     )
-                    .when(self.menu == Some(Menu::Account), |d| {
-                        d.child(deferred(
-                            popup(t.border, t.popover)
-                                .top(px(38.))
-                                .right_0()
-                                .w(px(260.))
-                                .child(
-                                    v_flex()
-                                        .px_2()
-                                        .py_1()
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .font_weight(FontWeight::MEDIUM)
-                                                .child(name),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(t.muted_foreground)
-                                                .child(sub),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(t.muted_foreground)
-                                                .child(server),
-                                        ),
-                                )
-                                .child(div().my_1().h(px(1.)).bg(t.border))
-                                .when(is_admin, |d| {
-                                    // The admin console is part of the web app.
-                                    d.child(
-                                        menu_item("admin-console", t.list_active)
-                                            .child("Admin console ↗")
-                                            .on_click(cx.listener(move |this, _, _, cx| {
-                                                this.menu = None;
-                                                let _ = open::that_detached(&admin_url);
-                                                cx.notify();
-                                            })),
-                                    )
-                                    .child(div().my_1().h(px(1.)).bg(t.border))
-                                })
-                                .child(
-                                    menu_item("sign-out", t.list_active)
-                                        .text_color(t.danger)
-                                        .child("Sign out")
-                                        .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))),
-                                ),
-                        ))
-                    });
-                h_flex()
-                    .gap_3()
-                    .child(env_picker)
-                    .child(account)
-                    .into_any_element()
-            }
-        };
-
-        h_flex()
-            .h(px(56.))
+                    .child(menu_label("Team workspaces", &p));
+                if signed_in {
+                    m = m.children(workspaces.into_iter().map(|w| {
+                        let id = w.id.clone();
+                        menu_item(SharedString::from(format!("ws-{}", w.id)), &p)
+                            .child(check(current_id.as_deref() == Some(w.id.as_str())))
+                            .child(div().flex_1().truncate().child(w.name.clone()))
+                            .child(
+                                div()
+                                    .text_size(FS_SM)
+                                    .text_color(p.mute)
+                                    .child(w.role.clone()),
+                            )
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.switch_workspace(id.clone(), cx)
+                            }))
+                    }));
+                } else {
+                    m = m.child(
+                        menu_item("ws-sign-in", &p)
+                            .child(check(false))
+                            .child("Sign in to your organization…")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx))),
+                    );
+                }
+                d.child(deferred(m))
+            });
+        let brand = h_flex()
+            .w(px(234.))
             .flex_none()
-            .px_5()
-            .gap_4()
-            .bg(t.background)
-            .border_b_1()
-            .border_color(t.border)
+            .gap(px(6.))
+            .min_w_0()
             .child(
                 h_flex()
-                    .gap_2()
-                    .child(logo(rgb(0x14161F).into(), rgb(LOGO_DOT).into(), 22.))
-                    .child(div().font_weight(FontWeight::BOLD).child("Requara")),
+                    .id("brand")
+                    .gap(px(9.))
+                    .flex_none()
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(logo(rgb(0x14161F).into(), rgb(0x3D8BFF).into(), 20.))
+                    .child("Requara")
+                    .on_click(cx.listener(|this, _, _, cx| this.open_view(View::Requests, cx))),
             )
-            .when(!workspace.is_empty(), |el| {
-                el.child(div().w(px(1.)).h(px(16.)).bg(t.border)).child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child(workspace),
-                )
-            })
-            .child(nav)
             .child(div().flex_1())
-            .child(right)
+            .child(ws_menu);
+
+        // ----- search -----
+        let search = h_flex()
+            .id("search")
+            .w(px(360.))
+            .h(px(28.))
+            .px(px(10.))
+            .gap(px(8.))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(p.line)
+            .bg(p.raise)
+            .text_size(FS)
+            .text_color(p.mute)
+            .child(icon(IconName::Search, 14., p.mute))
+            .child(div().flex_1().child("Search requests and APIs"))
+            .child(kbd(
+                if cfg!(target_os = "macos") {
+                    "⌘K"
+                } else {
+                    "Ctrl K"
+                },
+                &p,
+            ))
+            .on_click(
+                cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Search, window, cx)),
+            );
+
+        // ----- environment -----
+        let envs: Vec<_> = self
+            .envs
+            .ready()
+            .map(|e| e.items.iter().filter(|e| !e.is_global).cloned().collect())
+            .unwrap_or_default();
+        let env_picker = (!envs.is_empty()).then(|| {
+            let current = envs
+                .iter()
+                .find(|e| Some(&e.id) == self.active_env.as_ref());
+            let label = current
+                .map(|e| e.name.clone())
+                .unwrap_or_else(|| "No environment".into());
+            let color = current.and_then(|e| parse_hex(&e.color)).unwrap_or(p.mute);
+            let active = self.active_env.clone();
+            div()
+                .relative()
+                .child(
+                    btn("env", Btn::Secondary, false, &p)
+                        .border_color(p.line)
+                        .text_color(p.dim)
+                        .child(dot(color, 7.))
+                        .child(label)
+                        .child(icon(IconName::ChevronDown, 12., p.mute))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Env, cx))),
+                )
+                .when(self.menu == Some(Menu::Env), |d| {
+                    d.child(deferred(
+                        menu(&p)
+                            .top(px(32.))
+                            .right_0()
+                            .w(px(220.))
+                            .child(menu_label("Environment", &p))
+                            .children(envs.iter().map(|e| {
+                                let id = e.id.clone();
+                                let on = active.as_deref() == Some(e.id.as_str());
+                                menu_item(SharedString::from(format!("env-{}", e.id)), &p)
+                                    .child(
+                                        div()
+                                            .mx(px(3.))
+                                            .child(dot(parse_hex(&e.color).unwrap_or(p.mute), 7.)),
+                                    )
+                                    .child(div().flex_1().child(e.name.clone()))
+                                    .when(on, |d| d.child(icon(IconName::Check, 13., p.mute)))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.active_env = Some(id.clone());
+                                        this.menu = None;
+                                        cx.notify();
+                                    }))
+                            }))
+                            .child(menu_sep(&p))
+                            .child(
+                                menu_item("env-manage", &p)
+                                    .child("Manage environments")
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.open_view(View::Environments, cx)
+                                    })),
+                            ),
+                    ))
+                })
+        });
+
+        // ----- theme -----
+        let theme_icon = match self.theme {
+            ThemePref::System => IconName::Monitor,
+            _ if cx.theme().is_dark() => IconName::Moon,
+            _ => IconName::Sun,
+        };
+        let current_theme = self.theme;
+        let theme_menu = div()
+            .relative()
+            .child(
+                icon_btn("theme", theme_icon, 28., &p)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Theme, cx))),
+            )
+            .when(self.menu == Some(Menu::Theme), |d| {
+                d.child(deferred(
+                    menu(&p).top(px(32.)).right_0().w(px(190.)).children(
+                        [
+                            (ThemePref::Dark, "Dark", IconName::Moon),
+                            (ThemePref::Light, "Light", IconName::Sun),
+                            (ThemePref::System, "Match system", IconName::Monitor),
+                        ]
+                        .map(|(pref, label, i)| {
+                            menu_item(SharedString::from(format!("theme-{}", pref.key())), &p)
+                                .child(icon(i, 14., p.mute))
+                                .child(div().flex_1().child(label))
+                                .when(pref == current_theme, |d| {
+                                    d.child(icon(IconName::Check, 13., p.mute))
+                                })
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.set_theme(pref, window, cx)
+                                }))
+                        }),
+                    ),
+                ))
+            });
+
+        // ----- Share or Sign in -----
+        let share = if signed_in {
+            btn("share", Btn::Ghost, false, &p).child("Share").on_click(
+                cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Share, window, cx)),
+            )
+        } else {
+            btn("sign-in", Btn::Ghost, false, &p)
+                .child("Sign in")
+                .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx)))
+        };
+
+        // ----- account -----
+        let (name, email, role) = match &self.me {
+            Load::Ready((me, _)) => (me.name.clone(), me.email.clone(), me.member_role.clone()),
+            Load::Failed(e) => ("Signed in".into(), e.clone(), String::new()),
+            _ if signed_in => ("…".into(), String::new(), String::new()),
+            _ => ("You".into(), String::new(), String::new()),
+        };
+        let is_admin = matches!(&self.me, Load::Ready((me, _)) if me.is_admin);
+        let server = self.client.as_ref().map(|c| c.base().to_string());
+        let account = div()
+            .relative()
+            .child(
+                h_flex()
+                    .id("avatar")
+                    .size(px(24.))
+                    .ml(px(2.))
+                    .justify_center()
+                    .rounded_full()
+                    .bg(rgb(0x20304A))
+                    .text_color(rgb(0x9CC3FF))
+                    .text_size(px(10.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(if signed_in {
+                        initials(&name)
+                    } else {
+                        "Y".into()
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Account, cx))),
+            )
+            .when(self.menu == Some(Menu::Account), |d| {
+                let who = v_flex()
+                    .px(px(8.))
+                    .pt(px(6.))
+                    .pb(px(4.))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(name.clone()))
+                    .child(
+                        div()
+                            .text_size(px(11.5))
+                            .text_color(p.mute)
+                            .child(if signed_in {
+                                format!("{email} · {role}")
+                            } else {
+                                "Not signed in · kept on this computer".into()
+                            }),
+                    )
+                    .children(
+                        server
+                            .clone()
+                            .map(|s| div().text_size(px(11.5)).text_color(p.mute).child(s)),
+                    );
+                let mut m = menu(&p)
+                    .top(px(30.))
+                    .right_0()
+                    .w(px(260.))
+                    .child(who)
+                    .child(menu_sep(&p));
+                if signed_in {
+                    let base = server.clone().unwrap_or_default();
+                    let (profile, keys) = (
+                        format!("{base}/settings/profile"),
+                        format!("{base}/settings/keys"),
+                    );
+                    m = m
+                        .child(menu_item("acct-profile", &p).child("Profile ↗").on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.menu = None;
+                                let _ = open::that_detached(&profile);
+                                cx.notify();
+                            }),
+                        ))
+                        .child(menu_item("acct-keys", &p).child("API keys ↗").on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.menu = None;
+                                let _ = open::that_detached(&keys);
+                                cx.notify();
+                            }),
+                        ));
+                    if is_admin {
+                        let admin = format!("{base}/admin/overview");
+                        m = m.child(menu_sep(&p)).child(
+                            menu_item("admin-console", &p)
+                                .child("Admin console ↗")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.menu = None;
+                                    let _ = open::that_detached(&admin);
+                                    cx.notify();
+                                })),
+                        );
+                    }
+                    m = m.child(menu_sep(&p)).child(
+                        menu_item("sign-out", &p)
+                            .text_color(p.err)
+                            .child("Sign out")
+                            .on_click(cx.listener(|this, _, _, cx| this.sign_out(cx))),
+                    );
+                } else {
+                    m = m.child(
+                        menu_item("acct-sign-in", &p)
+                            .child("Sign in to your organization")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx))),
+                    );
+                }
+                d.child(deferred(m))
+            });
+
+        h_flex()
+            .h(px(44.))
+            .flex_none()
+            .pl(px(14.))
+            .pr(px(12.))
+            .gap(px(12.))
+            .bg(p.frame)
+            .child(brand)
+            .child(search)
+            .child(div().flex_1())
+            .children(env_picker)
+            .child(theme_menu)
+            .child(share)
+            .child(account)
             .into_any_element()
     }
 
@@ -1461,8 +1674,7 @@ impl RequaraApp {
     }
 
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme();
-        let primary: Hsla = rgb(PRIMARY).into();
+        let p = pal(cx);
         let filter = self.filter.read(cx).value().to_lowercase();
         let filtering = !filter.is_empty();
         let matches = |name: &str, method: &str| {
@@ -1473,43 +1685,57 @@ impl RequaraApp {
             .then(|| self.editor().map(|e| e.id.clone()))
             .flatten();
 
-        let row = |id: SharedString, depth: f32, active: bool| {
-            h_flex()
-                .id(id)
-                .h(px(32.))
-                .pl(px(8. + depth * 16.))
-                .pr_2()
-                .gap_2()
-                .rounded_md()
-                .text_sm()
-                .when(active, |d| d.bg(primary.opacity(0.1)).text_color(primary))
-                .hover(|d| d.bg(t.muted))
-        };
-        let caret = |open: bool| {
-            div()
-                .w(px(12.))
-                .text_xs()
-                .text_color(t.muted_foreground)
-                .child(if open { "▾" } else { "▸" })
-        };
+        // ----- sections -----
+        let mut nav: Vec<AnyElement> = View::NAV
+            .iter()
+            .map(|&v| {
+                let on = self.view == v;
+                row(v.label(), on, &p)
+                    .child(icon(v.icon(), 15., if on { p.accent } else { p.mute }))
+                    .child(v.label())
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_view(v, cx)))
+                    .into_any_element()
+            })
+            .collect();
+        nav.push(
+            row("Cookies", false, &p)
+                .child(icon(IconName::Cookie, 15., p.mute))
+                .child("Cookies")
+                .on_click(
+                    cx.listener(|this, _, window, cx| {
+                        this.open_dialog(Dialog::Cookies, window, cx)
+                    }),
+                )
+                .into_any_element(),
+        );
 
+        // ----- collections -----
+        let tree_row = |id: SharedString, depth: f32, active: bool| {
+            row(id, active, &p).gap(px(8.)).pl(px(10. + depth * 16.))
+        };
+        let chevron = |open: bool| {
+            icon(
+                if open {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                },
+                13.,
+                p.mute,
+            )
+        };
         let mut tree: Vec<AnyElement> = vec![];
 
         // Requests on this computer: always there, no account needed.
         let local_open = self.is_open("local", true, filtering);
         tree.push(
-            row("c-local".into(), 0., false)
-                .child(caret(local_open))
+            tree_row("c-local".into(), 0., false)
+                .child(chevron(local_open))
+                .child(div().flex_1().truncate().child("My requests"))
                 .child(
                     div()
-                        .flex_1()
-                        .font_weight(FontWeight::MEDIUM)
-                        .child("My requests"),
-                )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(t.muted_foreground)
+                        .text_size(FS_XS)
+                        .text_color(p.mute)
                         .font_family(MONO)
                         .child("local"),
                 )
@@ -1526,7 +1752,7 @@ impl RequaraApp {
                 let id = r.id.clone();
                 let active = selected.as_deref() == Some(r.id.as_str());
                 tree.push(
-                    row(SharedString::from(format!("r-{}", r.id)), 1., active)
+                    tree_row(SharedString::from(format!("r-{}", r.id)), 1., active)
                         .child(method_badge(&r.method, 34.))
                         .child(div().flex_1().truncate().child(r.name.clone()))
                         .on_click(
@@ -1555,30 +1781,34 @@ impl RequaraApp {
                     let ck = format!("c{}", c.id);
                     let c_open = self.is_open(&ck, ci == 0, filtering);
                     tree.push(
-                        row(SharedString::from(ck.clone()), 0., false)
-                            .child(caret(c_open))
-                            .child(div().flex_1().truncate().font_weight(FontWeight::MEDIUM).child(c.name.clone()))
-                            .child(div().text_xs().text_color(t.muted_foreground).font_family(MONO).child(c.version.clone()))
+                        tree_row(SharedString::from(ck.clone()), 0., false)
+                            .child(chevron(c_open))
+                            .child(div().flex_1().truncate().child(c.name.clone()))
+                            .child(div().text_size(FS_XS).text_color(p.mute).font_family(MONO).child(c.version.clone()))
                             .on_click(Self::toggle(ck.clone(), c_open, cx))
                             .into_any_element(),
                     );
                     if !c_open {
                         continue;
                     }
+                    // A collection's only, unnamed folder adds nothing: its requests sit under the collection.
+                    let flat = folders.len() == 1 && folders[0].0.name.is_empty();
                     for (fi, (f, requests)) in folders.iter().enumerate() {
                         let fk = format!("{ck}/{}", f.name);
-                        let f_open = self.is_open(&fk, ci == 0 && fi == 0, filtering);
+                        let f_open = flat || self.is_open(&fk, ci == 0 && fi == 0, filtering);
                         let folder_name = if f.name.is_empty() { "Requests".to_string() } else { f.name.clone() };
-                        tree.push(
-                            row(SharedString::from(fk.clone()), 1., false)
-                                .child(caret(f_open))
-                                .child(div().flex_1().truncate().child(folder_name.clone()))
-                                .when(!f_open, |d| {
-                                    d.child(div().text_xs().text_color(t.muted_foreground).child(f.requests.len().to_string()))
-                                })
-                                .on_click(Self::toggle(fk, f_open, cx))
-                                .into_any_element(),
-                        );
+                        if !flat {
+                            tree.push(
+                                tree_row(SharedString::from(fk.clone()), 1., false)
+                                    .child(chevron(f_open))
+                                    .child(div().flex_1().truncate().child(folder_name.clone()))
+                                    .when(!f_open, |d| {
+                                        d.child(div().text_size(px(11.5)).text_color(p.mute).child(f.requests.len().to_string()))
+                                    })
+                                    .on_click(Self::toggle(fk, f_open, cx))
+                                    .into_any_element(),
+                            );
+                        }
                         if !f_open {
                             continue;
                         }
@@ -1594,13 +1824,14 @@ impl RequaraApp {
                                 selected.as_deref() == Some(r.id.as_str())
                             };
                             tree.push(
-                                row(SharedString::from(format!("r-{}", r.id)), 2., active)
+                                tree_row(SharedString::from(format!("r-{}", r.id)), if flat { 1. } else { 2. }, active)
                                     .child(method_badge(&r.method, 34.))
                                     .child(div().flex_1().truncate().child(r.name.clone()))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if matches!(this.view, View::Design | View::Docs) && !op_key.is_empty() {
                                             this.open_design(api_id.clone(), Some(op_key.clone()), cx)
                                         } else {
+                                            this.view = View::Requests;
                                             this.open_team(id.clone(), api.clone(), folder.clone(), cx)
                                         }
                                     }))
@@ -1610,95 +1841,94 @@ impl RequaraApp {
                     }
                 }
             }
-            Load::Loading => tree.push(note("Loading collections…", t.muted_foreground).into_any_element()),
-            Load::Failed(e) => tree.push(note(e.clone(), t.danger).into_any_element()),
+            Load::Loading => tree.push(note("Loading…", p.mute).into_any_element()),
+            Load::Failed(e) => tree.push(note(e.clone(), p.err).into_any_element()),
             Load::Idle => tree.push(
                 v_flex()
-                    .mt_3()
-                    .mx_1()
-                    .p_3()
-                    .gap_2()
-                    .rounded_md()
+                    .mt(px(10.))
+                    .mx(px(2.))
+                    .p(px(12.))
+                    .gap(px(10.))
+                    .rounded(px(10.))
                     .border_1()
-                    .border_color(t.border)
+                    .border_color(p.line)
                     .child(
                         div()
-                            .text_xs()
-                            .text_color(t.muted_foreground)
+                            .text_size(FS_SM)
+                            .text_color(p.mute)
                             .child("Sign in to see your organization's APIs, collections and environments here."),
                     )
                     .child(
-                        Button::new("sidebar-sign-in")
-                            .outline()
-                            .small()
-                            .label("Sign in to your organization")
+                        btn("sidebar-sign-in", Btn::Secondary, false, &p)
+                            .child("Sign in to your organization")
                             .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx))),
                     )
                     .into_any_element(),
             ),
         }
 
-        let running = self
-            .pages
-            .mocks
-            .ready()
-            .map_or(0, |m| m.iter().filter(|m| m.enabled).count());
-        let footer = View::FOOTER.map(|v| {
-            let active = self.view == v;
-            row(SharedString::from(v.label()), 0., active)
-                .child(div().flex_1().child(v.label()))
-                .when(v == View::Mocks && running > 0, |d| {
-                    d.child(
-                        div()
-                            .text_xs()
-                            .text_color(t.muted_foreground)
-                            .child(format!("{running} running")),
-                    )
-                })
-                .on_click(cx.listener(move |this, _, _, cx| this.open_view(v, cx)))
-        });
+        let new_open = self.menu == Some(Menu::NewItem) && self.dialog.is_none();
+        let collections_head =
+            h_flex()
+                .h(px(28.))
+                .mt(px(14.))
+                .pl(px(10.))
+                .pr(px(4.))
+                .justify_between()
+                .text_size(FS_SM)
+                .text_color(p.mute)
+                .child("Collections")
+                .child(
+                    div()
+                        .relative()
+                        .child(icon_btn("new", IconName::Plus, 24., &p).on_click(
+                            cx.listener(|this, _, _, cx| this.toggle_menu(Menu::NewItem, cx)),
+                        ))
+                        .when(new_open, |d| {
+                            d.child(deferred(menu(&p).top(px(28.)).left_0().w(px(220.)).child(
+                                menu_item("new-local", &p).child("New request").on_click(
+                                    cx.listener(|this, _, window, cx| {
+                                        this.menu = None;
+                                        this.view = View::Requests;
+                                        this.new_local(window, cx)
+                                    }),
+                                ),
+                            )))
+                        }),
+                );
 
+        let mut filter_input = Input::new(&self.filter).small().appearance(false);
+        filter_input = filter_input.prefix(icon(IconName::Funnel, 13., p.mute));
         v_flex()
-            .w(px(272.))
+            .w(px(248.))
             .h_full()
             .flex_none()
-            .bg(t.background)
-            .border_r_1()
-            .border_color(t.border)
-            .child(
-                h_flex()
-                    .h(px(48.))
-                    .flex_none()
-                    .pl_4()
-                    .pr_2()
-                    .justify_between()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child("Collections"))
-                    .child(
-                        Button::new("new-request").ghost().label("+").on_click(
-                            cx.listener(|this, _, window, cx| this.new_local(window, cx)),
-                        ),
-                    ),
-            )
-            .child(div().px_3().pb_2().child(Input::new(&self.filter).small()))
+            .px(px(8.))
+            .pt(px(4.))
+            .pb(px(8.))
+            .bg(p.frame)
+            .child(v_flex().gap(px(1.)).children(nav))
+            .child(collections_head)
             .child(
                 div()
-                    .id("tree")
-                    .flex_1()
-                    .min_h_0()
-                    .px_2()
-                    .pb_2()
-                    .overflow_y_scroll()
-                    .children(tree),
+                    .my(px(2.))
+                    .mb(px(4.))
+                    .h(px(28.))
+                    .flex()
+                    .items_center()
+                    .px(px(10.))
+                    .rounded(px(7.))
+                    .bg(p.raise)
+                    .child(filter_input),
             )
             .child(
                 v_flex()
-                    .flex_none()
-                    .px_2()
-                    .pt_2()
-                    .pb_3()
-                    .border_t_1()
-                    .border_color(t.border)
-                    .children(footer),
+                    .id("tree")
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(1.))
+                    .overflow_y_scroll()
+                    .children(tree),
             )
             .into_any_element()
     }
@@ -1706,68 +1936,49 @@ impl RequaraApp {
     // ----- Requests: tabs, editor, response -----
 
     fn render_requests(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme();
+        let p = pal(cx);
         let active_id = self.editor().map(|e| e.id.clone());
 
-        let tabs =
-            h_flex()
-                .h(px(40.))
-                .flex_none()
-                .items_end()
-                .gap_0p5()
-                .px_3()
-                .pt_1p5()
-                .bg(t.muted)
-                .border_b_1()
-                .border_color(t.border)
-                .children(self.editors.iter().map(|e| {
-                    let active = Some(&e.id) == active_id.as_ref();
-                    let (id, close_id) = (e.id.clone(), e.id.clone());
-                    h_flex()
-                        .id(SharedString::from(format!("tab-{}", e.id)))
-                        .h(px(34.))
-                        .max_w(px(240.))
-                        .pl_3p5()
-                        .pr_2p5()
-                        .gap_2()
-                        .rounded_t_lg()
-                        .text_sm()
-                        .border_1()
-                        .border_color(if active {
-                            t.border
-                        } else {
-                            transparent_black()
-                        })
-                        .when(active, |d| d.bg(t.background))
-                        .when(!active, |d| d.text_color(t.muted_foreground))
-                        .child(method_badge(&e.method, 0.))
-                        .child(div().truncate().child(e.name.read(cx).value().to_string()))
-                        .when(e.is_dirty(cx), |d| d.child(dot(rgb(0xFAAD14).into(), 6.)))
-                        .child(
-                            div()
-                                .id(SharedString::from(format!("close-{}", e.id)))
-                                .px_1()
-                                .text_xs()
-                                .text_color(t.muted_foreground)
-                                .hover(|d| d.text_color(t.foreground))
-                                .child("✕")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.stop_propagation();
-                                    this.close_tab(&close_id, false, cx)
-                                })),
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.activate(&id);
-                            cx.notify();
-                        }))
-                }))
-                .child(
-                    div().pb_0p5().child(
-                        Button::new("tab-new").ghost().small().label("+").on_click(
-                            cx.listener(|this, _, window, cx| this.new_local(window, cx)),
-                        ),
-                    ),
-                );
+        // Open requests: soft pills on the canvas, like the web app.
+        let tabs = h_flex()
+            .id("open-tabs")
+            .h(px(42.))
+            .flex_none()
+            .gap(px(4.))
+            .px(px(14.))
+            .border_b_1()
+            .border_color(p.line)
+            .overflow_x_scroll()
+            .children(self.editors.iter().map(|e| {
+                let active = Some(&e.id) == active_id.as_ref();
+                let (id, close_id) = (e.id.clone(), e.id.clone());
+                row(SharedString::from(format!("tab-{}", e.id)), active, &p)
+                    .h(px(28.))
+                    .gap(px(8.))
+                    .max_w(px(240.))
+                    .child(method_badge(&e.method, 0.))
+                    .child(div().truncate().child(e.name.read(cx).value().to_string()))
+                    .when(e.is_dirty(cx), |d| d.child(dot(p.warn, 6.)))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("close-{}", e.id)))
+                            .text_color(p.mute)
+                            .hover(|d| d.text_color(p.text))
+                            .child(icon(IconName::X, 12., p.mute))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.close_tab(&close_id, false, cx)
+                            })),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.activate(&id);
+                        cx.notify();
+                    }))
+            }))
+            .child(
+                icon_btn("tab-new", IconName::Plus, 28., &p)
+                    .on_click(cx.listener(|this, _, window, cx| this.new_local(window, cx))),
+            );
 
         let confirm = self.confirm_close.clone().and_then(|id| {
             let name = self
@@ -1781,11 +1992,11 @@ impl RequaraApp {
             let (yes, _) = (id.clone(), id);
             Some(
                 h_flex()
-                    .px_6()
-                    .py_2()
-                    .gap_3()
-                    .bg(rgb(0xFAAD14).opacity(0.12))
-                    .text_sm()
+                    .px(px(24.))
+                    .py(px(8.))
+                    .gap(px(12.))
+                    .bg(p.warn.opacity(0.12))
+                    .text_size(FS)
                     .child(
                         div()
                             .flex_1()
@@ -1814,168 +2025,141 @@ impl RequaraApp {
         });
 
         let body: AnyElement = if self.opening.is_some() {
-            note("Opening request…", t.muted_foreground)
-                .p_6()
+            note("Opening request…", p.mute)
+                .p(px(24.))
                 .into_any_element()
         } else if self.editor().is_some() {
             self.render_editor(cx)
         } else {
             v_flex()
-                .p_10()
-                .gap_3()
-                .items_start()
+                .mt(px(80.))
+                .gap(px(10.))
+                .items_center()
                 .child(
                     div()
-                        .text_color(t.muted_foreground)
-                        .child("No request open. Pick one from Collections, or start a new one."),
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("No request open"),
                 )
                 .child(
-                    Button::new("empty-new")
-                        .primary()
-                        .label("New request")
+                    div()
+                        .text_color(p.dim)
+                        .child("Pick one from Collections, or start a new one."),
+                )
+                .child(
+                    btn("empty-new", Btn::Primary, false, &p)
+                        .child("New request")
                         .on_click(cx.listener(|this, _, window, cx| this.new_local(window, cx))),
                 )
                 .into_any_element()
         };
-        let t = cx.theme();
 
         v_flex()
             .flex_1()
             .h_full()
             .min_w_0()
-            .bg(t.background)
             .child(tabs)
             .children(confirm)
-            .children(
-                self.banner
-                    .clone()
-                    .map(|b| div().px_6().py_2().text_sm().text_color(t.danger).child(b)),
-            )
+            .children(self.banner.clone().map(|b| {
+                div()
+                    .px(px(24.))
+                    .py(px(8.))
+                    .text_size(FS)
+                    .text_color(p.err)
+                    .child(b)
+            }))
             .child(div().flex_1().min_h_0().child(body))
             .into_any_element()
     }
 
-    /// An underlined tab that changes something on the window.
+    /// A pill tab that changes something on the window.
     fn page_tab(
         id: &'static str,
         label: String,
         count: Option<String>,
         active: bool,
-        muted: Hsla,
+        p: &Pal,
         cx: &Context<Self>,
         on: impl Fn(&mut Self) + 'static,
     ) -> Stateful<Div> {
-        let primary: Hsla = rgb(PRIMARY).into();
-        h_flex()
-            .id(id)
-            .gap_1p5()
-            .mr_6()
-            .pb_2()
-            .text_sm()
-            .border_b_2()
-            .border_color(if active { primary } else { transparent_black() })
-            .when(active, |d| d.text_color(primary))
-            .hover(|d| d.text_color(primary))
-            .child(label)
-            .children(count.map(|c| div().text_xs().text_color(muted).child(c)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                on(this);
-                cx.notify();
-            }))
+        pill_tab(id, label, count, active, p).on_click(cx.listener(move |this, _, _, cx| {
+            on(this);
+            cx.notify();
+        }))
     }
 
-    /// An underlined tab that changes something on the active editor.
+    /// A pill tab that changes something on the active editor.
     fn tab(
         id: &'static str,
         label: String,
         count: Option<String>,
         active: bool,
-        muted: Hsla,
+        p: &Pal,
         cx: &Context<Self>,
         on: impl Fn(&mut Editor) + 'static,
     ) -> Stateful<Div> {
-        let primary: Hsla = rgb(PRIMARY).into();
-        h_flex()
-            .id(id)
-            .gap_1p5()
-            .mr_6()
-            .pb_2()
-            .text_sm()
-            .border_b_2()
-            .border_color(if active { primary } else { transparent_black() })
-            .when(active, |d| d.text_color(primary))
-            .hover(|d| d.text_color(primary))
-            .child(label)
-            .children(count.map(|c| div().text_xs().text_color(muted).child(c)))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(e) = this.editors.get_mut(this.active) {
-                    on(e);
-                }
-                cx.notify();
-            }))
+        pill_tab(id, label, count, active, p).on_click(cx.listener(move |this, _, _, cx| {
+            if let Some(e) = this.editors.get_mut(this.active) {
+                on(e);
+            }
+            cx.notify();
+        }))
     }
 
-    /// A segmented-control button that changes something on the active editor.
+    /// A segmented-control choice that changes something on the active editor.
     fn segment(
         id: SharedString,
         label: &str,
         active: bool,
         cx: &Context<Self>,
         on: impl Fn(&mut Editor) + 'static,
-    ) -> Button {
-        let b = Button::new(id)
-            .small()
-            .label(label.to_string())
+    ) -> Stateful<Div> {
+        let p = pal(cx);
+        pill_tab(id, label.to_string(), None, active, &p)
+            .h(px(24.))
+            .px(px(8.))
+            .text_size(FS_SM)
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(e) = this.editors.get_mut(this.active) {
                     on(e);
                 }
                 cx.notify();
-            }));
-        if active { b.outline() } else { b.ghost() }
+            }))
     }
 
+    /// The web's key/value table (`.rq-kv`): a quiet header, rows with a
+    /// bottom line, no column borders.
     fn render_kv_table(&self, e: &Editor, params: bool, cx: &Context<Self>) -> AnyElement {
-        let t = cx.theme();
+        let p = pal(cx);
         let rows = if params { &e.params } else { &e.headers };
         let last = rows.len().saturating_sub(1);
-        let cell = || {
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .h_full()
-                .px_1()
-                .border_l_1()
-                .border_color(t.border)
-        };
+        let cell = || h_flex().flex_1().min_w_0().h_full().px(px(10.));
         v_flex()
-            .rounded_lg()
-            .border_1()
-            .border_color(t.border)
-            .overflow_hidden()
             .child(
                 h_flex()
-                    .h(px(38.))
-                    .bg(t.muted)
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(t.muted_foreground)
-                    .child(div().w(px(44.)).flex_none())
-                    .children(["Key", "Value", "Description"].map(|h| cell().px_3().child(h)))
-                    .child(div().w(px(40.)).flex_none()),
+                    .h(px(30.))
+                    .border_b_1()
+                    .border_color(p.line)
+                    .text_size(FS_SM)
+                    .text_color(p.mute)
+                    .child(div().w(px(30.)).flex_none())
+                    .children(["Key", "Value", "Description"].map(|h| cell().child(h)))
+                    .child(div().w(px(34.)).flex_none()),
             )
             .children(rows.iter().enumerate().map(|(i, r)| {
                 let blank = i == last && r.is_blank(cx);
                 let dim = if r.enabled { 1. } else { 0.45 };
                 h_flex()
-                    .h(px(40.))
-                    .border_t_1()
-                    .border_color(t.border)
+                    .id(SharedString::from(format!("kv-{params}-{i}")))
+                    .group("kv")
+                    .h(px(34.))
+                    .border_b_1()
+                    .border_color(p.line)
                     .child(
                         h_flex()
-                            .w(px(44.))
+                            .w(px(30.))
                             .flex_none()
-                            .justify_center()
+                            .pl(px(6.))
                             .when(!blank, |d| {
                                 d.child(
                                     Checkbox::new(SharedString::from(format!(
@@ -2002,33 +2186,31 @@ impl RequaraApp {
                         cell()
                             .opacity(dim)
                             .font_family(MONO)
-                            .child(Input::new(&r.key).appearance(false)),
+                            .child(Input::new(&r.key).appearance(false).text_size(px(12.5))),
                     )
                     .child(
                         cell()
                             .opacity(dim)
                             .font_family(MONO)
-                            .child(Input::new(&r.value).appearance(false)),
+                            .child(Input::new(&r.value).appearance(false).text_size(px(12.5))),
                     )
                     .child(
                         cell()
-                            .text_color(t.muted_foreground)
-                            .child(Input::new(&r.desc).appearance(false)),
+                            .text_color(p.mute)
+                            .child(Input::new(&r.desc).appearance(false).text_size(px(12.5))),
                     )
                     .child(
                         h_flex()
-                            .w(px(40.))
+                            .w(px(34.))
                             .flex_none()
                             .justify_center()
                             .when(!blank, |d| {
                                 d.child(
                                     div()
                                         .id(SharedString::from(format!("kv-del-{params}-{i}")))
-                                        .px_2()
-                                        .text_xs()
-                                        .text_color(t.muted_foreground)
-                                        .hover(|d| d.text_color(t.danger))
-                                        .child("✕")
+                                        .invisible()
+                                        .group_hover("kv", |d| d.visible())
+                                        .child(icon(IconName::X, 13., p.mute))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             if let Some(e) = this.editors.get_mut(this.active) {
                                                 let rows = if params {
@@ -2062,80 +2244,118 @@ impl RequaraApp {
             (n > 0).then(|| n.to_string())
         };
 
-        // Breadcrumb · Save
+        let p = pal(cx);
+        let is_local = e.origin == Origin::Local;
+
+        // Where it lives, then its name as a title · Examples · Code · Save
+        let place = if is_local {
+            "My requests  /  Scratch".to_string()
+        } else {
+            let folder = if e.folder.is_empty() {
+                "Scratch".to_string()
+            } else {
+                e.folder.clone()
+            };
+            if folder == e.api {
+                e.api.clone()
+            } else {
+                format!("{}  /  {folder}", e.api)
+            }
+        };
+        let examples = (!is_local).then(|| self.render_examples_button(&e.id, &p, cx));
         let top = h_flex()
-            .gap_2()
+            .items_end()
+            .gap(px(6.))
+            .px(px(24.))
+            .pt(px(20.))
+            .pb(px(14.))
             .child(
-                h_flex()
+                v_flex()
                     .flex_1()
                     .min_w_0()
-                    .gap_2()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(e.api.clone())
-                    .child("/")
-                    .child(if e.folder.is_empty() {
-                        "Scratch".to_string()
-                    } else {
-                        e.folder.clone()
-                    })
-                    .child("/")
                     .child(
                         div()
-                            .w(px(320.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(t.foreground)
-                            .child(Input::new(&e.name).appearance(false)),
+                            .mb(px(3.))
+                            .text_size(FS_SM)
+                            .text_color(p.mute)
+                            .child(place),
+                    )
+                    .child(
+                        div().h(px(26.)).font_weight(FontWeight::SEMIBOLD).child(
+                            Input::new(&e.name)
+                                .appearance(false)
+                                .text_size(px(20.))
+                                .px_0(),
+                        ),
                     ),
             )
             .children(
                 e.notice
                     .clone()
-                    .map(|n| div().text_sm().text_color(t.danger).child(n)),
+                    .map(|n| div().text_size(FS).text_color(p.err).child(n)),
+            )
+            .children(examples)
+            .child(
+                btn("code", Btn::Ghost, false, &p)
+                    .child(icon(IconName::CodeXml, 15., p.mute))
+                    .child("Code")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_dialog(Dialog::Code, window, cx)
+                    })),
             )
             .child(
-                Button::new("save")
-                    .outline()
-                    .label("Save")
-                    .disabled(!dirty)
-                    .loading(e.saving)
+                btn("save", Btn::Secondary, false, &p)
+                    .when(!dirty, |d| d.opacity(0.45))
+                    .child(if e.saving { "Saving…" } else { "Save" })
+                    .child(
+                        div()
+                            .text_size(FS_XS)
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(p.mute)
+                            .child(if cfg!(target_os = "macos") {
+                                "⌘S"
+                            } else {
+                                "Ctrl S"
+                            }),
+                    )
                     .on_click(cx.listener(|this, _, _, cx| this.save_active(cx))),
             );
 
-        // Method · URL · Send
-        let method_color = method_color(&e.method);
+        // Method, address and Send as one field (`.rq-field`).
         let method_picker = div()
             .relative()
             .flex_none()
+            .h_full()
             .child(
                 h_flex()
                     .id("method")
-                    .w(px(120.))
-                    .h(px(40.))
-                    .px_3()
-                    .justify_between()
-                    .rounded_l_md()
-                    .border_1()
-                    .border_color(border)
+                    .h_full()
+                    .pl(px(12.))
+                    .pr(px(10.))
+                    .gap(px(6.))
+                    .border_r_1()
+                    .border_color(p.line2)
                     .font_family(MONO)
-                    .font_weight(FontWeight::BOLD)
-                    .text_sm()
-                    .text_color(method_color)
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_size(FS_SM)
+                    .text_color(method_color(&e.method))
+                    .hover(|d| d.bg(p.hover))
                     .child(e.method.clone())
-                    .child(div().text_xs().text_color(muted).child("▾"))
+                    .child(icon(IconName::ChevronDown, 12., p.mute))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Method, cx))),
             )
             .when(self.menu == Some(Menu::Method), |d| {
                 d.child(deferred(
-                    popup(border, t.popover)
-                        .top(px(44.))
+                    menu(&p)
+                        .top(px(38.))
                         .left_0()
-                        .w(px(120.))
+                        .w(px(140.))
                         .children(local::METHODS.map(|m| {
-                            menu_item(SharedString::from(format!("m-{m}")), t.list_active)
+                            menu_item(SharedString::from(format!("m-{m}")), &p)
                                 .font_family(MONO)
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(crate::app::method_color(m))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_size(FS_SM)
+                                .text_color(method_color(m))
                                 .child(m)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Some(e) = this.editors.get_mut(this.active) {
@@ -2147,56 +2367,83 @@ impl RequaraApp {
                         })),
                 ))
             });
-        let is_local = e.origin == Origin::Local;
-        let send = h_flex()
-            .relative()
-            .flex_none()
-            .gap_px()
+        let url_text = e.url.read(cx).value().to_string();
+        let vars: Vec<String> = url_text
+            .match_indices("{{")
+            .filter_map(|(i, _)| {
+                url_text[i..]
+                    .find("}}")
+                    .map(|j| url_text[i..i + j + 2].to_string())
+            })
+            .collect();
+        let field = h_flex()
+            .flex_1()
+            .min_w_0()
+            .h(px(36.))
+            .rounded(px(8.))
+            .bg(p.raise)
+            .border_1()
+            .border_color(p.line2)
+            .overflow_hidden()
+            .child(method_picker)
             .child(
-                Button::new("send")
-                    .primary()
-                    .large()
-                    .label("Send")
-                    .loading(e.result.is_loading())
-                    .on_click(cx.listener(|this, _, _, cx| this.send_active(cx))),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .px(px(4.))
+                    .font_family(MONO)
+                    .child(Input::new(&e.url).appearance(false)),
             )
+            .when(!vars.is_empty(), |d| {
+                d.child(
+                    div()
+                        .px(px(12.))
+                        .font_family(MONO)
+                        .text_size(px(11.5))
+                        .text_color(p.mute)
+                        .child(vars.join(" ")),
+                )
+            });
+        let sending = e.result.is_loading();
+        let more = div()
+            .relative()
             .child(
-                Button::new("send-more")
-                    .primary()
-                    .large()
-                    .label("▾")
+                icon_btn("send-more", IconName::Ellipsis, 32., &p)
+                    .h(px(36.))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::SendMore, cx))),
             )
             .when(self.menu == Some(Menu::SendMore), |d| {
                 let curl_doc = doc.clone();
                 d.child(deferred(
-                    popup(border, t.popover)
-                        .top(px(46.))
+                    menu(&p)
+                        .top(px(40.))
                         .right_0()
-                        .w(px(180.))
+                        .w(px(190.))
                         .child(
-                            menu_item("save-send", t.list_active)
+                            menu_item("save-send", &p)
+                                .when(!dirty, |d| d.opacity(0.45))
                                 .child("Save and send")
                                 .on_click(cx.listener(|this, _, _, cx| {
+                                    this.menu = None;
                                     this.save_active(cx);
                                     this.send_active(cx);
                                 })),
                         )
                         .child(
-                            menu_item("curl", t.list_active)
+                            menu_item("curl", &p)
                                 .child("Copy as cURL")
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(local::curl(
                                         &curl_doc,
                                     )));
                                     this.menu = None;
-                                    cx.notify();
+                                    this.toast("Copied as cURL", cx);
                                 })),
                         )
                         .when(is_local, |d| {
-                            d.child(
-                                menu_item("delete", t.list_active)
-                                    .text_color(t.danger)
+                            d.child(menu_sep(&p)).child(
+                                menu_item("delete", &p)
+                                    .text_color(p.err)
                                     .child("Delete request")
                                     .on_click(cx.listener(|this, _, _, cx| this.delete_local(cx))),
                             )
@@ -2204,55 +2451,65 @@ impl RequaraApp {
                 ))
             });
         let url_row = h_flex()
-            .gap_2()
+            .gap(px(8.))
+            .px(px(24.))
+            .pb(px(16.))
+            .child(field)
             .child(
-                h_flex().flex_1().min_w_0().child(method_picker).child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .font_family(MONO)
-                        .child(Input::new(&e.url).large()),
-                ),
+                btn("send", Btn::Primary, true, &p)
+                    .child(if sending { "Sending…" } else { "Send" })
+                    .child(
+                        div()
+                            .text_size(FS_XS)
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(white().opacity(0.7))
+                            .child(if cfg!(target_os = "macos") {
+                                "⌘↵"
+                            } else {
+                                "Ctrl ↵"
+                            }),
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.send_active(cx))),
             )
-            .child(send);
+            .child(more);
 
-        // Params · Authorization · Headers · Body · Scripts
+        // Params · Headers · Auth · Body · Scripts · Settings, as in the web app.
         let config_tabs = h_flex()
-            .border_b_1()
-            .border_color(border)
+            .gap(px(2.))
+            .mb(px(12.))
             .child(Self::tab(
                 "t-params",
                 "Params".into(),
                 count(&doc.params),
                 e.tab == ConfigTab::Params,
-                muted,
+                &p,
                 cx,
                 |e| e.tab = ConfigTab::Params,
-            ))
-            .child(Self::tab(
-                "t-auth",
-                "Authorization".into(),
-                None,
-                e.tab == ConfigTab::Auth,
-                muted,
-                cx,
-                |e| e.tab = ConfigTab::Auth,
             ))
             .child(Self::tab(
                 "t-headers",
                 "Headers".into(),
                 count(&doc.headers),
                 e.tab == ConfigTab::Headers,
-                muted,
+                &p,
                 cx,
                 |e| e.tab = ConfigTab::Headers,
+            ))
+            .child(Self::tab(
+                "t-auth",
+                "Auth".into(),
+                None,
+                e.tab == ConfigTab::Auth,
+                &p,
+                cx,
+                |e| e.tab = ConfigTab::Auth,
             ))
             .child(Self::tab(
                 "t-body",
                 "Body".into(),
                 None,
                 e.tab == ConfigTab::Body,
-                muted,
+                &p,
                 cx,
                 |e| e.tab = ConfigTab::Body,
             ))
@@ -2261,7 +2518,7 @@ impl RequaraApp {
                 "Scripts".into(),
                 None,
                 e.tab == ConfigTab::Scripts,
-                muted,
+                &p,
                 cx,
                 |e| e.tab = ConfigTab::Scripts,
             ))
@@ -2270,7 +2527,7 @@ impl RequaraApp {
                 "Settings".into(),
                 None,
                 e.tab == ConfigTab::Settings,
-                muted,
+                &p,
                 cx,
                 |e| e.tab = ConfigTab::Settings,
             ));
@@ -2309,26 +2566,19 @@ impl RequaraApp {
                     )
                     .when(self.menu == Some(Menu::AuthType), |d| {
                         d.child(deferred(
-                            popup(border, t.popover)
-                                .top(px(38.))
-                                .left_0()
-                                .w(px(520.))
-                                .children(local::AUTH_TYPES.map(|(kind, label)| {
-                                    menu_item(
-                                        SharedString::from(format!("auth-{kind}")),
-                                        t.list_active,
-                                    )
-                                    .child(label)
-                                    .on_click(cx.listener(
-                                        move |this, _, _, cx| {
+                            menu(&pal(cx)).top(px(38.)).left_0().w(px(520.)).children(
+                                local::AUTH_TYPES.map(|(kind, label)| {
+                                    menu_item(SharedString::from(format!("auth-{kind}")), &pal(cx))
+                                        .child(label)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
                                             if let Some(e) = this.editors.get_mut(this.active) {
                                                 e.auth_kind = kind.to_string();
                                             }
                                             this.menu = None;
                                             cx.notify();
-                                        },
-                                    ))
-                                })),
+                                        }))
+                                }),
+                            ),
                         ))
                     });
                 let fields: AnyElement = match e.auth_kind.as_str() {
@@ -2515,24 +2765,35 @@ impl RequaraApp {
             cx,
         );
 
+        // The editor and the response side by side.
         v_flex()
             .size_full()
+            .child(top)
+            .child(url_row)
             .child(
-                v_flex()
-                    .id("config")
-                    .h(relative(0.55))
-                    .flex_none()
-                    .px_6()
-                    .py_4()
-                    .gap_4()
-                    .overflow_y_scroll()
-                    .child(top)
-                    .child(url_row)
-                    .child(config_tabs)
-                    .child(panel),
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_start()
+                    .border_t_1()
+                    .border_color(p.line)
+                    .child(
+                        v_flex()
+                            .id("config")
+                            .w(relative(0.5))
+                            .h_full()
+                            .flex_none()
+                            .pl(px(24.))
+                            .pr(px(20.))
+                            .pt(px(10.))
+                            .pb(px(16.))
+                            .overflow_y_scroll()
+                            .child(config_tabs)
+                            .child(panel),
+                    )
+                    .child(div().w(px(1.)).h_full().flex_none().bg(p.line))
+                    .child(div().flex_1().min_w_0().h_full().child(response)),
             )
-            .child(div().h(px(1.)).flex_none().bg(border))
-            .child(div().flex_1().min_h_0().child(response))
             .into_any_element()
     }
 
@@ -2549,32 +2810,62 @@ impl RequaraApp {
         let passed = result.map_or(0, |r| r.tests.iter().filter(|t| t.pass).count());
         let total_tests = result.map_or(0, |r| r.tests.len());
 
+        let p = pal(cx);
+        let can_save_example = self.editor().is_some_and(|e| e.origin == Origin::Team);
         let meta: AnyElement = match &state {
-            Load::Loading => div()
-                .text_sm()
-                .text_color(muted)
-                .child("Sending request…")
-                .into_any_element(),
+            Load::Loading => div().text_color(p.dim).child("Sending…").into_any_element(),
             Load::Ready(r) => {
                 let body = r.body.clone();
+                let status = r.status;
                 h_flex()
-                    .gap_3()
-                    .child(status_tag(r.status, &r.status_text))
+                    .gap(px(12.))
+                    .child(status_label(r.status, &r.status_text, &p))
                     .child(
                         div()
-                            .text_sm()
-                            .text_color(muted)
+                            .text_color(p.mute)
                             .child(format!("{} ms", r.duration_ms)),
                     )
-                    .child(div().text_sm().text_color(muted).child(bytes(r.size_bytes)))
+                    .child(div().text_color(p.mute).child(bytes(r.size_bytes)))
                     .child(
-                        Button::new("copy-response")
-                            .ghost()
-                            .small()
-                            .label("Copy")
-                            .on_click(cx.listener(move |_, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(body.clone()))
-                            })),
+                        div()
+                            .relative()
+                            .child(icon_btn("resp-more", IconName::Ellipsis, 24., &p).on_click(
+                                cx.listener(|this, _, _, cx| {
+                                    this.toggle_menu(Menu::ResponseMore, cx)
+                                }),
+                            ))
+                            .when(self.menu == Some(Menu::ResponseMore), |d| {
+                                d.child(deferred(
+                                    menu(&p)
+                                        .top(px(28.))
+                                        .right_0()
+                                        .w(px(200.))
+                                        .child(
+                                            menu_item("copy-response", &p)
+                                                .child(icon(IconName::Copy, 14., p.mute))
+                                                .child("Copy response")
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.menu = None;
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(body.clone()),
+                                                    );
+                                                    this.toast("Response copied", cx);
+                                                })),
+                                        )
+                                        .when(can_save_example && status > 0, |d| {
+                                            d.child(
+                                                menu_item("save-example", &p)
+                                                    .child(div().w(px(14.)))
+                                                    .child("Save as example")
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.ask_example_name(window, cx)
+                                                        },
+                                                    )),
+                                            )
+                                        }),
+                                ))
+                            }),
                     )
                     .into_any_element()
             }
@@ -2582,14 +2873,13 @@ impl RequaraApp {
         };
 
         let tabs = h_flex()
-            .border_b_1()
-            .border_color(border)
+            .gap(px(2.))
             .child(Self::page_tab(
                 "r-body",
-                "Response".into(),
+                "Body".into(),
                 None,
                 current == RespTab::Body,
-                muted,
+                &p,
                 cx,
                 move |this| set(this, RespTab::Body),
             ))
@@ -2598,16 +2888,16 @@ impl RequaraApp {
                 "Headers".into(),
                 result.map(|r| r.headers.len().to_string()),
                 current == RespTab::Headers,
-                muted,
+                &p,
                 cx,
                 move |this| set(this, RespTab::Headers),
             ))
             .child(Self::page_tab(
                 "r-tests",
                 "Tests".into(),
-                (total_tests > 0).then(|| format!("{passed}/{total_tests} passed")),
+                (total_tests > 0).then(|| format!("{passed}/{total_tests}")),
                 current == RespTab::Tests,
-                muted,
+                &p,
                 cx,
                 move |this| set(this, RespTab::Tests),
             ))
@@ -2616,24 +2906,32 @@ impl RequaraApp {
                 "Timeline".into(),
                 None,
                 current == RespTab::Timeline,
-                muted,
+                &p,
                 cx,
                 move |this| set(this, RespTab::Timeline),
             ))
             .child(div().flex_1())
-            .child(div().pb_1p5().child(meta));
+            .child(meta);
 
         let empty = |text: &str| {
             div()
-                .pt_10()
+                .py(px(48.))
                 .w_full()
                 .text_center()
-                .text_sm()
-                .text_color(muted)
+                .text_size(FS)
+                .text_color(p.mute)
                 .child(text.to_string())
         };
         let content: AnyElement = match (&state, current) {
-            (Load::Idle, _) => empty("Send the request to see the response.").into_any_element(),
+            (Load::Idle, _) => h_flex()
+                .w_full()
+                .py(px(48.))
+                .justify_center()
+                .gap(px(6.))
+                .text_color(p.mute)
+                .child("Send the request to see the response.")
+                .child(kbd(if cfg!(target_os = "macos") { "⌘↵" } else { "Ctrl ↵" }, &p))
+                .into_any_element(),
             (Load::Loading, _) => div().h(px(140.)).rounded_lg().bg(t.muted).into_any_element(),
             (Load::Failed(err), _) => error_box("The request didn't complete", err, danger).into_any_element(),
             (Load::Ready(r), RespTab::Body) => match &r.error {
@@ -2768,10 +3066,11 @@ impl RequaraApp {
         v_flex()
             .id("response")
             .size_full()
-            .px_6()
-            .pt_3()
-            .pb_5()
-            .gap_3()
+            .pl(px(20.))
+            .pr(px(24.))
+            .pt(px(10.))
+            .pb(px(16.))
+            .gap(px(12.))
             .overflow_y_scroll()
             .child(tabs)
             .children(script_error.map(|s| {
@@ -2798,6 +3097,7 @@ impl RequaraApp {
             View::History => "Every request your team's server has sent for you.",
             View::Mocks => "Mock servers generated from your organization's API designs.",
             View::Environments => "Variables and encrypted secrets shared with your team.",
+            View::Monitors => "Collections run on a schedule, with an email when a test fails.",
             View::Requests => "",
         };
         v_flex()
@@ -2968,10 +3268,43 @@ impl Render for RequaraApp {
         }
         self.materialize_pages(window, cx);
         self.materialize_design(window, cx);
+        self.after_fetch(window, cx);
+        #[cfg(feature = "screenshot")]
+        if let Some(d) = self.shot_dialog.take() {
+            match d.as_str() {
+                "search" => self.open_dialog(Dialog::Search, window, cx),
+                "share" => self.open_dialog(Dialog::Share, window, cx),
+                "code" => self.open_dialog(Dialog::Code, window, cx),
+                "cookies" => self.open_dialog(Dialog::Cookies, window, cx),
+                "workspace" => self.menu = Some(Menu::Workspace),
+                "theme" => self.menu = Some(Menu::Theme),
+                "account" => self.menu = Some(Menu::Account),
+                _ => {}
+            }
+        }
+        #[cfg(feature = "screenshot")]
+        if self.shot_send.is_some() && self.editor().map(|e| &e.id) == self.shot_send.as_ref() {
+            self.shot_send = None;
+            self.send_active(cx);
+        }
+        if std::mem::take(&mut self.reload_org) {
+            self.load_organization(cx);
+            self.load_page(self.view, cx);
+        }
         // The component library re-applies its own theme (first frame, system
-        // light/dark changes); keep the web app's blue on top of it.
-        if cx.theme().primary != Hsla::from(rgb(PRIMARY)) {
-            apply_brand(cx);
+        // light/dark changes); keep the web app's colours on top of it.
+        if !brand_applied(cx) {
+            style::apply_brand(cx);
+        }
+        if self.view == View::Requests
+            && let Some(id) = self
+                .editor()
+                .filter(|e| e.origin == Origin::Team)
+                .map(|e| e.id.clone())
+            && !self.extras.examples.contains_key(&id)
+        {
+            self.extras.examples.insert(id.clone(), Load::Loading);
+            self.load_examples(id, cx);
         }
 
         let signed_in = self.client.is_some();
@@ -2982,21 +3315,26 @@ impl Render for RequaraApp {
             View::History => self.render_history(cx),
             View::Environments => self.render_environments(cx),
             View::Mocks => self.render_mocks(cx),
+            View::Monitors => self.render_monitors(cx),
             View::Design => self.render_design(cx),
             View::Docs => self.render_docs(cx),
         };
         let header = self.render_header(cx);
         let banner = self.render_banner(cx);
-        let sidebar = self.view.has_sidebar().then(|| self.render_sidebar(cx));
+        let sidebar = self.render_sidebar(cx);
         let sign_in = self.render_sign_in_panel(cx);
         let publish = self.render_publish_panel(cx);
         let console = self.render_console(cx);
-        let t = cx.theme();
+        let dialog = self.render_dialog(cx);
+        let toast = self.render_toast(cx);
+        let p = pal(cx);
         v_flex()
             .relative()
             .size_full()
-            .bg(t.background)
-            .text_color(t.foreground)
+            .bg(p.frame)
+            .text_color(p.text)
+            .font_family(SANS)
+            .text_size(FS)
             .on_action(cx.listener(|this, _: &SaveRequest, _, cx| {
                 if this.view == View::Requests {
                     this.save_active(cx);
@@ -3010,6 +3348,9 @@ impl Render for RequaraApp {
             .on_action(cx.listener(|this, _: &ToggleConsole, _, cx| {
                 this.console.toggle();
                 cx.notify();
+            }))
+            .on_action(cx.listener(|this, _: &OpenSearch, window, cx| {
+                this.open_dialog(Dialog::Search, window, cx);
             }))
             // Dragging the console's top edge resizes it.
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
@@ -3031,15 +3372,27 @@ impl Render for RequaraApp {
             .children(banner)
             .child(header)
             .child(
-                h_flex()
-                    .flex_1()
-                    .min_h_0()
-                    .children(sidebar)
-                    .child(div().flex_1().h_full().min_w_0().child(page)),
+                // The frame (top bar, sidebar) is one surface; pages sit on an inset canvas.
+                h_flex().flex_1().min_h_0().child(sidebar).child(
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .min_w_0()
+                        .mr(px(8.))
+                        .mb(px(8.))
+                        .rounded(px(12.))
+                        .border_1()
+                        .border_color(p.line)
+                        .bg(p.canvas)
+                        .overflow_hidden()
+                        .child(page),
+                ),
             )
             .child(console)
             .children(publish)
             .children(sign_in)
+            .children(dialog)
+            .children(toast)
     }
 }
 
@@ -3085,30 +3438,6 @@ fn dot(color: Hsla, size: f32) -> Div {
         .bg(color)
 }
 
-/// A dropdown panel; position it with `.top()`/`.left()`/`.right_0()`.
-fn popup(border: Hsla, bg: Hsla) -> Div {
-    v_flex()
-        .absolute()
-        .p_1()
-        .rounded_md()
-        .border_1()
-        .border_color(border)
-        .bg(bg)
-        .shadow_md()
-        .occlude()
-}
-
-fn menu_item(id: impl Into<ElementId>, hover: Hsla) -> Stateful<Div> {
-    h_flex()
-        .id(id)
-        .gap_2()
-        .px_2()
-        .py_1p5()
-        .rounded_sm()
-        .text_sm()
-        .hover(move |d| d.bg(hover))
-}
-
 fn note(text: impl Into<SharedString>, color: Hsla) -> Div {
     v_flex()
         .p_2()
@@ -3149,36 +3478,6 @@ fn pill(text: &str, bg: Hsla, fg: Hsla) -> impl IntoElement {
         .child(text.to_string())
 }
 
-/// Method colours from the web app (Ant Design's 7th shades).
-fn method_color(method: &str) -> Hsla {
-    match method {
-        "GET" => rgb(0x389E0D),
-        "POST" => rgb(0xD46B08),
-        "PUT" => rgb(0x0958D9),
-        "PATCH" => rgb(0x531DAB),
-        "DELETE" => rgb(0xCF1322),
-        _ => rgb(0x8C8C8C),
-    }
-    .into()
-}
-
-/// `width` 0 sizes to the text.
-fn method_badge(method: &str, width: f32) -> impl IntoElement {
-    let short = match method {
-        "DELETE" => "DEL",
-        "OPTIONS" => "OPT",
-        m => m,
-    };
-    div()
-        .when(width > 0., |d| d.w(px(width)))
-        .flex_none()
-        .text_size(px(11.))
-        .font_family(MONO)
-        .font_weight(FontWeight::BOLD)
-        .text_color(method_color(method))
-        .child(short.to_string())
-}
-
 fn status_tag(status: i64, text: &str) -> impl IntoElement {
     let color: Hsla = match status {
         0 => rgb(0xCF1322),
@@ -3212,7 +3511,7 @@ fn phase_color(name: &str) -> Hsla {
         "TLS handshake" => rgb(0x9254DE),
         "Request sent" => rgb(0x69B1FF),
         "Waiting (TTFB)" => rgb(0x52C41A),
-        _ => rgb(PRIMARY),
+        _ => rgb(0x3D8BFF),
     }
     .into()
 }
