@@ -202,9 +202,9 @@ export default function ResponsePane({ result: raw, sending, onCancel, onSaveExa
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: "10px 24px 16px 20px" }}>
-      {/* Same row as the request's tabs, so the two halves line up. */}
-      <div style={{ marginBottom: 12 }}>
+    <div className="rq-resp-pane" style={{ display: "flex", flexDirection: "column", height: "100%", padding: "10px 24px 16px 20px" }}>
+      {/* Tabs and the status share one row; the status wraps to its own row when the pane is too narrow. */}
+      <div className="rq-resp-head">
         <Tabs
           label="Response"
           value={tab}
@@ -219,7 +219,7 @@ export default function ResponsePane({ result: raw, sending, onCancel, onSaveExa
             { key: "timeline", label: "Timeline" },
           ]}
         />
-        <div style={{ display: "flex", alignItems: "center", gap: 10, whiteSpace: "nowrap", minHeight: 28, marginTop: 8 }}>{meta}</div>
+        <div className="rq-resp-meta">{meta}</div>
       </div>
       {result?.scriptError && !sending && (
         <div style={{ borderLeft: "2px solid var(--rq-warn)", padding: "2px 0 2px 10px", marginBottom: 12, color: "var(--rq-dim)", fontSize: 12.5 }}>{result.scriptError}</div>

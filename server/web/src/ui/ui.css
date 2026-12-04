@@ -421,3 +421,10 @@ a.rq-btn { text-decoration: none; }
 .rq-tabclose-x { display: none; }
 .rq-tabwrap--on .rq-tabclose-x, .rq-tabwrap:hover .rq-tabclose-x, .rq-tabwrap:focus-within .rq-tabclose-x { display: block; }
 .rq-tabwrap--on .rq-tabclose-dot, .rq-tabwrap:hover .rq-tabclose-dot, .rq-tabwrap:focus-within .rq-tabclose-dot { display: none; }
+
+/* Response header: tabs and status on one row when they fit; otherwise the status wraps below, right-aligned. */
+.rq-resp-pane { container: rqresp / inline-size; }
+.rq-resp-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 8px; margin-bottom: 12px; }
+.rq-resp-head > .rq-tabs { flex: 0 1 auto; min-width: 0; }
+.rq-resp-meta { display: flex; align-items: center; gap: 8px; white-space: nowrap; margin-left: auto; min-height: 28px; flex-shrink: 0; }
+@container rqresp (max-width: 560px) { .rq-resp-meta { gap: 6px; } }
