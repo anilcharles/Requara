@@ -19,6 +19,10 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 app_dir="${REQUARA_APP_DIR:-/Applications}"
 app="$app_dir/Requara.app"
 
+# A running copy must quit first: copying over its binary breaks its code pages.
+pkill -x requara 2>/dev/null || true
+sleep 1
+
 cd "$here"
 cargo build --release
 

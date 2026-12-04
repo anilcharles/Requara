@@ -107,7 +107,7 @@ fn main() {
         app::apply_theme(pref, None, cx);
         app::bind_keys(cx);
 
-        let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
+        let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(960.), px(600.))),

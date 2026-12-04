@@ -1312,7 +1312,7 @@ impl RequaraApp {
         cx.notify();
     }
 
-    fn render_header(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_header(&mut self, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
         let p = pal(cx);
         let signed_in = self.client.is_some();
 
@@ -1381,8 +1381,7 @@ impl RequaraApp {
                 d.child(deferred(m))
             });
         let brand = h_flex()
-            .w(px(234.))
-            .flex_none()
+            .flex_1()
             .gap(px(6.))
             .min_w_0()
             .child(
@@ -1398,33 +1397,6 @@ impl RequaraApp {
             )
             .child(div().flex_1())
             .child(ws_menu);
-
-        // ----- search -----
-        let search = h_flex()
-            .id("search")
-            .w(px(360.))
-            .h(px(28.))
-            .px(px(10.))
-            .gap(px(8.))
-            .rounded(px(7.))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.raise)
-            .text_size(FS)
-            .text_color(p.mute)
-            .child(icon(IconName::Search, 14., p.mute))
-            .child(div().flex_1().child("Search requests and APIs"))
-            .child(kbd(
-                if cfg!(target_os = "macos") {
-                    "⌘K"
-                } else {
-                    "Ctrl K"
-                },
-                &p,
-            ))
-            .on_click(
-                cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Search, window, cx)),
-            );
 
         // ----- environment -----
         let envs: Vec<_> = self
@@ -1544,18 +1516,27 @@ impl RequaraApp {
             )
             .when(self.menu == Some(Menu::More), |d| {
                 d.child(deferred(
-                    menu(&p).top(px(32.)).right_0().w(px(190.)).child(
-                        menu_item("more-settings", &p)
-                            .child("Settings")
-                            .on_click(cx.listener(|this, _, _, cx| {
+                    menu(&p)
+                        .top(px(32.))
+                        .right_0()
+                        .w(px(190.))
+                        .child(menu_item("more-console", &p).child("Console").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.menu = None;
+                                this.console.toggle();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(menu_item("more-settings", &p).child("Settings").on_click(
+                            cx.listener(|this, _, _, cx| {
                                 this.menu = None;
                                 this.view = View::Requests;
                                 if let Some(e) = this.editors.get_mut(this.active) {
                                     e.tab = ConfigTab::Settings;
                                 }
                                 cx.notify();
-                            })),
-                    ),
+                            }),
+                        )),
                 ))
             });
 
@@ -1664,22 +1645,17 @@ impl RequaraApp {
                 d.child(deferred(m))
             });
 
-        h_flex()
-            .h(px(tokens::size::TOPBAR))
+        // The top bar's right cluster now sits on the chrome row; the brand goes in the sidebar.
+        let right = h_flex()
             .flex_none()
-            .pl(px(14.))
-            .pr(px(12.))
-            .gap(px(12.))
-            .bg(p.frame)
-            .child(brand)
-            .child(search)
-            .child(div().flex_1())
+            .gap(px(8.))
+            .items_center()
             .children(env_picker)
             .child(theme_menu)
             .child(share)
             .child(more)
-            .child(account)
-            .into_any_element()
+            .child(account);
+        (brand.into_any_element(), right.into_any_element())
     }
 
     // ----- Collections sidebar -----
@@ -1977,19 +1953,17 @@ impl RequaraApp {
 
     // ----- Requests: tabs, editor, response -----
 
-    fn render_requests(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    /// The open-request tabs, on the chrome row beside the right cluster.
+    fn render_open_tabs(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let active_id = self.editor().map(|e| e.id.clone());
-
         // Open requests: soft pills on the canvas, like the web app.
         let tabs = h_flex()
             .id("open-tabs")
-            .h(px(42.))
+            .h(px(44.))
             .flex_none()
             .gap(px(4.))
-            .px(px(14.))
-            .border_b_1()
-            .border_color(p.line)
+            .px(px(0.))
             .overflow_x_scroll()
             .children(self.editors.iter().map(|e| {
                 let active = Some(&e.id) == active_id.as_ref();
@@ -2021,6 +1995,11 @@ impl RequaraApp {
                 icon_btn("tab-new", IconName::Plus, 28., &p)
                     .on_click(cx.listener(|this, _, window, cx| this.new_local(window, cx))),
             );
+        tabs.into_any_element()
+    }
+
+    fn render_requests(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = pal(cx);
 
         let confirm = self.confirm_close.clone().and_then(|id| {
             let name = self
@@ -2100,7 +2079,6 @@ impl RequaraApp {
             .flex_1()
             .h_full()
             .min_w_0()
-            .child(tabs)
             .children(confirm)
             .children(self.banner.clone().map(|b| {
                 div()
@@ -2492,28 +2470,16 @@ impl RequaraApp {
                         }),
                 ))
             });
-        let url_row = h_flex()
-            .gap(px(8.))
-            .px(px(24.))
-            .pb(px(16.))
-            .child(field)
-            .child(
-                btn("send", Btn::Primary, true, &p)
-                    .child(if sending { "Sending…" } else { "Send" })
-                    .child(
-                        div()
-                            .text_size(FS_XS)
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(p.on_accent.opacity(0.7))
-                            .child(if cfg!(target_os = "macos") {
-                                "⌘↵"
-                            } else {
-                                "Ctrl ↵"
-                            }),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.send_active(cx))),
-            )
-            .child(more);
+        // Send sits inside the URL field, on its right (design: one rounded field).
+        let send = btn("send", Btn::Primary, false, &p)
+            .h(px(28.))
+            .mr(px(4.))
+            .px(px(12.))
+            .gap(px(6.))
+            .child(icon(IconName::Send, 13., p.on_accent))
+            .child(if sending { "Sending…" } else { "Send" })
+            .on_click(cx.listener(|this, _, _, cx| this.send_active(cx)));
+        let url_row = h_flex().px(px(24.)).pb(px(16.)).child(field.child(send));
 
         // Params · Headers · Auth · Body · Scripts · Settings, as in the web app.
         let config_tabs = h_flex()
@@ -2563,7 +2529,9 @@ impl RequaraApp {
                 &p,
                 cx,
                 |e| e.tab = ConfigTab::Scripts,
-            ));
+            ))
+            .child(div().flex_1())
+            .child(more);
 
         let panel: AnyElement = match e.tab {
             ConfigTab::Params => self.render_kv_table(e, true, cx),
@@ -3357,15 +3325,51 @@ impl Render for RequaraApp {
             View::Design => self.render_design(cx),
             View::Docs => self.render_docs(cx),
         };
-        let header = self.render_header(cx);
+        let (brand, right) = self.render_header(cx);
         let banner = self.render_banner(cx);
-        let sidebar = self.render_sidebar(cx);
+        let sidebar_body = self.render_sidebar(cx);
         let sign_in = self.render_sign_in_panel(cx);
         let publish = self.render_publish_panel(cx);
         let console = self.render_console(cx);
         let dialog = self.render_dialog(cx);
         let toast = self.render_toast(cx);
         let p = pal(cx);
+        let search_btn = icon_btn("search-open", IconName::Search, 28., &p).on_click(
+            cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Search, window, cx)),
+        );
+        let open_tabs = if self.view == View::Requests {
+            self.render_open_tabs(cx)
+        } else {
+            div().into_any_element()
+        };
+        // The sidebar runs the full height: brand and search at its top.
+        let sidebar = v_flex()
+            .w(px(tokens::size::SIDEBAR))
+            .h_full()
+            .flex_none()
+            .bg(p.frame)
+            .child(
+                h_flex()
+                    .h(px(44.))
+                    .flex_none()
+                    .pl(px(12.))
+                    .pr(px(8.))
+                    .items_center()
+                    .gap(px(6.))
+                    .child(brand)
+                    .child(search_btn),
+            )
+            .child(div().flex_1().min_h_0().child(sidebar_body));
+        // The chrome row: open-request tabs, then the right cluster.
+        let chrome = h_flex()
+            .h(px(44.))
+            .flex_none()
+            .pl(px(12.))
+            .pr(px(12.))
+            .gap(px(8.))
+            .items_center()
+            .child(div().flex_1().min_w_0().h_full().child(open_tabs))
+            .child(right);
         v_flex()
             .relative()
             .size_full()
@@ -3408,25 +3412,25 @@ impl Render for RequaraApp {
                 }),
             )
             .children(banner)
-            .child(header)
             .child(
-                // The frame (top bar, sidebar) is one surface; pages sit on an inset canvas.
+                // The sidebar runs the full height; the chrome row and the inset card sit beside it.
                 h_flex().flex_1().min_h_0().child(sidebar).child(
-                    div()
-                        .flex_1()
-                        .h_full()
-                        .min_w_0()
-                        .mr(px(8.))
-                        .mb(px(8.))
-                        .rounded(px(12.))
-                        .border_1()
-                        .border_color(p.line2)
-                        .bg(p.canvas)
-                        .overflow_hidden()
-                        .child(page),
+                    v_flex().flex_1().h_full().min_w_0().child(chrome).child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .mx(px(8.))
+                            .mb(px(8.))
+                            .rounded(px(12.))
+                            .border_1()
+                            .border_color(p.line2)
+                            .bg(p.canvas)
+                            .overflow_hidden()
+                            .child(page),
+                    ),
                 ),
             )
-            .child(console)
+            .children(self.console.open.then_some(console))
             .children(publish)
             .children(sign_in)
             .children(dialog)
