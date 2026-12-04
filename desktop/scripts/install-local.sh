@@ -10,6 +10,7 @@
 #                          the first "Apple Development" identity is used.
 #                          With none (CI), the app is signed ad hoc.
 #   REQUARA_APP_DIR        where to install (default /Applications).
+#   REQUARA_FEATURES       extra cargo features (e.g. screenshot).
 #
 # Hardened runtime is on for stable identities. Set REQUARA_NO_RUNTIME=1 to
 # drop it for local builds.
@@ -24,7 +25,7 @@ pkill -x requara 2>/dev/null || true
 sleep 1
 
 cd "$here"
-cargo build --release
+cargo build --release ${REQUARA_FEATURES:+--features "$REQUARA_FEATURES"}
 
 identity="${REQUARA_SIGN_IDENTITY:-}"
 if [ -z "$identity" ]; then

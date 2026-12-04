@@ -2421,6 +2421,8 @@ impl RequaraApp {
                                 Input::new(&e.name)
                                     .appearance(false)
                                     .text_size(px(24.))
+                                    .line_height(px(32.))
+                                    .h(px(36.))
                                     .px_0(),
                             ),
                     )
