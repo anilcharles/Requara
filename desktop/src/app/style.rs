@@ -11,12 +11,45 @@ use super::tokens::{self, Tokens};
 
 pub use gpui_kit::assets::IconName;
 
+/// UI zoom, in percent (80..=150). Every `px` in the app goes through it, so
+/// Cmd+= / Cmd+- / Cmd+0 scale the whole interface like zooming a web page.
+static ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+
+pub const ZOOM_MIN: u32 = 80;
+pub const ZOOM_MAX: u32 = 150;
+
+pub fn zoom() -> f32 {
+    ZOOM.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.
+}
+
+pub fn zoom_percent() -> u32 {
+    ZOOM.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Sets the zoom (clamped, snapped to 10% steps); returns the value used.
+pub fn set_zoom_percent(v: u32) -> u32 {
+    let v = (v.clamp(ZOOM_MIN, ZOOM_MAX) + 5) / 10 * 10;
+    ZOOM.store(v, std::sync::atomic::Ordering::Relaxed);
+    v
+}
+
+/// A length in design pixels, scaled by the UI zoom.
+pub fn px(v: f32) -> Pixels {
+    gpui_kit::px(v * zoom())
+}
+
 /// Body text, like the web's 13px.
-pub const FS: Pixels = px(13.);
+pub fn fs() -> Pixels {
+    px(13.)
+}
 /// Secondary text: captions, counts, table headers.
-pub const FS_SM: Pixels = px(12.);
+pub fn fs_sm() -> Pixels {
+    px(12.)
+}
 /// The smallest text: method badges, versions.
-pub const FS_XS: Pixels = px(11.);
+pub fn fs_xs() -> Pixels {
+    px(11.)
+}
 
 pub const SANS: &str = "Plus Jakarta Sans";
 pub const MONO: &str = "JetBrains Mono";
@@ -99,6 +132,13 @@ pub struct Pal {
     pub ok: Hsla,
     pub warn: Hsla,
     pub err: Hsla,
+    /// The design's subtle line, the URL field fill, line numbers, punctuation.
+    pub hairline: Hsla,
+    pub field: Hsla,
+    /// Selected sub-tab fill (`--sel`).
+    pub sel: Hsla,
+    pub lnum: Hsla,
+    pub punct: Hsla,
 }
 
 /// Set by `apply_brand`, so helpers without a context can pick the theme's tokens.
@@ -141,6 +181,11 @@ impl Pal {
             ok: c(t.ok),
             warn: c(t.warn),
             err: c(t.err),
+            hairline: tokens::hairline(dark),
+            field: tokens::field(dark),
+            sel: tokens::sel(dark),
+            lnum: tokens::lnum(dark),
+            punct: c(t.syn_punct),
         }
     }
 
@@ -210,7 +255,7 @@ pub fn apply_brand(cx: &mut App) {
         // Also the rem size. The components draw their text at 0.875rem, so
         // this makes inputs, buttons and `text_sm` the web's 13px.
         theme.font_size = px(13. / 0.875);
-        theme.mono_font_size = FS;
+        theme.mono_font_size = fs();
         theme.radius = px(tokens::radius::MD);
         theme.radius_lg = px(tokens::radius::LG);
         theme.shadow = true;
@@ -346,9 +391,21 @@ pub fn row(id: impl Into<ElementId>, selected: bool, p: &Pal) -> Stateful<Div> {
         .px(px(10.))
         .gap(px(10.))
         .rounded(px(7.))
-        .text_size(FS)
+        .text_size(fs())
         .text_color(if selected { p.text } else { p.dim })
-        .when(selected, |d| d.bg(p.raise).font_weight(FontWeight::BOLD))
+        // Design: white with a hairline ring in light, white at 9% in dark.
+        .border_1()
+        .border_color(if selected {
+            p.hairline
+        } else {
+            transparent_black()
+        })
+        .when(selected, |d| {
+            d.bg(p.sel_chrome)
+                .text_color(p.text)
+                .font_weight(FontWeight::BOLD)
+                .shadow_xs()
+        })
         .when(!selected, |d| d.hover(move |d| d.bg(hover)))
 }
 
@@ -375,19 +432,55 @@ pub fn pill_tab(
         } else {
             transparent_black()
         })
-        .text_size(FS)
+        .text_size(fs())
         .font_weight(if selected {
             FontWeight::SEMIBOLD
         } else {
             FontWeight::MEDIUM
         })
         .text_color(if selected { p.text } else { p.dim })
-        .when(selected, |d| d.bg(p.sel_chrome))
+        .when(selected, |d| d.bg(p.sel))
         .when(!selected, |d| d.hover(move |d| d.bg(hover)))
         .child(label.into())
         .children(count.map(|c| {
             div()
-                .text_size(FS_XS)
+                .text_size(fs_xs())
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(p.mute)
+                .child(c)
+        }))
+}
+
+/// A request or response sub-tab (design: padding 5px 10px, radius 8, the
+/// count right after the label at 11.5px, faint).
+pub fn sub_tab(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    count: Option<String>,
+    selected: bool,
+    p: &Pal,
+) -> Stateful<Div> {
+    let hover = p.state_hover;
+    h_flex()
+        .id(id)
+        .flex_none()
+        .h(px(26.))
+        .px(px(10.))
+        .gap(px(4.))
+        .rounded(px(8.))
+        .text_size(fs())
+        .font_weight(if selected {
+            FontWeight::BOLD
+        } else {
+            FontWeight::MEDIUM
+        })
+        .text_color(if selected { p.text } else { p.dim })
+        .when(selected, |d| d.bg(p.sel))
+        .when(!selected, |d| d.hover(move |d| d.bg(hover)))
+        .child(label.into())
+        .children(count.map(|c| {
+            div()
+                .text_size(px(11.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.mute)
                 .child(c)
@@ -425,7 +518,7 @@ pub fn btn(id: impl Into<ElementId>, kind: Btn, large: bool, p: &Pal) -> Statefu
             transparent_black()
         })
         .bg(bg)
-        .text_size(FS)
+        .text_size(fs())
         .font_weight(FontWeight::MEDIUM)
         .text_color(fg)
         .hover(move |d| {
@@ -463,7 +556,7 @@ pub fn menu(p: &Pal) -> Div {
         .border_color(p.line2)
         .bg(p.popover)
         .shadow_lg()
-        .text_size(FS)
+        .text_size(fs())
         .text_color(p.text)
         .occlude()
 }
@@ -508,7 +601,7 @@ pub fn dialog(width: f32, p: &Pal) -> Div {
         .border_color(p.line2)
         .bg(p.popover)
         .shadow_lg()
-        .text_size(FS)
+        .text_size(fs())
         .text_color(p.text)
         .occlude()
 }
@@ -560,13 +653,20 @@ pub fn short_method(method: &str) -> &str {
     }
 }
 
-/// The method in the collections tree and tabs: 11px Geist Mono 600, coloured.
+/// The method in the collections tree and tabs: the UI sans at 800, 10px,
+/// coloured. With a width, it sits right-aligned in that column so the names
+/// after it line up (design: 40px in the tree).
 pub fn method_badge(method: &str, width: f32) -> Div {
+    method_label(method, 10.).when(width > 0., |d| d.w(px(width)).text_right())
+}
+
+/// A method label at any size (12px in the URL bar). GPUI has no letter
+/// spacing, so the design's 0.08em tracking is not drawn.
+pub fn method_label(method: &str, size: f32) -> Div {
     div()
-        .when(width > 0., |d| d.w(px(width)))
         .flex_none()
-        .text_size(px(10.))
-        .font_family(MONO)
+        .text_size(px(size))
+        .font_family(SANS)
         .font_weight(FontWeight::EXTRA_BOLD)
         .text_color(method_color(method))
         .child(short_method(method).to_string())

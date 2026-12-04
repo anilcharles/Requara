@@ -29,6 +29,7 @@ gpui_kit::assets::icon_assets!(
         CodeXml,
         Cookie,
         Copy,
+        Download,
         Ellipsis,
         Funnel,
         Layers,
@@ -44,6 +45,7 @@ gpui_kit::assets::icon_assets!(
         Send,
         Settings,
         SlidersHorizontal,
+        SlidersVertical,
         SquareTerminal,
         Sun,
         Trash,
@@ -57,6 +59,14 @@ struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        // The design's History icon (Lucide "history", ISC licence), not in the kit.
+        if path == "icons/history.svg" {
+            return Ok(Some(
+                include_bytes!("../assets/icons/history.svg")
+                    .as_slice()
+                    .into(),
+            ));
+        }
         if let Some(bytes) = ExtraIcons.load(path)? {
             return Ok(Some(bytes));
         }
@@ -105,6 +115,7 @@ fn main() {
     gpui_kit::application().with_assets(AppAssets).run(|cx| {
         gpui_kit::init(cx);
         app::load_fonts(cx);
+        app::init_zoom(cx);
         // Dark by default like the web app, or what was picked in the theme menu.
         let pref = app::ThemePref::parse(settings::Settings::load().theme.as_deref());
         app::apply_theme(pref, None, cx);

@@ -13,6 +13,9 @@ pub struct Settings {
     /// "dark" (the default), "light" or "system", as in the web app's theme menu.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme: Option<String>,
+    /// UI zoom in percent, 80 to 150 (100 when unset).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<u32>,
 }
 
 fn path() -> Option<PathBuf> {

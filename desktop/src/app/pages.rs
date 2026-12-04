@@ -813,12 +813,14 @@ impl RequaraApp {
                                 })),
                         ),
                 )
-                .child(div().flex_1().min_h_0().child(self.render_response(
-                    &p.history_detail,
-                    p.history_tab,
-                    |this, tab| this.pages.history_tab = tab,
-                    cx,
-                )))
+                .child(div().flex_1().min_h_0().px(px(20.)).pt(px(10.)).child(
+                    self.render_response(
+                        &p.history_detail,
+                        p.history_tab,
+                        |this, tab| this.pages.history_tab = tab,
+                        cx,
+                    ),
+                ))
         });
 
         h_flex()

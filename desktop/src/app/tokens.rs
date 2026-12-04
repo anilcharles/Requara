@@ -109,12 +109,12 @@ pub const LIGHT: Tokens = Tokens {
     ok: hex(0x166534),
     warn: hex(0x92400E),
     err: hex(0xB91C1C),
-    m_get: hex(0x166534),
-    m_post: hex(0x9A3412),
-    m_patch: hex(0x155E75),
-    m_delete: hex(0xB91C1C),
+    m_get: hex(0x15803D),
+    m_post: hex(0xB45309),
+    m_patch: hex(0x0E7490),
+    m_delete: hex(0xDC2626),
     syn_key: hex(0x1D5FD6),
-    syn_string: hex(0x166534),
+    syn_string: hex(0x15803D),
     syn_number: hex(0xB45309),
     syn_punct: hex(0x71717A),
     syn_var: hex(0x1D5FD6),
@@ -161,4 +161,40 @@ pub mod radius {
     pub const SM: f32 = 6.;
     pub const MD: f32 = 8.;
     pub const LG: f32 = 12.;
+}
+
+/// The design's subtle line (`--line` in Main.dc.html): the URL field outline.
+pub fn hairline(dark: bool) -> Hsla {
+    if dark {
+        rgba(0xFFFFFF12).into()
+    } else {
+        rgba(0x0000001A).into()
+    }
+}
+
+/// The selected sub-tab fill (`--sel` in Main.dc.html).
+pub fn sel(dark: bool) -> Hsla {
+    if dark {
+        rgba(0xFFFFFF14).into()
+    } else {
+        rgba(0x00000014).into()
+    }
+}
+
+/// The URL field fill (`--field`).
+pub fn field(dark: bool) -> Hsla {
+    if dark {
+        rgba(0xFFFFFF0B).into()
+    } else {
+        rgba(0x0000000A).into()
+    }
+}
+
+/// JSON viewer line numbers (`--lnum`).
+pub fn lnum(dark: bool) -> Hsla {
+    if dark {
+        rgb(0x55555B).into()
+    } else {
+        rgb(0xB4B4BB).into()
+    }
 }
