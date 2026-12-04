@@ -15,6 +15,59 @@ mod time;
 
 use gpui_kit::*;
 
+// Icons beyond the component library's default set (Lucide, ISC licence).
+gpui_kit::assets::icon_assets!(
+    ExtraIcons,
+    [
+        Activity,
+        BookOpen,
+        Boxes,
+        Check,
+        ChevronDown,
+        ChevronRight,
+        CodeXml,
+        Cookie,
+        Copy,
+        Ellipsis,
+        Funnel,
+        LogOut,
+        Monitor,
+        Moon,
+        PencilRuler,
+        Play,
+        Plus,
+        RotateCcwClock,
+        Search,
+        Send,
+        Settings,
+        SlidersHorizontal,
+        SquareTerminal,
+        Sun,
+        Trash,
+        UserPlus,
+        X
+    ]
+);
+
+/// The component library's icons plus the extra ones above.
+struct AppAssets;
+
+impl AssetSource for AppAssets {
+    fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        if let Some(bytes) = ExtraIcons.load(path)? {
+            return Ok(Some(bytes));
+        }
+        gpui_kit::assets::Assets.load(path)
+    }
+    fn list(&self, path: &str) -> Result<Vec<SharedString>> {
+        let mut paths = gpui_kit::assets::Assets.list(path)?;
+        paths.extend(ExtraIcons.list(path)?);
+        paths.sort();
+        paths.dedup();
+        Ok(paths)
+    }
+}
+
 /// Writes panics to ~/Library/Logs/Requara/crash.log (or the platform's cache
 /// dir), since a windowed app has no terminal to print them to.
 fn log_panics() {
@@ -46,54 +99,53 @@ fn log_panics() {
 
 fn main() {
     log_panics();
-    gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
-        .run(|cx| {
-            gpui_kit::init(cx);
-            // Light or dark with the system, like the web app; same blue as the web app.
-            gpui_kit::component::Theme::sync_system_appearance(None, cx);
-            app::apply_brand(cx);
-            app::bind_keys(cx);
+    gpui_kit::application().with_assets(AppAssets).run(|cx| {
+        gpui_kit::init(cx);
+        app::load_fonts(cx);
+        // Dark by default like the web app, or what was picked in the theme menu.
+        let pref = app::ThemePref::parse(settings::Settings::load().theme.as_deref());
+        app::apply_theme(pref, None, cx);
+        app::bind_keys(cx);
 
-            let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::Windowed(bounds)),
-                window_min_size: Some(size(px(960.), px(600.))),
-                titlebar: Some(TitlebarOptions {
-                    title: Some("Requara".into()),
-                    ..Default::default()
-                }),
+        let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            window_min_size: Some(size(px(960.), px(600.))),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Requara".into()),
                 ..Default::default()
-            };
-            #[allow(unused_variables)]
-            let (handle, view) = gpui_kit::open_window(options, cx, |window, cx| {
-                cx.new(|cx| app::RequaraApp::new(window, cx))
-            })
-            .expect("failed to open the Requara window");
-            cx.activate(true);
+            }),
+            ..Default::default()
+        };
+        #[allow(unused_variables)]
+        let (handle, view) = gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| app::RequaraApp::new(window, cx))
+        })
+        .expect("failed to open the Requara window");
+        cx.activate(true);
 
-            #[cfg(feature = "screenshot")]
-            if let Ok(path) = std::env::var("REQUARA_SHOT") {
-                view.update(cx, |app, cx| app.shot_setup(cx));
-                cx.spawn(async move |cx| {
-                    let wait = std::env::var("REQUARA_SHOT_WAIT")
-                        .ok()
-                        .and_then(|s| s.parse().ok())
-                        .unwrap_or(3);
-                    cx.background_executor()
-                        .timer(std::time::Duration::from_secs(wait))
-                        .await;
-                    match cx.update_window(handle, |_, window, _| window.render_to_image()) {
-                        Ok(Ok(image)) => match image.save(&path) {
-                            Ok(()) => eprintln!("screenshot saved to {path}"),
-                            Err(e) => eprintln!("couldn't save the screenshot: {e}"),
-                        },
-                        Ok(Err(e)) => eprintln!("couldn't render the window: {e:#}"),
-                        Err(e) => eprintln!("the window is gone: {e:#}"),
-                    }
-                    std::process::exit(0);
-                })
-                .detach();
-            }
-        });
+        #[cfg(feature = "screenshot")]
+        if let Ok(path) = std::env::var("REQUARA_SHOT") {
+            view.update(cx, |app, cx| app.shot_setup(cx));
+            cx.spawn(async move |cx| {
+                let wait = std::env::var("REQUARA_SHOT_WAIT")
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(3);
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(wait))
+                    .await;
+                match cx.update_window(handle, |_, window, _| window.render_to_image()) {
+                    Ok(Ok(image)) => match image.save(&path) {
+                        Ok(()) => eprintln!("screenshot saved to {path}"),
+                        Err(e) => eprintln!("couldn't save the screenshot: {e}"),
+                    },
+                    Ok(Err(e)) => eprintln!("couldn't render the window: {e:#}"),
+                    Err(e) => eprintln!("the window is gone: {e:#}"),
+                }
+                std::process::exit(0);
+            })
+            .detach();
+        }
+    });
 }

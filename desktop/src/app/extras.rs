@@ -1,0 +1,2190 @@
+//! What the web app has around the request editor: search (⌘K), Share
+//! (members and invites), Code (the request in other languages), Cookies,
+//! Monitors and Examples (saved responses).
+
+use super::*;
+use crate::api::{Cookie, Example, Member, Monitor, MonitorRun, SearchHit};
+
+/// Languages of the Code dialog, as in the web app.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Lang {
+    Curl,
+    Fetch,
+    Python,
+    Go,
+    Httpie,
+}
+
+impl Lang {
+    const ALL: [Lang; 5] = [
+        Lang::Curl,
+        Lang::Fetch,
+        Lang::Python,
+        Lang::Go,
+        Lang::Httpie,
+    ];
+    fn label(self) -> &'static str {
+        match self {
+            Lang::Curl => "cURL",
+            Lang::Fetch => "JavaScript",
+            Lang::Python => "Python",
+            Lang::Go => "Go",
+            Lang::Httpie => "HTTPie",
+        }
+    }
+}
+
+/// Monitor schedules, as in the web app.
+const INTERVALS: [(i64, &str); 6] = [
+    (5, "Every 5 minutes"),
+    (15, "Every 15 minutes"),
+    (60, "Every hour"),
+    (360, "Every 6 hours"),
+    (1440, "Every day"),
+    (10080, "Every week"),
+];
+
+/// Pages of the Search dialog that need no server.
+const PAGES: [(View, &str); 6] = [
+    (View::Requests, "Workspace"),
+    (View::Apis, "Catalog"),
+    (View::History, "Sent requests"),
+    (View::Mocks, "Live mocks"),
+    (View::Environments, "Variables"),
+    (View::Monitors, "Scheduled runs"),
+];
+
+/// The New monitor form.
+pub(super) struct MonitorForm {
+    name: Entity<InputState>,
+    notify: Entity<InputState>,
+    target: Option<String>,
+    env: Option<String>,
+    interval: i64,
+    /// Which picker is open: "target", "env" or "interval".
+    open: Option<&'static str>,
+    error: Option<String>,
+    saving: bool,
+}
+
+pub(super) struct Extras {
+    search: Entity<InputState>,
+    hits: Load<Vec<SearchHit>>,
+    hit: usize,
+    search_seq: u64,
+
+    members: Load<Vec<Member>>,
+    invite_email: Entity<InputState>,
+    invite_role: &'static str,
+    member_menu: Option<String>,
+    share_error: Option<String>,
+
+    code_lang: Lang,
+
+    cookies: Load<Vec<Cookie>>,
+
+    monitors: Load<Vec<Monitor>>,
+    monitor_form: Option<MonitorForm>,
+    /// The runs of one monitor: id, name, runs.
+    runs: Option<(String, String, Load<Vec<MonitorRun>>)>,
+    running: Option<String>,
+
+    /// Saved responses per request id.
+    pub examples: HashMap<String, Load<Vec<Example>>>,
+    example_name: Entity<InputState>,
+    /// The response being saved as an example: request id.
+    naming_example: Option<String>,
+
+    /// A short message at the bottom of the window (`.rq-toast`).
+    pub toast: Option<String>,
+    toast_seq: u64,
+
+    // Follow-ups of finished calls, done on the next render (which has the window).
+    pending_toast: Option<String>,
+    clear_invite: bool,
+    reload_members: bool,
+    reload_cookies: bool,
+    reload_monitors: bool,
+    reload_examples: Option<String>,
+}
+
+impl Extras {
+    pub fn new(
+        subs: &mut Vec<Subscription>,
+        window: &mut Window,
+        cx: &mut Context<RequaraApp>,
+    ) -> Self {
+        let search =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Jump to a page, request or API…"));
+        subs.push(cx.subscribe_in(
+            &search,
+            window,
+            |this, _, e: &InputEvent, window, cx| match e {
+                InputEvent::Change => this.run_search(cx),
+                InputEvent::PressEnter { .. } => this.open_hit(this.extras.hit, window, cx),
+                _ => {}
+            },
+        ));
+        let invite_email = text_input("Add people by email", "", subs, window, cx);
+        subs.push(cx.subscribe(&invite_email, |this, _, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::PressEnter { .. }) {
+                this.invite(cx);
+            }
+        }));
+        let example_name = text_input("Example name", "", subs, window, cx);
+        subs.push(cx.subscribe(&example_name, |this, _, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::PressEnter { .. }) {
+                this.save_example(cx);
+            }
+        }));
+        Self {
+            search,
+            hits: Load::Idle,
+            hit: 0,
+            search_seq: 0,
+            members: Load::Idle,
+            invite_email,
+            invite_role: "editor",
+            member_menu: None,
+            share_error: None,
+            code_lang: Lang::Curl,
+            cookies: Load::Idle,
+            monitors: Load::Idle,
+            monitor_form: None,
+            runs: None,
+            running: None,
+            examples: HashMap::new(),
+            example_name,
+            naming_example: None,
+            toast: None,
+            toast_seq: 0,
+            pending_toast: None,
+            clear_invite: false,
+            reload_members: false,
+            reload_cookies: false,
+            reload_monitors: false,
+            reload_examples: None,
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.hits = Load::Idle;
+        self.members = Load::Idle;
+        self.cookies = Load::Idle;
+        self.monitors = Load::Idle;
+        self.monitor_form = None;
+        self.runs = None;
+        self.examples.clear();
+        self.naming_example = None;
+    }
+}
+
+fn role_label(role: &str) -> &'static str {
+    match role {
+        "owner" => "Owner",
+        "editor" => "Can edit",
+        _ => "Can view",
+    }
+}
+
+/// "2026-12-04T19:29:30+01:00" → "Dec 4, 19:29".
+fn short_time(s: &str) -> String {
+    s.parse::<jiff::Timestamp>()
+        .map(|t| {
+            t.to_zoned_datetime(jiff::tz::TimeZone::system())
+                .strftime("%b %-d, %H:%M")
+                .to_string()
+        })
+        .unwrap_or_else(|_| s.to_string())
+}
+
+impl RequaraApp {
+    /// Follow-ups of calls that finished since the last frame.
+    pub(super) fn after_fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let x = &mut self.extras;
+        if std::mem::take(&mut x.clear_invite) {
+            x.invite_email
+                .update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        if let Some(t) = self.extras.pending_toast.take() {
+            self.toast(t, cx);
+        }
+        if std::mem::take(&mut self.extras.reload_members) {
+            self.load_members(cx);
+        }
+        if std::mem::take(&mut self.extras.reload_cookies) {
+            self.load_cookies(cx);
+        }
+        if std::mem::take(&mut self.extras.reload_monitors) {
+            self.load_monitors(cx);
+        }
+        if let Some(id) = self.extras.reload_examples.take() {
+            self.load_examples(id, cx);
+        }
+    }
+
+    // ----- toast -----
+
+    /// A toast from a finished call; it shows on the next render.
+    fn set_toast(&mut self, text: impl Into<String>) {
+        self.extras.pending_toast = Some(text.into());
+    }
+
+    pub(super) fn toast(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.extras.toast = Some(text.into());
+        self.extras.toast_seq += 1;
+        let seq = self.extras.toast_seq;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(2400))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.extras.toast_seq == seq {
+                    this.extras.toast = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn render_toast(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        let text = self.extras.toast.clone()?;
+        let p = pal(cx);
+        Some(
+            h_flex()
+                .absolute()
+                .bottom(px(40.))
+                .left_0()
+                .right_0()
+                .justify_center()
+                .child(
+                    h_flex()
+                        .gap(px(8.))
+                        .px(px(12.))
+                        .py(px(8.))
+                        .rounded(px(9.))
+                        .border_1()
+                        .border_color(p.line2)
+                        .bg(p.popover)
+                        .shadow_lg()
+                        .text_size(FS)
+                        .child(icon(IconName::Check, 14., p.ok))
+                        .child(text),
+                )
+                .into_any_element(),
+        )
+    }
+
+    // ----- dialogs -----
+
+    pub(super) fn open_dialog(&mut self, d: Dialog, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        match &d {
+            Dialog::Search => {
+                self.extras.search.update(cx, |s, cx| {
+                    s.set_value("", window, cx);
+                    s.focus(window, cx);
+                });
+                self.extras.hit = 0;
+                self.run_search(cx);
+            }
+            Dialog::Share => {
+                self.extras.share_error = None;
+                self.extras.member_menu = None;
+                self.load_members(cx);
+            }
+            Dialog::Cookies => self.load_cookies(cx),
+            Dialog::Code | Dialog::Example(_) => {}
+        }
+        self.dialog = Some(d);
+        cx.notify();
+    }
+
+    pub(super) fn close_dialog(&mut self, cx: &mut Context<Self>) {
+        self.dialog = None;
+        self.extras.naming_example = None;
+        cx.notify();
+    }
+
+    pub(super) fn render_dialog(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let p = pal(cx);
+        let (top, body): (f32, AnyElement) = if self.extras.naming_example.is_some() {
+            (140., self.render_name_example(&p, cx))
+        } else if self.extras.monitor_form.is_some() {
+            (90., self.render_monitor_form(&p, cx))
+        } else if self.extras.runs.is_some() {
+            (70., self.render_runs(&p, cx))
+        } else {
+            match self.dialog.clone()? {
+                Dialog::Search => (96., self.render_search(&p, cx)),
+                Dialog::Share => (90., self.render_share(&p, cx)),
+                Dialog::Code => (70., self.render_code(&p, cx)),
+                Dialog::Cookies => (70., self.render_cookies(&p, cx)),
+                Dialog::Example(id) => (70., self.render_example(&id, &p, cx)),
+            }
+        };
+        Some(
+            overlay("dialog-overlay", top, &p)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.extras.monitor_form = None;
+                        this.extras.runs = None;
+                        this.close_dialog(cx);
+                    }),
+                )
+                .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                    match e.keystroke.key.as_str() {
+                        "escape" => {
+                            this.extras.monitor_form = None;
+                            this.extras.runs = None;
+                            this.close_dialog(cx);
+                        }
+                        "down" if this.dialog == Some(Dialog::Search) => {
+                            this.extras.hit += 1;
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                        "up" if this.dialog == Some(Dialog::Search) => {
+                            this.extras.hit = this.extras.hit.saturating_sub(1);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                        _ => {}
+                    }
+                    let _ = window;
+                }))
+                .child(
+                    div()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(body),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn close_button(&self, p: &Pal, cx: &Context<Self>) -> Stateful<Div> {
+        icon_btn("dialog-close", IconName::X, 26., p).on_click(cx.listener(|this, _, _, cx| {
+            this.extras.monitor_form = None;
+            this.extras.runs = None;
+            this.close_dialog(cx);
+        }))
+    }
+
+    // ----- search -----
+
+    /// Everything the Search dialog lists: pages, then the server's hits.
+    fn search_items(
+        &self,
+        cx: &App,
+    ) -> Vec<(String, String, String, Option<String>, SearchTarget)> {
+        let q = self.extras.search.read(cx).value().to_lowercase();
+        let mut items: Vec<_> = PAGES
+            .iter()
+            .filter(|(v, _)| q.is_empty() || v.label().to_lowercase().contains(&q))
+            .map(|(v, meta)| {
+                (
+                    "Go to".to_string(),
+                    v.label().to_string(),
+                    meta.to_string(),
+                    None,
+                    SearchTarget::Page(*v),
+                )
+            })
+            .collect();
+        // Requests on this computer.
+        items.extend(
+            self.store
+                .requests
+                .iter()
+                .filter(|r| !q.is_empty() && r.name.to_lowercase().contains(&q))
+                .map(|r| {
+                    (
+                        "My requests".to_string(),
+                        r.name.clone(),
+                        "On this computer".to_string(),
+                        Some(r.method.clone()),
+                        SearchTarget::Local(r.id.clone()),
+                    )
+                }),
+        );
+        if let Load::Ready(hits) = &self.extras.hits {
+            for h in hits {
+                if h.kind == "api" {
+                    items.push((
+                        "APIs".into(),
+                        h.title.clone(),
+                        h.meta.clone(),
+                        None,
+                        SearchTarget::Api,
+                    ));
+                } else {
+                    items.push((
+                        "Requests".into(),
+                        h.title.clone(),
+                        h.meta.clone(),
+                        Some(h.method.clone()),
+                        SearchTarget::Request(h.id.clone(), h.meta.clone()),
+                    ));
+                }
+            }
+        }
+        items
+    }
+
+    fn run_search(&mut self, cx: &mut Context<Self>) {
+        self.extras.hit = 0;
+        self.extras.search_seq += 1;
+        let seq = self.extras.search_seq;
+        let q = self.extras.search.read(cx).value().to_string();
+        self.fetch(
+            cx,
+            move |c| c.search(&q),
+            move |this, r| {
+                if this.extras.search_seq == seq {
+                    this.extras.hits = r.map_or_else(Load::Failed, Load::Ready);
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    fn open_hit(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let items = self.search_items(cx);
+        let Some((_, _, _, _, target)) = items.get(i.min(items.len().saturating_sub(1))).cloned()
+        else {
+            return;
+        };
+        self.close_dialog(cx);
+        match target {
+            SearchTarget::Page(v) => self.open_view(v, cx),
+            SearchTarget::Local(id) => {
+                self.view = View::Requests;
+                self.open_local(&id, window, cx);
+            }
+            SearchTarget::Request(id, api) => {
+                self.view = View::Requests;
+                self.open_team(id, api, String::new(), cx);
+            }
+            SearchTarget::Api => self.open_view(View::Apis, cx),
+        }
+    }
+
+    fn render_search(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let items = self.search_items(cx);
+        if self.extras.hit >= items.len() {
+            self.extras.hit = items.len().saturating_sub(1);
+        }
+        let mut list: Vec<AnyElement> = vec![];
+        let mut last = String::new();
+        for (i, (group, title, meta, method, _)) in items.iter().enumerate() {
+            if *group != last {
+                last = group.clone();
+                list.push(
+                    div()
+                        .px(px(12.))
+                        .pt(px(8.))
+                        .pb(px(4.))
+                        .text_size(FS_SM)
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(p.mute)
+                        .child(group.clone())
+                        .into_any_element(),
+                );
+            }
+            let active = i == self.extras.hit;
+            list.push(
+                h_flex()
+                    .id(SharedString::from(format!("hit-{i}")))
+                    .h(px(38.))
+                    .px(px(12.))
+                    .gap(px(12.))
+                    .rounded(px(6.))
+                    .when(active, |d| d.bg(p.hover))
+                    .children(method.as_ref().map(|m| method_badge(m, 36.)))
+                    .child(div().flex_1().truncate().child(title.clone()))
+                    .child(
+                        div()
+                            .text_size(FS_SM)
+                            .text_color(p.mute)
+                            .child(meta.clone()),
+                    )
+                    .on_mouse_move(cx.listener(move |this, _, _, cx| {
+                        if this.extras.hit != i {
+                            this.extras.hit = i;
+                            cx.notify();
+                        }
+                    }))
+                    .on_click(cx.listener(move |this, _, window, cx| this.open_hit(i, window, cx)))
+                    .into_any_element(),
+            );
+        }
+        let q = self.extras.search.read(cx).value().to_string();
+        if items.is_empty() {
+            list.push(
+                div()
+                    .p(px(16.))
+                    .text_color(p.mute)
+                    .child(format!("Nothing matches “{q}”."))
+                    .into_any_element(),
+            );
+        }
+        let hint = |k: &str, label: &str| {
+            h_flex()
+                .gap(px(6.))
+                .child(kbd(k, p))
+                .child(label.to_string())
+        };
+        v_flex()
+            .w(px(640.))
+            .rounded(px(12.))
+            .border_1()
+            .border_color(p.line2)
+            .bg(p.popover)
+            .shadow_lg()
+            .overflow_hidden()
+            .text_size(FS)
+            .child(
+                h_flex()
+                    .h(px(52.))
+                    .px(px(16.))
+                    .gap(px(12.))
+                    .border_b_1()
+                    .border_color(p.line)
+                    .child(icon(IconName::Search, 16., p.mute))
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(px(15.))
+                            .child(Input::new(&self.extras.search).appearance(false)),
+                    )
+                    .child(kbd("esc", p)),
+            )
+            .child(
+                v_flex()
+                    .id("hits")
+                    .max_h(px(420.))
+                    .overflow_y_scroll()
+                    .p(px(8.))
+                    .children(list),
+            )
+            .child(
+                h_flex()
+                    .h(px(36.))
+                    .px(px(16.))
+                    .gap(px(16.))
+                    .border_t_1()
+                    .border_color(p.line)
+                    .bg(p.raise)
+                    .text_size(FS_SM)
+                    .text_color(p.mute)
+                    .child(hint("↑↓", "Navigate"))
+                    .child(hint("↵", "Open"))
+                    .child(hint("esc", "Close")),
+            )
+            .into_any_element()
+    }
+
+    // ----- share -----
+
+    fn load_members(&mut self, cx: &mut Context<Self>) {
+        if self.extras.members.ready().is_none() {
+            self.extras.members = Load::Loading;
+        }
+        self.fetch(
+            cx,
+            |c| c.members(),
+            |this, r| this.extras.members = r.map_or_else(Load::Failed, Load::Ready),
+        );
+    }
+
+    fn invite(&mut self, cx: &mut Context<Self>) {
+        let email = self.extras.invite_email.read(cx).value().trim().to_string();
+        if email.is_empty() {
+            return;
+        }
+        let role = self.extras.invite_role;
+        self.extras.share_error = None;
+        self.fetch(
+            cx,
+            move |c| c.invite(&email, role).map(|_| email),
+            |this, r| match r {
+                Ok(email) => {
+                    this.extras.clear_invite = true;
+                    this.extras.reload_members = true;
+                    this.set_toast(format!("Invite sent to {email}"));
+                }
+                Err(e) => this.extras.share_error = Some(e),
+            },
+        );
+    }
+
+    fn change_member(&mut self, m: Member, role: &'static str, cx: &mut Context<Self>) {
+        self.extras.member_menu = None;
+        self.fetch(
+            cx,
+            move |c| c.change_member(&m, role),
+            |this, r| match r {
+                Ok(()) => this.extras.reload_members = true,
+                Err(e) => this.extras.share_error = Some(e),
+            },
+        );
+    }
+
+    fn render_share(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let me = self.me.ready().map(|(m, _)| m.clone());
+        let is_owner = me.as_ref().is_some_and(|m| m.member_role == "owner");
+        let my_email = me.as_ref().map(|m| m.email.clone()).unwrap_or_default();
+        let ws_name = self.current_workspace().map(|w| w.name.clone());
+        let role = self.extras.invite_role;
+        let role_menu_open = self.menu == Some(Menu::NewItem);
+        let palette = [
+            (0x3d8bff, 0.18),
+            (0xb39dff, 0.18),
+            (0xe5a54b, 0.18),
+            (0x4ade80, 0.18),
+        ];
+
+        let people: AnyElement = match &self.extras.members {
+            Load::Ready(ms) => v_flex()
+                .gap(px(12.))
+                .children(ms.iter().enumerate().map(|(i, m)| {
+                    let (c, a) = palette[i % palette.len()];
+                    let color: Hsla = rgb(c).into();
+                    let name = if m.name.is_empty() {
+                        m.email.clone()
+                    } else {
+                        m.name.clone()
+                    };
+                    let you = m.email == my_email;
+                    let key = format!("{}|{}", m.user_id, m.email);
+                    let open = self.extras.member_menu.as_deref() == Some(key.as_str());
+                    let editable = is_owner && !you;
+                    let control: AnyElement = if editable {
+                        let k2 = key.clone();
+                        div()
+                            .relative()
+                            .child(
+                                btn(
+                                    SharedString::from(format!("role-{key}")),
+                                    Btn::Ghost,
+                                    false,
+                                    p,
+                                )
+                                .child(role_label(&m.role))
+                                .child(icon(IconName::ChevronDown, 12., p.mute))
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| {
+                                        this.extras.member_menu =
+                                            if this.extras.member_menu.as_deref()
+                                                == Some(k2.as_str())
+                                            {
+                                                None
+                                            } else {
+                                                Some(k2.clone())
+                                            };
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .when(open, |d| {
+                                d.child(deferred(
+                                    menu(p).top(px(32.)).right_0().w(px(160.)).children(
+                                        [
+                                            ("owner", "Owner"),
+                                            ("editor", "Can edit"),
+                                            ("viewer", "Can view"),
+                                            (
+                                                "remove",
+                                                if m.pending { "Cancel invite" } else { "Remove" },
+                                            ),
+                                        ]
+                                        .map(
+                                            |(r, label)| {
+                                                let m = m.clone();
+                                                menu_item(
+                                                    SharedString::from(format!("set-{key}-{r}")),
+                                                    p,
+                                                )
+                                                .when(r == "remove", |d| d.text_color(p.err))
+                                                .child(div().flex_1().child(label))
+                                                .when(r == m.role, |d| {
+                                                    d.child(icon(IconName::Check, 13., p.mute))
+                                                })
+                                                .on_click(cx.listener(move |this, _, _, cx| {
+                                                    this.change_member(m.clone(), r, cx)
+                                                }))
+                                            },
+                                        ),
+                                    ),
+                                ))
+                            })
+                            .into_any_element()
+                    } else {
+                        div()
+                            .text_color(p.mute)
+                            .child(role_label(&m.role))
+                            .into_any_element()
+                    };
+                    h_flex()
+                        .gap(px(12.))
+                        .child(
+                            h_flex()
+                                .size(px(32.))
+                                .flex_none()
+                                .justify_center()
+                                .rounded_full()
+                                .bg(color.opacity(a))
+                                .text_color(color)
+                                .text_size(FS_SM)
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(initials(&name)),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    h_flex()
+                                        .gap(px(4.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .child(name)
+                                        .when(you, |d| {
+                                            d.child(
+                                                div()
+                                                    .font_weight(FontWeight::NORMAL)
+                                                    .text_color(p.mute)
+                                                    .child("(you)"),
+                                            )
+                                        }),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(FS_SM)
+                                        .text_color(p.mute)
+                                        .child(m.email.clone()),
+                                ),
+                        )
+                        .when(m.pending, |d| {
+                            d.child(
+                                div()
+                                    .px(px(7.))
+                                    .h(px(20.))
+                                    .flex()
+                                    .items_center()
+                                    .rounded(px(5.))
+                                    .bg(p.raise)
+                                    .text_size(px(11.5))
+                                    .text_color(p.dim)
+                                    .child("Invited"),
+                            )
+                        })
+                        .child(control)
+                }))
+                .into_any_element(),
+            Load::Failed(e) => div().text_color(p.err).child(e.clone()).into_any_element(),
+            _ => div()
+                .text_color(p.mute)
+                .child("Loading…")
+                .into_any_element(),
+        };
+
+        let server = self
+            .client
+            .as_ref()
+            .map(|c| c.base().to_string())
+            .unwrap_or_default();
+        dialog(520., p)
+            .child(
+                dialog_title(
+                    ws_name.map_or("Share workspace".to_string(), |n| format!("Share {n}")),
+                    p,
+                )
+                .child(self.close_button(p, cx)),
+            )
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .opacity(if is_owner { 1. } else { 0.5 })
+                            .child(Input::new(&self.extras.invite_email).disabled(!is_owner)),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .child(
+                                btn("invite-role", Btn::Secondary, false, p)
+                                    .w(px(110.))
+                                    .child(div().flex_1().child(role_label(role)))
+                                    .child(icon(IconName::ChevronDown, 12., p.mute))
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.toggle_menu(Menu::NewItem, cx)
+                                    })),
+                            )
+                            .when(role_menu_open && is_owner, |d| {
+                                d.child(deferred(
+                                    menu(p).top(px(32.)).right_0().w(px(150.)).children(
+                                        [
+                                            ("owner", "Owner"),
+                                            ("editor", "Can edit"),
+                                            ("viewer", "Can view"),
+                                        ]
+                                        .map(
+                                            |(r, label)| {
+                                                menu_item(SharedString::from(format!("inv-{r}")), p)
+                                                    .child(div().flex_1().child(label))
+                                                    .when(r == role, |d| {
+                                                        d.child(icon(IconName::Check, 13., p.mute))
+                                                    })
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.extras.invite_role = r;
+                                                        this.menu = None;
+                                                        cx.notify();
+                                                    }))
+                                            },
+                                        ),
+                                    ),
+                                ))
+                            }),
+                    )
+                    .child(
+                        btn("invite", Btn::Primary, false, p)
+                            .when(!is_owner, |d| d.opacity(0.45))
+                            .child("Invite")
+                            .on_click(cx.listener(|this, _, _, cx| this.invite(cx))),
+                    ),
+            )
+            .when(!is_owner, |d| {
+                d.child(
+                    div()
+                        .text_size(FS_SM)
+                        .text_color(p.mute)
+                        .child("Only workspace owners can invite."),
+                )
+            })
+            .children(
+                self.extras
+                    .share_error
+                    .clone()
+                    .map(|e| div().text_color(p.err).child(e)),
+            )
+            .child(
+                div()
+                    .mt(px(8.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(p.mute)
+                    .child("People with access"),
+            )
+            .child(
+                div()
+                    .id("people")
+                    .max_h(px(320.))
+                    .overflow_y_scroll()
+                    .child(people),
+            )
+            .child(
+                h_flex()
+                    .mt(px(6.))
+                    .gap(px(8.))
+                    .justify_end()
+                    .child(
+                        btn("copy-link", Btn::Secondary, false, p)
+                            .child("Copy link")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(server.clone()));
+                                this.toast("Link copied", cx);
+                            })),
+                    )
+                    .child(
+                        btn("share-done", Btn::Primary, false, p)
+                            .child("Done")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    // ----- code -----
+
+    fn render_code(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let Some(doc) = self.editor().map(|e| e.to_doc(cx)) else {
+            return dialog(400., p)
+                .child("Open a request first.")
+                .into_any_element();
+        };
+        let lang = self.extras.code_lang;
+        let code = snippet(&doc, lang);
+        let copy = code.clone();
+        dialog(760., p)
+            .child(dialog_title("Code snippet", p).child(self.close_button(p, cx)))
+            .child(
+                h_flex().child(
+                    h_flex()
+                        .p(px(2.))
+                        .gap(px(2.))
+                        .rounded(px(8.))
+                        .bg(p.raise)
+                        .border_1()
+                        .border_color(p.line)
+                        .children(Lang::ALL.map(|l| {
+                            pill_tab(
+                                SharedString::from(format!("lang-{}", l.label())),
+                                l.label(),
+                                None,
+                                l == lang,
+                                p,
+                            )
+                            .when(l == lang, |d| {
+                                d.bg(p.hover).border_1().border_color(p.line2)
+                            })
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    this.extras.code_lang = l;
+                                    cx.notify();
+                                },
+                            ))
+                        })),
+                ),
+            )
+            .child(
+                div()
+                    .id("code")
+                    .h(px(360.))
+                    .p(px(12.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.line)
+                    .bg(p.canvas)
+                    .overflow_y_scroll()
+                    .font_family(MONO)
+                    .text_size(px(12.5))
+                    .child(code),
+            )
+            .child(
+                h_flex().justify_end().child(
+                    btn("code-copy", Btn::Primary, false, p)
+                        .child(icon(IconName::Copy, 14., white()))
+                        .child("Copy")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copy.clone()));
+                            this.toast("Copied", cx);
+                        })),
+                ),
+            )
+            .into_any_element()
+    }
+
+    // ----- cookies -----
+
+    fn load_cookies(&mut self, cx: &mut Context<Self>) {
+        self.extras.cookies = Load::Loading;
+        self.fetch(
+            cx,
+            |c| c.cookies(),
+            |this, r| this.extras.cookies = r.map_or_else(Load::Failed, Load::Ready),
+        );
+    }
+
+    fn delete_cookie(&mut self, one: Option<Cookie>, cx: &mut Context<Self>) {
+        self.fetch(
+            cx,
+            move |c| c.delete_cookies(one.as_ref()),
+            |this, r| {
+                if let Err(e) = r {
+                    this.extras.cookies = Load::Failed(e);
+                } else {
+                    this.extras.reload_cookies = true;
+                }
+            },
+        );
+    }
+
+    fn render_cookies(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let signed_in = self.client.is_some();
+        let head = |w: Option<f32>, label: &str| {
+            div()
+                .when_some(w, |d, w| d.w(px(w)).flex_none())
+                .when(w.is_none(), |d| d.flex_1().min_w_0())
+                .child(label.to_string())
+        };
+        let table: AnyElement = if !signed_in {
+            div()
+                .text_color(p.mute)
+                .child("Cookies are kept by your organization's server, which sends the team's requests. Sign in to see them.")
+                .into_any_element()
+        } else {
+            match &self.extras.cookies {
+                Load::Ready(cs) if cs.is_empty() => div()
+                    .py(px(28.))
+                    .w_full()
+                    .text_center()
+                    .text_color(p.mute)
+                    .child("No cookies yet")
+                    .into_any_element(),
+                Load::Ready(cs) => v_flex()
+                    .child(
+                        h_flex()
+                            .h(px(34.))
+                            .px(px(12.))
+                            .gap(px(12.))
+                            .border_b_1()
+                            .border_color(p.line)
+                            .text_size(FS_SM)
+                            .text_color(p.mute)
+                            .child(head(Some(160.), "Domain"))
+                            .child(head(Some(140.), "Name"))
+                            .child(head(None, "Value"))
+                            .child(head(Some(70.), "Path"))
+                            .child(head(Some(110.), "Expires"))
+                            .child(div().w(px(28.)).flex_none()),
+                    )
+                    .children(cs.iter().enumerate().map(|(i, c)| {
+                        let one = c.clone();
+                        h_flex()
+                            .h(px(40.))
+                            .px(px(12.))
+                            .gap(px(12.))
+                            .border_b_1()
+                            .border_color(p.line)
+                            .child(
+                                div()
+                                    .w(px(160.))
+                                    .flex_none()
+                                    .truncate()
+                                    .child(c.domain.clone()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(140.))
+                                    .flex_none()
+                                    .truncate()
+                                    .font_family(MONO)
+                                    .child(c.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_family(MONO)
+                                    .text_size(FS_SM)
+                                    .child(c.value.clone()),
+                            )
+                            .child(div().w(px(70.)).flex_none().child(c.path.clone()))
+                            .child(
+                                div().w(px(110.)).flex_none().text_color(p.dim).child(
+                                    c.expires
+                                        .as_deref()
+                                        .map_or("Session".to_string(), short_time),
+                                ),
+                            )
+                            .child(
+                                icon_btn(
+                                    SharedString::from(format!("cookie-del-{i}")),
+                                    IconName::Trash,
+                                    26.,
+                                    p,
+                                )
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| this.delete_cookie(Some(one.clone()), cx),
+                                )),
+                            )
+                    }))
+                    .into_any_element(),
+                Load::Failed(e) => div().text_color(p.err).child(e.clone()).into_any_element(),
+                _ => div()
+                    .text_color(p.mute)
+                    .child("Loading…")
+                    .into_any_element(),
+            }
+        };
+        let any = self.extras.cookies.ready().is_some_and(|c| !c.is_empty());
+        dialog(820., p)
+            .child(dialog_title("Cookies", p).child(self.close_button(p, cx)))
+            .child(div().text_color(p.dim).child("Cookies that responses set are kept here and sent with later requests to the same site, like a browser."))
+            .child(div().id("cookies").max_h(px(420.)).overflow_y_scroll().child(table))
+            .when(any, |d| {
+                d.child(h_flex().child(
+                    btn("cookies-clear", Btn::Secondary, false, p)
+                        .text_color(p.err)
+                        .child("Delete all")
+                        .on_click(cx.listener(|this, _, _, cx| this.delete_cookie(None, cx))),
+                ))
+            })
+            .into_any_element()
+    }
+
+    // ----- examples -----
+
+    pub(super) fn load_examples(&mut self, request_id: String, cx: &mut Context<Self>) {
+        let id = request_id.clone();
+        self.fetch(
+            cx,
+            move |c| c.examples(&id),
+            move |this, r| {
+                this.extras
+                    .examples
+                    .insert(request_id, r.map_or_else(Load::Failed, Load::Ready));
+            },
+        );
+    }
+
+    /// Asks for a name, then saves the active tab's response as an example.
+    pub(super) fn ask_example_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(e) = self.editor() else { return };
+        let Some(r) = e.result.ready() else { return };
+        let name = format!("{} {}", r.status, r.status_text).trim().to_string();
+        let id = e.id.clone();
+        self.menu = None;
+        self.extras.example_name.update(cx, |s, cx| {
+            s.set_value(name, window, cx);
+            s.focus(window, cx);
+        });
+        self.extras.naming_example = Some(id);
+        cx.notify();
+    }
+
+    fn save_example(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.extras.naming_example.take() else {
+            return;
+        };
+        let name = self.extras.example_name.read(cx).value().trim().to_string();
+        let Some(r) = self
+            .editors
+            .iter()
+            .find(|e| e.id == id)
+            .and_then(|e| e.result.ready())
+        else {
+            return;
+        };
+        if name.is_empty() {
+            return;
+        }
+        let (status, headers, body) = (r.status, r.headers.clone(), r.body.clone());
+        let rid = id.clone();
+        self.fetch(
+            cx,
+            move |c| c.save_example(&rid, &name, status, &headers, &body),
+            move |this, r| match r {
+                Ok(()) => {
+                    this.set_toast("Saved as an example");
+                    this.extras.reload_examples = Some(id);
+                }
+                Err(e) => this.set_toast(e),
+            },
+        );
+        cx.notify();
+    }
+
+    fn render_name_example(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        dialog(420., p)
+            .child(dialog_title("Save as example", p).child(self.close_button(p, cx)))
+            .child(
+                div()
+                    .text_color(p.dim)
+                    .child("Name this response. Examples are kept with the request on the server."),
+            )
+            .child(Input::new(&self.extras.example_name))
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        btn("ex-cancel", Btn::Secondary, false, p)
+                            .child("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+                    )
+                    .child(
+                        btn("ex-save", Btn::Primary, false, p)
+                            .child("Save")
+                            .on_click(cx.listener(|this, _, _, cx| this.save_example(cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_example(&mut self, id: &str, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let ex = self
+            .extras
+            .examples
+            .values()
+            .filter_map(|l| l.ready())
+            .flatten()
+            .find(|e| e.id == id)
+            .cloned();
+        let Some(ex) = ex else {
+            return dialog(400., p)
+                .child("This example is gone.")
+                .into_any_element();
+        };
+        let body = serde_json::from_str::<serde_json::Value>(&ex.body)
+            .ok()
+            .and_then(|v| serde_json::to_string_pretty(&v).ok())
+            .unwrap_or(ex.body.clone());
+        let ex_id = ex.id.clone();
+        dialog(760., p)
+            .child(dialog_title(ex.name.clone(), p).child(self.close_button(p, cx)))
+            .child(h_flex().child(status_label(ex.status, "", p)))
+            .when(!ex.headers.is_empty(), |d| {
+                d.child(v_flex().font_family(MONO).text_size(FS_SM).children(
+                    ex.headers.iter().map(|h| {
+                        h_flex()
+                            .gap(px(6.))
+                            .child(div().text_color(p.mute).child(format!("{}:", h.key)))
+                            .child(h.value.clone())
+                    }),
+                ))
+            })
+            .child(
+                div()
+                    .id("example-body")
+                    .h(px(320.))
+                    .p(px(12.))
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.line)
+                    .bg(p.canvas)
+                    .overflow_y_scroll()
+                    .font_family(MONO)
+                    .text_size(px(12.5))
+                    .child(body),
+            )
+            .child(
+                h_flex().child(
+                    btn("ex-delete", Btn::Secondary, false, p)
+                        .text_color(p.err)
+                        .child("Delete example")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let id = ex_id.clone();
+                            this.fetch(
+                                cx,
+                                move |c| c.delete_example(&id),
+                                |this, r| {
+                                    if r.is_ok() {
+                                        this.dialog = None;
+                                        if let Some(e) = this.editor() {
+                                            this.extras.reload_examples = Some(e.id.clone());
+                                        }
+                                    }
+                                },
+                            );
+                        })),
+                ),
+            )
+            .into_any_element()
+    }
+
+    /// The Examples button and its list, for a team request.
+    pub(super) fn render_examples_button(
+        &self,
+        request_id: &str,
+        p: &Pal,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let list: Vec<Example> = self
+            .extras
+            .examples
+            .get(request_id)
+            .and_then(|l| l.ready())
+            .cloned()
+            .unwrap_or_default();
+        let n = list.len();
+        let open = self.menu == Some(Menu::Examples);
+        div()
+            .relative()
+            .child(
+                btn("examples", Btn::Ghost, false, p)
+                    .when(n == 0, |d| d.opacity(0.5))
+                    .child(if n > 0 {
+                        format!("Examples ({n})")
+                    } else {
+                        "Examples".to_string()
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if n > 0 {
+                            this.toggle_menu(Menu::Examples, cx);
+                        }
+                    })),
+            )
+            .when(open && n > 0, |d| {
+                d.child(deferred(
+                    menu(p)
+                        .top(px(32.))
+                        .right_0()
+                        .w(px(240.))
+                        .children(list.into_iter().map(|e| {
+                            let id = e.id.clone();
+                            menu_item(SharedString::from(format!("ex-{}", e.id)), p)
+                                .child(div().flex_1().truncate().child(e.name.clone()))
+                                .child(
+                                    div()
+                                        .text_size(FS_SM)
+                                        .text_color(p.mute)
+                                        .child(e.status.to_string()),
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.open_dialog(Dialog::Example(id.clone()), window, cx)
+                                }))
+                        })),
+                ))
+            })
+            .into_any_element()
+    }
+
+    // ----- monitors -----
+
+    pub(super) fn load_monitors(&mut self, cx: &mut Context<Self>) {
+        if self.extras.monitors.ready().is_none() {
+            self.extras.monitors = Load::Loading;
+        }
+        self.fetch(
+            cx,
+            |c| c.monitors(),
+            |this, r| this.extras.monitors = r.map_or_else(Load::Failed, Load::Ready),
+        );
+    }
+
+    fn new_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let mut subs = vec![];
+        let name = text_input("Checkout API health", "", &mut subs, window, cx);
+        let notify = text_input("oncall@acme.com", "", &mut subs, window, cx);
+        self._subs.extend(subs);
+        self.extras.monitor_form = Some(MonitorForm {
+            name,
+            notify,
+            target: None,
+            env: None,
+            interval: 60,
+            open: None,
+            error: None,
+            saving: false,
+        });
+        cx.notify();
+    }
+
+    fn create_monitor(&mut self, cx: &mut Context<Self>) {
+        let Some(f) = self.extras.monitor_form.as_mut() else {
+            return;
+        };
+        let name = f.name.read(cx).value().trim().to_string();
+        let notify = f.notify.read(cx).value().trim().to_string();
+        let Some(target) = f.target.clone() else {
+            f.error = Some("Pick a collection.".into());
+            cx.notify();
+            return;
+        };
+        if name.is_empty() {
+            f.error = Some("Give the monitor a name.".into());
+            cx.notify();
+            return;
+        }
+        let (env, interval) = (f.env.clone(), f.interval);
+        f.saving = true;
+        f.error = None;
+        self.fetch(
+            cx,
+            move |c| c.create_monitor(&name, &target, env.as_deref(), interval, &notify),
+            |this, r| match r {
+                Ok(()) => {
+                    this.extras.monitor_form = None;
+                    this.extras.reload_monitors = true;
+                }
+                Err(e) => {
+                    if let Some(f) = this.extras.monitor_form.as_mut() {
+                        f.saving = false;
+                        f.error = Some(e);
+                    }
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    fn monitor_action(
+        &mut self,
+        id: String,
+        action: &'static str,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if action == "run" {
+            self.extras.running = Some(id.clone());
+        }
+        self.fetch(
+            cx,
+            move |c| match action {
+                "run" => c.run_monitor(&id).map(Some),
+                "toggle" => c.set_monitor_enabled(&id, !enabled).map(|_| None),
+                _ => c.delete_monitor(&id).map(|_| None),
+            },
+            |this, r| {
+                this.extras.running = None;
+                match r {
+                    Ok(Some(run)) => {
+                        this.set_toast(format!(
+                            "{} passed, {} failed, {} errors",
+                            run.passed, run.failed, run.errors
+                        ));
+                    }
+                    Ok(None) => {}
+                    Err(e) => this.set_toast(e),
+                }
+                this.extras.reload_monitors = true;
+            },
+        );
+        cx.notify();
+    }
+
+    fn open_runs(&mut self, m: &Monitor, cx: &mut Context<Self>) {
+        let id = m.id.clone();
+        self.extras.runs = Some((m.id.clone(), m.name.clone(), Load::Loading));
+        self.fetch(
+            cx,
+            move |c| c.monitor_runs(&id),
+            |this, r| {
+                if let Some(runs) = this.extras.runs.as_mut() {
+                    runs.2 = r.map_or_else(Load::Failed, Load::Ready);
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    pub(super) fn render_monitors(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = pal(cx);
+        let table: AnyElement = match &self.extras.monitors {
+            Load::Ready(ms) if ms.is_empty() => v_flex()
+                .py(px(48.))
+                .items_center()
+                .gap(px(6.))
+                .child(div().text_color(p.dim).child("No monitors yet"))
+                .child(div().text_size(FS_SM).text_color(p.mute).child(
+                    "A monitor runs a collection on a schedule and emails you when a test fails.",
+                ))
+                .into_any_element(),
+            Load::Ready(ms) => {
+                let head = |w: Option<f32>, label: &str| {
+                    div()
+                        .when_some(w, |d, w| d.w(px(w)).flex_none())
+                        .when(w.is_none(), |d| d.flex_1().min_w_0())
+                        .child(label.to_string())
+                };
+                v_flex()
+                    .child(
+                        h_flex()
+                            .h(px(34.))
+                            .px(px(12.))
+                            .gap(px(12.))
+                            .border_b_1()
+                            .border_color(p.line)
+                            .text_size(FS_SM)
+                            .text_color(p.mute)
+                            .child(head(None, "Monitor"))
+                            .child(head(Some(180.), "Collection"))
+                            .child(head(Some(140.), "Schedule"))
+                            .child(head(Some(150.), "Last run"))
+                            .child(head(Some(110.), "Next run"))
+                            .child(div().w(px(220.)).flex_none()),
+                    )
+                    .children(ms.iter().map(|m| {
+                        let failed = m.last_failed.unwrap_or(0) + m.last_errors.unwrap_or(0) > 0;
+                        let schedule = INTERVALS
+                            .iter()
+                            .find(|(v, _)| *v == m.interval_min)
+                            .map_or(format!("Every {} min", m.interval_min), |(_, l)| {
+                                l.to_string()
+                            });
+                        let (id1, id2, id3, en) =
+                            (m.id.clone(), m.id.clone(), m.id.clone(), m.enabled);
+                        let open = m.clone();
+                        let running = self.extras.running.as_deref() == Some(m.id.as_str());
+                        h_flex()
+                            .id(SharedString::from(format!("mon-{}", m.id)))
+                            .h(px(44.))
+                            .px(px(12.))
+                            .gap(px(12.))
+                            .border_b_1()
+                            .border_color(p.line)
+                            .hover(|d| d.bg(p.hover.opacity(0.6)))
+                            .on_click(cx.listener(move |this, _, _, cx| this.open_runs(&open, cx)))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(m.name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(180.))
+                                    .flex_none()
+                                    .truncate()
+                                    .text_color(p.dim)
+                                    .child(m.target_name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .w(px(140.))
+                                    .flex_none()
+                                    .text_color(p.dim)
+                                    .child(schedule),
+                            )
+                            .child(
+                                h_flex().w(px(150.)).flex_none().gap(px(6.)).child(
+                                    match &m.last_run_at {
+                                        Some(t) => h_flex()
+                                            .gap(px(6.))
+                                            .child(
+                                                div()
+                                                    .px(px(7.))
+                                                    .h(px(20.))
+                                                    .flex()
+                                                    .items_center()
+                                                    .rounded(px(5.))
+                                                    .bg(if failed {
+                                                        p.err.opacity(0.14)
+                                                    } else {
+                                                        p.ok.opacity(0.14)
+                                                    })
+                                                    .text_color(if failed { p.err } else { p.ok })
+                                                    .text_size(px(11.5))
+                                                    .font_weight(FontWeight::MEDIUM)
+                                                    .child(if failed {
+                                                        "Failed"
+                                                    } else {
+                                                        "Passed"
+                                                    }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .text_size(FS_SM)
+                                                    .text_color(p.mute)
+                                                    .child(crate::time::ago(t)),
+                                            ),
+                                        None => h_flex().text_color(p.mute).child("Not yet"),
+                                    },
+                                ),
+                            )
+                            .child(div().w(px(110.)).flex_none().text_color(p.dim).child(
+                                if m.enabled {
+                                    short_time(&m.next_run_at)
+                                } else {
+                                    "Paused".into()
+                                },
+                            ))
+                            .child(
+                                h_flex()
+                                    .w(px(220.))
+                                    .flex_none()
+                                    .justify_end()
+                                    .gap(px(8.))
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .child(
+                                        btn(
+                                            SharedString::from(format!("run-{}", m.id)),
+                                            Btn::Secondary,
+                                            false,
+                                            &p,
+                                        )
+                                        .h(px(24.))
+                                        .text_size(FS_SM)
+                                        .child(if running { "Running…" } else { "Run now" })
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.monitor_action(id1.clone(), "run", en, cx)
+                                            }),
+                                        ),
+                                    )
+                                    .child(
+                                        Switch::new(SharedString::from(format!("en-{}", m.id)))
+                                            .small()
+                                            .checked(m.enabled)
+                                            .on_click(cx.listener(move |this, _: &bool, _, cx| {
+                                                this.monitor_action(id2.clone(), "toggle", en, cx)
+                                            })),
+                                    )
+                                    .child(
+                                        btn(
+                                            SharedString::from(format!("del-{}", m.id)),
+                                            Btn::Ghost,
+                                            false,
+                                            &p,
+                                        )
+                                        .h(px(24.))
+                                        .text_size(FS_SM)
+                                        .text_color(p.err)
+                                        .child("Delete")
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                cx.stop_propagation();
+                                                this.monitor_action(id3.clone(), "delete", en, cx)
+                                            }),
+                                        ),
+                                    ),
+                            )
+                    }))
+                    .into_any_element()
+            }
+            Load::Failed(e) => div().text_color(p.err).child(e.clone()).into_any_element(),
+            _ => div()
+                .text_color(p.mute)
+                .child("Loading…")
+                .into_any_element(),
+        };
+        v_flex()
+            .id("monitors")
+            .size_full()
+            .px(px(40.))
+            .py(px(28.))
+            .gap(px(20.))
+            .overflow_y_scroll()
+            .child(
+                h_flex()
+                    .items_start()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap(px(4.))
+                            .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).child("Monitors"))
+                            .child(div().text_color(p.mute).child("Run a collection on a schedule and get an email when a test fails or a request errors")),
+                    )
+                    .child(btn("new-monitor", Btn::Primary, false, &p).child("New monitor").on_click(cx.listener(|this, _, window, cx| this.new_monitor(window, cx)))),
+            )
+            .child(table)
+            .into_any_element()
+    }
+
+    fn render_monitor_form(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let cols: Vec<(String, String)> = self
+            .collections
+            .ready()
+            .map(|cs| {
+                cs.iter()
+                    .filter(|c| !c.id.is_empty())
+                    .map(|c| (c.id.clone(), c.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let envs: Vec<(String, String)> = self
+            .envs
+            .ready()
+            .map(|e| {
+                e.items
+                    .iter()
+                    .filter(|e| !e.is_global)
+                    .map(|e| (e.id.clone(), e.name.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let Some(f) = self.extras.monitor_form.as_ref() else {
+            return div().into_any_element();
+        };
+        let label = |t: &str| div().text_color(p.dim).child(t.to_string());
+        let picker = |key: &'static str, current: String, options: Vec<(String, String)>| {
+            let open = f.open == Some(key);
+            div()
+                .relative()
+                .child(
+                    btn(
+                        SharedString::from(format!("pick-{key}")),
+                        Btn::Secondary,
+                        false,
+                        p,
+                    )
+                    .w_full()
+                    .bg(p.raise)
+                    .child(div().flex_1().truncate().child(current))
+                    .child(icon(IconName::ChevronDown, 12., p.mute))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(f) = this.extras.monitor_form.as_mut() {
+                            f.open = if f.open == Some(key) { None } else { Some(key) };
+                        }
+                        cx.notify();
+                    })),
+                )
+                .when(open, |d| {
+                    d.child(deferred(
+                        menu(p)
+                            .top(px(32.))
+                            .left_0()
+                            .w_full()
+                            .max_h(px(240.))
+                            .children(options.into_iter().map(|(v, l)| {
+                                menu_item(SharedString::from(format!("opt-{key}-{v}")), p)
+                                    .child(l)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(f) = this.extras.monitor_form.as_mut() {
+                                            match key {
+                                                "target" => f.target = Some(v.clone()),
+                                                "env" => f.env = (!v.is_empty()).then(|| v.clone()),
+                                                _ => f.interval = v.parse().unwrap_or(60),
+                                            }
+                                            f.open = None;
+                                        }
+                                        cx.notify();
+                                    }))
+                            })),
+                    ))
+                })
+        };
+        let target_name = f
+            .target
+            .as_ref()
+            .and_then(|t| cols.iter().find(|(id, _)| id == t))
+            .map_or("Pick a collection".to_string(), |(_, n)| n.clone());
+        let env_name = f
+            .env
+            .as_ref()
+            .and_then(|t| envs.iter().find(|(id, _)| id == t))
+            .map_or("No environment".to_string(), |(_, n)| n.clone());
+        let interval_name = INTERVALS
+            .iter()
+            .find(|(v, _)| *v == f.interval)
+            .map_or("Every hour", |(_, l)| l)
+            .to_string();
+        let mut env_opts = vec![(String::new(), "No environment".to_string())];
+        env_opts.extend(envs);
+        dialog(480., p)
+            .child(dialog_title("New monitor", p).child(self.close_button(p, cx)))
+            .child(
+                v_flex()
+                    .gap(px(6.))
+                    .child(label("Name"))
+                    .child(Input::new(&f.name)),
+            )
+            .child(
+                v_flex()
+                    .gap(px(6.))
+                    .child(label("Collection"))
+                    .child(picker("target", target_name, cols)),
+            )
+            .child(
+                v_flex()
+                    .gap(px(6.))
+                    .child(label("Environment"))
+                    .child(picker("env", env_name, env_opts)),
+            )
+            .child(
+                v_flex().gap(px(6.)).child(label("Run")).child(picker(
+                    "interval",
+                    interval_name,
+                    INTERVALS
+                        .iter()
+                        .map(|(v, l)| (v.to_string(), l.to_string()))
+                        .collect(),
+                )),
+            )
+            .child(
+                v_flex()
+                    .gap(px(6.))
+                    .child(label("Email on failure"))
+                    .child(Input::new(&f.notify))
+                    .child(
+                        div()
+                            .text_size(FS_SM)
+                            .text_color(p.mute)
+                            .child("Comma-separated. Needs email set up on the server."),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(FS_SM)
+                    .text_color(p.mute)
+                    .child("The monitor runs as you, with your access to this workspace."),
+            )
+            .children(f.error.clone().map(|e| div().text_color(p.err).child(e)))
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        btn("mon-cancel", Btn::Secondary, false, p)
+                            .child("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.extras.monitor_form = None;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        btn("mon-create", Btn::Primary, false, p)
+                            .child(if f.saving { "Creating…" } else { "Create" })
+                            .on_click(cx.listener(|this, _, _, cx| this.create_monitor(cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    fn render_runs(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let Some((_, name, runs)) = self.extras.runs.as_ref() else {
+            return div().into_any_element();
+        };
+        let body: AnyElement = match runs {
+            Load::Ready(rs) if rs.is_empty() => div()
+                .py(px(28.))
+                .w_full()
+                .text_center()
+                .text_color(p.mute)
+                .child("No runs yet")
+                .into_any_element(),
+            Load::Ready(rs) => v_flex()
+                .children(rs.iter().map(|r| {
+                    let failed = r.failed + r.errors > 0;
+                    h_flex()
+                        .h(px(36.))
+                        .px(px(12.))
+                        .gap(px(12.))
+                        .border_b_1()
+                        .border_color(p.line)
+                        .child(
+                            div()
+                                .w(px(150.))
+                                .flex_none()
+                                .child(short_time(&r.started_at)),
+                        )
+                        .child(
+                            div()
+                                .w(px(80.))
+                                .flex_none()
+                                .text_color(if failed { p.err } else { p.ok })
+                                .child(if failed { "Failed" } else { "Passed" }),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_color(p.dim)
+                                .child(format!("{} ✓ / {} ✗", r.passed, r.failed)),
+                        )
+                        .child(
+                            div()
+                                .w(px(70.))
+                                .flex_none()
+                                .text_color(p.dim)
+                                .child(format!("{} errors", r.errors)),
+                        )
+                        .child(
+                            div()
+                                .w(px(60.))
+                                .flex_none()
+                                .text_color(p.dim)
+                                .child(format!("{:.1} s", r.duration_ms as f64 / 1000.)),
+                        )
+                }))
+                .into_any_element(),
+            Load::Failed(e) => div().text_color(p.err).child(e.clone()).into_any_element(),
+            _ => div()
+                .text_color(p.mute)
+                .child("Loading…")
+                .into_any_element(),
+        };
+        dialog(640., p)
+            .child(dialog_title(name.clone(), p).child(self.close_button(p, cx)))
+            .child(
+                div()
+                    .id("runs")
+                    .max_h(px(480.))
+                    .overflow_y_scroll()
+                    .child(body),
+            )
+            .into_any_element()
+    }
+}
+
+#[derive(Clone)]
+enum SearchTarget {
+    Page(View),
+    Local(String),
+    Request(String, String),
+    Api,
+}
+
+// ----- code snippets (server/web/src/components/CodeSnippet.tsx) -----
+
+fn sq(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+fn dq(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_default()
+}
+
+/// URL with the enabled params, headers (with auth) and the body to send.
+fn parts(r: &RequestDoc) -> (String, Vec<(String, String)>, String) {
+    let qs: Vec<String> = r
+        .params
+        .iter()
+        .filter(|p| p.enabled && !p.key.is_empty())
+        .map(|p| format!("{}={}", urlencode(&p.key), urlencode(&p.value)))
+        .collect();
+    let join = |url: &str| if url.contains('?') { '&' } else { '?' };
+    let mut url = r.url.clone();
+    if !qs.is_empty() {
+        url = format!("{url}{}{}", join(&url), qs.join("&"));
+    }
+    let mut headers: Vec<(String, String)> = r
+        .headers
+        .iter()
+        .filter(|h| h.enabled && !h.key.is_empty())
+        .map(|h| (h.key.clone(), h.value.clone()))
+        .collect();
+    let a = &r.auth;
+    match a.kind.as_str() {
+        "bearer" => headers.push(("Authorization".into(), format!("Bearer {}", a.token))),
+        "basic" => headers.push((
+            "Authorization".into(),
+            format!(
+                "Basic <base64 of {}:{}>",
+                a.username,
+                if a.password.is_empty() { "" } else { "…" }
+            ),
+        )),
+        "apikey" if !a.key.is_empty() => {
+            if a.location == "query" {
+                url = format!(
+                    "{url}{}{}={}",
+                    join(&url),
+                    urlencode(&a.key),
+                    urlencode(&a.value)
+                );
+            } else {
+                headers.push((a.key.clone(), a.value.clone()));
+            }
+        }
+        _ => {}
+    }
+    let has_ct = headers
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
+    let mut body = String::new();
+    if ["json", "raw", "graphql", "form-urlencoded"].contains(&r.body_mode.as_str()) {
+        body = r.body.clone();
+        if !has_ct {
+            match r.body_mode.as_str() {
+                "json" | "graphql" => {
+                    headers.push(("Content-Type".into(), "application/json".into()))
+                }
+                "form-urlencoded" => headers.push((
+                    "Content-Type".into(),
+                    "application/x-www-form-urlencoded".into(),
+                )),
+                _ => {}
+            }
+        }
+    }
+    (url, headers, body)
+}
+
+fn urlencode(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20")
+}
+
+/// The request as code in `lang`. {{variables}} are left as they are.
+pub(super) fn snippet(r: &RequestDoc, lang: Lang) -> String {
+    let (url, headers, body) = parts(r);
+    let m = r.method.to_uppercase();
+    match lang {
+        Lang::Curl => {
+            let mut lines = vec![format!("curl -X {m} {}", sq(&url))];
+            lines.extend(
+                headers
+                    .iter()
+                    .map(|(k, v)| format!("  -H {}", sq(&format!("{k}: {v}")))),
+            );
+            if !body.is_empty() {
+                lines.push(format!("  --data-raw {}", sq(&body)));
+            }
+            lines.join(" \\\n")
+        }
+        Lang::Httpie => {
+            let mut lines = vec![format!("http {m} {}", sq(&url))];
+            lines.extend(
+                headers
+                    .iter()
+                    .map(|(k, v)| format!("  {}", sq(&format!("{k}:{v}")))),
+            );
+            let cmd = lines.join(" \\\n");
+            if body.is_empty() {
+                cmd
+            } else {
+                format!("echo {} | {cmd}", sq(&body))
+            }
+        }
+        Lang::Fetch => {
+            let mut opts = vec![format!("  method: {},", dq(&m))];
+            if !headers.is_empty() {
+                let hs: Vec<String> = headers
+                    .iter()
+                    .map(|(k, v)| format!("    {}: {},", dq(k), dq(v)))
+                    .collect();
+                opts.push(format!("  headers: {{\n{}\n  }},", hs.join("\n")));
+            }
+            if !body.is_empty() {
+                opts.push(if r.body_mode == "json" {
+                    format!("  body: JSON.stringify({}),", body.trim())
+                } else {
+                    format!("  body: {},", dq(&body))
+                });
+            }
+            format!(
+                "const res = await fetch({}, {{\n{}\n}});\nconsole.log(res.status, await res.text());",
+                dq(&url),
+                opts.join("\n")
+            )
+        }
+        Lang::Python => {
+            let mut lines = vec![
+                "import requests".to_string(),
+                String::new(),
+                format!("url = {}", dq(&url)),
+            ];
+            let mut args = vec![format!("\"{m}\""), "url".to_string()];
+            if !headers.is_empty() {
+                let hs: Vec<String> = headers
+                    .iter()
+                    .map(|(k, v)| format!("    {}: {},", dq(k), dq(v)))
+                    .collect();
+                lines.push(format!("headers = {{\n{}\n}}", hs.join("\n")));
+                args.push("headers=headers".into());
+            }
+            if !body.is_empty() {
+                lines.push(format!("payload = {}", dq(&body)));
+                args.push("data=payload".into());
+            }
+            lines.push(String::new());
+            lines.push(format!("response = requests.request({})", args.join(", ")));
+            lines.push("print(response.status_code, response.text)".into());
+            lines.join("\n")
+        }
+        Lang::Go => {
+            let mut lines: Vec<String> = [
+                "package main",
+                "",
+                "import (",
+                "\t\"fmt\"",
+                "\t\"io\"",
+                "\t\"net/http\"",
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+            if !body.is_empty() {
+                lines.push("\t\"strings\"".into());
+            }
+            lines.extend([")", "", "func main() {"].map(String::from));
+            lines.push(if body.is_empty() {
+                "\tvar body io.Reader".into()
+            } else {
+                format!("\tbody := strings.NewReader({})", dq(&body))
+            });
+            lines.push(format!(
+                "\treq, err := http.NewRequest({}, {}, body)",
+                dq(&m),
+                dq(&url)
+            ));
+            lines.extend(["\tif err != nil {", "\t\tpanic(err)", "\t}"].map(String::from));
+            lines.extend(
+                headers
+                    .iter()
+                    .map(|(k, v)| format!("\treq.Header.Set({}, {})", dq(k), dq(v))),
+            );
+            lines.extend(
+                [
+                    "\tres, err := http.DefaultClient.Do(req)",
+                    "\tif err != nil {",
+                    "\t\tpanic(err)",
+                    "\t}",
+                    "\tdefer res.Body.Close()",
+                    "\tout, _ := io.ReadAll(res.Body)",
+                    "\tfmt.Println(res.Status, string(out))",
+                    "}",
+                ]
+                .map(String::from),
+            );
+            lines.join("\n")
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: that brings GPUI's own `test` attribute.
+    use super::{Lang, snippet};
+    use crate::local::{Kv, RequestDoc};
+
+    fn doc() -> RequestDoc {
+        let mut d = RequestDoc::new_local("Create");
+        d.method = "POST".into();
+        d.url = "{{base_url}}/v2/charges".into();
+        d.params = vec![Kv {
+            key: "expand".into(),
+            value: "customer id".into(),
+            enabled: true,
+            ..Default::default()
+        }];
+        d.headers = vec![Kv {
+            key: "X-Off".into(),
+            value: "1".into(),
+            enabled: false,
+            ..Default::default()
+        }];
+        d.body_mode = "json".into();
+        d.body = "{\"amount\": 4200}".into();
+        d.auth.kind = "bearer".into();
+        d.auth.token = "{{secret_key}}".into();
+        d
+    }
+
+    #[test]
+    fn curl_has_params_auth_and_body_but_not_disabled_headers() {
+        let s = snippet(&doc(), Lang::Curl);
+        assert!(
+            s.starts_with("curl -X POST '{{base_url}}/v2/charges?expand=customer%20id'"),
+            "{s}"
+        );
+        assert!(s.contains("-H 'Authorization: Bearer {{secret_key}}'"));
+        assert!(s.contains("-H 'Content-Type: application/json'"));
+        assert!(s.contains("--data-raw '{\"amount\": 4200}'"));
+        assert!(!s.contains("X-Off"));
+    }
+
+    #[test]
+    fn every_language_names_the_url() {
+        for l in Lang::ALL {
+            assert!(
+                snippet(&doc(), l).contains("{{base_url}}/v2/charges"),
+                "{}",
+                l.label()
+            );
+        }
+    }
+
+    #[test]
+    fn single_quotes_are_escaped_for_the_shell() {
+        let mut d = doc();
+        d.body = "it's".into();
+        d.body_mode = "raw".into();
+        assert!(snippet(&d, Lang::Curl).contains("--data-raw 'it'\\''s'"));
+    }
+
+    #[test]
+    fn api_key_in_query_goes_on_the_url() {
+        let mut d = doc();
+        d.params.clear();
+        d.auth.kind = "apikey".into();
+        d.auth.key = "api_key".into();
+        d.auth.value = "abc".into();
+        d.auth.location = "query".into();
+        assert!(
+            snippet(&d, Lang::Python).contains("url = \"{{base_url}}/v2/charges?api_key=abc\"")
+        );
+    }
+}

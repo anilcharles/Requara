@@ -38,6 +38,12 @@ pub struct Me {
     /// Instance admin (listed in REQUARA_ADMIN_EMAILS on the server).
     #[serde(default)]
     pub is_admin: bool,
+    /// The workspace calls go to (the saved preference, or the first one).
+    #[serde(default)]
+    pub workspace_id: String,
+    /// owner, editor or viewer in that workspace.
+    #[serde(default)]
+    pub member_role: String,
     /// The admin's banner (`GET /api/instance`), filled in by `Client::me`.
     #[serde(skip)]
     pub banner: Option<Banner>,
@@ -58,7 +64,91 @@ struct Instance {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Workspace {
+    #[serde(default)]
+    pub id: String,
     pub name: String,
+    #[serde(default)]
+    pub role: String,
+}
+
+/// A request or API found by `GET /api/search`.
+#[derive(Clone, Debug, Deserialize)]
+pub struct SearchHit {
+    pub kind: String,
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub meta: String,
+    #[serde(default)]
+    pub method: String,
+}
+
+/// Someone in the workspace, or invited to it.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Member {
+    #[serde(default)]
+    pub user_id: String,
+    #[serde(default)]
+    pub name: String,
+    pub email: String,
+    pub role: String,
+    #[serde(default)]
+    pub pending: bool,
+}
+
+/// A saved response of a request.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Example {
+    pub id: String,
+    pub name: String,
+    pub status: i64,
+    #[serde(default, deserialize_with = "null_default")]
+    pub headers: Vec<KV>,
+    #[serde(default)]
+    pub body: String,
+}
+
+/// A cookie the server's request runner keeps for the workspace.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Cookie {
+    pub domain: String,
+    pub path: String,
+    pub name: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default)]
+    pub expires: Option<String>,
+}
+
+/// A collection run on a schedule.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Monitor {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub target_name: String,
+    pub interval_min: i64,
+    pub enabled: bool,
+    #[serde(default)]
+    pub next_run_at: String,
+    #[serde(default)]
+    pub last_run_at: Option<String>,
+    #[serde(default)]
+    pub last_failed: Option<i64>,
+    #[serde(default)]
+    pub last_errors: Option<i64>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MonitorRun {
+    pub started_at: String,
+    pub duration_ms: i64,
+    pub passed: i64,
+    pub failed: i64,
+    pub errors: i64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -515,7 +605,9 @@ impl Client {
                 anyhow!(msg)
             });
         }
-        serde_json::from_slice(&bytes)
+        // 204 No Content (deletes, role changes) reads as `null`.
+        let bytes: &[u8] = if bytes.is_empty() { b"null" } else { &bytes };
+        serde_json::from_slice(bytes)
             .map_err(|e| anyhow!("Unexpected response from the server: {e}"))
     }
 
@@ -582,6 +674,162 @@ impl Client {
                 .send()
                 .map_err(connect_error)?,
         )
+    }
+
+    /// Requests and APIs whose names match `q`.
+    pub fn search(&self, q: &str) -> Result<Vec<SearchHit>> {
+        self.get(&format!("/api/search?q={}", encode(q)))
+    }
+
+    /// Makes `id` the workspace every later call is about (saved on the server,
+    /// so the web app follows too).
+    pub fn set_workspace(&self, id: &str) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::PATCH,
+            "/api/me/preferences",
+            json!({ "workspaceId": id }),
+        )?;
+        Ok(())
+    }
+
+    pub fn members(&self) -> Result<Vec<Member>> {
+        self.get("/api/members")
+    }
+
+    pub fn invite(&self, email: &str, role: &str) -> Result<()> {
+        let _: Value = self.post(
+            "/api/members/invite",
+            json!({ "email": email, "role": role }),
+        )?;
+        Ok(())
+    }
+
+    /// A new role for someone, or "remove" to take them (or their invite) out.
+    pub fn change_member(&self, m: &Member, role: &str) -> Result<()> {
+        let _: Value = match (role, m.pending) {
+            ("remove", true) => self.send_json(
+                reqwest::Method::DELETE,
+                &format!("/api/members/invite?email={}", encode(&m.email)),
+                json!({}),
+            )?,
+            ("remove", false) => self.send_json(
+                reqwest::Method::DELETE,
+                &format!("/api/members/{}", encode(&m.user_id)),
+                json!({}),
+            )?,
+            (_, true) => self.post(
+                "/api/members/invite",
+                json!({ "email": m.email, "role": role }),
+            )?,
+            (_, false) => self.send_json(
+                reqwest::Method::PATCH,
+                &format!("/api/members/{}", encode(&m.user_id)),
+                json!({ "role": role }),
+            )?,
+        };
+        Ok(())
+    }
+
+    pub fn examples(&self, request_id: &str) -> Result<Vec<Example>> {
+        self.get(&format!("/api/requests/{request_id}/examples"))
+    }
+
+    pub fn save_example(
+        &self,
+        request_id: &str,
+        name: &str,
+        status: i64,
+        headers: &[(String, String)],
+        body: &str,
+    ) -> Result<()> {
+        let headers: Vec<Value> = headers
+            .iter()
+            .map(|(k, v)| json!({ "key": k, "value": v, "enabled": true }))
+            .collect();
+        let _: Value = self.post(
+            &format!("/api/requests/{request_id}/examples"),
+            json!({ "name": name, "status": status, "headers": headers, "body": body }),
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_example(&self, id: &str) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::DELETE,
+            &format!("/api/examples/{id}"),
+            json!({}),
+        )?;
+        Ok(())
+    }
+
+    pub fn cookies(&self) -> Result<Vec<Cookie>> {
+        self.get("/api/cookies")
+    }
+
+    /// Deletes one cookie, or all of them when `one` is None.
+    pub fn delete_cookies(&self, one: Option<&Cookie>) -> Result<()> {
+        let path = match one {
+            Some(c) => format!(
+                "/api/cookies?domain={}&path={}&name={}",
+                encode(&c.domain),
+                encode(&c.path),
+                encode(&c.name)
+            ),
+            None => "/api/cookies".to_string(),
+        };
+        let _: Value = self.send_json(reqwest::Method::DELETE, &path, json!({}))?;
+        Ok(())
+    }
+
+    pub fn monitors(&self) -> Result<Vec<Monitor>> {
+        self.get("/api/monitors")
+    }
+
+    pub fn create_monitor(
+        &self,
+        name: &str,
+        collection_id: &str,
+        environment_id: Option<&str>,
+        interval_min: i64,
+        notify: &str,
+    ) -> Result<()> {
+        let _: Value = self.post(
+            "/api/monitors",
+            json!({
+                "name": name,
+                "target": collection_id,
+                "environmentId": environment_id,
+                "intervalMin": interval_min,
+                "notify": notify,
+            }),
+        )?;
+        Ok(())
+    }
+
+    pub fn set_monitor_enabled(&self, id: &str, enabled: bool) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::PATCH,
+            &format!("/api/monitors/{id}"),
+            json!({ "enabled": enabled }),
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_monitor(&self, id: &str) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::DELETE,
+            &format!("/api/monitors/{id}"),
+            json!({}),
+        )?;
+        Ok(())
+    }
+
+    pub fn run_monitor(&self, id: &str) -> Result<MonitorRun> {
+        self.post(&format!("/api/monitors/{id}/run"), json!({}))
+    }
+
+    pub fn monitor_runs(&self, id: &str) -> Result<Vec<MonitorRun>> {
+        self.get(&format!("/api/monitors/{id}/runs"))
     }
 
     pub fn api(&self, id: &str) -> Result<ApiDetail> {

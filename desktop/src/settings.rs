@@ -10,6 +10,9 @@ use serde::{Deserialize, Serialize};
 pub struct Settings {
     /// Base URL of the Requara server, e.g. `https://requara.company.com`.
     pub server_url: Option<String>,
+    /// "dark" (the default), "light" or "system", as in the web app's theme menu.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme: Option<String>,
 }
 
 fn path() -> Option<PathBuf> {

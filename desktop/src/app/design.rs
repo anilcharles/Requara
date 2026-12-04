@@ -534,7 +534,7 @@ impl RequaraApp {
     pub(super) fn render_design(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme();
         let (muted, border, danger) = (t.muted_foreground, t.border, t.danger);
-        let primary: Hsla = rgb(PRIMARY).into();
+        let primary: Hsla = pal(cx).accent;
         let d = &self.design;
         let (form, op) = match (&d.form, &d.op) {
             (Some(form), Load::Ready(op)) => (form, op),
@@ -724,56 +724,55 @@ impl RequaraApp {
         };
 
         // Method + path, summary, description
-        let method_picker = div()
-            .relative()
-            .flex_none()
-            .child(
-                h_flex()
-                    .id("design-method")
-                    .w(px(120.))
-                    .h(px(34.))
-                    .px_3()
-                    .justify_between()
-                    .rounded_l_md()
-                    .border_1()
-                    .border_color(border)
-                    .font_family(MONO)
-                    .font_weight(FontWeight::BOLD)
-                    .text_sm()
-                    .text_color(method_color(&form.method))
-                    .child(form.method.clone())
-                    .child(div().text_xs().text_color(muted).child("▾"))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.design.menu = if this.design.menu == Some(DesignMenu::Method) {
-                            None
-                        } else {
-                            Some(DesignMenu::Method)
-                        };
-                        cx.notify();
-                    })),
-            )
-            .when(d.menu == Some(DesignMenu::Method) && can_edit, |el| {
-                el.child(deferred(
-                    popup(border, t.popover)
-                        .top(px(38.))
-                        .left_0()
+        let method_picker =
+            div()
+                .relative()
+                .flex_none()
+                .child(
+                    h_flex()
+                        .id("design-method")
                         .w(px(120.))
-                        .children(DESIGN_METHODS.map(|m| {
-                            menu_item(SharedString::from(format!("dm-{m}")), t.list_active)
-                                .font_family(MONO)
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(method_color(m))
-                                .child(m)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(f) = this.design.form.as_mut() {
-                                        f.method = m.to_string();
-                                    }
-                                    this.design.menu = None;
-                                    this.design_touched(cx);
-                                }))
+                        .h(px(34.))
+                        .px_3()
+                        .justify_between()
+                        .rounded_l_md()
+                        .border_1()
+                        .border_color(border)
+                        .font_family(MONO)
+                        .font_weight(FontWeight::BOLD)
+                        .text_sm()
+                        .text_color(method_color(&form.method))
+                        .child(form.method.clone())
+                        .child(div().text_xs().text_color(muted).child("▾"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.design.menu = if this.design.menu == Some(DesignMenu::Method) {
+                                None
+                            } else {
+                                Some(DesignMenu::Method)
+                            };
+                            cx.notify();
                         })),
-                ))
-            });
+                )
+                .when(d.menu == Some(DesignMenu::Method) && can_edit, |el| {
+                    el.child(deferred(
+                        menu(&pal(cx)).top(px(38.)).left_0().w(px(120.)).children(
+                            DESIGN_METHODS.map(|m| {
+                                menu_item(SharedString::from(format!("dm-{m}")), &pal(cx))
+                                    .font_family(MONO)
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(method_color(m))
+                                    .child(m)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if let Some(f) = this.design.form.as_mut() {
+                                            f.method = m.to_string();
+                                        }
+                                        this.design.menu = None;
+                                        this.design_touched(cx);
+                                    }))
+                            }),
+                        ),
+                    ))
+                });
         let endpoint =
             card()
                 .p_6()
@@ -904,14 +903,11 @@ impl RequaraApp {
                         )
                         .when(d.menu == Some(DesignMenu::FieldType(i)) && can_edit, |el| {
                             el.child(deferred(
-                                popup(border, t.popover)
-                                    .top(px(26.))
-                                    .left_0()
-                                    .w(px(150.))
-                                    .children(TYPES.map(|ty| {
+                                menu(&pal(cx)).top(px(26.)).left_0().w(px(150.)).children(
+                                    TYPES.map(|ty| {
                                         menu_item(
                                             SharedString::from(format!("ft-{i}-{ty}")),
-                                            t.list_active,
+                                            &pal(cx),
                                         )
                                         .font_family(MONO)
                                         .child(if ty == "enum" { "string · enum" } else { ty })
@@ -927,7 +923,8 @@ impl RequaraApp {
                                                 })
                                             }),
                                         )
-                                    })),
+                                    }),
+                                ),
                             ))
                         }),
                 )
