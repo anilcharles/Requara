@@ -98,6 +98,13 @@ export default function ConsoleDock() {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [lines.length, open]);
 
+  // The More menu toggles the panel; the dock is hidden entirely while closed (no bar).
+  useEffect(() => {
+    const toggle = () => setOpenState((o) => (store(OPEN_KEY, !o), !o));
+    window.addEventListener("requara:console", toggle);
+    return () => window.removeEventListener("requara:console", toggle);
+  }, []);
+
   const startDrag = (e: React.MouseEvent) => {
     e.preventDefault();
     const startY = e.clientY;
@@ -119,6 +126,7 @@ export default function ConsoleDock() {
   const unseen = Math.max(0, problems - seen);
   const tone = { log: token.colorText, warn: token.colorWarningText, error: token.colorErrorText };
 
+  if (!open) return null;
   return (
     <div style={{ flexShrink: 0, background: token.colorBgContainer, borderTop: `1px solid ${token.colorSplit}` }}>
       {open && (

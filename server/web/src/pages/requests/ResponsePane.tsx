@@ -1,10 +1,10 @@
 import { App } from "../../ui/kit";
-import { Check, Copy, Download, Loader2, MoreHorizontal, X } from "lucide-react";
+import { Check, Copy, Download, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { SendResult } from "../../api";
 import CodeEditor from "../../components/CodeEditor";
 import { bytes, prettyBody } from "../../lib";
-import { Button, IconButton, Menu, Status, Tabs } from "../../ui";
+import { Button, IconButton, Status, Tabs } from "../../ui";
 
 const phaseColors: Record<string, string> = {
   "Socket wait": "var(--rq-text-muted)",
@@ -33,7 +33,7 @@ function downloadText(text: string) {
   URL.revokeObjectURL(url);
 }
 
-export default function ResponsePane({ result: raw, sending, onCancel, onSaveExample, showTests }: { result: SendResult | null; sending: boolean; onCancel: () => void; onSaveExample?: (r: SendResult) => void; showTests?: boolean }) {
+export default function ResponsePane({ result: raw, sending, onCancel, showTests }: { result: SendResult | null; sending: boolean; onCancel: () => void; onSaveExample?: (r: SendResult) => void; showTests?: boolean }) {
   // A request that didn't complete (bad URL, unreachable host, CORS) has no
   // response headers or timeline; older servers and history send null for them.
   const result = useMemo(
@@ -68,21 +68,6 @@ export default function ResponsePane({ result: raw, sending, onCancel, onSaveExa
       <span style={{ color: "var(--rq-mute)" }}>{bytes(result.sizeBytes)}</span>
       <IconButton label="Copy response" style={{ width: 24, height: 24 }} icon={<Copy size={15} />} onClick={() => { navigator.clipboard.writeText(result.body); message.success("Response copied"); }} />
       <IconButton label="Download response" style={{ width: 24, height: 24 }} icon={<Download size={15} />} onClick={() => downloadText(result.body)} />
-      <Menu
-        align="end"
-        trigger={<Button variant="ghost" size="sm" icon={<MoreHorizontal />} aria-label="Response actions" />}
-        items={[
-          { key: "copy", icon: <Copy />, label: "Copy response" },
-          ...(onSaveExample && result.status > 0 ? [{ key: "example", label: "Save as example" }] : []),
-        ]}
-        onSelect={(k) => {
-          if (k === "copy") {
-            navigator.clipboard.writeText(result.body);
-            message.success("Response copied");
-          }
-          if (k === "example") onSaveExample?.(result);
-        }}
-      />
     </>
   ) : null;
 
@@ -202,7 +187,7 @@ export default function ResponsePane({ result: raw, sending, onCancel, onSaveExa
   }
 
   return (
-    <div className="rq-resp-pane" style={{ display: "flex", flexDirection: "column", height: "100%", padding: "10px 24px 16px 20px" }}>
+    <div className="rq-resp-pane" style={{ display: "flex", flexDirection: "column", height: "100%", padding: "0 24px 22px 24px" }}>
       {/* Tabs and the status share one row; the status wraps to its own row when the pane is too narrow. */}
       <div className="rq-resp-head">
         <Tabs

@@ -1,4 +1,4 @@
-import { Activity, Boxes, ChevronDown, ChevronRight, Cookie, Filter, History, MoreHorizontal, Plus, Send, SlidersHorizontal, SquareTerminal } from "lucide-react";
+import { ChevronDown, ChevronRight, Filter, History, MoreHorizontal, Plus, Send, SlidersHorizontal, SquareTerminal } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button as AntButton, Layout, Result, Spin } from "../ui/kit";
 import { Button, Menu, TextInput, type MenuItem } from "../ui";
@@ -8,9 +8,9 @@ import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { get, type Collection, type CollectionRequest, type Instance } from "../api";
 import { downloadCollection, ImportModal, NewCollectionModal, RenameCollectionModal, useDeleteCollection, useNewRequest } from "./CollectionActions";
 import ConsoleDock from "./Console";
-import CookiesModal from "./Cookies";
 import Header, { CreateWorkspaceModal, SidebarUser, WorkspaceSwitcher } from "./Header";
 import { useMe } from "./session";
+import { TopbarSlot } from "./topbar";
 
 export const useInstance = () => useQuery({ queryKey: ["instance"], queryFn: () => get<Instance>("/api/instance"), staleTime: 60_000 });
 
@@ -21,6 +21,7 @@ export function useCollections() {
 // AppLayout: header on every signed-in page.
 export function AppLayout() {
   const me = useMe();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const loc = useLocation();
   if (me.isLoading) {
     return (
@@ -34,15 +35,18 @@ export function AppLayout() {
   return (
     <Layout style={{ height: "100vh", flexDirection: "column" }}>
       <InstanceBanner />
-      <Header />
-      {/* The window frame (top bar, sidebar) is one surface; pages sit on an inset canvas. */}
       <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
         <AppSidebar />
-        <Canvas>
-          <Outlet />
-        </Canvas>
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <Header setSlot={setSlot} />
+          <TopbarSlot.Provider value={slot}>
+            <Canvas>
+              <Outlet />
+            </Canvas>
+          </TopbarSlot.Provider>
+          <ConsoleDock />
+        </div>
       </div>
-      <ConsoleDock />
     </Layout>
   );
 }
@@ -54,17 +58,11 @@ const PRIMARY = [
   { path: "/environments", icon: <SlidersHorizontal />, label: "Environments" },
   { path: "/mocks", icon: <SquareTerminal />, label: "Mock servers" },
 ];
-const MORE = [
-  { path: "/apis", icon: <Boxes />, label: "APIs" },
-  { path: "/monitors", icon: <Activity />, label: "Monitors" },
-];
 
 // The four primary sections, then a collapsed group for the rest.
 function NavList() {
   const nav = useNavigate();
   const loc = useLocation();
-  const [more, setMore] = useState(false);
-  const [cookies, setCookies] = useState(false);
   const active = (p: string) => loc.pathname.startsWith(p) || (p === "/requests" && /^\/(collections|runner)\//.test(loc.pathname));
   const row = (key: string, icon: ReactNode, label: string, on: boolean, onClick: () => void) => (
     <div key={key} role="link" aria-label={label} tabIndex={0} aria-current={on ? "page" : undefined} onClick={onClick} onKeyDown={(e) => e.key === "Enter" && onClick()} className="rq-row">
@@ -75,17 +73,6 @@ function NavList() {
   return (
     <nav aria-label="Sections" style={{ display: "flex", flexDirection: "column", gap: 1 }}>
       {PRIMARY.map((n) => row(n.path, n.icon, n.label, active(n.path), () => nav(n.path)))}
-      <button type="button" className="rq-row" aria-expanded={more} aria-controls="nav-more" onClick={() => setMore((o) => !o)} style={{ width: "100%", border: 0, font: "inherit", textAlign: "left", background: "transparent" }}>
-        {more ? <ChevronDown /> : <ChevronRight />}
-        More
-      </button>
-      {more && (
-        <div id="nav-more" style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-          {MORE.map((n) => row(n.path, n.icon, n.label, active(n.path), () => nav(n.path)))}
-          {row("cookies", <Cookie />, "Cookies", false, () => setCookies(true))}
-        </div>
-      )}
-      <CookiesModal open={cookies} onClose={() => setCookies(false)} />
     </nav>
   );
 }

@@ -15,7 +15,9 @@ import { methodColor } from "../../lib";
 import { useCollections } from "../../shell/Layouts";
 import { useEnvironments, useMe, usePrefs } from "../../shell/session";
 import { Button as UIButton, IconButton, Menu, Tabs, TextInput } from "../../ui";
-import { Check, ChevronDown, Code2, MoreHorizontal, Plus, X } from "lucide-react";
+import { Check, ChevronDown, Code2, MoreHorizontal, Plus, Send, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { useTopbarSlot } from "../../shell/topbar";
 import { logSend } from "../../shell/consoleStore";
 import ResponsePane from "./ResponsePane";
 
@@ -149,10 +151,11 @@ function Workspace({ id }: { id: string }) {
     });
   };
 
+  const slot = useTopbarSlot();
   return (
     <Layout.Content style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-      {/* Open requests: soft pills on the canvas itself, starting on the content's left edge. */}
-      <div role="tablist" aria-label="Open requests" style={{ display: "flex", alignItems: "center", gap: 4, height: 40, padding: "0 12px", borderBottom: "1px solid var(--rq-line)", flexShrink: 0, overflowX: "auto" }}>
+      {slot && createPortal(
+      <div role="tablist" aria-label="Open requests" style={{ display: "flex", alignItems: "center", gap: 4, height: "100%", padding: 0, minWidth: 0, overflowX: "auto" }}>
         {visible.map((t) => {
           const r = byId.get(t);
           const active = t === id;
@@ -201,7 +204,8 @@ function Workspace({ id }: { id: string }) {
           );
         })}
         <NewRequestButton />
-      </div>
+      </div>,
+      slot)}
       <Editor key={id} id={id} where={byId.get(id)} />
     </Layout.Content>
   );
@@ -344,7 +348,6 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   if (!draft) return <Spin style={{ margin: 40 }} />;
 
   const readOnly = me.data && !me.data.canEdit;
-  const urlParts = draft.url.split(/(\{\{[^}]+\}\})/g);
   const counts = { params: draft.params.filter((p) => p.enabled).length, headers: draft.headers.filter((h) => h.enabled).length };
 
 
@@ -534,7 +537,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, background: "var(--rq-canvas)" }}>
       <CodeSnippetModal request={draft} open={showCode} onClose={() => setShowCode(false)} />
       {/* The request reads like a document: where it lives, then its name as a title. */}
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 6, padding: "20px 24px 14px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "22px 28px 14px" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontSize: 12, color: "var(--rq-mute)", marginBottom: 3 }}>{[...new Set([where?.api ?? "Requests", where?.folder || "Scratch"])].join("  /  ")}</div>
           <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
@@ -544,7 +547,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
               disabled={!!readOnly}
               onChange={(e) => set({ name: e.target.value })}
               aria-label="Request name"
-              style={{ fontSize: 20, fontWeight: 600, letterSpacing: -0.35, lineHeight: 1.2, height: 26, flex: 1, minWidth: 0 }}
+              style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.6, lineHeight: 1.2, height: 32, flex: "0 1 auto", width: Math.max(140, draft.name.length * 14 + 16), minWidth: 0 }}
             />
             {/* Saved or Unsaved, beside the title (C15). Unsaved is neutral, never warning. */}
             <span className="rq-chip" role="status">
@@ -563,16 +566,31 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           </div>
         </div>
         <ExamplesButton requestId={id} />
-        <UIButton variant="ghost" icon={<Code2 />} onClick={() => setShowCode(true)}>
-          Code
-        </UIButton>
-        <UIButton disabled={!dirty || !!readOnly} loading={save.isPending} onClick={() => save.mutate()} kbd="⌘S">
-          Save
-        </UIButton>
+        <Menu
+          align="end"
+          trigger={<UIButton variant="ghost" icon={<MoreHorizontal />} aria-label="More request actions" />}
+          items={[
+            { key: "save", label: "Save", disabled: !dirty || !!readOnly },
+            { key: "save-send", label: "Save and send", disabled: !dirty || !!readOnly },
+            { key: "example", label: "Save response as example", disabled: !result || !!readOnly },
+            { type: "separator", key: "s" },
+            { key: "code", label: "Code snippet", icon: <Code2 /> },
+            { key: "curl", label: "Copy as cURL" },
+            { key: "settings", label: "Request settings" },
+          ]}
+          onSelect={(k) => {
+            if (k === "save") save.mutate();
+            else if (k === "save-send") save.mutateAsync().then(send);
+            else if (k === "example") saveExample(result!);
+            else if (k === "code") setShowCode(true);
+            else if (k === "curl") curl();
+            else if (k === "settings") setTab("settings");
+          }}
+        />
       </div>
-      {/* Method, address and Send. */}
-      <div style={{ display: "flex", gap: 8, padding: "0 24px 16px" }}>
-        <div className="rq-field">
+      {/* Method, address and Send: one field, with Send inside it. */}
+      <div style={{ display: "flex", padding: "0 28px 18px" }}>
+        <div className="rq-field rq-urlbar">
           <Menu
             trigger={
               <button type="button" className="rq-method" style={{ color: methodColor[draft.method] }} aria-label={`Method ${draft.method}`} disabled={!!readOnly}>
@@ -583,30 +601,16 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             items={METHODS.map((m) => ({ key: m, label: <span className="rq-mono" style={{ fontWeight: 600, fontSize: 12, color: methodColor[m] }}>{m}</span> }))}
             onSelect={(method) => set({ method })}
           />
+          <span className="rq-urlbar-divider" aria-hidden />
           <UrlInput value={draft.url} onChange={(url) => set({ url })} onEnter={send} />
-          {urlParts.some((p) => p.startsWith("{{")) && (
-            <span className="rq-mono" style={{ padding: "0 12px", fontSize: 11.5, color: "var(--rq-mute)", whiteSpace: "nowrap" }}>
-              {urlParts.filter((p) => p.startsWith("{{")).join(" ")}
-            </span>
-          )}
+          <UIButton variant="primary" className="rq-send" loading={sending} onClick={send} icon={<Send />}>
+            Send
+          </UIButton>
         </div>
-        <UIButton variant="primary" size="lg" loading={sending} onClick={send} kbd="⌘↵">
-          Send
-        </UIButton>
-        <Menu
-          align="end"
-          trigger={<UIButton variant="ghost" icon={<MoreHorizontal />} aria-label="More send options" style={{ height: 36, width: 32 }} />}
-          items={[
-            { key: "save", label: "Save and send", disabled: !dirty },
-            { key: "curl", label: "Copy as cURL" },
-            { key: "settings", label: "Request settings" },
-          ]}
-          onSelect={(k) => (k === "save" ? save.mutateAsync().then(send) : k === "settings" ? setTab("settings") : curl())}
-        />
       </div>
       {/* Editor and response side by side. */}
-      <div style={{ flex: 1, minHeight: 0, display: "flex", borderTop: "1px solid var(--rq-line)" }}>
-        <div style={{ flex: `0 0 ${split * 100}%`, minWidth: 0, display: "flex", flexDirection: "column", padding: "10px 20px 16px 24px" }}>
+      <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+        <div style={{ flex: `0 0 ${split * 100}%`, minWidth: 0, display: "flex", flexDirection: "column", padding: "0 24px 22px 28px", borderRight: "1px solid var(--rq-line)" }}>
           <div style={{ marginBottom: 12 }}>
             <Tabs
               label="Request"

@@ -81,7 +81,7 @@
 .rq-tab:hover { background: var(--rq-state-hover); color: var(--rq-text); }
 .rq-canvas .rq-tab:hover { background: var(--rq-hover); }
 /* Selected pill: fill, weight 600 and a 1 px ring; never colour alone (O4). */
-.rq-tab[aria-selected="true"] { background: var(--rq-sel-chrome); color: var(--rq-text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--rq-control-line); }
+.rq-tab[aria-selected="true"] { background: var(--rq-sel-chrome); color: var(--rq-text); font-weight: 600; box-shadow: none; }
 .rq-canvas .rq-tab[aria-selected="true"] { background: var(--rq-sel-surf); }
 .rq-tabs--sm .rq-tab { height: 28px; padding: 0 10px; }
 .rq-count { font-size: 11px; color: var(--rq-mute); }
@@ -252,7 +252,7 @@
   flex: 1;
   min-width: 0;
   display: flex;
-  margin: 0 8px 8px 0;
+  margin: 0 8px 8px 8px;
   border-radius: 12px;
   border: 1px solid var(--rq-line);
   background: var(--rq-canvas);
@@ -428,3 +428,16 @@ a.rq-btn { text-decoration: none; }
 .rq-resp-head > .rq-tabs { flex: 0 1 auto; min-width: 0; }
 .rq-resp-meta { display: flex; align-items: center; gap: 8px; white-space: nowrap; margin-left: auto; min-height: 28px; flex-shrink: 0; }
 @container rqresp (max-width: 560px) { .rq-resp-meta { gap: 6px; } }
+
+/* The chrome row and the sidebar, as the design shows them. */
+.rq-urlbar { height: 40px; border-radius: 10px; }
+.rq-urlbar .rq-method { border-right: 0; }
+.rq-urlbar-divider { width: 1px; height: 20px; background: var(--rq-line2); flex-shrink: 0; }
+.rq-field .rq-send { height: 30px; margin: 0 5px 0 0; padding: 0 14px; border-radius: 8px; flex-shrink: 0; }
+.rq-field .rq-send svg { width: 14px; height: 14px; }
+.rq-tabs--sm .rq-tab[aria-selected="true"] { box-shadow: none; background: var(--rq-sel-surf); }
+.rq-userbtn { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--rq-text); font: inherit; cursor: pointer; text-align: left; }
+.rq-userbtn:hover { background: var(--rq-state-hover); }
+.rq-avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--rq-select); color: var(--rq-accent-text); display: grid; place-items: center; font-size: 11px; font-weight: 600; flex-shrink: 0; }
+.rq-resp-head > .rq-tabs { gap: 2px; }
+.rq-resp-head .rq-tab { padding: 0 9px; }

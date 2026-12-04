@@ -1,4 +1,6 @@
-import { Check, ChevronDown, Moon, Plus, Search, Sun } from "lucide-react";
+import { Check, ChevronDown, Moon, MoreHorizontal, Plus, Search, Share2, SlidersHorizontal, Sun } from "lucide-react";
+import CookiesModal from "./Cookies";
+import { openSearch, toggleConsole } from "./topbar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Input, Modal, Typography } from "../ui/kit";
 import { useEffect, useState } from "react";
@@ -7,7 +9,7 @@ import { get, isSignedIn, post, selectWorkspace, serverApi } from "../api";
 import { SignInModal } from "../components/SignInOptions";
 import { PERSONAL_ID } from "../personal/backend";
 import CopyToTeamModal from "./CopyToTeam";
-import { Button, Kbd, Menu, type MenuItem } from "../ui";
+import { Button, IconButton, Menu, type MenuItem } from "../ui";
 import CommandPalette from "./CommandPalette";
 import { useEnvironments, useMe, usePrefs } from "./session";
 import ShareModal from "./ShareModal";
@@ -58,7 +60,7 @@ export function CreateWorkspaceModal({ open, onClose }: { open: boolean; onClose
   );
 }
 
-/** The workspace switcher, at the top of the sidebar. */
+/** The sidebar's top row: the workspace mark, its switcher, and search. */
 export function WorkspaceSwitcher() {
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -85,69 +87,111 @@ export function WorkspaceSwitcher() {
   };
   return (
     <>
-      <Menu
-        align="start"
-        trigger={
-          <Button variant="ghost" aria-label="Workspace" style={{ minWidth: 0, width: "100%", justifyContent: "flex-start" }}>
-            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{current?.name ?? "Workspace"}</span>
-            <ChevronDown style={{ width: 12, height: 12 }} />
-          </Button>
-        }
-        items={[
-          { type: "label", key: "l1", label: "Personal" },
-          ...ws.filter((x) => x.id === PERSONAL_ID).map((x) => ({ key: x.id, label: x.name, icon: check(x.id === me.data?.workspaceId), end: "only you" })),
-          { type: "label", key: "l2", label: "Team workspaces" },
-          ...(signedIn
-            ? ws.filter((x) => x.id !== PERSONAL_ID).map((x) => ({ key: x.id, label: x.name, icon: check(x.id === me.data?.workspaceId), end: x.role }))
-            : [{ key: "__signin", label: "Sign in to your organization…", icon: check(false) }]),
-          ...(signedIn && instance.data?.allowWorkspaceCreation ? ([{ type: "separator", key: "s" }, { key: "__new", label: "New team workspace…", icon: <Plus /> }] as MenuItem[]) : []),
-        ]}
-        onSelect={switchWorkspace}
-      />
+      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 6px 8px 8px", minWidth: 0 }}>
+        <Logo size={22} />
+        <Menu
+          align="start"
+          trigger={
+            <Button variant="ghost" aria-label="Workspace" style={{ minWidth: 0, flex: 1, justifyContent: "flex-start", fontWeight: 700, fontSize: 14, padding: "0 6px" }}>
+              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{current?.name ?? "Workspace"}</span>
+              <ChevronDown style={{ width: 12, height: 12, color: "var(--rq-mute)" }} />
+            </Button>
+          }
+          items={[
+            { type: "label", key: "l1", label: "Personal" },
+            ...ws.filter((x) => x.id === PERSONAL_ID).map((x) => ({ key: x.id, label: x.name, icon: check(x.id === me.data?.workspaceId), end: "only you" })),
+            { type: "label", key: "l2", label: "Team workspaces" },
+            ...(signedIn
+              ? ws.filter((x) => x.id !== PERSONAL_ID).map((x) => ({ key: x.id, label: x.name, icon: check(x.id === me.data?.workspaceId), end: x.role }))
+              : [{ key: "__signin", label: "Sign in to your organization…", icon: check(false) }]),
+            ...(signedIn && instance.data?.allowWorkspaceCreation ? ([{ type: "separator", key: "s" }, { key: "__new", label: "New team workspace…", icon: <Plus /> }] as MenuItem[]) : []),
+          ]}
+          onSelect={switchWorkspace}
+        />
+        <IconButton label="Search requests and APIs (⌘K)" icon={<Search />} onClick={openSearch} />
+      </div>
       <CreateWorkspaceModal open={creating} onClose={() => setCreating(false)} />
       <SignInModal open={signingIn} onClose={() => setSigningIn(false)} />
     </>
   );
 }
 
-/** The user row, pinned to the bottom of the sidebar. Signed out, sign-in is offered here. */
+/** The user row, pinned to the bottom of the sidebar: account menu, settings, and sign-in when signed out. */
 export function SidebarUser() {
+  const nav = useNavigate();
+  const qc = useQueryClient();
   const me = useMe();
   const signedIn = isSignedIn();
   const personal = me.data?.workspaceId === PERSONAL_ID;
   const [signingIn, setSigningIn] = useState(false);
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px 2px", borderTop: "1px solid var(--rq-line)", marginTop: 8, minWidth: 0 }}>
-      <span aria-hidden style={{ width: 24, height: 24, borderRadius: "50%", background: "var(--rq-select)", color: "var(--rq-accent-text)", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 600, flexShrink: 0 }}>
-        {signedIn && me.data ? initials(me.data.name) : "?"}
-      </span>
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <div style={{ fontSize: 13, color: "var(--rq-text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{signedIn ? me.data?.name ?? "Signed in" : "Not signed in"}</div>
-        <div style={{ fontSize: 11, color: "var(--rq-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-          {signedIn ? (personal ? "My workspace" : me.data?.memberRole) : "Kept in this browser"}
+  const signOut = async () => {
+    const { logoutUrl } = await post<{ logoutUrl: string }>("/auth/logout");
+    selectWorkspace(PERSONAL_ID);
+    qc.clear();
+    location.assign(logoutUrl);
+  };
+  const items: MenuItem[] = [
+    {
+      type: "label",
+      key: "who",
+      label: (
+        <div>
+          <div style={{ color: "var(--rq-text)", fontWeight: 500, fontSize: 13 }}>{me.data?.name}</div>
+          <div>{signedIn ? `${me.data?.email} · ${personal ? "My workspace" : me.data?.memberRole}` : "Not signed in · kept in this browser"}</div>
         </div>
-      </div>
+      ),
+    },
+    { type: "separator", key: "s1" },
+    ...((signedIn
+      ? [
+          { key: "/settings/profile", label: "Profile" },
+          { key: "/settings/keys", label: "API keys" },
+          { key: "/settings/preferences", label: "Preferences", end: "⌘," },
+          ...(me.data?.isAdmin ? [{ type: "separator", key: "s2" }, { key: "/admin/overview", label: "Admin console" }] : []),
+          { type: "separator", key: "s3" },
+          { key: "signout", label: "Sign out", danger: true },
+        ]
+      : [{ key: "/settings/preferences", label: "Preferences", end: "⌘," }, { type: "separator", key: "s4" }, { key: "signin", label: "Sign in to your organization" }]) as MenuItem[]),
+  ];
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 4px 4px 6px", borderTop: "1px solid var(--rq-line)", marginTop: 8, minWidth: 0 }}>
+      <Menu
+        align="start"
+        trigger={
+          <button type="button" aria-label="Account" className="rq-userbtn">
+            <span aria-hidden className="rq-avatar">{signedIn && me.data ? initials(me.data.name) : "?"}</span>
+            <span style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
+              <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--rq-text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{signedIn ? me.data?.name ?? "Signed in" : "Not signed in"}</span>
+              <span style={{ display: "block", fontSize: 11, color: "var(--rq-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {signedIn ? (personal ? "My workspace" : me.data?.memberRole) : "Kept in this browser"}
+              </span>
+            </span>
+          </button>
+        }
+        items={items}
+        onSelect={(k) => (k === "signout" ? signOut() : k === "signin" ? setSigningIn(true) : nav(k))}
+      />
       {!signedIn && (
         <Button size="sm" onClick={() => setSigningIn(true)}>
           Sign in
         </Button>
       )}
+      <IconButton label="Settings" icon={<SlidersHorizontal />} onClick={() => nav("/settings/preferences")} />
       <SignInModal open={signingIn} onClose={() => setSigningIn(false)} />
     </div>
   );
 }
 
-export default function Header() {
+export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) => void }) {
   const nav = useNavigate();
-  const qc = useQueryClient();
   const me = useMe();
   const { isDark, setPrefs } = usePrefs();
   const envs = useEnvironments();
   const [palette, setPalette] = useState(false);
   const [share, setShare] = useState(false);
-  const [creating, setCreating] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [cookies, setCookies] = useState(false);
   const signedIn = isSignedIn();
   const personal = me.data?.workspaceId === PERSONAL_ID;
 
@@ -169,39 +213,17 @@ export default function Header() {
   const envList = (envs.data?.items ?? []).filter((e) => !e.isGlobal);
   const activeEnv = envList.find((e) => e.id === envs.data?.activeId);
 
-  const signOut = async () => {
-    const { logoutUrl } = await post<{ logoutUrl: string }>("/auth/logout");
-    selectWorkspace(PERSONAL_ID);
-    qc.clear();
-    location.assign(logoutUrl);
-  };
 
+  const cookiesOpen = cookies;
   return (
-    <header style={{ height: 44, flexShrink: 0, display: "flex", alignItems: "center", gap: 12, padding: "0 12px 0 14px", background: "var(--rq-frame)" }}>
-      {/* Brand and workspace fill the sidebar's column; search starts where the canvas starts. */}
-      <div style={{ width: 234, flexShrink: 0, display: "flex", alignItems: "center", gap: 6, minWidth: 0 }}>
-        <a onClick={() => nav("/apis")} style={{ display: "flex", alignItems: "center", gap: 9, cursor: "pointer", flexShrink: 0, color: "var(--rq-text)", fontWeight: 600, fontSize: 14, letterSpacing: -0.1 }}>
-          <Logo size={20} />
-          Requara
-        </a>
-        <span style={{ flex: 1 }} />
-      </div>
-      <button
-        type="button"
-        onClick={() => setPalette(true)}
-        className="rq-input"
-        style={{ width: 360, display: "flex", alignItems: "center", gap: 8, cursor: "pointer", color: "var(--rq-mute)", textAlign: "left" }}
-      >
-        <Search style={{ width: 14, height: 14 }} />
-        <span style={{ flex: 1 }}>Search requests and APIs</span>
-        <Kbd>⌘K</Kbd>
-      </button>
-      <div style={{ flex: 1 }} />
+    <header style={{ height: 48, flexShrink: 0, display: "flex", alignItems: "center", gap: 8, padding: "0 12px 0 14px", background: "var(--rq-frame)" }}>
+      {/* The left slot: an open page (the request editor) puts its tabs here. */}
+      <div ref={(el) => setSlot(el)} style={{ flex: 1, minWidth: 0, height: "100%", display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }} />
       {envList.length > 0 && (
         <Menu
           align="end"
           trigger={
-            <Button style={{ borderColor: "var(--rq-line)", color: "var(--rq-dim)" }} aria-label="Environment">
+            <Button style={{ borderColor: "var(--rq-line)", color: "var(--rq-dim)", height: 28 }} aria-label="Environment">
               <span className="rq-dot" style={{ background: activeEnv?.color || "var(--rq-mute)" }} />
               {activeEnv?.name ?? "No environment"}
               <ChevronDown style={{ width: 12, height: 12, color: "var(--rq-mute)" }} />
@@ -218,7 +240,7 @@ export default function Header() {
       )}
       <Button variant="ghost" icon={isDark ? <Moon /> : <Sun />} aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"} onClick={() => setPrefs({ theme: isDark ? "light" : "dark" })} />
       {!personal ? (
-        <Button variant="ghost" onClick={() => setShare(true)}>
+        <Button variant="ghost" icon={<Share2 />} onClick={() => setShare(true)}>
           Share
         </Button>
       ) : signedIn ? (
@@ -228,41 +250,27 @@ export default function Header() {
       ) : null}
       <Menu
         align="end"
-        trigger={
-          <button type="button" aria-label="Account" style={{ width: 24, height: 24, borderRadius: "50%", border: 0, background: "var(--rq-select)", color: "var(--rq-accent-text)", fontSize: 10.5, fontWeight: 600, cursor: "pointer", marginLeft: 2, fontFamily: "inherit" }}>
-            {me.data ? initials(me.data.name) : ""}
-          </button>
-        }
+        trigger={<Button variant="ghost" icon={<MoreHorizontal />} aria-label="More" />}
         items={[
-          {
-            type: "label",
-            key: "who",
-            label: (
-              <div>
-                <div style={{ color: "var(--rq-text)", fontWeight: 500, fontSize: 13 }}>{me.data?.name}</div>
-                <div>{signedIn ? `${me.data?.email} · ${personal ? "My workspace" : me.data?.memberRole}` : "Not signed in · kept in this browser"}</div>
-              </div>
-            ),
-          },
-          { type: "separator", key: "s1" },
-          ...((signedIn
-            ? [
-                { key: "/settings/profile", label: "Profile" },
-                { key: "/settings/keys", label: "API keys" },
-                { key: "/settings/preferences", label: "Preferences", end: "⌘," },
-                ...(me.data?.isAdmin ? [{ type: "separator", key: "s2" }, { key: "/admin/overview", label: "Admin console" }] : []),
-                { type: "separator", key: "s3" },
-                { key: "signout", label: "Sign out", danger: true },
-              ]
-            : [{ key: "/settings/preferences", label: "Preferences", end: "⌘," }, { type: "separator", key: "s4" }, { key: "signin", label: "Sign in to your organization" }]) as MenuItem[]),
+          { key: "/apis", label: "APIs" },
+          { key: "/monitors", label: "Monitors" },
+          { key: "cookies", label: "Cookies" },
+          { key: "console", label: "Console" },
+          { key: "/settings/preferences", label: "Settings", end: "⌘," },
+          ...(signedIn ? [] : [{ type: "separator", key: "sx" }, { key: "signin", label: "Sign in to your organization" }] as MenuItem[]),
         ]}
-        onSelect={(k) => (k === "signout" ? signOut() : k === "signin" ? setSigningIn(true) : nav(k))}
+        onSelect={(k) => {
+          if (k === "cookies") setCookies(true);
+          else if (k === "console") toggleConsole();
+          else if (k === "signin") setSigningIn(true);
+          else nav(k);
+        }}
       />
       <CommandPalette open={palette} onClose={() => setPalette(false)} />
       <ShareModal open={share} onClose={() => setShare(false)} />
-      <CreateWorkspaceModal open={creating} onClose={() => setCreating(false)} />
       <SignInModal open={signingIn} onClose={() => setSigningIn(false)} />
       <CopyToTeamModal open={copying} onClose={() => setCopying(false)} />
+      <CookiesModal open={cookiesOpen} onClose={() => setCookies(false)} />
     </header>
   );
 }
