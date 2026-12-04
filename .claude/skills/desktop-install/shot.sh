@@ -4,7 +4,8 @@
 set -euo pipefail
 out="${1:?usage: shot.sh <out-dir>}"
 app=/Applications/Requara.app
-if ! codesign -dvv "$app" 2>&1 | grep -q "Authority=Apple Development"; then
+sig="$(codesign -dvv "$app" 2>&1 || true)"
+if [[ "$sig" != *"Authority=Apple Development"* ]]; then
   echo "refusing: $app is not signed with the Apple Development identity; run desktop/scripts/install-local.sh" >&2
   exit 1
 fi

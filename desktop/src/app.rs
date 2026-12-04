@@ -125,7 +125,7 @@ impl View {
 
     fn icon(self) -> IconName {
         match self {
-            View::Requests => IconName::Send,
+            View::Requests => IconName::Layers,
             View::Apis => IconName::Boxes,
             View::Environments => IconName::Globe,
             View::History => IconName::Clock,
@@ -1346,7 +1346,7 @@ impl RequaraApp {
             .min_w_0()
             .child(
                 btn("workspace", Btn::Ghost, false, &p)
-                    .max_w(px(160.))
+                    .max_w(px(220.))
                     .child(div().truncate().child(ws_name))
                     .child(icon(IconName::ChevronDown, 12., p.mute))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Workspace, cx))),
@@ -1404,12 +1404,23 @@ impl RequaraApp {
                     .flex_none()
                     .text_size(px(14.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(logo(rgb(0x14161F).into(), rgb(tok().accent).into(), 20.))
-                    .child("Requara")
+                    .child(
+                        div()
+                            .size(px(22.))
+                            .rounded(px(6.))
+                            .bg(rgb(tok().accent))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::EXTRA_BOLD)
+                            .text_color(gpui_kit::white())
+                            .child("R"),
+                    )
                     .on_click(cx.listener(|this, _, _, cx| this.open_view(View::Requests, cx))),
             )
-            .child(div().flex_1())
-            .child(ws_menu);
+            .child(ws_menu)
+            .child(div().flex_1());
 
         // ----- environment -----
         let envs: Vec<_> = self
@@ -1517,11 +1528,6 @@ impl RequaraApp {
                 .on_click(
                     cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Share, window, cx)),
                 )
-                .into_any_element()
-        } else if !signed_in {
-            btn("sign-in", Btn::Ghost, false, &p)
-                .child("Sign in")
-                .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx)))
                 .into_any_element()
         } else {
             div().into_any_element()
@@ -2391,6 +2397,9 @@ impl RequaraApp {
                         }),
                 ))
             });
+        // The title box hugs the title (24px/800 is about 14px a character), so
+        // the Saved chip sits 10px after it.
+        let title_w = (e.name.read(cx).value().chars().count() as f32 * 14. + 12.).clamp(80., 640.);
         let top = h_flex()
             .items_end()
             .gap(px(6.))
@@ -2413,7 +2422,7 @@ impl RequaraApp {
                     .child(
                         div()
                             .h(px(36.))
-                            .w(px(420.))
+                            .w(px(title_w))
                             .flex_none()
                             .line_height(px(32.))
                             .font_weight(FontWeight::EXTRA_BOLD)
@@ -3565,37 +3574,6 @@ impl Render for RequaraApp {
 }
 
 // ----- small pieces -----
-
-/// The Requara mark, "Orbit", on its dark tile (branding/requara-icon.svg),
-/// drawn with plain elements so it needs no image asset.
-fn logo(tile: Hsla, dot_color: Hsla, size: f32) -> impl IntoElement {
-    // The mark sits in the middle 68% of the tile, like the icon.
-    let k = size * 0.68 / 46.;
-    let off = size * 0.16;
-    let circle = |x: f32, y: f32, d: f32| {
-        div()
-            .absolute()
-            .left(px(off + x * k))
-            .top(px(off + y * k))
-            .w(px(d * k))
-            .h(px(d * k))
-            .rounded_full()
-    };
-    div()
-        .relative()
-        .flex_none()
-        .w(px(size))
-        .h(px(size))
-        .rounded(px(size * 0.225))
-        .bg(tile)
-        .child(
-            circle(2.5, 2.5, 41.)
-                .border(px((5.5 * k).max(1.5)))
-                .border_color(white()),
-        )
-        .child(circle(26.7, 1.3, 18.).bg(tile))
-        .child(circle(30.2, 4.8, 11.).bg(dot_color))
-}
 
 fn dot(color: Hsla, size: f32) -> Div {
     div()
