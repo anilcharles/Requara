@@ -164,6 +164,7 @@ enum Menu {
     NewItem,
     Examples,
     ResponseMore,
+    More,
 }
 
 /// The one dialog that can be open over the window.
@@ -1534,6 +1535,30 @@ impl RequaraApp {
                 .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx)))
         };
 
+        // ----- more: Settings for the open request (decision C13) -----
+        let more = div()
+            .relative()
+            .child(
+                icon_btn("more", IconName::Ellipsis, 28., &p)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::More, cx))),
+            )
+            .when(self.menu == Some(Menu::More), |d| {
+                d.child(deferred(
+                    menu(&p).top(px(32.)).right_0().w(px(190.)).child(
+                        menu_item("more-settings", &p)
+                            .child("Settings")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.menu = None;
+                                this.view = View::Requests;
+                                if let Some(e) = this.editors.get_mut(this.active) {
+                                    e.tab = ConfigTab::Settings;
+                                }
+                                cx.notify();
+                            })),
+                    ),
+                ))
+            });
+
         // ----- account -----
         let (name, email, role) = match &self.me {
             Load::Ready((me, _)) => (me.name.clone(), me.email.clone(), me.member_role.clone()),
@@ -1652,6 +1677,7 @@ impl RequaraApp {
             .children(env_picker)
             .child(theme_menu)
             .child(share)
+            .child(more)
             .child(account)
             .into_any_element()
     }
@@ -1843,7 +1869,22 @@ impl RequaraApp {
                 }
             }
             Load::Loading => tree.push(note("Loading…", p.mute).into_any_element()),
-            Load::Failed(e) => tree.push(note(e.clone(), p.err).into_any_element()),
+            Load::Failed(_) => tree.push(
+                v_flex()
+                    .gap(px(6.))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .child(div().text_size(FS_SM).text_color(p.dim).child("Can't reach the server for collections."))
+                    .child(
+                        btn("tree-retry", Btn::Secondary, false, &p)
+                            .child("Retry")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let view = this.view;
+                                this.load_page(view, cx);
+                            })),
+                    )
+                    .into_any_element(),
+            ),
             Load::Idle => tree.push(
                 v_flex()
                     .mt(px(10.))
@@ -2463,7 +2504,7 @@ impl RequaraApp {
                         div()
                             .text_size(FS_XS)
                             .font_weight(FontWeight::NORMAL)
-                            .text_color(white().opacity(0.7))
+                            .text_color(p.on_accent.opacity(0.7))
                             .child(if cfg!(target_os = "macos") {
                                 "⌘↵"
                             } else {
@@ -2497,15 +2538,6 @@ impl RequaraApp {
                 |e| e.tab = ConfigTab::Headers,
             ))
             .child(Self::tab(
-                "t-auth",
-                "Auth".into(),
-                None,
-                e.tab == ConfigTab::Auth,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Auth,
-            ))
-            .child(Self::tab(
                 "t-body",
                 "Body".into(),
                 None,
@@ -2515,6 +2547,15 @@ impl RequaraApp {
                 |e| e.tab = ConfigTab::Body,
             ))
             .child(Self::tab(
+                "t-auth",
+                "Auth".into(),
+                None,
+                e.tab == ConfigTab::Auth,
+                &p,
+                cx,
+                |e| e.tab = ConfigTab::Auth,
+            ))
+            .child(Self::tab(
                 "t-scripts",
                 "Scripts".into(),
                 None,
@@ -2522,15 +2563,6 @@ impl RequaraApp {
                 &p,
                 cx,
                 |e| e.tab = ConfigTab::Scripts,
-            ))
-            .child(Self::tab(
-                "t-settings",
-                "Settings".into(),
-                None,
-                e.tab == ConfigTab::Settings,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Settings,
             ));
 
         let panel: AnyElement = match e.tab {
@@ -2810,6 +2842,9 @@ impl RequaraApp {
         let result = state.ready();
         let passed = result.map_or(0, |r| r.tests.iter().filter(|t| t.pass).count());
         let total_tests = result.map_or(0, |r| r.tests.len());
+        let has_tests = self
+            .editor()
+            .is_some_and(|e| !e.post.read(cx).value().trim().is_empty());
 
         let p = pal(cx);
         let can_save_example = self.editor().is_some_and(|e| e.origin == Origin::Team);
@@ -2893,15 +2928,17 @@ impl RequaraApp {
                 cx,
                 move |this| set(this, RespTab::Headers),
             ))
-            .child(Self::page_tab(
-                "r-tests",
-                "Tests".into(),
-                (total_tests > 0).then(|| format!("{passed}/{total_tests}")),
-                current == RespTab::Tests,
-                &p,
-                cx,
-                move |this| set(this, RespTab::Tests),
-            ))
+            .children((has_tests || total_tests > 0).then(|| {
+                Self::page_tab(
+                    "r-tests",
+                    "Tests".into(),
+                    (total_tests > 0).then(|| format!("{passed}/{total_tests}")),
+                    current == RespTab::Tests,
+                    &p,
+                    cx,
+                    move |this| set(this, RespTab::Tests),
+                )
+            }))
             .child(Self::page_tab(
                 "r-timeline",
                 "Timeline".into(),
@@ -3383,7 +3420,7 @@ impl Render for RequaraApp {
                         .mb(px(8.))
                         .rounded(px(12.))
                         .border_1()
-                        .border_color(p.line)
+                        .border_color(p.line2)
                         .bg(p.canvas)
                         .overflow_hidden()
                         .child(page),
