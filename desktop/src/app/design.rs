@@ -838,7 +838,7 @@ impl RequaraApp {
                 f.kind.clone()
             };
             let type_color: Hsla = if f.kind == "object" {
-                rgb(0x9254DE).into()
+                rgb(tok().accent_text).into()
             } else {
                 rgb(0x4096FF).into()
             };

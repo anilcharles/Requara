@@ -32,6 +32,7 @@ mod design;
 mod extras;
 mod pages;
 mod style;
+mod tokens;
 
 use style::*;
 pub use style::{ThemePref, apply_theme, load_fonts};
@@ -1390,7 +1391,7 @@ impl RequaraApp {
                     .flex_none()
                     .text_size(px(14.))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(logo(rgb(0x14161F).into(), rgb(0x3D8BFF).into(), 20.))
+                    .child(logo(rgb(0x14161F).into(), rgb(tok().accent).into(), 20.))
                     .child("Requara")
                     .on_click(cx.listener(|this, _, _, cx| this.open_view(View::Requests, cx))),
             )
@@ -1639,7 +1640,7 @@ impl RequaraApp {
             });
 
         h_flex()
-            .h(px(44.))
+            .h(px(tokens::size::TOPBAR))
             .flex_none()
             .pl(px(14.))
             .pr(px(12.))
@@ -1900,7 +1901,7 @@ impl RequaraApp {
         let mut filter_input = Input::new(&self.filter).small().appearance(false);
         filter_input = filter_input.prefix(icon(IconName::Funnel, 13., p.mute));
         v_flex()
-            .w(px(248.))
+            .w(px(tokens::size::SIDEBAR))
             .h_full()
             .flex_none()
             .px(px(8.))
@@ -1958,7 +1959,7 @@ impl RequaraApp {
                     .max_w(px(240.))
                     .child(method_badge(&e.method, 0.))
                     .child(div().truncate().child(e.name.read(cx).value().to_string()))
-                    .when(e.is_dirty(cx), |d| d.child(dot(p.warn, 6.)))
+                    .when(e.is_dirty(cx), |d| d.child(dot(p.mute, 6.)))
                     .child(
                         div()
                             .id(SharedString::from(format!("close-{}", e.id)))
@@ -3480,11 +3481,11 @@ fn pill(text: &str, bg: Hsla, fg: Hsla) -> impl IntoElement {
 
 fn status_tag(status: i64, text: &str) -> impl IntoElement {
     let color: Hsla = match status {
-        0 => rgb(0xCF1322),
-        s if s < 300 => rgb(0x389E0D),
-        s if s < 400 => rgb(0x8C8C8C),
-        s if s < 500 && s != 404 => rgb(0xD48806),
-        _ => rgb(0xCF1322),
+        0 => rgb(tok().err),
+        s if s < 300 => rgb(tok().ok),
+        s if s < 400 => rgb(tok().dim),
+        s if s < 500 => rgb(tok().warn),
+        _ => rgb(tok().err),
     }
     .into();
     div()
@@ -3505,13 +3506,14 @@ fn status_tag(status: i64, text: &str) -> impl IntoElement {
 
 fn phase_color(name: &str) -> Hsla {
     match name {
-        "Socket wait" => rgb(0xBFBFBF),
-        "DNS lookup" => rgb(0x36CFC9),
-        "TCP connect" => rgb(0xFFA940),
-        "TLS handshake" => rgb(0x9254DE),
-        "Request sent" => rgb(0x69B1FF),
-        "Waiting (TTFB)" => rgb(0x52C41A),
-        _ => rgb(0x3D8BFF),
+        // Violet is retired from the request screen (decision section 9).
+        "Socket wait" => rgb(tok().syn_punct),
+        "DNS lookup" => rgb(tok().m_patch),
+        "TCP connect" => rgb(tok().m_post),
+        "TLS handshake" => rgb(tok().accent_text),
+        "Request sent" => rgb(tok().accent),
+        "Waiting (TTFB)" => rgb(tok().ok),
+        _ => rgb(tok().accent),
     }
     .into()
 }

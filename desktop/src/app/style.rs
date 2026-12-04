@@ -7,6 +7,8 @@ use gpui_kit::component::{ActiveTheme as _, Icon, Theme, ThemeMode, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::tokens::{self, Tokens};
+
 pub use gpui_kit::assets::IconName;
 
 /// Body text, like the web's 13px.
@@ -52,82 +54,99 @@ pub fn load_fonts(cx: &mut App) {
     }
 }
 
-/// The web app's colour tokens (`--rq-*`).
+/// The request-screen tokens for the current theme, resolved to colours
+/// (`tokens.rs` holds the values; the web app's `tokens.css` matches them).
 #[derive(Clone, Copy)]
 pub struct Pal {
-    /// The window frame: top bar and sidebar.
+    /// The window frame: top bar and sidebar (`--rq-frame`).
     pub frame: Hsla,
-    /// The inset panel pages sit on.
+    /// The inset panel pages sit on (`--rq-canvas`).
     pub canvas: Hsla,
-    /// Fields, selected rows and tabs.
+    /// Fields and inputs on the canvas (`--rq-raise`).
     pub raise: Hsla,
+    /// Solid hover on the canvas (`--rq-hover`).
     pub hover: Hsla,
     pub popover: Hsla,
+    /// Decorative dividers (`--rq-line`).
     pub line: Hsla,
+    /// Card and popover edges (`--rq-line2`).
     pub line2: Hsla,
+    /// Boundaries that must reach 3:1 (URL bar, inputs, checkboxes).
+    pub control_line: Hsla,
+    /// Selected pill and sidebar row on the frame (`--rq-sel-chrome`).
+    pub sel_chrome: Hsla,
+    /// Hover on the frame (`--rq-state-hover`).
+    pub state_hover: Hsla,
     pub text: Hsla,
+    /// Unselected labels, prose (`--rq-dim`).
     pub dim: Hsla,
+    /// Meta, counts, section labels (`--rq-text-muted`).
     pub mute: Hsla,
+    /// Scrollbar hover and similar faint marks.
     pub faint: Hsla,
+    /// Primary fill (`--rq-accent`).
     pub accent: Hsla,
     pub accent_hover: Hsla,
+    pub accent_press: Hsla,
+    /// Label and icon on the accent fill (`--rq-on-accent`).
+    pub on_accent: Hsla,
+    /// Accent-coloured text and links (`--rq-accent-text`, also `--rq-var`).
     pub accent_soft: Hsla,
-    /// {{variables}}
     pub var: Hsla,
     pub ok: Hsla,
     pub warn: Hsla,
     pub err: Hsla,
 }
 
-fn hex(v: u32) -> Hsla {
-    rgb(v).into()
+/// Set by `apply_brand`, so helpers without a context can pick the theme's tokens.
+static DARK_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The raw tokens of the current theme.
+pub fn tok() -> &'static Tokens {
+    if DARK_MODE.load(std::sync::atomic::Ordering::Relaxed) {
+        &tokens::DARK
+    } else {
+        &tokens::LIGHT
+    }
 }
 
 impl Pal {
-    pub fn dark() -> Self {
+    fn from_tokens(t: &Tokens) -> Self {
+        let c = |v: u32| -> Hsla { rgb(v).into() };
+        let dark = std::ptr::eq(t, &tokens::DARK);
         Self {
-            frame: hex(0x0b0b0c),
-            canvas: hex(0x131315),
-            raise: hex(0x1a1a1d),
-            hover: hex(0x1e1e21),
-            popover: hex(0x1c1c1f),
-            line: hex(0x232326),
-            line2: hex(0x2c2c30),
-            text: hex(0xededef),
-            dim: hex(0xa1a1a9),
-            mute: hex(0x6b6b74),
-            faint: hex(0x45454c),
-            accent: hex(0x3d8bff),
-            accent_hover: hex(0x5a9cff),
-            accent_soft: hex(0x3d8bff).opacity(0.14),
-            var: hex(0x9cc3ff),
-            ok: hex(0x4ade80),
-            warn: hex(0xe5a54b),
-            err: hex(0xf07a7a),
+            frame: c(t.frame),
+            canvas: c(t.canvas),
+            raise: c(t.raise),
+            hover: c(t.hover),
+            popover: c(t.popover),
+            line: c(t.line),
+            line2: c(t.line2),
+            control_line: c(t.control_line),
+            sel_chrome: tokens::sel_chrome(dark),
+            state_hover: tokens::state_hover(dark),
+            text: c(t.text),
+            dim: c(t.dim),
+            mute: c(t.text_muted),
+            faint: c(t.control_line),
+            accent: c(t.accent),
+            accent_hover: c(t.accent_hover),
+            accent_press: c(t.accent_press),
+            on_accent: c(t.on_accent),
+            accent_soft: c(t.accent_text),
+            var: c(t.syn_var),
+            ok: c(t.ok),
+            warn: c(t.warn),
+            err: c(t.err),
         }
     }
 
+    pub fn dark() -> Self {
+        Self::from_tokens(&tokens::DARK)
+    }
+
     pub fn light() -> Self {
-        Self {
-            frame: hex(0xf3f3f5),
-            canvas: hex(0xffffff),
-            raise: hex(0xf4f4f6),
-            hover: hex(0xececef),
-            popover: hex(0xffffff),
-            line: hex(0xe6e6ea),
-            line2: hex(0xd9d9df),
-            text: hex(0x18181b),
-            dim: hex(0x52525b),
-            mute: hex(0x8a8a93),
-            faint: hex(0xb4b4bc),
-            accent: hex(0x2a6fe0),
-            accent_hover: hex(0x3b7ff0),
-            accent_soft: hex(0x2a6fe0).opacity(0.1),
-            var: hex(0x2a6fe0),
-            ok: hex(0x16a34a),
-            warn: hex(0xc27c12),
-            err: hex(0xdc2626),
-        }
+        Self::from_tokens(&tokens::LIGHT)
     }
 }
 
@@ -180,6 +199,7 @@ pub fn apply_theme(pref: ThemePref, window: Option<&mut Window>, cx: &mut App) {
 /// The component library's colours and type, set from the web app's tokens.
 pub fn apply_brand(cx: &mut App) {
     let p = pal(cx);
+    DARK_MODE.store(cx.theme().is_dark(), std::sync::atomic::Ordering::Relaxed);
     // `Theme::update` keeps the colours and the tokens buttons paint from in step.
     Theme::update(cx, |theme| {
         theme.font_family = SANS.into();
@@ -188,8 +208,8 @@ pub fn apply_brand(cx: &mut App) {
         // this makes inputs, buttons and `text_sm` the web's 13px.
         theme.font_size = px(13. / 0.875);
         theme.mono_font_size = FS;
-        theme.radius = px(7.);
-        theme.radius_lg = px(10.);
+        theme.radius = px(tokens::radius::MD);
+        theme.radius_lg = px(tokens::radius::LG);
         theme.shadow = true;
 
         let c = &mut theme.colors;
@@ -258,11 +278,11 @@ pub fn apply_brand(cx: &mut App) {
         c.primary = p.accent;
         c.primary_hover = p.accent_hover;
         c.primary_active = p.accent;
-        c.primary_foreground = white();
+        c.primary_foreground = p.on_accent;
         c.button_primary = p.accent;
         c.button_primary_hover = p.accent_hover;
-        c.button_primary_active = p.accent;
-        c.button_primary_foreground = white();
+        c.button_primary_active = p.accent_press;
+        c.button_primary_foreground = p.on_accent;
         c.button = transparent_black();
         c.button_hover = p.hover;
         c.button_active = p.hover;
@@ -329,7 +349,8 @@ pub fn row(id: impl Into<ElementId>, selected: bool, p: &Pal) -> Stateful<Div> {
         .when(!selected, |d| d.hover(move |d| d.bg(hover)))
 }
 
-/// A pill tab (`.rq-tab`): soft background when selected, no underline.
+/// A pill tab (decision 8.2): 32 high, radius 8. Selected is a fill, a 1px ring
+/// and weight 600, never colour alone; unselected is dim with a frame hover.
 pub fn pill_tab(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
@@ -337,20 +358,37 @@ pub fn pill_tab(
     selected: bool,
     p: &Pal,
 ) -> Stateful<Div> {
-    let dim = p.dim;
+    let hover = p.state_hover;
     h_flex()
         .id(id)
         .flex_none()
-        .h(px(26.))
-        .px(px(9.))
-        .gap(px(6.))
-        .rounded(px(6.))
+        .h(px(32.))
+        .px(px(12.))
+        .gap(px(7.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(if selected {
+            p.control_line
+        } else {
+            transparent_black()
+        })
         .text_size(FS)
-        .text_color(if selected { p.text } else { p.mute })
-        .when(selected, |d| d.bg(p.raise))
-        .when(!selected, |d| d.hover(move |d| d.text_color(dim)))
+        .font_weight(if selected {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::MEDIUM
+        })
+        .text_color(if selected { p.text } else { p.dim })
+        .when(selected, |d| d.bg(p.sel_chrome))
+        .when(!selected, |d| d.hover(move |d| d.bg(hover)))
         .child(label.into())
-        .children(count.map(|c| div().text_size(FS_XS).text_color(p.mute).child(c)))
+        .children(count.map(|c| {
+            div()
+                .text_size(FS_XS)
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(p.mute)
+                .child(c)
+        }))
 }
 
 /// Button variants from the web kit (`.rq-btn`).
@@ -364,7 +402,7 @@ pub enum Btn {
 /// A web-style button: 28px (36px when `large`), 13px medium text.
 pub fn btn(id: impl Into<ElementId>, kind: Btn, large: bool, p: &Pal) -> Stateful<Div> {
     let (bg, hover_bg, fg) = match kind {
-        Btn::Primary => (p.accent, p.accent_hover, white()),
+        Btn::Primary => (p.accent, p.accent_hover, p.on_accent),
         Btn::Secondary => (transparent_black(), p.hover, p.text),
         Btn::Ghost => (transparent_black(), p.hover, p.dim),
     };
@@ -498,16 +536,17 @@ pub fn dialog_title(title: impl Into<SharedString>, p: &Pal) -> Div {
         .text_color(p.text)
 }
 
-/// Method colours from the web app (`methodColor` in server/web/src/lib.ts).
+/// Method colours (decision 3.5). PUT is the neutral text token, like HEAD and OPTIONS.
 pub fn method_color(method: &str) -> Hsla {
-    match method {
-        "GET" => hex(0x389E0D),
-        "POST" => hex(0xD46B08),
-        "PUT" => hex(0x0958D9),
-        "PATCH" => hex(0x531DAB),
-        "DELETE" => hex(0xCF1322),
-        _ => hex(0x8C8C8C),
-    }
+    let t = tok();
+    let v = match method {
+        "GET" => t.m_get,
+        "POST" => t.m_post,
+        "PATCH" => t.m_patch,
+        "DELETE" => t.m_delete,
+        _ => t.dim,
+    };
+    rgb(v).into()
 }
 
 pub fn short_method(method: &str) -> &str {
@@ -518,14 +557,14 @@ pub fn short_method(method: &str) -> &str {
     }
 }
 
-/// The method in the collections tree and tabs: 10.5px mono, coloured.
+/// The method in the collections tree and tabs: 11px Geist Mono 600, coloured.
 pub fn method_badge(method: &str, width: f32) -> Div {
     div()
         .when(width > 0., |d| d.w(px(width)))
         .flex_none()
-        .text_size(px(10.5))
+        .text_size(FS_XS)
         .font_family(MONO)
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(FontWeight::SEMIBOLD)
         .text_color(method_color(method))
         .child(short_method(method).to_string())
 }

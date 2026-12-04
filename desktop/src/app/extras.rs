@@ -642,7 +642,7 @@ impl RequaraApp {
         let role_menu_open = self.menu == Some(Menu::NewItem);
         let palette = [
             (0x3d8bff, 0.18),
-            (0xb39dff, 0.18),
+            (0x5EC8D8, 0.18),
             (0xe5a54b, 0.18),
             (0x4ade80, 0.18),
         ];
