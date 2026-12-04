@@ -215,7 +215,7 @@
   vertical-align: middle;
 }
 .rq-check:checked {
-  background: var(--rq-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%230B0B0C' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 7.2l2.3 2.3 4.7-4.9'/%3E%3C/svg%3E") center/12px no-repeat;
+  background: var(--rq-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14' fill='none' stroke='%23FFFFFF' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 7.2l2.3 2.3 4.7-4.9'/%3E%3C/svg%3E") center/12px no-repeat;
   border-color: var(--rq-accent);
 }
 
@@ -252,9 +252,10 @@
   flex: 1;
   min-width: 0;
   display: flex;
-  margin: 0 8px 8px 8px;
+  /* As the design's section: a 1px ring outside the box, 10px from the window edges. */
+  margin: 0 10px 10px 10px;
   border-radius: 12px;
-  border: 1px solid var(--rq-line);
+  box-shadow: var(--rq-shadow-card);
   background: var(--rq-canvas);
   overflow: hidden;
 }
@@ -405,7 +406,7 @@ a.rq-btn { text-decoration: none; }
 
 /* Saved or Unsaved beside the title. */
 .rq-chip { display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 6px; border-radius: 6px; background: var(--rq-raise); color: var(--rq-text-muted); font-size: 12px; white-space: nowrap; flex-shrink: 0; }
-.rq-chip svg { width: 12px; height: 12px; color: var(--rq-ok); }
+.rq-chip svg { width: 12px; height: 12px; color: var(--rq-text-muted); stroke-width: 1.9; }
 /* The URL: a transparent input over a mirror that draws {{variables}}. */
 .rq-url-mirror { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 12px; overflow: hidden; white-space: pre; pointer-events: none; font-size: 13px; line-height: 1; color: var(--rq-text); }
 .rq-url-input { position: relative; color: transparent; caret-color: var(--rq-text); }
@@ -464,7 +465,6 @@ a.rq-btn { text-decoration: none; }
 
 /* Design weights: active items 700; method labels 10px 800, tracked. */
 .rq-row[aria-current="page"] { font-weight: 700; }
-.rq-method, .rq-method-label { font: 800 10px/1 "JetBrains Mono Variable", ui-monospace, monospace; letter-spacing: 0.08em; }
 
 /* A selected request row in the tree: the same raised fill and weight as the selected nav row. */
 .rq-row[aria-selected="true"] { background: var(--rq-raise); color: var(--rq-text); font-weight: 700; }
@@ -472,3 +472,73 @@ a.rq-btn { text-decoration: none; }
 
 /* The selected tree row and the selected nav row share one fill in dark: the selected-chrome token and its ring. */
 :root:not([data-theme="light"]) .rq-row[aria-selected="true"], :root:not([data-theme="light"]) .rq-row[aria-current="page"] { background: var(--rq-sel-chrome); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); }
+
+/* ===== Request screen, to the reference (design/redesign/Main.dc.html). Later rules win. ===== */
+/* Method labels: the UI sans, 800, tracked; 10 px in the tree and tabs, 12 px in the URL bar. */
+.rq-mlabel, .rq-method, .rq-method-label { font-family: inherit; font-size: 10px; font-weight: 800; line-height: 1; letter-spacing: 0.08em; }
+/* Sidebar: 13.5 px rows; tree rows are 31 px apart, the method in a 40 px right-aligned column. */
+aside .rq-row { font-size: 13.5px; }
+.rq-row--tree { height: 30px; }
+/* Open-request tabs: 12.5 px, the method 10 px. */
+.rq-tabwrap .rq-tab { font-size: 12.5px; gap: 7px; }
+/* The URL bar: 44 px, 5 px padding, radius 10, the subtle line. */
+.rq-urlbar { height: 42px; padding: 5px; border: 0; border-radius: 10px; background: var(--rq-field); box-shadow: inset 0 0 0 1px var(--rq-d-line); }
+.rq-urlbar .rq-method { height: 100%; padding: 0 10px 0 2px; gap: 6px; border: 0; }
+.rq-urlbar .rq-method .rq-mlabel { padding: 0 4px 0 8px; }
+.rq-urlbar .rq-method:hover { background: transparent; }
+.rq-urlbar-divider { background: var(--rq-d-line); }
+.rq-urlbar .rq-url-mirror, .rq-urlbar .rq-url-input { font-size: 13.5px; }
+.rq-field .rq-send { height: 32px; margin: 0; padding: 0 17px; border-radius: 8px; gap: 8px; font-weight: 700; background: var(--rq-accent); }
+/* Sub-tabs on the canvas: 5px 10px pills; the count right after the label, 11.5 px, faint. */
+.rq-canvas .rq-tabs .rq-tab { height: 26px; padding: 0 10px; font-size: 13px; gap: 3px; }
+.rq-canvas .rq-tabs .rq-tab[aria-selected="true"] { font-weight: 700; }
+.rq-canvas .rq-count { font-size: 11.5px; color: var(--rq-text-muted); }
+.rq-resp-head .rq-tab { padding: 0 10px; }
+/* The response tabs sit on the same line as the request tabs (top of the row, not centred
+   on the 28px meta), and the JSON starts 20px below the row, as in the design picture. */
+.rq-resp-head { margin-bottom: 20px; }
+.rq-resp-head > .rq-tabs { align-self: flex-start; }
+/* Params: columns 28 / 140 / 170 / rest, rows 10px 2px. */
+.rq-canvas .rq-kv th { height: auto; padding: 16px 0 8px; vertical-align: bottom; font-weight: 500; color: var(--rq-text-muted); border-bottom: 1px solid var(--rq-d-line); }
+.rq-canvas .rq-kv td { height: 37px; padding: 0; border-bottom: 1px solid var(--rq-d-line); }
+.rq-canvas .rq-kv th:first-child, .rq-canvas .rq-kv td:first-child { width: 30px; padding: 0 0 0 2px; }
+.rq-canvas .rq-kv th:nth-child(2), .rq-canvas .rq-kv td:nth-child(2) { width: 140px; }
+.rq-canvas .rq-kv th:nth-child(3), .rq-canvas .rq-kv td:nth-child(3) { width: 170px; }
+.rq-canvas .rq-kv th:last-child, .rq-canvas .rq-kv td:last-child { width: 30px; }
+.rq-canvas .rq-kv .rq-input--bare { padding: 0; font-size: 13px; height: 36px; }
+.rq-canvas .rq-kv td:nth-child(4) .rq-input--bare { color: var(--rq-text-muted) !important; }
+/* JSON viewer: a 30 px gutter, left-aligned numbers in the line-number colour. */
+.rq-viewer .monaco-editor .margin-view-overlays .line-numbers { text-align: left !important; left: 0 !important; color: var(--rq-lnum) !important; }
+/* Top bar: open-request tabs size to their text (7px 12px); the active one is the raised pill. The close
+   cross overlays the pill's end on hover or focus, so it takes no room. */
+:root { --rq-tab-hover-solid: #1b1b1c; --rq-tab-on-solid: #232324; }
+:root[data-theme="light"] { --rq-tab-hover-solid: #e3e4e7; --rq-tab-on-solid: #ffffff; }
+.rq-tabwrap { position: relative; height: 31px; padding-right: 0; }
+.rq-tabwrap .rq-tab { height: 31px; padding: 0 12px; }
+.rq-tabwrap--on { background: var(--rq-sel-chrome); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); }
+:root[data-theme="light"] .rq-tabwrap--on { background: #ffffff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.08); }
+.rq-tabwrap .rq-tabclose { position: absolute; right: 4px; top: 4px; width: 23px !important; height: 23px !important; border-radius: 6px; display: none; background: var(--rq-tab-hover-solid); }
+.rq-tabwrap--on .rq-tabclose { background: var(--rq-tab-on-solid); }
+.rq-tabwrap:hover .rq-tabclose, .rq-tabwrap:focus-within .rq-tabclose, .rq-tabwrap--dirty .rq-tabclose { display: grid; place-items: center; }
+.rq-tabwrap--dirty { padding-right: 22px; }
+.rq-tabwrap--on .rq-tabclose-x { display: none; }
+.rq-tabwrap:hover .rq-tabclose-x, .rq-tabwrap:focus-within .rq-tabclose-x { display: block; }
+.rq-tabwrap--on .rq-tabclose-dot { display: block; }
+.rq-tabwrap:hover .rq-tabclose-dot, .rq-tabwrap:focus-within .rq-tabclose-dot { display: none; }
+/* The environment pill: the raised fill, no outline, 700. */
+.rq-envbtn.rq-btn { height: 30px; padding: 0 10px; gap: 7px; border: 0; border-radius: 8px; background: var(--rq-sel-chrome); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); color: var(--rq-text); font-size: 12.5px; font-weight: 700; }
+:root[data-theme="light"] .rq-envbtn.rq-btn { background: #ffffff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.08); }
+/* Canvas sub-tab rows are as tall as their pills. */
+.rq-canvas .rq-tabs { min-height: 26px; }
+.rq-canvas .rq-kv th { padding: 16px 0 7px; line-height: 15px; }
+/* The canvas text is 500, mono included (the design's root weight). */
+.rq-urlbar .rq-url-mirror, .rq-urlbar .rq-url-input, .rq-canvas .rq-kv .rq-input--bare { font-weight: 500; }
+/* A disabled param keeps the design's mute colour (the dim token), not the faint one. */
+.rq-canvas .rq-kv .rq-off, .rq-canvas .rq-kv .rq-off input { color: var(--rq-dim); }
+/* Sidebar: inactive rows and the section label use the sidebar mute; the label is 600. */
+aside .rq-row { color: var(--rq-side-mute); }
+aside .rq-row[aria-current="page"], aside .rq-row[aria-selected="true"] { color: var(--rq-text); }
+aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
+/* Checkboxes as in the reference: unchecked is a plain white box with a grey edge; checked is the accent with a white tick. */
+.rq-check { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #767676; background-color: #ffffff; }
+.rq-check:checked { border-color: var(--rq-accent); background-color: var(--rq-accent); }

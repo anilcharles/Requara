@@ -64,8 +64,8 @@ export default function ResponsePane({ result: raw, sending, onCancel, showTests
   ) : result ? (
     <>
       <Status status={result.status} text={result.statusText} />
-      <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--rq-mute)", fontVariantNumeric: "tabular-nums" }}><Clock size={13} aria-hidden />{result.durationMs} ms</span>
-      <span style={{ color: "var(--rq-mute)" }}>{bytes(result.sizeBytes)}</span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--rq-dim)", fontVariantNumeric: "tabular-nums" }}><Clock size={13} aria-hidden />{result.durationMs} ms</span>
+      <span style={{ color: "var(--rq-dim)" }}>{bytes(result.sizeBytes)}</span>
       <IconButton label="Copy response" style={{ width: 24, height: 24 }} icon={<Copy size={15} />} onClick={() => { navigator.clipboard.writeText(result.body); message.success("Response copied"); }} />
       <IconButton label="Download response" style={{ width: 24, height: 24 }} icon={<Download size={15} />} onClick={() => downloadText(result.body)} />
     </>
@@ -94,7 +94,7 @@ export default function ResponsePane({ result: raw, sending, onCancel, showTests
       </div>
     ) : (
       <div style={{ height: "100%", overflow: "hidden" }}>
-        <CodeEditor value={body!.text} language={body!.language} readOnly />
+        <CodeEditor viewer value={body!.text} language={body!.language} readOnly />
       </div>
     );
   } else if (tab === "events") {

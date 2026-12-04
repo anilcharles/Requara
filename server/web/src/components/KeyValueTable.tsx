@@ -41,7 +41,7 @@ export default function KeyValueTable({ rows, onChange, keyLabel = "Key", readOn
                   readOnly={readOnly}
                   aria-label="Value"
                   onChange={(e) => set(i, { value: e.target.value })}
-                  style={r.value.includes("{{") ? { color: "var(--rq-var)" } : undefined}
+                  style={r.value.includes("{{") ? { color: "var(--rq-syn-var)" } : undefined}
                 />
               </td>
               <td>

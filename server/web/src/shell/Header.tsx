@@ -87,12 +87,12 @@ export function WorkspaceSwitcher() {
   };
   return (
     <>
-      <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 6px 8px 8px", minWidth: 0 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 3, padding: "10px 6px 8px 6px", minWidth: 0 }}>
         <span aria-hidden className="rq-wstile">R</span>
         <Menu
           align="start"
           trigger={
-            <Button variant="ghost" aria-label="Workspace" style={{ minWidth: 0, flex: 1, justifyContent: "flex-start", fontWeight: 700, fontSize: 14, padding: "0 6px" }}>
+            <Button variant="ghost" aria-label="Workspace" style={{ minWidth: 0, flex: 1, justifyContent: "flex-start", fontWeight: 800, fontSize: 14, letterSpacing: "-0.01em", color: "var(--rq-text)", padding: "0 6px" }}>
               <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{current?.name ?? "Workspace"}</span>
               <ChevronDown style={{ width: 12, height: 12, color: "var(--rq-mute)" }} />
             </Button>
@@ -216,15 +216,15 @@ export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) 
 
   const cookiesOpen = cookies;
   return (
-    <header style={{ height: 48, flexShrink: 0, display: "flex", alignItems: "center", gap: 8, padding: "0 12px 0 14px", background: "var(--rq-frame)" }}>
+    <header style={{ height: 50, flexShrink: 0, display: "flex", alignItems: "center", gap: 6, padding: "8px 11px 0 10px", background: "var(--rq-frame)" }}>
       {/* The left slot: an open page (the request editor) puts its tabs here. */}
       <div ref={(el) => setSlot(el)} style={{ flex: 1, minWidth: 0, height: "100%", display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }} />
       {envList.length > 0 && (
         <Menu
           align="end"
           trigger={
-            <Button style={{ borderColor: "var(--rq-line)", color: "var(--rq-dim)", height: 28 }} aria-label="Environment">
-              <span className="rq-dot" style={{ background: activeEnv?.color || "var(--rq-mute)" }} />
+            <Button className="rq-envbtn" aria-label="Environment">
+              <span className="rq-dot" style={{ width: 7, height: 7, background: activeEnv ? "var(--rq-m-get)" : "var(--rq-mute)" }} />
               {activeEnv?.name ?? "No environment"}
               <ChevronDown style={{ width: 12, height: 12, color: "var(--rq-mute)" }} />
             </Button>
