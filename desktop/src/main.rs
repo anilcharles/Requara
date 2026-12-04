@@ -67,6 +67,12 @@ impl AssetSource for AppAssets {
                     .into(),
             ));
         }
+        // The checkbox tick, drawn at the weight of the browser's native one.
+        if path == "icons/tick.svg" {
+            return Ok(Some(
+                include_bytes!("../assets/icons/tick.svg").as_slice().into(),
+            ));
+        }
         if let Some(bytes) = ExtraIcons.load(path)? {
             return Ok(Some(bytes));
         }

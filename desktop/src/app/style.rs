@@ -696,3 +696,30 @@ pub fn status_label(status: i64, text: &str, p: &Pal) -> Div {
             format!("{status} {text}").trim().to_string()
         })
 }
+
+/// A 14px checkbox like the browser's native one in the design (Main.dc.html:
+/// `accent-color: var(--acc)`): unchecked is a white box with a 1px #767676
+/// edge in both themes, checked is the accent fill with a white tick.
+pub fn checkbox(id: impl Into<ElementId>, checked: bool, p: &Pal) -> Stateful<Div> {
+    let white: Hsla = rgb(0xFFFFFF).into();
+    h_flex()
+        .id(id)
+        .flex_none()
+        .justify_center()
+        .size(px(14.))
+        .rounded(px(2.5))
+        .border_1()
+        .cursor_pointer()
+        .map(|d| {
+            if checked {
+                d.bg(p.accent).border_color(p.accent).child(
+                    Icon::default()
+                        .path("icons/tick.svg")
+                        .size(px(14.))
+                        .text_color(white),
+                )
+            } else {
+                d.bg(white).border_color(rgb(0x767676))
+            }
+        })
+}

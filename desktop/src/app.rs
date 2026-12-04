@@ -1973,7 +1973,7 @@ impl RequaraApp {
             .map(|&v| {
                 let on = self.view == v;
                 row(v.label(), on, &p)
-                    .h(px(33.))
+                    .h(px(31.))
                     .px(px(8.))
                     .text_size(px(13.5))
                     .child({
@@ -2185,9 +2185,10 @@ impl RequaraApp {
         }
 
         let new_open = self.menu == Some(Menu::NewItem) && self.dialog.is_none();
+        // Measured against the reference: label ink at y 208, first tree row at 238.
         let collections_head = h_flex()
-            .h(px(28.))
-            .mt(px(14.))
+            .h(px(32.))
+            .mt(px(11.))
             .pl(px(8.))
             .pr(px(4.))
             .justify_between()
@@ -2236,7 +2237,7 @@ impl RequaraApp {
             .px(px(10.))
             .pb(px(8.))
             .bg(p.frame)
-            .child(v_flex().children(nav))
+            .child(v_flex().gap(px(2.)).children(nav))
             .child(collections_head)
             .children((self.filter_open || filtering).then(|| {
                 div()
@@ -2540,9 +2541,13 @@ impl RequaraApp {
                     .border_color(p.hairline)
                     .child(
                         h_flex().w(px(28.)).flex_none().child(
-                            Checkbox::new(SharedString::from(format!("kv-on-{params}-{i}")))
-                                .checked(r.enabled && !blank)
-                                .on_click(cx.listener(move |this, on: &bool, _, cx| {
+                            checkbox(
+                                SharedString::from(format!("kv-on-{params}-{i}")),
+                                r.enabled && !blank,
+                                &p,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
                                     if let Some(e) = this.editors.get_mut(this.active) {
                                         let rows = if params {
                                             &mut e.params
@@ -2550,11 +2555,12 @@ impl RequaraApp {
                                             &mut e.headers
                                         };
                                         if let Some(r) = rows.get_mut(i) {
-                                            r.enabled = *on;
+                                            r.enabled = !r.enabled;
                                         }
                                     }
                                     cx.notify();
-                                })),
+                                },
+                            )),
                         ),
                     )
                     .child(
@@ -2767,7 +2773,8 @@ impl RequaraApp {
             .gap(px(6.))
             .px(px(28.))
             .pt(px(22.))
-            .pb(px(12.))
+            // 11, not 12: the URL bar's top edge sits at y 120 in the reference.
+            .pb(px(11.))
             .child(
                 h_flex()
                     .flex_1()
@@ -2888,7 +2895,22 @@ impl RequaraApp {
                 }
                 let ch = url_text[i..].chars().next().unwrap_or(' ');
                 let in_query = query_at.is_some_and(|q| i >= q);
-                if in_query && matches!(ch, '?' | '=' | '&') {
+                // The design mutes each "?key=" and "&key="; only the values
+                // are full colour.
+                if in_query && matches!(ch, '?' | '&') {
+                    let rest = &url_text[i + 1..];
+                    let j = rest.find(['=', '&', '#']).unwrap_or(rest.len());
+                    // A {{variable}} in the key keeps its own colour.
+                    let stop = if rest[..j].contains("{{") {
+                        i + 1
+                    } else {
+                        i + 1 + j + usize::from(rest[j..].starts_with('='))
+                    };
+                    hl.push((i..stop, faint));
+                    i = stop;
+                    continue;
+                }
+                if in_query && ch == '=' {
                     hl.push((i..i + 1, faint));
                 }
                 i += ch.len_utf8();
@@ -3255,7 +3277,14 @@ impl RequaraApp {
                             .child(config_tabs)
                             .child(panel),
                     )
-                    .child(div().w(px(1.)).h_full().flex_none().bg(p.line))
+                    // The divider stops at the card's bottom padding (reference y 180-867).
+                    .child(
+                        v_flex()
+                            .h_full()
+                            .flex_none()
+                            .pb(px(22.))
+                            .child(div().w(px(1.)).flex_1().bg(p.line)),
+                    )
                     .child(
                         div()
                             .flex_1()
