@@ -1,16 +1,16 @@
-import { Activity, Boxes, ChevronDown, ChevronRight, Cookie, Filter, History, MoreHorizontal, Plus, Send, SlidersHorizontal, SquareTerminal } from "lucide-react";
+import { Folder, Globe, Layers, Server, ChevronDown, ChevronRight, Filter, History, MoreHorizontal, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button as AntButton, Layout, Result, Spin } from "../ui/kit";
-import { Button, Menu, TextInput, type MenuItem } from "../ui";
+import { Button, IconButton, Menu, TextInput, type MenuItem } from "../ui";
 import { methodColor } from "../lib";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { get, type Collection, type CollectionRequest, type Instance } from "../api";
 import { downloadCollection, ImportModal, NewCollectionModal, RenameCollectionModal, useDeleteCollection, useNewRequest } from "./CollectionActions";
 import ConsoleDock from "./Console";
-import CookiesModal from "./Cookies";
-import Header, { CreateWorkspaceModal } from "./Header";
+import Header, { CreateWorkspaceModal, SidebarUser, WorkspaceSwitcher } from "./Header";
 import { useMe } from "./session";
+import { TopbarSlot } from "./topbar";
 
 export const useInstance = () => useQuery({ queryKey: ["instance"], queryFn: () => get<Instance>("/api/instance"), staleTime: 60_000 });
 
@@ -21,6 +21,7 @@ export function useCollections() {
 // AppLayout: header on every signed-in page.
 export function AppLayout() {
   const me = useMe();
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
   const loc = useLocation();
   if (me.isLoading) {
     return (
@@ -34,40 +35,34 @@ export function AppLayout() {
   return (
     <Layout style={{ height: "100vh", flexDirection: "column" }}>
       <InstanceBanner />
-      <Header />
-      {/* The window frame (top bar, sidebar) is one surface; pages sit on an inset canvas. */}
       <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
         <AppSidebar />
-        <Canvas>
-          <Outlet />
-        </Canvas>
+        <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
+          <Header setSlot={setSlot} />
+          <TopbarSlot.Provider value={slot}>
+            <Canvas>
+              <Outlet />
+            </Canvas>
+          </TopbarSlot.Provider>
+          <ConsoleDock />
+        </div>
       </div>
-      <ConsoleDock />
     </Layout>
   );
 }
 
 // Navigation at the top of the one sidebar; the collections tree below it.
-const NAV = [
-  { path: "/requests", icon: <Send />, label: "Requests" },
-  { path: "/apis", icon: <Boxes />, label: "APIs" },
-  { path: "/environments", icon: <SlidersHorizontal />, label: "Environments" },
+const PRIMARY = [
+  { path: "/requests", icon: <Layers />, label: "Collections" },
   { path: "/history", icon: <History />, label: "History" },
-  { path: "/mocks", icon: <SquareTerminal />, label: "Mock servers" },
-  { path: "/monitors", icon: <Activity />, label: "Monitors" },
+  { path: "/environments", icon: <Globe />, label: "Environments" },
+  { path: "/mocks", icon: <Server />, label: "Mock servers" },
 ];
 
-function AppSidebar() {
-  const nav = useNavigate();
-  const loc = useLocation();
-  const open = loc.pathname.match(/^\/requests\/([^/]+)/)?.[1];
-  return <CollectionsSider onPick={(r) => nav(`/requests/${r.id}`)} isSelected={(r) => r.id === open} />;
-}
-
+// The four primary sections, then a collapsed group for the rest.
 function NavList() {
   const nav = useNavigate();
   const loc = useLocation();
-  const [cookies, setCookies] = useState(false);
   const active = (p: string) => loc.pathname.startsWith(p) || (p === "/requests" && /^\/(collections|runner)\//.test(loc.pathname));
   const row = (key: string, icon: ReactNode, label: string, on: boolean, onClick: () => void) => (
     <div key={key} role="link" aria-label={label} tabIndex={0} aria-current={on ? "page" : undefined} onClick={onClick} onKeyDown={(e) => e.key === "Enter" && onClick()} className="rq-row">
@@ -77,11 +72,16 @@ function NavList() {
   );
   return (
     <nav aria-label="Sections" style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-      {NAV.map((n) => row(n.path, n.icon, n.label, active(n.path), () => nav(n.path)))}
-      {row("cookies", <Cookie />, "Cookies", false, () => setCookies(true))}
-      <CookiesModal open={cookies} onClose={() => setCookies(false)} />
+      {PRIMARY.map((n) => row(n.path, n.icon, n.label, active(n.path), () => nav(n.path)))}
     </nav>
   );
+}
+
+function AppSidebar() {
+  const nav = useNavigate();
+  const loc = useLocation();
+  const open = loc.pathname.match(/^\/requests\/([^/]+)/)?.[1];
+  return <CollectionsSider onPick={(r) => nav(`/requests/${r.id}`)} isSelected={(r) => r.id === open} />;
 }
 
 // The work area: a rounded panel inset in the window frame.
@@ -189,6 +189,27 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
   };
   const cols = useCollections();
   const [filter, setFilter] = useState("");
+  // The filter row is hidden until asked for: the header's filter button, or "/". Esc hides it again.
+  const [filterOpen, setFilterOpen] = useState(false);
+  const filterRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        setFilterOpen(true);
+      } else if (e.key === "Escape" && filterOpen) {
+        setFilterOpen(false);
+        setFilter("");
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [filterOpen]);
+  useEffect(() => {
+    if (filterOpen) filterRef.current?.focus();
+  }, [filterOpen]);
   const [open, setOpen] = useStored<Record<string, boolean>>("requara.tree", {});
 
   const tree = useMemo(() => {
@@ -241,11 +262,14 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
   );
   const chevron = (o: boolean) => (o ? <ChevronDown style={{ width: 13, height: 13 }} /> : <ChevronRight style={{ width: 13, height: 13 }} />);
   return (
-    <aside style={{ width: 248, flexShrink: 0, display: "flex", flexDirection: "column", padding: "4px 8px 8px", minHeight: 0 }}>
+    <aside style={{ width: 232, flexShrink: 0, display: "flex", flexDirection: "column", padding: "4px 8px 8px", minHeight: 0 }}>
+      <WorkspaceSwitcher />
       <NavList />
       <div className="rq-section">
         <span>Collections</span>
-        <Menu
+        <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+          <IconButton size="sm" label="Filter collections" icon={<Filter />} aria-pressed={filterOpen} onClick={() => setFilterOpen((v) => !v)} />
+          <Menu
           align="end"
           trigger={<Button variant="ghost" size="sm" icon={<Plus />} aria-label="New" />}
           items={[
@@ -264,11 +288,14 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
             if (key === "api") nav("/apis?new=1");
           }}
         />
+        </div>
       </div>
-      <div style={{ position: "relative", margin: "2px 0 4px" }}>
-        <Filter style={{ position: "absolute", left: 10, top: 8, width: 13, height: 13, color: "var(--rq-mute)" }} />
-        <TextInput placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter collections" style={{ paddingLeft: 29, borderColor: "transparent" }} />
-      </div>
+      {filterOpen && (
+        <div style={{ position: "relative", margin: "2px 0 4px" }}>
+          <Filter style={{ position: "absolute", left: 10, top: 8, width: 13, height: 13, color: "var(--rq-mute)" }} />
+          <TextInput ref={filterRef} placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter collections" style={{ paddingLeft: 29, borderColor: "transparent" }} />
+        </div>
+      )}
       <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 1 }}>
         {cols.isLoading && <div style={{ padding: 10, color: "var(--rq-mute)" }}>Loading…</div>}
         {tree.map((c, ci) => {
@@ -282,7 +309,8 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                 0,
                 <>
                   {chevron(co)}
-                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: c.status === "deprecated" ? "var(--rq-mute)" : undefined }}>{c.name}</span>
+                  <Folder size={15} aria-hidden style={{ color: "var(--rq-accent)", flexShrink: 0 }} />
+                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 700, color: c.status === "deprecated" ? "var(--rq-mute)" : undefined }}>{c.name}</span>
                   <span className="rq-row-end">
                     {c.version && <span className="rq-mono" style={{ fontSize: 11, color: "var(--rq-mute)" }}>{c.version}</span>}
                     <span onClick={(e) => e.stopPropagation()}>
@@ -305,7 +333,8 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                           1,
                           <>
                             {chevron(fo)}
-                            <span style={{ flex: 1 }}>{f.name || "Requests"}</span>
+                            <Folder size={15} aria-hidden style={{ color: "var(--rq-accent)", flexShrink: 0 }} />
+                            <span style={{ flex: 1, fontWeight: 700 }}>{f.name || "Requests"}</span>
                             {!fo && <span style={{ fontSize: 11.5, color: "var(--rq-mute)" }}>{f.requests.length}</span>}
                           </>,
                           () => toggle(fk, ci === 0 && fi === 0),
@@ -317,7 +346,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                             r.id,
                             depth,
                             <>
-                              <span className="rq-mono" style={{ width: 34, flexShrink: 0, fontSize: 10.5, fontWeight: 500, letterSpacing: 0.2, color: methodColor[r.method] ?? "var(--rq-mute)" }}>{r.method === "DELETE" ? "DEL" : r.method}</span>
+                              <span className="rq-mono" style={{ width: 40, flexShrink: 0, textAlign: "right", fontSize: 10, fontWeight: 800, letterSpacing: "0.08em", color: methodColor[r.method] ?? "var(--rq-mute)" }}>{r.method === "DELETE" ? "DEL" : r.method}</span>
                               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</span>
                             </>,
                             () => onPick(r, c),
@@ -335,6 +364,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
       <NewCollectionModal open={creating} onClose={() => setCreating(false)} />
       <ImportModal open={!!importing} collectionId={importing?.collectionId} onClose={() => setImporting(null)} />
       <RenameCollectionModal collection={renaming} onClose={() => setRenaming(null)} />
+    <SidebarUser />
     </aside>
   );
 }

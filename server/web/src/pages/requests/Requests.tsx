@@ -15,7 +15,9 @@ import { methodColor } from "../../lib";
 import { useCollections } from "../../shell/Layouts";
 import { useEnvironments, useMe, usePrefs } from "../../shell/session";
 import { Button as UIButton, IconButton, Menu, Tabs, TextInput } from "../../ui";
-import { ChevronDown, Code2, MoreHorizontal, Plus, X } from "lucide-react";
+import { Check, ChevronDown, Code2, MoreHorizontal, Plus, Send, X } from "lucide-react";
+import { createPortal } from "react-dom";
+import { useTopbarSlot } from "../../shell/topbar";
 import { logSend } from "../../shell/consoleStore";
 import ResponsePane from "./ResponsePane";
 
@@ -83,6 +85,46 @@ function schemaFromFields(fields: Field[]): object {
   return root;
 }
 
+/** The title's width in px, measured with the title's font, so the chip sits close after it. */
+let measureCtx: CanvasRenderingContext2D | null = null;
+function titleWidth(text: string): number {
+  measureCtx ??= document.createElement("canvas").getContext("2d");
+  if (!measureCtx) return text.length * 14;
+  measureCtx.font = `800 24px ${getComputedStyle(document.body).fontFamily}`;
+  return Math.ceil(measureCtx.measureText(text).width - 0.6 * text.length + 4);
+}
+
+/** The breadcrumb: the API or collection, then the folder; "Scratch" when neither exists. */
+function crumbs(where: { api?: string | null; folder?: string | null } | undefined): string[] {
+  const parts = [where?.api, where?.folder].filter((x): x is string => !!x);
+  return [...new Set(parts.length ? parts : ["Scratch"])];
+}
+
+/** The address field: {{variables}} are drawn in the variable colour behind a transparent input. */
+function UrlInput({ value, onChange, onEnter }: { value: string; onChange: (v: string) => void; onEnter: () => void }) {
+  const mirror = useRef<HTMLDivElement>(null);
+  const parts = value.split(/(\{\{[^}]*\}\})/);
+  return (
+    <div style={{ position: "relative", flex: 1, minWidth: 0, height: "100%", display: "flex" }}>
+      <div ref={mirror} aria-hidden className="rq-mono rq-url-mirror">
+        {parts.map((p, i) => (p.startsWith("{{") ? <span key={i} style={{ color: "var(--rq-syn-var)" }}>{p}</span> : <span key={i}>{p}</span>))}
+      </div>
+      <TextInput
+        mono
+        className="rq-url-input"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onScroll={(e) => {
+          if (mirror.current) mirror.current.scrollLeft = e.currentTarget.scrollLeft;
+        }}
+        onKeyDown={(e) => e.key === "Enter" && onEnter()}
+        placeholder="https://api.example.com/path"
+        aria-label="Request URL"
+      />
+    </div>
+  );
+}
+
 export default function Requests() {
   const { id } = useParams();
   const cols = useCollections();
@@ -124,41 +166,61 @@ function Workspace({ id }: { id: string }) {
     });
   };
 
+  const slot = useTopbarSlot();
   return (
     <Layout.Content style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-      {/* Open requests: soft pills on the canvas itself, starting on the content's left edge. */}
-      <div role="tablist" aria-label="Open requests" style={{ display: "flex", alignItems: "center", gap: 4, height: 42, padding: "0 14px", borderBottom: "1px solid var(--rq-line)", flexShrink: 0, overflowX: "auto" }}>
+      {slot && createPortal(
+      <div role="tablist" aria-label="Open requests" style={{ display: "flex", alignItems: "center", gap: 4, height: "100%", padding: 0, minWidth: 0, overflowX: "auto" }}>
         {visible.map((t) => {
           const r = byId.get(t);
           const active = t === id;
+          const name = r?.name ?? "Request";
+          const dirtyTab = drafts.has(t);
+          const go = (j: number) => {
+            nav(`/requests/${visible[j]}`);
+            requestAnimationFrame(() => (document.querySelector(`[data-tab-id="${visible[j]}"]`) as HTMLElement | null)?.focus());
+          };
           return (
-            <div
-              key={t}
-              role="tab"
-              aria-selected={active}
-              tabIndex={0}
-              className="rq-row"
-              onClick={() => nav(`/requests/${t}`)}
-              onKeyDown={(e) => e.key === "Enter" && nav(`/requests/${t}`)}
-              style={{ height: 28, gap: 8, flexShrink: 0, maxWidth: 240 }}
-            >
-              <span className="rq-mono" style={{ fontSize: 10.5, fontWeight: 500, color: methodColor[r?.method ?? "GET"] }}>{r?.method === "DELETE" ? "DEL" : (r?.method ?? "GET")}</span>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r?.name ?? "…"}</span>
-              {drafts.has(t) && <span title="Unsaved changes" className="rq-dot" style={{ width: 6, height: 6, background: "var(--rq-warn)" }} />}
-              <X
-                role="button"
-                aria-label="Close tab"
-                style={{ width: 12, height: 12 }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  close(t);
+            <div key={t} role="presentation" className={`rq-tabwrap${active ? " rq-tabwrap--on" : ""}`}>
+              <button
+                type="button"
+                role="tab"
+                data-tab-id={t}
+                aria-selected={active}
+                aria-label={dirtyTab ? `${name}, unsaved changes` : undefined}
+                tabIndex={active ? 0 : -1}
+                className="rq-tab"
+                onClick={() => nav(`/requests/${t}`)}
+                onKeyDown={(e) => {
+                  const i = visible.indexOf(t);
+                  if (e.key === "ArrowRight") { e.preventDefault(); go((i + 1) % visible.length); }
+                  else if (e.key === "ArrowLeft") { e.preventDefault(); go((i - 1 + visible.length) % visible.length); }
+                  else if (e.key === "Home") { e.preventDefault(); go(0); }
+                  else if (e.key === "End") { e.preventDefault(); go(visible.length - 1); }
                 }}
-              />
+                style={{ maxWidth: 240, gap: 8, overflow: "hidden", height: 30 }}
+              >
+                <span className="rq-mono" style={{ fontSize: 11, fontWeight: 600, color: methodColor[r?.method ?? "GET"] }}>{r?.method === "DELETE" ? "DEL" : (r?.method ?? "GET")}</span>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
+              </button>
+              {/* The close target sits beside the pill, not inside it. */}
+              <button
+                type="button"
+                className="rq-clear rq-tabclose"
+                aria-label={`Close ${name}`}
+                title={dirtyTab ? "Unsaved changes" : undefined}
+                onClick={(e) => { e.stopPropagation(); close(t); }}
+                style={{ width: 24, height: 24, margin: 0 }}
+              >
+                {dirtyTab && <span className="rq-dot rq-tabclose-dot" aria-hidden style={{ width: 8, height: 8, background: "var(--rq-unsaved)" }} />}
+                <X size={12} className="rq-tabclose-x" aria-hidden />
+              </button>
             </div>
           );
         })}
         <NewRequestButton />
-      </div>
+      </div>,
+      slot)}
       <Editor key={id} id={id} where={byId.get(id)} />
     </Layout.Content>
   );
@@ -211,7 +273,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   const envs = useEnvironments();
   const saved = useQuery({ queryKey: ["request", id], queryFn: () => get<RequestDoc>(`/api/requests/${id}`) });
   const [draft, setDraft] = useState<RequestDoc | null>(() => drafts.get(id) ?? null);
-  const [tab, setTab] = useState("body");
+  const [tab, setTab] = useState("params");
   const [scriptTab, setScriptTab] = useState<"pre" | "post">("post");
   const [result, setResult] = useState<SendResult | null>(null);
   // Editor and response side by side; split is the editor's share of the width.
@@ -232,6 +294,14 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   });
   const schema = useMemo(() => (op.data?.fields?.length ? schemaFromFields(op.data.fields) : null), [op.data]);
 
+  // Default sub-tab per request: Body when it has a body, Params otherwise.
+  const tabFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (draft && tabFor.current !== id) {
+      tabFor.current = id;
+      setTab(draft.bodyMode !== "none" ? "body" : "params");
+    }
+  }, [id, draft]);
   const dirty = !!draft && !!saved.data && JSON.stringify({ ...draft, updatedAt: "" }) !== JSON.stringify({ ...saved.data, updatedAt: "" });
   const set = (p: Partial<RequestDoc>) => setDraft((d) => (d ? { ...d, ...p } : d));
   useEffect(() => storeDraft(id, dirty ? draft : null), [id, dirty, draft]);
@@ -293,7 +363,6 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   if (!draft) return <Spin style={{ margin: 40 }} />;
 
   const readOnly = me.data && !me.data.canEdit;
-  const urlParts = draft.url.split(/(\{\{[^}]+\}\})/g);
   const counts = { params: draft.params.filter((p) => p.enabled).length, headers: draft.headers.filter((h) => h.enabled).length };
 
 
@@ -483,29 +552,65 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, background: "var(--rq-canvas)" }}>
       <CodeSnippetModal request={draft} open={showCode} onClose={() => setShowCode(false)} />
       {/* The request reads like a document: where it lives, then its name as a title. */}
-      <div style={{ display: "flex", alignItems: "flex-end", gap: 6, padding: "20px 24px 14px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "22px 28px 14px" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 12, color: "var(--rq-mute)", marginBottom: 3 }}>{[...new Set([where?.api ?? "Requests", where?.folder || "Scratch"])].join("  /  ")}</div>
-          <TextInput
-            bare
-            value={draft.name}
-            disabled={!!readOnly}
-            onChange={(e) => set({ name: e.target.value })}
-            aria-label="Request name"
-            style={{ fontSize: 20, fontWeight: 600, letterSpacing: -0.35, lineHeight: 1.2, height: 26 }}
-          />
+          
+          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            {/* The breadcrumb sits inline, before the title, on the same baseline. */}
+            <span style={{ fontSize: 14, color: "var(--rq-mute)", whiteSpace: "nowrap" }}>{crumbs(where).join(" / ")} /</span>
+            {/* Sized to its text, so the chip sits right after the title. */}
+            <span style={{ display: "inline-flex" }}>
+              <TextInput
+                bare
+                value={draft.name}
+                disabled={!!readOnly}
+                onChange={(e) => set({ name: e.target.value })}
+                aria-label="Request name"
+                style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.6, lineHeight: 1.2, height: 32, minWidth: 0, width: titleWidth(draft.name) }}
+              />
+            </span>
+            {/* Saved or Unsaved, beside the title (C15). Unsaved is neutral, never warning. */}
+            <span className="rq-chip" role="status">
+              {dirty ? (
+                <>
+                  <span className="rq-dot" style={{ width: 8, height: 8, background: "var(--rq-unsaved)" }} aria-hidden />
+                  Unsaved
+                </>
+              ) : (
+                <>
+                  <Check aria-hidden />
+                  Saved
+                </>
+              )}
+            </span>
+          </div>
         </div>
         <ExamplesButton requestId={id} />
-        <UIButton variant="ghost" icon={<Code2 />} onClick={() => setShowCode(true)}>
-          Code
-        </UIButton>
-        <UIButton disabled={!dirty || !!readOnly} loading={save.isPending} onClick={() => save.mutate()} kbd="⌘S">
-          Save
-        </UIButton>
+        <Menu
+          align="end"
+          trigger={<UIButton variant="ghost" icon={<MoreHorizontal />} aria-label="More request actions" />}
+          items={[
+            { key: "save", label: "Save", disabled: !dirty || !!readOnly },
+            { key: "save-send", label: "Save and send", disabled: !dirty || !!readOnly },
+            { key: "example", label: "Save response as example", disabled: !result || !!readOnly },
+            { type: "separator", key: "s" },
+            { key: "code", label: "Code snippet", icon: <Code2 /> },
+            { key: "curl", label: "Copy as cURL" },
+            { key: "settings", label: "Request settings" },
+          ]}
+          onSelect={(k) => {
+            if (k === "save") save.mutate();
+            else if (k === "save-send") save.mutateAsync().then(send);
+            else if (k === "example") saveExample(result!);
+            else if (k === "code") setShowCode(true);
+            else if (k === "curl") curl();
+            else if (k === "settings") setTab("settings");
+          }}
+        />
       </div>
-      {/* Method, address and Send. */}
-      <div style={{ display: "flex", gap: 8, padding: "0 24px 16px" }}>
-        <div className="rq-field">
+      {/* Method, address and Send: one field, with Send inside it. */}
+      <div style={{ display: "flex", padding: "0 28px 18px" }}>
+        <div className="rq-field rq-urlbar">
           <Menu
             trigger={
               <button type="button" className="rq-method" style={{ color: methodColor[draft.method] }} aria-label={`Method ${draft.method}`} disabled={!!readOnly}>
@@ -516,36 +621,16 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             items={METHODS.map((m) => ({ key: m, label: <span className="rq-mono" style={{ fontWeight: 600, fontSize: 12, color: methodColor[m] }}>{m}</span> }))}
             onSelect={(method) => set({ method })}
           />
-          <TextInput
-            mono
-            value={draft.url}
-            onChange={(e) => set({ url: e.target.value })}
-            onKeyDown={(e) => e.key === "Enter" && send()}
-            placeholder="https://api.example.com/path"
-            aria-label="Request URL"
-          />
-          {urlParts.some((p) => p.startsWith("{{")) && (
-            <span className="rq-mono" style={{ padding: "0 12px", fontSize: 11.5, color: "var(--rq-mute)", whiteSpace: "nowrap" }}>
-              {urlParts.filter((p) => p.startsWith("{{")).join(" ")}
-            </span>
-          )}
+          <span className="rq-urlbar-divider" aria-hidden />
+          <UrlInput value={draft.url} onChange={(url) => set({ url })} onEnter={send} />
+          <UIButton variant="primary" className="rq-send" loading={sending} onClick={send} icon={<Send />}>
+            Send
+          </UIButton>
         </div>
-        <UIButton variant="primary" size="lg" loading={sending} onClick={send} kbd="⌘↵">
-          Send
-        </UIButton>
-        <Menu
-          align="end"
-          trigger={<UIButton variant="ghost" icon={<MoreHorizontal />} aria-label="More send options" style={{ height: 36, width: 32 }} />}
-          items={[
-            { key: "save", label: "Save and send", disabled: !dirty },
-            { key: "curl", label: "Copy as cURL" },
-          ]}
-          onSelect={(k) => (k === "save" ? save.mutateAsync().then(send) : curl())}
-        />
       </div>
       {/* Editor and response side by side. */}
-      <div style={{ flex: 1, minHeight: 0, display: "flex", borderTop: "1px solid var(--rq-line)" }}>
-        <div style={{ flex: `0 0 ${split * 100}%`, minWidth: 0, display: "flex", flexDirection: "column", padding: "10px 20px 16px 24px" }}>
+      <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+        <div style={{ flex: `0 0 ${split * 100}%`, minWidth: 0, display: "flex", flexDirection: "column", padding: "0 24px 22px 28px", borderRight: "1px solid var(--rq-line)" }}>
           <div style={{ marginBottom: 12 }}>
             <Tabs
               label="Request"
@@ -554,10 +639,9 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
               items={[
                 { key: "params", label: "Params", count: counts.params },
                 { key: "headers", label: "Headers", count: counts.headers },
-                { key: "auth", label: "Auth" },
                 { key: "body", label: "Body" },
+                { key: "auth", label: "Auth" },
                 { key: "scripts", label: "Scripts" },
-                { key: "settings", label: "Settings" },
               ]}
             />
           </div>
@@ -567,7 +651,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           <div style={{ width: 1, background: "var(--rq-line)" }} />
         </div>
         <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-          <ResponsePane result={result} sending={sending} onCancel={() => abort.current?.abort()} onSaveExample={readOnly ? undefined : (r) => saveExample(r)} />
+          <ResponsePane showTests={!!draft.postScript?.trim()} result={result} sending={sending} onCancel={() => abort.current?.abort()} onSaveExample={readOnly ? undefined : (r) => saveExample(r)} />
         </div>
       </div>
     </div>

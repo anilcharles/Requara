@@ -2,11 +2,11 @@ import { theme, Typography } from "../ui/kit";
 import type { CSSProperties, ReactNode } from "react";
 import { methodColor, shortMethod, statusTone } from "../lib";
 
-export const mono: CSSProperties = { fontFamily: "'Geist Mono Variable', ui-monospace, Menlo, monospace" };
+export const mono: CSSProperties = { fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace" };
 
 export function Method({ method, size = 11, width = 34 }: { method: string; size?: number; width?: number | "auto" }) {
   return (
-    <span style={{ ...mono, fontSize: size, fontWeight: 700, color: methodColor[method] ?? "#8C8C8C", width, display: "inline-block", flexShrink: 0 }}>
+    <span style={{ ...mono, fontSize: size, fontWeight: 600, color: methodColor[method] ?? "var(--rq-dim)", width, display: "inline-block", flexShrink: 0 }}>
       {shortMethod(method)}
     </span>
   );
@@ -15,7 +15,7 @@ export function Method({ method, size = 11, width = 34 }: { method: string; size
 export function StatusTag({ status, text }: { status: number; text?: string }) {
   // A dot and the status in its colour: quieter than a boxed badge.
   const tone = statusTone(status);
-  const color = tone === "success" ? "#4ADE80" : tone === "warning" ? "#FBBF24" : tone === "error" ? "#F87171" : "#A8A39A";
+  const color = tone === "success" ? "var(--rq-ok)" : tone === "warning" ? "var(--rq-warn)" : tone === "error" ? "var(--rq-err)" : "var(--rq-dim)";
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color, fontWeight: 500, fontVariantNumeric: "tabular-nums" }}>
       <Dot color={color} size={7} />

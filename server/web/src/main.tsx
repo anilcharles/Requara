@@ -17,8 +17,8 @@ import SignInEmail from "./pages/SignInEmail";
 import { AppLayout, PageLayout, WorkspaceLayout } from "./shell/Layouts";
 import { PrefsProvider } from "./shell/session";
 import { TooltipProvider } from "./ui";
-import "@fontsource-variable/geist";
-import "@fontsource-variable/geist-mono";
+import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource-variable/jetbrains-mono";
 import "./styles.css";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } } });

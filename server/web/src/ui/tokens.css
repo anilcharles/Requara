@@ -1,0 +1,110 @@
+/* Requara design tokens (web). One set for both themes; desktop mirrors these
+   values in desktop/src/app/tokens.rs. Dark is the default; light is chosen by
+   data-theme="light" on <html> (PrefsProvider). Source: design/redesign/decision.md, section 3. */
+
+:root,
+:root[data-theme="dark"] {
+  /* surfaces and lines */
+  --rq-frame: #0f0f10;
+  --rq-canvas: #171718;
+  --rq-raise: #212122;
+  --rq-select: #2b2b2c;
+  --rq-popover: #1e1e20;
+  --rq-hover: #1e1e1f;
+  --rq-line: #262627;
+  --rq-line2: #2e2e30;
+  --rq-control-line: #737379;
+  --rq-sel-chrome: rgba(255, 255, 255, 0.09);
+  --rq-sel-surf: rgba(255, 255, 255, 0.08);
+  --rq-sel-press: rgba(255, 255, 255, 0.12);
+  --rq-state-hover: rgba(255, 255, 255, 0.05);
+  --rq-state-press: rgba(255, 255, 255, 0.09);
+  /* text */
+  --rq-text: #f2f2f4;
+  --rq-dim: #b8b8bf;
+  --rq-nav: #c9c9cf;
+  --rq-text-muted: #93939a;
+  --rq-icon: #93939a;
+  --rq-unsaved: #93939a;
+  --rq-syn-line-no: #8a8a93;
+  /* accent and focus */
+  --rq-accent: #3d8bff;
+  --rq-accent-hover: #5aa0ff;
+  --rq-accent-press: #3580e6;
+  --rq-on-accent: #ffffff;
+  --rq-accent-text: #8db8ff;
+  --rq-focus: #3d8bff;
+  /* status */
+  --rq-ok: #4ade80;
+  --rq-warn: #e5a54b;
+  --rq-err: #f87171;
+  /* methods (PUT and HEAD/OPTIONS are neutral) */
+  --rq-m-get: #4ade80;
+  --rq-m-post: #f5b451;
+  --rq-m-patch: #5ec8d8;
+  --rq-m-delete: #f87171;
+  /* JSON */
+  --rq-syn-key: #8db8ff;
+  --rq-syn-string: #a6ddb4;
+  --rq-syn-number: #f2b880;
+  --rq-syn-punct: #8b8b92;
+  --rq-syn-var: #8db8ff;
+  /* shadows */
+  --rq-shadow-card: 0 0 0 1px var(--rq-line), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --rq-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --rq-shadow: var(--rq-shadow-pop), 0 0 0 1px rgba(255, 255, 255, 0.02);
+}
+
+:root[data-theme="light"] {
+  --rq-frame: #ecedf0;
+  --rq-canvas: #ffffff;
+  --rq-raise: #f5f5f5;
+  --rq-select: #ebebeb;
+  --rq-popover: #ffffff;
+  --rq-hover: #f0f0f1;
+  --rq-line: #e6e6e6;
+  --rq-line2: #d9d9df;
+  --rq-control-line: #737379;
+  --rq-sel-chrome: #ffffff;
+  --rq-sel-surf: rgba(0, 0, 0, 0.08);
+  --rq-sel-press: rgba(0, 0, 0, 0.11);
+  --rq-state-hover: rgba(0, 0, 0, 0.04);
+  --rq-state-press: rgba(0, 0, 0, 0.07);
+  --rq-text: #0b0b0e;
+  --rq-dim: #2e2e35;
+  --rq-nav: #26262c;
+  --rq-text-muted: #5a5a63;
+  --rq-icon: #5a5a63;
+  --rq-unsaved: #5a5a63;
+  --rq-syn-line-no: #71717a;
+  --rq-accent: #3d8bff;
+  --rq-accent-hover: #5aa0ff;
+  --rq-accent-press: #3580e6;
+  --rq-on-accent: #ffffff;
+  --rq-accent-text: #1d4ed8;
+  --rq-focus: #1d4ed8;
+  --rq-ok: #166534;
+  --rq-warn: #92400e;
+  --rq-err: #b91c1c;
+  --rq-m-get: #166534;
+  --rq-m-post: #9a3412;
+  --rq-m-patch: #155e75;
+  --rq-m-delete: #b91c1c;
+  --rq-syn-key: #1d5fd6;
+  --rq-syn-string: #166534;
+  --rq-syn-number: #b45309;
+  --rq-syn-punct: #71717a;
+  --rq-syn-var: #1d5fd6;
+  --rq-shadow-card: 0 0 0 1px var(--rq-line), 0 1px 3px rgba(0, 0, 0, 0.05);
+  --rq-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.12);
+  --rq-shadow: var(--rq-shadow-pop), 0 0 0 1px rgba(0, 0, 0, 0.04);
+}
+
+/* Names kept from before the redesign, so existing rules keep working. */
+:root {
+  --rq-mute: var(--rq-text-muted);
+  --rq-faint: var(--rq-text-muted);
+  --rq-var: var(--rq-accent-text);
+  --rq-accent-soft: rgba(61, 139, 255, 0.14);
+  --rq-accent-hover-soft: var(--rq-accent-hover);
+}

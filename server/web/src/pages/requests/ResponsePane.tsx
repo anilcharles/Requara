@@ -1,29 +1,39 @@
 import { App } from "../../ui/kit";
-import { Check, Copy, Loader2, MoreHorizontal, X } from "lucide-react";
+import { Check, Clock, Copy, Download, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { SendResult } from "../../api";
 import CodeEditor from "../../components/CodeEditor";
 import { bytes, prettyBody } from "../../lib";
-import { Button, Menu, Status, Tabs } from "../../ui";
+import { Button, IconButton, Status, Tabs } from "../../ui";
 
 const phaseColors: Record<string, string> = {
-  "Socket wait": "#6B6B74",
-  "DNS lookup": "#5CD6C0",
-  "TCP connect": "#F2B55B",
-  "TLS handshake": "#B39DFF",
-  "Request sent": "#7EB6FF",
-  "Waiting (TTFB)": "#4ADE80",
-  "Content download": "#3D8BFF",
+  "Socket wait": "var(--rq-text-muted)",
+  "DNS lookup": "var(--rq-accent-text)",
+  "TCP connect": "var(--rq-m-post)",
+  "TLS handshake": "var(--rq-m-patch)",
+  "Request sent": "var(--rq-accent-text)",
+  "Waiting (TTFB)": "var(--rq-ok)",
+  "Content download": "var(--rq-accent)",
 };
 
-const mono: CSSProperties = { fontFamily: "'Geist Mono Variable', ui-monospace, Menlo, monospace", fontSize: 12.5 };
+const mono: CSSProperties = { fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 12.5 };
 const row: CSSProperties = { borderBottom: "1px solid var(--rq-line)" };
 const note: CSSProperties = { padding: "10px 0", fontSize: 12, color: "var(--rq-mute)" };
 
 /** A quiet message in the middle of the pane. */
 const Quiet = ({ children }: { children: ReactNode }) => <div style={{ padding: "48px 0", textAlign: "center", color: "var(--rq-mute)" }}>{children}</div>;
 
-export default function ResponsePane({ result: raw, sending, onCancel, onSaveExample }: { result: SendResult | null; sending: boolean; onCancel: () => void; onSaveExample?: (r: SendResult) => void }) {
+/** Saves the response body as a file. */
+function downloadText(text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "response.txt";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export default function ResponsePane({ result: raw, sending, onCancel, showTests }: { result: SendResult | null; sending: boolean; onCancel: () => void; onSaveExample?: (r: SendResult) => void; showTests?: boolean }) {
   // A request that didn't complete (bad URL, unreachable host, CORS) has no
   // response headers or timeline; older servers and history send null for them.
   const result = useMemo(
@@ -54,23 +64,10 @@ export default function ResponsePane({ result: raw, sending, onCancel, onSaveExa
   ) : result ? (
     <>
       <Status status={result.status} text={result.statusText} />
-      <span style={{ color: "var(--rq-mute)", fontVariantNumeric: "tabular-nums" }}>{result.durationMs} ms</span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--rq-mute)", fontVariantNumeric: "tabular-nums" }}><Clock size={13} aria-hidden />{result.durationMs} ms</span>
       <span style={{ color: "var(--rq-mute)" }}>{bytes(result.sizeBytes)}</span>
-      <Menu
-        align="end"
-        trigger={<Button variant="ghost" size="sm" icon={<MoreHorizontal />} aria-label="Response actions" />}
-        items={[
-          { key: "copy", icon: <Copy />, label: "Copy response" },
-          ...(onSaveExample && result.status > 0 ? [{ key: "example", label: "Save as example" }] : []),
-        ]}
-        onSelect={(k) => {
-          if (k === "copy") {
-            navigator.clipboard.writeText(result.body);
-            message.success("Response copied");
-          }
-          if (k === "example") onSaveExample?.(result);
-        }}
-      />
+      <IconButton label="Copy response" style={{ width: 24, height: 24 }} icon={<Copy size={15} />} onClick={() => { navigator.clipboard.writeText(result.body); message.success("Response copied"); }} />
+      <IconButton label="Download response" style={{ width: 24, height: 24 }} icon={<Download size={15} />} onClick={() => downloadText(result.body)} />
     </>
   ) : null;
 
@@ -153,7 +150,9 @@ export default function ResponsePane({ result: raw, sending, onCancel, onSaveExa
       <Quiet>No tests yet. Add them under Scripts → After response.</Quiet>
     );
   } else if (tab === "cookies") {
-    content = (
+    content = (result.cookies ?? []).length === 0 ? (
+      <Quiet>No cookies were set by this response.</Quiet>
+    ) : (
       <div>
         {(result.cookies ?? []).map((c, i) => (
           <div key={i} style={{ ...row, display: "grid", gridTemplateColumns: "160px 1fr 160px", gap: 16, padding: "8px 0" }}>
@@ -190,23 +189,24 @@ export default function ResponsePane({ result: raw, sending, onCancel, onSaveExa
   }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%", padding: "10px 24px 16px 20px" }}>
-      {/* Same row as the request's tabs, so the two halves line up. */}
-      <div style={{ marginBottom: 12 }}>
+    <div className="rq-resp-pane" style={{ display: "flex", flexDirection: "column", height: "100%", padding: "0 24px 22px 24px" }}>
+      {/* Tabs and the status share one row; the status wraps to its own row when the pane is too narrow. */}
+      <div className="rq-resp-head">
         <Tabs
           label="Response"
           value={tab}
           onChange={setTab}
-          end={meta}
           items={[
             { key: "body", label: "Body" },
             ...(events.length ? [{ key: "events", label: "Events", count: events.length }] : []),
             { key: "headers", label: "Headers", count: result?.headers.length },
-            { key: "tests", label: "Tests", count: tests.length ? `${passed}/${tests.length}` : undefined, tone: tests.length ? (passed === tests.length ? ("ok" as const) : ("err" as const)) : undefined },
+            { key: "cookies", label: "Cookies", count: result?.cookies?.length },
+            // Tests appear only when the request has test results (C12).
+            ...(showTests ? [{ key: "tests", label: "Tests", count: tests.length ? `${passed}/${tests.length}` : undefined, tone: passed === tests.length ? ("ok" as const) : ("err" as const) }] : []),
             { key: "timeline", label: "Timeline" },
-            ...(result?.cookies?.length ? [{ key: "cookies", label: "Cookies", count: result.cookies.length }] : []),
           ]}
         />
+        <div className="rq-resp-meta">{meta}</div>
       </div>
       {result?.scriptError && !sending && (
         <div style={{ borderLeft: "2px solid var(--rq-warn)", padding: "2px 0 2px 10px", marginBottom: 12, color: "var(--rq-dim)", fontSize: 12.5 }}>{result.scriptError}</div>
