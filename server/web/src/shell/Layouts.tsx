@@ -267,8 +267,9 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
       <NavList />
       <div className="rq-section">
         <span>Collections</span>
-        <IconButton label="Filter collections" icon={<Filter />} aria-pressed={filterOpen} onClick={() => setFilterOpen((v) => !v)} />
-        <Menu
+        <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+          <IconButton size="sm" label="Filter collections" icon={<Filter />} aria-pressed={filterOpen} onClick={() => setFilterOpen((v) => !v)} />
+          <Menu
           align="end"
           trigger={<Button variant="ghost" size="sm" icon={<Plus />} aria-label="New" />}
           items={[
@@ -287,6 +288,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
             if (key === "api") nav("/apis?new=1");
           }}
         />
+        </div>
       </div>
       {filterOpen && (
         <div style={{ position: "relative", margin: "2px 0 4px" }}>
