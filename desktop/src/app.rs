@@ -2403,8 +2403,8 @@ impl RequaraApp {
                     .child(
                         div()
                             .h(px(36.))
+                            .w(px(420.))
                             .flex_none()
-                            .max_w(px(520.))
                             .font_weight(FontWeight::EXTRA_BOLD)
                             .child(
                                 Input::new(&e.name)
