@@ -82,7 +82,7 @@ export function Tabs<K extends string>({
             onClick={() => onChange(t.key)}
             onKeyDown={(e) => {
               const i = items.findIndex((x) => x.key === value);
-              const next = e.key === "ArrowRight" ? items[(i + 1) % items.length] : e.key === "ArrowLeft" ? items[(i - 1 + items.length) % items.length] : null;
+              const next = e.key === "ArrowRight" ? items[(i + 1) % items.length] : e.key === "ArrowLeft" ? items[(i - 1 + items.length) % items.length] : e.key === "Home" ? items[0] : e.key === "End" ? items[items.length - 1] : null;
               if (next) {
                 e.preventDefault();
                 onChange(next.key);

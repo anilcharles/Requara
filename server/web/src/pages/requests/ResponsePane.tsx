@@ -1,10 +1,10 @@
 import { App } from "../../ui/kit";
-import { Check, Copy, Loader2, MoreHorizontal, X } from "lucide-react";
+import { Check, Copy, Download, Loader2, MoreHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { SendResult } from "../../api";
 import CodeEditor from "../../components/CodeEditor";
 import { bytes, prettyBody } from "../../lib";
-import { Button, Menu, Status, Tabs } from "../../ui";
+import { Button, IconButton, Menu, Status, Tabs } from "../../ui";
 
 const phaseColors: Record<string, string> = {
   "Socket wait": "var(--rq-text-muted)",
@@ -23,7 +23,17 @@ const note: CSSProperties = { padding: "10px 0", fontSize: 12, color: "var(--rq-
 /** A quiet message in the middle of the pane. */
 const Quiet = ({ children }: { children: ReactNode }) => <div style={{ padding: "48px 0", textAlign: "center", color: "var(--rq-mute)" }}>{children}</div>;
 
-export default function ResponsePane({ result: raw, sending, onCancel, onSaveExample }: { result: SendResult | null; sending: boolean; onCancel: () => void; onSaveExample?: (r: SendResult) => void }) {
+/** Saves the response body as a file. */
+function downloadText(text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "response.txt";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export default function ResponsePane({ result: raw, sending, onCancel, onSaveExample, showTests }: { result: SendResult | null; sending: boolean; onCancel: () => void; onSaveExample?: (r: SendResult) => void; showTests?: boolean }) {
   // A request that didn't complete (bad URL, unreachable host, CORS) has no
   // response headers or timeline; older servers and history send null for them.
   const result = useMemo(
@@ -56,6 +66,8 @@ export default function ResponsePane({ result: raw, sending, onCancel, onSaveExa
       <Status status={result.status} text={result.statusText} />
       <span style={{ color: "var(--rq-mute)", fontVariantNumeric: "tabular-nums" }}>{result.durationMs} ms</span>
       <span style={{ color: "var(--rq-mute)" }}>{bytes(result.sizeBytes)}</span>
+      <IconButton label="Copy response" style={{ width: 24, height: 24 }} icon={<Copy size={15} />} onClick={() => { navigator.clipboard.writeText(result.body); message.success("Response copied"); }} />
+      <IconButton label="Download response" style={{ width: 24, height: 24 }} icon={<Download size={15} />} onClick={() => downloadText(result.body)} />
       <Menu
         align="end"
         trigger={<Button variant="ghost" size="sm" icon={<MoreHorizontal />} aria-label="Response actions" />}
@@ -197,14 +209,14 @@ export default function ResponsePane({ result: raw, sending, onCancel, onSaveExa
           label="Response"
           value={tab}
           onChange={setTab}
-          end={meta}
+          end={<span style={{ display: "inline-flex", alignItems: "center", gap: 10, whiteSpace: "nowrap", flexShrink: 0, paddingLeft: 12 }}>{meta}</span>}
           items={[
             { key: "body", label: "Body" },
             ...(events.length ? [{ key: "events", label: "Events", count: events.length }] : []),
             { key: "headers", label: "Headers", count: result?.headers.length },
             ...(result?.cookies?.length ? [{ key: "cookies", label: "Cookies", count: result.cookies.length }] : []),
             // Tests appear only when the request has test results (C12).
-            ...(tests.length ? [{ key: "tests", label: "Tests", count: `${passed}/${tests.length}`, tone: passed === tests.length ? ("ok" as const) : ("err" as const) }] : []),
+            ...(showTests || tests.length ? [{ key: "tests", label: "Tests", count: tests.length ? `${passed}/${tests.length}` : undefined, tone: passed === tests.length ? ("ok" as const) : ("err" as const) }] : []),
             { key: "timeline", label: "Timeline" },
           ]}
         />

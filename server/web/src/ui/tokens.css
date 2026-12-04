@@ -94,7 +94,7 @@
   --rq-syn-string: #166534;
   --rq-syn-number: #b45309;
   --rq-syn-punct: #71717a;
-  --rq-syn-var: #1d4ed8;
+  --rq-syn-var: #1d5fd6;
   --rq-shadow-card: 0 0 0 1px var(--rq-line), 0 1px 3px rgba(0, 0, 0, 0.05);
   --rq-shadow-pop: 0 12px 32px rgba(0, 0, 0, 0.12);
   --rq-shadow: var(--rq-shadow-pop), 0 0 0 1px rgba(0, 0, 0, 0.04);

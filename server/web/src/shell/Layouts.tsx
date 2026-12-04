@@ -9,7 +9,7 @@ import { get, type Collection, type CollectionRequest, type Instance } from "../
 import { downloadCollection, ImportModal, NewCollectionModal, RenameCollectionModal, useDeleteCollection, useNewRequest } from "./CollectionActions";
 import ConsoleDock from "./Console";
 import CookiesModal from "./Cookies";
-import Header, { CreateWorkspaceModal } from "./Header";
+import Header, { CreateWorkspaceModal, SidebarUser, WorkspaceSwitcher } from "./Header";
 import { useMe } from "./session";
 
 export const useInstance = () => useQuery({ queryKey: ["instance"], queryFn: () => get<Instance>("/api/instance"), staleTime: 60_000 });
@@ -48,25 +48,22 @@ export function AppLayout() {
 }
 
 // Navigation at the top of the one sidebar; the collections tree below it.
-const NAV = [
-  { path: "/requests", icon: <Send />, label: "Requests" },
-  { path: "/apis", icon: <Boxes />, label: "APIs" },
-  { path: "/environments", icon: <SlidersHorizontal />, label: "Environments" },
+const PRIMARY = [
+  { path: "/requests", icon: <Send />, label: "Collections" },
   { path: "/history", icon: <History />, label: "History" },
+  { path: "/environments", icon: <SlidersHorizontal />, label: "Environments" },
   { path: "/mocks", icon: <SquareTerminal />, label: "Mock servers" },
+];
+const MORE = [
+  { path: "/apis", icon: <Boxes />, label: "APIs" },
   { path: "/monitors", icon: <Activity />, label: "Monitors" },
 ];
 
-function AppSidebar() {
-  const nav = useNavigate();
-  const loc = useLocation();
-  const open = loc.pathname.match(/^\/requests\/([^/]+)/)?.[1];
-  return <CollectionsSider onPick={(r) => nav(`/requests/${r.id}`)} isSelected={(r) => r.id === open} />;
-}
-
+// The four primary sections, then a collapsed group for the rest.
 function NavList() {
   const nav = useNavigate();
   const loc = useLocation();
+  const [more, setMore] = useState(false);
   const [cookies, setCookies] = useState(false);
   const active = (p: string) => loc.pathname.startsWith(p) || (p === "/requests" && /^\/(collections|runner)\//.test(loc.pathname));
   const row = (key: string, icon: ReactNode, label: string, on: boolean, onClick: () => void) => (
@@ -77,11 +74,27 @@ function NavList() {
   );
   return (
     <nav aria-label="Sections" style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-      {NAV.map((n) => row(n.path, n.icon, n.label, active(n.path), () => nav(n.path)))}
-      {row("cookies", <Cookie />, "Cookies", false, () => setCookies(true))}
+      {PRIMARY.map((n) => row(n.path, n.icon, n.label, active(n.path), () => nav(n.path)))}
+      <button type="button" className="rq-row" aria-expanded={more} aria-controls="nav-more" onClick={() => setMore((o) => !o)} style={{ width: "100%", border: 0, font: "inherit", textAlign: "left", background: "transparent" }}>
+        {more ? <ChevronDown /> : <ChevronRight />}
+        More
+      </button>
+      {more && (
+        <div id="nav-more" style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+          {MORE.map((n) => row(n.path, n.icon, n.label, active(n.path), () => nav(n.path)))}
+          {row("cookies", <Cookie />, "Cookies", false, () => setCookies(true))}
+        </div>
+      )}
       <CookiesModal open={cookies} onClose={() => setCookies(false)} />
     </nav>
   );
+}
+
+function AppSidebar() {
+  const nav = useNavigate();
+  const loc = useLocation();
+  const open = loc.pathname.match(/^\/requests\/([^/]+)/)?.[1];
+  return <CollectionsSider onPick={(r) => nav(`/requests/${r.id}`)} isSelected={(r) => r.id === open} />;
 }
 
 // The work area: a rounded panel inset in the window frame.
@@ -242,6 +255,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
   const chevron = (o: boolean) => (o ? <ChevronDown style={{ width: 13, height: 13 }} /> : <ChevronRight style={{ width: 13, height: 13 }} />);
   return (
     <aside style={{ width: 232, flexShrink: 0, display: "flex", flexDirection: "column", padding: "4px 8px 8px", minHeight: 0 }}>
+      <WorkspaceSwitcher />
       <NavList />
       <div className="rq-section">
         <span>Collections</span>
@@ -335,6 +349,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
       <NewCollectionModal open={creating} onClose={() => setCreating(false)} />
       <ImportModal open={!!importing} collectionId={importing?.collectionId} onClose={() => setImporting(null)} />
       <RenameCollectionModal collection={renaming} onClose={() => setRenaming(null)} />
+    <SidebarUser />
     </aside>
   );
 }

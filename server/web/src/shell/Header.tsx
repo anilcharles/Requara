@@ -58,13 +58,91 @@ export function CreateWorkspaceModal({ open, onClose }: { open: boolean; onClose
   );
 }
 
+/** The workspace switcher, at the top of the sidebar. */
+export function WorkspaceSwitcher() {
+  const nav = useNavigate();
+  const qc = useQueryClient();
+  const me = useMe();
+  const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: () => get<{ id: string; name: string; role: string }[]>("/api/workspaces") });
+  const instance = useQuery({ queryKey: ["instance"], queryFn: () => get<{ allowWorkspaceCreation: boolean }>("/api/instance"), staleTime: 60_000 });
+  const [creating, setCreating] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const signedIn = isSignedIn();
+  const ws = workspaces.data ?? [];
+  const current = ws.find((x) => x.id === me.data?.workspaceId);
+  const check = (on: boolean) => <Check style={{ visibility: on ? "visible" : "hidden" }} />;
+  const switchWorkspace = (key: string) => {
+    if (key === "__new") return setCreating(true);
+    if (key === "__signin") return setSigningIn(true);
+    if (key === me.data?.workspaceId) return;
+    selectWorkspace(key);
+    // A team workspace is also remembered on the server, for the desktop app.
+    const saved = key === PERSONAL_ID ? Promise.resolve() : serverApi("/api/me/preferences", { method: "PATCH", json: { workspaceId: key } });
+    saved.finally(() => {
+      qc.removeQueries();
+      nav("/apis");
+    });
+  };
+  return (
+    <>
+      <Menu
+        align="start"
+        trigger={
+          <Button variant="ghost" aria-label="Workspace" style={{ minWidth: 0, width: "100%", justifyContent: "flex-start" }}>
+            <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{current?.name ?? "Workspace"}</span>
+            <ChevronDown style={{ width: 12, height: 12 }} />
+          </Button>
+        }
+        items={[
+          { type: "label", key: "l1", label: "Personal" },
+          ...ws.filter((x) => x.id === PERSONAL_ID).map((x) => ({ key: x.id, label: x.name, icon: check(x.id === me.data?.workspaceId), end: "only you" })),
+          { type: "label", key: "l2", label: "Team workspaces" },
+          ...(signedIn
+            ? ws.filter((x) => x.id !== PERSONAL_ID).map((x) => ({ key: x.id, label: x.name, icon: check(x.id === me.data?.workspaceId), end: x.role }))
+            : [{ key: "__signin", label: "Sign in to your organization…", icon: check(false) }]),
+          ...(signedIn && instance.data?.allowWorkspaceCreation ? ([{ type: "separator", key: "s" }, { key: "__new", label: "New team workspace…", icon: <Plus /> }] as MenuItem[]) : []),
+        ]}
+        onSelect={switchWorkspace}
+      />
+      <CreateWorkspaceModal open={creating} onClose={() => setCreating(false)} />
+      <SignInModal open={signingIn} onClose={() => setSigningIn(false)} />
+    </>
+  );
+}
+
+/** The user row, pinned to the bottom of the sidebar. Signed out, sign-in is offered here. */
+export function SidebarUser() {
+  const me = useMe();
+  const signedIn = isSignedIn();
+  const personal = me.data?.workspaceId === PERSONAL_ID;
+  const [signingIn, setSigningIn] = useState(false);
+  return (
+    <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "10px 8px 2px", borderTop: "1px solid var(--rq-line)", marginTop: 8, minWidth: 0 }}>
+      <span aria-hidden style={{ width: 24, height: 24, borderRadius: "50%", background: "var(--rq-select)", color: "var(--rq-accent-text)", display: "grid", placeItems: "center", fontSize: 11, fontWeight: 600, flexShrink: 0 }}>
+        {signedIn && me.data ? initials(me.data.name) : "?"}
+      </span>
+      <div style={{ minWidth: 0, flex: 1 }}>
+        <div style={{ fontSize: 13, color: "var(--rq-text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{signedIn ? me.data?.name ?? "Signed in" : "Not signed in"}</div>
+        <div style={{ fontSize: 11, color: "var(--rq-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {signedIn ? (personal ? "My workspace" : me.data?.memberRole) : "Kept in this browser"}
+        </div>
+      </div>
+      {!signedIn && (
+        <Button size="sm" onClick={() => setSigningIn(true)}>
+          Sign in
+        </Button>
+      )}
+      <SignInModal open={signingIn} onClose={() => setSigningIn(false)} />
+    </div>
+  );
+}
+
 export default function Header() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const me = useMe();
   const { isDark, setPrefs } = usePrefs();
   const envs = useEnvironments();
-  const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: () => get<{ id: string; name: string; role: string }[]>("/api/workspaces") });
   const [palette, setPalette] = useState(false);
   const [share, setShare] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -72,7 +150,6 @@ export default function Header() {
   const [copying, setCopying] = useState(false);
   const signedIn = isSignedIn();
   const personal = me.data?.workspaceId === PERSONAL_ID;
-  const instance = useQuery({ queryKey: ["instance"], queryFn: () => get<{ allowWorkspaceCreation: boolean }>("/api/instance"), staleTime: 60_000 });
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -89,7 +166,6 @@ export default function Header() {
     return () => window.removeEventListener("keydown", onKey);
   }, [nav]);
 
-  const current = workspaces.data?.find((w) => w.id === me.data?.workspaceId);
   const envList = (envs.data?.items ?? []).filter((e) => !e.isGlobal);
   const activeEnv = envList.find((e) => e.id === envs.data?.activeId);
 
@@ -99,20 +175,6 @@ export default function Header() {
     qc.clear();
     location.assign(logoutUrl);
   };
-  const switchWorkspace = (key: string) => {
-    if (key === "__new") return setCreating(true);
-    if (key === "__signin") return setSigningIn(true);
-    if (key === me.data?.workspaceId) return;
-    selectWorkspace(key);
-    // A team workspace is also remembered on the server, for the desktop app.
-    const saved = key === PERSONAL_ID ? Promise.resolve() : serverApi("/api/me/preferences", { method: "PATCH", json: { workspaceId: key } });
-    saved.finally(() => {
-      qc.removeQueries();
-      nav("/apis");
-    });
-  };
-  const ws = workspaces.data ?? [];
-  const check = (on: boolean) => <Check style={{ visibility: on ? "visible" : "hidden" }} />;
 
   return (
     <header style={{ height: 44, flexShrink: 0, display: "flex", alignItems: "center", gap: 12, padding: "0 12px 0 14px", background: "var(--rq-frame)" }}>
@@ -123,25 +185,6 @@ export default function Header() {
           Requara
         </a>
         <span style={{ flex: 1 }} />
-        <Menu
-          align="end"
-          trigger={
-            <Button variant="ghost" style={{ minWidth: 0, maxWidth: 140 }}>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{current?.name ?? "Workspace"}</span>
-              <ChevronDown style={{ width: 12, height: 12 }} />
-            </Button>
-          }
-          items={[
-            { type: "label", key: "l1", label: "Personal" },
-            ...ws.filter((w) => w.id === PERSONAL_ID).map((w) => ({ key: w.id, label: w.name, icon: check(w.id === me.data?.workspaceId), end: "only you" })),
-            { type: "label", key: "l2", label: "Team workspaces" },
-            ...(signedIn
-              ? ws.filter((w) => w.id !== PERSONAL_ID).map((w) => ({ key: w.id, label: w.name, icon: check(w.id === me.data?.workspaceId), end: w.role }))
-              : [{ key: "__signin", label: "Sign in to your organization…", icon: check(false) }]),
-            ...(signedIn && instance.data?.allowWorkspaceCreation ? ([{ type: "separator", key: "s" }, { key: "__new", label: "New team workspace…", icon: <Plus /> }] as MenuItem[]) : []),
-          ]}
-          onSelect={switchWorkspace}
-        />
       </div>
       <button
         type="button"
@@ -182,11 +225,7 @@ export default function Header() {
         <Button variant="ghost" onClick={() => setCopying(true)}>
           Copy to team workspace
         </Button>
-      ) : (
-        <Button variant="ghost" onClick={() => setSigningIn(true)}>
-          Sign in
-        </Button>
-      )}
+      ) : null}
       <Menu
         align="end"
         trigger={
