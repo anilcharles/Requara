@@ -2,7 +2,7 @@ import { theme, Typography } from "../ui/kit";
 import type { CSSProperties, ReactNode } from "react";
 import { methodColor, shortMethod, statusTone } from "../lib";
 
-export const mono: CSSProperties = { fontFamily: "'Geist Mono Variable', ui-monospace, Menlo, monospace" };
+export const mono: CSSProperties = { fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace" };
 
 export function Method({ method, size = 11, width = 34 }: { method: string; size?: number; width?: number | "auto" }) {
   return (

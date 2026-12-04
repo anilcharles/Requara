@@ -31,7 +31,7 @@
   --rq-accent: #3d8bff;
   --rq-accent-hover: #5aa0ff;
   --rq-accent-press: #3580e6;
-  --rq-on-accent: #0b0b0c;
+  --rq-on-accent: #ffffff;
   --rq-accent-text: #8db8ff;
   --rq-focus: #3d8bff;
   /* status */
@@ -80,7 +80,7 @@
   --rq-accent: #3d8bff;
   --rq-accent-hover: #5aa0ff;
   --rq-accent-press: #3580e6;
-  --rq-on-accent: #0b0b0c;
+  --rq-on-accent: #ffffff;
   --rq-accent-text: #1d4ed8;
   --rq-focus: #1d4ed8;
   --rq-ok: #166534;

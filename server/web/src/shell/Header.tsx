@@ -88,7 +88,7 @@ export function WorkspaceSwitcher() {
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "10px 6px 8px 8px", minWidth: 0 }}>
-        <Logo size={22} />
+        <span aria-hidden className="rq-wstile">R</span>
         <Menu
           align="start"
           trigger={

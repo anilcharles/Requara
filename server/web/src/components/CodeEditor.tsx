@@ -121,7 +121,8 @@ export default function CodeEditor({ value, language, onChange, readOnly, height
         options={{
           readOnly,
           minimap: { enabled: false },
-          fontFamily: prefs.codeFont ?? "'Geist Mono Variable', ui-monospace, Menlo, monospace",
+          guides: { indentation: false, bracketPairs: false },
+          fontFamily: prefs.codeFont ?? "'JetBrains Mono Variable', ui-monospace, Menlo, monospace",
           fontSize: prefs.codeFontSize ?? 13,
           lineHeight: 22,
           scrollBeyondLastLine: false,

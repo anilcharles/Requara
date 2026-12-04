@@ -85,6 +85,15 @@ function schemaFromFields(fields: Field[]): object {
   return root;
 }
 
+/** The title's width in px, measured with the title's font, so the chip sits close after it. */
+let measureCtx: CanvasRenderingContext2D | null = null;
+function titleWidth(text: string): number {
+  measureCtx ??= document.createElement("canvas").getContext("2d");
+  if (!measureCtx) return text.length * 14;
+  measureCtx.font = `800 24px ${getComputedStyle(document.body).fontFamily}`;
+  return Math.ceil(measureCtx.measureText(text).width - 0.6 * text.length + 4);
+}
+
 /** The breadcrumb: the API or collection, then the folder; "Scratch" when neither exists. */
 function crumbs(where: { api?: string | null; folder?: string | null } | undefined): string[] {
   const parts = [where?.api, where?.folder].filter((x): x is string => !!x);
@@ -545,8 +554,10 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
       {/* The request reads like a document: where it lives, then its name as a title. */}
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "22px 28px 14px" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 12, color: "var(--rq-mute)", marginBottom: 3 }}>{crumbs(where).join("  /  ")}</div>
+          
           <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+            {/* The breadcrumb sits inline, before the title, on the same baseline. */}
+            <span style={{ fontSize: 14, color: "var(--rq-mute)", whiteSpace: "nowrap" }}>{crumbs(where).join(" / ")} /</span>
             {/* Sized to its text, so the chip sits right after the title. */}
             <span style={{ display: "inline-flex" }}>
               <TextInput
@@ -555,7 +566,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
                 disabled={!!readOnly}
                 onChange={(e) => set({ name: e.target.value })}
                 aria-label="Request name"
-                style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.6, lineHeight: 1.2, height: 32, minWidth: 0, width: `calc(${Math.max(draft.name.length, 1)} * 0.55em + 4px)` }}
+                style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.6, lineHeight: 1.2, height: 32, minWidth: 0, width: titleWidth(draft.name) }}
               />
             </span>
             {/* Saved or Unsaved, beside the title (C15). Unsaved is neutral, never warning. */}

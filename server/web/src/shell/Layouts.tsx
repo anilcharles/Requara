@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Filter, History, MoreHorizontal, Plus, Send, SlidersHorizontal, SquareTerminal } from "lucide-react";
+import { Folder, Globe, Layers, Server, ChevronDown, ChevronRight, Filter, History, MoreHorizontal, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button as AntButton, Layout, Result, Spin } from "../ui/kit";
 import { Button, Menu, TextInput, type MenuItem } from "../ui";
@@ -53,10 +53,10 @@ export function AppLayout() {
 
 // Navigation at the top of the one sidebar; the collections tree below it.
 const PRIMARY = [
-  { path: "/requests", icon: <Send />, label: "Collections" },
+  { path: "/requests", icon: <Layers />, label: "Collections" },
   { path: "/history", icon: <History />, label: "History" },
-  { path: "/environments", icon: <SlidersHorizontal />, label: "Environments" },
-  { path: "/mocks", icon: <SquareTerminal />, label: "Mock servers" },
+  { path: "/environments", icon: <Globe />, label: "Environments" },
+  { path: "/mocks", icon: <Server />, label: "Mock servers" },
 ];
 
 // The four primary sections, then a collapsed group for the rest.
@@ -283,7 +283,8 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                 0,
                 <>
                   {chevron(co)}
-                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", color: c.status === "deprecated" ? "var(--rq-mute)" : undefined }}>{c.name}</span>
+                  <Folder size={15} aria-hidden style={{ color: "var(--rq-accent)", flexShrink: 0 }} />
+                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 700, color: c.status === "deprecated" ? "var(--rq-mute)" : undefined }}>{c.name}</span>
                   <span className="rq-row-end">
                     {c.version && <span className="rq-mono" style={{ fontSize: 11, color: "var(--rq-mute)" }}>{c.version}</span>}
                     <span onClick={(e) => e.stopPropagation()}>
@@ -306,7 +307,8 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                           1,
                           <>
                             {chevron(fo)}
-                            <span style={{ flex: 1 }}>{f.name || "Requests"}</span>
+                            <Folder size={15} aria-hidden style={{ color: "var(--rq-accent)", flexShrink: 0 }} />
+                            <span style={{ flex: 1, fontWeight: 700 }}>{f.name || "Requests"}</span>
                             {!fo && <span style={{ fontSize: 11.5, color: "var(--rq-mute)" }}>{f.requests.length}</span>}
                           </>,
                           () => toggle(fk, ci === 0 && fi === 0),
@@ -318,7 +320,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                             r.id,
                             depth,
                             <>
-                              <span className="rq-mono" style={{ width: 40, flexShrink: 0, textAlign: "right", fontSize: 11, fontWeight: 600, letterSpacing: 0, color: methodColor[r.method] ?? "var(--rq-mute)" }}>{r.method === "DELETE" ? "DEL" : r.method}</span>
+                              <span className="rq-mono" style={{ width: 40, flexShrink: 0, textAlign: "right", fontSize: 10, fontWeight: 800, letterSpacing: "0.08em", color: methodColor[r.method] ?? "var(--rq-mute)" }}>{r.method === "DELETE" ? "DEL" : r.method}</span>
                               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</span>
                             </>,
                             () => onPick(r, c),

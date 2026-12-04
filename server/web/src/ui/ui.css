@@ -108,7 +108,7 @@
 .rq-input:focus { border-color: var(--rq-line2); }
 .rq-input--bare { border-color: transparent; background: transparent; padding: 0; height: auto; }
 .rq-input--bare:focus { border-color: transparent; }
-.rq-mono { font-family: "Geist Mono Variable", ui-monospace, Menlo, monospace; }
+.rq-mono { font-family: "JetBrains Mono Variable", ui-monospace, Menlo, monospace; }
 
 /* URL bar: method, address and Send as one field. */
 .rq-field {
@@ -134,7 +134,7 @@
   border: 0;
   border-right: 1px solid var(--rq-line2);
   background: transparent;
-  font: 600 11px/1 "Geist Mono Variable", ui-monospace, monospace;
+  font: 600 11px/1 "JetBrains Mono Variable", ui-monospace, monospace;
   cursor: pointer;
 }
 .rq-method:hover { background: var(--rq-hover); }
@@ -263,9 +263,9 @@
 .rq-var-chip { color: var(--rq-var); background: var(--rq-accent-soft); border-radius: 4px; padding: 1px 3px; }
 
 /* ===== kit.tsx components ===== */
-body { background: var(--rq-frame); color: var(--rq-text); font-family: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 13px; line-height: 1.45; }
+body { background: var(--rq-frame); color: var(--rq-text); font-family: "Plus Jakarta Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 13px; line-height: 1.45; }
 a { color: var(--rq-var); }
-.rq-code { font-family: "Geist Mono Variable", ui-monospace, monospace; font-size: 0.92em; padding: 1px 5px; border-radius: 5px; background: var(--rq-raise); border: 1px solid var(--rq-line); }
+.rq-code { font-family: "JetBrains Mono Variable", ui-monospace, monospace; font-size: 0.92em; padding: 1px 5px; border-radius: 5px; background: var(--rq-raise); border: 1px solid var(--rq-line); }
 .rq-copy, .rq-clear {
   display: inline-grid; place-items: center; width: 22px; height: 22px; margin-left: 4px; padding: 0;
   border: 0; border-radius: 5px; background: transparent; color: var(--rq-mute); cursor: pointer; vertical-align: middle; flex-shrink: 0;
@@ -448,3 +448,20 @@ a.rq-btn { text-decoration: none; }
 .rq-autosize > .rq-input { grid-area: 1 / 1; width: 0; min-width: 100%; padding: 0 2px; }
 .rq-resp-head .rq-tab { padding: 0 8px; }
 .rq-resp-meta { gap: 6px; }
+
+/* Light theme: the active sidebar row and the active open-request tab are white raised pills with a shadow ring. */
+:root[data-theme="light"] .rq-row[aria-current="page"] { background: #ffffff; box-shadow: 0 0 0 1px var(--rq-line2), 0 1px 2px rgba(0, 0, 0, 0.06); }
+:root[data-theme="light"] .rq-tabwrap--on { background: #ffffff; box-shadow: 0 0 0 1px var(--rq-line2), 0 1px 2px rgba(0, 0, 0, 0.06); }
+
+/* Workspace mark: an accent tile with the initial. */
+.rq-wstile { width: 22px; height: 22px; border-radius: 6px; background: var(--rq-accent); color: var(--rq-on-accent); display: grid; place-items: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+/* Counts on tabs: small and faint. */
+.rq-count { font-size: 11px; color: var(--rq-text-muted); }
+/* Unchecked rows keep the muted colour; they are not dimmed further. */
+.rq-kv .rq-off { opacity: 1; color: var(--rq-mute); }
+.rq-kv .rq-off input { color: var(--rq-mute); }
+.rq-resp-head { margin-bottom: 16px; }
+
+/* Design weights: active items 700; method labels 10px 800, tracked. */
+.rq-row[aria-current="page"] { font-weight: 700; }
+.rq-method, .rq-method-label { font: 800 10px/1 "JetBrains Mono Variable", ui-monospace, monospace; letter-spacing: 0.08em; }

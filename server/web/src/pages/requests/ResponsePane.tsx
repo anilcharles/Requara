@@ -1,5 +1,5 @@
 import { App } from "../../ui/kit";
-import { Check, Copy, Download, Loader2, X } from "lucide-react";
+import { Check, Clock, Copy, Download, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import type { SendResult } from "../../api";
 import CodeEditor from "../../components/CodeEditor";
@@ -16,7 +16,7 @@ const phaseColors: Record<string, string> = {
   "Content download": "var(--rq-accent)",
 };
 
-const mono: CSSProperties = { fontFamily: "'Geist Mono Variable', ui-monospace, Menlo, monospace", fontSize: 12.5 };
+const mono: CSSProperties = { fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 12.5 };
 const row: CSSProperties = { borderBottom: "1px solid var(--rq-line)" };
 const note: CSSProperties = { padding: "10px 0", fontSize: 12, color: "var(--rq-mute)" };
 
@@ -64,7 +64,7 @@ export default function ResponsePane({ result: raw, sending, onCancel, showTests
   ) : result ? (
     <>
       <Status status={result.status} text={result.statusText} />
-      <span style={{ color: "var(--rq-mute)", fontVariantNumeric: "tabular-nums" }}>{result.durationMs} ms</span>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--rq-mute)", fontVariantNumeric: "tabular-nums" }}><Clock size={13} aria-hidden />{result.durationMs} ms</span>
       <span style={{ color: "var(--rq-mute)" }}>{bytes(result.sizeBytes)}</span>
       <IconButton label="Copy response" style={{ width: 24, height: 24 }} icon={<Copy size={15} />} onClick={() => { navigator.clipboard.writeText(result.body); message.success("Response copied"); }} />
       <IconButton label="Download response" style={{ width: 24, height: 24 }} icon={<Download size={15} />} onClick={() => downloadText(result.body)} />
@@ -150,7 +150,9 @@ export default function ResponsePane({ result: raw, sending, onCancel, showTests
       <Quiet>No tests yet. Add them under Scripts → After response.</Quiet>
     );
   } else if (tab === "cookies") {
-    content = (
+    content = (result.cookies ?? []).length === 0 ? (
+      <Quiet>No cookies were set by this response.</Quiet>
+    ) : (
       <div>
         {(result.cookies ?? []).map((c, i) => (
           <div key={i} style={{ ...row, display: "grid", gridTemplateColumns: "160px 1fr 160px", gap: 16, padding: "8px 0" }}>
@@ -198,7 +200,7 @@ export default function ResponsePane({ result: raw, sending, onCancel, showTests
             { key: "body", label: "Body" },
             ...(events.length ? [{ key: "events", label: "Events", count: events.length }] : []),
             { key: "headers", label: "Headers", count: result?.headers.length },
-            ...(result?.cookies?.length ? [{ key: "cookies", label: "Cookies", count: result.cookies.length }] : []),
+            { key: "cookies", label: "Cookies", count: result?.cookies?.length },
             // Tests appear only when the request has test results (C12).
             ...(showTests ? [{ key: "tests", label: "Tests", count: tests.length ? `${passed}/${tests.length}` : undefined, tone: passed === tests.length ? ("ok" as const) : ("err" as const) }] : []),
             { key: "timeline", label: "Timeline" },
