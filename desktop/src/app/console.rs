@@ -588,10 +588,25 @@ impl RequaraApp {
             let on = detail == d;
             div()
                 .id(SharedString::from(format!("{id}-{}", e.id)))
-                .pb_1()
+                .h(px(28.))
+                .px(px(10.))
+                .flex()
+                .items_center()
+                .rounded(px(8.))
+                .border_1()
                 .font_family(t.font_family.clone())
-                .text_color(if on { pal(cx).accent } else { muted })
-                .when(on, |el| el.border_b_2().border_color(pal(cx).accent))
+                .border_color(if on {
+                    pal(cx).control_line
+                } else {
+                    transparent_black()
+                })
+                .text_color(if on { pal(cx).text } else { muted })
+                .font_weight(if on {
+                    FontWeight::SEMIBOLD
+                } else {
+                    FontWeight::MEDIUM
+                })
+                .when(on, |el| el.bg(pal(cx).sel_chrome))
                 .child(label)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.console.detail = d;

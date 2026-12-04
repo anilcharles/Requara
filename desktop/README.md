@@ -4,6 +4,10 @@ A native app built with [GPUI](https://gpui.rs) through [gpui-kit](https://gpui-
 It works on its own, with no account: build requests and send them from this computer.
 Signing in to a team's Requara server is optional and adds the shared workspace.
 
+![Requara desktop request screen in dark mode: List users, GET with query params, and a 200 OK JSON response](../docs/screenshots/desktop-dark.png)
+
+![Requara desktop request screen in light mode, showing the same request and response](../docs/screenshots/desktop-light.png)
+
 ## What it does
 
 - **My requests (no account):** method, URL, headers and body; Send runs from this computer
@@ -19,6 +23,12 @@ Signing in to a team's Requara server is optional and adds the shared workspace.
 - **Mock servers:** URLs, status and today's call counts.
 
 Creating and editing APIs, requests and environments stays in the web app for now.
+
+## Look and zoom
+
+- The request screen follows the Requara design: dark by default, light too, blue accent `#3D8BFF`.
+- Fonts: Plus Jakarta Sans for the UI and JetBrains Mono for code, both bundled in `assets/fonts/` (OFL licences alongside).
+- UI zoom: Cmd/Ctrl `+` and `-` change it, Cmd/Ctrl `0` resets it to 100%. The range is 80% to 150% in 10% steps, saved in the settings file.
 
 ## Run
 
@@ -39,3 +49,18 @@ cargo packager --release   # → target/packages/
 Icons come from `assets/icons/`, rendered from `branding/requara-icon.svg` by
 `cargo run --manifest-path ../branding/icongen/Cargo.toml`.
 Code signing (Apple Developer ID, Windows) isn't configured yet.
+
+## Installing a local build
+
+`scripts/install-local.sh` builds the release app, puts it in `/Applications/Requara.app` and signs it.
+
+Signing matters for the keychain. Requara stores its sign-in in the macOS keychain, and macOS checks the app's code identity before it lets the app read that item. An ad-hoc signature changes with every build, so the keychain asks for the login password again after each install. Signing with a stable identity keeps the grant.
+
+- `REQUARA_SIGN_IDENTITY` sets the identity (hash or name). If unset, the first "Apple Development" identity in `security find-identity -v -p codesigning` is used.
+- With no identity (CI), the app is signed ad hoc.
+- Hardened runtime is on when signing with an identity. `REQUARA_NO_RUNTIME=1` turns it off for a local build.
+- `REQUARA_APP_DIR` changes the install folder (default `/Applications`).
+
+The first launch after switching to a stable identity asks once for the keychain password; choose "Always Allow". Later installs with the same identity do not ask again.
+
+Contributors using Claude Code: the `desktop-install` skill (`.claude/skills/desktop-install/SKILL.md`) sets the same rules for building, installing and taking screenshots, so the app doesn't trigger keychain prompts.

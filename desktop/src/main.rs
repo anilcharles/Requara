@@ -25,11 +25,14 @@ gpui_kit::assets::icon_assets!(
         Check,
         ChevronDown,
         ChevronRight,
+        Clock,
         CodeXml,
         Cookie,
         Copy,
+        Download,
         Ellipsis,
         Funnel,
+        Layers,
         LogOut,
         Monitor,
         Moon,
@@ -37,10 +40,12 @@ gpui_kit::assets::icon_assets!(
         Play,
         Plus,
         RotateCcwClock,
+        Server,
         Search,
         Send,
         Settings,
         SlidersHorizontal,
+        SlidersVertical,
         SquareTerminal,
         Sun,
         Trash,
@@ -54,6 +59,20 @@ struct AppAssets;
 
 impl AssetSource for AppAssets {
     fn load(&self, path: &str) -> Result<Option<std::borrow::Cow<'static, [u8]>>> {
+        // The design's History icon (Lucide "history", ISC licence), not in the kit.
+        if path == "icons/history.svg" {
+            return Ok(Some(
+                include_bytes!("../assets/icons/history.svg")
+                    .as_slice()
+                    .into(),
+            ));
+        }
+        // The checkbox tick, drawn at the weight of the browser's native one.
+        if path == "icons/tick.svg" {
+            return Ok(Some(
+                include_bytes!("../assets/icons/tick.svg").as_slice().into(),
+            ));
+        }
         if let Some(bytes) = ExtraIcons.load(path)? {
             return Ok(Some(bytes));
         }
@@ -102,12 +121,13 @@ fn main() {
     gpui_kit::application().with_assets(AppAssets).run(|cx| {
         gpui_kit::init(cx);
         app::load_fonts(cx);
+        app::init_zoom(cx);
         // Dark by default like the web app, or what was picked in the theme menu.
         let pref = app::ThemePref::parse(settings::Settings::load().theme.as_deref());
         app::apply_theme(pref, None, cx);
         app::bind_keys(cx);
 
-        let bounds = Bounds::centered(None, size(px(1280.), px(820.)), cx);
+        let bounds = Bounds::centered(None, size(px(1440.), px(900.)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             window_min_size: Some(size(px(960.), px(600.))),

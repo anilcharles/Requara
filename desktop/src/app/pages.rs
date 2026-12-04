@@ -813,12 +813,14 @@ impl RequaraApp {
                                 })),
                         ),
                 )
-                .child(div().flex_1().min_h_0().child(self.render_response(
-                    &p.history_detail,
-                    p.history_tab,
-                    |this, tab| this.pages.history_tab = tab,
-                    cx,
-                )))
+                .child(div().flex_1().min_h_0().px(px(20.)).pt(px(10.)).child(
+                    self.render_response(
+                        &p.history_detail,
+                        p.history_tab,
+                        |this, tab| this.pages.history_tab = tab,
+                        cx,
+                    ),
+                ))
         });
 
         h_flex()
@@ -987,21 +989,24 @@ impl RequaraApp {
                                 !blank,
                                 |d| {
                                     d.child(
-                                        Checkbox::new(SharedString::from(format!("var-on-{i}")))
-                                            .checked(r.enabled)
-                                            .on_click(cx.listener(
-                                                move |this, on: &bool, _, cx| {
-                                                    if let Some(r) = this
-                                                        .pages
-                                                        .env_rows
-                                                        .as_mut()
-                                                        .and_then(|rows| rows.get_mut(i))
-                                                    {
-                                                        r.enabled = *on;
-                                                    }
-                                                    cx.notify();
-                                                },
-                                            )),
+                                        checkbox(
+                                            SharedString::from(format!("var-on-{i}")),
+                                            r.enabled,
+                                            &pal(cx),
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                if let Some(r) = this
+                                                    .pages
+                                                    .env_rows
+                                                    .as_mut()
+                                                    .and_then(|rows| rows.get_mut(i))
+                                                {
+                                                    r.enabled = !r.enabled;
+                                                }
+                                                cx.notify();
+                                            }),
+                                        ),
                                     )
                                 },
                             ))

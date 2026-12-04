@@ -129,6 +129,10 @@ fn respond(stream: &mut TcpStream, status: &str, message: &str) -> Result<()> {
 // ----- the session token in the OS keychain, one per server -----
 
 fn entry(server: &str) -> Result<keyring::Entry> {
+    // Screenshot runs never touch the keychain, so they can't prompt for a password.
+    if std::env::var_os("REQUARA_SHOT").is_some() {
+        bail!("keychain is off in screenshot mode");
+    }
     Ok(keyring::Entry::new(KEYCHAIN_SERVICE, server)?)
 }
 

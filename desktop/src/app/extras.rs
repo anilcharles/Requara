@@ -269,7 +269,7 @@ impl RequaraApp {
                         .border_color(p.line2)
                         .bg(p.popover)
                         .shadow_lg()
-                        .text_size(FS)
+                        .text_size(fs())
                         .child(icon(IconName::Check, 14., p.ok))
                         .child(text),
                 )
@@ -487,7 +487,7 @@ impl RequaraApp {
                         .px(px(12.))
                         .pt(px(8.))
                         .pb(px(4.))
-                        .text_size(FS_SM)
+                        .text_size(fs_sm())
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(p.mute)
                         .child(group.clone())
@@ -507,7 +507,7 @@ impl RequaraApp {
                     .child(div().flex_1().truncate().child(title.clone()))
                     .child(
                         div()
-                            .text_size(FS_SM)
+                            .text_size(fs_sm())
                             .text_color(p.mute)
                             .child(meta.clone()),
                     )
@@ -545,7 +545,7 @@ impl RequaraApp {
             .bg(p.popover)
             .shadow_lg()
             .overflow_hidden()
-            .text_size(FS)
+            .text_size(fs())
             .child(
                 h_flex()
                     .h(px(52.))
@@ -578,7 +578,7 @@ impl RequaraApp {
                     .border_t_1()
                     .border_color(p.line)
                     .bg(p.raise)
-                    .text_size(FS_SM)
+                    .text_size(fs_sm())
                     .text_color(p.mute)
                     .child(hint("↑↓", "Navigate"))
                     .child(hint("↵", "Open"))
@@ -642,7 +642,7 @@ impl RequaraApp {
         let role_menu_open = self.menu == Some(Menu::NewItem);
         let palette = [
             (0x3d8bff, 0.18),
-            (0xb39dff, 0.18),
+            (0x5EC8D8, 0.18),
             (0xe5a54b, 0.18),
             (0x4ade80, 0.18),
         ];
@@ -738,7 +738,7 @@ impl RequaraApp {
                                 .rounded_full()
                                 .bg(color.opacity(a))
                                 .text_color(color)
-                                .text_size(FS_SM)
+                                .text_size(fs_sm())
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(initials(&name)),
                         )
@@ -762,7 +762,7 @@ impl RequaraApp {
                                 )
                                 .child(
                                     div()
-                                        .text_size(FS_SM)
+                                        .text_size(fs_sm())
                                         .text_color(p.mute)
                                         .child(m.email.clone()),
                                 ),
@@ -861,7 +861,7 @@ impl RequaraApp {
             .when(!is_owner, |d| {
                 d.child(
                     div()
-                        .text_size(FS_SM)
+                        .text_size(fs_sm())
                         .text_color(p.mute)
                         .child("Only workspace owners can invite."),
                 )
@@ -1033,7 +1033,7 @@ impl RequaraApp {
                             .gap(px(12.))
                             .border_b_1()
                             .border_color(p.line)
-                            .text_size(FS_SM)
+                            .text_size(fs_sm())
                             .text_color(p.mute)
                             .child(head(Some(160.), "Domain"))
                             .child(head(Some(140.), "Name"))
@@ -1071,7 +1071,7 @@ impl RequaraApp {
                                     .min_w_0()
                                     .truncate()
                                     .font_family(MONO)
-                                    .text_size(FS_SM)
+                                    .text_size(fs_sm())
                                     .child(c.value.clone()),
                             )
                             .child(div().w(px(70.)).flex_none().child(c.path.clone()))
@@ -1230,7 +1230,7 @@ impl RequaraApp {
             .child(dialog_title(ex.name.clone(), p).child(self.close_button(p, cx)))
             .child(h_flex().child(status_label(ex.status, "", p)))
             .when(!ex.headers.is_empty(), |d| {
-                d.child(v_flex().font_family(MONO).text_size(FS_SM).children(
+                d.child(v_flex().font_family(MONO).text_size(fs_sm()).children(
                     ex.headers.iter().map(|h| {
                         h_flex()
                             .gap(px(6.))
@@ -1275,63 +1275,6 @@ impl RequaraApp {
                         })),
                 ),
             )
-            .into_any_element()
-    }
-
-    /// The Examples button and its list, for a team request.
-    pub(super) fn render_examples_button(
-        &self,
-        request_id: &str,
-        p: &Pal,
-        cx: &Context<Self>,
-    ) -> AnyElement {
-        let list: Vec<Example> = self
-            .extras
-            .examples
-            .get(request_id)
-            .and_then(|l| l.ready())
-            .cloned()
-            .unwrap_or_default();
-        let n = list.len();
-        let open = self.menu == Some(Menu::Examples);
-        div()
-            .relative()
-            .child(
-                btn("examples", Btn::Ghost, false, p)
-                    .when(n == 0, |d| d.opacity(0.5))
-                    .child(if n > 0 {
-                        format!("Examples ({n})")
-                    } else {
-                        "Examples".to_string()
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if n > 0 {
-                            this.toggle_menu(Menu::Examples, cx);
-                        }
-                    })),
-            )
-            .when(open && n > 0, |d| {
-                d.child(deferred(
-                    menu(p)
-                        .top(px(32.))
-                        .right_0()
-                        .w(px(240.))
-                        .children(list.into_iter().map(|e| {
-                            let id = e.id.clone();
-                            menu_item(SharedString::from(format!("ex-{}", e.id)), p)
-                                .child(div().flex_1().truncate().child(e.name.clone()))
-                                .child(
-                                    div()
-                                        .text_size(FS_SM)
-                                        .text_color(p.mute)
-                                        .child(e.status.to_string()),
-                                )
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.open_dialog(Dialog::Example(id.clone()), window, cx)
-                                }))
-                        })),
-                ))
-            })
             .into_any_element()
     }
 
@@ -1462,7 +1405,7 @@ impl RequaraApp {
                 .items_center()
                 .gap(px(6.))
                 .child(div().text_color(p.dim).child("No monitors yet"))
-                .child(div().text_size(FS_SM).text_color(p.mute).child(
+                .child(div().text_size(fs_sm()).text_color(p.mute).child(
                     "A monitor runs a collection on a schedule and emails you when a test fails.",
                 ))
                 .into_any_element(),
@@ -1481,7 +1424,7 @@ impl RequaraApp {
                             .gap(px(12.))
                             .border_b_1()
                             .border_color(p.line)
-                            .text_size(FS_SM)
+                            .text_size(fs_sm())
                             .text_color(p.mute)
                             .child(head(None, "Monitor"))
                             .child(head(Some(180.), "Collection"))
@@ -1562,7 +1505,7 @@ impl RequaraApp {
                                             )
                                             .child(
                                                 div()
-                                                    .text_size(FS_SM)
+                                                    .text_size(fs_sm())
                                                     .text_color(p.mute)
                                                     .child(crate::time::ago(t)),
                                             ),
@@ -1594,7 +1537,7 @@ impl RequaraApp {
                                             &p,
                                         )
                                         .h(px(24.))
-                                        .text_size(FS_SM)
+                                        .text_size(fs_sm())
                                         .child(if running { "Running…" } else { "Run now" })
                                         .on_click(
                                             cx.listener(move |this, _, _, cx| {
@@ -1619,7 +1562,7 @@ impl RequaraApp {
                                             &p,
                                         )
                                         .h(px(24.))
-                                        .text_size(FS_SM)
+                                        .text_size(fs_sm())
                                         .text_color(p.err)
                                         .child("Delete")
                                         .on_click(
@@ -1789,14 +1732,14 @@ impl RequaraApp {
                     .child(Input::new(&f.notify))
                     .child(
                         div()
-                            .text_size(FS_SM)
+                            .text_size(fs_sm())
                             .text_color(p.mute)
                             .child("Comma-separated. Needs email set up on the server."),
                     ),
             )
             .child(
                 div()
-                    .text_size(FS_SM)
+                    .text_size(fs_sm())
                     .text_color(p.mute)
                     .child("The monitor runs as you, with your access to this workspace."),
             )

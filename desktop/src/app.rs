@@ -32,14 +32,61 @@ mod design;
 mod extras;
 mod pages;
 mod style;
+mod tokens;
 
+use style::px;
 use style::*;
 pub use style::{ThemePref, apply_theme, load_fonts};
 
 actions!(
     requara,
-    [SaveRequest, SendRequest, ToggleConsole, OpenSearch]
+    [
+        SaveRequest,
+        SendRequest,
+        ToggleConsole,
+        OpenSearch,
+        FocusFilter,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset,
+        Quit
+    ]
 );
+
+/// Sets the UI zoom (percent), saves it and redraws every window.
+pub fn set_zoom(percent: u32, cx: &mut App) {
+    let v = style::set_zoom_percent(percent);
+    let mut s = Settings::load();
+    s.zoom = (v != 100).then_some(v);
+    let _ = s.save();
+    style::apply_brand(cx);
+    cx.refresh_windows();
+}
+
+/// Zoom shortcuts and the menu bar (App and View menus). Call once at start.
+pub fn init_zoom(cx: &mut App) {
+    style::set_zoom_percent(Settings::load().zoom.unwrap_or(100));
+    cx.on_action(|_: &ZoomIn, cx| set_zoom(style::zoom_percent() + 10, cx));
+    cx.on_action(|_: &ZoomOut, cx| set_zoom(style::zoom_percent().saturating_sub(10), cx));
+    cx.on_action(|_: &ZoomReset, cx| set_zoom(100, cx));
+    cx.on_action(|_: &Quit, cx| cx.quit());
+    cx.set_menus(vec![
+        gpui_kit::Menu {
+            name: "Requara".into(),
+            items: vec![MenuItem::action("Quit Requara", Quit)],
+            disabled: false,
+        },
+        gpui_kit::Menu {
+            name: "View".into(),
+            items: vec![
+                MenuItem::action("Actual Size", ZoomReset),
+                MenuItem::action("Zoom In", ZoomIn),
+                MenuItem::action("Zoom Out", ZoomOut),
+            ],
+            disabled: false,
+        },
+    ]);
+}
 
 /// ⌘S saves and ⌘↵ sends the open request, ⌘K searches (Ctrl on Windows and Linux).
 pub fn bind_keys(cx: &mut App) {
@@ -56,6 +103,14 @@ pub fn bind_keys(cx: &mut App) {
         // ⌥⌘C, as in the web app.
         KeyBinding::new(key("cmd-alt-c", "ctrl-alt-c"), ToggleConsole, None),
         KeyBinding::new(key("cmd-k", "ctrl-k"), OpenSearch, None),
+        // "/" opens the sidebar filter, unless a text field has focus.
+        KeyBinding::new("/", FocusFilter, Some("!Input")),
+        // UI zoom, 80% to 150% in 10% steps.
+        KeyBinding::new(key("cmd-=", "ctrl-="), ZoomIn, None),
+        KeyBinding::new(key("cmd-+", "ctrl-+"), ZoomIn, None),
+        KeyBinding::new(key("cmd--", "ctrl--"), ZoomOut, None),
+        KeyBinding::new(key("cmd-0", "ctrl-0"), ZoomReset, None),
+        KeyBinding::new(key("cmd-q", "ctrl-q"), Quit, None),
     ]);
 }
 
@@ -94,21 +149,17 @@ enum View {
 impl View {
     /// The sidebar's sections, in the web app's order; Design and Docs are the
     /// desktop's own.
-    const NAV: [View; 8] = [
+    const NAV: [View; 4] = [
         View::Requests,
-        View::Apis,
-        View::Environments,
         View::History,
+        View::Environments,
         View::Mocks,
-        View::Monitors,
-        View::Design,
-        View::Docs,
     ];
 
     fn label(self) -> &'static str {
         match self {
             View::Apis => "APIs",
-            View::Requests => "Requests",
+            View::Requests => "Collections",
             View::Design => "Design",
             View::Docs => "Docs",
             View::History => "History",
@@ -120,11 +171,11 @@ impl View {
 
     fn icon(self) -> IconName {
         match self {
-            View::Requests => IconName::Send,
+            View::Requests => IconName::Layers,
             View::Apis => IconName::Boxes,
-            View::Environments => IconName::SlidersHorizontal,
-            View::History => IconName::RotateCcwClock,
-            View::Mocks => IconName::SquareTerminal,
+            View::Environments => IconName::Globe,
+            View::History => IconName::Clock,
+            View::Mocks => IconName::Server,
             View::Monitors => IconName::Activity,
             View::Design => IconName::PencilRuler,
             View::Docs => IconName::BookOpen,
@@ -147,6 +198,7 @@ enum RespTab {
     Body,
     Headers,
     Tests,
+    Cookies,
     Timeline,
 }
 
@@ -155,14 +207,12 @@ enum RespTab {
 enum Menu {
     Method,
     AuthType,
-    SendMore,
     Env,
     Account,
     Workspace,
     Theme,
     NewItem,
-    Examples,
-    ResponseMore,
+    More,
 }
 
 /// The one dialog that can be open over the window.
@@ -261,6 +311,8 @@ struct Editor {
     doc: RequestDoc,
     name: Entity<InputState>,
     url: Entity<InputState>,
+    /// The URL field has focus: show the raw input, else the coloured URL.
+    url_focused: std::rc::Rc<std::cell::Cell<bool>>,
     method: String,
     params: Vec<KvRow>,
     headers: Vec<KvRow>,
@@ -324,14 +376,16 @@ fn text_area(
 
 fn kv_row(
     kv: &Kv,
+    key_hint: &'static str,
     subs: &mut Vec<Subscription>,
     window: &mut Window,
     cx: &mut Context<RequaraApp>,
 ) -> KvRow {
     KvRow {
-        key: text_input("Key", &kv.key, subs, window, cx),
-        value: text_input("Value", &kv.value, subs, window, cx),
-        desc: text_input("Description", &kv.description, subs, window, cx),
+        key: text_input(key_hint, &kv.key, subs, window, cx),
+        // The design shows only the key's hint on the empty row.
+        value: text_input("", &kv.value, subs, window, cx),
+        desc: text_input("", &kv.description, subs, window, cx),
         enabled: kv.enabled,
     }
 }
@@ -377,11 +431,22 @@ impl Editor {
             .unwrap_or_default();
         let url = text_input("https://api.example.com/path", &doc.url, s, window, cx);
         // Enter in the URL bar sends, like the web app.
-        s.push(cx.subscribe(&url, |this, _, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::PressEnter { .. }) {
-                this.send_active(cx);
-            }
-        }));
+        let url_focused = std::rc::Rc::new(std::cell::Cell::new(false));
+        let focus_flag = url_focused.clone();
+        s.push(
+            cx.subscribe(&url, move |this, _, event: &InputEvent, cx| match event {
+                InputEvent::PressEnter { .. } => this.send_active(cx),
+                InputEvent::Focus => {
+                    focus_flag.set(true);
+                    cx.notify();
+                }
+                InputEvent::Blur => {
+                    focus_flag.set(false);
+                    cx.notify();
+                }
+                _ => {}
+            }),
+        );
         Editor {
             origin,
             id: doc.id.clone(),
@@ -389,6 +454,7 @@ impl Editor {
             folder,
             name: text_input("Request name", &doc.name, s, window, cx),
             url,
+            url_focused,
             method: if doc.method.is_empty() {
                 "GET".into()
             } else {
@@ -397,12 +463,12 @@ impl Editor {
             params: doc
                 .params
                 .iter()
-                .map(|kv| kv_row(kv, s, window, cx))
+                .map(|kv| kv_row(kv, "Key", s, window, cx))
                 .collect(),
             headers: doc
                 .headers
                 .iter()
-                .map(|kv| kv_row(kv, s, window, cx))
+                .map(|kv| kv_row(kv, "Key", s, window, cx))
                 .collect(),
             auth_kind: if a.kind.is_empty() {
                 "inherit".into()
@@ -458,13 +524,17 @@ impl Editor {
 
     /// Keeps one empty row at the end of each table; typing in it makes a new entry.
     fn ensure_blank_rows(&mut self, window: &mut Window, cx: &mut Context<RequaraApp>) {
-        for rows in [&mut self.params, &mut self.headers] {
+        for (rows, hint) in [
+            (&mut self.params, "Add parameter"),
+            (&mut self.headers, "Add header"),
+        ] {
             if rows.last().is_none_or(|r| !r.is_blank(cx)) {
                 rows.push(kv_row(
                     &Kv {
                         enabled: true,
                         ..Default::default()
                     },
+                    hint,
                     &mut self._subs,
                     window,
                     cx,
@@ -581,6 +651,8 @@ pub struct RequaraApp {
     /// A dirty team tab the person asked to close.
     confirm_close: Option<String>,
     filter: Entity<InputState>,
+    /// Whether the Collections filter row is shown (the funnel icon or "/").
+    filter_open: bool,
     tree_open: HashMap<String, bool>,
     banner: Option<String>,
 
@@ -609,6 +681,10 @@ pub struct RequaraApp {
     shot_dialog: Option<String>,
     #[allow(dead_code)]
     shot_send: Option<String>,
+    /// Screenshot mode: a response to show on the first opened request.
+    shot_resp: Option<Resp>,
+    /// Screenshot mode with the reference data: hide this computer's requests.
+    shot_ref: bool,
 
     _subs: Vec<Subscription>,
 }
@@ -658,6 +734,7 @@ impl RequaraApp {
             opening: None,
             confirm_close: None,
             filter,
+            filter_open: false,
             tree_open: HashMap::new(),
             banner: None,
             client,
@@ -676,6 +753,8 @@ impl RequaraApp {
             reload_org: false,
             shot_dialog: None,
             shot_send: None,
+            shot_resp: None,
+            shot_ref: false,
             _subs: subs,
         };
         if let Some(first) = this.store.requests.first().cloned() {
@@ -696,6 +775,105 @@ impl RequaraApp {
 
     /// Screenshot mode (development builds only): go to the page and state
     /// named by REQUARA_SHOT_* so each screen can be rendered to a PNG.
+    #[cfg(feature = "screenshot")]
+    /// Screenshot mode only: the design reference's data (design/redesign/ref),
+    /// so the app can be compared with it pixel for pixel.
+    fn shot_seed_reference(&mut self, dark: bool) {
+        let cols = serde_json::json!([
+            {"id": "c1", "name": "Users API", "folders": [{"name": "", "requests": [
+                {"id": "r1", "name": "List users", "method": "GET"},
+                {"id": "r2", "name": "Create user", "method": "POST"},
+                {"id": "r3", "name": "Get user by id", "method": "GET"},
+                {"id": "r4", "name": "Update profile", "method": "PATCH"},
+                {"id": "r5", "name": "Remove user", "method": "DELETE"}]}]},
+            {"id": "c2", "name": "Billing", "folders": [{"name": "", "requests": [
+                {"id": "r6", "name": "Invoices", "method": "GET"},
+                {"id": "r7", "name": "Charge card", "method": "POST"}]}]},
+            {"id": "c3", "name": "Webhooks", "folders": []}
+        ]);
+        if let Ok(cols) = serde_json::from_value(cols) {
+            self.collections = Load::Ready(cols);
+        }
+        let doc = |id: &str,
+                   name: &str,
+                   method: &str,
+                   url: &str,
+                   params: serde_json::Value,
+                   headers: serde_json::Value| {
+            serde_json::from_value::<RequestDoc>(serde_json::json!({
+                "id": id, "name": name, "method": method, "url": url,
+                "params": params, "headers": headers,
+            }))
+            .ok()
+        };
+        let list = doc(
+            "r1",
+            "List users",
+            "GET",
+            "{{base_url}}/v1/users?limit=20&role=admin",
+            serde_json::json!([
+                {"key": "limit", "value": "20", "description": "Page size, max 100"},
+                {"key": "role", "value": "admin", "description": "Filter by role"},
+                {"key": "cursor", "value": "{{next_cursor}}", "description": "From previous page", "enabled": false}
+            ]),
+            serde_json::json!([
+                {"key": "Accept", "value": "application/json"},
+                {"key": "Authorization", "value": "Bearer {{token}}"},
+                {"key": "X-Request-Id", "value": "{{$uuid}}"},
+                {"key": "User-Agent", "value": "Requara"}
+            ]),
+        );
+        let others = [
+            doc(
+                "r2",
+                "Create user",
+                "POST",
+                "{{base_url}}/v1/users",
+                serde_json::json!([]),
+                serde_json::json!([]),
+            ),
+            doc(
+                "r6",
+                "Invoices",
+                "GET",
+                "{{base_url}}/v1/invoices",
+                serde_json::json!([]),
+                serde_json::json!([]),
+            ),
+        ];
+        for d in std::iter::once(list).chain(others).flatten() {
+            let api = if d.id == "r6" { "Billing" } else { "Users API" };
+            self.pending_open.push((d, api.into(), api.into()));
+        }
+        let body = r#"{"data":[{"id":"usr_8f2k","name":"Ada Lovelace","email":"ada@acme.dev","role":"admin","active":true,"created":"2026-11-02T09:14:00Z"},{"id":"usr_3m9q","name":"Grace Hopper","role":"member"}],"next_cursor":"c_20","total":2}"#;
+        self.shot_resp = Some(Resp {
+            status: 200,
+            status_text: "OK".into(),
+            duration_ms: 142,
+            size_bytes: 2458,
+            headers: (0..12)
+                .map(|i| (format!("x-header-{i}"), String::new()))
+                .collect(),
+            request_headers: 0,
+            body: body.into(),
+            error: None,
+            tests: vec![],
+            timeline: vec![],
+            logs: vec![],
+            script_error: None,
+        });
+        let green = if dark { "#4ADE80" } else { "#15803D" };
+        if let Ok(envs) = serde_json::from_value(serde_json::json!({
+            "items": [{"id": "e1", "name": "Production", "color": green}],
+            "activeId": "e1",
+        })) {
+            self.envs = Load::Ready(envs);
+            self.active_env = Some("e1".into());
+        }
+        self.view = View::Requests;
+        self.shot_ref = true;
+    }
+
     #[cfg(feature = "screenshot")]
     pub fn shot_setup(&mut self, cx: &mut Context<Self>) {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
@@ -728,6 +906,14 @@ impl RequaraApp {
         if let Some(t) = var("REQUARA_SHOT_THEME") {
             self.theme = ThemePref::parse(Some(&t));
             apply_theme(self.theme, None, cx);
+        }
+        // UI zoom for this run only (not saved).
+        if let Some(z) = var("REQUARA_SHOT_ZOOM").and_then(|z| z.parse().ok()) {
+            style::set_zoom_percent(z);
+            style::apply_brand(cx);
+        }
+        if var("REQUARA_SHOT_REF").is_some() {
+            self.shot_seed_reference(var("REQUARA_SHOT_THEME").as_deref() != Some("light"));
         }
         // A dialog or menu over the window.
         self.shot_dialog = var("REQUARA_SHOT_DIALOG");
@@ -1310,7 +1496,7 @@ impl RequaraApp {
         cx.notify();
     }
 
-    fn render_header(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_header(&mut self, cx: &mut Context<Self>) -> (AnyElement, AnyElement, AnyElement) {
         let p = pal(cx);
         let signed_in = self.client.is_some();
 
@@ -1331,7 +1517,12 @@ impl RequaraApp {
             .min_w_0()
             .child(
                 btn("workspace", Btn::Ghost, false, &p)
-                    .max_w(px(160.))
+                    .max_w(px(220.))
+                    .pl(px(3.))
+                    .pr(px(4.))
+                    .text_size(px(14.))
+                    .font_weight(FontWeight::EXTRA_BOLD)
+                    .text_color(p.text)
                     .child(div().truncate().child(ws_name))
                     .child(icon(IconName::ChevronDown, 12., p.mute))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Workspace, cx))),
@@ -1342,14 +1533,19 @@ impl RequaraApp {
                         .w(px(14.))
                         .when(on, |d| d.child(icon(IconName::Check, 14., p.mute)))
                 };
-                let mut m = menu(&p).top(px(32.)).right_0().w(px(250.));
+                let mut m = menu(&p).bottom(px(44.)).left_0().w(px(250.));
                 m = m
                     .child(menu_label("On this computer", &p))
                     .child(
                         menu_item("ws-local", &p)
                             .child(check(!signed_in))
                             .child(div().flex_1().child("My requests"))
-                            .child(div().text_size(FS_SM).text_color(p.mute).child("only you")),
+                            .child(
+                                div()
+                                    .text_size(fs_sm())
+                                    .text_color(p.mute)
+                                    .child("only you"),
+                            ),
                     )
                     .child(menu_label("Team workspaces", &p));
                 if signed_in {
@@ -1360,7 +1556,7 @@ impl RequaraApp {
                             .child(div().flex_1().truncate().child(w.name.clone()))
                             .child(
                                 div()
-                                    .text_size(FS_SM)
+                                    .text_size(fs_sm())
                                     .text_color(p.mute)
                                     .child(w.role.clone()),
                             )
@@ -1379,8 +1575,7 @@ impl RequaraApp {
                 d.child(deferred(m))
             });
         let brand = h_flex()
-            .w(px(234.))
-            .flex_none()
+            .flex_1()
             .gap(px(6.))
             .min_w_0()
             .child(
@@ -1389,40 +1584,24 @@ impl RequaraApp {
                     .gap(px(9.))
                     .flex_none()
                     .text_size(px(14.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(logo(rgb(0x14161F).into(), rgb(0x3D8BFF).into(), 20.))
-                    .child("Requara")
+                    .font_weight(FontWeight::EXTRA_BOLD)
+                    .child(
+                        div()
+                            .size(px(22.))
+                            .rounded(px(6.))
+                            .bg(rgb(tok().accent))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(12.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(gpui_kit::white())
+                            .child("R"),
+                    )
                     .on_click(cx.listener(|this, _, _, cx| this.open_view(View::Requests, cx))),
             )
-            .child(div().flex_1())
-            .child(ws_menu);
-
-        // ----- search -----
-        let search = h_flex()
-            .id("search")
-            .w(px(360.))
-            .h(px(28.))
-            .px(px(10.))
-            .gap(px(8.))
-            .rounded(px(7.))
-            .border_1()
-            .border_color(p.line)
-            .bg(p.raise)
-            .text_size(FS)
-            .text_color(p.mute)
-            .child(icon(IconName::Search, 14., p.mute))
-            .child(div().flex_1().child("Search requests and APIs"))
-            .child(kbd(
-                if cfg!(target_os = "macos") {
-                    "⌘K"
-                } else {
-                    "Ctrl K"
-                },
-                &p,
-            ))
-            .on_click(
-                cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Search, window, cx)),
-            );
+            .child(ws_menu)
+            .child(div().flex_1());
 
         // ----- environment -----
         let envs: Vec<_> = self
@@ -1442,9 +1621,21 @@ impl RequaraApp {
             div()
                 .relative()
                 .child(
-                    btn("env", Btn::Secondary, false, &p)
-                        .border_color(p.line)
-                        .text_color(p.dim)
+                    // Design: padding 6px 10px, radius 8, the selected fill with
+                    // a hairline ring, 12.5px bold.
+                    h_flex()
+                        .id("env")
+                        .h(px(30.))
+                        .px(px(10.))
+                        .gap(px(7.))
+                        .rounded(px(8.))
+                        .bg(p.sel_chrome)
+                        .border_1()
+                        .border_color(p.hairline)
+                        .cursor_pointer()
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(p.text)
                         .child(dot(color, 7.))
                         .child(label)
                         .child(icon(IconName::ChevronDown, 12., p.mute))
@@ -1523,15 +1714,78 @@ impl RequaraApp {
             });
 
         // ----- Share or Sign in -----
-        let share = if signed_in {
-            btn("share", Btn::Ghost, false, &p).child("Share").on_click(
-                cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Share, window, cx)),
-            )
+        let in_workspace = self.current_workspace().is_some();
+        let share: AnyElement = if signed_in && in_workspace {
+            btn("share", Btn::Ghost, false, &p)
+                .child("Share")
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Share, window, cx)),
+                )
+                .into_any_element()
         } else {
-            btn("sign-in", Btn::Ghost, false, &p)
-                .child("Sign in")
-                .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx)))
+            div().into_any_element()
         };
+
+        // ----- more: the open request's actions (Code snippet, Save, cURL, Examples) -----
+        let request_menu: Option<Vec<AnyElement>> = (self.menu == Some(Menu::More))
+            .then(|| self.request_menu_items(&p, cx))
+            .flatten();
+        // ----- more: Settings for the open request (decision C13) -----
+        let more = div()
+            .relative()
+            .child(
+                icon_btn("more", IconName::Ellipsis, 28., &p)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::More, cx))),
+            )
+            .when(self.menu == Some(Menu::More), |d| {
+                d.child(deferred(
+                    menu(&p)
+                        .top(px(32.))
+                        .right_0()
+                        .w(px(190.))
+                        .children(
+                            [
+                                (View::Apis, "APIs"),
+                                (View::Monitors, "Monitors"),
+                                (View::Design, "Design"),
+                                (View::Docs, "Docs"),
+                            ]
+                            .map(|(v, label)| {
+                                menu_item(SharedString::from(format!("more-{label}")), &p)
+                                    .child(label)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.open_view(v, cx);
+                                    }))
+                            }),
+                        )
+                        .child(menu_item("more-cookies", &p).child("Cookies").on_click(
+                            cx.listener(|this, _, window, cx| {
+                                this.menu = None;
+                                this.open_dialog(Dialog::Cookies, window, cx);
+                            }),
+                        ))
+                        .child(menu_item("more-console", &p).child("Console").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.menu = None;
+                                this.console.toggle();
+                                cx.notify();
+                            }),
+                        ))
+                        .child(menu_item("more-settings", &p).child("Settings").on_click(
+                            cx.listener(|this, _, _, cx| {
+                                this.menu = None;
+                                this.view = View::Requests;
+                                if let Some(e) = this.editors.get_mut(this.active) {
+                                    e.tab = ConfigTab::Settings;
+                                }
+                                cx.notify();
+                            }),
+                        ))
+                        .when_some(request_menu, |m, items| {
+                            m.child(menu_sep(&p)).children(items)
+                        }),
+                ))
+            });
 
         // ----- account -----
         let (name, email, role) = match &self.me {
@@ -1583,11 +1837,40 @@ impl RequaraApp {
                             .clone()
                             .map(|s| div().text_size(px(11.5)).text_color(p.mute).child(s)),
                     );
+                // The account row sits at the bottom of the sidebar: open upwards.
                 let mut m = menu(&p)
-                    .top(px(30.))
-                    .right_0()
+                    .bottom(px(30.))
+                    .left_0()
                     .w(px(260.))
                     .child(who)
+                    .child(menu_sep(&p))
+                    .child(
+                        h_flex()
+                            .px(px(8.))
+                            .py(px(4.))
+                            .gap(px(4.))
+                            .items_center()
+                            .child(div().flex_1().child("Zoom"))
+                            .child(
+                                icon_btn("zoom-out", IconName::Minus, 24., &p)
+                                    .on_click(|_, w, cx| w.dispatch_action(Box::new(ZoomOut), cx)),
+                            )
+                            .child(
+                                div()
+                                    .id("zoom-reset")
+                                    .w(px(44.))
+                                    .text_center()
+                                    .cursor_pointer()
+                                    .child(format!("{}%", style::zoom_percent()))
+                                    .on_click(|_, w, cx| {
+                                        w.dispatch_action(Box::new(ZoomReset), cx)
+                                    }),
+                            )
+                            .child(
+                                icon_btn("zoom-in", IconName::Plus, 24., &p)
+                                    .on_click(|_, w, cx| w.dispatch_action(Box::new(ZoomIn), cx)),
+                            ),
+                    )
                     .child(menu_sep(&p));
                 if signed_in {
                     let base = server.clone().unwrap_or_default();
@@ -1638,21 +1921,20 @@ impl RequaraApp {
                 d.child(deferred(m))
             });
 
-        h_flex()
-            .h(px(44.))
+        // The top bar's right cluster now sits on the chrome row; the brand goes in the sidebar.
+        let right = h_flex()
             .flex_none()
-            .pl(px(14.))
-            .pr(px(12.))
-            .gap(px(12.))
-            .bg(p.frame)
-            .child(brand)
-            .child(search)
-            .child(div().flex_1())
+            .gap(px(8.))
+            .items_center()
             .children(env_picker)
             .child(theme_menu)
             .child(share)
-            .child(account)
-            .into_any_element()
+            .child(more);
+        (
+            brand.into_any_element(),
+            right.into_any_element(),
+            account.into_any_element(),
+        )
     }
 
     // ----- Collections sidebar -----
@@ -1686,32 +1968,50 @@ impl RequaraApp {
             .flatten();
 
         // ----- sections -----
-        let mut nav: Vec<AnyElement> = View::NAV
+        let nav: Vec<AnyElement> = View::NAV
             .iter()
             .map(|&v| {
                 let on = self.view == v;
                 row(v.label(), on, &p)
-                    .child(icon(v.icon(), 15., if on { p.accent } else { p.mute }))
+                    .h(px(31.))
+                    .px(px(8.))
+                    .text_size(px(13.5))
+                    .child({
+                        let c = if on { p.accent } else { p.mute };
+                        // The design's History icon is Lucide "history", bundled by the app.
+                        if v == View::History {
+                            gpui_kit::component::Icon::default()
+                                .path("icons/history.svg")
+                                .size(px(15.))
+                                .text_color(c)
+                        } else {
+                            icon(v.icon(), 15., c)
+                        }
+                    })
                     .child(v.label())
                     .on_click(cx.listener(move |this, _, _, cx| this.open_view(v, cx)))
                     .into_any_element()
             })
             .collect();
-        nav.push(
-            row("Cookies", false, &p)
-                .child(icon(IconName::Cookie, 15., p.mute))
-                .child("Cookies")
-                .on_click(
-                    cx.listener(|this, _, window, cx| {
-                        this.open_dialog(Dialog::Cookies, window, cx)
-                    }),
-                )
-                .into_any_element(),
-        );
 
         // ----- collections -----
+        // Design: requests pad 6px 8px 6px 10px with a 40px method column;
+        // collections and folders pad 8px, chevron then a folder icon.
         let tree_row = |id: SharedString, depth: f32, active: bool| {
-            row(id, active, &p).gap(px(8.)).pl(px(10. + depth * 16.))
+            row(id, active, &p)
+                .gap(px(8.))
+                .text_size(px(13.5))
+                .pl(px(10. + depth * 16.))
+                .pr(px(8.))
+        };
+        let folder_row = |id: SharedString, depth: f32| {
+            row(id, false, &p)
+                .gap(px(7.))
+                .text_size(px(13.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.text)
+                .pl(px(8. + depth * 16.))
+                .pr(px(8.))
         };
         let chevron = |open: bool| {
             icon(
@@ -1720,7 +2020,7 @@ impl RequaraApp {
                 } else {
                     IconName::ChevronRight
                 },
-                13.,
+                12.,
                 p.mute,
             )
         };
@@ -1728,43 +2028,43 @@ impl RequaraApp {
 
         // Requests on this computer: always there, no account needed.
         let local_open = self.is_open("local", true, filtering);
-        tree.push(
-            tree_row("c-local".into(), 0., false)
-                .child(chevron(local_open))
-                .child(div().flex_1().truncate().child("My requests"))
-                .child(
-                    div()
-                        .text_size(FS_XS)
-                        .text_color(p.mute)
-                        .font_family(MONO)
-                        .child("local"),
-                )
-                .on_click(Self::toggle("local".into(), local_open, cx))
-                .into_any_element(),
-        );
-        if local_open {
-            for r in self
-                .store
-                .requests
-                .iter()
-                .filter(|r| matches(&r.name, &r.method))
-            {
-                let id = r.id.clone();
-                let active = selected.as_deref() == Some(r.id.as_str());
-                tree.push(
-                    tree_row(SharedString::from(format!("r-{}", r.id)), 1., active)
-                        .child(method_badge(&r.method, 34.))
-                        .child(div().flex_1().truncate().child(r.name.clone()))
-                        .on_click(
-                            cx.listener(move |this, _, window, cx| {
+        if !self.shot_ref {
+            tree.push(
+                folder_row("c-local".into(), 0.)
+                    .child(chevron(local_open))
+                    .child(icon(IconName::Folder, 15., p.accent))
+                    .child(div().flex_1().truncate().child("My requests"))
+                    .child(
+                        div()
+                            .text_size(fs_xs())
+                            .text_color(p.mute)
+                            .font_family(MONO)
+                            .child("local"),
+                    )
+                    .on_click(Self::toggle("local".into(), local_open, cx))
+                    .into_any_element(),
+            );
+            if local_open {
+                for r in self
+                    .store
+                    .requests
+                    .iter()
+                    .filter(|r| matches(&r.name, &r.method))
+                {
+                    let id = r.id.clone();
+                    let active = selected.as_deref() == Some(r.id.as_str());
+                    tree.push(
+                        tree_row(SharedString::from(format!("r-{}", r.id)), 0., active)
+                            .child(method_badge(&r.method, 40.))
+                            .child(div().flex_1().truncate().child(r.name.clone()))
+                            .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_local(&id, window, cx)
-                            }),
-                        )
-                        .into_any_element(),
-                );
+                            }))
+                            .into_any_element(),
+                    );
+                }
             }
         }
-
         // The organization's collections.
         match &self.collections {
             Load::Ready(cols) => {
@@ -1779,12 +2079,13 @@ impl RequaraApp {
                         continue;
                     }
                     let ck = format!("c{}", c.id);
-                    let c_open = self.is_open(&ck, ci == 0, filtering);
+                    let c_open = self.is_open(&ck, ci == 0 || self.shot_ref, filtering);
                     tree.push(
-                        tree_row(SharedString::from(ck.clone()), 0., false)
+                        folder_row(SharedString::from(ck.clone()), 0.)
                             .child(chevron(c_open))
+                            .child(icon(IconName::Folder, 15., p.accent))
                             .child(div().flex_1().truncate().child(c.name.clone()))
-                            .child(div().text_size(FS_XS).text_color(p.mute).font_family(MONO).child(c.version.clone()))
+                            .child(div().text_size(fs_xs()).text_color(p.mute).font_family(MONO).child(c.version.clone()))
                             .on_click(Self::toggle(ck.clone(), c_open, cx))
                             .into_any_element(),
                     );
@@ -1799,8 +2100,9 @@ impl RequaraApp {
                         let folder_name = if f.name.is_empty() { "Requests".to_string() } else { f.name.clone() };
                         if !flat {
                             tree.push(
-                                tree_row(SharedString::from(fk.clone()), 1., false)
+                                folder_row(SharedString::from(fk.clone()), 1.)
                                     .child(chevron(f_open))
+                                    .child(icon(IconName::Folder, 15., p.accent))
                                     .child(div().flex_1().truncate().child(folder_name.clone()))
                                     .when(!f_open, |d| {
                                         d.child(div().text_size(px(11.5)).text_color(p.mute).child(f.requests.len().to_string()))
@@ -1824,8 +2126,8 @@ impl RequaraApp {
                                 selected.as_deref() == Some(r.id.as_str())
                             };
                             tree.push(
-                                tree_row(SharedString::from(format!("r-{}", r.id)), if flat { 1. } else { 2. }, active)
-                                    .child(method_badge(&r.method, 34.))
+                                tree_row(SharedString::from(format!("r-{}", r.id)), if flat { 0. } else { 1. }, active)
+                                    .child(method_badge(&r.method, 40.))
                                     .child(div().flex_1().truncate().child(r.name.clone()))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if matches!(this.view, View::Design | View::Docs) && !op_key.is_empty() {
@@ -1842,7 +2144,22 @@ impl RequaraApp {
                 }
             }
             Load::Loading => tree.push(note("Loading…", p.mute).into_any_element()),
-            Load::Failed(e) => tree.push(note(e.clone(), p.err).into_any_element()),
+            Load::Failed(_) => tree.push(
+                v_flex()
+                    .gap(px(6.))
+                    .px(px(10.))
+                    .py(px(6.))
+                    .child(div().text_size(fs_sm()).text_color(p.dim).child("Can't reach the server for collections."))
+                    .child(
+                        btn("tree-retry", Btn::Secondary, false, &p)
+                            .child("Retry")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let view = this.view;
+                                this.load_page(view, cx);
+                            })),
+                    )
+                    .into_any_element(),
+            ),
             Load::Idle => tree.push(
                 v_flex()
                     .mt(px(10.))
@@ -1854,7 +2171,7 @@ impl RequaraApp {
                     .border_color(p.line)
                     .child(
                         div()
-                            .text_size(FS_SM)
+                            .text_size(fs_sm())
                             .text_color(p.mute)
                             .child("Sign in to see your organization's APIs, collections and environments here."),
                     )
@@ -1868,48 +2185,61 @@ impl RequaraApp {
         }
 
         let new_open = self.menu == Some(Menu::NewItem) && self.dialog.is_none();
-        let collections_head =
-            h_flex()
-                .h(px(28.))
-                .mt(px(14.))
-                .pl(px(10.))
-                .pr(px(4.))
-                .justify_between()
-                .text_size(FS_SM)
-                .text_color(p.mute)
-                .child("Collections")
-                .child(
-                    div()
-                        .relative()
-                        .child(icon_btn("new", IconName::Plus, 24., &p).on_click(
-                            cx.listener(|this, _, _, cx| this.toggle_menu(Menu::NewItem, cx)),
-                        ))
-                        .when(new_open, |d| {
-                            d.child(deferred(menu(&p).top(px(28.)).left_0().w(px(220.)).child(
-                                menu_item("new-local", &p).child("New request").on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.menu = None;
-                                        this.view = View::Requests;
-                                        this.new_local(window, cx)
-                                    }),
-                                ),
-                            )))
-                        }),
-                );
+        // Measured against the reference: label ink at y 208, first tree row at 238.
+        let collections_head = h_flex()
+            .h(px(32.))
+            .mt(px(11.))
+            .pl(px(8.))
+            .pr(px(4.))
+            .justify_between()
+            .text_size(fs_sm())
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.dim)
+            .child("Collections")
+            .child(
+                h_flex()
+                    .gap(px(2.))
+                    .child(
+                        icon_btn("filter-toggle", IconName::Funnel, 24., &p).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.filter_open = !this.filter_open;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .child(icon_btn("new", IconName::Plus, 24., &p).on_click(
+                                cx.listener(|this, _, _, cx| this.toggle_menu(Menu::NewItem, cx)),
+                            ))
+                            .when(new_open, |d| {
+                                d.child(deferred(menu(&p).top(px(28.)).left_0().w(px(220.)).child(
+                                    menu_item("new-local", &p).child("New request").on_click(
+                                        cx.listener(|this, _, window, cx| {
+                                            this.menu = None;
+                                            this.view = View::Requests;
+                                            this.new_local(window, cx)
+                                        }),
+                                    ),
+                                )))
+                            }),
+                    ),
+            );
 
         let mut filter_input = Input::new(&self.filter).small().appearance(false);
         filter_input = filter_input.prefix(icon(IconName::Funnel, 13., p.mute));
         v_flex()
-            .w(px(248.))
+            .w(px(tokens::size::SIDEBAR))
             .h_full()
             .flex_none()
-            .px(px(8.))
-            .pt(px(4.))
+            // Design: the sidebar pads 10px; nav rows sit 33px apart (7px 8px, 2px gaps).
+            .px(px(10.))
             .pb(px(8.))
             .bg(p.frame)
-            .child(v_flex().gap(px(1.)).children(nav))
+            .child(v_flex().gap(px(2.)).children(nav))
             .child(collections_head)
-            .child(
+            .children((self.filter_open || filtering).then(|| {
                 div()
                     .my(px(2.))
                     .mb(px(4.))
@@ -1919,8 +2249,17 @@ impl RequaraApp {
                     .px(px(10.))
                     .rounded(px(7.))
                     .bg(p.raise)
-                    .child(filter_input),
-            )
+                    .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                        if ev.keystroke.key == "escape" {
+                            this.filter_open = false;
+                            this.filter.update(cx, |s, cx| s.set_value("", window, cx));
+                            window.blur(cx);
+                            cx.stop_propagation();
+                            cx.notify();
+                        }
+                    }))
+                    .child(filter_input)
+            }))
             .child(
                 v_flex()
                     .id("tree")
@@ -1935,33 +2274,52 @@ impl RequaraApp {
 
     // ----- Requests: tabs, editor, response -----
 
-    fn render_requests(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    /// The open-request tabs, on the chrome row beside the right cluster.
+    fn render_open_tabs(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let active_id = self.editor().map(|e| e.id.clone());
-
         // Open requests: soft pills on the canvas, like the web app.
         let tabs = h_flex()
             .id("open-tabs")
-            .h(px(42.))
+            .h(px(44.))
             .flex_none()
             .gap(px(4.))
-            .px(px(14.))
-            .border_b_1()
-            .border_color(p.line)
+            .px(px(0.))
             .overflow_x_scroll()
             .children(self.editors.iter().map(|e| {
                 let active = Some(&e.id) == active_id.as_ref();
                 let (id, close_id) = (e.id.clone(), e.id.clone());
+                // Design: 12.5px, padding 7px 12px, gap 7; the close button
+                // shows on hover (and on the active tab) only.
+                let group = SharedString::from(format!("tabg-{}", e.id));
                 row(SharedString::from(format!("tab-{}", e.id)), active, &p)
-                    .h(px(28.))
-                    .gap(px(8.))
+                    .group(group.clone())
+                    .h(px(31.))
+                    .px(px(12.))
+                    .gap(px(7.))
+                    .text_size(px(12.5))
                     .max_w(px(240.))
                     .child(method_badge(&e.method, 0.))
                     .child(div().truncate().child(e.name.read(cx).value().to_string()))
-                    .when(e.is_dirty(cx), |d| d.child(dot(p.warn, 6.)))
+                    .when(e.is_dirty(cx), |d| d.child(dot(p.mute, 6.)))
+                    .relative()
                     .child(
-                        div()
+                        // Over the tab's right end, on the tab's own (solid) fill.
+                        h_flex()
                             .id(SharedString::from(format!("close-{}", e.id)))
+                            .absolute()
+                            .right(px(4.))
+                            .top_0()
+                            .bottom_0()
+                            .px(px(5.))
+                            .rounded(px(6.))
+                            .bg(if active {
+                                p.frame.blend(p.sel_chrome)
+                            } else {
+                                p.hover
+                            })
+                            .invisible()
+                            .group_hover(group, |d| d.visible())
                             .text_color(p.mute)
                             .hover(|d| d.text_color(p.text))
                             .child(icon(IconName::X, 12., p.mute))
@@ -1979,6 +2337,11 @@ impl RequaraApp {
                 icon_btn("tab-new", IconName::Plus, 28., &p)
                     .on_click(cx.listener(|this, _, window, cx| this.new_local(window, cx))),
             );
+        tabs.into_any_element()
+    }
+
+    fn render_requests(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let p = pal(cx);
 
         let confirm = self.confirm_close.clone().and_then(|id| {
             let name = self
@@ -1996,7 +2359,7 @@ impl RequaraApp {
                     .py(px(8.))
                     .gap(px(12.))
                     .bg(p.warn.opacity(0.12))
-                    .text_size(FS)
+                    .text_size(fs())
                     .child(
                         div()
                             .flex_1()
@@ -2058,13 +2421,12 @@ impl RequaraApp {
             .flex_1()
             .h_full()
             .min_w_0()
-            .child(tabs)
             .children(confirm)
             .children(self.banner.clone().map(|b| {
                 div()
                     .px(px(24.))
                     .py(px(8.))
-                    .text_size(FS)
+                    .text_size(fs())
                     .text_color(p.err)
                     .child(b)
             }))
@@ -2082,7 +2444,7 @@ impl RequaraApp {
         cx: &Context<Self>,
         on: impl Fn(&mut Self) + 'static,
     ) -> Stateful<Div> {
-        pill_tab(id, label, count, active, p).on_click(cx.listener(move |this, _, _, cx| {
+        sub_tab(id, label, count, active, p).on_click(cx.listener(move |this, _, _, cx| {
             on(this);
             cx.notify();
         }))
@@ -2098,7 +2460,7 @@ impl RequaraApp {
         cx: &Context<Self>,
         on: impl Fn(&mut Editor) + 'static,
     ) -> Stateful<Div> {
-        pill_tab(id, label, count, active, p).on_click(cx.listener(move |this, _, _, cx| {
+        sub_tab(id, label, count, active, p).on_click(cx.listener(move |this, _, _, cx| {
             if let Some(e) = this.editors.get_mut(this.active) {
                 on(e);
             }
@@ -2118,7 +2480,7 @@ impl RequaraApp {
         pill_tab(id, label.to_string(), None, active, &p)
             .h(px(24.))
             .px(px(8.))
-            .text_size(FS_SM)
+            .text_size(fs_sm())
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(e) = this.editors.get_mut(this.active) {
                     on(e);
@@ -2133,71 +2495,100 @@ impl RequaraApp {
         let p = pal(cx);
         let rows = if params { &e.params } else { &e.headers };
         let last = rows.len().saturating_sub(1);
-        let cell = || h_flex().flex_1().min_w_0().h_full().px(px(10.));
+        // Design grid: 28 / 140 / 170 / rest, rows padded 10px 2px (about 37px).
+        let col = |i: usize| match i {
+            0 => h_flex().w(px(140.)).flex_none().min_w_0().h_full(),
+            1 => h_flex().w(px(170.)).flex_none().min_w_0().h_full(),
+            _ => h_flex().flex_1().min_w_0().h_full(),
+        };
         v_flex()
             .child(
                 h_flex()
-                    .h(px(30.))
+                    .px(px(2.))
+                    .pt(px(16.))
+                    .pb(px(8.))
                     .border_b_1()
-                    .border_color(p.line)
-                    .text_size(FS_SM)
+                    .border_color(p.hairline)
+                    .text_size(fs_sm())
+                    .line_height(px(14.))
+                    .font_weight(FontWeight::MEDIUM)
                     .text_color(p.mute)
-                    .child(div().w(px(30.)).flex_none())
-                    .children(["Key", "Value", "Description"].map(|h| cell().child(h)))
+                    .child(div().w(px(28.)).flex_none())
+                    .children(
+                        ["Key", "Value", "Description"]
+                            .into_iter()
+                            .enumerate()
+                            .map(|(i, h)| col(i).child(h)),
+                    )
                     .child(div().w(px(34.)).flex_none()),
             )
             .children(rows.iter().enumerate().map(|(i, r)| {
                 let blank = i == last && r.is_blank(cx);
-                let dim = if r.enabled { 1. } else { 0.45 };
+                // Design: keys and values in the text colour, dimmer when the
+                // row is off, {{variables}} in the key colour; descriptions faint.
+                let on_fg = if r.enabled { p.text } else { p.dim };
+                let value_fg = if r.value.read(cx).value().starts_with("{{") {
+                    p.var
+                } else {
+                    on_fg
+                };
                 h_flex()
                     .id(SharedString::from(format!("kv-{params}-{i}")))
                     .group("kv")
-                    .h(px(34.))
+                    .h(px(37.))
+                    .px(px(2.))
                     .border_b_1()
-                    .border_color(p.line)
+                    .border_color(p.hairline)
                     .child(
-                        h_flex()
-                            .w(px(30.))
-                            .flex_none()
-                            .pl(px(6.))
-                            .when(!blank, |d| {
-                                d.child(
-                                    Checkbox::new(SharedString::from(format!(
-                                        "kv-on-{params}-{i}"
-                                    )))
-                                    .checked(r.enabled)
-                                    .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                                        if let Some(e) = this.editors.get_mut(this.active) {
-                                            let rows = if params {
-                                                &mut e.params
-                                            } else {
-                                                &mut e.headers
-                                            };
-                                            if let Some(r) = rows.get_mut(i) {
-                                                r.enabled = *on;
-                                            }
+                        h_flex().w(px(28.)).flex_none().child(
+                            checkbox(
+                                SharedString::from(format!("kv-on-{params}-{i}")),
+                                r.enabled && !blank,
+                                &p,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    if let Some(e) = this.editors.get_mut(this.active) {
+                                        let rows = if params {
+                                            &mut e.params
+                                        } else {
+                                            &mut e.headers
+                                        };
+                                        if let Some(r) = rows.get_mut(i) {
+                                            r.enabled = !r.enabled;
                                         }
-                                        cx.notify();
-                                    })),
-                                )
-                            }),
+                                    }
+                                    cx.notify();
+                                },
+                            )),
+                        ),
                     )
                     .child(
-                        cell()
-                            .opacity(dim)
-                            .font_family(MONO)
-                            .child(Input::new(&r.key).appearance(false).text_size(px(12.5))),
+                        col(0).font_family(MONO).child(
+                            Input::new(&r.key)
+                                .appearance(false)
+                                .text_size(px(13.))
+                                .text_color(on_fg)
+                                .px_0(),
+                        ),
                     )
                     .child(
-                        cell()
-                            .opacity(dim)
-                            .font_family(MONO)
-                            .child(Input::new(&r.value).appearance(false).text_size(px(12.5))),
+                        col(1).font_family(MONO).child(
+                            Input::new(&r.value)
+                                .appearance(false)
+                                .text_size(px(13.))
+                                .text_color(value_fg)
+                                .px_0(),
+                        ),
                     )
                     .child(
-                        cell()
-                            .text_color(p.mute)
-                            .child(Input::new(&r.desc).appearance(false).text_size(px(12.5))),
+                        col(2).child(
+                            Input::new(&r.desc)
+                                .appearance(false)
+                                .text_size(px(13.))
+                                .text_color(p.mute)
+                                .px_0(),
+                        ),
                     )
                     .child(
                         h_flex()
@@ -2231,6 +2622,102 @@ impl RequaraApp {
             .into_any_element()
     }
 
+    /// The open request's actions, listed in the top-bar More menu: the design
+    /// has no buttons on the title row.
+    fn request_menu_items(&self, p: &Pal, cx: &mut Context<Self>) -> Option<Vec<AnyElement>> {
+        let e = self.editor()?;
+        let dirty = e.is_dirty(cx);
+        let doc = e.to_doc(cx);
+        let is_local = e.origin == Origin::Local;
+        let mut items: Vec<AnyElement> = vec![
+            menu_label("Request", p).into_any_element(),
+            menu_item("editor-code", p)
+                .child("Code snippet")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.menu = None;
+                    this.open_dialog(Dialog::Code, window, cx);
+                }))
+                .into_any_element(),
+            menu_item("curl", p)
+                .child("Copy as cURL")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(local::curl(&doc)));
+                    this.menu = None;
+                    this.toast("Copied as cURL", cx);
+                }))
+                .into_any_element(),
+            menu_item("editor-save", p)
+                .when(!dirty, |d| d.opacity(0.45))
+                .child("Save")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.menu = None;
+                    this.save_active(cx);
+                }))
+                .into_any_element(),
+            menu_item("save-send", p)
+                .when(!dirty, |d| d.opacity(0.45))
+                .child("Save and send")
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.menu = None;
+                    this.save_active(cx);
+                    this.send_active(cx);
+                }))
+                .into_any_element(),
+        ];
+        if !is_local {
+            let list = self
+                .extras
+                .examples
+                .get(&e.id)
+                .and_then(|l| l.ready())
+                .cloned()
+                .unwrap_or_default();
+            if !list.is_empty() {
+                items.push(menu_label(format!("Examples ({})", list.len()), p).into_any_element());
+                for ex in list {
+                    let id = ex.id.clone();
+                    items.push(
+                        menu_item(SharedString::from(format!("ex-{}", ex.id)), p)
+                            .child(div().flex_1().truncate().child(ex.name.clone()))
+                            .child(
+                                div()
+                                    .text_size(fs_sm())
+                                    .text_color(p.mute)
+                                    .child(ex.status.to_string()),
+                            )
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.menu = None;
+                                this.open_dialog(Dialog::Example(id.clone()), window, cx)
+                            }))
+                            .into_any_element(),
+                    );
+                }
+            }
+        }
+        let has_response = e.result.ready().is_some_and(|r| r.status > 0);
+        if !is_local && has_response {
+            items.push(
+                menu_item("save-example", p)
+                    .child("Save response as example")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.menu = None;
+                        this.ask_example_name(window, cx)
+                    }))
+                    .into_any_element(),
+            );
+        }
+        if is_local {
+            items.push(
+                menu_item("delete", p)
+                    .text_color(p.err)
+                    .child("Delete request")
+                    .on_click(cx.listener(|this, _, _, cx| this.delete_local(cx)))
+                    .into_any_element(),
+            );
+        }
+        Some(items)
+    }
+
     fn render_editor(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let Some(e) = self.editor() else {
             return div().into_any_element();
@@ -2262,101 +2749,114 @@ impl RequaraApp {
                 format!("{}  /  {folder}", e.api)
             }
         };
-        let examples = (!is_local).then(|| self.render_examples_button(&e.id, &p, cx));
+        // The title box takes the title's measured width, so Saved sits 10px after it.
+        let title_w = {
+            let ts = cx.text_system();
+            let mut f = font(SANS);
+            f.weight = FontWeight::EXTRA_BOLD;
+            let id = ts.resolve_font(&f);
+            let w: f32 = e
+                .name
+                .read(cx)
+                .value()
+                .chars()
+                .map(|ch| {
+                    ts.advance(id, gpui_kit::px(24.), ch)
+                        .map(|a| f32::from(a.width))
+                        .unwrap_or(14.)
+                })
+                .sum();
+            (w + 4.).clamp(80., 640.)
+        };
         let top = h_flex()
             .items_end()
             .gap(px(6.))
-            .px(px(24.))
-            .pt(px(20.))
-            .pb(px(14.))
+            .px(px(28.))
+            .pt(px(22.))
+            // 11, not 12: the URL bar's top edge sits at y 120 in the reference.
+            .pb(px(11.))
             .child(
-                v_flex()
+                h_flex()
                     .flex_1()
                     .min_w_0()
+                    .items_center()
+                    .gap(px(10.))
+                    .children(place.split("  /  ").map(|part| {
+                        h_flex()
+                            .flex_none()
+                            .gap(px(10.))
+                            .text_size(fs())
+                            .text_color(p.mute)
+                            .child(part.to_string())
+                            .child(div().opacity(0.5).child("/"))
+                    }))
                     .child(
                         div()
-                            .mb(px(3.))
-                            .text_size(FS_SM)
-                            .text_color(p.mute)
-                            .child(place),
+                            .h(px(36.))
+                            .w(px(title_w))
+                            .flex_none()
+                            .line_height(px(32.))
+                            .font_weight(FontWeight::EXTRA_BOLD)
+                            .child(
+                                Input::new(&e.name)
+                                    .appearance(false)
+                                    .text_size(px(24.))
+                                    .line_height(px(32.))
+                                    .h(px(36.))
+                                    .px_0(),
+                            ),
                     )
                     .child(
-                        div().h(px(26.)).font_weight(FontWeight::SEMIBOLD).child(
-                            Input::new(&e.name)
-                                .appearance(false)
-                                .text_size(px(20.))
-                                .px_0(),
-                        ),
+                        h_flex()
+                            .flex_none()
+                            .h(px(19.))
+                            .px(px(7.))
+                            .gap(px(4.))
+                            .rounded(px(6.))
+                            .bg(p.field)
+                            .text_size(px(11.5))
+                            .text_color(p.mute)
+                            .child(if dirty {
+                                dot(p.mute, 8.).into_any_element()
+                            } else {
+                                icon(IconName::Check, 12., p.mute).into_any_element()
+                            })
+                            .child(if dirty { "Unsaved" } else { "Saved" }),
                     ),
             )
             .children(
                 e.notice
                     .clone()
-                    .map(|n| div().text_size(FS).text_color(p.err).child(n)),
-            )
-            .children(examples)
-            .child(
-                btn("code", Btn::Ghost, false, &p)
-                    .child(icon(IconName::CodeXml, 15., p.mute))
-                    .child("Code")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_dialog(Dialog::Code, window, cx)
-                    })),
-            )
-            .child(
-                btn("save", Btn::Secondary, false, &p)
-                    .when(!dirty, |d| d.opacity(0.45))
-                    .child(if e.saving { "Saving…" } else { "Save" })
-                    .child(
-                        div()
-                            .text_size(FS_XS)
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(p.mute)
-                            .child(if cfg!(target_os = "macos") {
-                                "⌘S"
-                            } else {
-                                "Ctrl S"
-                            }),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.save_active(cx))),
+                    .map(|n| div().text_size(fs()).text_color(p.err).child(n)),
             );
 
-        // Method, address and Send as one field (`.rq-field`).
+        // Method, address and Send as one field (design: radius 10, padding 5,
+        // the subtle line, the field fill).
         let method_picker = div()
             .relative()
             .flex_none()
-            .h_full()
             .child(
                 h_flex()
                     .id("method")
-                    .h_full()
-                    .pl(px(12.))
+                    .h(px(32.))
+                    .pl(px(2.))
                     .pr(px(10.))
                     .gap(px(6.))
-                    .border_r_1()
-                    .border_color(p.line2)
-                    .font_family(MONO)
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_size(FS_SM)
-                    .text_color(method_color(&e.method))
-                    .hover(|d| d.bg(p.hover))
-                    .child(e.method.clone())
+                    .rounded(px(6.))
+                    .hover(|d| d.bg(p.state_hover))
+                    .child(method_label(&e.method, 12.).pl(px(8.)).pr(px(4.)))
                     .child(icon(IconName::ChevronDown, 12., p.mute))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Method, cx))),
             )
             .when(self.menu == Some(Menu::Method), |d| {
                 d.child(deferred(
                     menu(&p)
-                        .top(px(38.))
+                        .top(px(40.))
                         .left_0()
                         .w(px(140.))
                         .children(local::METHODS.map(|m| {
                             menu_item(SharedString::from(format!("m-{m}")), &p)
-                                .font_family(MONO)
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_size(FS_SM)
-                                .text_color(method_color(m))
-                                .child(m)
+                                .child(method_label(m, 12.))
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if let Some(e) = this.editors.get_mut(this.active) {
                                         e.method = m.to_string();
@@ -2368,115 +2868,113 @@ impl RequaraApp {
                 ))
             });
         let url_text = e.url.read(cx).value().to_string();
-        let vars: Vec<String> = url_text
-            .match_indices("{{")
-            .filter_map(|(i, _)| {
-                url_text[i..]
-                    .find("}}")
-                    .map(|j| url_text[i..i + j + 2].to_string())
-            })
-            .collect();
+        // At rest the URL is drawn coloured: {{variables}} in the key colour,
+        // "?", "=" and "&" faint. A click hands it to the input for editing.
+        let url_view: AnyElement = if e.url_focused.get() || url_text.is_empty() {
+            Input::new(&e.url).appearance(false).into_any_element()
+        } else {
+            let mut hl: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
+            let faint = HighlightStyle {
+                color: Some(p.mute),
+                ..Default::default()
+            };
+            let key = HighlightStyle {
+                color: Some(p.var),
+                ..Default::default()
+            };
+            let query_at = url_text.find('?');
+            let mut i = 0;
+            while i < url_text.len() {
+                if url_text[i..].starts_with("{{") {
+                    let end = url_text[i..]
+                        .find("}}")
+                        .map_or(url_text.len(), |j| i + j + 2);
+                    hl.push((i..end, key));
+                    i = end;
+                    continue;
+                }
+                let ch = url_text[i..].chars().next().unwrap_or(' ');
+                let in_query = query_at.is_some_and(|q| i >= q);
+                // The design mutes each "?key=" and "&key="; only the values
+                // are full colour.
+                if in_query && matches!(ch, '?' | '&') {
+                    let rest = &url_text[i + 1..];
+                    let j = rest.find(['=', '&', '#']).unwrap_or(rest.len());
+                    // A {{variable}} in the key keeps its own colour.
+                    let stop = if rest[..j].contains("{{") {
+                        i + 1
+                    } else {
+                        i + 1 + j + usize::from(rest[j..].starts_with('='))
+                    };
+                    hl.push((i..stop, faint));
+                    i = stop;
+                    continue;
+                }
+                if in_query && ch == '=' {
+                    hl.push((i..i + 1, faint));
+                }
+                i += ch.len_utf8();
+            }
+            let url_input = e.url.clone();
+            div()
+                .id("url-view")
+                .w_full()
+                .px(px(12.))
+                .cursor_text()
+                .whitespace_nowrap()
+                .overflow_hidden()
+                .child(StyledText::new(url_text.clone()).with_highlights(hl))
+                .on_click(move |_, window, cx| {
+                    url_input.update(cx, |s, cx| s.focus(window, cx));
+                })
+                .into_any_element()
+        };
+        let sending = e.result.is_loading();
+        // Send: #3D8BFF at rest, padding 8px 18px, radius 8, white label (ruling).
+        let white: Hsla = rgb(0xFFFFFF).into();
+        let send = h_flex()
+            .id("send")
+            .flex_none()
+            .h(px(32.))
+            .px(px(18.))
+            .gap(px(8.))
+            .rounded(px(8.))
+            .bg(p.accent)
+            .hover(|d| d.bg(p.accent_hover))
+            .active(|d| d.bg(p.accent_press))
+            .cursor_pointer()
+            .text_color(white)
+            .font_weight(FontWeight::BOLD)
+            .child(icon(IconName::Send, 14., white))
+            .child(if sending { "Sending…" } else { "Send" })
+            .on_click(cx.listener(|this, _, _, cx| this.send_active(cx)));
         let field = h_flex()
             .flex_1()
             .min_w_0()
-            .h(px(36.))
-            .rounded(px(8.))
-            .bg(p.raise)
+            // 4px plus the 1px line: the design's 5px inside an inset line, 42px tall.
+            .p(px(4.))
+            .items_center()
+            .rounded(px(10.))
+            .bg(p.field)
             .border_1()
-            .border_color(p.line2)
-            .overflow_hidden()
+            .border_color(p.hairline)
             .child(method_picker)
+            .child(div().flex_none().w(px(1.)).h(px(20.)).bg(p.hairline))
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .px(px(4.))
                     .font_family(MONO)
-                    .child(Input::new(&e.url).appearance(false)),
+                    .text_size(px(13.5))
+                    .child(url_view),
             )
-            .when(!vars.is_empty(), |d| {
-                d.child(
-                    div()
-                        .px(px(12.))
-                        .font_family(MONO)
-                        .text_size(px(11.5))
-                        .text_color(p.mute)
-                        .child(vars.join(" ")),
-                )
-            });
-        let sending = e.result.is_loading();
-        let more = div()
-            .relative()
-            .child(
-                icon_btn("send-more", IconName::Ellipsis, 32., &p)
-                    .h(px(36.))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::SendMore, cx))),
-            )
-            .when(self.menu == Some(Menu::SendMore), |d| {
-                let curl_doc = doc.clone();
-                d.child(deferred(
-                    menu(&p)
-                        .top(px(40.))
-                        .right_0()
-                        .w(px(190.))
-                        .child(
-                            menu_item("save-send", &p)
-                                .when(!dirty, |d| d.opacity(0.45))
-                                .child("Save and send")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.menu = None;
-                                    this.save_active(cx);
-                                    this.send_active(cx);
-                                })),
-                        )
-                        .child(
-                            menu_item("curl", &p)
-                                .child("Copy as cURL")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(local::curl(
-                                        &curl_doc,
-                                    )));
-                                    this.menu = None;
-                                    this.toast("Copied as cURL", cx);
-                                })),
-                        )
-                        .when(is_local, |d| {
-                            d.child(menu_sep(&p)).child(
-                                menu_item("delete", &p)
-                                    .text_color(p.err)
-                                    .child("Delete request")
-                                    .on_click(cx.listener(|this, _, _, cx| this.delete_local(cx))),
-                            )
-                        }),
-                ))
-            });
-        let url_row = h_flex()
-            .gap(px(8.))
-            .px(px(24.))
-            .pb(px(16.))
-            .child(field)
-            .child(
-                btn("send", Btn::Primary, true, &p)
-                    .child(if sending { "Sending…" } else { "Send" })
-                    .child(
-                        div()
-                            .text_size(FS_XS)
-                            .font_weight(FontWeight::NORMAL)
-                            .text_color(white().opacity(0.7))
-                            .child(if cfg!(target_os = "macos") {
-                                "⌘↵"
-                            } else {
-                                "Ctrl ↵"
-                            }),
-                    )
-                    .on_click(cx.listener(|this, _, _, cx| this.send_active(cx))),
-            )
-            .child(more);
+            .child(send);
+        let url_row = h_flex().px(px(28.)).pb(px(18.)).child(field);
 
         // Params · Headers · Auth · Body · Scripts · Settings, as in the web app.
         let config_tabs = h_flex()
-            .gap(px(2.))
-            .mb(px(12.))
+            .gap(px(4.))
+            .pb(px(6.))
             .child(Self::tab(
                 "t-params",
                 "Params".into(),
@@ -2496,15 +2994,6 @@ impl RequaraApp {
                 |e| e.tab = ConfigTab::Headers,
             ))
             .child(Self::tab(
-                "t-auth",
-                "Auth".into(),
-                None,
-                e.tab == ConfigTab::Auth,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Auth,
-            ))
-            .child(Self::tab(
                 "t-body",
                 "Body".into(),
                 None,
@@ -2514,6 +3003,15 @@ impl RequaraApp {
                 |e| e.tab = ConfigTab::Body,
             ))
             .child(Self::tab(
+                "t-auth",
+                "Auth".into(),
+                None,
+                e.tab == ConfigTab::Auth,
+                &p,
+                cx,
+                |e| e.tab = ConfigTab::Auth,
+            ))
+            .child(Self::tab(
                 "t-scripts",
                 "Scripts".into(),
                 None,
@@ -2521,15 +3019,6 @@ impl RequaraApp {
                 &p,
                 cx,
                 |e| e.tab = ConfigTab::Scripts,
-            ))
-            .child(Self::tab(
-                "t-settings",
-                "Settings".into(),
-                None,
-                e.tab == ConfigTab::Settings,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Settings,
             ));
 
         let panel: AnyElement = match e.tab {
@@ -2775,24 +3264,36 @@ impl RequaraApp {
                     .flex_1()
                     .min_h_0()
                     .items_start()
-                    .border_t_1()
-                    .border_color(p.line)
                     .child(
                         v_flex()
                             .id("config")
                             .w(relative(0.5))
                             .h_full()
                             .flex_none()
-                            .pl(px(24.))
-                            .pr(px(20.))
-                            .pt(px(10.))
+                            .pl(px(28.))
+                            .pr(px(28.))
                             .pb(px(16.))
                             .overflow_y_scroll()
                             .child(config_tabs)
                             .child(panel),
                     )
-                    .child(div().w(px(1.)).h_full().flex_none().bg(p.line))
-                    .child(div().flex_1().min_w_0().h_full().child(response)),
+                    // The divider stops at the card's bottom padding (reference y 180-867).
+                    .child(
+                        v_flex()
+                            .h_full()
+                            .flex_none()
+                            .pb(px(22.))
+                            .child(div().w(px(1.)).flex_1().bg(p.line)),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .pl(px(28.))
+                            .pr(px(28.))
+                            .child(response),
+                    ),
             )
             .into_any_element()
     }
@@ -2809,70 +3310,67 @@ impl RequaraApp {
         let result = state.ready();
         let passed = result.map_or(0, |r| r.tests.iter().filter(|t| t.pass).count());
         let total_tests = result.map_or(0, |r| r.tests.len());
+        let has_tests = self
+            .editor()
+            .is_some_and(|e| !e.post.read(cx).value().trim().is_empty());
 
         let p = pal(cx);
-        let can_save_example = self.editor().is_some_and(|e| e.origin == Origin::Team);
         let meta: AnyElement = match &state {
             Load::Loading => div().text_color(p.dim).child("Sending…").into_any_element(),
             Load::Ready(r) => {
                 let body = r.body.clone();
                 let status = r.status;
+                let download = body.clone();
+                let _ = status;
+                // Design: dot, status, clock + time, size, copy, download (12.5px, gap 8).
                 h_flex()
-                    .gap(px(12.))
-                    .child(status_label(r.status, &r.status_text, &p))
+                    .gap(px(8.))
+                    .items_center()
+                    .text_size(px(12.5))
                     .child(
-                        div()
-                            .text_color(p.mute)
+                        status_label(r.status, &r.status_text, &p)
+                            .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(
+                        h_flex()
+                            .gap(px(4.))
+                            .text_color(p.dim)
+                            .child(icon(IconName::Clock, 13., p.dim))
                             .child(format!("{} ms", r.duration_ms)),
                     )
-                    .child(div().text_color(p.mute).child(bytes(r.size_bytes)))
+                    .child(div().text_color(p.dim).child(bytes(r.size_bytes)))
+                    .child(icon_btn("copy-response", IconName::Copy, 21., &p).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(body.clone()));
+                            this.toast("Response copied", cx);
+                        }),
+                    ))
                     .child(
-                        div()
-                            .relative()
-                            .child(icon_btn("resp-more", IconName::Ellipsis, 24., &p).on_click(
-                                cx.listener(|this, _, _, cx| {
-                                    this.toggle_menu(Menu::ResponseMore, cx)
-                                }),
-                            ))
-                            .when(self.menu == Some(Menu::ResponseMore), |d| {
-                                d.child(deferred(
-                                    menu(&p)
-                                        .top(px(28.))
-                                        .right_0()
-                                        .w(px(200.))
-                                        .child(
-                                            menu_item("copy-response", &p)
-                                                .child(icon(IconName::Copy, 14., p.mute))
-                                                .child("Copy response")
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.menu = None;
-                                                    cx.write_to_clipboard(
-                                                        ClipboardItem::new_string(body.clone()),
-                                                    );
-                                                    this.toast("Response copied", cx);
-                                                })),
-                                        )
-                                        .when(can_save_example && status > 0, |d| {
-                                            d.child(
-                                                menu_item("save-example", &p)
-                                                    .child(div().w(px(14.)))
-                                                    .child("Save as example")
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.ask_example_name(window, cx)
-                                                        },
-                                                    )),
-                                            )
-                                        }),
-                                ))
+                        icon_btn("download-response", IconName::Download, 21., &p).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                let dir = dirs::download_dir().or_else(dirs::home_dir);
+                                let msg = match dir.map(|d| d.join("response.txt")) {
+                                    Some(path) => {
+                                        match std::fs::write(&path, download.as_bytes()) {
+                                            Ok(()) => format!("Saved to {}", path.display()),
+                                            Err(e) => format!("Couldn't save: {e}"),
+                                        }
+                                    }
+                                    None => "No folder to save to".to_string(),
+                                };
+                                this.toast(msg, cx);
                             }),
+                        ),
                     )
                     .into_any_element()
             }
             _ => div().into_any_element(),
         };
 
+        // Wraps like the design (flex-wrap), so the meta drops to its own line
+        // when the pane is narrow instead of being clipped.
         let tabs = h_flex()
+            .flex_wrap()
             .gap(px(2.))
             .child(Self::page_tab(
                 "r-body",
@@ -2892,14 +3390,25 @@ impl RequaraApp {
                 cx,
                 move |this| set(this, RespTab::Headers),
             ))
+            .children((has_tests || total_tests > 0).then(|| {
+                Self::page_tab(
+                    "r-tests",
+                    "Tests".into(),
+                    (total_tests > 0).then(|| format!("{passed}/{total_tests}")),
+                    current == RespTab::Tests,
+                    &p,
+                    cx,
+                    move |this| set(this, RespTab::Tests),
+                )
+            }))
             .child(Self::page_tab(
-                "r-tests",
-                "Tests".into(),
-                (total_tests > 0).then(|| format!("{passed}/{total_tests}")),
-                current == RespTab::Tests,
+                "r-cookies",
+                "Cookies".into(),
+                None,
+                current == RespTab::Cookies,
                 &p,
                 cx,
-                move |this| set(this, RespTab::Tests),
+                move |this| set(this, RespTab::Cookies),
             ))
             .child(Self::page_tab(
                 "r-timeline",
@@ -2910,15 +3419,14 @@ impl RequaraApp {
                 cx,
                 move |this| set(this, RespTab::Timeline),
             ))
-            .child(div().flex_1())
-            .child(meta);
+            .child(h_flex().ml_auto().child(meta));
 
         let empty = |text: &str| {
             div()
                 .py(px(48.))
                 .w_full()
                 .text_center()
-                .text_size(FS)
+                .text_size(fs())
                 .text_color(p.mute)
                 .child(text.to_string())
         };
@@ -2945,16 +3453,11 @@ impl RequaraApp {
                         body.truncate(cut);
                         body.push_str("\n… (cut off here)");
                     }
-                    div()
-                        .p_3()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(border)
-                        .bg(t.muted)
-                        .text_xs()
-                        .font_family(MONO)
-                        .child(if body.is_empty() { "(empty body)".to_string() } else { body })
-                        .into_any_element()
+                    if body.is_empty() {
+                        empty("(empty body)").into_any_element()
+                    } else {
+                        code_view(&body, &p).into_any_element()
+                    }
                 }
             },
             (Load::Ready(r), RespTab::Headers) => v_flex()
@@ -3016,6 +3519,32 @@ impl RequaraApp {
                     d.child(div().p_3().rounded_lg().bg(t.muted).text_xs().font_family(MONO).child(r.logs.join("\n")))
                 })
                 .into_any_element(),
+            (Load::Ready(r), RespTab::Cookies) => {
+                let set: Vec<&String> = r
+                    .headers
+                    .iter()
+                    .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
+                    .map(|(_, v)| v)
+                    .collect();
+                if set.is_empty() {
+                    empty("No cookies were set by this response.").into_any_element()
+                } else {
+                    v_flex()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(border)
+                        .children(set.into_iter().enumerate().map(|(i, v)| {
+                            div()
+                                .px_4()
+                                .py_2()
+                                .text_xs()
+                                .font_family(MONO)
+                                .when(i > 0, |d| d.border_t_1().border_color(border))
+                                .child(v.clone())
+                        }))
+                        .into_any_element()
+                }
+            }
             (Load::Ready(r), RespTab::Timeline) if r.timeline.is_empty() => {
                 empty("The timeline is recorded when the request is sent from your organization's server.").into_any_element()
             }
@@ -3066,11 +3595,8 @@ impl RequaraApp {
         v_flex()
             .id("response")
             .size_full()
-            .pl(px(20.))
-            .pr(px(24.))
-            .pt(px(10.))
             .pb(px(16.))
-            .gap(px(12.))
+            .gap(px(6.))
             .overflow_y_scroll()
             .child(tabs)
             .children(script_error.map(|s| {
@@ -3260,6 +3786,15 @@ impl Render for RequaraApp {
                 self.active = self.editors.len() - 1;
             }
         }
+        if let Some(r) = self.shot_resp.take() {
+            // Screenshot mode: the reference's three tabs, List users in front.
+            self.editors.retain(|e| e.origin == Origin::Team);
+            self.active = 0;
+            if let Some(e) = self.editors.first_mut() {
+                e.result = Load::Ready(r);
+                e.resp_tab = RespTab::Body;
+            }
+        }
         if self.active >= self.editors.len() {
             self.active = self.editors.len().saturating_sub(1);
         }
@@ -3279,6 +3814,7 @@ impl Render for RequaraApp {
                 "workspace" => self.menu = Some(Menu::Workspace),
                 "theme" => self.menu = Some(Menu::Theme),
                 "account" => self.menu = Some(Menu::Account),
+                "more" => self.menu = Some(Menu::More),
                 _ => {}
             }
         }
@@ -3319,22 +3855,80 @@ impl Render for RequaraApp {
             View::Design => self.render_design(cx),
             View::Docs => self.render_docs(cx),
         };
-        let header = self.render_header(cx);
+        let (brand, right, account) = self.render_header(cx);
         let banner = self.render_banner(cx);
-        let sidebar = self.render_sidebar(cx);
+        let sidebar_body = self.render_sidebar(cx);
         let sign_in = self.render_sign_in_panel(cx);
         let publish = self.render_publish_panel(cx);
         let console = self.render_console(cx);
         let dialog = self.render_dialog(cx);
         let toast = self.render_toast(cx);
         let p = pal(cx);
+        let search_btn = icon_btn("search-open", IconName::Search, 28., &p).on_click(
+            cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Search, window, cx)),
+        );
+        let open_tabs = if self.view == View::Requests {
+            self.render_open_tabs(cx)
+        } else {
+            div().into_any_element()
+        };
+        // The sidebar runs the full height: brand and search at its top.
+        let sidebar = v_flex()
+            .w(px(tokens::size::SIDEBAR))
+            .h_full()
+            .flex_none()
+            .bg(p.frame)
+            .child(
+                h_flex()
+                    .h(px(56.))
+                    .flex_none()
+                    .pl(px(16.))
+                    .pr(px(8.))
+                    .items_center()
+                    .gap(px(6.))
+                    .child(brand)
+                    .child(search_btn),
+            )
+            .child(div().flex_1().min_h_0().child(sidebar_body))
+            // The user row at the bottom: avatar, then the account menu.
+            .child(
+                h_flex()
+                    .flex_none()
+                    .p(px(8.))
+                    .gap(px(4.))
+                    .items_center()
+                    .child(account)
+                    .child(div().flex_1())
+                    .child(
+                        icon_btn("user-settings", IconName::SlidersVertical, 24., &p).on_click(
+                            cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Account, cx)),
+                        ),
+                    ),
+            );
+        // The chrome row: open-request tabs, then the right cluster.
+        // Design: the pills sit 14px from the top, the canvas 6px below them.
+        let chrome = h_flex()
+            .h(px(50.))
+            .pt(px(8.))
+            .flex_none()
+            .pl(px(12.))
+            .pr(px(12.))
+            .gap(px(8.))
+            .items_center()
+            .child(div().flex_1().min_w_0().h_full().child(open_tabs))
+            .child(right);
         v_flex()
             .relative()
             .size_full()
             .bg(p.frame)
             .text_color(p.text)
             .font_family(SANS)
-            .text_size(FS)
+            .text_size(fs())
+            .on_action(cx.listener(|this, _: &FocusFilter, window, cx| {
+                this.filter_open = true;
+                this.filter.update(cx, |s, cx| s.focus(window, cx));
+                cx.notify();
+            }))
             .on_action(cx.listener(|this, _: &SaveRequest, _, cx| {
                 if this.view == View::Requests {
                     this.save_active(cx);
@@ -3370,25 +3964,25 @@ impl Render for RequaraApp {
                 }),
             )
             .children(banner)
-            .child(header)
             .child(
-                // The frame (top bar, sidebar) is one surface; pages sit on an inset canvas.
+                // The sidebar runs the full height; the chrome row and the inset card sit beside it.
                 h_flex().flex_1().min_h_0().child(sidebar).child(
-                    div()
-                        .flex_1()
-                        .h_full()
-                        .min_w_0()
-                        .mr(px(8.))
-                        .mb(px(8.))
-                        .rounded(px(12.))
-                        .border_1()
-                        .border_color(p.line)
-                        .bg(p.canvas)
-                        .overflow_hidden()
-                        .child(page),
+                    v_flex().flex_1().h_full().min_w_0().child(chrome).child(
+                        div()
+                            .flex_1()
+                            .min_h_0()
+                            .mx(px(8.))
+                            .mb(px(8.))
+                            .rounded(px(12.))
+                            .border_1()
+                            .border_color(p.line2)
+                            .bg(p.canvas)
+                            .overflow_hidden()
+                            .child(page),
+                    ),
                 ),
             )
-            .child(console)
+            .children(self.console.open.then_some(console))
             .children(publish)
             .children(sign_in)
             .children(dialog)
@@ -3397,37 +3991,6 @@ impl Render for RequaraApp {
 }
 
 // ----- small pieces -----
-
-/// The Requara mark, "Orbit", on its dark tile (branding/requara-icon.svg),
-/// drawn with plain elements so it needs no image asset.
-fn logo(tile: Hsla, dot_color: Hsla, size: f32) -> impl IntoElement {
-    // The mark sits in the middle 68% of the tile, like the icon.
-    let k = size * 0.68 / 46.;
-    let off = size * 0.16;
-    let circle = |x: f32, y: f32, d: f32| {
-        div()
-            .absolute()
-            .left(px(off + x * k))
-            .top(px(off + y * k))
-            .w(px(d * k))
-            .h(px(d * k))
-            .rounded_full()
-    };
-    div()
-        .relative()
-        .flex_none()
-        .w(px(size))
-        .h(px(size))
-        .rounded(px(size * 0.225))
-        .bg(tile)
-        .child(
-            circle(2.5, 2.5, 41.)
-                .border(px((5.5 * k).max(1.5)))
-                .border_color(white()),
-        )
-        .child(circle(26.7, 1.3, 18.).bg(tile))
-        .child(circle(30.2, 4.8, 11.).bg(dot_color))
-}
 
 fn dot(color: Hsla, size: f32) -> Div {
     div()
@@ -3480,11 +4043,11 @@ fn pill(text: &str, bg: Hsla, fg: Hsla) -> impl IntoElement {
 
 fn status_tag(status: i64, text: &str) -> impl IntoElement {
     let color: Hsla = match status {
-        0 => rgb(0xCF1322),
-        s if s < 300 => rgb(0x389E0D),
-        s if s < 400 => rgb(0x8C8C8C),
-        s if s < 500 && s != 404 => rgb(0xD48806),
-        _ => rgb(0xCF1322),
+        0 => rgb(tok().err),
+        s if s < 300 => rgb(tok().ok),
+        s if s < 400 => rgb(tok().dim),
+        s if s < 500 => rgb(tok().warn),
+        _ => rgb(tok().err),
     }
     .into();
     div()
@@ -3505,13 +4068,14 @@ fn status_tag(status: i64, text: &str) -> impl IntoElement {
 
 fn phase_color(name: &str) -> Hsla {
     match name {
-        "Socket wait" => rgb(0xBFBFBF),
-        "DNS lookup" => rgb(0x36CFC9),
-        "TCP connect" => rgb(0xFFA940),
-        "TLS handshake" => rgb(0x9254DE),
-        "Request sent" => rgb(0x69B1FF),
-        "Waiting (TTFB)" => rgb(0x52C41A),
-        _ => rgb(0x3D8BFF),
+        // Violet is retired from the request screen (decision section 9).
+        "Socket wait" => rgb(tok().syn_punct),
+        "DNS lookup" => rgb(tok().m_patch),
+        "TCP connect" => rgb(tok().m_post),
+        "TLS handshake" => rgb(tok().accent_text),
+        "Request sent" => rgb(tok().accent),
+        "Waiting (TTFB)" => rgb(tok().ok),
+        _ => rgb(tok().accent),
     }
     .into()
 }
@@ -3521,9 +4085,9 @@ fn bytes(n: i64) -> String {
     if n < 1024. {
         format!("{n} B")
     } else if n < 1024. * 1024. {
-        format!("{:.2} KB", n / 1024.)
+        format!("{:.1} KB", n / 1024.)
     } else {
-        format!("{:.2} MB", n / 1024. / 1024.)
+        format!("{:.1} MB", n / 1024. / 1024.)
     }
 }
 
@@ -3542,4 +4106,89 @@ fn parse_hex(s: &str) -> Option<Hsla> {
         .then(|| u32::from_str_radix(h, 16).ok())
         .flatten()
         .map(|v| rgb(v).into())
+}
+
+/// The response body as the design's code view: a 30px gutter of line
+/// numbers, mono 12.5px on 20px lines, JSON pretty-printed and coloured
+/// (keys, strings, numbers, and punctuation in the punct grey).
+fn code_view(body: &str, p: &Pal) -> Div {
+    let pretty = serde_json::from_str::<serde_json::Value>(body)
+        .ok()
+        .and_then(|v| serde_json::to_string_pretty(&v).ok());
+    let is_json = pretty.is_some();
+    let text = pretty.unwrap_or_else(|| body.to_string());
+    let t = tok();
+    let (key, string, number): (Hsla, Hsla, Hsla) = (
+        rgb(t.syn_key).into(),
+        rgb(t.syn_string).into(),
+        rgb(t.syn_number).into(),
+    );
+    v_flex()
+        .pt(px(16.))
+        .font_family(MONO)
+        .text_size(px(12.5))
+        .line_height(px(20.))
+        .children(text.lines().enumerate().map(|(n, line)| {
+            // JSON indents 16px a level, as in the design, not two spaces.
+            let (indent, line) = if is_json {
+                let body = line.trim_start_matches(' ');
+                ((line.len() - body.len()) as f32 / 2. * 16., body)
+            } else {
+                (0., line)
+            };
+            let styled = if is_json {
+                json_line(line, key, string, number, p.punct)
+            } else {
+                StyledText::new(line.to_string())
+            };
+            h_flex()
+                .whitespace_nowrap()
+                .child(
+                    div()
+                        .w(px(30.))
+                        .flex_none()
+                        .text_color(p.lnum)
+                        .child((n + 1).to_string()),
+                )
+                .child(div().w(px(indent)).flex_none())
+                .child(styled)
+        }))
+}
+
+/// Colours one line of pretty-printed JSON.
+fn json_line(line: &str, key: Hsla, string: Hsla, number: Hsla, punct: Hsla) -> StyledText {
+    let color = |c: Hsla| HighlightStyle {
+        color: Some(c),
+        ..Default::default()
+    };
+    let b = line.as_bytes();
+    let mut hl: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'"' => {
+                let start = i;
+                i += 1;
+                while i < b.len() && b[i] != b'"' {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
+                }
+                i = (i + 1).min(b.len());
+                let is_key = line[i..].trim_start().starts_with(':');
+                hl.push((start..i, color(if is_key { key } else { string })));
+            }
+            b'{' | b'}' | b'[' | b']' | b',' | b':' => {
+                hl.push((i..i + 1, color(punct)));
+                i += 1;
+            }
+            b' ' => i += 1,
+            _ => {
+                let start = i;
+                while i < b.len() && !matches!(b[i], b',' | b' ' | b']' | b'}') {
+                    i += 1;
+                }
+                hl.push((start..i, color(number)));
+            }
+        }
+    }
+    StyledText::new(line.to_string()).with_highlights(hl)
 }
