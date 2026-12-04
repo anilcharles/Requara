@@ -3,15 +3,15 @@ import relativeTime from "dayjs/plugin/relativeTime";
 
 dayjs.extend(relativeTime);
 
-// Method colours: Ant Design's green/gold/blue/purple/red, 7th shade.
+// Method colours: the tokens in ui/tokens.css. PUT, HEAD and OPTIONS are neutral (decision C7).
 export const methodColor: Record<string, string> = {
-  GET: "#389E0D",
-  POST: "#D46B08",
-  PUT: "#0958D9",
-  PATCH: "#531DAB",
-  DELETE: "#CF1322",
-  HEAD: "#8C8C8C",
-  OPTIONS: "#8C8C8C",
+  GET: "var(--rq-m-get)",
+  POST: "var(--rq-m-post)",
+  PUT: "var(--rq-dim)",
+  PATCH: "var(--rq-m-patch)",
+  DELETE: "var(--rq-m-delete)",
+  HEAD: "var(--rq-dim)",
+  OPTIONS: "var(--rq-dim)",
 };
 
 export const shortMethod = (m: string) => (m === "DELETE" ? "DEL" : m === "OPTIONS" ? "OPT" : m);

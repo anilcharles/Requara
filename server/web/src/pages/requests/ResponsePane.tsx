@@ -7,13 +7,13 @@ import { bytes, prettyBody } from "../../lib";
 import { Button, Menu, Status, Tabs } from "../../ui";
 
 const phaseColors: Record<string, string> = {
-  "Socket wait": "#6B6B74",
-  "DNS lookup": "#5CD6C0",
-  "TCP connect": "#F2B55B",
-  "TLS handshake": "#B39DFF",
-  "Request sent": "#7EB6FF",
-  "Waiting (TTFB)": "#4ADE80",
-  "Content download": "#3D8BFF",
+  "Socket wait": "var(--rq-text-muted)",
+  "DNS lookup": "var(--rq-accent-text)",
+  "TCP connect": "var(--rq-m-post)",
+  "TLS handshake": "var(--rq-m-patch)",
+  "Request sent": "var(--rq-accent-text)",
+  "Waiting (TTFB)": "var(--rq-ok)",
+  "Content download": "var(--rq-accent)",
 };
 
 const mono: CSSProperties = { fontFamily: "'Geist Mono Variable', ui-monospace, Menlo, monospace", fontSize: 12.5 };
@@ -202,9 +202,10 @@ export default function ResponsePane({ result: raw, sending, onCancel, onSaveExa
             { key: "body", label: "Body" },
             ...(events.length ? [{ key: "events", label: "Events", count: events.length }] : []),
             { key: "headers", label: "Headers", count: result?.headers.length },
-            { key: "tests", label: "Tests", count: tests.length ? `${passed}/${tests.length}` : undefined, tone: tests.length ? (passed === tests.length ? ("ok" as const) : ("err" as const)) : undefined },
-            { key: "timeline", label: "Timeline" },
             ...(result?.cookies?.length ? [{ key: "cookies", label: "Cookies", count: result.cookies.length }] : []),
+            // Tests appear only when the request has test results (C12).
+            ...(tests.length ? [{ key: "tests", label: "Tests", count: `${passed}/${tests.length}`, tone: passed === tests.length ? ("ok" as const) : ("err" as const) }] : []),
+            { key: "timeline", label: "Timeline" },
           ]}
         />
       </div>

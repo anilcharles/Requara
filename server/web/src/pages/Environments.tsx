@@ -152,7 +152,7 @@ function NewEnv({ open, onClose, onCreated }: { open: boolean; onClose: () => vo
   const qc = useQueryClient();
   const { message } = App.useApp();
   const create = useMutation({
-    mutationFn: () => post<{ id: string }>("/api/environments", { name, color: "#1677FF" }),
+    mutationFn: () => post<{ id: string }>("/api/environments", { name, color: "#3D8BFF" }),
     onSuccess: ({ id }) => {
       qc.invalidateQueries({ queryKey: ["environments"] });
       setName("");

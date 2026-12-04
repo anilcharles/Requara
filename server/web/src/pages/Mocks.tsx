@@ -68,7 +68,7 @@ export default function Mocks() {
               ))}
             </div>
             <Space size={8} style={{ marginTop: 14 }}>
-              <Dot color={m.enabled ? "#52C41A" : "#BFBFBF"} />
+              <Dot color={m.enabled ? "var(--rq-ok)" : "var(--rq-text-muted)"} />
               <Typography.Text type="secondary">{m.enabled ? "Running" : "Stopped"}</Typography.Text>
             </Space>
           </Card>

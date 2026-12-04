@@ -7,7 +7,7 @@ import { api, get, post, type ApiSummary, type Collection } from "../api";
 import { Dot, PageHeader } from "../components/bits";
 import { compactNumber, timeAgo } from "../lib";
 
-const statusDot: Record<string, string> = { published: "#52C41A", draft: "#BFBFBF", deprecated: "#FAAD14" };
+const statusDot: Record<string, string> = { published: "var(--rq-ok)", draft: "var(--rq-text-muted)", deprecated: "var(--rq-warn)" };
 
 /** Opens an API: its first request in the Requests view. */
 function useOpenApi() {

@@ -241,7 +241,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
   );
   const chevron = (o: boolean) => (o ? <ChevronDown style={{ width: 13, height: 13 }} /> : <ChevronRight style={{ width: 13, height: 13 }} />);
   return (
-    <aside style={{ width: 248, flexShrink: 0, display: "flex", flexDirection: "column", padding: "4px 8px 8px", minHeight: 0 }}>
+    <aside style={{ width: 232, flexShrink: 0, display: "flex", flexDirection: "column", padding: "4px 8px 8px", minHeight: 0 }}>
       <NavList />
       <div className="rq-section">
         <span>Collections</span>

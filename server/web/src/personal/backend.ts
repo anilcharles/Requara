@@ -113,7 +113,7 @@ function init(): Promise<void> {
     await ready();
     if (db.get("meta", "seeded")) return;
     db.put<EnvRow>("environments", { id: newId(), name: "Globals", color: "#BFBFBF", isGlobal: true, sort: 0 });
-    const env = db.put<EnvRow>("environments", { id: newId(), name: "Personal", color: "#1677FF", isGlobal: false, sort: 1 });
+    const env = db.put<EnvRow>("environments", { id: newId(), name: "Personal", color: "#3D8BFF", isGlobal: false, sort: 1 });
     db.put<VarRow>("variables", { id: newId(), envId: env.id, key: "base_url", value: "https://api.github.com", kind: "default", enabled: true, sort: 0 });
     db.put<RequestRow>("requests", {
       ...blankRequest(),
@@ -858,7 +858,7 @@ const routes: Route[] = [
       const name = String(c.body?.name ?? "").trim();
       if (!name) fail(400, "Give the environment a name");
       if (db.all<EnvRow>("environments").some((e) => e.name === name)) fail(409, "An environment with that name already exists");
-      return { id: db.put<EnvRow>("environments", { id: newId(), name, color: c.body.color || "#1677FF", isGlobal: false, sort: 100 }).id };
+      return { id: db.put<EnvRow>("environments", { id: newId(), name, color: c.body.color || "#3D8BFF", isGlobal: false, sort: 100 }).id };
     },
   ],
   ["GET", /^\/api\/environments\/([^/]+)\/variables$/, (_c, id) => (db.get("environments", id) ? listVariables(id) : fail(404, "Environment not found"))],

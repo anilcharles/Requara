@@ -222,7 +222,7 @@ export default function Runner() {
             <>
               <Row gutter={12} style={{ marginBottom: 12 }}>
                 <Col span={6}>
-                  <Statistic title="Tests passed" value={passed} valueStyle={{ color: "#389E0D" }} />
+                  <Statistic title="Tests passed" value={passed} valueStyle={{ color: "var(--rq-ok)" }} />
                 </Col>
                 <Col span={6}>
                   <Statistic title="Tests failed" value={tests.length - passed} valueStyle={{ color: tests.length - passed ? token.colorError : undefined }} />

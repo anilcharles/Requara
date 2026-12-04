@@ -134,7 +134,7 @@ export default function WebSocketPanel({ draft, set, readOnly }: { draft: Reques
         {shown.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Connect, then send a message" style={{ marginTop: 24 }} />}
         {shown.map((l, i) => (
           <div key={i} style={{ display: "flex", gap: 10, padding: "6px 12px", borderTop: i ? `1px solid ${token.colorSplit}` : undefined, alignItems: "flex-start" }}>
-            <span style={{ width: 16, color: l.dir === "out" ? token.colorPrimary : l.dir === "in" ? "#389E0D" : l.dir === "error" ? token.colorError : token.colorTextTertiary }}>
+            <span style={{ width: 16, color: l.dir === "out" ? token.colorPrimary : l.dir === "in" ? "var(--rq-ok)" : l.dir === "error" ? token.colorError : token.colorTextTertiary }}>
               {l.dir === "out" ? <ArrowUpOutlined /> : l.dir === "in" ? <ArrowDownOutlined /> : <InfoCircleOutlined />}
             </span>
             <span style={{ ...mono, fontSize: 12, flex: 1, whiteSpace: "pre-wrap", wordBreak: "break-all", color: l.dir === "info" ? token.colorTextSecondary : l.dir === "error" ? token.colorError : undefined }}>{l.data}</span>

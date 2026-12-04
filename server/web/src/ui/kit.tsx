@@ -184,7 +184,7 @@ type BtnProps = {
 };
 export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button({ type = "default", danger, size, block, htmlType, href, target, style, className, ...rest }, ref) {
   const variant = type === "primary" ? "primary" : type === "text" || type === "link" ? "ghost" : "secondary";
-  const css: CSSProperties = { ...(block ? { width: "100%" } : {}), ...(danger ? { color: type === "primary" ? "#fff" : "var(--rq-err)", ...(type === "primary" ? { background: "var(--rq-err)" } : {}) } : {}), ...(type === "link" ? { color: "var(--rq-var)", padding: 0, height: "auto" } : {}), ...style };
+  const css: CSSProperties = { ...(block ? { width: "100%" } : {}), ...(danger ? { color: type === "primary" ? "var(--rq-on-accent)" : "var(--rq-err)", ...(type === "primary" ? { background: "var(--rq-err)" } : {}) } : {}), ...(type === "link" ? { color: "var(--rq-var)", padding: 0, height: "auto" } : {}), ...style };
   if (href) {
     return (
       <a href={href} target={target} className={cx("rq-btn", `rq-btn--${variant}`, size === "small" && "rq-btn--sm", size === "large" && "rq-btn--lg", className)} style={css}>
@@ -547,11 +547,11 @@ export function Alert({ type = "info", message: title, description, action, show
 }
 
 const TAG: Record<string, string> = {
-  green: "#4ADE80", success: "#4ADE80", lime: "#A3E635",
-  red: "#F07A7A", error: "#F07A7A", volcano: "#F2885B", magenta: "#F07AB3",
-  orange: "#F2B55B", gold: "#E5C04B", warning: "#E5A54B",
-  blue: "#7EB6FF", processing: "#7EB6FF", geekblue: "#8FA2FF", cyan: "#5CD6C0",
-  purple: "#B39DFF", default: "",
+  green: "var(--rq-ok)", success: "var(--rq-ok)", lime: "var(--rq-ok)",
+  red: "var(--rq-err)", error: "var(--rq-err)", volcano: "var(--rq-warn)", magenta: "var(--rq-m-post)",
+  orange: "var(--rq-warn)", gold: "var(--rq-warn)", warning: "var(--rq-warn)",
+  blue: "var(--rq-accent-text)", processing: "var(--rq-accent-text)", geekblue: "var(--rq-accent-text)", cyan: "var(--rq-m-patch)",
+  purple: "var(--rq-m-patch)", default: "",
 };
 export function Tag({ color, children, style, title }: { [k: string]: any }) {
   const c = color ? (TAG[color] ?? color) : "";
@@ -677,7 +677,7 @@ export const Descriptions = Object.assign(
 );
 export function Avatar({ size = 28, style, children, icon }: { [k: string]: any }) {
   const s = typeof size === "number" ? size : size === "large" ? 36 : size === "small" ? 22 : 28;
-  return <span style={{ width: s, height: s, borderRadius: "50%", background: "#20304A", color: "#9CC3FF", display: "inline-grid", placeItems: "center", fontSize: s * 0.42, fontWeight: 600, flexShrink: 0, ...style }}>{icon ?? children}</span>;
+  return <span style={{ width: s, height: s, borderRadius: "50%", background: "var(--rq-select)", color: "var(--rq-accent-text)", display: "inline-grid", placeItems: "center", fontSize: s * 0.42, fontWeight: 600, flexShrink: 0, ...style }}>{icon ?? children}</span>;
 }
 export function Tooltip({ title, children, placement }: { [k: string]: any }) {
   if (!title) return children;

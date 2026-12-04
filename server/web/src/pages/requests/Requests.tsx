@@ -127,7 +127,7 @@ function Workspace({ id }: { id: string }) {
   return (
     <Layout.Content style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
       {/* Open requests: soft pills on the canvas itself, starting on the content's left edge. */}
-      <div role="tablist" aria-label="Open requests" style={{ display: "flex", alignItems: "center", gap: 4, height: 42, padding: "0 14px", borderBottom: "1px solid var(--rq-line)", flexShrink: 0, overflowX: "auto" }}>
+      <div role="tablist" aria-label="Open requests" style={{ display: "flex", alignItems: "center", gap: 4, height: 40, padding: "0 12px", borderBottom: "1px solid var(--rq-line)", flexShrink: 0, overflowX: "auto" }}>
         {visible.map((t) => {
           const r = byId.get(t);
           const active = t === id;
@@ -136,6 +136,7 @@ function Workspace({ id }: { id: string }) {
               key={t}
               role="tab"
               aria-selected={active}
+              aria-label={drafts.has(t) ? `${r?.name ?? "Request"}, unsaved changes` : undefined}
               tabIndex={0}
               className="rq-row"
               onClick={() => nav(`/requests/${t}`)}
@@ -144,7 +145,7 @@ function Workspace({ id }: { id: string }) {
             >
               <span className="rq-mono" style={{ fontSize: 10.5, fontWeight: 500, color: methodColor[r?.method ?? "GET"] }}>{r?.method === "DELETE" ? "DEL" : (r?.method ?? "GET")}</span>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r?.name ?? "…"}</span>
-              {drafts.has(t) && <span title="Unsaved changes" className="rq-dot" style={{ width: 6, height: 6, background: "var(--rq-warn)" }} />}
+              {drafts.has(t) && <span title="Unsaved changes" aria-hidden="true" className="rq-dot" style={{ width: 8, height: 8, background: "var(--rq-unsaved)" }} />}
               <X
                 role="button"
                 aria-label="Close tab"
@@ -554,8 +555,8 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
               items={[
                 { key: "params", label: "Params", count: counts.params },
                 { key: "headers", label: "Headers", count: counts.headers },
-                { key: "auth", label: "Auth" },
                 { key: "body", label: "Body" },
+                { key: "auth", label: "Auth" },
                 { key: "scripts", label: "Scripts" },
                 { key: "settings", label: "Settings" },
               ]}

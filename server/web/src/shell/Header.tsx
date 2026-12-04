@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Monitor, Moon, Plus, Search, Sun } from "lucide-react";
+import { Check, ChevronDown, Moon, Plus, Search, Sun } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Input, Modal, Typography } from "../ui/kit";
 import { useEffect, useState } from "react";
@@ -62,9 +62,8 @@ export default function Header() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const me = useMe();
-  const { prefs, isDark, setPrefs } = usePrefs();
+  const { isDark, setPrefs } = usePrefs();
   const envs = useEnvironments();
-  const mode = prefs.theme ?? "dark";
   const workspaces = useQuery({ queryKey: ["workspaces"], queryFn: () => get<{ id: string; name: string; role: string }[]>("/api/workspaces") });
   const [palette, setPalette] = useState(false);
   const [share, setShare] = useState(false);
@@ -174,16 +173,7 @@ export default function Header() {
           onSelect={(k) => (k === "__manage" ? nav("/environments") : setPrefs({ activeEnvironmentId: k }))}
         />
       )}
-      <Menu
-        align="end"
-        trigger={<Button variant="ghost" icon={mode === "system" ? <Monitor /> : isDark ? <Moon /> : <Sun />} aria-label="Theme" />}
-        items={[
-          { key: "dark", label: "Dark", icon: <Moon />, end: mode === "dark" ? <Check style={{ width: 13, height: 13 }} /> : undefined },
-          { key: "light", label: "Light", icon: <Sun />, end: mode === "light" ? <Check style={{ width: 13, height: 13 }} /> : undefined },
-          { key: "system", label: "Match system", icon: <Monitor />, end: mode === "system" ? <Check style={{ width: 13, height: 13 }} /> : undefined },
-        ]}
-        onSelect={(k) => setPrefs({ theme: k as "light" | "dark" | "system" })}
-      />
+      <Button variant="ghost" icon={isDark ? <Moon /> : <Sun />} aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"} onClick={() => setPrefs({ theme: isDark ? "light" : "dark" })} />
       {!personal ? (
         <Button variant="ghost" onClick={() => setShare(true)}>
           Share
@@ -200,7 +190,7 @@ export default function Header() {
       <Menu
         align="end"
         trigger={
-          <button type="button" aria-label="Account" style={{ width: 24, height: 24, borderRadius: "50%", border: 0, background: "#20304A", color: "#9CC3FF", fontSize: 10.5, fontWeight: 600, cursor: "pointer", marginLeft: 2, fontFamily: "inherit" }}>
+          <button type="button" aria-label="Account" style={{ width: 24, height: 24, borderRadius: "50%", border: 0, background: "var(--rq-select)", color: "var(--rq-accent-text)", fontSize: 10.5, fontWeight: 600, cursor: "pointer", marginLeft: 2, fontFamily: "inherit" }}>
             {me.data ? initials(me.data.name) : ""}
           </button>
         }
