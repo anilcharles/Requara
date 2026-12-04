@@ -579,6 +579,8 @@ pub struct RequaraApp {
     /// A dirty team tab the person asked to close.
     confirm_close: Option<String>,
     filter: Entity<InputState>,
+    /// Whether the Collections filter row is shown (the funnel icon or "/").
+    filter_open: bool,
     tree_open: HashMap<String, bool>,
     banner: Option<String>,
 
@@ -656,6 +658,7 @@ impl RequaraApp {
             opening: None,
             confirm_close: None,
             filter,
+            filter_open: false,
             tree_open: HashMap::new(),
             banner: None,
             client,
@@ -1907,34 +1910,45 @@ impl RequaraApp {
         }
 
         let new_open = self.menu == Some(Menu::NewItem) && self.dialog.is_none();
-        let collections_head =
-            h_flex()
-                .h(px(28.))
-                .mt(px(14.))
-                .pl(px(10.))
-                .pr(px(4.))
-                .justify_between()
-                .text_size(FS_SM)
-                .text_color(p.mute)
-                .child("Collections")
-                .child(
-                    div()
-                        .relative()
-                        .child(icon_btn("new", IconName::Plus, 24., &p).on_click(
-                            cx.listener(|this, _, _, cx| this.toggle_menu(Menu::NewItem, cx)),
-                        ))
-                        .when(new_open, |d| {
-                            d.child(deferred(menu(&p).top(px(28.)).left_0().w(px(220.)).child(
-                                menu_item("new-local", &p).child("New request").on_click(
-                                    cx.listener(|this, _, window, cx| {
-                                        this.menu = None;
-                                        this.view = View::Requests;
-                                        this.new_local(window, cx)
-                                    }),
-                                ),
-                            )))
-                        }),
-                );
+        let collections_head = h_flex()
+            .h(px(28.))
+            .mt(px(14.))
+            .pl(px(10.))
+            .pr(px(4.))
+            .justify_between()
+            .text_size(FS_SM)
+            .text_color(p.mute)
+            .child("Collections")
+            .child(
+                h_flex()
+                    .gap(px(2.))
+                    .child(
+                        icon_btn("filter-toggle", IconName::Funnel, 24., &p).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.filter_open = !this.filter_open;
+                                cx.notify();
+                            },
+                        )),
+                    )
+                    .child(
+                        div()
+                            .relative()
+                            .child(icon_btn("new", IconName::Plus, 24., &p).on_click(
+                                cx.listener(|this, _, _, cx| this.toggle_menu(Menu::NewItem, cx)),
+                            ))
+                            .when(new_open, |d| {
+                                d.child(deferred(menu(&p).top(px(28.)).left_0().w(px(220.)).child(
+                                    menu_item("new-local", &p).child("New request").on_click(
+                                        cx.listener(|this, _, window, cx| {
+                                            this.menu = None;
+                                            this.view = View::Requests;
+                                            this.new_local(window, cx)
+                                        }),
+                                    ),
+                                )))
+                            }),
+                    ),
+            );
 
         let mut filter_input = Input::new(&self.filter).small().appearance(false);
         filter_input = filter_input.prefix(icon(IconName::Funnel, 13., p.mute));
@@ -1948,7 +1962,7 @@ impl RequaraApp {
             .bg(p.frame)
             .child(v_flex().gap(px(1.)).children(nav))
             .child(collections_head)
-            .child(
+            .children((self.filter_open || filtering).then(|| {
                 div()
                     .my(px(2.))
                     .mb(px(4.))
@@ -1958,8 +1972,8 @@ impl RequaraApp {
                     .px(px(10.))
                     .rounded(px(7.))
                     .bg(p.raise)
-                    .child(filter_input),
-            )
+                    .child(filter_input)
+            }))
             .child(
                 v_flex()
                     .id("tree")

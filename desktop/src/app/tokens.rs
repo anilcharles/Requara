@@ -113,11 +113,11 @@ pub const LIGHT: Tokens = Tokens {
     m_post: hex(0x9A3412),
     m_patch: hex(0x155E75),
     m_delete: hex(0xB91C1C),
-    syn_key: hex(0x1D4ED8),
+    syn_key: hex(0x1D5FD6),
     syn_string: hex(0x166534),
     syn_number: hex(0xB45309),
     syn_punct: hex(0x71717A),
-    syn_var: hex(0x1D4ED8),
+    syn_var: hex(0x1D5FD6),
 };
 
 /// Selected pill fill on the frame (decision 3.1): white at 9 percent in dark,

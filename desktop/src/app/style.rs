@@ -348,7 +348,7 @@ pub fn row(id: impl Into<ElementId>, selected: bool, p: &Pal) -> Stateful<Div> {
         .rounded(px(7.))
         .text_size(FS)
         .text_color(if selected { p.text } else { p.dim })
-        .when(selected, |d| d.bg(p.raise))
+        .when(selected, |d| d.bg(p.raise).font_weight(FontWeight::BOLD))
         .when(!selected, |d| d.hover(move |d| d.bg(hover)))
 }
 
