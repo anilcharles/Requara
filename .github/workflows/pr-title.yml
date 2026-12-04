@@ -3,7 +3,10 @@ name: PR title
 # Release-please reads the squash-merge commit, which is the PR title, to
 # decide what to release: fix → patch, feat → minor, feat! → major.
 on:
-  pull_request_target:
+  # pull_request, not pull_request_target: the check reads only the title and
+  # needs no secrets, and pull_request_target runs stopped starting
+  # ("startup_failure", no jobs) on 4 December.
+  pull_request:
     types: [opened, edited, synchronize, reopened]
 
 permissions:
