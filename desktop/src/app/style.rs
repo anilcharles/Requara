@@ -18,34 +18,37 @@ pub const FS_SM: Pixels = px(12.);
 /// The smallest text: method badges, versions.
 pub const FS_XS: Pixels = px(11.);
 
-pub const SANS: &str = "Geist";
-pub const MONO: &str = "Geist Mono";
+pub const SANS: &str = "Plus Jakarta Sans";
+pub const MONO: &str = "JetBrains Mono";
 
 /// Fonts bundled with the app (SIL Open Font License, assets/fonts/OFL.txt).
 pub fn load_fonts(cx: &mut App) {
     let fonts: Vec<std::borrow::Cow<'static, [u8]>> = vec![
-        include_bytes!("../../assets/fonts/Geist-Regular.ttf")
+        include_bytes!("../../assets/fonts/PlusJakartaSans-Regular.ttf")
             .as_slice()
             .into(),
-        include_bytes!("../../assets/fonts/Geist-Medium.ttf")
+        include_bytes!("../../assets/fonts/PlusJakartaSans-Medium.ttf")
             .as_slice()
             .into(),
-        include_bytes!("../../assets/fonts/Geist-SemiBold.ttf")
+        include_bytes!("../../assets/fonts/PlusJakartaSans-SemiBold.ttf")
             .as_slice()
             .into(),
-        include_bytes!("../../assets/fonts/Geist-Bold.ttf")
+        include_bytes!("../../assets/fonts/PlusJakartaSans-Bold.ttf")
             .as_slice()
             .into(),
-        include_bytes!("../../assets/fonts/GeistMono-Regular.ttf")
+        include_bytes!("../../assets/fonts/PlusJakartaSans-ExtraBold.ttf")
             .as_slice()
             .into(),
-        include_bytes!("../../assets/fonts/GeistMono-Medium.ttf")
+        include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf")
             .as_slice()
             .into(),
-        include_bytes!("../../assets/fonts/GeistMono-SemiBold.ttf")
+        include_bytes!("../../assets/fonts/JetBrainsMono-Medium.ttf")
             .as_slice()
             .into(),
-        include_bytes!("../../assets/fonts/GeistMono-Bold.ttf")
+        include_bytes!("../../assets/fonts/JetBrainsMono-SemiBold.ttf")
+            .as_slice()
+            .into(),
+        include_bytes!("../../assets/fonts/JetBrainsMono-Bold.ttf")
             .as_slice()
             .into(),
     ];
@@ -562,9 +565,9 @@ pub fn method_badge(method: &str, width: f32) -> Div {
     div()
         .when(width > 0., |d| d.w(px(width)))
         .flex_none()
-        .text_size(FS_XS)
+        .text_size(px(10.))
         .font_family(MONO)
-        .font_weight(FontWeight::SEMIBOLD)
+        .font_weight(FontWeight::EXTRA_BOLD)
         .text_color(method_color(method))
         .child(short_method(method).to_string())
 }

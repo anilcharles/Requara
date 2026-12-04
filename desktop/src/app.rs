@@ -119,9 +119,9 @@ impl View {
         match self {
             View::Requests => IconName::Send,
             View::Apis => IconName::Boxes,
-            View::Environments => IconName::SlidersHorizontal,
-            View::History => IconName::RotateCcwClock,
-            View::Mocks => IconName::SquareTerminal,
+            View::Environments => IconName::Globe,
+            View::History => IconName::Clock,
+            View::Mocks => IconName::Server,
             View::Monitors => IconName::Activity,
             View::Design => IconName::PencilRuler,
             View::Docs => IconName::BookOpen,
@@ -1493,14 +1493,21 @@ impl RequaraApp {
             });
 
         // ----- Share or Sign in -----
-        let share = if signed_in {
-            btn("share", Btn::Ghost, false, &p).child("Share").on_click(
-                cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Share, window, cx)),
-            )
-        } else {
+        let in_workspace = self.current_workspace().is_some();
+        let share: AnyElement = if signed_in && in_workspace {
+            btn("share", Btn::Ghost, false, &p)
+                .child("Share")
+                .on_click(
+                    cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Share, window, cx)),
+                )
+                .into_any_element()
+        } else if !signed_in {
             btn("sign-in", Btn::Ghost, false, &p)
                 .child("Sign in")
                 .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx)))
+                .into_any_element()
+        } else {
+            div().into_any_element()
         };
 
         // ----- more: Settings for the open request (decision C13) -----
@@ -2182,7 +2189,7 @@ impl RequaraApp {
             )
             .children(rows.iter().enumerate().map(|(i, r)| {
                 let blank = i == last && r.is_blank(cx);
-                let dim = if r.enabled { 1. } else { 0.45 };
+                let dim = 1.;
                 h_flex()
                     .id(SharedString::from(format!("kv-{params}-{i}")))
                     .group("kv")
@@ -2367,23 +2374,47 @@ impl RequaraApp {
             .pt(px(20.))
             .pb(px(14.))
             .child(
-                v_flex()
+                h_flex()
                     .flex_1()
                     .min_w_0()
+                    .items_center()
+                    .gap(px(10.))
                     .child(
                         div()
-                            .mb(px(3.))
-                            .text_size(FS_SM)
+                            .flex_none()
+                            .text_size(FS)
                             .text_color(p.mute)
-                            .child(place),
+                            .child(place.clone()),
                     )
                     .child(
-                        div().h(px(30.)).font_weight(FontWeight::EXTRA_BOLD).child(
-                            Input::new(&e.name)
-                                .appearance(false)
-                                .text_size(px(24.))
-                                .px_0(),
-                        ),
+                        div()
+                            .h(px(36.))
+                            .flex_none()
+                            .max_w(px(520.))
+                            .font_weight(FontWeight::EXTRA_BOLD)
+                            .child(
+                                Input::new(&e.name)
+                                    .appearance(false)
+                                    .text_size(px(24.))
+                                    .px_0(),
+                            ),
+                    )
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .h(px(20.))
+                            .px(px(6.))
+                            .gap(px(4.))
+                            .rounded(px(6.))
+                            .bg(p.raise)
+                            .text_size(FS_XS)
+                            .text_color(p.mute)
+                            .child(if dirty {
+                                dot(p.mute, 8.).into_any_element()
+                            } else {
+                                icon(IconName::Check, 12., p.ok).into_any_element()
+                            })
+                            .child(if dirty { "Unsaved" } else { "Saved" }),
                     ),
             )
             .children(
@@ -2484,6 +2515,7 @@ impl RequaraApp {
             .mr(px(4.))
             .px(px(12.))
             .gap(px(6.))
+            .text_color(p.on_accent)
             .child(icon(IconName::Send, 13., p.on_accent))
             .child(if sending { "Sending…" } else { "Send" })
             .on_click(cx.listener(|this, _, _, cx| this.send_active(cx)));
@@ -2782,15 +2814,13 @@ impl RequaraApp {
                     .flex_1()
                     .min_h_0()
                     .items_start()
-                    .border_t_1()
-                    .border_color(p.line)
                     .child(
                         v_flex()
                             .id("config")
                             .w(relative(0.5))
                             .h_full()
                             .flex_none()
-                            .pl(px(24.))
+                            .pl(px(28.))
                             .pr(px(20.))
                             .pt(px(10.))
                             .pb(px(16.))
@@ -2799,7 +2829,14 @@ impl RequaraApp {
                             .child(panel),
                     )
                     .child(div().w(px(1.)).h_full().flex_none().bg(p.line))
-                    .child(div().flex_1().min_w_0().h_full().child(response)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .pr(px(28.))
+                            .child(response),
+                    ),
             )
             .into_any_element()
     }
@@ -2833,6 +2870,7 @@ impl RequaraApp {
                     .child(
                         div()
                             .text_color(p.mute)
+                            .child(icon(IconName::Clock, 13., p.mute))
                             .child(format!("{} ms", r.duration_ms)),
                     )
                     .child(div().text_color(p.mute).child(bytes(r.size_bytes)))
