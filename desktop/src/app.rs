@@ -2397,9 +2397,25 @@ impl RequaraApp {
                         }),
                 ))
             });
-        // The title box hugs the title (24px/800 is about 14px a character), so
-        // the Saved chip sits 10px after it.
-        let title_w = (e.name.read(cx).value().chars().count() as f32 * 14. + 12.).clamp(80., 640.);
+        // The title box takes the title's measured width, so Saved sits 10px after it.
+        let title_w = {
+            let ts = cx.text_system();
+            let mut f = font(SANS);
+            f.weight = FontWeight::EXTRA_BOLD;
+            let id = ts.resolve_font(&f);
+            let w: f32 = e
+                .name
+                .read(cx)
+                .value()
+                .chars()
+                .map(|ch| {
+                    ts.advance(id, px(24.), ch)
+                        .map(|a| f32::from(a.width))
+                        .unwrap_or(14.)
+                })
+                .sum();
+            (w + 4.).clamp(80., 640.)
+        };
         let top = h_flex()
             .items_end()
             .gap(px(6.))
