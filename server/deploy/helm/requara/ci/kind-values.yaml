@@ -3,6 +3,10 @@
 # http://requara, Keycloak and Mailpit from ci/e2e-stack.yaml next to it. The
 # end-to-end scripts run in a pod in the same namespace, so "url" is the
 # address they call.
+#
+# dev/scripts/e2e-server.sh reads this file for its local server: "admins",
+# "auth.providers" and every REQUARA_* line below (with http://keycloak:8080
+# replaced by its own Keycloak). Keep each of those on one line.
 url: http://requara
 # dev/scripts/e2e_admin.py expects these: Keycloak's realm "acme" as the OIDC
 # provider "company" and the SAML provider "corp", email links, alex as admin,

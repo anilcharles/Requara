@@ -5,14 +5,17 @@ pm.sendRequest, and separate variable scopes saved where they live.
 
 It runs a fake identity provider, echo API and HTTP proxy on 127.0.0.1, so
 the server needs REQUARA_ALLOW_PRIVATE_NETWORK=true and the "email" sign-in
-provider (with Mailpit).
+provider (with Mailpit); locally dev/scripts/e2e-server.sh starts one. The
+account and workspace it creates are removed when it ends, also when it fails
+part-way; for that alex (an instance admin) signs in through the provider
+"company".
 
     python3 dev/scripts/e2e_parity.py [http://localhost:8080] [http://localhost:8025]
 
 When the server runs somewhere else (CI runs this in a pod next to it), set
 REQUARA_E2E_FAKE_HOST to an address of this machine that the server can reach;
 the fakes listen there instead of 127.0.0.1."""
-import base64, hashlib, http.server, json, os, secrets, sys, threading, time, urllib.parse
+import atexit, base64, hashlib, http.server, json, os, secrets, sys, threading, time, urllib.parse
 
 sys.path.insert(0, os.path.dirname(__file__))
 src = open(os.path.join(os.path.dirname(__file__), "e2e_admin.py")).read().split("# ---------------------------------------------------------------------------")[0]
@@ -21,6 +24,7 @@ exec(src, ns)
 if len(sys.argv) > 2:
     ns["MAILPIT"] = sys.argv[2]
 Browser, email_signin, ok, fail, BACKEND = ns["Browser"], ns["email_signin"], ns["ok"], ns["fail"], ns["BACKEND"]
+tidy_up, user_path = ns["tidy_up"], ns["user_path"]
 
 # --- a fake identity provider, echo API and HTTP proxy --------------------
 codes, tokens = {}, {}
@@ -90,10 +94,13 @@ FAKE = f"http://{FAKE_HOST}:{srv.server_address[1]}"
 # --- sign in, fresh workspace ---------------------------------------------
 b = Browser()
 email = f"parity-{secrets.token_hex(3)}@example.com"
+made = [user_path(f"email:{email}")]
+atexit.register(tidy_up, made)
 (res, _), _ = email_signin(b, email)
 if res[0] not in (302, 303):
     fail(f"email sign-in: {res[0]} {res[2][:200]!r}")
 _, ws = b.api("POST", "/api/workspaces", {"name": f"Parity e2e {int(time.time()) % 10000}"}, expect=201)
+made.insert(0, f"/api/admin/workspaces/{ws['id']}")
 H = {"X-Workspace": ws["id"]}
 api = lambda m, p, body=None, expect=None: b.api(m, p, body, headers=H, expect=expect)
 ok(f"signed in as {email}, workspace {ws['name']}")
