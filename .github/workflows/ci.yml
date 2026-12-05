@@ -1,26 +1,50 @@
 name: CI
 
-# Runs on the self-hosted runner (label "speklo"; rename the label on GitHub to change it), in dependency order:
+# Runs on the two self-hosted runners on the same Mac (both carry the label
+# "speklo"; each has its own label: requara-mac "requara-1", requara-mac-2
+# "requara-2"). Install notes: dev/ci-runner.md.
 #
-#   Secret scan
-#    └─ Dependency vulnerabilities
-#        ├─ Server API (Go) ──┐
-#        ├─ Server web UI ────┴─ Docker image (one image: Go serves the API and the UI)
-#        ├─ Desktop (macOS)
-#        └─ Helm chart (GitHub-hosted Linux: lint, then install into a kind cluster)
+#   Changed folders ─┬─ Dependency vulnerabilities ─┐
+#                    ├─ Server API (Go) ────────────┤
+#                    ├─ Server web UI ──────────────┼─ Docker image ── Docker image (api), (web)
+#   Secret scan ─────┼──────────────────────────────┘
+#                    ├─ Desktop (macOS)
+#                    └─ Helm chart
 #
-# A leaked secret or a vulnerable dependency stops everything; an image is
-# only built from code whose checks passed. Jobs from pull requests
-# opened from forks are skipped, so outside code never runs on that machine.
-# (Fork PR workflows are also disabled in the repository's Actions settings.)
+# Jobs that don't depend on each other start together, two at a time (one per
+# runner). The image is only built from code that passed the secret scan, the
+# dependency check and the Go and web checks.
 #
-# The runner is one machine that keeps its disk between runs, so whatever is
-# downloaded or built is cached on it: Go modules and build cache, npm
-# packages, the Docker builder's layers, the desktop build. GitHub's cache is
-# not used; every job would have to download it and upload it again.
+# Where jobs run:
+#   requara-1  Desktop: cargo's build folder is in that runner's tool folder,
+#              so the build stays warm only there.
+#   requara-2  Everything that uses Docker (the image build here, the image
+#              build in release.yml). A runner runs one job at a time, so two
+#              Docker jobs never overlap, also across pull requests, and a
+#              waiting one is queued, never cancelled.
+#   either     Everything else.
+#
+# On pull requests, "Changed folders" lists the changed files and jobs for
+# untouched folders are skipped:
+#   server/ or dev/        Dependency vulnerabilities, Go, web, image, Helm
+#   desktop/               Dependency vulnerabilities, Desktop
+#   .github/workflows/     everything
+#   anything else (docs)   Secret scan only
+# Pushes to main run everything. "Docker image (api)" and "Docker image (web)"
+# are required by the rules for main, so they always report: passed when the
+# image was built or no server file changed, failed otherwise.
+#
+# Jobs from pull requests opened from forks are skipped, so outside code never
+# runs on that machine. (Fork PR workflows are also disabled in the
+# repository's Actions settings.)
+#
+# The runners keep their disks between runs, so whatever is downloaded or
+# built is cached there: Go modules and build cache, npm packages, the Docker
+# builder's layers, the desktop build. GitHub's cache is not used; every job
+# would have to download it and upload it again.
 #
 # Each job keeps the Mac awake while it runs (GitHub fails a job whose runner
-# sleeps) and has a time limit, so a hung job can't hold the only runner.
+# sleeps) and has a time limit, so a hung job can't hold a runner.
 on:
   pull_request:
   push:
@@ -34,6 +58,50 @@ permissions:
   contents: read
 
 jobs:
+  # Which folders a pull request touches. Reads the file list from GitHub, so
+  # it needs no checkout. If the list can't be read, everything runs.
+  changes:
+    name: Changed folders
+    timeout-minutes: 5
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, speklo]
+    permissions:
+      pull-requests: read
+    outputs:
+      server: ${{ steps.list.outputs.server }}
+      desktop: ${{ steps.list.outputs.desktop }}
+      code: ${{ steps.list.outputs.code }}
+    steps:
+      - name: Keep the Mac awake during this job
+        run: caffeinate -i -t 3600 >/dev/null 2>&1 &
+      - name: List the changed files
+        id: list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          server=false; desktop=false; all=false
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            all=true
+          else
+            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+              --jq '.[] | .filename, (.previous_filename // empty)') || all=true
+            # GitHub lists at most 3000 files; beyond that, don't guess.
+            [ "$(printf '%s\n' "$files" | wc -l)" -lt 3000 ] || all=true
+            while IFS= read -r f; do
+              case "$f" in
+                .github/workflows/*) all=true ;;
+                server/*|dev/*) server=true ;;
+                desktop/*) desktop=true ;;
+              esac
+            done <<< "$files"
+          fi
+          if [ "$all" = true ]; then server=true; desktop=true; fi
+          code=false; if [ "$server" = true ] || [ "$desktop" = true ]; then code=true; fi
+          printf '%s\n' "$files" | head -n 50
+          echo "server=$server desktop=$desktop code=$code"
+          { echo "server=$server"; echo "desktop=$desktop"; echo "code=$code"; } >> "$GITHUB_OUTPUT"
+
   secrets:
     name: Secret scan
     timeout-minutes: 10
@@ -63,8 +131,8 @@ jobs:
   vulnerabilities:
     name: Dependency vulnerabilities
     timeout-minutes: 15
-    needs: secrets
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.code == 'true' }}
     runs-on: [self-hosted, speklo]
     steps:
       - name: Keep the Mac awake during this job
@@ -91,8 +159,8 @@ jobs:
   api:
     name: Server API (Go)
     timeout-minutes: 20
-    needs: vulnerabilities
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
     runs-on: [self-hosted, speklo]
     defaults: { run: { working-directory: server/api } }
     steps:
@@ -110,8 +178,8 @@ jobs:
   web:
     name: Server web UI (React)
     timeout-minutes: 15
-    needs: vulnerabilities
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
     runs-on: [self-hosted, speklo]
     defaults: { run: { working-directory: server/web } }
     steps:
@@ -127,9 +195,9 @@ jobs:
   image:
     name: Docker image
     timeout-minutes: 30
-    needs: [api, web]
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, speklo]
+    needs: [changes, secrets, vulnerabilities, api, web]
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
+    runs-on: [self-hosted, speklo, requara-2] # every Docker job runs here, so one at a time
     steps:
       - name: Keep the Mac awake during this job
         run: caffeinate -i -t 3600 >/dev/null 2>&1 &
@@ -160,21 +228,41 @@ jobs:
           push: false
 
   # The rules for main still require the two image checks from before the
-  # server became one image. These report them from the single build and fail
-  # unless it succeeded. Remove them once the rule requires "Docker image".
+  # server became one image, and a required check that is skipped blocks the
+  # merge. So these always run: they pass when the image was built, or when it
+  # was skipped because no server file changed and nothing before it failed.
+  # Remove them once the rule requires "Docker image".
   image-required:
     name: Docker image (${{ matrix.part }})
     timeout-minutes: 5
-    needs: image
+    needs: [changes, secrets, vulnerabilities, api, web, image]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: [self-hosted, speklo]
     strategy:
       matrix:
         part: [api, web]
     steps:
-      - name: The image build succeeded
+      - name: Keep the Mac awake during this job
+        run: caffeinate -i -t 3600 >/dev/null 2>&1 &
+      - name: The image was built, or no server file changed
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          SERVER: ${{ needs.changes.outputs.server }}
+          SECRETS: ${{ needs.secrets.result }}
+          VULNERABILITIES: ${{ needs.vulnerabilities.result }}
+          API: ${{ needs.api.result }}
+          WEB: ${{ needs.web.result }}
+          IMAGE: ${{ needs.image.result }}
         run: |
-          [ "${{ needs.image.result }}" = success ] || { echo "Docker image job: ${{ needs.image.result }}"; exit 1; }
+          echo "changes=$CHANGES server=$SERVER secrets=$SECRETS vulnerabilities=$VULNERABILITIES api=$API web=$WEB image=$IMAGE"
+          [ "$CHANGES" = success ] || { echo "Changed folders: $CHANGES"; exit 1; }
+          [ "$SECRETS" = success ] || { echo "Secret scan: $SECRETS"; exit 1; }
+          for r in "$VULNERABILITIES" "$API" "$WEB"; do
+            case "$r" in success|skipped) ;; *) echo "A job the image needs: $r"; exit 1 ;; esac
+          done
+          if [ "$IMAGE" = success ]; then echo "Image built."; exit 0; fi
+          if [ "$IMAGE" = skipped ] && [ "$SERVER" = false ]; then echo "No server file changed: no image to build."; exit 0; fi
+          echo "Docker image job: $IMAGE"; exit 1
 
   # The Helm chart, installed for real: build the image from this commit, start
   # a kind cluster, install the chart with its bundled Postgres, OpenBao and
@@ -183,8 +271,8 @@ jobs:
   helm:
     name: Helm chart
     timeout-minutes: 30
-    needs: vulnerabilities
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -242,9 +330,9 @@ jobs:
   desktop:
     name: Desktop (macOS)
     timeout-minutes: 30
-    needs: vulnerabilities
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, speklo]
+    needs: changes
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.desktop == 'true' }}
+    runs-on: [self-hosted, speklo, requara-1] # the warm cargo build folder is on this runner
     defaults: { run: { working-directory: desktop } }
     steps:
       - name: Keep the Mac awake during this job
