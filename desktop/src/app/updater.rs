@@ -290,13 +290,16 @@ fn spinner(p: &Pal) -> Div {
 }
 
 /// The 6px progress bar. `None` is the moving segment shown while installing.
+///
+/// GPUI clips to a rectangle, never to rounded corners, so nothing here
+/// relies on the track cutting a child to its round ends: each fill is a
+/// pill that stays inside the track.
 fn progress_bar(percent: Option<u32>, still: bool, p: &Pal) -> Div {
     let track = div()
         .relative()
         .h(px(6.))
         .w_full()
         .rounded_full()
-        .overflow_hidden()
         .bg(p.raise)
         .shadow(vec![BoxShadow {
             color: p.line2,
@@ -313,8 +316,14 @@ fn progress_bar(percent: Option<u32>, still: bool, p: &Pal) -> Div {
         None => track.child(fill().absolute().top_0().w(relative(0.32)).with_animation(
             "update-installing",
             Animation::new(Duration::from_millis(1200)).repeat(),
-            // From just off the left edge to just off the right one.
-            |el, t| el.left(relative(-0.352 + 1.408 * t)),
+            // From just off the left edge to just off the right one. Only
+            // the part inside the track is drawn, as a pill of its own: the
+            // track's round ends and their edge stay clear.
+            |el, t| {
+                let start = -0.352 + 1.408 * t;
+                let (from, to) = (start.max(0.), (start + 0.32).min(1.));
+                el.left(relative(from)).w(relative((to - from).max(0.)))
+            },
         )),
     }
 }
@@ -757,7 +766,6 @@ impl RequaraApp {
             .px(px(8.))
             .gap(px(8.))
             .rounded(px(6.))
-            .overflow_hidden()
             .bg(fill)
             .hover(move |d| d.bg(hover))
             .text_size(fs())
@@ -779,14 +787,28 @@ impl RequaraApp {
                     .text_color(accent)
                     .child(r)
             }))
-            .children(bar.map(|pc| {
+            // The 2px bar follows the row's round corners. GPUI clips to a
+            // rectangle only, so the bar is a copy of the row's shape in the
+            // accent colour, seen through a 2px-high window at the bottom.
+            .children(bar.filter(|pc| *pc > 0).map(|pc| {
+                let pc = pc.min(100) as f32;
                 div()
                     .absolute()
                     .left_0()
                     .bottom_0()
                     .h(px(2.))
-                    .w(relative(pc as f32 / 100.))
-                    .bg(accent)
+                    .w(relative(pc / 100.))
+                    .overflow_hidden()
+                    .child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .bottom_0()
+                            .h(px(32.))
+                            .w(relative(100. / pc))
+                            .rounded(px(6.))
+                            .bg(accent),
+                    )
             }));
         Some(
             self.update_control(row, Act::Open, &u.row, p.frame, cx)
