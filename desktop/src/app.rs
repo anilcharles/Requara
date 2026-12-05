@@ -55,6 +55,27 @@ actions!(
     ]
 );
 
+/// Whether this run asks GitHub for updates. Only a screenshot run does not
+/// (it shows sample data), and only a build with the `screenshot` feature has
+/// screenshot runs: in a release build no environment variable turns the
+/// update check off.
+fn checks_for_updates() -> bool {
+    #[cfg(feature = "screenshot")]
+    let screenshot_run = std::env::var_os("REQUARA_SHOT").is_some();
+    #[cfg(not(feature = "screenshot"))]
+    let screenshot_run = false;
+    !screenshot_run
+}
+
+#[cfg(all(test, not(feature = "screenshot")))]
+mod update_check_tests {
+    /// Without the screenshot feature there is nothing to read: always on.
+    #[test]
+    fn a_build_without_screenshots_always_checks_for_updates() {
+        assert!(super::checks_for_updates());
+    }
+}
+
 /// Sets the UI zoom (percent), saves it and redraws every window.
 pub fn set_zoom(percent: u32, cx: &mut App) {
     let v = style::set_zoom_percent(percent);
@@ -780,8 +801,7 @@ impl RequaraApp {
         if this.client.is_some() {
             this.load_organization(cx);
         }
-        // Screenshot runs show sample data and never ask GitHub.
-        if std::env::var_os("REQUARA_SHOT").is_none() {
+        if checks_for_updates() {
             this.start_update_checks(cx);
         }
         this
