@@ -279,6 +279,13 @@ func marshalExtras(in *requestDoc) (formData, bodyFile, messages []byte) {
 
 const maxRequestFile = 10 << 20 // base64 data in form fields and binary bodies
 
+// maxRequestBody caps the JSON body of the endpoints that take a request with
+// its files: 10 MB of files is 14 MB of base64, and the rest of the request
+// (URL, headers, body, scripts) needs room next to it.
+const maxRequestBody = 16 << 20
+
+const filesTooBig = "Files in a request can be up to 10 MB in total"
+
 func requestTooBig(in *requestDoc) bool {
 	n := 0
 	for _, f := range in.FormData {
@@ -296,7 +303,7 @@ func (s *Server) createRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in requestDoc
-	if !readJSON(w, r, &in) {
+	if !readJSONLimit(w, r, &in, maxRequestBody) {
 		return
 	}
 	if in.Name == "" {
@@ -315,7 +322,7 @@ func (s *Server) createRequest(w http.ResponseWriter, r *http.Request) {
 		in.Kind = "http"
 	}
 	if requestTooBig(&in) {
-		httpError(w, http.StatusRequestEntityTooLarge, "Files in a request can be up to 10 MB in total")
+		httpError(w, http.StatusRequestEntityTooLarge, filesTooBig)
 		return
 	}
 	if in.CollectionID != nil && !s.collectionInWorkspace(r.Context(), p.WorkspaceID, *in.CollectionID) {
@@ -344,11 +351,11 @@ func (s *Server) updateRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in requestDoc
-	if !readJSON(w, r, &in) {
+	if !readJSONLimit(w, r, &in, maxRequestBody) {
 		return
 	}
 	if requestTooBig(&in) {
-		httpError(w, http.StatusRequestEntityTooLarge, "Files in a request can be up to 10 MB in total")
+		httpError(w, http.StatusRequestEntityTooLarge, filesTooBig)
 		return
 	}
 	params, headers, auth, settings := marshalRequest(&in)
@@ -519,7 +526,12 @@ func (s *Server) sendRequest(w http.ResponseWriter, r *http.Request) {
 		EnvironmentID string            `json:"environmentId"`
 		Data          map[string]string `json:"data"` // the Collection Runner's iteration data
 	}
-	if r.ContentLength != 0 && !readJSON(w, r, &in) {
+	// The draft carries the editor's files, like a saved request.
+	if r.ContentLength != 0 && !readJSONLimit(w, r, &in, maxRequestBody) {
+		return
+	}
+	if in.Draft != nil && requestTooBig(in.Draft) {
+		httpError(w, http.StatusRequestEntityTooLarge, filesTooBig)
 		return
 	}
 	if in.Draft != nil {
