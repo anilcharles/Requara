@@ -271,8 +271,197 @@ pub fn params_to_add<'a>(url: &str, params: &'a [Kv]) -> Vec<&'a Kv> {
         .collect()
 }
 
-/// The URL a request is sent to: its own URL, then the Params rows the URL's
-/// query doesn't already carry, then the query API key.
+/// Whether the request's "Encode URL automatically" setting is on. It is on
+/// unless the request's Settings tab turned it off.
+fn encodes_url(req: &RequestDoc) -> bool {
+    req.extra
+        .get("settings")
+        .and_then(|s| s.get("encodeURL"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true)
+}
+
+/// One key or value of an added pair, percent-encoded the way the server does
+/// it (Go's `url.QueryEscape`): letters, digits and `-_.~` stay, a space is
+/// `+`, every other byte is `%XX`.
+fn query_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for b in text.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// The characters of a query that can't go on the request line as they are:
+/// spaces, control characters, anything outside ASCII, and `"`, `<`, `>`, `'`,
+/// which the HTTP client would percent-encode on its own.
+fn needs_encoding(c: char) -> bool {
+    c <= ' ' || c >= '\u{7f}' || matches!(c, '"' | '<' | '>' | '\'')
+}
+
+/// A typed query made safe to send without changing what it says: only the
+/// characters that can't be sent as they are get percent-encoded. Everything
+/// else, valid percent-encoding or not, stays byte for byte.
+fn wire_query(typed: &str) -> String {
+    let mut out = String::with_capacity(typed.len());
+    for c in typed.chars() {
+        if needs_encoding(c) {
+            for b in c.encode_utf8(&mut [0; 4]).bytes() {
+                out.push_str(&format!("%{b:02X}"));
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Adds `pair` after what `query` already has.
+fn append_query(query: &mut String, pair: &str) {
+    if !query.is_empty() && !query.ends_with('&') {
+        query.push('&');
+    }
+    query.push_str(pair);
+}
+
+/// `query` with `pair` put where the first segment `has_key` picks is (later
+/// ones are dropped), or at the end, like the server's `setQuery`. Every other
+/// segment stays as written, in the same order and encoding.
+fn set_query(query: &str, pair: &str, has_key: impl Fn(&str) -> bool) -> String {
+    if query.is_empty() {
+        return pair.to_string();
+    }
+    let mut out: Vec<&str> = Vec::new();
+    let mut placed = false;
+    for segment in query.split('&') {
+        if segment.is_empty() || !has_key(segment) {
+            out.push(segment);
+        } else if !placed {
+            out.push(pair);
+            placed = true;
+        }
+    }
+    let mut out = out.join("&");
+    if !placed {
+        append_query(&mut out, pair);
+    }
+    out
+}
+
+/// The key of one `key=value` segment of a query, as written.
+fn written_key(segment: &str) -> &str {
+    segment.split_once('=').map_or(segment, |(k, _)| k)
+}
+
+/// `url` split into what comes before the query, the query, and the fragment.
+fn split_url(url: &str) -> (&str, Option<&str>, Option<&str>) {
+    let (before_fragment, fragment) = match url.split_once('#') {
+        Some((b, f)) => (b, Some(f)),
+        None => (url, None),
+    };
+    match before_fragment.split_once('?') {
+        Some((base, query)) => (base, Some(query), fragment),
+        None => (before_fragment, None, fragment),
+    }
+}
+
+/// The query that is sent for `typed` (the request's URL as text).
+///
+/// With "Encode URL automatically" on, like the server: the typed query as
+/// typed, then the Params rows it doesn't already carry, percent-encoded, in
+/// row order, then the query API key, which takes the place of a pair with the
+/// same key.
+///
+/// With it off nothing is encoded or decoded: the typed query, the rows and the
+/// API key go out as written, and keys and values are compared as written.
+fn send_query(req: &RequestDoc, typed: &str) -> String {
+    let typed_query = split_url(typed).1.unwrap_or_default();
+    let encode = encodes_url(req);
+    let mut query;
+    if encode {
+        query = wire_query(typed_query);
+        for p in params_to_add(typed, &req.params) {
+            let pair = format!("{}={}", query_escape(&p.key), query_escape(&p.value));
+            append_query(&mut query, &pair);
+        }
+    } else {
+        query = typed_query.to_string();
+        for p in req.params.iter().filter(|p| p.enabled && !p.key.is_empty()) {
+            let pair = format!("{}={}", p.key, p.value);
+            let carried = typed_query
+                .split('&')
+                .any(|segment| segment == pair || (p.value.is_empty() && segment == p.key));
+            if !carried {
+                append_query(&mut query, &pair);
+            }
+        }
+    }
+    if let Some((key, value)) = query_api_key(req) {
+        query = if encode {
+            let pair = format!("{}={}", query_escape(key), query_escape(value));
+            set_query(&query, &pair, |segment| {
+                url::form_urlencoded::parse(segment.as_bytes())
+                    .next()
+                    .is_some_and(|(k, _)| k == key)
+            })
+        } else {
+            set_query(&query, &format!("{key}={value}"), |segment| {
+                written_key(segment) == key
+            })
+        };
+    }
+    query
+}
+
+/// `typed` with the query that is sent in place of its own. The rest of the
+/// text, `{{variables}}` included, is untouched.
+fn with_send_query(req: &RequestDoc, typed: &str) -> String {
+    let (base, typed_query, fragment) = split_url(typed);
+    let query = send_query(req, typed);
+    let mut out = base.to_string();
+    if typed_query.is_some() || !query.is_empty() {
+        out.push('?');
+        out.push_str(&query);
+    }
+    if let Some(f) = fragment {
+        out.push('#');
+        out.push_str(f);
+    }
+    out
+}
+
+/// With "Encode URL automatically" off the URL goes out as written, so one
+/// that can't be sent that way is an error instead of a malformed request.
+fn check_sendable_as_written(base: &str, query: &str) -> Result<()> {
+    let in_base = base.chars().find(|c| *c <= ' ' || *c >= '\u{7f}');
+    let in_query = query.chars().find(|c| needs_encoding(*c) || *c == '#');
+    let Some(c) = in_base.or(in_query) else {
+        return Ok(());
+    };
+    let what = match c {
+        ' ' => "a space".to_string(),
+        c if c.is_control() => format!("a control character ({})", c.escape_default()),
+        c => format!("the character {c}"),
+    };
+    let encoded: String = c
+        .encode_utf8(&mut [0; 4])
+        .bytes()
+        .map(|b| format!("%{b:02X}"))
+        .collect();
+    bail!(
+        "\"Encode URL automatically\" is off, so the URL is sent as written, and it has {what} \
+         in it, which can't be sent. Write it encoded ({encoded}), or turn the setting on in \
+         the request's Settings tab."
+    );
+}
+
+/// The URL a request is sent to: its own URL with the query from `send_query`.
 fn send_url(req: &RequestDoc) -> Result<url::Url> {
     let raw = req.url.trim();
     if raw.is_empty() {
@@ -283,13 +472,20 @@ fn send_url(req: &RequestDoc) -> Result<url::Url> {
     } else {
         format!("https://{raw}")
     };
-    let mut url = url::Url::parse(&raw).with_context(|| format!("{raw} isn't a valid URL"))?;
-    for p in params_to_add(&raw, &req.params) {
-        url.query_pairs_mut().append_pair(&p.key, &p.value);
+    let text = with_send_query(req, &raw);
+    if encodes_url(req) {
+        return url::Url::parse(&text).with_context(|| format!("{raw} isn't a valid URL"));
     }
-    if let Some((key, value)) = query_api_key(req) {
-        let query = with_query_pair(url.query().unwrap_or_default(), key, value);
-        url.set_query(Some(&query));
+    // Checked on the query itself: a `#` in a row would otherwise cut it short.
+    let query = send_query(req, &raw);
+    check_sendable_as_written(split_url(&raw).0, &query)?;
+    let url = url::Url::parse(&text).with_context(|| format!("{raw} isn't a valid URL"))?;
+    if url.query().unwrap_or_default() != query {
+        bail!(
+            "\"Encode URL automatically\" is off, so the URL is sent as written, and its query \
+             can't be sent that way. Write it percent-encoded, or turn the setting on in the \
+             request's Settings tab."
+        );
     }
     Ok(url)
 }
@@ -299,56 +495,6 @@ fn query_api_key(req: &RequestDoc) -> Option<(&str, &str)> {
     let a = &req.auth;
     (a.kind == "apikey" && a.location == "query" && !a.key.is_empty())
         .then_some((a.key.as_str(), a.value.as_str()))
-}
-
-/// `query` with `key` set to `value`, like the server's `Set`: the first pair
-/// with that key (compared decoded) takes the new value in its place, later
-/// ones are dropped, and without one the pair is added at the end. Every other
-/// pair stays as written, in the same order and encoding.
-fn with_query_pair(query: &str, key: &str, value: &str) -> String {
-    let pair: String = url::form_urlencoded::Serializer::new(String::new())
-        .append_pair(key, value)
-        .finish();
-    let has_key = |segment: &str| {
-        url::form_urlencoded::parse(segment.as_bytes())
-            .next()
-            .is_some_and(|(k, _)| k == key)
-    };
-    let mut out: Vec<&str> = Vec::new();
-    let mut placed = false;
-    for segment in query
-        .split('&')
-        .filter(|s| !query.is_empty() || !s.is_empty())
-    {
-        if !has_key(segment) {
-            out.push(segment);
-        } else if !placed {
-            out.push(&pair);
-            placed = true;
-        }
-    }
-    if !placed {
-        out.push(&pair);
-    }
-    out.join("&")
-}
-
-/// `url` as typed, with the query API key set in its query (before any
-/// `#fragment`). The rest of the text, `{{variables}}` included, is untouched.
-fn with_query_api_key(url: &str, key: &str, value: &str) -> String {
-    let (before_fragment, fragment) = match url.split_once('#') {
-        Some((b, f)) => (b, Some(f)),
-        None => (url, None),
-    };
-    let (base, query) = before_fragment
-        .split_once('?')
-        .unwrap_or((before_fragment, ""));
-    let mut out = format!("{base}?{}", with_query_pair(query, key, value));
-    if let Some(f) = fragment {
-        out.push('#');
-        out.push_str(f);
-    }
-    out
 }
 
 /// Sends the request from this machine. `{{variables}}` are sent as written:
@@ -443,12 +589,10 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
     })
 }
 
-/// The request as a cURL command (variables are left as `{{name}}`).
+/// The request as a cURL command, with the query that is sent (variables are
+/// left as `{{name}}`).
 pub fn curl(req: &RequestDoc) -> String {
-    let url = match query_api_key(req) {
-        Some((key, value)) => with_query_api_key(&req.url, key, value),
-        None => req.url.clone(),
-    };
+    let url = with_send_query(req, &req.url);
     let mut s = format!("curl -X {} '{}'", req.method, url);
     for h in req
         .headers
@@ -1166,7 +1310,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "#64: with Encode URL off, Params rows should go out as written; main always encodes them"]
     fn with_encode_url_off_a_params_row_is_sent_as_written() {
         let server = TestServer::echo();
         send(&encode_off(
@@ -1178,7 +1321,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "#64: with Encode URL off, a URL that can't be sent should be an error; main encodes and sends it"]
     fn with_encode_url_off_a_url_with_a_raw_space_is_an_error() {
         let server = TestServer::echo();
         let result = send(&encode_off(&format!("{}/a b?q=c d", server.url), vec![]));
@@ -1187,7 +1329,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "#64: Copy as cURL should show the URL that is sent; main leaves the Params rows out"]
     fn copy_as_curl_shows_the_url_that_is_sent() {
         let doc = RequestDoc {
             url: "https://x.test/users?a=1".into(),
@@ -1198,6 +1339,261 @@ mod tests {
             curl(&doc),
             format!("curl -X GET '{}'", send_url(&doc).unwrap())
         );
+    }
+
+    fn query_auth(key: &str, value: &str) -> Auth {
+        Auth {
+            key: key.into(),
+            value: value.into(),
+            location: "query".into(),
+            ..auth("apikey")
+        }
+    }
+
+    /// The server's cases for "Encode URL" on (`TestQueryIsSentAsTyped` in
+    /// `server/api/internal/runner/runner_test.go`, issue #61), sent from here:
+    /// the target must receive the same query. The server's cases with
+    /// `{{variables}}` and a JWT are left out: a local send has neither.
+    #[test]
+    fn with_encode_url_on_the_target_receives_the_same_query_as_from_the_server() {
+        let on = |k: &str, v: &str| kv(k, v, true);
+        let none = || auth("none");
+        let cases: Vec<(&str, &str, Vec<Kv>, Auth, &str)> = vec![
+            (
+                "invalid percent-encoding",
+                "?a=%zz&b=1",
+                vec![],
+                none(),
+                "a=%zz&b=1",
+            ),
+            ("semicolon", "?a=1;b=2&c=3", vec![], none(), "a=1;b=2&c=3"),
+            ("order", "?b=2&a=1", vec![], none(), "b=2&a=1"),
+            ("encoding", "?q=a%20b", vec![], none(), "q=a%20b"),
+            ("no value", "?flag", vec![], none(), "flag"),
+            (
+                "plus, slash and colon",
+                "?q=a+b&next=/x:y&e=%2f",
+                vec![],
+                none(),
+                "q=a+b&next=/x:y&e=%2f",
+            ),
+            ("empty pairs", "?a=1&&b=2&", vec![], none(), "a=1&&b=2&"),
+            (
+                "a space and non-ASCII can't be sent as they are",
+                "?q=a b&c=é",
+                vec![],
+                none(),
+                "q=a%20b&c=%C3%A9",
+            ),
+            (
+                // The server sends these four as typed; from here they are encoded.
+                "a quote, angle brackets and an apostrophe are encoded",
+                "?q=\"<>'",
+                vec![],
+                none(),
+                "q=%22%3C%3E%27",
+            ),
+            (
+                "rows follow, encoded, in row order",
+                "?b=2&a=%zz",
+                vec![on("z", "x y"), on("c", "1&2")],
+                none(),
+                "b=2&a=%zz&z=x+y&c=1%262",
+            ),
+            (
+                "row the URL carries is sent once",
+                "?b=2&flag&a=1",
+                vec![on("a", "1"), on("flag", ""), on("b", "3")],
+                none(),
+                "b=2&flag&a=1&b=3",
+            ),
+            (
+                "row after a trailing &",
+                "?a=1&",
+                vec![on("b", "2")],
+                none(),
+                "a=1&b=2",
+            ),
+            (
+                "API key is added last",
+                "?b=2&a=%zz&flag",
+                vec![],
+                query_auth("api_key", "s 1"),
+                "b=2&a=%zz&flag&api_key=s+1",
+            ),
+            (
+                "API key replaces its key in place",
+                "?b=2&api_key=old&a=%zz&api_key=older",
+                vec![],
+                query_auth("api_key", "new"),
+                "b=2&api_key=new&a=%zz",
+            ),
+            (
+                "API key after rows",
+                "?b=2;c&a=1",
+                vec![on("z", "9")],
+                query_auth("limit", "20"),
+                "b=2;c&a=1&z=9&limit=20",
+            ),
+            (
+                "API key replaces a row",
+                "?b=2",
+                vec![on("api_key", "old")],
+                query_auth("api_key", "new"),
+                "b=2&api_key=new",
+            ),
+        ];
+        for with_setting in [false, true] {
+            for (name, query, params, auth, want) in cases.clone() {
+                let mut doc = RequestDoc {
+                    url: format!("/v1/users{query}"),
+                    params,
+                    auth,
+                    ..RequestDoc::new_local("t")
+                };
+                if with_setting {
+                    doc.extra
+                        .insert("settings".into(), serde_json::json!({ "encodeURL": true }));
+                }
+                // Copy as cURL shows the same query.
+                assert_eq!(
+                    curl(&doc),
+                    format!("curl -X GET '/v1/users?{want}'"),
+                    "{name}"
+                );
+                assert_eq!(sent_as(doc).target, format!("/v1/users?{want}"), "{name}");
+            }
+        }
+    }
+
+    /// Added pairs are encoded like the server does it (Go's `url.QueryEscape`).
+    #[test]
+    fn added_pairs_are_encoded_like_the_server_does() {
+        assert_eq!(query_escape("Az09-_.~"), "Az09-_.~");
+        assert_eq!(query_escape("a b+c*d"), "a+b%2Bc%2Ad");
+        assert_eq!(query_escape("é/?&={}"), "%C3%A9%2F%3F%26%3D%7B%7D");
+        let seen = sent_as(RequestDoc {
+            url: "/s".into(),
+            params: vec![kv("a~b", "c*d", true)],
+            ..RequestDoc::new_local("t")
+        });
+        assert_eq!(seen.target, "/s?a~b=c%2Ad");
+    }
+
+    /// Issue #62's cases for "Encode URL" off: nothing is encoded, decoded,
+    /// sorted or dropped.
+    #[test]
+    fn with_encode_url_off_the_query_is_sent_as_written() {
+        let on = |k: &str, v: &str| kv(k, v, true);
+        let none = || auth("none");
+        let cases: Vec<(&str, &str, Vec<Kv>, Auth, &str)> = vec![
+            (
+                "encoded values kept",
+                "?q=a%20b&x=1%262",
+                vec![],
+                none(),
+                "q=a%20b&x=1%262",
+            ),
+            (
+                "order, invalid encoding, semicolon, flag, empty pairs",
+                "?b=2&a=%zz&c=1;d&flag&&e=+",
+                vec![],
+                none(),
+                "b=2&a=%zz&c=1;d&flag&&e=+",
+            ),
+            (
+                "rows follow as written, in row order",
+                "?b=2",
+                vec![on("q", "a%20b"), on("c", "1+2"), on("d", "x&y=z")],
+                none(),
+                "b=2&q=a%20b&c=1+2&d=x&y=z",
+            ),
+            (
+                "a row the URL carries, as written, is sent once",
+                "?q=a%20b&flag&a=1",
+                vec![on("q", "a%20b"), on("flag", ""), on("a", "2")],
+                none(),
+                "q=a%20b&flag&a=1&a=2",
+            ),
+            (
+                "rows are compared as written, not decoded",
+                "?q=a%20b",
+                vec![on("q", "a+b")],
+                none(),
+                "q=a%20b&q=a+b",
+            ),
+            (
+                "disabled and keyless rows are left out",
+                "",
+                vec![kv("off", "x", false), on("", "y"), on("a", "1")],
+                none(),
+                "a=1",
+            ),
+            (
+                "API key is added last, as written",
+                "?q=a%20b",
+                vec![on("z", "%2F")],
+                query_auth("api_key", "s%201"),
+                "q=a%20b&z=%2F&api_key=s%201",
+            ),
+            (
+                "API key replaces its key in place, the rest untouched",
+                "?q=a%20b&api_key=old&x=1%262&api_key=older",
+                vec![on("api_key", "row")],
+                query_auth("api_key", "new"),
+                "q=a%20b&api_key=new&x=1%262",
+            ),
+        ];
+        for (name, query, params, auth, want) in cases {
+            let mut doc = encode_off(&format!("/v1/users{query}"), params);
+            doc.auth = auth;
+            assert_eq!(
+                curl(&doc),
+                format!("curl -X GET '/v1/users?{want}'"),
+                "{name}"
+            );
+            assert_eq!(sent_as(doc).target, format!("/v1/users?{want}"), "{name}");
+        }
+    }
+
+    #[test]
+    fn with_encode_url_off_what_cannot_be_sent_as_written_is_an_error() {
+        let server = TestServer::echo();
+        let url = |rest: &str| format!("{}{rest}", server.url);
+        let on = |k: &str, v: &str| kv(k, v, true);
+        let cases: Vec<(RequestDoc, &str)> = vec![
+            (encode_off(&url("/s?q=a b"), vec![]), "a space"),
+            (encode_off(&url("/a b"), vec![]), "a space"),
+            (encode_off(&url("/s"), vec![on("q", "a b")]), "a space"),
+            (encode_off(&url("/s"), vec![on("q", "caf\u{e9}")]), "é"),
+            (encode_off(&url("/s?q=a\tb"), vec![]), "control character"),
+            (encode_off(&url("/s"), vec![on("q", "a#b")]), "#"),
+            (
+                encode_off(&url("/s?q=\"a\""), vec![]),
+                "the character \" in it",
+            ),
+            (encode_off(&url("/s?q=\"a\""), vec![]), "(%22)"),
+            (
+                RequestDoc {
+                    auth: query_auth("api key", "x"),
+                    ..encode_off(&url("/s"), vec![])
+                },
+                "a space",
+            ),
+        ];
+        for (doc, what) in cases {
+            let e = send(&doc).unwrap_err().to_string();
+            assert!(e.contains("\"Encode URL automatically\" is off"), "{e}");
+            assert!(e.contains(what), "{what}: {e}");
+            assert!(e.contains("turn the setting on"), "{e}");
+        }
+        assert_eq!(server.pending(), 0, "nothing malformed is sent");
+        // The same request goes out once the setting is back on.
+        let mut doc = encode_off(&url("/s?q=a b"), vec![on("r", "c d")]);
+        doc.extra
+            .insert("settings".into(), serde_json::json!({ "encodeURL": true }));
+        send(&doc).unwrap();
+        assert_eq!(server.seen().target, "/s?q=a%20b&r=c+d");
     }
 
     // ----- Copy as cURL -----
