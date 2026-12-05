@@ -207,6 +207,18 @@ jobs:
           tools="$RUNNER_TOOL_CACHE/cargo-tools"
           echo "$tools/bin" >> "$GITHUB_PATH"
           PATH="$tools/bin:$PATH" command -v cargo-packager >/dev/null || cargo install --locked --root "$tools" cargo-packager
+      # cargo-packager downloads AppRun once, saves it as 0764 and copies it into
+      # the AppImage. appimagetool now refuses an AppRun that not everyone can
+      # run (it needs 0755), so put it in cargo-packager's folder first, with
+      # the right mode; cargo-packager keeps a file that is already there.
+      - name: AppRun for the AppImage, runnable by everyone
+        if: runner.os == 'Linux'
+        run: |
+          dir="$HOME/.cache/.cargo-packager/AppImage" arch="$(uname -m)"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "$dir/AppRun-$arch" \
+            "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
+          chmod 755 "$dir/AppRun-$arch"
       # Code signing: add the Apple Developer ID / Windows signing secrets and
       # the matching cargo-packager settings before shipping to customers.
       # Unsigned builds work but show "unidentified developer" warnings.
