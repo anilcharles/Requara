@@ -163,6 +163,10 @@
   scrollbar-width: thin;
   scrollbar-color: var(--rq-line2) transparent;
 }
+/* A Select's list is at least as wide as its field, and never under the menu floor. */
+.rq-menu--match {
+  min-width: max(190px, var(--radix-dropdown-menu-trigger-width));
+}
 .rq-menu-item {
   display: flex;
   align-items: center;

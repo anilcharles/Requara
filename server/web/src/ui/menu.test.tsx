@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Menu } from "./index";
-import { Popconfirm, Select } from "./kit";
+import { Dropdown, Popconfirm, Select } from "./kit";
 import css from "./ui.css?raw";
 
 // jsdom has no layout, so these tests guard the hook the scroll rule depends on:
@@ -44,5 +44,35 @@ describe("long menus scroll inside the window", () => {
     const pop = screen.getByText("Delete it?").closest(".rq-menu");
     expect(pop).not.toBeNull();
     expect(pop!.matches(SCROLL_SELECTOR)).toBe(false);
+  });
+});
+
+describe("a Select's menu is as wide as its field", () => {
+  const MATCH_SELECTOR = ".rq-menu--match";
+
+  it("is at least the trigger's width, and keeps the 190px floor under a narrow one", () => {
+    expect(rule(MATCH_SELECTOR)).toContain("min-width: max(190px, var(--radix-dropdown-menu-trigger-width))");
+  });
+
+  it("applies to Select", () => {
+    render(<Select placeholder="Pick" options={[{ value: 1, label: "One" }]} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Pick" }), { key: "Enter" });
+    expect(screen.getByRole("menu").matches(MATCH_SELECTOR)).toBe(true);
+  });
+
+  it("leaves other menus at their own width", () => {
+    render(<Menu trigger={<button type="button">Open</button>} items={[{ key: "a", label: "A" }]} onSelect={() => {}} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Open" }), { key: "Enter" });
+    expect(screen.getByRole("menu").matches(MATCH_SELECTOR)).toBe(false);
+  });
+
+  it("leaves Dropdown at its own width", () => {
+    render(
+      <Dropdown menu={{ items: [{ key: "a", label: "A" }] }}>
+        <button type="button">More</button>
+      </Dropdown>,
+    );
+    fireEvent.keyDown(screen.getByRole("button", { name: "More" }), { key: "Enter" });
+    expect(screen.getByRole("menu").matches(MATCH_SELECTOR)).toBe(false);
   });
 });

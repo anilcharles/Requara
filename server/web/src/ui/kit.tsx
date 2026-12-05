@@ -436,6 +436,7 @@ export function Select({ value, onChange, options = [], placeholder, disabled, s
   const cur = opts.find((o) => o.value === value);
   return (
     <KitMenu
+      matchTrigger
       trigger={
         <button
           type="button"
