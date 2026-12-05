@@ -181,3 +181,5 @@ Database migrations run when the API starts.
   People can create their own workspaces unless an admin turns that off.
 - `REQUARA_ALLOW_PRIVATE_NETWORK=true` lets the request runner call internal addresses. Only turn
   it on when your APIs are internal: it lets every user reach anything this server can.
+
+<!-- test a -->
