@@ -154,6 +154,10 @@ fn ring(el: Stateful<Div>, handle: &FocusHandle, surface: Hsla) -> Stateful<Div>
         .focus_visible(move |s| s.shadow(vec![shadow(focus, 4.), shadow(surface, 2.)]))
 }
 
+/// The space between two words of release notes, at 13px: the mockup's lines
+/// are 14 shorter over 9 spaces than they were with 3.5.
+const WORD_GAP: f32 = 2.;
+
 fn body(text: impl Into<SharedString>, p: &Pal) -> Div {
     div()
         .text_size(fs())
@@ -820,6 +824,9 @@ impl RequaraApp {
         let mut line = h_flex()
             .flex_wrap()
             .items_baseline()
+            // The space between words. A gap, not a margin on each word, so a
+            // wrapped line starts level with the first one.
+            .gap_x(px(WORD_GAP))
             .text_size(fs())
             .line_height(px(18.));
         // Words that touch, like "(" "#52" ")", stay together on a line.
@@ -859,7 +866,7 @@ impl RequaraApp {
                     Some(g) if !space => g.child(atom),
                     Some(g) => {
                         line = line.child(g);
-                        new_group().ml(px(3.5)).child(atom)
+                        new_group().child(atom)
                     }
                     None => new_group().child(atom),
                 });
@@ -891,7 +898,7 @@ impl RequaraApp {
                         div()
                             .flex_none()
                             .w(px(18.))
-                            .pl(px(5.))
+                            .pl(px(1.5))
                             .line_height(px(18.))
                             .text_color(p.mute)
                             .child("•"),
@@ -909,8 +916,8 @@ impl RequaraApp {
         let scroll = u.notes_scroll.clone();
         let box_ = div()
             .id("update-notes")
-            // The limit applies inside the 1px edge; the padding is on the list.
-            .max_h(px(max_h - 2.))
+            // The limit includes the 1px edge; the padding is on the list.
+            .max_h(px(max_h))
             .overflow_y_scroll()
             .track_scroll(&u.notes_scroll)
             .rounded(px(8.))
@@ -1068,7 +1075,18 @@ impl RequaraApp {
                     .gap(px(8.))
                     .flex_wrap()
                     .child(chip(current, false, dark, p))
-                    .child(div().text_color(p.mute).child("→"))
+                    // Sized to the mockup's arrow: 11.4 from chip gap to chip
+                    // gap, the stroke about 9.6 wide.
+                    .child(
+                        h_flex()
+                            .flex_none()
+                            .justify_center()
+                            .w(px(11.4))
+                            .text_size(px(15.5))
+                            .line_height(px(18.))
+                            .text_color(p.mute)
+                            .child("→"),
+                    )
                     .child(chip(&version, true, dark, p))
                     .child(spacer())
                     .child(hint(meta, p));
