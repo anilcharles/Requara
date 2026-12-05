@@ -8,10 +8,12 @@ import (
 // Limits on how long a client may hold a connection.
 //
 //   - headerTimeout: the request line and headers.
-//   - readTimeout: the whole request, headers and body. The largest body the
-//     API accepts is 16 MB; in ten minutes that needs about 27 KB/s
-//     (220 kbit/s), slower than any link a person would upload a file over.
-//     A body that stalls or trickles is ended when the time is up.
+//   - readTimeout: the whole request, headers and body. The largest bodies
+//     the API accepts are 5 MB of JSON and a 10 MB file on the multipart
+//     import. Ten minutes also covers the 16 MB cap that pull request #111
+//     brings: that needs about 27 KB/s (220 kbit/s), slower than any link a
+//     person would upload a file over. A body that stalls or trickles is
+//     ended when the time is up.
 //   - idleTimeout: a keep-alive connection waiting for its next request.
 //     Browsers and the desktop app reconnect without noticing.
 //

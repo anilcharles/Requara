@@ -37,9 +37,11 @@ func TestHTTPServerLimits(t *testing.T) {
 	if cfg.WriteTimeout != 0 {
 		t.Errorf("WriteTimeout %s would cut long sends and the mock-call stream", cfg.WriteTimeout)
 	}
-	// 16 MB, the largest body, at 256 kbit/s (32 KB/s).
+	// 16 MB at 256 kbit/s (32 KB/s). Today's largest bodies are smaller (5 MB
+	// of JSON, a 10 MB file on the multipart import); 16 MB is the cap that
+	// pull request #111 brings, so the limit must already cover it.
 	if need := 16 << 20 / (32 << 10) * time.Second; cfg.ReadTimeout < need {
-		t.Errorf("ReadTimeout %s is too short for the largest upload on a slow link (%s)", cfg.ReadTimeout, need)
+		t.Errorf("ReadTimeout %s is too short for a 16 MB upload on a slow link (%s)", cfg.ReadTimeout, need)
 	}
 }
 
