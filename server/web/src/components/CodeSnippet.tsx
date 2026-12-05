@@ -10,7 +10,15 @@ import CodeEditor from "./CodeEditor";
 type Lang = "curl" | "fetch" | "python" | "go" | "httpie";
 
 function parts(r: RequestDoc) {
-  const qs = r.params.filter((p) => p.enabled && p.key).map((p) => `${encodeURIComponent(p.key)}=${encodeURIComponent(p.value)}`);
+  // Like the send path: a row the URL's own query already has (same key and
+  // value) is written once.
+  const inUrl = new Set((r.url.split("#")[0].split("?")[1] ?? "").split("&").filter(Boolean).map((kv) => {
+    const i = kv.indexOf("=");
+    return i < 0 ? `${decodeQuery(kv)}=` : `${decodeQuery(kv.slice(0, i))}=${decodeQuery(kv.slice(i + 1))}`;
+  }));
+  const qs = r.params
+    .filter((p) => p.enabled && p.key && !inUrl.has(`${p.key}=${p.value}`))
+    .map((p) => `${encodeURIComponent(p.key)}=${encodeURIComponent(p.value)}`);
   let url = r.url + (qs.length ? (r.url.includes("?") ? "&" : "?") + qs.join("&") : "");
   const headers: [string, string][] = r.headers.filter((h) => h.enabled && h.key).map((h) => [h.key, h.value]);
   const a = r.auth;
@@ -32,6 +40,16 @@ function parts(r: RequestDoc) {
   }
   const form = r.bodyMode === "form-data" ? r.formData.filter((f) => f.enabled && f.key) : [];
   return { url, headers, body, form };
+}
+
+// Decodes a query key or value the way the server reads it; text that isn't
+// valid percent-encoding is kept as typed.
+function decodeQuery(s: string): string {
+  try {
+    return decodeURIComponent(s.replace(/\+/g, " "));
+  } catch {
+    return s;
+  }
 }
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
