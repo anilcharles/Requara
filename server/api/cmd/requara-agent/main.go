@@ -81,13 +81,26 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:47321", "where to listen (keep it on 127.0.0.1)")
 	renew := flag.Bool("new-token", false, "make a new pairing token")
 	flag.Parse()
-	if !strings.HasPrefix(*addr, "127.0.0.1:") && !strings.HasPrefix(*addr, "localhost:") && !strings.HasPrefix(*addr, "[::1]:") {
+	if !localOnly(*addr) {
 		log.Fatal("requara-agent only listens on this computer (127.0.0.1)")
 	}
 	token, err := loadToken(*renew)
 	if err != nil {
 		log.Fatal(err)
 	}
+	srv := &http.Server{Addr: *addr, Handler: handler(token), ReadHeaderTimeout: 10 * time.Second}
+	fmt.Printf("Requara agent listening on http://%s\n\nPairing token (paste it in Requara → Preferences → Local agent):\n\n  %s\n\n", *addr, token)
+	log.Fatal(srv.ListenAndServe())
+}
+
+// localOnly reports whether addr is on this computer's loopback interface.
+func localOnly(addr string) bool {
+	return strings.HasPrefix(addr, "127.0.0.1:") || strings.HasPrefix(addr, "localhost:") || strings.HasPrefix(addr, "[::1]:")
+}
+
+// handler is the agent's HTTP API: /health for anyone, /send for pages that
+// hold the pairing token.
+func handler(token string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
 		cors(w, r)
@@ -116,9 +129,7 @@ func main() {
 		}
 		_ = json.NewEncoder(w).Encode(send(in))
 	})
-	srv := &http.Server{Addr: *addr, Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	fmt.Printf("Requara agent listening on http://%s\n\nPairing token (paste it in Requara → Preferences → Local agent):\n\n  %s\n\n", *addr, token)
-	log.Fatal(srv.ListenAndServe())
+	return mux
 }
 
 // cors lets any page talk to the agent; only paired pages (with the token) can send.
