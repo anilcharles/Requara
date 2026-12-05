@@ -932,8 +932,7 @@ impl RequaraApp {
         let list = v_flex()
             .w(px(240.))
             .flex_none()
-            // Half a pixel more than the web's 4: measured against the web.
-            .p(px(4.5))
+            .p(px(4.))
             .rounded_lg()
             .border_1()
             .border_color(border)
@@ -943,9 +942,11 @@ impl RequaraApp {
                 h_flex()
                     .id(SharedString::from(format!("env-row-{}", e.id)))
                     .h(px(36.))
-                    .pl(px(13.))
+                    // The web's `0 12px` and 10px gap; the count's glyphs sit half a
+                    // pixel further in than the web's, hence the right side.
+                    .pl(px(12.))
                     .pr(px(11.5))
-                    .gap(px(11.))
+                    .gap(px(10.))
                     .rounded_md()
                     .text_sm()
                     .when(active, |d| {
@@ -979,24 +980,16 @@ impl RequaraApp {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(pl.dim)
                     .child(div().w(px(44.)).flex_none())
-                    // Left insets measured against the web's header labels.
+                    // The web's `0 12px`, in pixels: `px_3()` follows the rem size.
                     .child(
                         div()
                             .w(px(VAR_COL))
                             .flex_none()
-                            .pl(px(14.))
-                            .pr_3()
+                            .px(px(12.))
                             .child("Variable"),
                     )
-                    .child(div().flex_1().pl(px(14.)).pr_3().child("Value"))
-                    .child(
-                        div()
-                            .w(px(140.))
-                            .flex_none()
-                            .pl(px(13.))
-                            .pr_3()
-                            .child("Type"),
-                    )
+                    .child(div().flex_1().px(px(12.)).child("Value"))
+                    .child(div().w(px(140.)).flex_none().px(px(12.)).child("Type"))
                     .child(div().w(px(40.)).flex_none());
                 let body =
                     rows.iter().enumerate().map(|(i, r)| {
@@ -1180,7 +1173,8 @@ impl RequaraApp {
                     .clone()
                     .map(|n| div().text_sm().text_color(t.danger).child(n)),
             )
-            .child(h_flex().items_start().gap_4().child(list).child(table))
+            // The web's 16px, in pixels: `gap_4()` follows the rem size and came out at 15.
+            .child(h_flex().items_start().gap(px(16.)).child(list).child(table))
             .into_any_element()
     }
 
@@ -1447,7 +1441,7 @@ impl RequaraApp {
 /// The Variable column of the Environments table, as on the web (200px).
 const VAR_COL: f32 = 200.;
 /// Left inset of a cell's text in that table: 10px left of its header label.
-const CELL_INSET: f32 = 2.;
+const CELL_INSET: f32 = 1.;
 
 /// Title and subtitle on the left; add the page's buttons with `.child()`.
 fn page_header(title: &str, subtitle: &str, muted: Hsla) -> Div {
