@@ -932,7 +932,8 @@ impl RequaraApp {
         let list = v_flex()
             .w(px(240.))
             .flex_none()
-            .p_1()
+            // Half a pixel more than the web's 4: measured against the web.
+            .p(px(4.5))
             .rounded_lg()
             .border_1()
             .border_color(border)
@@ -942,8 +943,9 @@ impl RequaraApp {
                 h_flex()
                     .id(SharedString::from(format!("env-row-{}", e.id)))
                     .h(px(36.))
-                    .px_3()
-                    .gap_2p5()
+                    .pl(px(13.))
+                    .pr(px(11.5))
+                    .gap(px(11.))
                     .rounded_md()
                     .text_sm()
                     .when(active, |d| {
@@ -977,9 +979,24 @@ impl RequaraApp {
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(pl.dim)
                     .child(div().w(px(44.)).flex_none())
-                    .child(div().w(px(VAR_COL)).flex_none().px_3().child("Variable"))
-                    .child(div().flex_1().px_3().child("Value"))
-                    .child(div().w(px(140.)).flex_none().px_3().child("Type"))
+                    // Left insets measured against the web's header labels.
+                    .child(
+                        div()
+                            .w(px(VAR_COL))
+                            .flex_none()
+                            .pl(px(14.))
+                            .pr_3()
+                            .child("Variable"),
+                    )
+                    .child(div().flex_1().pl(px(14.)).pr_3().child("Value"))
+                    .child(
+                        div()
+                            .w(px(140.))
+                            .flex_none()
+                            .pl(px(13.))
+                            .pr_3()
+                            .child("Type"),
+                    )
                     .child(div().w(px(40.)).flex_none());
                 let body =
                     rows.iter().enumerate().map(|(i, r)| {
@@ -1120,11 +1137,11 @@ impl RequaraApp {
                             ),
                     )
                     .child(v_flex().rounded_lg().border_1().border_color(border).overflow_hidden().child(head).children(body))
-                    .child(alert_warning(
+                    .child(div().pt(px(1.)).child(alert_warning(
                         // The web's wording, with "this app" where the web says "the browser".
                         "Secret values are encrypted with OpenBao Transit and never sent back to this app, written to history, or included in shared links.",
                         &pl,
-                    ))
+                    )))
                     .into_any_element()
             }
             (_, Load::Failed(e), _) => note(e.clone(), t.danger).into_any_element(),
