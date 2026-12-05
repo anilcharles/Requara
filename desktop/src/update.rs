@@ -12,7 +12,8 @@ use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Duration;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde::Deserialize;
@@ -23,11 +24,37 @@ pub const REPO: &str = "anilcharles/Requara";
 /// Desktop releases are tagged `desktop-vX.Y.Z` (the server has its own tags).
 const TAG_PREFIX: &str = "desktop-v";
 
-/// For tests only: read the release list from this URL instead of GitHub.
-/// With it set, plain http downloads are allowed too (a local fixture).
+/// Tests and development builds only: read the release list from this URL
+/// instead of GitHub. With it set, plain http downloads from any host are
+/// allowed too (a local fixture). A release build has no such switch: it is
+/// compiled without it, so nothing in the environment can point a shipped
+/// app at another release list.
+#[cfg(any(test, debug_assertions))]
 pub const ENV_RELEASES_URL: &str = "REQUARA_UPDATE_RELEASES_URL";
-/// For tests only: replace this app bundle or AppImage instead of the running one.
+/// Tests and development builds only: replace this app bundle or AppImage
+/// instead of the running one. Compiled out of release builds as well.
+#[cfg(any(test, debug_assertions))]
 pub const ENV_TARGET: &str = "REQUARA_UPDATE_TARGET";
+
+/// How long connecting to a server may take.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+/// How long a download may go without a single byte arriving.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// How often a waiting download looks at its cancel flag.
+const TICK: Duration = Duration::from_millis(200);
+/// The most a download may be when the release does not say its size.
+const MAX_DOWNLOAD: u64 = 1024 * 1024 * 1024;
+/// Redirects followed for one request. GitHub uses one.
+const MAX_REDIRECTS: usize = 5;
+/// Files of an update that have not changed for this long belong to a run
+/// that crashed, not to one under way.
+const STALE_AFTER: Duration = Duration::from_secs(60 * 60);
+
+/// The system tools the macOS install uses, by full path: a program of the
+/// same name earlier on `PATH` is never run in their place.
+const CODESIGN: &str = "/usr/bin/codesign";
+const HDIUTIL: &str = "/usr/bin/hdiutil";
+const DITTO: &str = "/usr/bin/ditto";
 
 // ----- versions -----
 
@@ -151,32 +178,120 @@ pub fn newest_release(json: &str) -> Result<Option<Release>> {
         .max_by_key(|r| r.version))
 }
 
-/// Where the release list is read from.
-pub fn releases_url() -> String {
-    std::env::var(ENV_RELEASES_URL)
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| format!("https://api.github.com/repos/{REPO}/releases?per_page=100"))
+/// Where releases come from. A release build only has `GitHub`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Source {
+    /// The repository's releases on GitHub: https only, downloads only from
+    /// this repository's release files, redirects only to GitHub's hosts.
+    GitHub,
+    /// Tests and development builds only: a release list at this URL, with
+    /// downloads from wherever it says (a local fixture over plain http).
+    #[cfg(any(test, debug_assertions))]
+    Fixture(String),
 }
 
-/// True when the test override is set, which also allows plain http downloads.
-pub fn is_test_source() -> bool {
-    std::env::var_os(ENV_RELEASES_URL).is_some_and(|s| !s.is_empty())
+impl Source {
+    /// GitHub, unless a test or development build is pointed at a fixture.
+    pub fn current() -> Self {
+        #[cfg(any(test, debug_assertions))]
+        if let Some(url) = std::env::var(ENV_RELEASES_URL)
+            .ok()
+            .filter(|s| !s.is_empty())
+        {
+            return Source::Fixture(url);
+        }
+        Source::GitHub
+    }
+
+    /// Where the release list is read from.
+    pub fn releases_url(&self) -> String {
+        match self {
+            // The newest 100 releases of all components (server and desktop
+            // share the list). The newest desktop release is always among
+            // them unless 100 server releases come out after it; page through
+            // the list if that ever becomes possible.
+            Source::GitHub => {
+                format!("https://api.github.com/repos/{REPO}/releases?per_page=100")
+            }
+            #[cfg(any(test, debug_assertions))]
+            Source::Fixture(url) => url.clone(),
+        }
+    }
+
+    /// Whether the GitHub-only rules apply.
+    fn strict(&self) -> bool {
+        matches!(self, Source::GitHub)
+    }
 }
 
-fn http(timeout: Option<Duration>) -> Result<reqwest::blocking::Client> {
-    Ok(reqwest::blocking::Client::builder()
+/// Whether `url` is https on the standard port, without a user name or
+/// password in it.
+fn plain_https(url: &url::Url) -> bool {
+    url.scheme() == "https"
+        && url.port_or_known_default() == Some(443)
+        && url.username().is_empty()
+        && url.password().is_none()
+}
+
+/// Whether a redirect to `url` is followed: https to GitHub's own hosts.
+/// GitHub answers a release download on github.com with a redirect to
+/// `release-assets.githubusercontent.com` (checked 2026-12-05; before that
+/// it was `objects.githubusercontent.com`).
+pub fn redirect_allowed(url: &url::Url) -> bool {
+    plain_https(url)
+        && url.host_str().is_some_and(|h| {
+            h == "github.com" || h == "api.github.com" || h.ends_with(".githubusercontent.com")
+        })
+}
+
+/// Fails unless `url` is one of this repository's release files on GitHub:
+/// `https://github.com/<REPO>/releases/download/…`.
+pub fn check_download_url(url: &url::Url) -> Result<()> {
+    if url.scheme() != "https" {
+        bail!("the download address is not https ({url})");
+    }
+    let ours = plain_https(url)
+        && url.host_str() == Some("github.com")
+        && url
+            .path()
+            .strip_prefix(&format!("/{REPO}/releases/download/"))
+            .is_some_and(|rest| !rest.is_empty());
+    if !ours {
+        bail!("the download address is not one of Requara's release files on GitHub ({url})");
+    }
+    Ok(())
+}
+
+fn http(source: &Source, timeout: Option<Duration>) -> Result<reqwest::blocking::Client> {
+    let mut builder = reqwest::blocking::Client::builder()
         .user_agent(concat!("Requara-desktop/", env!("CARGO_PKG_VERSION")))
-        .connect_timeout(Duration::from_secs(15))
-        .timeout(timeout)
-        .build()?)
+        .connect_timeout(CONNECT_TIMEOUT)
+        // A connection whose other end is gone is noticed and closed.
+        .tcp_keepalive(Duration::from_secs(30))
+        .timeout(timeout);
+    if source.strict() {
+        builder = builder
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() > MAX_REDIRECTS {
+                    attempt.error("too many redirects")
+                } else if redirect_allowed(attempt.url()) {
+                    attempt.follow()
+                } else {
+                    let to = attempt.url().host_str().unwrap_or("another address");
+                    let message = format!("redirected to {to}, which is not GitHub");
+                    attempt.error(message)
+                }
+            }));
+    }
+    Ok(builder.build()?)
 }
 
-/// Asks `url` for the release list. Returns the newest desktop release when it
-/// is newer than `current`, and `None` when this copy is up to date.
-pub fn check(url: &str, current: Version) -> Result<Option<Release>> {
-    let body = http(Some(Duration::from_secs(30)))?
-        .get(url)
+/// Asks `source` for the release list. Returns the newest desktop release when
+/// it is newer than `current`, and `None` when this copy is up to date.
+pub fn check(source: &Source, current: Version) -> Result<Option<Release>> {
+    let body = http(source, Some(Duration::from_secs(30)))?
+        .get(source.releases_url())
         .header("Accept", "application/vnd.github+json")
         .send()?
         .error_for_status()?
@@ -276,18 +391,29 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Checks a file's SHA-256 (hex) against GitHub's `digest` field. No digest
-/// means nothing to check; a digest that differs, or one in a form this
-/// build can't check, is an error.
-pub fn verify_digest(expected: Option<&str>, actual_hex: &str) -> Result<()> {
+/// What the dialog says when a release publishes no checksum for its file.
+pub const NO_CHECKSUM: &str = "the release has no checksum, so the download can't be checked";
+
+/// The SHA-256 (hex) in GitHub's `digest` field. A release without one, or
+/// with one in a form this build can't check, is an error: a download that
+/// can't be checked is never installed.
+fn wanted_sha256(expected: Option<&str>) -> Result<&str> {
     let Some(expected) = expected.map(str::trim).filter(|s| !s.is_empty()) else {
-        return Ok(());
+        bail!(NO_CHECKSUM);
     };
     let Some(want) = expected.strip_prefix("sha256:") else {
         bail!(
             "the release's checksum ({expected}) is not SHA-256, so the download can't be checked"
         );
     };
+    Ok(want)
+}
+
+/// Checks a file's SHA-256 (hex) against GitHub's `digest` field. No digest,
+/// a digest that differs, or one in a form this build can't check, is an
+/// error.
+pub fn verify_digest(expected: Option<&str>, actual_hex: &str) -> Result<()> {
+    let want = wanted_sha256(expected)?;
     if !want.eq_ignore_ascii_case(actual_hex) {
         bail!(
             "the download doesn't match the checksum published with the release (expected {want}, got {actual_hex})"
@@ -304,25 +430,80 @@ pub fn download_dir() -> Result<PathBuf> {
         .join("updates"))
 }
 
+/// Removes what earlier downloads left in `dir`: finished files, and the
+/// part files of downloads that stopped without cleaning up. A part file
+/// written to within the last hour is left alone: it may be a download that
+/// is still running (each removes its own file when it ends).
+pub fn clear_downloads(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for path in entries.flatten().map(|e| e.path()) {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.is_dir() {
+            // An empty folder a disk image was mounted on.
+            let _ = fs::remove_dir(&path);
+        } else if path.extension().is_none_or(|e| e != "part") || stale(&meta) {
+            let _ = fs::remove_file(&path);
+        }
+    }
+}
+
+/// Whether a file was last changed long enough ago to be a leftover.
+fn stale(meta: &fs::Metadata) -> bool {
+    meta.modified()
+        .ok()
+        .and_then(|at| at.elapsed().ok())
+        .is_some_and(|age| age >= STALE_AFTER)
+}
+
+/// Counts this process's downloads, so each has its own part file.
+static DOWNLOADS: AtomicU64 = AtomicU64::new(0);
+
+/// A part file no other download uses: `<name>.<pid>-<n>.part`.
+fn part_path(dir: &Path, name: &Path) -> PathBuf {
+    dir.join(format!(
+        "{}.{}-{}.part",
+        name.to_string_lossy(),
+        std::process::id(),
+        DOWNLOADS.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
 /// Downloads `asset` into `dir` and returns the file. The file only exists
-/// under its final name once it is complete and its checksum matched.
+/// under its final name once it is complete and its checksum matched. The
+/// download writes to a part file of its own and removes only that one.
 pub fn download(
     asset: &Asset,
     dir: &Path,
     progress: &Progress,
-    allow_http: bool,
+    source: &Source,
+) -> Result<PathBuf, DownloadError> {
+    download_with(asset, dir, progress, source, READ_TIMEOUT)
+}
+
+/// [`download`], failing when no byte arrives for `idle`.
+fn download_with(
+    asset: &Asset,
+    dir: &Path,
+    progress: &Progress,
+    source: &Source,
+    idle: Duration,
 ) -> Result<PathBuf, DownloadError> {
     let name = Path::new(&asset.name)
         .file_name()
         .map(PathBuf::from)
         .ok_or_else(|| DownloadError::Failed("the release's file has no name".into()))?;
     let dest = dir.join(&name);
-    let part = dir.join(format!("{}.part", name.to_string_lossy()));
-    let result = download_to(asset, &part, progress, allow_http);
+    let part = part_path(dir, &name);
+    let result = download_to(asset, &part, progress, source, idle);
     match result {
-        Ok(()) => fs::rename(&part, &dest)
-            .map(|()| dest)
-            .map_err(|e| DownloadError::Failed(format!("couldn't keep the download: {e}"))),
+        Ok(()) => fs::rename(&part, &dest).map(|()| dest).map_err(|e| {
+            let _ = fs::remove_file(&part);
+            DownloadError::Failed(format!("couldn't keep the download: {e}"))
+        }),
         Err(e) => {
             let _ = fs::remove_file(&part);
             Err(e)
@@ -330,63 +511,152 @@ pub fn download(
     }
 }
 
+/// What the thread talking to the server tells the download.
+enum Received {
+    /// The answer has started; the length it announces, if any.
+    Started(Option<u64>),
+    Bytes(Vec<u8>),
+    End,
+    Failed(String),
+}
+
 fn download_to(
     asset: &Asset,
     part: &Path,
     progress: &Progress,
-    allow_http: bool,
+    source: &Source,
+    idle: Duration,
 ) -> Result<(), DownloadError> {
     let fail = |m: String| DownloadError::Failed(m);
     let url =
         url::Url::parse(&asset.url).map_err(|e| fail(format!("bad download address: {e}")))?;
-    if url.scheme() != "https" && !(allow_http && url.scheme() == "http") {
+    if source.strict() {
+        check_download_url(&url).map_err(|e| fail(format!("{e}")))?;
+    } else if !matches!(url.scheme(), "http" | "https") {
         return Err(fail(format!(
             "the download address is not https ({})",
             asset.url
         )));
+    }
+    // Before anything is fetched: a file that can't be checked is not wanted.
+    wanted_sha256(asset.digest.as_deref()).map_err(|e| fail(format!("{e}")))?;
+    if progress.cancel.load(Ordering::Relaxed) {
+        return Err(DownloadError::Cancelled);
     }
     let host = url.host_str().unwrap_or("the server").to_string();
     if let Some(dir) = part.parent() {
         fs::create_dir_all(dir)
             .map_err(|e| fail(format!("couldn't create {}: {e}", dir.display())))?;
     }
-    let mut resp = http(None)
-        .and_then(|c| Ok(c.get(url).send()?.error_for_status()?))
-        .map_err(|e| fail(format!("{e:#} ({host})")))?;
-    let total = resp
-        .content_length()
-        .filter(|n| *n > 0)
-        .unwrap_or(asset.size);
-    progress.total.store(total, Ordering::Relaxed);
+    let limit = if asset.size > 0 {
+        asset.size
+    } else {
+        MAX_DOWNLOAD
+    };
+    progress.total.store(asset.size, Ordering::Relaxed);
     progress.done.store(0, Ordering::Relaxed);
-
     let mut file =
         fs::File::create(part).map_err(|e| fail(format!("couldn't write the download: {e}")))?;
+
+    // The request and every read block, and a blocked read can't be
+    // interrupted. So they run on a thread of their own, and this one waits
+    // for what it sends: that is where a cancel is seen at once and where a
+    // connection gone quiet runs out of time. A thread left blocked ends when
+    // its connection does; nothing it sends after this returns is used.
+    let client = http(source, None).map_err(|e| fail(format!("{e:#} ({host})")))?;
+    let (tx, rx) = mpsc::sync_channel::<Received>(8);
+    std::thread::Builder::new()
+        .name("requara-update-download".into())
+        .spawn(move || {
+            let sent = client
+                .get(url)
+                .send()
+                .and_then(reqwest::blocking::Response::error_for_status);
+            let mut resp = match sent {
+                Ok(resp) => resp,
+                Err(e) => {
+                    let e = anyhow::Error::from(e);
+                    let _ = tx.send(Received::Failed(format!("{e:#}")));
+                    return;
+                }
+            };
+            if tx.send(Received::Started(resp.content_length())).is_err() {
+                return;
+            }
+            let mut buf = vec![0u8; 64 * 1024];
+            loop {
+                let message = match resp.read(&mut buf) {
+                    Ok(0) => Received::End,
+                    Ok(n) => Received::Bytes(buf[..n].to_vec()),
+                    Err(e) => Received::Failed(e.to_string()),
+                };
+                let last = !matches!(message, Received::Bytes(_));
+                if tx.send(message).is_err() || last {
+                    return;
+                }
+            }
+        })
+        .map_err(|e| fail(format!("couldn't start the download: {e}")))?;
+
     let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 64 * 1024];
     let mut done = 0u64;
+    let mut total = asset.size;
+    let mut started = false;
+    let mut heard = Instant::now();
     loop {
         if progress.cancel.load(Ordering::Relaxed) {
             return Err(DownloadError::Cancelled);
         }
-        let n = resp.read(&mut buf).map_err(|e| {
-            fail(format!(
-                "{e} after {} of {} MB ({host})",
-                megabytes(done),
-                megabytes(total)
-            ))
-        })?;
-        if n == 0 {
-            break;
+        let so_far = |done: u64| format!("{} of {} MB", megabytes(done), megabytes(total));
+        let received = match rx.recv_timeout(TICK) {
+            Ok(received) => received,
+            Err(mpsc::RecvTimeoutError::Timeout) if heard.elapsed() < idle => continue,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                let quiet = idle.as_secs();
+                return Err(fail(if started {
+                    format!(
+                        "no data for {quiet} seconds after {} ({host})",
+                        so_far(done)
+                    )
+                } else {
+                    format!("no answer for {quiet} seconds ({host})")
+                }));
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                return Err(fail(format!(
+                    "the download stopped after {} ({host})",
+                    so_far(done)
+                )));
+            }
+        };
+        heard = Instant::now();
+        match received {
+            Received::Started(length) => {
+                started = true;
+                total = length.filter(|n| *n > 0).unwrap_or(asset.size);
+                progress.total.store(total, Ordering::Relaxed);
+            }
+            Received::Bytes(bytes) => {
+                done += bytes.len() as u64;
+                // More than the release says is not the release's file.
+                if done > limit {
+                    return Err(fail(format!(
+                        "the download is larger than the release says ({} MB) ({host})",
+                        megabytes(limit)
+                    )));
+                }
+                hasher.update(&bytes);
+                file.write_all(&bytes)
+                    .map_err(|e| fail(format!("couldn't write the download: {e}")))?;
+                progress.done.store(done, Ordering::Relaxed);
+            }
+            Received::End => break,
+            Received::Failed(e) if started => {
+                return Err(fail(format!("{e} after {} ({host})", so_far(done))));
+            }
+            Received::Failed(e) => return Err(fail(format!("{e} ({host})"))),
         }
-        hasher.update(&buf[..n]);
-        file.write_all(&buf[..n])
-            .map_err(|e| fail(format!("couldn't write the download: {e}")))?;
-        done += n as u64;
-        progress.done.store(done, Ordering::Relaxed);
     }
-    file.flush()
-        .map_err(|e| fail(format!("couldn't write the download: {e}")))?;
     if asset.size > 0 && done != asset.size {
         return Err(fail(format!(
             "the download stopped after {} of {} MB ({host})",
@@ -395,7 +665,11 @@ fn download_to(
         )));
     }
     verify_digest(asset.digest.as_deref(), &hex(&hasher.finalize()))
-        .map_err(|e| fail(format!("{e}")))
+        .map_err(|e| fail(format!("{e}")))?;
+    // On the disk before it gets its final name.
+    file.flush()
+        .and_then(|()| file.sync_all())
+        .map_err(|e| fail(format!("couldn't write the download: {e}")))
 }
 
 /// Bytes as megabytes with one decimal, like the release page: `42.6`.
@@ -433,6 +707,7 @@ pub enum Installed {
 /// The copy of the app an update replaces: the running app bundle on macOS,
 /// the AppImage file on Linux.
 pub fn install_target(platform: Platform) -> Result<PathBuf> {
+    #[cfg(any(test, debug_assertions))]
     if let Some(t) = std::env::var_os(ENV_TARGET).filter(|s| !s.is_empty()) {
         return Ok(PathBuf::from(t));
     }
@@ -548,6 +823,43 @@ fn swap_in(staged: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Removes what an update that crashed left beside `target`: a copy in
+/// progress (`.Requara.app.update-<pid>`), a replaced copy (`.old-<pid>`) or
+/// a write probe. Only this module's own names are touched, and only ones
+/// that have not changed for an hour, so another running copy's update is
+/// left alone. Nothing is removed when `target` itself is missing: a
+/// replaced copy may then be the only one there is.
+pub fn clean_leftovers(target: &Path) {
+    let Some((dir, name)) = target.parent().zip(target.file_name()) else {
+        return;
+    };
+    if !target.exists() {
+        return;
+    }
+    let prefix = format!(".{}.", name.to_string_lossy());
+    let own = std::process::id().to_string();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        let Some((tag, pid)) = file
+            .to_str()
+            .and_then(|f| f.strip_prefix(&prefix))
+            .and_then(|rest| rest.split_once('-'))
+        else {
+            continue;
+        };
+        let ours = matches!(tag, "update" | "old" | "probe")
+            && !pid.is_empty()
+            && pid.bytes().all(|b| b.is_ascii_digit());
+        let path = entry.path();
+        if ours && pid != own && fs::symlink_metadata(&path).is_ok_and(|m| stale(&m)) {
+            remove_any(&path);
+        }
+    }
+}
+
 fn remove_any(p: &Path) {
     if p.is_dir() && !p.is_symlink() {
         let _ = fs::remove_dir_all(p);
@@ -606,20 +918,47 @@ pub fn parse_team(codesign_output: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-/// The team that signed the app bundle at `app`, if any.
-fn team_of(app: &Path) -> Option<String> {
-    let out = Command::new("codesign").arg("-dv").arg(app).output().ok()?;
+/// The signing team from one run of `codesign -dv`: whether it succeeded
+/// and what it printed. `Ok(None)` is a copy known to have no team (ad-hoc
+/// signed, or not signed at all). Anything that can't be read that way is an
+/// error, so "couldn't find out" is never taken for "no team".
+pub fn team_from(succeeded: bool, codesign_output: &str) -> Result<Option<String>> {
+    if succeeded {
+        if !codesign_output.contains("TeamIdentifier=") {
+            bail!("codesign did not say who signed the copy");
+        }
+        Ok(parse_team(codesign_output))
+    } else if codesign_output.contains("not signed at all") {
+        Ok(None)
+    } else {
+        bail!("codesign failed: {}", codesign_output.trim());
+    }
+}
+
+/// The team that signed the app bundle at `app`, if any, as `codesign` (the
+/// program at that path) reports it.
+fn team_of(codesign: &str, app: &Path) -> Result<Option<String>> {
+    let out = Command::new(codesign)
+        .arg("-dv")
+        .arg(app)
+        .output()
+        .with_context(|| format!("couldn't run {codesign}"))?;
     // codesign describes the signature on stderr.
-    parse_team(&String::from_utf8_lossy(&out.stderr))
+    team_from(out.status.success(), &String::from_utf8_lossy(&out.stderr))
 }
 
 /// Whether the signature of the bundle at `app` is present and intact.
-fn signature_holds(app: &Path) -> bool {
-    Command::new("codesign")
+fn signature_holds(codesign: &str, app: &Path) -> bool {
+    Command::new(codesign)
         .args(["--verify", "--deep", "--strict"])
         .arg(app)
         .output()
         .is_ok_and(|o| o.status.success())
+}
+
+/// Whether `p` is a real folder, not a link to one.
+fn real_dir(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
 }
 
 /// macOS: mounts the disk image, copies its app beside the installed bundle
@@ -627,16 +966,33 @@ fn signature_holds(app: &Path) -> bool {
 /// An update signed differently from an installed copy that has a signing
 /// team is not put in place: the error is [`SignedDifferently`].
 fn install_dmg(dmg: &Path, target: &Path) -> Result<()> {
+    install_dmg_using(dmg, target, CODESIGN)
+}
+
+/// [`install_dmg`], asking the program at `codesign` about signatures.
+fn install_dmg_using(dmg: &Path, target: &Path, codesign: &str) -> Result<()> {
     if target.extension().is_none_or(|e| e != "app") {
         bail!("{} is not an app bundle", target.display());
     }
     check_writable(target)?;
+    // First, and before anything is mounted: who signed the installed copy.
+    // When that can't be found out, the copy is not replaced.
+    let installed_team = if target.exists() {
+        team_of(codesign, target).with_context(|| {
+            format!(
+                "Requara couldn't check how the installed copy at {} is signed, so it was not replaced",
+                target.display()
+            )
+        })?
+    } else {
+        None
+    };
     let staged = sibling(target, "update")?;
     let mount = dmg.with_extension("mount");
     remove_any(&staged);
     let _ = fs::create_dir_all(&mount);
     run(
-        Command::new("hdiutil")
+        Command::new(HDIUTIL)
             .args([
                 "attach",
                 "-nobrowse",
@@ -649,33 +1005,37 @@ fn install_dmg(dmg: &Path, target: &Path) -> Result<()> {
         "opening the disk image",
     )?;
     let result = (|| {
+        // A real folder: a link in the image could name any folder on this
+        // computer, and its contents would be copied in as the app.
         let app = fs::read_dir(&mount)?
             .filter_map(|e| e.ok())
             .map(|e| e.path())
-            .find(|p| p.extension().is_some_and(|e| e == "app") && p.is_dir())
+            .find(|p| p.extension().is_some_and(|e| e == "app") && real_dir(p))
             .ok_or_else(|| anyhow!("the disk image has no app in it"))?;
-        if !app.join("Contents").join("MacOS").is_dir() {
+        let contents = app.join("Contents");
+        if !real_dir(&contents) || !real_dir(&contents.join("MacOS")) {
             bail!("the app in the disk image is incomplete");
         }
         // ditto keeps symlinks, permissions and extended attributes.
         run(
-            Command::new("ditto").arg(&app).arg(&staged),
+            Command::new(DITTO).arg(&app).arg(&staged),
             "copying the new app",
         )?;
         // Decided here, after the download: only the copy itself says how it
-        // is signed. Only an installed copy with a team needs the checks.
-        if let Some(installed) = team_of(target)
+        // is signed. Only an installed copy with a team needs the checks; a
+        // new copy whose signature can't be read counts as having no team.
+        if let Some(installed) = &installed_team
             && !may_replace(
-                Some(&installed),
-                team_of(&staged).as_deref(),
-                signature_holds(&staged),
+                Some(installed),
+                team_of(codesign, &staged).ok().flatten().as_deref(),
+                signature_holds(codesign, &staged),
             )
         {
             return Err(SignedDifferently.into());
         }
         swap_in(&staged, target)
     })();
-    let _ = Command::new("hdiutil")
+    let _ = Command::new(HDIUTIL)
         .args(["detach", "-force"])
         .arg(&mount)
         .output();
@@ -866,6 +1226,7 @@ mod tests {
     use super::*;
     use std::io::{BufRead as _, BufReader};
     use std::net::TcpListener;
+    use std::time::SystemTime;
 
     fn v(s: &str) -> Version {
         Version::parse(s).unwrap()
@@ -1063,8 +1424,11 @@ mod tests {
             sum,
             "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
         );
-        assert!(verify_digest(None, &sum).is_ok());
-        assert!(verify_digest(Some(""), &sum).is_ok());
+        // No checksum is a failure, never "nothing to check".
+        for none in [None, Some(""), Some("  ")] {
+            let e = verify_digest(none, &sum).unwrap_err().to_string();
+            assert_eq!(e, NO_CHECKSUM);
+        }
         assert!(verify_digest(Some(&format!("sha256:{sum}")), &sum).is_ok());
         assert!(verify_digest(Some(&format!("sha256:{}", sum.to_uppercase())), &sum).is_ok());
         let e = verify_digest(Some("sha256:00ff"), &sum)
@@ -1104,9 +1468,32 @@ mod tests {
         dir
     }
 
+    /// How the fixture sends the asset.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Body {
+        Whole,
+        /// Half of it, then the connection closes.
+        Cut,
+        /// Half of it, then nothing more, on a connection that stays open.
+        Stall,
+    }
+
     /// Serves `/releases` (the list, with the asset on this server) and
     /// `/asset` (the file; cut short when `truncate`). Returns the base URL.
     fn serve(asset: Vec<u8>, name: &str, digest: Option<String>, truncate: bool) -> String {
+        let body = if truncate { Body::Cut } else { Body::Whole };
+        serve_as(asset, name, digest, body, None)
+    }
+
+    /// [`serve`], choosing how the asset is sent and, with `size`, what size
+    /// the release list claims for it.
+    fn serve_as(
+        asset: Vec<u8>,
+        name: &str,
+        digest: Option<String>,
+        how: Body,
+        size: Option<u64>,
+    ) -> String {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let list = serde_json::json!([
@@ -1114,10 +1501,12 @@ mod tests {
             {"tag_name": "desktop-v9.9.9", "draft": false, "prerelease": false,
              "published_at": "2026-12-03T10:00:00Z", "body": "### Features\n\n* **desktop:** more",
              "assets": [{"name": name, "browser_download_url": format!("{base}/asset"),
-                         "size": asset.len(), "digest": digest}]}
+                         "size": size.unwrap_or(asset.len() as u64), "digest": digest}]}
         ])
         .to_string();
         std::thread::spawn(move || {
+            // Connections kept open for `Body::Stall`.
+            let mut held = vec![];
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { break };
                 let mut first = String::new();
@@ -1127,7 +1516,8 @@ mod tests {
                 while reader.read_line(&mut line).is_ok_and(|n| n > 2) {
                     line.clear();
                 }
-                let (kind, body): (&str, &[u8]) = if first.contains("/asset") {
+                let is_asset = first.contains("/asset");
+                let (kind, body): (&str, &[u8]) = if is_asset {
                     ("application/octet-stream", &asset)
                 } else {
                     ("application/json", list.as_bytes())
@@ -1137,15 +1527,26 @@ mod tests {
                     "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()
                 );
-                let send = if truncate && first.contains("/asset") {
+                let send = if is_asset && how != Body::Whole {
                     &body[..body.len() / 2]
                 } else {
                     body
                 };
                 let _ = stream.write_all(send);
+                let _ = stream.flush();
+                if is_asset && how == Body::Stall {
+                    held.push(stream);
+                }
             }
         });
         base
+    }
+
+    /// The fixture at `base` as a source, and its newest release.
+    fn fixture(base: &str) -> (Source, Release) {
+        let source = Source::Fixture(format!("{base}/releases"));
+        let release = check(&source, v("0.1.3")).unwrap().unwrap();
+        (source, release)
     }
 
     fn sha(bytes: &[u8]) -> String {
@@ -1164,22 +1565,18 @@ mod tests {
         let dir = scratch("appimage");
 
         // Nothing newer than the newest.
-        assert_eq!(
-            check(&format!("{base}/releases"), v("9.9.9")).unwrap(),
-            None
-        );
-        let release = check(&format!("{base}/releases"), v("0.1.3"))
-            .unwrap()
-            .unwrap();
+        let (source, release) = fixture(&base);
+        assert_eq!(check(&source, v("9.9.9")).unwrap(), None);
         assert_eq!(release.version, v("9.9.9"));
         let asset = pick_asset(&release, Platform::AppImage).unwrap();
 
-        // https only, unless the test source is in use.
+        // From GitHub (all a release build has): https only.
         let progress = Progress::default();
-        let refused = download(asset, &dir.join("dl"), &progress, false);
+        let refused = download(asset, &dir.join("dl"), &progress, &Source::GitHub);
         assert!(matches!(&refused, Err(DownloadError::Failed(m)) if m.contains("not https")));
+        assert!(!dir.join("dl").exists(), "nothing was fetched");
 
-        let file = download(asset, &dir.join("dl"), &progress, true).unwrap();
+        let file = download(asset, &dir.join("dl"), &progress, &source).unwrap();
         assert_eq!(fs::read(&file).unwrap(), new);
         assert_eq!(progress.percent(), 100);
         assert_eq!(progress.done.load(Ordering::Relaxed), new.len() as u64);
@@ -1219,11 +1616,9 @@ mod tests {
             false,
         );
         let dir = scratch("digest");
-        let release = check(&format!("{base}/releases"), v("0.1.3"))
-            .unwrap()
-            .unwrap();
+        let (source, release) = fixture(&base);
         let asset = pick_asset(&release, Platform::AppImage).unwrap();
-        let r = download(asset, &dir, &Progress::default(), true);
+        let r = download(asset, &dir, &Progress::default(), &source);
         assert!(
             matches!(&r, Err(DownloadError::Failed(m)) if m.contains("doesn't match")),
             "{r:?}"
@@ -1242,11 +1637,9 @@ mod tests {
             true,
         );
         let dir = scratch("cut");
-        let release = check(&format!("{base}/releases"), v("0.1.3"))
-            .unwrap()
-            .unwrap();
+        let (source, release) = fixture(&base);
         let asset = pick_asset(&release, Platform::AppImage).unwrap();
-        let r = download(asset, &dir, &Progress::default(), true);
+        let r = download(asset, &dir, &Progress::default(), &source);
         assert!(
             matches!(&r, Err(DownloadError::Failed(m)) if m.contains(" MB (127.0.0.1)")),
             "{r:?}"
@@ -1254,9 +1647,295 @@ mod tests {
 
         let cancelled = Progress::default();
         cancelled.cancel.store(true, Ordering::Relaxed);
-        let r = download(asset, &dir, &cancelled, true);
+        let r = download(asset, &dir, &cancelled, &source);
         assert!(matches!(r, Err(DownloadError::Cancelled)));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "no file is kept");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Finding 1: the only source a release build has is GitHub over https.
+    /// (That the switches are compiled out is checked on the release binary.)
+    #[test]
+    fn github_is_the_source_without_a_fixture() {
+        let url = Source::GitHub.releases_url();
+        assert_eq!(
+            url,
+            "https://api.github.com/repos/anilcharles/Requara/releases?per_page=100"
+        );
+        assert!(Source::GitHub.strict());
+        assert!(!Source::Fixture(url).strict());
+        // A fixture's release list is not read by the GitHub client: http is refused.
+        let base = serve(vec![1], "requara_9.9.9_x86_64.AppImage", None, false);
+        let strict = http(&Source::GitHub, Some(Duration::from_secs(5))).unwrap();
+        assert!(strict.get(format!("{base}/releases")).send().is_err());
+    }
+
+    /// Finding 2: a release that publishes no checksum is not downloaded.
+    #[test]
+    fn a_release_without_a_checksum_fails_and_keeps_nothing() {
+        let body = b"anything".to_vec();
+        for digest in [None, Some(String::new())] {
+            let base = serve(body.clone(), "requara_9.9.9_x86_64.AppImage", digest, false);
+            let dir = scratch("nodigest");
+            let (source, release) = fixture(&base);
+            let asset = pick_asset(&release, Platform::AppImage).unwrap();
+            let r = download(asset, &dir, &Progress::default(), &source);
+            assert!(
+                matches!(&r, Err(DownloadError::Failed(m)) if m == NO_CHECKSUM),
+                "{r:?}"
+            );
+            assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "no file is kept");
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    /// Finding 3: downloads come from this repository's release files, and
+    /// redirects are followed only to GitHub's hosts.
+    #[test]
+    fn only_github_release_files_are_downloaded() {
+        let url = |s: &str| url::Url::parse(s).unwrap();
+        let ok = "https://github.com/anilcharles/Requara/releases/download/desktop-v0.1.4/Requara_0.1.4_aarch64.dmg";
+        assert!(check_download_url(&url(ok)).is_ok());
+        for bad in [
+            "http://github.com/anilcharles/Requara/releases/download/desktop-v0.1.4/a.dmg",
+            "https://github.com.evil.example/anilcharles/Requara/releases/download/x/a.dmg",
+            "https://evil.example/anilcharles/Requara/releases/download/x/a.dmg",
+            "https://api.github.com/anilcharles/Requara/releases/download/x/a.dmg",
+            "https://github.com:8443/anilcharles/Requara/releases/download/x/a.dmg",
+            "https://someone@github.com/anilcharles/Requara/releases/download/x/a.dmg",
+            "https://github.com/someone/Requara/releases/download/x/a.dmg",
+            "https://github.com/anilcharles/Other/releases/download/x/a.dmg",
+            "https://github.com/anilcharles/Requara/releases/download/../../../../someone/x/a.dmg",
+            "https://github.com/anilcharles/Requara/releases/download/%2e%2e/%2e%2e/x",
+            "https://github.com/anilcharles/Requara/releases/download/",
+            "https://github.com/anilcharles/Requara/archive/main.zip",
+            "file:///tmp/a.dmg",
+        ] {
+            assert!(check_download_url(&url(bad)).is_err(), "{bad}");
+        }
+        let e = check_download_url(&url("http://github.com/x"))
+            .unwrap_err()
+            .to_string();
+        assert!(e.contains("not https"), "{e}");
+
+        for good in [
+            ok,
+            "https://release-assets.githubusercontent.com/github-production-release-asset/1/2?sig=x",
+            "https://objects.githubusercontent.com/github-production-release-asset/1/2",
+            "https://api.github.com/repositories/1/releases?per_page=100",
+        ] {
+            assert!(redirect_allowed(&url(good)), "{good}");
+        }
+        for bad in [
+            "http://release-assets.githubusercontent.com/x",
+            "https://githubusercontent.com.evil.example/x",
+            "https://evilgithubusercontent.com/x",
+            "https://githubusercontent.com/x",
+            "https://release-assets.githubusercontent.com:8443/x",
+            "https://user:pw@release-assets.githubusercontent.com/x",
+            "https://evil.github.com/x",
+            "https://example.com/x",
+        ] {
+            assert!(!redirect_allowed(&url(bad)), "{bad}");
+        }
+
+        // The asset the release list names is refused before any request.
+        let mut asset = Asset {
+            name: "requara_9.9.9_x86_64.AppImage".into(),
+            url: "https://evil.example/anilcharles/Requara/releases/download/x/a".into(),
+            size: 1,
+            digest: Some(sha(b"x")),
+        };
+        let dir = scratch("host");
+        let r = download(&asset, &dir, &Progress::default(), &Source::GitHub);
+        assert!(
+            matches!(&r, Err(DownloadError::Failed(m)) if m.contains("not one of Requara's release files")),
+            "{r:?}"
+        );
+        asset.url = "ftp://github.com/a".into();
+        let fixture = Source::Fixture(String::new());
+        let r = download(&asset, &dir, &Progress::default(), &fixture);
+        assert!(matches!(&r, Err(DownloadError::Failed(m)) if m.contains("not https")));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Finding 4: a connection that goes quiet fails the download, and a
+    /// cancel ends one that is waiting for data.
+    #[test]
+    fn a_stalled_download_times_out_and_can_be_cancelled() {
+        let body = vec![7u8; 400_000];
+        let base = serve_as(
+            body.clone(),
+            "requara_9.9.9_x86_64.AppImage",
+            Some(sha(&body)),
+            Body::Stall,
+            None,
+        );
+        let dir = scratch("stall");
+        let (source, release) = fixture(&base);
+        let asset = pick_asset(&release, Platform::AppImage).unwrap();
+
+        let began = Instant::now();
+        let quiet = Duration::from_secs(1);
+        let r = download_with(asset, &dir, &Progress::default(), &source, quiet);
+        assert!(
+            matches!(&r, Err(DownloadError::Failed(m)) if m.contains("no data for 1 seconds after 0.2 of 0.4 MB (127.0.0.1)")),
+            "{r:?}"
+        );
+        assert!(began.elapsed() < Duration::from_secs(10));
+
+        // Cancelled while nothing arrives, long before the time runs out.
+        let progress = std::sync::Arc::new(Progress::default());
+        let flag = progress.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(600));
+            flag.cancel.store(true, Ordering::Relaxed);
+        });
+        let began = Instant::now();
+        let r = download_with(asset, &dir, &progress, &source, Duration::from_secs(60));
+        assert!(matches!(r, Err(DownloadError::Cancelled)), "{r:?}");
+        assert!(began.elapsed() < Duration::from_secs(10));
+        assert_eq!(
+            progress.done.load(Ordering::Relaxed),
+            200_000,
+            "it was waiting"
+        );
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "no file is kept");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Finding 5: each download has a part file of its own and removes only
+    /// that one; clearing old downloads leaves a running one's part alone.
+    #[test]
+    fn a_download_removes_only_its_own_part_file() {
+        let dir = scratch("parts");
+        let name = Path::new("requara_9.9.9_x86_64.AppImage");
+        let (a, b) = (part_path(&dir, name), part_path(&dir, name));
+        assert_ne!(a, b);
+        assert!(a.extension().is_some_and(|e| e == "part"));
+        assert_eq!(a.parent(), Some(dir.as_path()));
+
+        // Another download's part file, still being written.
+        fs::write(&a, b"another download").unwrap();
+        let body = b"not what was published".to_vec();
+        let base = serve(
+            body,
+            "requara_9.9.9_x86_64.AppImage",
+            Some(sha(b"x")),
+            false,
+        );
+        let (source, release) = fixture(&base);
+        let asset = pick_asset(&release, Platform::AppImage).unwrap();
+        assert!(download(asset, &dir, &Progress::default(), &source).is_err());
+        let left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(left, vec![a.clone()], "only the failed one's is gone");
+
+        // Old finished files, stale parts and empty folders go; the part
+        // file in use stays.
+        let old = SystemTime::now() - STALE_AFTER - Duration::from_secs(60);
+        let stale_part = dir.join("requara_9.9.8_x86_64.AppImage.1-0.part");
+        fs::write(&stale_part, b"crashed").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&stale_part)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+        fs::write(dir.join("requara_9.9.8_x86_64.AppImage"), b"finished").unwrap();
+        fs::create_dir(dir.join("requara_9.9.8.mount")).unwrap();
+        clear_downloads(&dir);
+        let left: Vec<_> = fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(left, vec![a]);
+        clear_downloads(&dir.join("missing"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Finding 10: a server that sends more than the release says is cut off.
+    #[test]
+    fn a_download_larger_than_the_release_says_is_stopped() {
+        let body = vec![7u8; 2_000_000];
+        let base = serve_as(
+            body.clone(),
+            "requara_9.9.9_x86_64.AppImage",
+            Some(sha(&body)),
+            Body::Whole,
+            Some(100_000),
+        );
+        let dir = scratch("large");
+        let (source, release) = fixture(&base);
+        let asset = pick_asset(&release, Platform::AppImage).unwrap();
+        let progress = Progress::default();
+        let r = download(asset, &dir, &progress, &source);
+        assert!(
+            matches!(&r, Err(DownloadError::Failed(m)) if m.contains("larger than the release says (0.1 MB)")),
+            "{r:?}"
+        );
+        assert!(
+            progress.done.load(Ordering::Relaxed) <= 100_000,
+            "nothing past the size was kept"
+        );
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 0, "no file is kept");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Finding 9: what a crashed update left beside the app is removed at
+    /// start; anything else, and anything recent, is not.
+    #[test]
+    fn leftovers_of_a_crashed_update_are_removed() {
+        let dir = scratch("leftovers");
+        let target = dir.join("Requara.app");
+        let old = SystemTime::now() - STALE_AFTER - Duration::from_secs(60);
+        let age = |p: &Path| {
+            fs::File::open(p).unwrap().set_modified(old).unwrap();
+        };
+        let folder = |name: &str, aged: bool| {
+            let p = dir.join(name);
+            fs::create_dir_all(p.join("Contents")).unwrap();
+            fs::write(p.join("Contents/v"), name).unwrap();
+            if aged {
+                age(&p);
+            }
+            p
+        };
+        let own = std::process::id();
+        let gone = [
+            folder(".Requara.app.update-1", true),
+            folder(".Requara.app.old-22", true),
+        ];
+        let probe = dir.join(".Requara.app.probe-333");
+        fs::write(&probe, "").unwrap();
+        age(&probe);
+        let kept = [
+            folder(".Requara.app.update-4", false),
+            folder(&format!(".Requara.app.old-{own}"), true),
+            folder(".Requara.app.update-", true),
+            folder(".Requara.app.update-12x", true),
+            folder(".Requara.app.backup-1", true),
+            folder(".Other.app.update-1", true),
+            folder("Requara.app.update-1", true),
+        ];
+
+        // Without the app itself, nothing is removed.
+        clean_leftovers(&target);
+        assert!(gone.iter().all(|p| p.exists()) && probe.exists());
+
+        folder("Requara.app", true);
+        clean_leftovers(&target);
+        for p in &gone {
+            assert!(!p.exists(), "{}", p.display());
+        }
+        assert!(!probe.exists());
+        for p in &kept {
+            assert!(p.join("Contents/v").exists(), "{}", p.display());
+        }
+        assert!(target.join("Contents/v").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1325,7 +2004,7 @@ mod tests {
         std::os::unix::fs::symlink("/Applications", src.join("Applications")).unwrap();
         let dmg = dir.join("Requara_9.9.9_aarch64.dmg");
         run(
-            Command::new("hdiutil")
+            Command::new(HDIUTIL)
                 .args([
                     "create",
                     "-quiet",
@@ -1408,6 +2087,26 @@ mod tests {
         );
         assert_eq!(parse_team(""), None);
         assert_eq!(SignedDifferently.to_string(), SIGNED_DIFFERENTLY);
+
+        // Finding 7: "no team" and "couldn't find out" are told apart.
+        assert_eq!(
+            team_from(true, signed).unwrap().as_deref(),
+            Some("AB12CD34EF")
+        );
+        assert_eq!(team_from(true, adhoc).unwrap(), None);
+        assert_eq!(
+            team_from(false, "/x/Requara.app: code object is not signed at all\n").unwrap(),
+            None
+        );
+        assert!(team_from(true, "").is_err(), "nothing readable");
+        assert!(team_from(true, "Identifier=dev.requara.desktop\n").is_err());
+        assert!(team_from(false, "").is_err(), "codesign failed");
+        assert!(team_from(false, "/x/Requara.app: No such file or directory\n").is_err());
+        assert!(
+            team_from(false, signed).is_err(),
+            "a failed run is not trusted"
+        );
+        assert!(team_of("/no/such/codesign", Path::new("/x/Requara.app")).is_err());
     }
 
     /// An app bundle with a real program in it, signed ad hoc (no key needed).
@@ -1429,7 +2128,7 @@ mod tests {
         )
         .unwrap();
         run(
-            Command::new("codesign")
+            Command::new(CODESIGN)
                 .args(["--force", "--deep", "--sign", "-"])
                 .arg(app),
             "signing the test app ad hoc",
@@ -1440,7 +2139,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     fn disk_image(src: &Path, dmg: &Path) {
         run(
-            Command::new("hdiutil")
+            Command::new(HDIUTIL)
                 .args([
                     "create",
                     "-quiet",
@@ -1488,13 +2187,91 @@ mod tests {
         disk_image(&dir.join("src"), &dmg);
         let target = dir.join("apps/Requara.app");
         adhoc_app(&target, "0.1.0");
-        assert_eq!(team_of(&target), None);
+        assert_eq!(team_of(CODESIGN, &target).unwrap(), None);
 
         install(Platform::MacArm, &dmg, Some(&target)).unwrap();
         let plist = fs::read_to_string(target.join("Contents/Info.plist")).unwrap();
         assert!(plist.contains("9.9.9"), "{plist}");
-        assert!(signature_holds(&target));
+        assert!(signature_holds(CODESIGN, &target));
         assert_eq!(fs::read_dir(dir.join("apps")).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Findings 6 and 7, macOS: the tools are run by full path, and when
+    /// codesign can't be run the installed copy is not replaced.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn the_install_is_kept_when_codesign_cant_be_run() {
+        for tool in [CODESIGN, HDIUTIL, DITTO] {
+            assert!(tool.starts_with("/usr/bin/"), "{tool}");
+            assert!(Path::new(tool).is_file(), "{tool}");
+        }
+        let dir = scratch("nocodesign");
+        adhoc_app(&dir.join("src/Requara.app"), "9.9.9");
+        let dmg = dir.join("Requara_9.9.9_aarch64.dmg");
+        disk_image(&dir.join("src"), &dmg);
+        let target = dir.join("apps/Requara.app");
+        adhoc_app(&target, "0.1.0");
+        let before = snapshot(&target);
+
+        let missing = dir.join("no-such-codesign");
+        let missing = missing.to_str().unwrap();
+        assert!(team_of(missing, &target).is_err());
+        let e = install_dmg_using(&dmg, &target, missing).unwrap_err();
+        assert!(!e.is::<SignedDifferently>());
+        let e = format!("{e:#}");
+        assert!(
+            e.contains("couldn't check how the installed copy") && e.contains("was not replaced"),
+            "{e}"
+        );
+        assert!(snapshot(&target) == before, "the installed copy changed");
+        assert_eq!(fs::read_dir(dir.join("apps")).unwrap().count(), 1);
+        assert!(!dmg.with_extension("mount").exists(), "nothing was mounted");
+
+        // A tool that runs but reports nothing readable: refused as well.
+        let e = install_dmg_using(&dmg, &target, "/usr/bin/true").unwrap_err();
+        assert!(format!("{e:#}").contains("did not say who signed"), "{e:#}");
+        let e = install_dmg_using(&dmg, &target, "/usr/bin/false").unwrap_err();
+        assert!(format!("{e:#}").contains("codesign failed"), "{e:#}");
+        assert!(snapshot(&target) == before, "the installed copy changed");
+
+        // With the real one, the same image goes in.
+        install_dmg_using(&dmg, &target, CODESIGN).unwrap();
+        assert!(snapshot(&target) != before);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Finding 11, macOS: an app in the image that is a link is not followed.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_linked_app_in_the_image_is_not_installed() {
+        let dir = scratch("linked");
+        // A complete app, under a name that is not an app, and a link to it.
+        adhoc_app(&dir.join("src/Payload"), "6.6.6");
+        std::os::unix::fs::symlink("Payload", dir.join("src/Requara.app")).unwrap();
+        let dmg = dir.join("Requara_9.9.9_aarch64.dmg");
+        disk_image(&dir.join("src"), &dmg);
+        let target = dir.join("apps/Requara.app");
+        adhoc_app(&target, "0.1.0");
+        let before = snapshot(&target);
+
+        let e = install(Platform::MacArm, &dmg, Some(&target)).unwrap_err();
+        assert!(format!("{e:#}").contains("has no app in it"), "{e:#}");
+        assert!(snapshot(&target) == before, "the installed copy changed");
+        assert_eq!(fs::read_dir(dir.join("apps")).unwrap().count(), 1);
+        assert!(!dmg.with_extension("mount").exists(), "unmounted");
+
+        // The same for the folders inside the app.
+        let src = dir.join("src2");
+        adhoc_app(&src.join("Real.bundle"), "6.6.6");
+        fs::create_dir_all(src.join("Requara.app")).unwrap();
+        std::os::unix::fs::symlink("../Real.bundle/Contents", src.join("Requara.app/Contents"))
+            .unwrap();
+        let dmg = dir.join("Requara_9.9.8_aarch64.dmg");
+        disk_image(&src, &dmg);
+        let e = install(Platform::MacArm, &dmg, Some(&target)).unwrap_err();
+        assert!(format!("{e:#}").contains("incomplete"), "{e:#}");
+        assert!(snapshot(&target) == before, "the installed copy changed");
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1512,12 +2289,14 @@ mod tests {
         let target = dir.join("apps/Requara.app");
         fs::create_dir_all(dir.join("apps")).unwrap();
         run(
-            Command::new("ditto").arg(&signed).arg(&target),
+            Command::new(DITTO).arg(&signed).arg(&target),
             "copying the signed app",
         )
         .unwrap();
-        let team = team_of(&target).expect("the app has a TeamIdentifier");
-        assert!(signature_holds(&target));
+        let team = team_of(CODESIGN, &target)
+            .unwrap()
+            .expect("the app has a TeamIdentifier");
+        assert!(signature_holds(CODESIGN, &target));
         let before = snapshot(&target);
 
         adhoc_app(&dir.join("src/Requara.app"), "9.9.9");
@@ -1527,8 +2306,8 @@ mod tests {
         let e = install(Platform::MacArm, &dmg, Some(&target)).unwrap_err();
         assert!(e.is::<SignedDifferently>(), "{e:#}");
         assert!(snapshot(&target) == before, "the installed copy changed");
-        assert_eq!(team_of(&target), Some(team));
-        assert!(signature_holds(&target));
+        assert_eq!(team_of(CODESIGN, &target).unwrap(), Some(team));
+        assert!(signature_holds(CODESIGN, &target));
         assert_eq!(
             fs::read_dir(dir.join("apps")).unwrap().count(),
             1,
@@ -1553,7 +2332,8 @@ mod tests {
             "refusing to replace an installed app"
         );
         let platform = Platform::current();
-        let release = check(&releases_url(), v("0.0.1")).unwrap().unwrap();
+        let source = Source::current();
+        let release = check(&source, v("0.0.1")).unwrap().unwrap();
         let asset = pick_asset(&release, platform).expect("an asset for this platform");
         println!(
             "newest: {} ({}, {} MB, {:?})",
@@ -1565,7 +2345,7 @@ mod tests {
         println!("notes: {:?}", parse_notes(&release.notes));
         let dir = scratch("live");
         let progress = Progress::default();
-        let file = download(asset, &dir, &progress, is_test_source()).unwrap();
+        let file = download(asset, &dir, &progress, &source).unwrap();
         println!(
             "downloaded {} bytes, checksum ok",
             progress.done.load(Ordering::Relaxed)

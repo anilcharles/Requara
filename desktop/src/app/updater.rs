@@ -259,6 +259,15 @@ impl RequaraApp {
 
     /// Checks at start, then once a day while the app stays open.
     pub(super) fn start_update_checks(&mut self, cx: &mut Context<Self>) {
+        // What an update that crashed left beside the app goes first.
+        let platform = self.updater.platform;
+        cx.background_executor()
+            .spawn(async move {
+                if let Ok(target) = update::install_target(platform) {
+                    update::clean_leftovers(&target);
+                }
+            })
+            .detach();
         cx.spawn(async move |this, cx| {
             let mut first = true;
             loop {
@@ -281,12 +290,12 @@ impl RequaraApp {
     }
 
     fn run_update_check(&mut self, manual: bool, cx: &mut Context<Self>) {
-        let url = update::releases_url();
+        let source = update::Source::current();
         let current = Version::current();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { update::check(&url, current) })
+                .spawn(async move { update::check(&source, current) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.update_checked(result, manual);
@@ -491,16 +500,17 @@ impl RequaraApp {
         })
         .detach();
 
-        let allow_http = update::is_test_source();
+        let source = update::Source::current();
         cx.spawn(async move |this, cx| {
             let downloaded = cx
                 .background_executor()
                 .spawn(async move {
                     let dir = update::download_dir()
                         .map_err(|e| DownloadError::Failed(format!("{e:#}")))?;
-                    // Earlier downloads are no longer needed.
-                    let _ = std::fs::remove_dir_all(&dir);
-                    update::download(&asset, &dir, &progress, allow_http)
+                    // Earlier downloads are no longer needed. One that is
+                    // still running keeps its part file and removes it itself.
+                    update::clear_downloads(&dir);
+                    update::download(&asset, &dir, &progress, &source)
                 })
                 .await;
             let file = this.update(cx, |this, cx| {
