@@ -21,6 +21,11 @@ Signing in to a team's Requara server is optional and adds the shared workspace.
 - **APIs:** the workspace's APIs and their endpoints.
 - **Requests:** saved requests by collection; send one and see the response.
 - **Mock servers:** URLs, status and today's call counts.
+- **Updates:** the app checks this repo's GitHub releases when it starts and once a day (or from
+  "Check for updates…" in the account menu). When a newer release exists, a row appears at the
+  bottom of the sidebar; its dialog shows the release notes and downloads, verifies (SHA-256) and
+  installs the update (macOS `.dmg`, Windows installer, Linux AppImage). Installs from a system
+  package (`.deb`, pacman) are sent to the release page instead (`src/update.rs`).
 
 Creating and editing APIs, requests and environments stays in the web app for now.
 
