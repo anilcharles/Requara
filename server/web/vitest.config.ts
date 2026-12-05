@@ -9,6 +9,8 @@ export default defineConfig({
     include: ["src/**/*.test.{ts,tsx}"],
     exclude: ["e2e/**", "node_modules/**", "dist/**"],
     setupFiles: ["src/test/setup.ts"],
+    // CSS is normally emptied in tests; the kit's stylesheet is read as text by src/ui/menu.test.tsx.
+    css: { include: /src\/ui\/ui\.css/ },
     restoreMocks: true,
     unstubGlobals: true,
   },

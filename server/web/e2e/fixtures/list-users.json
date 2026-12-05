@@ -1,0 +1,19 @@
+{
+  "data": [
+    {
+      "id": "usr_8f2k",
+      "name": "Ada Lovelace",
+      "email": "ada@acme.dev",
+      "role": "admin",
+      "active": true,
+      "created": "2026-11-02T09:14:00Z"
+    },
+    {
+      "id": "usr_3m9q",
+      "name": "Grace Hopper",
+      "role": "member"
+    }
+  ],
+  "next_cursor": "c_20",
+  "total": 2
+}

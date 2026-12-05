@@ -154,6 +154,15 @@
   animation: rq-pop 0.12s ease-out;
 }
 @keyframes rq-pop { from { opacity: 0; transform: translateY(-2px) scale(0.98); } }
+/* A long menu stays inside the window and scrolls: Radix reports the room left
+   after collisionPadding. Only dropdown menus; Popconfirm shares .rq-menu on a popover. */
+.rq-menu[role="menu"] {
+  max-height: var(--radix-dropdown-menu-content-available-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rq-line2) transparent;
+}
 .rq-menu-item {
   display: flex;
   align-items: center;

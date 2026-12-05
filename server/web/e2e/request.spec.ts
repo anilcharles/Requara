@@ -1,0 +1,55 @@
+// A request from start to finish: create it, send it, read the response, save it.
+import { addRow, editorText, expect, nameBox, newRequest, openApp, openRequestTab, openResponseTab, responsePane, save, savedChip, send, TARGET, test, treeRequest, urlBox } from "./support/app";
+
+test("create a request, send it and see the response's status, body and headers", async ({ page, target }) => {
+  target.respond("GET", "/v1/users", { headers: { "x-ratelimit-remaining": "59" }, json: { data: [{ id: "usr_8f2k", name: "Ada Lovelace" }], total: 1 } });
+  await openApp(page);
+  await newRequest(page, { name: "List users", url: `${TARGET}/v1/users` });
+  await openRequestTab(page, "Headers");
+  await addRow(page, "X-Client", "requara-e2e");
+  await send(page, "200 OK");
+
+  expect(target.calls).toHaveLength(1);
+  expect(target.last.method).toBe("GET");
+  expect(target.last.url.pathname).toBe("/v1/users");
+  expect(target.last.headers["x-client"]).toBe("requara-e2e");
+
+  const pane = responsePane(page);
+  const body = JSON.parse(await editorText(pane));
+  expect(body).toEqual({ data: [{ id: "usr_8f2k", name: "Ada Lovelace" }], total: 1 });
+
+  await openResponseTab(page, "Headers");
+  await expect(pane).toContainText("x-ratelimit-remaining");
+  await expect(pane).toContainText("59");
+  await expect(pane).toContainText("req_e2e_0001");
+});
+
+test("a response that is an error shows its status and body", async ({ page, target }) => {
+  target.respond("GET", "/v1/users/nobody", { status: 404, json: { error: "No such user" } });
+  await openApp(page);
+  await newRequest(page, { name: "Missing user", url: `${TARGET}/v1/users/nobody` });
+  await send(page, "404 Not Found");
+  expect(await editorText(responsePane(page))).toContain("No such user");
+});
+
+test("a saved request is still there after a reload", async ({ page, target }) => {
+  await openApp(page);
+  await newRequest(page, { name: "Create user", method: "POST", url: `${TARGET}/v1/users` });
+  await addRow(page, "notify", "true");
+  await expect(savedChip(page)).toHaveText("Unsaved");
+  await save(page);
+  await expect(treeRequest(page, "Create user")).toBeVisible();
+
+  await page.reload();
+  await expect(nameBox(page)).toHaveValue("Create user");
+  await expect(urlBox(page)).toHaveValue(`${TARGET}/v1/users`);
+  await expect(page.getByRole("button", { name: "Method POST" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Send notify" })).toBeChecked();
+  await expect(savedChip(page)).toHaveText("Saved");
+  await expect(treeRequest(page, "Create user")).toBeVisible();
+
+  // It still sends, as saved.
+  await send(page);
+  expect(target.last.method).toBe("POST");
+  expect(target.last.url.search).toBe("?notify=true");
+});

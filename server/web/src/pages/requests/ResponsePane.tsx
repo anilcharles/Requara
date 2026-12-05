@@ -189,7 +189,7 @@ export default function ResponsePane({ result: raw, sending, onCancel, showTests
   }
 
   return (
-    <div className="rq-resp-pane" style={{ display: "flex", flexDirection: "column", height: "100%", padding: "0 24px 22px 24px" }}>
+    <div className="rq-resp-pane" data-testid="response-pane" style={{ display: "flex", flexDirection: "column", height: "100%", padding: "0 24px 22px 24px" }}>
       {/* Tabs and the status share one row; the status wraps to its own row when the pane is too narrow. */}
       <div className="rq-resp-head">
         <Tabs
