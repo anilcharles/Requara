@@ -1386,6 +1386,14 @@ mod tests {
                 "q=a%20b&c=%C3%A9",
             ),
             (
+                // The server sends these four as typed; from here they are encoded.
+                "a quote, angle brackets and an apostrophe are encoded",
+                "?q=\"<>'",
+                vec![],
+                none(),
+                "q=%22%3C%3E%27",
+            ),
+            (
                 "rows follow, encoded, in row order",
                 "?b=2&a=%zz",
                 vec![on("z", "x y"), on("c", "1&2")],
@@ -1560,7 +1568,11 @@ mod tests {
             (encode_off(&url("/s"), vec![on("q", "caf\u{e9}")]), "é"),
             (encode_off(&url("/s?q=a\tb"), vec![]), "control character"),
             (encode_off(&url("/s"), vec![on("q", "a#b")]), "#"),
-            (encode_off(&url("/s?q=\"a\""), vec![]), "\""),
+            (
+                encode_off(&url("/s?q=\"a\""), vec![]),
+                "the character \" in it",
+            ),
+            (encode_off(&url("/s?q=\"a\""), vec![]), "(%22)"),
             (
                 RequestDoc {
                     auth: query_auth("api key", "x"),
