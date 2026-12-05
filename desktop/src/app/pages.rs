@@ -115,7 +115,7 @@ fn var_row(
         (
             String::new(),
             if keep {
-                "•••••••••••• stored · type to replace"
+                "•••••••••••• stored in OpenBao · type to replace"
             } else {
                 "Enter a secret value"
             },
@@ -918,7 +918,9 @@ impl RequaraApp {
     pub(super) fn render_environments(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let t = cx.theme();
         let (muted, border) = (t.muted_foreground, t.border);
-        let primary: Hsla = pal(cx).accent;
+        let pl = pal(cx);
+        let primary: Hsla = pl.accent;
+        let dark = t.is_dark();
         let p = &self.pages;
         let envs = self
             .envs
@@ -954,7 +956,12 @@ impl RequaraApp {
                         d.child(dot(parse_hex(&e.color).unwrap_or(muted), 6.))
                     })
                     .child(div().flex_1().truncate().child(e.name.clone()))
-                    .child(div().text_xs().text_color(muted).child(e.count.to_string()))
+                    .child(
+                        div()
+                            .text_size(fs_sm())
+                            .text_color(muted)
+                            .child(e.count.to_string()),
+                    )
                     .on_click(cx.listener(move |this, _, _, cx| this.select_env(id.clone(), cx)))
             }));
 
@@ -967,9 +974,9 @@ impl RequaraApp {
                     .bg(t.muted)
                     .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(muted)
+                    .text_color(pl.dim)
                     .child(div().w(px(44.)).flex_none())
-                    .child(div().w(px(220.)).flex_none().px_3().child("Variable"))
+                    .child(div().w(px(VAR_COL)).flex_none().px_3().child("Variable"))
                     .child(div().flex_1().px_3().child("Value"))
                     .child(div().w(px(140.)).flex_none().px_3().child("Type"))
                     .child(div().w(px(40.)).flex_none());
@@ -1012,17 +1019,20 @@ impl RequaraApp {
                             ))
                             .child(
                                 div()
-                                    .w(px(220.))
+                                    .w(px(VAR_COL))
                                     .flex_none()
                                     .font_family(MONO)
                                     .child(Input::new(&r.key).appearance(false)),
                             )
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .font_family(MONO)
-                                    .child(Input::new(&r.value).appearance(false)),
+                                div().flex_1().min_w_0().font_family(MONO).child(
+                                    // A secret has a lock in front, like the web.
+                                    Input::new(&r.value)
+                                        .appearance(false)
+                                        .when(r.kind == "secret", |d| {
+                                            d.prefix(icon(IconName::Lock, 14., pl.mute))
+                                        }),
+                                ),
                             )
                             .child(
                                 // Click to change the type: default → secret → set by script.
@@ -1035,7 +1045,7 @@ impl RequaraApp {
                                     .text_sm()
                                     .hover(|d| d.text_color(primary))
                                     .child(kind_label)
-                                    .child(div().text_xs().text_color(muted).child("▾"))
+                                    .child(icon(IconName::ChevronDown, 12., pl.mute))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         if let Some(r) = this
                                             .pages
@@ -1062,21 +1072,22 @@ impl RequaraApp {
                                 !blank,
                                 |d| {
                                     d.child(
-                                        div()
-                                            .id(SharedString::from(format!("var-del-{i}")))
-                                            .px_2()
-                                            .text_xs()
-                                            .text_color(muted)
-                                            .hover(|d| d.text_color(t.danger))
-                                            .child("✕")
-                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                        icon_btn(
+                                            SharedString::from(format!("var-del-{i}")),
+                                            IconName::Trash,
+                                            24.,
+                                            &pl,
+                                        )
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
                                                 if let Some(rows) = this.pages.env_rows.as_mut()
                                                     && i < rows.len()
                                                 {
                                                     rows.remove(i);
                                                 }
                                                 cx.notify();
-                                            })),
+                                            }),
+                                        ),
                                     )
                                 },
                             ))
@@ -1089,8 +1100,8 @@ impl RequaraApp {
                     .child(
                         h_flex()
                             .gap_2()
-                            .child(div().flex_1().font_weight(FontWeight::SEMIBOLD).child(env.name.clone()))
-                            .when(is_active, |d| d.child(pill("Active", Hsla::from(rgb(0x52C41A)).opacity(0.15), rgb(0x389E0D).into())))
+                            .child(div().flex_1().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(env.name.clone()))
+                            .when(is_active, |d| d.child(tag("Active", tokens::tag_ok(dark))))
                             .when(env.is_global, |d| d.child(pill("Applies to every environment", t.muted, muted)))
                             .child(
                                 Button::new("save-env")
@@ -1102,11 +1113,11 @@ impl RequaraApp {
                             ),
                     )
                     .child(v_flex().rounded_lg().border_1().border_color(border).overflow_hidden().child(head).children(body))
-                    .child(
-                        div().p_3().rounded_md().bg(rgb(0xFAAD14).opacity(0.12)).text_sm().child(
-                            "Secret values are encrypted on your organization's server and never sent back to this app, written to history, or included in shared links.",
-                        ),
-                    )
+                    .child(alert_warning(
+                        // The web's wording, with "this app" where the web says "the browser".
+                        "Secret values are encrypted with OpenBao Transit and never sent back to this app, written to history, or included in shared links.",
+                        &pl,
+                    ))
                     .into_any_element()
             }
             (_, Load::Failed(e), _) => note(e.clone(), t.danger).into_any_element(),
@@ -1407,6 +1418,9 @@ impl RequaraApp {
     }
 }
 
+/// The Variable column of the Environments table, as on the web (200px).
+const VAR_COL: f32 = 200.;
+
 /// Title and subtitle on the left; add the page's buttons with `.child()`.
 fn page_header(title: &str, subtitle: &str, muted: Hsla) -> Div {
     h_flex().items_end().gap_3().child(
@@ -1414,8 +1428,10 @@ fn page_header(title: &str, subtitle: &str, muted: Hsla) -> Div {
             .flex_1()
             .min_w_0()
             .child(
+                // The web's `Typography.Title level={3}`: 17px, 600, line height 1.3.
                 div()
-                    .text_2xl()
+                    .text_size(px(17.))
+                    .line_height(relative(1.3))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title.to_string()),
             )

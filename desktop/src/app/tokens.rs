@@ -139,6 +139,17 @@ pub fn state_hover(dark: bool) -> Hsla {
     }
 }
 
+/// Text of a success tag (the web's `<Tag color="success">`, `--rq-ok` in
+/// `tokens.css`). In light the web uses #15803D, not this file's `ok`
+/// (#166534), so the tag has its own value until the two are reconciled.
+pub fn tag_ok(dark: bool) -> Hsla {
+    if dark {
+        rgb(DARK.ok).into()
+    } else {
+        rgb(0x15803D).into()
+    }
+}
+
 /// Sizes in px (decision sections 4 and 5).
 pub mod size {
     pub const TOPBAR: f32 = 40.;

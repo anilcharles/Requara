@@ -366,6 +366,44 @@ pub fn icon(name: IconName, size: f32, color: Hsla) -> Icon {
     Icon::new(name).size(px(size)).text_color(color)
 }
 
+/// A coloured tag, like the web's `<Tag color=…>` (`.rq-tag`): 20 high,
+/// 12px medium text in `color` on the same colour at 13%.
+pub fn tag(text: &str, color: Hsla) -> Div {
+    h_flex()
+        .flex_none()
+        .h(px(20.))
+        .px(px(7.))
+        .rounded(px(5.))
+        .bg(color.opacity(0.13))
+        .text_size(fs_sm())
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(color)
+        .child(text.to_string())
+}
+
+/// A warning note with its icon, like the web's `<Alert type="warning"
+/// showIcon>` (`.rq-alert`): warn at 9% with a 1px edge of warn at 24%.
+pub fn alert_warning(text: &str, p: &Pal) -> Div {
+    h_flex()
+        .items_start()
+        .gap(px(10.))
+        .px(px(12.))
+        .py(px(10.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(p.warn.opacity(0.24))
+        .bg(p.warn.opacity(0.09))
+        .text_size(fs())
+        .line_height(relative(1.5))
+        .child(
+            div()
+                .flex_none()
+                .mt(px(3.))
+                .child(icon(IconName::TriangleAlert, 15., p.warn)),
+        )
+        .child(div().flex_1().min_w_0().child(text.to_string()))
+}
+
 /// A keyboard hint, like the web's `.rq-kbd`.
 pub fn kbd(text: &str, p: &Pal) -> Div {
     div()
