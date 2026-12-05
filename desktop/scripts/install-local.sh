@@ -21,7 +21,9 @@ app_dir="${REQUARA_APP_DIR:-/Applications}"
 app="$app_dir/Requara.app"
 
 # A running copy must quit first: copying over its binary breaks its code pages.
-pkill -x requara 2>/dev/null || true
+# Only the copy installed here: the dev server (`go run ./cmd/requara`) is
+# also a process called "requara" and must keep running.
+pkill -f "^$app/Contents/MacOS/requara" 2>/dev/null || true
 sleep 1
 
 cd "$here"
