@@ -56,33 +56,71 @@ impl Settings {
         path().map(|p| Self::load_from(&p)).unwrap_or_default()
     }
 
-    /// Reads the settings file at `p`; a missing or unreadable file gives the defaults.
-    fn load_from(p: &Path) -> Self {
-        fs::read(p)
-            .ok()
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default()
+    /// What the file holds. `None` when there is no file, or an empty one
+    /// (nothing to lose). A file that can't be read or is not settings is an
+    /// error, so a caller can tell "nothing saved yet" from "can't tell".
+    fn read_from(p: &Path) -> anyhow::Result<Option<Self>> {
+        use anyhow::Context as _;
+        let bytes = match fs::read(p) {
+            Ok(bytes) => bytes,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e).with_context(|| format!("couldn't read {}", p.display())),
+        };
+        if bytes.iter().all(u8::is_ascii_whitespace) {
+            return Ok(None);
+        }
+        serde_json::from_slice(&bytes)
+            .map(Some)
+            .with_context(|| format!("{} is not a settings file", p.display()))
     }
 
+    /// For reading only: defaults when the file is missing or can't be used.
+    fn load_from(p: &Path) -> Self {
+        Self::read_from(p).ok().flatten().unwrap_or_default()
+    }
+
+    /// Writes the whole file to a temporary one beside it and renames that
+    /// into place, so a crash or a full disk mid-write leaves the old file.
     fn save_to(&self, p: &Path) -> anyhow::Result<()> {
-        if let Some(dir) = p.parent() {
-            fs::create_dir_all(dir)?;
+        use std::io::Write as _;
+        let (dir, name) = p
+            .parent()
+            .zip(p.file_name())
+            .ok_or_else(|| anyhow::anyhow!("{} is not a file path", p.display()))?;
+        fs::create_dir_all(dir)?;
+        let bytes = serde_json::to_vec_pretty(self)?;
+        let tmp = dir.join(format!(
+            ".{}.{}.tmp",
+            name.to_string_lossy(),
+            std::process::id()
+        ));
+        let written = (|| {
+            let mut file = fs::File::create(&tmp)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            fs::rename(&tmp, p)
+        })();
+        if written.is_err() {
+            let _ = fs::remove_file(&tmp);
         }
-        fs::write(p, serde_json::to_vec_pretty(self)?)?;
-        Ok(())
+        Ok(written?)
     }
 
     /// Changes the saved settings: reads the file, applies `change` and
     /// writes it back, so one part of the app saving its setting never drops
     /// what another part (the theme, the zoom, the update check) saved since.
     /// Every write goes through here; there is no "save what I hold".
+    ///
+    /// A file that is there but can't be read as settings is left exactly as
+    /// it is and the change is not saved: a person's settings are never
+    /// replaced with defaults.
     pub fn update(change: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
         let p = path().ok_or_else(|| anyhow::anyhow!("no config directory on this system"))?;
         Self::update_at(&p, change)
     }
 
     fn update_at(p: &Path, change: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
-        let mut saved = Self::load_from(p);
+        let mut saved = Self::read_from(p)?.unwrap_or_default();
         change(&mut saved);
         saved.save_to(p)
     }
@@ -267,6 +305,76 @@ mod tests {
         assert_eq!(raw["from_a_newer_version"]["a"], 1);
         assert_eq!(raw["update_checked"], 1_796_000_000_i64);
         assert_eq!(raw["theme"], "dark");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("requara-settings-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_settings_file_that_does_not_parse_is_never_replaced() {
+        let dir = scratch("broken");
+        let p = dir.join("settings.json");
+        // Cut short, say by a full disk, or edited by hand.
+        for broken in [
+            r#"{"server_url": "https://a.example", "theme": "li"#,
+            r#"["not", "settings"]"#,
+            r#"{"zoom": "big"}"#,
+        ] {
+            std::fs::write(&p, broken).unwrap();
+            let e = Settings::update_at(&p, |s| s.update_checked = Some(1)).unwrap_err();
+            assert!(format!("{e:#}").contains("is not a settings file"), "{e:#}");
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), broken, "untouched");
+            // Reading still works, with defaults.
+            assert_eq!(Settings::load_from(&p).server_url, None);
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temp file");
+
+        // No file, or an empty one, has nothing to lose: the change is saved.
+        std::fs::remove_file(&p).unwrap();
+        Settings::update_at(&p, |s| s.zoom = Some(110)).unwrap();
+        assert_eq!(Settings::load_from(&p).zoom, Some(110));
+        std::fs::write(&p, " \n").unwrap();
+        Settings::update_at(&p, |s| s.zoom = Some(120)).unwrap();
+        assert_eq!(Settings::load_from(&p).zoom, Some(120));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_settings_write_that_fails_keeps_the_old_file() {
+        let dir = scratch("atomic");
+        let p = dir.join("settings.json");
+        Settings::update_at(&p, |s| s.server_url = Some("https://a.example".into())).unwrap();
+        let before = std::fs::read(&p).unwrap();
+
+        // The write goes to a temporary file and is renamed over the old one:
+        // nothing else is left in the folder.
+        Settings::update_at(&p, |s| s.zoom = Some(90)).unwrap();
+        let names: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, ["settings.json"]);
+        assert_ne!(std::fs::read(&p).unwrap(), before);
+
+        // A write that can't finish (the folder can't be written to) fails
+        // and leaves the saved file as it was.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let before = std::fs::read(&p).unwrap();
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+            let r = Settings::update_at(&p, |s| s.zoom = Some(150));
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(r.is_err());
+            assert_eq!(std::fs::read(&p).unwrap(), before);
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
