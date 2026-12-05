@@ -17,6 +17,7 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -294,11 +295,21 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 		res.Error = "Invalid URL. Include the scheme, for example https://api.example.com"
 		return res
 	}
+	// The URL bar and the Params table are separate, so the same parameter can
+	// be written in both. A row the URL's own query already carries (same key
+	// and value) is sent once; everything else goes out as written, repeats
+	// included (tag=a&tag=b).
+	inURL := u.Query()
 	q := u.Query()
 	for _, p := range s.Params {
-		if p.Enabled && p.Key != "" {
-			q.Add(Substitute(p.Key, vars), Substitute(p.Value, vars))
+		if !p.Enabled || p.Key == "" {
+			continue
 		}
+		k, v := Substitute(p.Key, vars), Substitute(p.Value, vars)
+		if slices.Contains(inURL[k], v) {
+			continue
+		}
+		q.Add(k, v)
 	}
 	if s.Settings.encode() {
 		u.RawQuery = q.Encode()

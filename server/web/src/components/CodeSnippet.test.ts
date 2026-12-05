@@ -1,0 +1,230 @@
+import { describe, expect, it, vi } from "vitest";
+import type { KV } from "../api";
+import { requestDoc } from "../test/helpers";
+
+// Monaco needs a real browser; snippet() itself is plain text.
+vi.mock("./CodeEditor", () => ({ default: () => null }));
+
+import { snippet } from "./CodeSnippet";
+
+const LANGS = ["curl", "fetch", "python", "go", "httpie"] as const;
+const kv = (key: string, value: string, enabled = true): KV => ({ key, value, enabled });
+
+/** The URL a snippet uses, read back from the generated code. */
+function urlIn(code: string, lang: (typeof LANGS)[number]): string {
+  const re = {
+    curl: /^curl -X \w+ '([^']*)'/,
+    httpie: /http (?:--form )?\w+ '([^']*)'/,
+    fetch: /fetch\("([^"]*)"/,
+    python: /^url = "([^"]*)"/m,
+    go: /http\.NewRequest\("\w+", "([^"]*)"/,
+  }[lang];
+  const m = re.exec(code);
+  if (!m) throw new Error(`no URL found in the ${lang} snippet:\n${code}`);
+  return m[1];
+}
+
+describe("snippet: one request in every language", () => {
+  const r = requestDoc({
+    method: "post",
+    url: "{{base_url}}/v1/users",
+    headers: [kv("X-Trace", "abc"), kv("X-Off", "no", false)],
+    bodyMode: "json",
+    body: '{"name":"Ada"}',
+    auth: { type: "bearer", token: "{{token}}" },
+  });
+
+  it("curl", () => {
+    expect(snippet(r, "curl")).toBe(
+      [
+        "curl -X POST '{{base_url}}/v1/users'",
+        "  -H 'X-Trace: abc'",
+        "  -H 'Authorization: Bearer {{token}}'",
+        "  -H 'Content-Type: application/json'",
+        `  --data-raw '{"name":"Ada"}'`,
+      ].join(" \\\n"),
+    );
+  });
+
+  it("httpie", () => {
+    expect(snippet(r, "httpie")).toBe(
+      [`echo '{"name":"Ada"}' | http POST '{{base_url}}/v1/users'`, "  'X-Trace:abc'", "  'Authorization:Bearer {{token}}'", "  'Content-Type:application/json'"].join(" \\\n"),
+    );
+  });
+
+  it("fetch", () => {
+    expect(snippet(r, "fetch")).toBe(
+      [
+        'const res = await fetch("{{base_url}}/v1/users", {',
+        '  method: "POST",',
+        "  headers: {",
+        '    "X-Trace": "abc",',
+        '    "Authorization": "Bearer {{token}}",',
+        '    "Content-Type": "application/json",',
+        "  },",
+        '  body: JSON.stringify({"name":"Ada"}),',
+        "});",
+        "console.log(res.status, await res.text());",
+      ].join("\n"),
+    );
+  });
+
+  it("python", () => {
+    expect(snippet(r, "python")).toBe(
+      [
+        "import requests",
+        "",
+        'url = "{{base_url}}/v1/users"',
+        "headers = {",
+        '    "X-Trace": "abc",',
+        '    "Authorization": "Bearer {{token}}",',
+        '    "Content-Type": "application/json",',
+        "}",
+        'payload = "{\\"name\\":\\"Ada\\"}"',
+        "",
+        'response = requests.request("POST", url, headers=headers, data=payload)',
+        "print(response.status_code, response.text)",
+      ].join("\n"),
+    );
+  });
+
+  it("go", () => {
+    const code = snippet(r, "go");
+    expect(code).toContain('\t"strings"');
+    expect(code).toContain('\tbody := strings.NewReader("{\\"name\\":\\"Ada\\"}")');
+    expect(code).toContain('\treq, err := http.NewRequest("POST", "{{base_url}}/v1/users", body)');
+    expect(code).toContain('\treq.Header.Set("X-Trace", "abc")');
+    expect(code).toContain('\treq.Header.Set("Authorization", "Bearer {{token}}")');
+    expect(code).toContain('\treq.Header.Set("Content-Type", "application/json")');
+    expect(code).not.toContain("X-Off");
+  });
+
+  it("go without a body uses a nil reader and doesn't import strings", () => {
+    const code = snippet(requestDoc(), "go");
+    expect(code).toContain("\tvar body io.Reader");
+    expect(code).not.toContain('"strings"');
+  });
+});
+
+describe("snippet: body, form and auth", () => {
+  it("keeps a Content-Type the request already sets", () => {
+    const code = snippet(requestDoc({ method: "POST", bodyMode: "json", body: "{}", headers: [kv("content-type", "application/vnd.api+json")] }), "curl");
+    expect(code).toContain("-H 'content-type: application/vnd.api+json'");
+    expect(code).not.toContain("Content-Type: application/json");
+  });
+
+  it("adds the form Content-Type for a URL-encoded body", () => {
+    expect(snippet(requestDoc({ method: "POST", bodyMode: "form-urlencoded", body: "a=1&b=2" }), "curl")).toContain("-H 'Content-Type: application/x-www-form-urlencoded'");
+  });
+
+  it("escapes a single quote for the shell", () => {
+    expect(snippet(requestDoc({ method: "POST", bodyMode: "raw", body: "it's" }), "curl")).toContain(`--data-raw 'it'\\''s'`);
+  });
+
+  const form = requestDoc({
+    method: "POST",
+    bodyMode: "form-data",
+    formData: [
+      { key: "name", value: "Ada", enabled: true },
+      { key: "avatar", value: "", type: "file", fileName: "a.png", enabled: true },
+      { key: "skip", value: "x", enabled: false },
+    ],
+  });
+
+  it("form data in curl", () => {
+    const code = snippet(form, "curl");
+    expect(code).toContain("-F 'name=Ada'");
+    expect(code).toContain("-F 'avatar=@a.png'");
+    expect(code).not.toContain("skip");
+  });
+
+  it("form data in httpie uses --form", () => {
+    const code = snippet(form, "httpie");
+    expect(code.startsWith("http --form POST ")).toBe(true);
+    expect(code).toContain("'name=Ada'");
+    expect(code).toContain("'avatar@a.png'");
+  });
+
+  it("form data in fetch builds a FormData", () => {
+    const code = snippet(form, "fetch");
+    expect(code).toContain('form.append("name", "Ada");');
+    expect(code).toContain('form.append("avatar", fileInput.files[0]); // a.png');
+    expect(code).toContain("  body: form,");
+  });
+
+  it("form data in python splits fields and files", () => {
+    const code = snippet(form, "python");
+    expect(code).toContain('data = {"name": "Ada"}');
+    expect(code).toContain('files = {"avatar": open("a.png", "rb")}');
+    expect(code).toContain('requests.request("POST", url, data=data, files=files)');
+  });
+
+  it("a binary body in curl", () => {
+    expect(snippet(requestDoc({ method: "PUT", bodyMode: "binary", bodyFile: { name: "dump.bin" } }), "curl")).toContain("--data-binary @'dump.bin'");
+  });
+
+  it("basic auth never prints the password", () => {
+    const code = snippet(requestDoc({ auth: { type: "basic", username: "ada", password: "hunter2" } }), "curl");
+    expect(code).toContain("Authorization: Basic <base64 of ada:…>");
+    expect(code).not.toContain("hunter2");
+  });
+
+  it("an API key goes in a header, or in the query when asked", () => {
+    expect(snippet(requestDoc({ auth: { type: "apikey", key: "X-Key", value: "k1" } }), "curl")).toContain("-H 'X-Key: k1'");
+    expect(urlIn(snippet(requestDoc({ auth: { type: "apikey", key: "api key", value: "k 1", in: "query" } }), "curl"), "curl")).toBe("https://api.example.com/v1/users?api%20key=k%201");
+  });
+
+  it("OAuth 2.0 and JWT leave a variable for the token", () => {
+    expect(snippet(requestDoc({ auth: { type: "oauth2" } }), "curl")).toContain("Authorization: Bearer {{access_token}}");
+    expect(snippet(requestDoc({ auth: { type: "jwt", headerPrefix: "JWT" } }), "curl")).toContain("Authorization: JWT {{jwt}}");
+  });
+});
+
+// The query: what the URL carries plus the enabled Params rows. Checked in every language.
+describe.each(LANGS)("snippet query (%s)", (lang) => {
+  const url = (u: string, params: KV[]) => urlIn(snippet(requestDoc({ url: u, params }), lang), lang);
+
+  it("adds enabled rows to a URL without a query, percent-encoded", () => {
+    expect(url("https://x.test/users", [kv("limit", "20"), kv("q", "a b&c")])).toBe("https://x.test/users?limit=20&q=a%20b%26c");
+  });
+
+  it("appends rows to a query the URL already has", () => {
+    expect(url("https://x.test/users?page=2", [kv("limit", "20")])).toBe("https://x.test/users?page=2&limit=20");
+  });
+
+  it("leaves out disabled rows and rows without a key", () => {
+    expect(url("https://x.test/users", [kv("limit", "20"), kv("cursor", "{{next_cursor}}", false), kv("", "orphan")])).toBe("https://x.test/users?limit=20");
+  });
+
+  it("keeps both when the same key has different values", () => {
+    expect(url("https://x.test/users?tag=a", [kv("tag", "b")])).toBe("https://x.test/users?tag=a&tag=b");
+  });
+
+  it("keeps a row whose key the URL has with another value (a=b in the URL, a=c in a row)", () => {
+    expect(url("https://x.test/users?a=b", [kv("a", "c")])).toBe("https://x.test/users?a=b&a=c");
+  });
+
+  it("keeps a row whose value looks like another row's key", () => {
+    // a=b is in the URL; the row b=a is not "a=b" read backwards.
+    expect(url("https://x.test/users?a=b", [kv("a", "c"), kv("b", "a")])).toBe("https://x.test/users?a=b&a=c&b=a");
+  });
+
+  // #57 (fixed by PR #60).
+  it("#57: writes a parameter once when the URL and an enabled row carry the same key and value", () => {
+    expect(url("{{base_url}}/v1/users?limit=20&role=admin", [kv("limit", "20"), kv("role", "admin"), kv("cursor", "{{next_cursor}}", false)])).toBe(
+      "{{base_url}}/v1/users?limit=20&role=admin",
+    );
+  });
+
+  it("#57:still adds the rows the URL doesn't carry", () => {
+    expect(url("https://x.test/users?limit=20", [kv("limit", "20"), kv("role", "admin")])).toBe("https://x.test/users?limit=20&role=admin");
+  });
+
+  it("#57:puts the rows in the query, before a #fragment", () => {
+    expect(url("https://x.test/docs#section", [kv("limit", "20")])).toBe("https://x.test/docs?limit=20#section");
+  });
+
+  it("#57:a #fragment that contains a question mark is not taken for the query", () => {
+    expect(url("https://x.test/docs?page=2#what?", [kv("page", "2"), kv("limit", "20")])).toBe("https://x.test/docs?page=2&limit=20#what?");
+  });
+});

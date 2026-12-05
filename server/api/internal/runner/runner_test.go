@@ -77,3 +77,55 @@ func TestFailedSendHasEmptyLists(t *testing.T) {
 		}
 	}
 }
+
+// The URL bar and the Params table can both carry the same parameter: a row
+// the URL already has (same key and value) is sent once, anything else as
+// written.
+func TestParamsAlreadyInURLAreSentOnce(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.RawQuery
+	}))
+	defer srv.Close()
+	on := func(k, v string) KV { return KV{Key: k, Value: v, Enabled: true} }
+	off := false
+	noEncode := Settings{EncodeURL: &off}
+	for _, c := range []struct {
+		name, query string
+		params      []KV
+		want        string
+		settings    Settings
+	}{
+		{"same key and value in URL and row", "?limit=20&role=admin", []KV{on("limit", "20"), on("role", "admin")}, "limit=20&role=admin", Settings{}},
+		{"same after variables", "?limit={{n}}", []KV{on("limit", "20")}, "limit=20", Settings{}},
+		{"variable in the row", "?limit=20", []KV{on("{{k}}", "{{n}}")}, "limit=20", Settings{}},
+		{"different values", "?tag=a", []KV{on("tag", "b")}, "tag=a&tag=b", Settings{}},
+		{"row only", "", []KV{on("limit", "20")}, "limit=20", Settings{}},
+		{"URL only", "?limit=20", nil, "limit=20", Settings{}},
+		{"disabled row", "?limit=20", []KV{{Key: "limit", Value: "30", Enabled: false}, {Key: "role", Value: "admin", Enabled: false}}, "limit=20", Settings{}},
+		{"repeated in the rows only", "", []KV{on("tag", "a"), on("tag", "a")}, "tag=a&tag=a", Settings{}},
+		{"repeated in the URL only", "?tag=a&tag=a", nil, "tag=a&tag=a", Settings{}},
+		{"one of two rows is in the URL", "?limit=20", []KV{on("limit", "20"), on("page", "2")}, "limit=20&page=2", Settings{}},
+		{"percent-encoded in the URL, plain in the row", "?q=a%20b", []KV{on("q", "a b")}, "q=a+b", Settings{}},
+		{"once in the URL, twice in the rows", "?limit=20", []KV{on("limit", "20"), on("limit", "20")}, "limit=20", Settings{}},
+		{"URL with a fragment", "?limit=20#top", []KV{on("limit", "20")}, "limit=20", Settings{}},
+		{"fragment and a new row", "?limit=20#top", []KV{on("page", "2")}, "limit=20&page=2", Settings{}},
+		{"Encode URL off, same key and value", "?limit=20", []KV{on("limit", "20")}, "limit=20", noEncode},
+		{"Encode URL off, different values", "?tag=a", []KV{on("tag", "b")}, "tag=a&tag=b", noEncode},
+	} {
+		got = ""
+		res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(),
+			Spec{Method: "GET", URL: srv.URL + "/v1/users" + c.query, Params: c.params, Settings: c.settings},
+			map[string]string{"n": "20", "k": "limit"}, nil)
+		if res.Error != "" {
+			t.Errorf("%s: %s", c.name, res.Error)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s: sent %q, want %q", c.name, got, c.want)
+		}
+		if reported, _, _ := strings.Cut(res.URL, "#"); !strings.HasSuffix(reported, "?"+c.want) {
+			t.Errorf("%s: reported URL %q, want query %q", c.name, res.URL, c.want)
+		}
+	}
+}

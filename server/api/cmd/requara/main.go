@@ -75,31 +75,11 @@ func run() error {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// Every minute: run the monitors that are due.
-	go func() {
-		t := time.NewTicker(time.Minute)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				app.RunDueMonitors(ctx)
-			}
-		}
-	}()
+	go every(ctx, time.Minute, app.RunDueMonitors)
 	// Daily: drop audit events past REQUARA_AUDIT_RETENTION_DAYS and expired sign-in state.
 	go func() {
 		app.Prune(ctx)
-		t := time.NewTicker(24 * time.Hour)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				app.Prune(ctx)
-			}
-		}
+		every(ctx, 24*time.Hour, app.Prune)
 	}()
 	errc := make(chan error, 1)
 	go func() {
@@ -117,4 +97,18 @@ func run() error {
 	defer cancel()
 	_ = srv.Shutdown(shutdown)
 	return jobClient.Stop(shutdown)
+}
+
+// every calls fn once per interval until ctx is done.
+func every(ctx context.Context, interval time.Duration, fn func(context.Context)) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			fn(ctx)
+		}
+	}
 }

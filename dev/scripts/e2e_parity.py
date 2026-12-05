@@ -7,7 +7,11 @@ It runs a fake identity provider, echo API and HTTP proxy on 127.0.0.1, so
 the server needs REQUARA_ALLOW_PRIVATE_NETWORK=true and the "email" sign-in
 provider (with Mailpit).
 
-    python3 dev/scripts/e2e_parity.py [http://localhost:8080] [http://localhost:8025]"""
+    python3 dev/scripts/e2e_parity.py [http://localhost:8080] [http://localhost:8025]
+
+When the server runs somewhere else (CI runs this in a pod next to it), set
+REQUARA_E2E_FAKE_HOST to an address of this machine that the server can reach;
+the fakes listen there instead of 127.0.0.1."""
 import base64, hashlib, http.server, json, os, secrets, sys, threading, time, urllib.parse
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -78,9 +82,10 @@ class Fake(http.server.BaseHTTPRequestHandler):
         self.send(404, {})
 
 
-srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+FAKE_HOST = os.environ.get("REQUARA_E2E_FAKE_HOST", "127.0.0.1")
+srv = http.server.ThreadingHTTPServer((FAKE_HOST, 0), Fake)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
-FAKE = f"http://127.0.0.1:{srv.server_address[1]}"
+FAKE = f"http://{FAKE_HOST}:{srv.server_address[1]}"
 
 # --- sign in, fresh workspace ---------------------------------------------
 b = Browser()

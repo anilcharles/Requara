@@ -9,7 +9,8 @@ name: CI
 #                    ├─ Server web UI ──────────────┼─ Docker image ── Docker image (api), (web)
 #   Secret scan ─────┼──────────────────────────────┘
 #                    ├─ Desktop (macOS)
-#                    └─ Helm chart
+#                    └─ Helm chart (GitHub-hosted Linux: lint, install into a kind cluster,
+#                                   then the end-to-end scripts against that install)
 #
 # Jobs that don't depend on each other start together, two at a time (one per
 # runner). The image is only built from code that passed the secret scan, the
@@ -163,6 +164,9 @@ jobs:
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
     runs-on: [self-hosted, speklo]
     defaults: { run: { working-directory: server/api } }
+    env:
+      # The throwaway Postgres of this run; the last step removes exactly this one.
+      PG_CONTAINER: requara-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Keep the Mac awake during this job
         run: caffeinate -i -t 3600 >/dev/null 2>&1 &
@@ -173,7 +177,54 @@ jobs:
           cache: false # modules and the build cache are already on the runner's disk
       - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
-      - run: go test ./...
+      # The database tests need a real Postgres. It is a throwaway: no volume,
+      # a name unique to this run, a free port Docker picks on 127.0.0.1.
+      # If a runner dies mid-job, the last step never runs and its container
+      # stays. Remove those: only names starting with requara-ci-pg-, and only
+      # ones created more than 60 minutes ago (the job's limit is 20), because
+      # the other runner on this Mac may be using a younger one right now.
+      - name: Remove throwaway Postgres containers left by dead runs
+        run: |
+          now="$(date -u +%s)"
+          docker ps -a --filter 'name=^/?requara-ci-pg-' --format '{{.Names}}' | while read -r name; do
+            case "$name" in requara-ci-pg-*) ;; *) continue ;; esac
+            created="$(docker inspect -f '{{.Created}}' "$name" 2>/dev/null | cut -c1-19)"
+            # BSD date (macOS) first, then GNU date. An unreadable date removes nothing.
+            at="$(date -j -u -f '%Y-%m-%dT%H:%M:%S' "$created" +%s 2>/dev/null || date -u -d "${created}Z" +%s 2>/dev/null || true)"
+            case "$at" in ''|*[!0-9]*) echo "skipping $name: cannot read its creation time"; continue ;; esac
+            if [ $((now - at)) -gt 3600 ]; then
+              echo "removing $name, created $created UTC"
+              docker rm -f -v "$name" || true
+            else
+              echo "keeping $name, created $created UTC (under 60 minutes old)"
+            fi
+          done
+      - name: Start a throwaway Postgres for the tests
+        run: |
+          docker run -d --name "$PG_CONTAINER" \
+            -e POSTGRES_USER=requara -e POSTGRES_PASSWORD=requara -e POSTGRES_DB=requara \
+            -p 127.0.0.1::5432 postgres:17
+          for i in $(seq 1 60); do
+            # The image starts Postgres once to set it up, then again for real:
+            # only a connection over TCP proves the second start.
+            if docker exec "$PG_CONTAINER" pg_isready -q -h 127.0.0.1 -U requara; then ready=1; break; fi
+            sleep 1
+          done
+          test -n "${ready:-}" || { docker logs "$PG_CONTAINER"; exit 1; }
+          port="$(docker port "$PG_CONTAINER" 5432/tcp | head -n 1 | sed 's/.*://')"
+          test -n "$port"
+          echo "REQUARA_TEST_DATABASE_URL=postgres://requara:requara@127.0.0.1:${port}/requara?sslmode=disable" >> "$GITHUB_ENV"
+      - name: go test (a missing database fails here, it does not skip)
+        env:
+          REQUARA_TEST_DATABASE_REQUIRED: "1"
+        run: go test ./...
+      - run: go test -race ./internal/events/... ./internal/jobs/...
+        env:
+          REQUARA_TEST_DATABASE_REQUIRED: "1"
+      - name: Remove the throwaway Postgres
+        if: always()
+        # Only the container this run started, by its exact name.
+        run: docker rm -f -v "$PG_CONTAINER" || true
 
   web:
     name: Server web UI (React)
@@ -190,6 +241,7 @@ jobs:
         with:
           node-version: 22 # no cache input: npm's download cache is already on the runner's disk
       - run: npm ci --no-audit --no-fund
+      - run: npm test # unit tests (Vitest), once
       - run: npm run build # type-checks, then bundles
 
   image:
@@ -267,8 +319,11 @@ jobs:
 
   # The Helm chart, installed for real: build the image from this commit, start
   # a kind cluster, install the chart with its bundled Postgres, OpenBao and
-  # S3, and check the server answers. Runs on a GitHub-hosted Linux machine
-  # (Kubernetes in Docker needs Linux), in parallel with the jobs on the Mac.
+  # S3, check the server answers, then run the end-to-end scripts in
+  # dev/scripts against it from a pod next to the server, with a Keycloak and
+  # a Mailpit beside them. Runs on a GitHub-hosted Linux machine (Kubernetes
+  # in Docker needs Linux), in parallel with the jobs on the Mac. The steps
+  # are in server/deploy/helm/requara/ci/kind-e2e.sh.
   helm:
     name: Helm chart
     timeout-minutes: 30
@@ -282,6 +337,12 @@ jobs:
         run: |
           helm lint server/deploy/helm/requara
           helm lint server/deploy/helm/requara -f server/deploy/helm/requara/ci/kind-values.yaml
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: requara
+      # Before the image build, so their images are pulled and Keycloak starts meanwhile.
+      - name: Start Mailpit, Keycloak and the test pod
+        run: server/deploy/helm/requara/ci/kind-e2e.sh stack
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build the image from this commit
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
@@ -291,40 +352,22 @@ jobs:
           tags: requara:ci
           cache-from: type=gha,scope=helm-ci
           cache-to: type=gha,mode=max,scope=helm-ci
-      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
-        with:
-          cluster_name: requara
       - name: Install the chart
-        run: |
-          kind load docker-image requara:ci --name requara
-          kubectl create namespace requara
-          # Email sign-in needs an SMTP server: Mailpit, like in development.
-          kubectl -n requara create deployment mailpit --image=axllent/mailpit:v1.27 --port=1025
-          kubectl -n requara expose deployment mailpit --port=1025
-          helm install requara server/deploy/helm/requara -n requara \
-            -f server/deploy/helm/requara/ci/kind-values.yaml \
-            --set image.repository=requara --set image.tag=ci --set image.pullPolicy=Never \
-            --wait --timeout 10m
+        run: server/deploy/helm/requara/ci/kind-e2e.sh install
       - name: The server answers
-        run: |
-          kubectl -n requara port-forward svc/requara 8080:80 > /tmp/port-forward.log 2>&1 &
-          for _ in $(seq 1 30); do curl -sf http://localhost:8080/healthz >/dev/null && break; sleep 2; done
-          curl -sf http://localhost:8080/api/version | tee /tmp/version.json
-          grep -q '"name":"requara"' /tmp/version.json
-          curl -sf -o /dev/null http://localhost:8080/
-          curl -sf http://localhost:8080/auth/providers | grep -q '"id":"email"'
+        run: server/deploy/helm/requara/ci/kind-e2e.sh answers
       - name: OpenBao unseals itself after a restart
-        run: |
-          kubectl -n requara delete pod requara-openbao-0 --wait=true
-          kubectl -n requara wait --for=condition=Ready pod/requara-openbao-0 --timeout=180s
-          kubectl -n requara rollout restart deployment/requara
-          kubectl -n requara rollout status deployment/requara --timeout=180s
+        run: server/deploy/helm/requara/ci/kind-e2e.sh openbao
+      # For requara-cli, which e2e_collections.py runs.
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/api/go.mod
+          cache-dependency-path: server/api/go.sum
+      - name: End-to-end scripts (admin, parity, collections)
+        run: server/deploy/helm/requara/ci/kind-e2e.sh e2e
       - name: What went wrong
         if: failure()
-        run: |
-          kubectl -n requara get pods -o wide || true
-          kubectl -n requara describe pods | tail -n 80 || true
-          for p in $(kubectl -n requara get pods -o name); do echo "== $p"; kubectl -n requara logs "$p" --tail=40 || true; done
+        run: server/deploy/helm/requara/ci/kind-e2e.sh debug
 
   # The runner is a Mac, so CI builds the macOS desktop app. Windows and Linux
   # installers are built at release time (release.yml).

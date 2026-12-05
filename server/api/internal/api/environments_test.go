@@ -1,0 +1,204 @@
+package api
+
+import (
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/anilcharles/requara/server/api/internal/testbao"
+)
+
+type envList struct {
+	Items []struct {
+		ID, Name, Color string
+		IsGlobal        bool
+		Count           int
+	}
+	ActiveID string
+}
+
+func newEnvironment(t *testing.T, e *testEnv, token string, body map[string]any) string {
+	t.Helper()
+	var out struct{ ID string }
+	decode(t, e.call(token, "POST", "/api/environments", body), http.StatusCreated, &out)
+	return out.ID
+}
+
+func TestEnvironmentCreateAndList(t *testing.T) {
+	e, ws, owner := oneWorkspace(t)
+
+	var list envList
+	decode(t, e.call(owner, "GET", "/api/environments", nil), http.StatusOK, &list)
+	if list.Items == nil || len(list.Items) != 0 || list.ActiveID != "" {
+		t.Errorf("a new workspace: %+v", list)
+	}
+
+	staging := newEnvironment(t, e, owner, map[string]any{"name": "  Staging ", "color": "#FAAD14"})
+	prod := newEnvironment(t, e, owner, map[string]any{"name": "Production"})
+	e.exec(`INSERT INTO environments (workspace_id, name, is_global, sort) VALUES ($1, 'Globals', true, 0)`, ws)
+	want(t, e.call(owner, "PUT", "/api/environments/"+prod+"/variables", []map[string]any{
+		{"key": "a", "value": "1", "enabled": true}, {"key": "b", "value": "2", "enabled": true},
+	}), http.StatusOK)
+
+	decode(t, e.call(owner, "GET", "/api/environments", nil), http.StatusOK, &list)
+	if len(list.Items) != 3 {
+		t.Fatalf("%d environments, want 3: %+v", len(list.Items), list)
+	}
+	// Same sort: by name; the globals environment last.
+	if a, b, c := list.Items[0], list.Items[1], list.Items[2]; a.ID != prod || a.Count != 2 || a.Color != "#1677FF" ||
+		b.ID != staging || b.Name != "Staging" || b.Color != "#FAAD14" || b.Count != 0 || !c.IsGlobal {
+		t.Errorf("list: %+v", list.Items)
+	}
+	if list.ActiveID != prod {
+		t.Errorf("activeId = %q, want the first environment that is not the globals", list.ActiveID)
+	}
+
+	// The saved choice wins when it still exists; a globals id never does.
+	for pref, wantActive := range map[string]string{staging: staging, list.Items[2].ID: prod, "gone": prod} {
+		e.exec(`UPDATE users SET prefs = jsonb_build_object('activeEnvironmentId', $1::text) WHERE id = 'olivia'`, pref)
+		decode(t, e.call(owner, "GET", "/api/environments", nil), http.StatusOK, &list)
+		if list.ActiveID != wantActive {
+			t.Errorf("preference %q: activeId = %q, want %q", pref, list.ActiveID, wantActive)
+		}
+	}
+}
+
+func TestEnvironmentRefusals(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	const missing = "/api/environments/00000000-0000-0000-0000-000000000000/variables"
+
+	want(t, e.call(owner, "POST", "/api/environments", map[string]any{"name": " "}), http.StatusBadRequest)
+	want(t, e.call(owner, "POST", "/api/environments", map[string]any{"name": "Staging"}), http.StatusConflict)
+	want(t, e.call(owner, "POST", "/api/environments", "{"), http.StatusBadRequest)
+	want(t, e.call(owner, "GET", missing, nil), http.StatusNotFound)
+	want(t, e.call(owner, "PUT", missing, []any{}), http.StatusNotFound)
+	want(t, e.call(owner, "PUT", "/api/environments/"+id+"/variables", map[string]any{"key": "not a list"}), http.StatusBadRequest)
+	if n := e.count(`SELECT count(*) FROM environments`); n != 1 {
+		t.Errorf("%d environments, want 1", n)
+	}
+}
+
+func TestVariablesSavedAreWhatIsLoaded(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	path := "/api/environments/" + id + "/variables"
+
+	var saved, loaded []varOut
+	decode(t, e.call(owner, "PUT", path, []map[string]any{
+		{"key": " base_url ", "value": "https://staging.test/ü", "enabled": true},
+		{"key": "", "value": "a row without a key is dropped", "enabled": true},
+		{"key": "disabled", "value": "x", "enabled": false},
+		{"key": "from_script", "value": "s", "kind": "script", "enabled": true},
+		{"key": "empty", "value": "", "kind": "made-up", "enabled": true},
+	}), http.StatusOK, &saved)
+	decode(t, e.call(owner, "GET", path, nil), http.StatusOK, &loaded)
+	for name, got := range map[string][]varOut{"save response": saved, "loaded": loaded} {
+		for i := range got {
+			if got[i].ID == "" {
+				t.Errorf("%s: row %d has no id", name, i)
+			}
+			got[i].ID = ""
+		}
+		same(t, name, got, []varOut{ // in the order sent
+			{Key: "base_url", Value: "https://staging.test/ü", Kind: "default", Enabled: true, HasValue: true},
+			{Key: "disabled", Value: "x", Kind: "default", Enabled: false, HasValue: true},
+			{Key: "from_script", Value: "s", Kind: "script", Enabled: true, HasValue: true},
+			{Key: "empty", Value: "", Kind: "default", Enabled: true, HasValue: false},
+		})
+	}
+
+	// A save replaces the whole list.
+	decode(t, e.call(owner, "PUT", path, []map[string]any{{"key": "only", "value": "1", "enabled": true}}), http.StatusOK, &saved)
+	if len(saved) != 1 || saved[0].Key != "only" {
+		t.Errorf("after replacing: %+v", saved)
+	}
+	decode(t, e.call(owner, "PUT", path, []any{}), http.StatusOK, &saved)
+	if saved == nil || len(saved) != 0 {
+		t.Errorf("after saving an empty list: %v", saved)
+	}
+}
+
+func TestSecretVariablesAreWriteOnly(t *testing.T) {
+	e, ws, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	path := "/api/environments/" + id + "/variables"
+	stored := func(key string) (value, ciphertext string) {
+		t.Helper()
+		if err := e.db.QueryRow(t.Context(), `SELECT value, ciphertext FROM env_vars WHERE env_id::text = $1 AND key = $2`, id, key).Scan(&value, &ciphertext); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+
+	rec := e.call(owner, "PUT", path, []map[string]any{
+		{"key": "api_key", "value": "sk-live-1234", "kind": "secret", "enabled": true},
+		{"key": "unset", "value": "", "kind": "secret", "enabled": true},
+	})
+	var vars []varOut
+	decode(t, rec, http.StatusOK, &vars)
+	if strings.Contains(rec.Body.String(), "sk-live-1234") {
+		t.Fatalf("the secret came back in the response: %s", rec.Body.String())
+	}
+	if v := vars[0]; v.Value != "" || !v.HasValue || v.Kind != "secret" {
+		t.Errorf("api_key: %+v", v)
+	}
+	if v := vars[1]; v.Value != "" || v.HasValue {
+		t.Errorf("unset: %+v", v)
+	}
+	value, ct := stored("api_key")
+	if value != "" || ct != testbao.Seal("sk-live-1234") {
+		t.Errorf("stored value %q ciphertext %q: want only what OpenBao encrypted", value, ct)
+	}
+	if !e.bao.HasKey(transitKey(ws)) {
+		t.Error("the secret was not encrypted under the workspace's own key")
+	}
+	if rec := e.call(owner, "GET", path, nil); strings.Contains(rec.Body.String(), "sk-live-1234") || strings.Contains(rec.Body.String(), ct) {
+		t.Errorf("the list shows the secret or its ciphertext: %s", rec.Body.String())
+	}
+
+	// keep: true leaves the stored secret; a new value replaces it; an
+	// empty value without keep clears it.
+	want(t, e.call(owner, "PUT", path, []map[string]any{{"key": "api_key", "kind": "secret", "keep": true, "enabled": true}}), http.StatusOK)
+	if _, kept := stored("api_key"); kept != ct {
+		t.Errorf("keep: ciphertext %q, want it unchanged", kept)
+	}
+	want(t, e.call(owner, "PUT", path, []map[string]any{{"key": "api_key", "value": "sk-live-5678", "kind": "secret", "enabled": true}}), http.StatusOK)
+	if _, replaced := stored("api_key"); replaced != testbao.Seal("sk-live-5678") {
+		t.Errorf("new value: ciphertext %q", replaced)
+	}
+	decode(t, e.call(owner, "PUT", path, []map[string]any{{"key": "api_key", "kind": "secret", "enabled": true}}), http.StatusOK, &vars)
+	if _, cleared := stored("api_key"); cleared != "" || vars[0].HasValue {
+		t.Errorf("cleared: ciphertext %q hasValue %v", cleared, vars[0].HasValue)
+	}
+}
+
+func TestSavingVariablesIsAllOrNothing(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	path := "/api/environments/" + id + "/variables"
+	want(t, e.call(owner, "PUT", path, []map[string]any{{"key": "kept", "value": "1", "enabled": true}}), http.StatusOK)
+	check := func(why string) {
+		t.Helper()
+		var vars []varOut
+		decode(t, e.call(owner, "GET", path, nil), http.StatusOK, &vars)
+		if len(vars) != 1 || vars[0].Key != "kept" || vars[0].Value != "1" {
+			t.Errorf("%s: the variables are now %+v, want the earlier ones untouched", why, vars)
+		}
+	}
+
+	rec := e.call(owner, "PUT", path, []map[string]any{
+		{"key": "new", "value": "1", "enabled": true}, {"key": "twice", "value": "a", "enabled": true}, {"key": "twice", "value": "b", "enabled": true},
+	})
+	want(t, rec, http.StatusBadRequest)
+	if errorOf(rec) != "Variable twice appears twice" {
+		t.Errorf("error = %q", errorOf(rec))
+	}
+	check("a key sent twice")
+
+	e.bao.Fail("transit/", http.StatusForbidden)
+	want(t, e.call(owner, "PUT", path, []map[string]any{
+		{"key": "new", "value": "1", "enabled": true}, {"key": "s", "value": "secret", "kind": "secret", "enabled": true},
+	}), http.StatusInternalServerError)
+	check("OpenBao refusing to encrypt")
+}
