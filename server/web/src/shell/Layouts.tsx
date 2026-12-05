@@ -71,7 +71,7 @@ function NavList() {
     </div>
   );
   return (
-    <nav aria-label="Sections" style={{ display: "flex", flexDirection: "column", gap: 1 }}>
+    <nav aria-label="Sections" style={{ display: "flex", flexDirection: "column", gap: 1, marginTop: 5 }}>
       {PRIMARY.map((n) => row(n.path, n.icon, n.label, active(n.path), () => nav(n.path)))}
     </nav>
   );
@@ -246,23 +246,24 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
   const toggle = (k: string, dflt: boolean) => setOpen({ ...open, [k]: !isOpen(k, dflt) });
 
   // A folder that is the collection's only one, unnamed, adds nothing: its requests sit under the collection.
-  const row = (key: string, depth: number, content: ReactNode, onClick: () => void, selected = false) => (
+  // Folder rows (chevron, folder icon, name) sit 2 px further left with a 7 px gap, as in the design.
+  const row = (key: string, depth: number, content: ReactNode, onClick: () => void, selected = false, folder = false) => (
     <div
       key={key}
       ref={selected ? selectedRow : undefined}
       onClick={onClick}
       onKeyDown={(e) => e.key === "Enter" && onClick()}
       tabIndex={0}
-      className="rq-row"
+      className="rq-row rq-row--tree"
       aria-selected={selected || undefined}
-      style={{ gap: 8, paddingLeft: 10 + depth * 16 }}
+      style={{ gap: folder ? 7 : 8, paddingLeft: (folder ? 8 : 10) + depth * 16 }}
     >
       {content}
     </div>
   );
-  const chevron = (o: boolean) => (o ? <ChevronDown style={{ width: 13, height: 13 }} /> : <ChevronRight style={{ width: 13, height: 13 }} />);
+  const chevron = (o: boolean) => (o ? <ChevronDown style={{ width: 12, height: 12 }} /> : <ChevronRight style={{ width: 12, height: 12 }} />);
   return (
-    <aside style={{ width: 232, flexShrink: 0, display: "flex", flexDirection: "column", padding: "4px 8px 8px", minHeight: 0 }}>
+    <aside style={{ width: 232, flexShrink: 0, display: "flex", flexDirection: "column", padding: "4px 10px 8px", minHeight: 0 }}>
       <WorkspaceSwitcher />
       <NavList />
       <div className="rq-section">
@@ -310,7 +311,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                 <>
                   {chevron(co)}
                   <Folder size={15} aria-hidden style={{ color: "var(--rq-accent)", flexShrink: 0 }} />
-                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 700, color: c.status === "deprecated" ? "var(--rq-mute)" : undefined }}>{c.name}</span>
+                  <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 600, color: c.status === "deprecated" ? "var(--rq-mute)" : "var(--rq-text)" }}>{c.name}</span>
                   <span className="rq-row-end">
                     {c.version && <span className="rq-mono" style={{ fontSize: 11, color: "var(--rq-mute)" }}>{c.version}</span>}
                     <span onClick={(e) => e.stopPropagation()}>
@@ -319,12 +320,14 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                   </span>
                 </>,
                 () => toggle(ck, ci === 0),
+                false,
+                true,
               )}
               {co &&
                 c.folders.map((f, fi) => {
                   const fk = ck + "/" + f.name;
                   const fo = flat || isOpen(fk, ci === 0 && fi === 0);
-                  const depth = flat ? 1 : 2;
+                  const depth = flat ? 0 : 1;
                   return (
                     <div key={fk} style={{ display: "flex", flexDirection: "column", gap: 1 }}>
                       {!flat &&
@@ -334,10 +337,12 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                           <>
                             {chevron(fo)}
                             <Folder size={15} aria-hidden style={{ color: "var(--rq-accent)", flexShrink: 0 }} />
-                            <span style={{ flex: 1, fontWeight: 700 }}>{f.name || "Requests"}</span>
+                            <span style={{ flex: 1, fontWeight: 600, color: "var(--rq-text)" }}>{f.name || "Requests"}</span>
                             {!fo && <span style={{ fontSize: 11.5, color: "var(--rq-mute)" }}>{f.requests.length}</span>}
                           </>,
                           () => toggle(fk, ci === 0 && fi === 0),
+                          false,
+                          true,
                         )}
                       {fo &&
                         f.requests.map((r) => {
@@ -346,7 +351,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                             r.id,
                             depth,
                             <>
-                              <span className="rq-mono" style={{ width: 40, flexShrink: 0, textAlign: "right", fontSize: 10, fontWeight: 800, letterSpacing: "0.08em", color: methodColor[r.method] ?? "var(--rq-mute)" }}>{r.method === "DELETE" ? "DEL" : r.method}</span>
+                              <span className="rq-mlabel" style={{ width: 40, flexShrink: 0, textAlign: "right", color: methodColor[r.method] ?? "var(--rq-mute)" }}>{r.method === "DELETE" ? "DEL" : r.method}</span>
                               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</span>
                             </>,
                             () => onPick(r, c),

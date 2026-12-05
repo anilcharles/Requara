@@ -32,14 +32,14 @@ function defineThemes() {
     inherit: true,
     rules: [
       { token: "string.key.json", foreground: "#1D5FD6" },
-      { token: "string.value.json", foreground: "#166534" },
+      { token: "string.value.json", foreground: "#15803D" },
       { token: "number", foreground: "#B45309" },
       { token: "keyword.json", foreground: "#B45309" },
-      { token: "string", foreground: "#166534" },
+      { token: "string", foreground: "#15803D" },
       { token: "keyword", foreground: "#B45309" },
       { token: "delimiter", foreground: "#71717A" },
     ],
-    colors: { "editor.background": "#FFFFFF", "editorLineNumber.foreground": "#BFBFBF", "editorGutter.background": "#FFFFFF" },
+    colors: { "editor.background": "#FFFFFF", "editorLineNumber.foreground": "#B4B4BB", "editorLineNumber.activeForeground": "#B4B4BB", "editorGutter.background": "#FFFFFF", "editorBracketHighlight.foreground1": "#71717A", "editorBracketHighlight.foreground2": "#71717A", "editorBracketHighlight.foreground3": "#71717A", "editorBracketHighlight.foreground4": "#71717A", "editorBracketHighlight.foreground5": "#71717A", "editorBracketHighlight.foreground6": "#71717A", "editorBracketHighlight.unexpectedBracket.foreground": "#71717A" },
   });
   monaco.editor.defineTheme("requara-dark", {
     base: "vs-dark",
@@ -51,15 +51,16 @@ function defineThemes() {
       { token: "keyword.json", foreground: "#F2B880" },
       { token: "string", foreground: "#A6DDB4" },
       { token: "keyword", foreground: "#F2B880" },
+      { token: "delimiter", foreground: "#8B8B92" },
     ],
-    // The canvas's own charcoal; brackets in calm tones, no pink.
+    // The canvas's own charcoal; brackets and punctuation in the punct grey (design).
     colors: {
       "editor.background": "#171718",
       "editorGutter.background": "#171718",
-      "editorLineNumber.foreground": "#8A8A93",
-      "editorBracketHighlight.foreground1": "#C9C9D1",
-      "editorBracketHighlight.foreground2": "#7AB0FF",
-      "editorBracketHighlight.foreground3": "#9ADBC4",
+      "editorLineNumber.foreground": "#55555B",
+      "editorLineNumber.activeForeground": "#55555B",
+      "editorBracketHighlight.foreground1": "#8B8B92", "editorBracketHighlight.foreground2": "#8B8B92", "editorBracketHighlight.foreground3": "#8B8B92", "editorBracketHighlight.foreground4": "#8B8B92", "editorBracketHighlight.foreground5": "#8B8B92", "editorBracketHighlight.foreground6": "#8B8B92",
+      "editorBracketHighlight.unexpectedBracket.foreground": "#8B8B92",
     },
   });
 }
@@ -76,9 +77,10 @@ export type CodeEditorProps = {
   onSave?: () => void; // ⌘S
   background?: string;
   maxAutoHeight?: number; // grow with the content up to this many px
+  viewer?: boolean; // the response viewer: design metrics (12.5/20, a 30 px gutter, left-aligned numbers)
 };
 
-export default function CodeEditor({ value, language, onChange, readOnly, height = "100%", path, schema, onSubmit, onSave, background, maxAutoHeight }: CodeEditorProps) {
+export default function CodeEditor({ value, language, onChange, readOnly, height = "100%", path, schema, onSubmit, onSave, background, maxAutoHeight, viewer }: CodeEditorProps) {
   const { isDark, prefs } = usePrefs();
   const { token } = theme.useToken();
   const submitRef = useRef(onSubmit);
@@ -109,7 +111,7 @@ export default function CodeEditor({ value, language, onChange, readOnly, height
   };
 
   return (
-    <div style={{ height: maxAutoHeight ? autoHeight : height, background: background ?? token.colorBgContainer }}>
+    <div className={viewer ? "rq-viewer" : undefined} style={{ height: maxAutoHeight ? autoHeight : height, background: background ?? token.colorBgContainer }}>
       <Editor
         beforeMount={defineThemes}
         onMount={onMount}
@@ -123,12 +125,16 @@ export default function CodeEditor({ value, language, onChange, readOnly, height
           minimap: { enabled: false },
           guides: { indentation: false, bracketPairs: false },
           fontFamily: prefs.codeFont ?? "'JetBrains Mono Variable', ui-monospace, Menlo, monospace",
-          fontSize: prefs.codeFontSize ?? 13,
-          lineHeight: 22,
+          fontSize: viewer ? 12.5 : (prefs.codeFontSize ?? 13),
+          fontWeight: viewer ? "500" : "400",
+          lineHeight: viewer ? 20 : 22,
+          bracketPairColorization: { enabled: false },
+          matchBrackets: viewer ? "never" : "always",
+          ...(viewer ? { lineNumbersMinChars: 2, lineDecorationsWidth: 14, folding: false, glyphMargin: false } : {}),
           scrollBeyondLastLine: false,
           renderLineHighlight: readOnly ? "none" : "line",
           tabSize: 2,
-          padding: { top: 12, bottom: 12 },
+          padding: viewer ? { top: 0, bottom: 12 } : { top: 12, bottom: 12 },
           automaticLayout: true,
           wordWrap: "on",
           overviewRulerLanes: 0,

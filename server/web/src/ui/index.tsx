@@ -70,7 +70,7 @@ export function Tabs<K extends string>({
 }) {
   return (
     <div className={cx("rq-tabs", size === "sm" && "rq-tabs--sm")}>
-      <div role="tablist" aria-label={label} style={{ display: "flex", gap: 2, minWidth: 0 }}>
+      <div role="tablist" aria-label={label} style={{ display: "flex", gap: 4, minWidth: 0 }}>
         {items.map((t) => (
           <button
             key={t.key}

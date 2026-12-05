@@ -9,7 +9,7 @@ import KeyValueTable from "../../components/KeyValueTable";
 import AuthEditor from "../../components/AuthEditor";
 import CodeSnippetModal from "../../components/CodeSnippet";
 import { BinaryEditor, FormDataEditor } from "../../components/FormDataEditor";
-import ExamplesButton from "./Examples";
+import { useExamples } from "./Examples";
 import WebSocketPanel from "./WebSocket";
 import { methodColor } from "../../lib";
 import { useCollections } from "../../shell/Layouts";
@@ -100,6 +100,38 @@ function crumbs(where: { api?: string | null; folder?: string | null } | undefin
   return [...new Set(parts.length ? parts : ["Scratch"])];
 }
 
+// The URL's colouring, as in the reference: {{variables}} in the variable colour; in the query,
+// each "?key=" and "&key=" is faint and only the values are normal.
+function urlSegments(parts: string[]): { t: string; v?: boolean; faint?: boolean }[] {
+  const out: { t: string; v?: boolean; faint?: boolean }[] = [];
+  let inQuery = false;
+  let inKey = false;
+  const push = (t: string, faint: boolean) => {
+    const last = out[out.length - 1];
+    if (last && !last.v && !!last.faint === faint) last.t += t;
+    else out.push({ t, faint });
+  };
+  for (const p of parts) {
+    if (p.startsWith("{{")) {
+      out.push({ t: p, v: true });
+      continue;
+    }
+    for (const ch of p) {
+      if (ch === "?" && !inQuery) {
+        inQuery = inKey = true;
+        push(ch, true);
+      } else if (inQuery && ch === "&") {
+        inKey = true;
+        push(ch, true);
+      } else if (inQuery && inKey && ch === "=") {
+        inKey = false;
+        push(ch, true);
+      } else push(ch, inKey);
+    }
+  }
+  return out;
+}
+
 /** The address field: {{variables}} are drawn in the variable colour behind a transparent input. */
 function UrlInput({ value, onChange, onEnter }: { value: string; onChange: (v: string) => void; onEnter: () => void }) {
   const mirror = useRef<HTMLDivElement>(null);
@@ -107,7 +139,11 @@ function UrlInput({ value, onChange, onEnter }: { value: string; onChange: (v: s
   return (
     <div style={{ position: "relative", flex: 1, minWidth: 0, height: "100%", display: "flex" }}>
       <div ref={mirror} aria-hidden className="rq-mono rq-url-mirror">
-        {parts.map((p, i) => (p.startsWith("{{") ? <span key={i} style={{ color: "var(--rq-syn-var)" }}>{p}</span> : <span key={i}>{p}</span>))}
+        {urlSegments(parts).map((g, i) => (
+          <span key={i} style={g.v ? { color: "var(--rq-syn-var)" } : g.faint ? { color: "var(--rq-text-muted)" } : undefined}>
+            {g.t}
+          </span>
+        ))}
       </div>
       <TextInput
         mono
@@ -181,7 +217,7 @@ function Workspace({ id }: { id: string }) {
             requestAnimationFrame(() => (document.querySelector(`[data-tab-id="${visible[j]}"]`) as HTMLElement | null)?.focus());
           };
           return (
-            <div key={t} role="presentation" className={`rq-tabwrap${active ? " rq-tabwrap--on" : ""}`}>
+            <div key={t} role="presentation" className={`rq-tabwrap${active ? " rq-tabwrap--on" : ""}${dirtyTab ? " rq-tabwrap--dirty" : ""}`}>
               <button
                 type="button"
                 role="tab"
@@ -198,9 +234,9 @@ function Workspace({ id }: { id: string }) {
                   else if (e.key === "Home") { e.preventDefault(); go(0); }
                   else if (e.key === "End") { e.preventDefault(); go(visible.length - 1); }
                 }}
-                style={{ maxWidth: 240, gap: 8, overflow: "hidden", height: 30 }}
+                style={{ maxWidth: 240, overflow: "hidden" }}
               >
-                <span className="rq-mono" style={{ fontSize: 11, fontWeight: 600, color: methodColor[r?.method ?? "GET"] }}>{r?.method === "DELETE" ? "DEL" : (r?.method ?? "GET")}</span>
+                <span className="rq-mlabel" style={{ color: methodColor[r?.method ?? "GET"] }}>{r?.method === "DELETE" ? "DEL" : (r?.method ?? "GET")}</span>
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
               </button>
               {/* The close target sits beside the pill, not inside it. */}
@@ -278,6 +314,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   const [result, setResult] = useState<SendResult | null>(null);
   // Editor and response side by side; split is the editor's share of the width.
   const [split, setSplit] = useState(() => Number(localStorage.getItem("requara.hsplit") ?? 0.5));
+  const examples = useExamples(id);
   const [showCode, setShowCode] = useState(false);
   const splitRef = useRef(split);
   const abort = useRef<AbortController | null>(null);
@@ -552,12 +589,16 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, background: "var(--rq-canvas)" }}>
       <CodeSnippetModal request={draft} open={showCode} onClose={() => setShowCode(false)} />
       {/* The request reads like a document: where it lives, then its name as a title. */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "22px 28px 14px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "21px 28px 17px" }}>
         <div style={{ flex: 1, minWidth: 0 }}>
-          
-          <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 10, minWidth: 0 }}>
             {/* The breadcrumb sits inline, before the title, on the same baseline. */}
-            <span style={{ fontSize: 14, color: "var(--rq-mute)", whiteSpace: "nowrap" }}>{crumbs(where).join(" / ")} /</span>
+            {crumbs(where).map((c, i) => (
+              <span key={i} style={{ display: "contents" }}>
+                <span style={{ color: "var(--rq-text-muted)", whiteSpace: "nowrap" }}>{c}</span>
+                <span aria-hidden style={{ color: "var(--rq-text-muted)", opacity: 0.5 }}>/</span>
+              </span>
+            ))}
             {/* Sized to its text, so the chip sits right after the title. */}
             <span style={{ display: "inline-flex" }}>
               <TextInput
@@ -585,7 +626,8 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             </span>
           </div>
         </div>
-        <ExamplesButton requestId={id} />
+        {examples.viewer}
+        {/* One More, styled exactly as the top bar's (the design shows no other buttons here). */}
         <Menu
           align="end"
           trigger={<UIButton variant="ghost" icon={<MoreHorizontal />} aria-label="More request actions" />}
@@ -597,6 +639,9 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             { key: "code", label: "Code snippet", icon: <Code2 /> },
             { key: "curl", label: "Copy as cURL" },
             { key: "settings", label: "Request settings" },
+            ...(examples.list.length
+              ? ([{ type: "separator", key: "s2" }, { type: "label", key: "ex", label: "Examples" }, ...examples.list.map((e) => ({ key: `ex:${e.id}`, label: e.name, end: String(e.status) }))] as const)
+              : []),
           ]}
           onSelect={(k) => {
             if (k === "save") save.mutate();
@@ -605,6 +650,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             else if (k === "code") setShowCode(true);
             else if (k === "curl") curl();
             else if (k === "settings") setTab("settings");
+            else if (k.startsWith("ex:")) examples.show(k.slice(3));
           }}
         />
       </div>
@@ -614,11 +660,11 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           <Menu
             trigger={
               <button type="button" className="rq-method" style={{ color: methodColor[draft.method] }} aria-label={`Method ${draft.method}`} disabled={!!readOnly}>
-                {draft.method}
+                <span className="rq-mlabel" style={{ fontSize: 12 }}>{draft.method}</span>
                 <ChevronDown />
               </button>
             }
-            items={METHODS.map((m) => ({ key: m, label: <span className="rq-mono" style={{ fontWeight: 600, fontSize: 12, color: methodColor[m] }}>{m}</span> }))}
+            items={METHODS.map((m) => ({ key: m, label: <span className="rq-mlabel" style={{ fontSize: 12, color: methodColor[m] }}>{m}</span> }))}
             onSelect={(method) => set({ method })}
           />
           <span className="rq-urlbar-divider" aria-hidden />
@@ -628,10 +674,10 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           </UIButton>
         </div>
       </div>
-      {/* Editor and response side by side. */}
-      <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        <div style={{ flex: `0 0 ${split * 100}%`, minWidth: 0, display: "flex", flexDirection: "column", padding: "0 24px 22px 28px", borderRight: "1px solid var(--rq-line)" }}>
-          <div style={{ marginBottom: 12 }}>
+      {/* Editor and response side by side; the divider stops at the card's 22 px bottom padding. */}
+      <div style={{ flex: 1, minHeight: 0, display: "flex", paddingBottom: 22 }}>
+        <div style={{ flex: `0 0 ${split * 100}%`, minWidth: 0, display: "flex", flexDirection: "column", padding: "0 24px 0 28px" }}>
+          <div style={{ marginBottom: 6 }}>
             <Tabs
               label="Request"
               value={tab}
