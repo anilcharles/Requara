@@ -154,9 +154,71 @@ fn ring(el: Stateful<Div>, handle: &FocusHandle, surface: Hsla) -> Stateful<Div>
         .focus_visible(move |s| s.shadow(vec![shadow(focus, 4.), shadow(surface, 2.)]))
 }
 
-/// The space between two words of release notes, at 13px: the mockup's lines
-/// are 14 shorter over 9 spaces than they were with 3.5.
-const WORD_GAP: f32 = 2.;
+/// How wide `text` really is. GPUI rounds every text element up to a whole
+/// point, so a row built from many small ones (the words of the release
+/// notes, a button's label) comes out wider than the same text in the mockup.
+fn text_width(
+    text: &str,
+    family: &'static str,
+    weight: FontWeight,
+    size: Pixels,
+    window: &Window,
+) -> Pixels {
+    let run = TextRun {
+        len: text.len(),
+        font: Font {
+            weight,
+            ..font(family)
+        },
+        color: Hsla::default(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    window
+        .text_system()
+        .shape_line(text.to_string().into(), size, &[run], None)
+        .width
+}
+
+/// `text` in a box of exactly its own width (see `text_width`). The family,
+/// weight and size must be the ones it is drawn with.
+fn exact(
+    text: &str,
+    family: &'static str,
+    weight: FontWeight,
+    size: Pixels,
+    window: &Window,
+) -> Div {
+    div()
+        .flex_none()
+        .w(text_width(text, family, weight, size, window))
+        .whitespace_nowrap()
+        .child(text.to_string())
+}
+
+/// Digits that all take the same width, for numbers that change or line up.
+fn tabular() -> FontFeatures {
+    FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
+}
+
+/// `top` at `alpha` over `under`, as one solid colour. A disabled control is
+/// painted with this instead of `.opacity()`: GPUI fades the label a second
+/// time, on top of the faded fill.
+fn faded(top: Hsla, alpha: f32, under: Hsla) -> Hsla {
+    let (t, u) = (Rgba::from(top), Rgba::from(under));
+    let mix = |t: f32, u: f32| t * alpha + u * (1. - alpha);
+    Rgba {
+        r: mix(t.r, u.r),
+        g: mix(t.g, u.g),
+        b: mix(t.b, u.b),
+        a: 1.,
+    }
+    .into()
+}
+
+/// A disabled control's strength (the proposal's "Disabled: opacity 0.45").
+const DISABLED: f32 = 0.45;
 
 fn body(text: impl Into<SharedString>, p: &Pal) -> Div {
     div()
@@ -709,6 +771,7 @@ impl RequaraApp {
                     .text_size(fs_sm())
                     .line_height(px(16.))
                     .font_weight(FontWeight::NORMAL)
+                    .font_features(tabular())
                     .text_color(accent)
                     .child(r)
             }))
@@ -760,6 +823,7 @@ impl RequaraApp {
         act: Option<Act>,
         handle: &FocusHandle,
         p: &Pal,
+        window: &Window,
         cx: &Context<Self>,
     ) -> Stateful<Div> {
         let press = p.accent_press;
@@ -779,6 +843,11 @@ impl RequaraApp {
                 Btn::Ghost => b,
             });
         let glyph_el = |name: IconName| Icon::new(name).size(px(14.));
+        let weight = match kind {
+            Btn::Primary => FontWeight::SEMIBOLD,
+            Btn::Secondary | Btn::Ghost => FontWeight::MEDIUM,
+        };
+        let label = exact(label, SANS, weight, fs(), window);
         let b = match glyph {
             Some((name, true)) => b.child(glyph_el(name)).child(label),
             Some((name, false)) => b.child(label).child(glyph_el(name)),
@@ -786,7 +855,23 @@ impl RequaraApp {
         };
         match act {
             Some(act) => self.update_control(b, act, handle, p.popover, cx),
-            None => b.opacity(0.45).cursor_default(),
+            None => {
+                let (fill, fg) = match kind {
+                    Btn::Primary => (
+                        faded(p.accent, DISABLED, p.popover),
+                        faded(p.on_accent, DISABLED, p.popover),
+                    ),
+                    Btn::Secondary => (p.popover, faded(p.text, DISABLED, p.popover)),
+                    Btn::Ghost => (p.popover, faded(p.dim, DISABLED, p.popover)),
+                };
+                b.bg(fill)
+                    .text_color(fg)
+                    .when(kind == Btn::Secondary, |b| {
+                        b.border_color(faded(p.control_line, DISABLED, p.popover))
+                    })
+                    .hover(move |s| s.bg(fill).text_color(fg))
+                    .cursor_default()
+            }
         }
     }
 
@@ -817,30 +902,54 @@ impl RequaraApp {
             .justify_between()
             .gap(px(8.))
             .child(
-                h_flex().gap(px(8.)).min_h(px(24.)).children(mark).child(
-                    div()
-                        .text_size(px(15.))
-                        .line_height(px(20.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(p.text)
-                        .child(title.into()),
-                ),
+                h_flex()
+                    .gap(px(8.))
+                    // As tall as the close button; without one, the title's own 20.
+                    .when(closable, |d| d.min_h(px(24.)))
+                    .children(mark)
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .line_height(px(20.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(p.text)
+                            .child(title.into()),
+                    ),
             )
             .children(close)
     }
 
     /// One line of release notes: words that wrap, with bold, code and links.
-    fn update_rich(&self, spans: &[Span], block: usize, p: &Pal, cx: &Context<Self>) -> Div {
+    /// Every word is its own element so that a link can be clicked and a
+    /// commit id can be in the smaller code font; each gets its real width and
+    /// the words are a real space apart, so a line is as long as plain text.
+    /// The space is part of the width of the word before it, not a gap: the
+    /// layout snaps a gap to whole device pixels (2.2 becomes 2), which adds
+    /// up over a line, while a width's rounding does not.
+    fn update_rich(
+        &self,
+        spans: &[Span],
+        block: usize,
+        heading: bool,
+        p: &Pal,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Div {
+        let base = if heading {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::NORMAL
+        };
+        let space_w = text_width(" ", SANS, base, fs(), window);
         let mut line = h_flex()
             .flex_wrap()
             .items_baseline()
-            // The space between words. A gap, not a margin on each word, so a
-            // wrapped line starts level with the first one.
-            .gap_x(px(WORD_GAP))
             .text_size(fs())
-            .line_height(px(18.));
+            .line_height(px(18.))
+            .font_weight(base);
         // Words that touch, like "(" "#52" ")", stay together on a line.
-        let mut group: Option<Div> = None;
+        // The open group and the width of its words so far.
+        let mut group: Option<(Div, Pixels)> = None;
         let mut space = false;
         let mut n = 0usize;
         for span in spans {
@@ -852,16 +961,24 @@ impl RequaraApp {
                     continue;
                 }
                 n += 1;
-                let mut atom = div()
+                let (family, size) = if span.code {
+                    (MONO, fs_sm())
+                } else {
+                    (SANS, fs())
+                };
+                let weight = if span.bold {
+                    FontWeight::SEMIBOLD
+                } else {
+                    base
+                };
+                let width = text_width(word, family, weight, size, window);
+                let mut atom = exact(word, family, weight, size, window)
                     .id(("update-word", block * 1000 + n))
-                    .flex_none()
-                    .when(span.bold, |d| {
-                        d.font_weight(FontWeight::SEMIBOLD).text_color(p.text)
-                    })
+                    .font_weight(weight)
+                    .when(span.bold, |d| d.text_color(p.text))
                     .when(span.code, |d| {
                         d.font_family(MONO).text_size(fs_sm()).line_height(px(16.))
-                    })
-                    .child(word.to_string());
+                    });
                 if let Some(url) = span.link.clone() {
                     atom = atom
                         .text_color(p.accent_soft)
@@ -873,21 +990,29 @@ impl RequaraApp {
                 }
                 let new_group = || h_flex().flex_none().items_baseline();
                 group = Some(match group.take() {
-                    Some(g) if !space => g.child(atom),
-                    Some(g) => {
-                        line = line.child(g);
-                        new_group().child(atom)
+                    Some((g, w)) if !space => (g.child(atom), w + width),
+                    Some((g, w)) => {
+                        // Followed by a space: that is on the right, so a
+                        // wrapped line still starts level with the first one.
+                        line = line.child(g.w(w + space_w));
+                        (new_group().child(atom), width)
                     }
-                    None => new_group().child(atom),
+                    None => (new_group().child(atom), width),
                 });
                 space = false;
             }
         }
-        line = line.children(group);
+        line = line.children(group.map(|(g, w)| g.w(w)));
         line
     }
 
-    fn update_notes(&self, max_h: f32, p: &Pal, cx: &Context<Self>) -> Stateful<Div> {
+    fn update_notes(
+        &self,
+        max_h: f32,
+        p: &Pal,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Stateful<Div> {
         let u = &self.updater;
         let mut list = v_flex().pt(px(4.)).px(px(16.)).pb(px(12.));
         let mut after_item = false;
@@ -895,10 +1020,9 @@ impl RequaraApp {
             let el = match block {
                 Block::Heading(spans) => {
                     after_item = false;
-                    self.update_rich(spans, i, p, cx)
+                    self.update_rich(spans, i, true, p, window, cx)
                         .mt(px(12.))
                         .mb(px(6.))
-                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(p.text)
                 }
                 Block::Bullet(spans) => h_flex()
@@ -913,9 +1037,13 @@ impl RequaraApp {
                             .text_color(p.mute)
                             .child("•"),
                     )
-                    .child(self.update_rich(spans, i, p, cx).flex_1().min_w_0()),
+                    .child(
+                        self.update_rich(spans, i, false, p, window, cx)
+                            .flex_1()
+                            .min_w_0(),
+                    ),
                 Block::Text(spans) => self
-                    .update_rich(spans, i, p, cx)
+                    .update_rich(spans, i, false, p, window, cx)
                     .when(std::mem::replace(&mut after_item, true), |d| d.mt(px(6.))),
             };
             list = list.child(el);
@@ -960,7 +1088,12 @@ impl RequaraApp {
         ring(box_, &u.notes_focus, p.popover)
     }
 
-    pub(super) fn render_update_dialog(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_update_dialog(
+        &mut self,
+        p: &Pal,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let dark = cx.theme().is_dark();
         let still = cx.reduce_motion();
         let u = &self.updater;
@@ -1020,6 +1153,7 @@ impl RequaraApp {
                         Some(Act::Close),
                         &u.primary,
                         p,
+                        window,
                         cx,
                     ))),
             ),
@@ -1050,6 +1184,7 @@ impl RequaraApp {
                                 Some(Act::Close),
                                 &u.secondary,
                                 p,
+                                window,
                                 cx,
                             ))
                             .child(self.update_button(
@@ -1060,6 +1195,7 @@ impl RequaraApp {
                                 Some(Act::Recheck),
                                 &u.primary,
                                 p,
+                                window,
                                 cx,
                             )),
                     ),
@@ -1085,21 +1221,24 @@ impl RequaraApp {
                     .gap(px(8.))
                     .flex_wrap()
                     .child(chip(current, false, dark, p))
-                    // Sized to the mockup's arrow: 11.4 from chip gap to chip
-                    // gap, the stroke about 9.6 wide.
+                    // The mockup's "→": 11.7 from chip gap to chip gap, the
+                    // ink 9.5 by 8 with a thin stroke, half a point below the
+                    // middle. Drawn, because the fallback font's arrow is
+                    // heavier and sits lower.
                     .child(
-                        h_flex()
-                            .flex_none()
-                            .justify_center()
-                            .w(px(11.4))
-                            .text_size(px(15.5))
-                            .line_height(px(18.))
-                            .text_color(p.mute)
-                            .child("→"),
+                        h_flex().flex_none().w(px(11.7)).pl(px(1.)).child(
+                            svg()
+                                .path("icons/arrow-thin.svg")
+                                .flex_none()
+                                .mt(px(1.))
+                                .w(px(10.))
+                                .h(px(8.))
+                                .text_color(p.mute),
+                        ),
                     )
                     .child(chip(&version, true, dark, p))
                     .child(spacer())
-                    .child(hint(meta, p));
+                    .child(hint(meta, p).font_features(tabular()));
                 let pacman = std::path::Path::new("/var/lib/pacman").exists()
                     && !std::path::Path::new("/var/lib/dpkg").exists();
                 let how = if pacman { "pacman" } else { ".deb" };
@@ -1135,6 +1274,7 @@ impl RequaraApp {
                         Some(Act::Install),
                         &u.primary,
                         p,
+                        window,
                         cx,
                     )
                 } else {
@@ -1146,6 +1286,7 @@ impl RequaraApp {
                         Some(Act::Install),
                         &u.primary,
                         p,
+                        window,
                         cx,
                     )
                 };
@@ -1156,7 +1297,7 @@ impl RequaraApp {
                         .gap(px(12.))
                         .child(self.update_title("Update available", None, true, p, cx))
                         .child(versions)
-                        .child(self.update_notes(if package { 150. } else { 232. }, p, cx))
+                        .child(self.update_notes(if package { 150. } else { 232. }, p, window, cx))
                         .children(note)
                         .child(
                             footer()
@@ -1168,6 +1309,7 @@ impl RequaraApp {
                                     Some(Act::Skip),
                                     &u.left,
                                     p,
+                                    window,
                                     cx,
                                 ))
                                 .child(spacer())
@@ -1179,6 +1321,7 @@ impl RequaraApp {
                                     Some(Act::Close),
                                     &u.secondary,
                                     p,
+                                    window,
                                     cx,
                                 ))
                                 .child(install),
@@ -1207,6 +1350,7 @@ impl RequaraApp {
                         .child(
                             h_flex()
                                 .justify_between()
+                                .font_features(tabular())
                                 .child(hint(
                                     format!(
                                         "{} of {} MB",
@@ -1233,6 +1377,7 @@ impl RequaraApp {
                             Some(Act::Cancel),
                             &u.secondary,
                             p,
+                            window,
                             cx,
                         ))),
                 )
@@ -1265,6 +1410,7 @@ impl RequaraApp {
                         None,
                         &u.primary,
                         p,
+                        window,
                         cx,
                     ))),
             ),
@@ -1289,6 +1435,7 @@ impl RequaraApp {
                                 Some(Act::Close),
                                 &u.secondary,
                                 p,
+                                window,
                                 cx,
                             ))
                             .child(self.update_button(
@@ -1299,6 +1446,7 @@ impl RequaraApp {
                                 Some(Act::Restart),
                                 &u.primary,
                                 p,
+                                window,
                                 cx,
                             )),
                     ),
@@ -1318,6 +1466,7 @@ impl RequaraApp {
                         Some(Act::OpenPage),
                         &u.left,
                         p,
+                        window,
                         cx,
                     )
                     .text_color(p.accent_soft);
@@ -1346,6 +1495,7 @@ impl RequaraApp {
                                     Some(Act::Close),
                                     &u.secondary,
                                     p,
+                                    window,
                                     cx,
                                 ))
                                 .child(self.update_button(
@@ -1356,6 +1506,7 @@ impl RequaraApp {
                                     Some(Act::Retry),
                                     &u.primary,
                                     p,
+                                    window,
                                     cx,
                                 )),
                         ),
@@ -1445,5 +1596,47 @@ impl RequaraApp {
         if open {
             self.dialog = Some(Dialog::Update);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DISABLED, faded};
+    use crate::app::tokens;
+    use gpui_kit::{Hsla, Rgba, rgb};
+
+    fn hex(c: Hsla) -> [i32; 3] {
+        let c = Rgba::from(c);
+        [c.r, c.g, c.b].map(|v| (v * 255.).round() as i32)
+    }
+
+    fn near(got: Hsla, want: u32) {
+        let want = hex(rgb(want).into());
+        let got = hex(got);
+        assert!(
+            got.iter().zip(want).all(|(g, w)| (g - w).abs() <= 2),
+            "{got:?} is not {want:?}"
+        );
+    }
+
+    /// The disabled "Restart now": the whole button at 45% on the dialog, the
+    /// label faded once (the mockup's measured colours, dark and light).
+    #[test]
+    fn a_disabled_primary_button_is_the_design_at_45_percent() {
+        for (t, fill, label) in [
+            (&tokens::DARK, 0x2B4E85, 0x141417),
+            (&tokens::LIGHT, 0xA7CAFF, 0x909091),
+        ] {
+            let on = |v: u32| faded(rgb(v).into(), DISABLED, rgb(t.popover).into());
+            near(on(t.accent), fill);
+            near(on(t.on_accent), label);
+        }
+    }
+
+    #[test]
+    fn fading_fully_or_not_at_all_gives_one_of_the_two_colours() {
+        let (top, under): (Hsla, Hsla) = (rgb(0x3D8BFF).into(), rgb(0x1E1E20).into());
+        near(faded(top, 1., under), 0x3D8BFF);
+        near(faded(top, 0., under), 0x1E1E20);
     }
 }

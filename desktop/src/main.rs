@@ -85,6 +85,14 @@ impl AssetSource for AppAssets {
                     .into(),
             ));
         }
+        // The update dialog's "current → new" arrow, at the mockup's weight.
+        if path == "icons/arrow-thin.svg" {
+            return Ok(Some(
+                include_bytes!("../assets/icons/arrow-thin.svg")
+                    .as_slice()
+                    .into(),
+            ));
+        }
         // The checkbox tick, drawn at the weight of the browser's native one.
         if path == "icons/tick.svg" {
             return Ok(Some(

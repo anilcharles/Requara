@@ -3900,7 +3900,7 @@ impl Render for RequaraApp {
         let sign_in = self.render_sign_in_panel(cx);
         let publish = self.render_publish_panel(cx);
         let console = self.render_console(cx);
-        let dialog = self.render_dialog(cx);
+        let dialog = self.render_dialog(window, cx);
         let toast = self.render_toast(cx);
         let update_row = self.render_update_row(cx);
         let p = pal(cx);

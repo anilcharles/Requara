@@ -315,7 +315,11 @@ impl RequaraApp {
         cx.notify();
     }
 
-    pub(super) fn render_dialog(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_dialog(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let p = pal(cx);
         let (top, body): (f32, AnyElement) = if self.extras.naming_example.is_some() {
             (140., self.render_name_example(&p, cx))
@@ -330,7 +334,7 @@ impl RequaraApp {
                 Dialog::Code => (70., self.render_code(&p, cx)),
                 Dialog::Cookies => (70., self.render_cookies(&p, cx)),
                 Dialog::Example(id) => (70., self.render_example(&id, &p, cx)),
-                Dialog::Update => (120., self.render_update_dialog(&p, cx)),
+                Dialog::Update => (120., self.render_update_dialog(&p, window, cx)),
             }
         };
         // The update note sets the dimming per theme: black at 55% dark, 25% light.
