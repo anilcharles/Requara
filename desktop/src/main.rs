@@ -53,6 +53,7 @@ gpui_kit::assets::icon_assets!(
         Search,
         Send,
         Settings,
+        ShieldAlert,
         SlidersHorizontal,
         SlidersVertical,
         SquareTerminal,

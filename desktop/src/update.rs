@@ -556,8 +556,76 @@ fn remove_any(p: &Path) {
     }
 }
 
+// ----- macOS: who signed the copy -----
+
+/// The update is signed by someone else than the installed copy (or not at
+/// all), so it was not put in place. macOS ties the keychain items an app may
+/// read to the identity it is signed with: swapping in a copy signed
+/// differently would make macOS ask for the keychain password.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SignedDifferently;
+
+/// What the dialog says when an update is refused for its signature.
+pub const SIGNED_DIFFERENTLY: &str = "This copy of Requara is signed differently from the downloaded update, so Requara can't replace it. Download the new version from the release page and install it by hand.";
+
+impl std::fmt::Display for SignedDifferently {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(SIGNED_DIFFERENTLY)
+    }
+}
+
+impl std::error::Error for SignedDifferently {}
+
+/// Whether a downloaded copy may take the installed copy's place, from the
+/// two copies' signing teams (`None`: ad-hoc signed or not signed) and
+/// whether the downloaded copy's signature holds
+/// (`codesign --verify --deep --strict`).
+///
+/// An installed copy with no team has no stable identity to lose, so any
+/// download replaces it, as release builds do today. One signed by a team is
+/// only replaced by an intact copy from the same team.
+pub fn may_replace(
+    installed_team: Option<&str>,
+    staged_team: Option<&str>,
+    staged_ok: bool,
+) -> bool {
+    match installed_team {
+        None => true,
+        Some(installed) => staged_ok && staged_team == Some(installed),
+    }
+}
+
+/// The team in what `codesign -dv` prints, e.g. `TeamIdentifier=AB12CD34EF`.
+/// `not set` (ad-hoc) and no such line (not signed) are both `None`.
+pub fn parse_team(codesign_output: &str) -> Option<String> {
+    codesign_output
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("TeamIdentifier="))
+        .map(str::trim)
+        .filter(|t| !t.is_empty() && *t != "not set")
+        .map(str::to_string)
+}
+
+/// The team that signed the app bundle at `app`, if any.
+fn team_of(app: &Path) -> Option<String> {
+    let out = Command::new("codesign").arg("-dv").arg(app).output().ok()?;
+    // codesign describes the signature on stderr.
+    parse_team(&String::from_utf8_lossy(&out.stderr))
+}
+
+/// Whether the signature of the bundle at `app` is present and intact.
+fn signature_holds(app: &Path) -> bool {
+    Command::new("codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg(app)
+        .output()
+        .is_ok_and(|o| o.status.success())
+}
+
 /// macOS: mounts the disk image, copies its app beside the installed bundle
 /// and swaps the two. The running app keeps working from the old files.
+/// An update signed differently from an installed copy that has a signing
+/// team is not put in place: the error is [`SignedDifferently`].
 fn install_dmg(dmg: &Path, target: &Path) -> Result<()> {
     if target.extension().is_none_or(|e| e != "app") {
         bail!("{} is not an app bundle", target.display());
@@ -594,6 +662,17 @@ fn install_dmg(dmg: &Path, target: &Path) -> Result<()> {
             Command::new("ditto").arg(&app).arg(&staged),
             "copying the new app",
         )?;
+        // Decided here, after the download: only the copy itself says how it
+        // is signed. Only an installed copy with a team needs the checks.
+        if let Some(installed) = team_of(target)
+            && !may_replace(
+                Some(&installed),
+                team_of(&staged).as_deref(),
+                signature_holds(&staged),
+            )
+        {
+            return Err(SignedDifferently.into());
+        }
         swap_in(&staged, target)
     })();
     let _ = Command::new("hdiutil")
@@ -1297,6 +1376,169 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn decides_whether_a_download_may_replace_the_install() {
+        // No team on the installed copy (ad-hoc or unsigned): as before.
+        assert!(may_replace(None, None, true));
+        assert!(may_replace(None, None, false), "unsigned release builds");
+        assert!(may_replace(None, Some("TEAM1"), true));
+        assert!(may_replace(None, Some("TEAM1"), false));
+        // A team on the installed copy: the same team, and intact.
+        assert!(may_replace(Some("TEAM1"), Some("TEAM1"), true));
+        assert!(!may_replace(Some("TEAM1"), Some("TEAM1"), false));
+        assert!(!may_replace(Some("TEAM1"), None, true), "ad-hoc download");
+        assert!(
+            !may_replace(Some("TEAM1"), None, false),
+            "unsigned download"
+        );
+        assert!(!may_replace(Some("TEAM1"), Some("TEAM2"), true));
+        assert!(!may_replace(Some("TEAM1"), Some("team1"), true));
+    }
+
+    #[test]
+    fn reads_the_team_from_codesign() {
+        let signed = "Executable=/Applications/Requara.app/Contents/MacOS/requara\nIdentifier=dev.requara.desktop\nSignature size=4785\nTeamIdentifier=AB12CD34EF\nSealed Resources version=2 rules=13 files=1\n";
+        assert_eq!(parse_team(signed).as_deref(), Some("AB12CD34EF"));
+        let adhoc = "Identifier=requara\nSignature=adhoc\nTeamIdentifier=not set\n";
+        assert_eq!(parse_team(adhoc), None);
+        assert_eq!(parse_team("TeamIdentifier=\n"), None);
+        assert_eq!(
+            parse_team("/x/Requara.app: code object is not signed at all\n"),
+            None
+        );
+        assert_eq!(parse_team(""), None);
+        assert_eq!(SignedDifferently.to_string(), SIGNED_DIFFERENTLY);
+    }
+
+    /// An app bundle with a real program in it, signed ad hoc (no key needed).
+    #[cfg(target_os = "macos")]
+    fn adhoc_app(app: &Path, marker: &str) {
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        fs::copy("/usr/bin/true", app.join("Contents/MacOS/requara")).unwrap();
+        fs::write(
+            app.join("Contents/Info.plist"),
+            format!(
+                r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>requara</string>
+<key>CFBundleIdentifier</key><string>dev.requara.test</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>{marker}</string>
+</dict></plist>"#
+            ),
+        )
+        .unwrap();
+        run(
+            Command::new("codesign")
+                .args(["--force", "--deep", "--sign", "-"])
+                .arg(app),
+            "signing the test app ad hoc",
+        )
+        .unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn disk_image(src: &Path, dmg: &Path) {
+        run(
+            Command::new("hdiutil")
+                .args([
+                    "create",
+                    "-quiet",
+                    "-fs",
+                    "HFS+",
+                    "-volname",
+                    "Requara",
+                    "-srcfolder",
+                ])
+                .arg(src)
+                .arg(dmg),
+            "building the test disk image",
+        )
+        .unwrap();
+    }
+
+    /// Every file under `dir` with its bytes, to compare two states of a bundle.
+    #[cfg(target_os = "macos")]
+    fn snapshot(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+        fn walk(dir: &Path, root: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+            for e in fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() && !p.is_symlink() {
+                    walk(&p, root, out);
+                } else {
+                    let bytes = fs::read(&p).unwrap_or_default();
+                    out.push((p.strip_prefix(root).unwrap().to_path_buf(), bytes));
+                }
+            }
+        }
+        let mut out = vec![];
+        walk(dir, dir, &mut out);
+        out.sort();
+        out
+    }
+
+    /// macOS: an ad-hoc signed download replaces an ad-hoc signed install,
+    /// and the copy put in place still has an intact signature.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_adhoc_image_replaces_an_adhoc_install() {
+        let dir = scratch("adhoc");
+        adhoc_app(&dir.join("src/Requara.app"), "9.9.9");
+        let dmg = dir.join("Requara_9.9.9_aarch64.dmg");
+        disk_image(&dir.join("src"), &dmg);
+        let target = dir.join("apps/Requara.app");
+        adhoc_app(&target, "0.1.0");
+        assert_eq!(team_of(&target), None);
+
+        install(Platform::MacArm, &dmg, Some(&target)).unwrap();
+        let plist = fs::read_to_string(target.join("Contents/Info.plist")).unwrap();
+        assert!(plist.contains("9.9.9"), "{plist}");
+        assert!(signature_holds(&target));
+        assert_eq!(fs::read_dir(dir.join("apps")).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// macOS, by hand: the guard against a copy signed with a real identity.
+    /// `REQUARA_UPDATE_SIGNED_APP=/Applications/Requara.app cargo test guard_keeps -- --ignored --nocapture`
+    /// The named app is only read: the test works on a copy of it.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "needs REQUARA_UPDATE_SIGNED_APP: an app signed with a team identity"]
+    fn guard_keeps_a_signed_install_when_the_image_is_adhoc() {
+        let signed = PathBuf::from(
+            std::env::var_os("REQUARA_UPDATE_SIGNED_APP").expect("REQUARA_UPDATE_SIGNED_APP"),
+        );
+        let dir = scratch("guard");
+        let target = dir.join("apps/Requara.app");
+        fs::create_dir_all(dir.join("apps")).unwrap();
+        run(
+            Command::new("ditto").arg(&signed).arg(&target),
+            "copying the signed app",
+        )
+        .unwrap();
+        let team = team_of(&target).expect("the app has a TeamIdentifier");
+        assert!(signature_holds(&target));
+        let before = snapshot(&target);
+
+        adhoc_app(&dir.join("src/Requara.app"), "9.9.9");
+        let dmg = dir.join("Requara_9.9.9_aarch64.dmg");
+        disk_image(&dir.join("src"), &dmg);
+
+        let e = install(Platform::MacArm, &dmg, Some(&target)).unwrap_err();
+        assert!(e.is::<SignedDifferently>(), "{e:#}");
+        assert!(snapshot(&target) == before, "the installed copy changed");
+        assert_eq!(team_of(&target), Some(team));
+        assert!(signature_holds(&target));
+        assert_eq!(
+            fs::read_dir(dir.join("apps")).unwrap().count(),
+            1,
+            "the staged copy is removed"
+        );
+        assert!(!dmg.with_extension("mount").exists(), "unmounted");
+        println!("refused, {} files unchanged: {e}", before.len());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// By hand only: the real thing against GitHub, into a copy of the app.
     /// `REQUARA_UPDATE_TARGET=/path/to/copy/Requara.app cargo test live_update -- --ignored --nocapture`
     /// It pretends to be 0.0.1, so the newest release is always an update.
@@ -1328,8 +1570,11 @@ mod tests {
             "downloaded {} bytes, checksum ok",
             progress.done.load(Ordering::Relaxed)
         );
-        let done = install(platform, &file, Some(&install_target(platform).unwrap())).unwrap();
-        println!("installed: {done:?}");
+        match install(platform, &file, Some(&install_target(platform).unwrap())) {
+            Ok(done) => println!("installed: {done:?}"),
+            Err(e) if e.is::<SignedDifferently>() => println!("refused: {e}"),
+            Err(e) => panic!("{e:#}"),
+        }
         let _ = fs::remove_dir_all(&dir);
     }
 }

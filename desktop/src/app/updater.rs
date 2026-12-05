@@ -58,6 +58,10 @@ pub(super) struct Updater {
     check: Option<Check>,
     /// The person skipped this version: no sidebar row for it.
     skipped: bool,
+    /// macOS: the download was signed differently from this copy and was not
+    /// put in place. The dialog then offers the release page, as it does for
+    /// a system package.
+    signed_differently: bool,
     platform: Platform,
     /// Counts downloads, so a cancelled one can't report back.
     job: u64,
@@ -88,6 +92,7 @@ impl Updater {
             phase: Phase::Idle,
             check: None,
             skipped: false,
+            signed_differently: false,
             platform: Platform::current(),
             job: 0,
             checked: settings.update_checked,
@@ -112,6 +117,12 @@ impl Updater {
             Phase::Available => !self.skipped,
             _ => true,
         }
+    }
+
+    /// Whether "install" means opening the release page: a system package,
+    /// or a copy the download may not replace.
+    fn by_hand(&self) -> bool {
+        !self.platform.self_updates() || self.signed_differently
     }
 
     /// The new version as text, e.g. `0.2.0`.
@@ -305,6 +316,10 @@ impl RequaraApp {
                 if matches!(self.updater.phase, Phase::Idle | Phase::Available) {
                     self.updater.skipped = self.settings.update_skip.as_deref()
                         == Some(release.version.to_string().as_str());
+                    // A newer release may be signed like this copy: try it.
+                    if self.updater.release.as_ref().map(|r| r.version) != Some(release.version) {
+                        self.updater.signed_differently = false;
+                    }
                     self.updater.notes = update::parse_notes(&release.notes);
                     self.updater.release = Some(release);
                     self.updater.phase = Phase::Available;
@@ -394,11 +409,11 @@ impl RequaraApp {
                 self.close_dialog(cx);
             }
             Act::Install => {
-                if self.updater.platform.self_updates() {
-                    self.start_update(cx);
-                } else {
+                if self.updater.by_hand() {
                     self.open_release_page();
                     self.close_dialog(cx);
+                } else {
+                    self.start_update(cx);
                 }
             }
             Act::OpenPage => self.open_release_page(),
@@ -525,6 +540,13 @@ impl RequaraApp {
                 }
                 this.updater.phase = match installed {
                     Ok(done) => Phase::Ready(done),
+                    // Nothing was changed: back to the offer, which now
+                    // explains and opens the release page instead.
+                    Err(e) if e.is::<update::SignedDifferently>() => {
+                        this.updater.signed_differently = true;
+                        this.updater.skipped = false;
+                        Phase::Available
+                    }
                     Err(e) => Phase::Failed {
                         installing: true,
                         error: format!("{e:#}"),
@@ -1026,7 +1048,7 @@ impl RequaraApp {
                     ),
             ),
             (None, Phase::Idle | Phase::Available) => {
-                let package = !u.platform.self_updates();
+                let package = u.by_hand();
                 let size = u
                     .release
                     .as_ref()
@@ -1053,6 +1075,18 @@ impl RequaraApp {
                 let pacman = std::path::Path::new("/var/lib/pacman").exists()
                     && !std::path::Path::new("/var/lib/dpkg").exists();
                 let how = if pacman { "pacman" } else { ".deb" };
+                let why = if u.signed_differently {
+                    update::SIGNED_DIFFERENTLY.to_string()
+                } else {
+                    format!(
+                        "This copy was installed as a system package ({how}), so Requara can't replace it. Download the new package from the release page and install it the same way."
+                    )
+                };
+                let why_icon = if u.signed_differently {
+                    IconName::ShieldAlert
+                } else {
+                    IconName::Package
+                };
                 let note = package.then(|| {
                     h_flex()
                         .items_start()
@@ -1061,17 +1095,8 @@ impl RequaraApp {
                         .bg(p.raise)
                         .px(px(12.))
                         .py(px(10.))
-                        .child(div().mt(px(1.)).child(icon(IconName::Package, 16., p.mute)))
-                        .child(
-                            body(
-                                format!(
-                                    "This copy was installed as a system package ({how}), so Requara can't replace it. Download the new package from the release page and install it the same way."
-                                ),
-                                p,
-                            )
-                            .flex_1()
-                            .min_w_0(),
-                        )
+                        .child(div().mt(px(1.)).child(icon(why_icon, 16., p.mute)))
+                        .child(body(why.clone(), p).flex_1().min_w_0())
                 });
                 let install = if package {
                     self.update_button(
@@ -1388,6 +1413,7 @@ impl RequaraApp {
         if state == "package" {
             u.platform = Platform::LinuxPackage;
         }
+        u.signed_differently = state == "signed";
         if open {
             self.dialog = Some(Dialog::Update);
         }
