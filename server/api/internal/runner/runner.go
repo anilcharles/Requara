@@ -299,22 +299,52 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 	// be written in both. A row the URL's own query already carries (same key
 	// and value) is sent once; everything else goes out as written, repeats
 	// included (tag=a&tag=b).
-	inURL := u.Query()
-	q := u.Query()
-	for _, p := range s.Params {
-		if !p.Enabled || p.Key == "" {
-			continue
-		}
-		k, v := Substitute(p.Key, vars), Substitute(p.Value, vars)
-		if slices.Contains(inURL[k], v) {
-			continue
-		}
-		q.Add(k, v)
-	}
 	if s.Settings.encode() {
-		u.RawQuery = q.Encode()
+		// The query typed in the URL goes out as typed: same order, same
+		// encoding, nothing dropped. Rows follow it, percent-encoded, in row order.
+		typed := wireQuery(u.RawQuery)
+		query := typed
+		for _, p := range s.Params {
+			if !p.Enabled || p.Key == "" {
+				continue
+			}
+			k, v := Substitute(p.Key, vars), Substitute(p.Value, vars)
+			if queryHas(typed, k, v) {
+				continue
+			}
+			query = appendQuery(query, k, v)
+		}
+		u.RawQuery = query
 	} else {
+		inURL := u.Query()
+		q := u.Query()
+		for _, p := range s.Params {
+			if !p.Enabled || p.Key == "" {
+				continue
+			}
+			k, v := Substitute(p.Key, vars), Substitute(p.Value, vars)
+			if slices.Contains(inURL[k], v) {
+				continue
+			}
+			q.Add(k, v)
+		}
 		u.RawQuery = rawQuery(q)
+	}
+	// A query API key or JWT replaces a parameter with the same key and leaves
+	// the rest of the query as it is.
+	authInQuery := func(key, value string) {
+		u, err := url.Parse(req.URL)
+		if err != nil {
+			return
+		}
+		if s.Settings.encode() {
+			u.RawQuery = setQuery(u.RawQuery, key, value)
+		} else {
+			qq := u.Query()
+			qq.Set(key, value)
+			u.RawQuery = qq.Encode()
+		}
+		req.URL = u.String()
 	}
 	req.URL = u.String()
 	if s.BodyMode != "none" && s.BodyMode != "" {
@@ -338,12 +368,7 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 		req.Headers["Authorization"] = "Basic " + base64.StdEncoding.EncodeToString([]byte(cred))
 	case "apikey":
 		if s.Auth.In == "query" {
-			if u, err := url.Parse(req.URL); err == nil {
-				qq := u.Query()
-				qq.Set(Substitute(s.Auth.Key, vars), Substitute(s.Auth.Value, vars))
-				u.RawQuery = qq.Encode()
-				req.URL = u.String()
-			}
+			authInQuery(Substitute(s.Auth.Key, vars), Substitute(s.Auth.Value, vars))
 		} else {
 			req.Headers[Substitute(s.Auth.Key, vars)] = Substitute(s.Auth.Value, vars)
 		}
@@ -362,12 +387,7 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 			return res
 		}
 		if s.Auth.In == "query" {
-			if u, err := url.Parse(req.URL); err == nil {
-				qq := u.Query()
-				qq.Set(Substitute(s.Auth.Key, vars), tok)
-				u.RawQuery = qq.Encode()
-				req.URL = u.String()
-			}
+			authInQuery(Substitute(s.Auth.Key, vars), tok)
 		} else {
 			prefix := s.Auth.HeaderPrefix
 			if prefix == "" {
@@ -646,6 +666,77 @@ func headerLookup(h map[string]string, name string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// wireQuery makes a typed query safe to put on the request line without
+// changing what it says: only spaces and bytes outside printable ASCII are
+// percent-encoded (they can't be sent as they are). Everything else, valid
+// percent-encoding or not, stays byte for byte.
+func wireQuery(raw string) string {
+	var b strings.Builder
+	for i := 0; i < len(raw); i++ {
+		if c := raw[i]; c <= ' ' || c >= 0x7f {
+			fmt.Fprintf(&b, "%%%02X", c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// queryDecode reads one key or value of a query; text that isn't valid
+// percent-encoding is taken as written.
+func queryDecode(s string) string {
+	if d, err := url.QueryUnescape(s); err == nil {
+		return d
+	}
+	return s
+}
+
+// queryHas reports whether the raw query carries key=value (compared decoded).
+func queryHas(raw, key, value string) bool {
+	if raw == "" {
+		return false
+	}
+	for _, pair := range strings.Split(raw, "&") {
+		k, v, _ := strings.Cut(pair, "=")
+		if queryDecode(k) == key && queryDecode(v) == value {
+			return true
+		}
+	}
+	return false
+}
+
+// appendQuery adds key=value, percent-encoded, after what raw already has.
+func appendQuery(raw, key, value string) string {
+	pair := url.QueryEscape(key) + "=" + url.QueryEscape(value)
+	if raw == "" || strings.HasSuffix(raw, "&") {
+		return raw + pair
+	}
+	return raw + "&" + pair
+}
+
+// setQuery puts key=value where the raw query first has key (dropping later
+// repeats of it), or at the end; every other pair stays as it is.
+func setQuery(raw, key, value string) string {
+	if raw == "" {
+		return appendQuery(raw, key, value)
+	}
+	var out []string
+	done := false
+	for _, pair := range strings.Split(raw, "&") {
+		if k, _, _ := strings.Cut(pair, "="); pair == "" || queryDecode(k) != key {
+			out = append(out, pair)
+		} else if !done {
+			out = append(out, url.QueryEscape(key)+"="+url.QueryEscape(value))
+			done = true
+		}
+	}
+	raw = strings.Join(out, "&")
+	if done {
+		return raw
+	}
+	return appendQuery(raw, key, value)
 }
 
 func rawQuery(q url.Values) string {
