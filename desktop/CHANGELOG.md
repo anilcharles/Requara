@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.3](https://github.com/anilcharles/Requara/compare/desktop-v0.1.2...desktop-v0.1.3) (2026-12-05)
+
+
+### Features
+
+* **desktop:** match the web app's design and features ([#40](https://github.com/anilcharles/Requara/issues/40)) ([14ca22a](https://github.com/anilcharles/Requara/commit/14ca22ad7e126f964c8e18e9d2c31d12feee2535))
+* **desktop:** request screen redesign to match the new design (light and dark) ([#44](https://github.com/anilcharles/Requara/issues/44)) ([7c6c351](https://github.com/anilcharles/Requara/commit/7c6c35181aac6983e7129d03272f5dfdf7fb4da2))
+
 ## [0.1.2](https://github.com/anilcharles/requara/compare/desktop-v0.1.1...desktop-v0.1.2) (2026-11-27)
 
 

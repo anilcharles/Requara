@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.1.3](https://github.com/anilcharles/Requara/compare/server-v0.1.2...server-v0.1.3) (2026-12-05)
+
+
+### Features
+
+* **web:** request screen redesign to match the new design (light and dark) ([#43](https://github.com/anilcharles/Requara/issues/43)) ([df9aa88](https://github.com/anilcharles/Requara/commit/df9aa88cefd260633650df0c9050e78614b2286f))
+
+
+### Bug Fixes
+
+* **web:** match the request screen to the design exactly ([#45](https://github.com/anilcharles/Requara/issues/45)) ([5af4b46](https://github.com/anilcharles/Requara/commit/5af4b46cf5afd0d7a2951f0b02a8f0c51ba52b30))
+
 ## [0.1.2](https://github.com/anilcharles/requara/compare/server-v0.1.1...server-v0.1.2) (2026-11-27)
 
 
