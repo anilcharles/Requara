@@ -150,7 +150,12 @@ struct RawAsset {
 
 /// The newest published desktop release in GitHub's release list (JSON), by
 /// version. Drafts, pre-releases and other components' tags are skipped.
-pub fn newest_release(json: &str) -> Result<Option<Release>> {
+///
+/// Where the app installs the update itself, a release without this
+/// platform's file is skipped too: a release is published first and its
+/// installers are uploaded by later jobs, so for a while the newest one has
+/// nothing to download. An older release that has the file is offered instead.
+pub fn newest_release(json: &str, platform: Platform) -> Result<Option<Release>> {
     let raw: Vec<RawRelease> =
         serde_json::from_str(json).context("the release list is not what GitHub sends")?;
     Ok(raw
@@ -175,6 +180,7 @@ pub fn newest_release(json: &str) -> Result<Option<Release>> {
                     .collect(),
             })
         })
+        .filter(|r| !platform.self_updates() || pick_asset(r, platform).is_some())
         .max_by_key(|r| r.version))
 }
 
@@ -287,16 +293,17 @@ fn http(source: &Source, timeout: Option<Duration>) -> Result<reqwest::blocking:
     Ok(builder.build()?)
 }
 
-/// Asks `source` for the release list. Returns the newest desktop release when
-/// it is newer than `current`, and `None` when this copy is up to date.
-pub fn check(source: &Source, current: Version) -> Result<Option<Release>> {
+/// Asks `source` for the release list. Returns the newest desktop release
+/// `platform` can use when it is newer than `current`, and `None` when this
+/// copy is up to date.
+pub fn check(source: &Source, current: Version, platform: Platform) -> Result<Option<Release>> {
     let body = http(source, Some(Duration::from_secs(30)))?
         .get(source.releases_url())
         .header("Accept", "application/vnd.github+json")
         .send()?
         .error_for_status()?
         .text()?;
-    Ok(newest_release(&body)?.filter(|r| r.version > current))
+    Ok(newest_release(&body, platform)?.filter(|r| r.version > current))
 }
 
 // ----- which download fits this computer -----
@@ -306,10 +313,100 @@ pub enum Platform {
     MacArm,
     MacIntel,
     Windows,
-    /// Linux, running from an AppImage (`$APPIMAGE` is set).
+    /// Linux x86_64, running from its own AppImage (see [`appimage_of`]).
     AppImage,
-    /// Linux, installed some other way (.deb, pacman): it can't replace itself.
+    /// Linux, any other copy (.deb, pacman, the tar.gz, an AppImage for
+    /// another processor): it can't replace itself. [`LinuxInstall`] says which.
     LinuxPackage,
+}
+
+/// The AppImage file `exe` runs from: `$APPIMAGE`, but only when `exe` is
+/// inside that AppImage's mount (`$APPDIR`).
+///
+/// `$APPIMAGE` alone proves nothing: every program started from an AppImage
+/// inherits it. A .deb Requara opened from, say, an AppImage file manager
+/// would otherwise take that app's file for its own and replace it.
+pub fn appimage_of(
+    exe: &Path,
+    appimage: Option<std::ffi::OsString>,
+    appdir: Option<std::ffi::OsString>,
+) -> Option<PathBuf> {
+    let appimage = PathBuf::from(appimage.filter(|s| !s.is_empty())?);
+    let appdir = fs::canonicalize(appdir.filter(|s| !s.is_empty())?).ok()?;
+    let exe = fs::canonicalize(exe).ok()?;
+    (appimage.is_absolute() && exe != appdir && exe.starts_with(&appdir)).then_some(appimage)
+}
+
+/// The AppImage file this copy runs from, if it does.
+fn own_appimage() -> Option<PathBuf> {
+    appimage_of(
+        &std::env::current_exe().ok()?,
+        std::env::var_os("APPIMAGE"),
+        std::env::var_os("APPDIR"),
+    )
+}
+
+/// Which kind of copy a [`Platform::LinuxPackage`] is, for the dialog's
+/// explanation of why it can't update itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinuxInstall {
+    Deb,
+    Pacman,
+    /// An AppImage for a processor the releases have no AppImage for.
+    AppImage,
+    /// Anything else: the tar.gz, or a copy built from source.
+    Other,
+}
+
+impl LinuxInstall {
+    pub fn current() -> Self {
+        // Elsewhere only the design fixture shows this: the approved wording.
+        if !cfg!(target_os = "linux") {
+            return LinuxInstall::Deb;
+        }
+        let exe = std::env::current_exe().unwrap_or_default();
+        let exe = fs::canonicalize(&exe).unwrap_or(exe);
+        Self::detect(
+            &exe,
+            own_appimage().is_some(),
+            Path::new("/var/lib/pacman").exists(),
+            Path::new("/var/lib/dpkg").exists(),
+        )
+    }
+
+    /// `pacman` and `dpkg`: whether that package manager is on this system.
+    pub fn detect(exe: &Path, appimage: bool, pacman: bool, dpkg: bool) -> Self {
+        // Packages install under /usr; /usr/local and everywhere else is
+        // where a person puts things by hand.
+        let packaged = exe.starts_with("/usr") && !exe.starts_with("/usr/local");
+        match (appimage, packaged) {
+            (true, _) => LinuxInstall::AppImage,
+            (false, true) if pacman && !dpkg => LinuxInstall::Pacman,
+            (false, true) if dpkg => LinuxInstall::Deb,
+            _ => LinuxInstall::Other,
+        }
+    }
+
+    /// The dialog's line on why this copy is updated by hand.
+    pub fn why(self) -> String {
+        match self {
+            LinuxInstall::Deb | LinuxInstall::Pacman => {
+                let how = if self == LinuxInstall::Pacman {
+                    "pacman"
+                } else {
+                    ".deb"
+                };
+                format!(
+                    "This copy was installed as a system package ({how}), so Requara can't replace it. Download the new package from the release page and install it the same way."
+                )
+            }
+            LinuxInstall::AppImage => format!(
+                "This copy is an AppImage for a processor ({}) that releases have no AppImage for, so Requara can't replace it. Download the new version from the release page.",
+                std::env::consts::ARCH
+            ),
+            LinuxInstall::Other => "This copy was not installed from an AppImage, so Requara can't replace it. Download the new version from the release page and install it the same way.".to_string(),
+        }
+    }
 }
 
 impl Platform {
@@ -317,10 +414,11 @@ impl Platform {
         Self::detect(
             std::env::consts::OS,
             std::env::consts::ARCH,
-            std::env::var_os("APPIMAGE").is_some_and(|s| !s.is_empty()),
+            own_appimage().is_some(),
         )
     }
 
+    /// `appimage`: whether this copy runs from its own AppImage.
     pub fn detect(os: &str, arch: &str, appimage: bool) -> Self {
         match (os, arch) {
             ("macos", "aarch64") => Platform::MacArm,
@@ -721,10 +819,9 @@ pub fn install_target(platform: Platform) -> Result<PathBuf> {
                 )
             })
         }
-        Platform::AppImage => std::env::var_os("APPIMAGE")
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .ok_or_else(|| anyhow!("Requara is not running from an AppImage")),
+        Platform::AppImage => {
+            own_appimage().ok_or_else(|| anyhow!("Requara is not running from an AppImage"))
+        }
         Platform::Windows | Platform::LinuxPackage => {
             bail!("this install is not replaced in place")
         }
@@ -1286,7 +1383,7 @@ mod tests {
 
     #[test]
     fn picks_the_newest_published_desktop_release() {
-        let r = newest_release(LIST).unwrap().unwrap();
+        let r = newest_release(LIST, Platform::MacArm).unwrap().unwrap();
         assert_eq!(r.version, v("0.2.0"));
         assert_eq!(r.tag, "desktop-v0.2.0");
         assert_eq!(r.published.as_deref(), Some("2026-12-03T10:00:00Z"));
@@ -1301,14 +1398,41 @@ mod tests {
         // Only other components, drafts and pre-releases: nothing to offer.
         let none = r#"[{"tag_name":"server-v1.0.0"},{"tag_name":"desktop-v2.0.0","draft":true},
                        {"tag_name":"desktop-v2.0.0","prerelease":true}]"#;
-        assert_eq!(newest_release(none).unwrap(), None);
-        assert_eq!(newest_release("[]").unwrap(), None);
-        assert!(newest_release(r#"{"message":"rate limited"}"#).is_err());
+        let p = Platform::LinuxPackage;
+        assert_eq!(newest_release(none, p).unwrap(), None);
+        assert_eq!(newest_release("[]", p).unwrap(), None);
+        assert!(newest_release(r#"{"message":"rate limited"}"#, p).is_err());
+    }
+
+    #[test]
+    fn a_release_without_this_platforms_file_is_not_offered() {
+        // 0.3.0 is published; so far only the macOS (Apple silicon) job has
+        // uploaded its installer.
+        let list = LIST.replacen(
+            r#"{"tag_name":"desktop-v0.1.10","draft":false,"prerelease":false,"assets":[]}"#,
+            r#"{"tag_name":"desktop-v0.3.0","assets":[
+                {"name":"Requara_0.3.0_aarch64.dmg","browser_download_url":"https://github.com/x/b.dmg","size":9}]}"#,
+            1,
+        );
+        let newest = |p| newest_release(&list, p).unwrap().map(|r| r.version);
+        assert_eq!(newest(Platform::MacArm), Some(v("0.3.0")));
+        // The others are offered the newest release they can download.
+        for p in [Platform::MacIntel, Platform::Windows, Platform::AppImage] {
+            assert_eq!(newest(p), Some(v("0.2.0")), "{p:?}");
+        }
+        // A package only gets the release page, so it hears of 0.3.0.
+        assert_eq!(newest(Platform::LinuxPackage), Some(v("0.3.0")));
+
+        // No release has the file yet: nothing to offer, not an error.
+        let bare = r#"[{"tag_name":"desktop-v0.3.0","assets":[]}]"#;
+        assert_eq!(newest_release(bare, Platform::Windows).unwrap(), None);
     }
 
     #[test]
     fn picks_the_asset_for_each_platform() {
-        let r = newest_release(LIST).unwrap().unwrap();
+        let r = newest_release(LIST, Platform::LinuxPackage)
+            .unwrap()
+            .unwrap();
         let name = |p| pick_asset(&r, p).map(|a| a.name.as_str());
         assert_eq!(name(Platform::MacArm), Some("Requara_0.2.0_aarch64.dmg"));
         assert_eq!(name(Platform::MacIntel), Some("Requara_0.2.0_x64.dmg"));
@@ -1339,6 +1463,73 @@ mod tests {
     }
 
     #[test]
+    fn an_inherited_appimage_variable_is_not_this_copy() {
+        let dir = scratch("appimage-of");
+        let mount = dir.join("mount");
+        let inside = mount.join("usr/bin/requara");
+        let outside = dir.join("usr/bin/requara");
+        for exe in [&inside, &outside] {
+            fs::create_dir_all(exe.parent().unwrap()).unwrap();
+            fs::write(exe, b"").unwrap();
+        }
+        let other = dir.join("Files.AppImage");
+        let env = |p: &Path| Some(p.as_os_str().to_os_string());
+
+        // Running from inside the AppImage's mount: the file is this copy's.
+        assert_eq!(
+            appimage_of(&inside, env(&other), env(&mount)),
+            Some(other.clone())
+        );
+        // A .deb copy started from another app's AppImage inherits both
+        // variables, but is not inside that mount: never that app's file.
+        assert_eq!(appimage_of(&outside, env(&other), env(&mount)), None);
+        // `..` and symlinks don't get around it.
+        let sneaky = mount.join("../usr/bin/requara");
+        assert_eq!(appimage_of(&sneaky, env(&other), env(&mount)), None);
+        // Without the mount there is nothing to check against.
+        assert_eq!(appimage_of(&inside, env(&other), None), None);
+        assert_eq!(appimage_of(&inside, env(&other), Some("".into())), None);
+        assert_eq!(appimage_of(&inside, None, env(&mount)), None);
+        assert_eq!(
+            appimage_of(&inside, env(&other), env(&dir.join("gone"))),
+            None
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn says_how_a_linux_copy_was_installed() {
+        use LinuxInstall::*;
+        let at = |exe: &str, appimage, pacman, dpkg| {
+            LinuxInstall::detect(Path::new(exe), appimage, pacman, dpkg)
+        };
+        assert_eq!(at("/usr/bin/requara", false, false, true), Deb);
+        assert_eq!(at("/usr/bin/requara", false, true, false), Pacman);
+        // Both package managers on one system: the .deb wording, as before.
+        assert_eq!(at("/usr/bin/requara", false, true, true), Deb);
+        // The tar.gz, unpacked anywhere, on a system that has dpkg.
+        assert_eq!(at("/home/a/requara/requara", false, false, true), Other);
+        assert_eq!(at("/usr/local/bin/requara", false, true, false), Other);
+        assert_eq!(at("/opt/requara/requara", false, false, false), Other);
+        // An AppImage that is not self-updating is one for another processor.
+        assert_eq!(
+            at("/tmp/.mount_x/usr/bin/requara", true, false, true),
+            AppImage
+        );
+
+        assert!(Deb.why().contains("system package (.deb)"));
+        assert!(Pacman.why().contains("system package (pacman)"));
+        for other in [AppImage, Other] {
+            let why = other.why();
+            assert!(
+                !why.contains("system package") && !why.contains(".deb"),
+                "{why}"
+            );
+            assert!(why.contains("Requara can't replace it") && why.contains("release page"));
+        }
+    }
+
+    #[test]
     fn finds_the_app_bundle() {
         assert_eq!(
             bundle_of(Path::new(
@@ -1355,7 +1546,9 @@ mod tests {
 
     #[test]
     fn parses_release_notes() {
-        let r = newest_release(LIST).unwrap().unwrap();
+        let r = newest_release(LIST, Platform::LinuxPackage)
+            .unwrap()
+            .unwrap();
         let blocks = parse_notes(&r.notes);
         let plain = |t: &str| Span {
             text: t.into(),
@@ -1545,7 +1738,9 @@ mod tests {
     /// The fixture at `base` as a source, and its newest release.
     fn fixture(base: &str) -> (Source, Release) {
         let source = Source::Fixture(format!("{base}/releases"));
-        let release = check(&source, v("0.1.3")).unwrap().unwrap();
+        let release = check(&source, v("0.1.3"), Platform::AppImage)
+            .unwrap()
+            .unwrap();
         (source, release)
     }
 
@@ -1566,7 +1761,10 @@ mod tests {
 
         // Nothing newer than the newest.
         let (source, release) = fixture(&base);
-        assert_eq!(check(&source, v("9.9.9")).unwrap(), None);
+        assert_eq!(
+            check(&source, v("9.9.9"), Platform::AppImage).unwrap(),
+            None
+        );
         assert_eq!(release.version, v("9.9.9"));
         let asset = pick_asset(&release, Platform::AppImage).unwrap();
 
@@ -2333,7 +2531,7 @@ mod tests {
         );
         let platform = Platform::current();
         let source = Source::current();
-        let release = check(&source, v("0.0.1")).unwrap().unwrap();
+        let release = check(&source, v("0.0.1"), platform).unwrap().unwrap();
         let asset = pick_asset(&release, platform).expect("an asset for this platform");
         println!(
             "newest: {} ({}, {} MB, {:?})",

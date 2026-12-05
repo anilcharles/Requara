@@ -81,8 +81,12 @@ impl Settings {
 
     /// Writes the whole file to a temporary one beside it and renames that
     /// into place, so a crash or a full disk mid-write leaves the old file.
+    ///
+    /// When `p` is a symbolic link (settings kept in a dotfiles folder), the
+    /// file it points to is the one replaced: the link stays a link.
     fn save_to(&self, p: &Path) -> anyhow::Result<()> {
         use std::io::Write as _;
+        let p = &link_target(p)?;
         let (dir, name) = p
             .parent()
             .zip(p.file_name())
@@ -119,11 +123,36 @@ impl Settings {
         Self::update_at(&p, change)
     }
 
+    /// [`Settings::update`] for callers that carry on either way: a change
+    /// that could not be saved is reported on standard error, not dropped
+    /// without a word.
+    pub fn update_or_log(change: impl FnOnce(&mut Settings)) {
+        if let Err(e) = Self::update(change) {
+            eprintln!("requara: couldn't save the settings: {e:#}");
+        }
+    }
+
     fn update_at(p: &Path, change: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
         let mut saved = Self::read_from(p)?.unwrap_or_default();
         change(&mut saved);
         saved.save_to(p)
     }
+}
+
+/// The file `p` names once symbolic links are followed. Unlike
+/// `fs::canonicalize` this works when the file at the end isn't there yet
+/// (the first save through a link into an empty dotfiles folder).
+fn link_target(p: &Path) -> anyhow::Result<PathBuf> {
+    let mut p = p.to_path_buf();
+    // As many hops as the system itself follows before giving up.
+    for _ in 0..40 {
+        match fs::read_link(&p) {
+            // A relative link is relative to the folder the link is in.
+            Ok(to) => p = p.parent().map_or(to.clone(), |dir| dir.join(&to)),
+            Err(_) => return Ok(p),
+        }
+    }
+    anyhow::bail!("{} is a loop of symbolic links", p.display())
 }
 
 /// Turns what a person typed ("requara.acme.com", "http://localhost:5173/")
@@ -342,6 +371,52 @@ mod tests {
         std::fs::write(&p, " \n").unwrap();
         Settings::update_at(&p, |s| s.zoom = Some(120)).unwrap();
         assert_eq!(Settings::load_from(&p).zoom, Some(120));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_settings_file_stays_a_link() {
+        use std::os::unix::fs::symlink;
+        let dir = scratch("symlink");
+        let (config, dotfiles) = (dir.join("config"), dir.join("dotfiles"));
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::create_dir_all(&dotfiles).unwrap();
+        let (p, real) = (config.join("settings.json"), dotfiles.join("requara.json"));
+        std::fs::write(&real, r#"{"zoom": 110}"#).unwrap();
+        // A relative link, through a second link.
+        symlink("../dotfiles/requara.json", config.join("hop")).unwrap();
+        symlink("hop", &p).unwrap();
+
+        Settings::update_at(&p, |s| s.theme = Some("dark".into())).unwrap();
+        assert!(std::fs::symlink_metadata(&p).unwrap().is_symlink());
+        assert!(
+            std::fs::symlink_metadata(config.join("hop"))
+                .unwrap()
+                .is_symlink()
+        );
+        let saved = Settings::load_from(&real);
+        assert_eq!(
+            (saved.zoom, saved.theme.as_deref()),
+            (Some(110), Some("dark"))
+        );
+        assert_eq!(
+            std::fs::read_dir(&dotfiles).unwrap().count(),
+            1,
+            "no temp file"
+        );
+        assert_eq!(std::fs::read_dir(&config).unwrap().count(), 2);
+
+        // A link to a file that isn't there yet: the file is made there.
+        std::fs::remove_file(&real).unwrap();
+        Settings::update_at(&p, |s| s.zoom = Some(90)).unwrap();
+        assert!(std::fs::symlink_metadata(&p).unwrap().is_symlink());
+        assert_eq!(Settings::load_from(&real).zoom, Some(90));
+
+        // A link that points at itself is an error, not a hang.
+        let round = config.join("round.json");
+        symlink("round.json", &round).unwrap();
+        assert!(Settings::update_at(&round, |s| s.zoom = Some(80)).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

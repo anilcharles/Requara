@@ -79,7 +79,7 @@ mod update_check_tests {
 /// Sets the UI zoom (percent), saves it and redraws every window.
 pub fn set_zoom(percent: u32, cx: &mut App) {
     let v = style::set_zoom_percent(percent);
-    let _ = Settings::update(|s| s.zoom = (v != 100).then_some(v));
+    Settings::update_or_log(|s| s.zoom = (v != 100).then_some(v));
     style::apply_brand(cx);
     cx.refresh_windows();
 }
@@ -1403,7 +1403,7 @@ impl RequaraApp {
                 match result.and_then(|token| Client::new(&server, Some(token))) {
                     Ok(client) => {
                         this.settings.server_url = Some(server.clone());
-                        let _ = Settings::update(|s| s.server_url = Some(server));
+                        Settings::update_or_log(|s| s.server_url = Some(server));
                         this.client = Some(client);
                         this.sign_in = SignIn::Closed;
                         this.load_organization(cx);
@@ -1527,7 +1527,7 @@ impl RequaraApp {
         self.menu = None;
         let theme = Some(pref.key().to_string());
         self.settings.theme = theme.clone();
-        let _ = Settings::update(|s| s.theme = theme);
+        Settings::update_or_log(|s| s.theme = theme);
         apply_theme(pref, Some(window), cx);
         cx.notify();
     }

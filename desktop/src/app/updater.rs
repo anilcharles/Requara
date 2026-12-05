@@ -63,6 +63,8 @@ pub(super) struct Updater {
     /// a system package.
     signed_differently: bool,
     platform: Platform,
+    /// On Linux, how a copy that can't update itself was installed.
+    linux_install: update::LinuxInstall,
     /// Counts downloads, so a cancelled one can't report back.
     job: u64,
     /// When GitHub was last asked (Unix seconds).
@@ -94,6 +96,7 @@ impl Updater {
             skipped: false,
             signed_differently: false,
             platform: Platform::current(),
+            linux_install: update::LinuxInstall::current(),
             job: 0,
             checked: settings.update_checked,
             row: stop(cx),
@@ -354,10 +357,11 @@ impl RequaraApp {
     fn run_update_check(&mut self, manual: bool, cx: &mut Context<Self>) {
         let source = update::Source::current();
         let current = Version::current();
+        let platform = self.updater.platform;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { update::check(&source, current) })
+                .spawn(async move { update::check(&source, current, platform) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.update_checked(result, manual);
@@ -416,7 +420,7 @@ impl RequaraApp {
     /// Changes the saved settings without dropping what else is in the file.
     fn save_update_settings(&mut self, change: impl Fn(&mut Settings)) {
         change(&mut self.settings);
-        let _ = Settings::update(|s| change(s));
+        Settings::update_or_log(|s| change(s));
     }
 
     // ----- actions -----
@@ -1239,15 +1243,10 @@ impl RequaraApp {
                     .child(chip(&version, true, dark, p))
                     .child(spacer())
                     .child(hint(meta, p).font_features(tabular()));
-                let pacman = std::path::Path::new("/var/lib/pacman").exists()
-                    && !std::path::Path::new("/var/lib/dpkg").exists();
-                let how = if pacman { "pacman" } else { ".deb" };
                 let why = if u.signed_differently {
                     update::SIGNED_DIFFERENTLY.to_string()
                 } else {
-                    format!(
-                        "This copy was installed as a system package ({how}), so Requara can't replace it. Download the new package from the release page and install it the same way."
-                    )
+                    u.linux_install.why()
                 };
                 let why_icon = if u.signed_differently {
                     IconName::ShieldAlert
