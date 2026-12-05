@@ -230,7 +230,7 @@ func TestRequestTooBigCountsFormFieldsAndTheBodyFile(t *testing.T) {
 // at 5 MB, so a 6 MB file is refused as "Invalid JSON: http: request body
 // too large". Found while writing the tests for #68.
 func TestRequestTakesAFileUnderTenMB(t *testing.T) {
-	t.Skip("expected to fail: a file between about 3.7 MB and 10 MB is refused by the 5 MB JSON body cap (bug found in #68, to be filed as its own issue)")
+	t.Skip("expected to fail: a file between about 3.7 MB and 10 MB is refused by the 5 MB JSON body cap (issue #87, found in #68); remove this skip when #87 is fixed")
 	e, _, owner := oneWorkspace(t)
 	six := requestDoc{Name: "six", BodyFile: &runner.File{Data: strings.Repeat("A", 6<<20*4/3)}}
 	want(t, e.call(owner, "POST", "/api/requests", six), http.StatusCreated)
