@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anilcharles/requara/server/api/internal/auth"
 	"github.com/anilcharles/requara/server/api/internal/bao"
 	"github.com/anilcharles/requara/server/api/internal/config"
 	"github.com/anilcharles/requara/server/api/internal/testbao"
@@ -29,6 +30,29 @@ func TestMain(m *testing.M) {
 	// One log line per request would bury a failure's own output.
 	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
 	os.Exit(m.Run())
+}
+
+// What the test server is configured with.
+const (
+	testFrontend = "http://requara.test"
+	testOrg      = "Acme Corp"
+	// GitHub's address in the tests. Nothing listens there: starting a
+	// GitHub sign-in only builds a link to it.
+	testGitHub = "https://github.test"
+)
+
+// testProviders are the test server's ways to sign in: GitHub and email
+// links. Neither makes a network call when the server starts (an OIDC or
+// SAML provider would fetch its metadata).
+func testProviders() []config.AuthProvider {
+	return []config.AuthProvider{
+		{
+			ID: "github", Type: "github", Name: "GitHub", ClientID: "test-client",
+			GitHubURL: testGitHub, GitHubAPI: testGitHub + "/api/v3",
+			AccountURL: testGitHub + "/settings/profile",
+		},
+		{ID: "email", Type: "email", Name: "Email"},
+	}
 }
 
 type testEnv struct {
@@ -51,8 +75,16 @@ func newEnv(t *testing.T) *testEnv {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The runner may call the httptest servers on 127.0.0.1.
-	srv := New(&config.Config{AllowPrivateNetwork: true}, pool, b, nil, nil, nil)
+	cfg := &config.Config{
+		// The runner may call the httptest servers on 127.0.0.1.
+		AllowPrivateNetwork: true,
+		FrontendURL:         testFrontend, OrgName: testOrg, Providers: testProviders(),
+	}
+	signin, err := auth.New(ctx, cfg.Providers, cfg.FrontendURL, []byte("test-session-key"), StateStore{DB: pool})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := New(cfg, pool, b, signin, nil, nil)
 	return &testEnv{t: t, db: pool, bao: fake, srv: srv, h: srv.Routes()}
 }
 
