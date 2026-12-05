@@ -353,17 +353,32 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			return
 		}
 		ctx := r.Context()
-		// Workspace: header, then saved preference, then first membership.
-		want := r.Header.Get("X-Workspace")
-		if want == "" {
-			want, _ = p.Prefs["workspaceId"].(string)
-		}
-		err := s.db.QueryRow(ctx, `
-			SELECT workspace_id, role FROM members WHERE user_id = $1
-			ORDER BY (workspace_id::text = $2) DESC, created_at LIMIT 1`, p.UserID, want).Scan(&p.WorkspaceID, &p.MemberRole)
-		if err != nil && !noWorkspaceOK(r) {
-			httpError(w, http.StatusForbidden, "You're not a member of any workspace")
-			return
+		// Workspace: the one the X-Workspace header names, which must be one
+		// of the caller's own; without the header, the saved preference, then
+		// the first membership.
+		if want := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Workspace"))); want != "" {
+			err := s.db.QueryRow(ctx, `
+				SELECT workspace_id, role FROM members
+				WHERE user_id = $1 AND workspace_id::text = $2`, p.UserID, want).Scan(&p.WorkspaceID, &p.MemberRole)
+			if errors.Is(err, pgx.ErrNoRows) {
+				httpError(w, http.StatusForbidden, "You're not a member of that workspace")
+				return
+			}
+			if err != nil {
+				httpError(w, http.StatusInternalServerError, "Couldn't look up the workspace")
+				return
+			}
+		} else {
+			// A preference may name a workspace the person has since left:
+			// fall back instead of locking them out.
+			want, _ := p.Prefs["workspaceId"].(string)
+			err := s.db.QueryRow(ctx, `
+				SELECT workspace_id, role FROM members WHERE user_id = $1
+				ORDER BY (workspace_id::text = $2) DESC, created_at LIMIT 1`, p.UserID, want).Scan(&p.WorkspaceID, &p.MemberRole)
+			if err != nil && !noWorkspaceOK(r) {
+				httpError(w, http.StatusForbidden, "You're not a member of any workspace")
+				return
+			}
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, ctxKey{}, p)))
 	})

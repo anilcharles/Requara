@@ -62,8 +62,10 @@ func TestListMembers(t *testing.T) {
 	var list []member
 	decode(t, w.call(w.victor, "GET", "/api/members", nil), http.StatusOK, &list)
 	same(t, "Acme's members", list, []member{{"edith", "editor", false}, {"olivia", "owner", false}, {"victor", "viewer", false}})
-	decode(t, w.call(w.mallory, "GET", "/api/members", nil, "X-Workspace: "+w.acme), http.StatusOK, &list)
-	same(t, "what mallory sees, even asking for Acme", list, []member{{"mallory", "owner", false}})
+	decode(t, w.call(w.mallory, "GET", "/api/members", nil), http.StatusOK, &list)
+	same(t, "what mallory sees", list, []member{{"mallory", "owner", false}})
+	// Asking for Acme by name is refused.
+	want(t, w.call(w.mallory, "GET", "/api/members", nil, "X-Workspace: "+w.acme), http.StatusForbidden)
 }
 
 func role(w *world, ws, user string) string {
@@ -85,7 +87,7 @@ func TestSetMember(t *testing.T) {
 	}
 	// An owner of another workspace can't reach into this one.
 	want(t, w.call(w.mallory, "PATCH", "/api/members/victor", map[string]any{"role": "owner"}), http.StatusNotFound)
-	want(t, w.call(w.mallory, "PATCH", "/api/members/victor", map[string]any{"role": "owner"}, "X-Workspace: "+w.acme), http.StatusNotFound)
+	want(t, w.call(w.mallory, "PATCH", "/api/members/victor", map[string]any{"role": "owner"}, "X-Workspace: "+w.acme), http.StatusForbidden)
 	if got := role(w, w.acme, "victor"); got != "viewer" {
 		t.Fatalf("victor is now %q in Acme", got)
 	}
@@ -121,7 +123,8 @@ func TestRemoveMember(t *testing.T) {
 	// Not an owner: can't remove someone else.
 	want(t, w.call(w.edith, "DELETE", "/api/members/victor", nil), http.StatusForbidden)
 	// An owner elsewhere: nobody of that name in their workspace.
-	want(t, w.call(w.mallory, "DELETE", "/api/members/victor", nil, "X-Workspace: "+w.acme), http.StatusNotFound)
+	want(t, w.call(w.mallory, "DELETE", "/api/members/victor", nil), http.StatusNotFound)
+	want(t, w.call(w.mallory, "DELETE", "/api/members/victor", nil, "X-Workspace: "+w.acme), http.StatusForbidden)
 	if role(w, w.acme, "victor") != "viewer" {
 		t.Fatal("victor was removed by someone who may not")
 	}
@@ -153,7 +156,8 @@ func TestRevokeInvite(t *testing.T) {
 	const path = "/api/members/invite?email=new.person@EXAMPLE.test"
 
 	want(t, w.call(w.edith, "DELETE", path, nil), http.StatusForbidden)
-	want(t, w.call(w.mallory, "DELETE", path, nil, "X-Workspace: "+w.acme), http.StatusNotFound)
+	want(t, w.call(w.mallory, "DELETE", path, nil), http.StatusNotFound)
+	want(t, w.call(w.mallory, "DELETE", path, nil, "X-Workspace: "+w.acme), http.StatusForbidden)
 	if n := w.count(`SELECT count(*) FROM invites`); n != 1 {
 		t.Fatal("the invite was cancelled by someone who may not")
 	}
