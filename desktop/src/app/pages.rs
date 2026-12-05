@@ -1040,11 +1040,13 @@ impl RequaraApp {
                                     .id(SharedString::from(format!("var-kind-{i}")))
                                     .w(px(140.))
                                     .flex_none()
-                                    .px_3()
-                                    .gap_1()
+                                    // The web's borderless Select: 1px edge plus 10px
+                                    // padding, label filling, chevron at the right end.
+                                    .px(px(11.))
+                                    .gap(px(8.))
                                     .text_sm()
                                     .hover(|d| d.text_color(primary))
-                                    .child(kind_label)
+                                    .child(div().flex_1().min_w_0().truncate().child(kind_label))
                                     .child(icon(IconName::ChevronDown, 12., pl.mute))
                                     .on_click(cx.listener(move |this, _, window, cx| {
                                         if let Some(r) = this
@@ -1078,6 +1080,8 @@ impl RequaraApp {
                                             24.,
                                             &pl,
                                         )
+                                        // The web's text button is dim, not mute.
+                                        .text_color(pl.dim)
                                         .on_click(
                                             cx.listener(move |this, _, _, cx| {
                                                 if let Some(rows) = this.pages.env_rows.as_mut()

@@ -398,7 +398,7 @@ pub fn alert_warning(text: &str, p: &Pal) -> Div {
         .child(
             div()
                 .flex_none()
-                .mt(px(3.))
+                .mt(px(1.))
                 .child(icon(IconName::TriangleAlert, 15., p.warn)),
         )
         .child(div().flex_1().min_w_0().child(text.to_string()))
