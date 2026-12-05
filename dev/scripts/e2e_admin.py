@@ -12,8 +12,12 @@ this machine (CI runs this in a pod next to it):
 
 Covers: provider list, OIDC + SAML + email sign-in (browser and desktop),
 admin from the server's list only, admin API and tokens, deactivation, SCIM,
-the audit log and CSV export, banner, workspaces and members."""
-import base64, hashlib, html, http.cookiejar, json, os, re, secrets, sys, time
+the audit log and CSV export, banner, workspaces and members.
+
+For a local server with this setup, see dev/scripts/e2e-server.sh. The run
+removes the workspaces, the email account and the keys it creates, also when
+it fails part-way; the people from Keycloak (alex, priya, jonas) stay."""
+import atexit, base64, hashlib, html, http.cookiejar, json, os, re, secrets, sys, time
 import urllib.error, urllib.parse, urllib.request
 
 BACKEND = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080"
@@ -140,6 +144,29 @@ def email_signin(b, email, query=""):
     return (res, token), info
 
 
+def tidy_up(paths, admin=None):
+    """Deletes what a run created (a list of API paths), also when the run
+    stopped half-way: register it with atexit. Workspaces and users need an
+    instance admin: `admin` if that Browser is one, otherwise alex signs in.
+    It never fails the run."""
+    if not paths:
+        return
+    try:
+        if admin is None:
+            admin = Browser()
+            oidc_signin(admin, "alex.chen")
+        for path in paths:
+            st, out = admin.api("DELETE", path)
+            if st not in (204, 404):
+                print(f"  left behind: DELETE {path} answered {st} {out[:200]!r}")
+    except Exception as e:
+        print(f"  left behind {paths}: {e!r}")
+
+
+def user_path(user_id):
+    return "/api/admin/users/" + urllib.parse.quote(user_id, safe="")
+
+
 def desktop_params():
     verifier = base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode()
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -215,6 +242,7 @@ ok("desktop loopback + PKCE works with SAML")
 
 print("email links (Mailpit)")
 sam_email = f"sam.{RUN}@acme.dev"
+atexit.register(tidy_up, [user_path(f"email:{sam_email}")])  # the account this run makes
 sam = Browser()
 (res, token), info = email_signin(sam, sam_email)
 st, h, _ = res
@@ -257,6 +285,8 @@ ok("admin token can't use the workspace API or mint tokens")
 _, keyres = priya.api("POST", "/api/me/keys", {"name": "full", "scopes": ["full access"]}, expect=201)
 bot.api("GET", "/api/admin/users", headers={"Authorization": "Bearer " + keyres["key"]}, expect=403)
 ok("a user's full-access API key can't use the admin API")
+for _ in range(2):  # the first call revokes the key, the second removes it
+    priya.api("DELETE", f"/api/me/keys/{keyres['apiKey']['id']}", expect=204)
 
 print("deactivate / reactivate")
 _, users = alex.api("GET", "/api/admin/users?q=priya", expect=200)
@@ -278,6 +308,7 @@ ok("admins can't be deactivated from the console")
 
 print("SCIM")
 ext = f"kim.{RUN}@partner.example"   # outside REQUARA_ALLOWED_DOMAINS
+atexit.register(tidy_up, [user_path(f"email:{ext}")])  # SCIM's delete only deactivates the account
 assert email_signin(Browser(), ext)[0] is None
 st, u = bot.api("POST", "/scim/v2/Users", {"schemas": ["urn:ietf:params:scim:schemas:core:2.0:User"], "userName": ext, "externalId": "00u" + RUN,
                                            "name": {"givenName": "Kim", "familyName": "Lee"}, "emails": [{"value": ext, "primary": True}], "active": True},
@@ -299,7 +330,10 @@ bot.api("GET", f"/scim/v2/Users/{u['id']}", headers=tok, expect=404)
 ok("SCIM delete")
 
 print("workspaces and members")
+made = []  # workspaces to remove if the run stops before it deletes them itself
+atexit.register(tidy_up, made)
 _, ws = alex.api("POST", "/api/admin/workspaces", {"name": f"E2E {RUN}", "autoJoin": False, "ownerEmail": "alex@acme.dev"}, expect=201)
+made.append(f"/api/admin/workspaces/{ws['id']}")
 alex.api("PUT", f"/api/admin/workspaces/{ws['id']}/members/{urllib.parse.quote(pid)}", {"role": "viewer"}, expect=204)
 _, mem = alex.api("GET", f"/api/admin/workspaces/{ws['id']}/members", expect=200)
 assert {m["email"]: m["role"] for m in mem} == {"alex@acme.dev": "owner", "priya@acme.dev": "viewer"}, mem
@@ -307,11 +341,13 @@ st, err = alex.api("PUT", f"/api/admin/workspaces/{ws['id']}/members/{urllib.par
 assert st == 400 and "owner" in err["error"], (st, err)
 ok("admin made a workspace, added priya as viewer; last owner can't be demoted")
 _, own = priya.api("POST", "/api/workspaces", {"name": f"Priya {RUN}"}, expect=201)
+made.append(f"/api/admin/workspaces/{own['id']}")
 _, wss = priya.api("GET", "/api/workspaces", expect=200)
 assert any(w["id"] == own["id"] and w["role"] == "owner" for w in wss), wss
 ok("anyone can create a workspace and owns it")
 alex.api("DELETE", f"/api/admin/workspaces/{ws['id']}", expect=204)
 alex.api("DELETE", f"/api/admin/workspaces/{own['id']}", expect=204)
+made.clear()
 
 print("banner")
 _, before = alex.api("GET", "/api/admin/settings", expect=200)
