@@ -4031,16 +4031,6 @@ fn error_box(title: &str, detail: &str, danger: Hsla) -> Div {
         .child(div().text_sm().child(detail.to_string()))
 }
 
-fn pill(text: &str, bg: Hsla, fg: Hsla) -> impl IntoElement {
-    div()
-        .px_1p5()
-        .rounded_sm()
-        .bg(bg)
-        .text_color(fg)
-        .text_xs()
-        .child(text.to_string())
-}
-
 fn status_tag(status: i64, text: &str) -> impl IntoElement {
     let color: Hsla = match status {
         0 => rgb(tok().err),

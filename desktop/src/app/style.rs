@@ -381,6 +381,11 @@ pub fn tag(text: &str, color: Hsla) -> Div {
         .child(text.to_string())
 }
 
+/// The web's default `<Tag>`: dim text on the raise fill.
+pub fn tag_plain(text: &str, p: &Pal) -> Div {
+    tag(text, p.dim).bg(p.raise)
+}
+
 /// A warning note with its icon, like the web's `<Alert type="warning"
 /// showIcon>` (`.rq-alert`): warn at 9% with a 1px edge of warn at 24%.
 pub fn alert_warning(text: &str, p: &Pal) -> Div {
