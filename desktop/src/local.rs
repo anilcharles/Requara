@@ -287,11 +287,68 @@ fn send_url(req: &RequestDoc) -> Result<url::Url> {
     for p in params_to_add(&raw, &req.params) {
         url.query_pairs_mut().append_pair(&p.key, &p.value);
     }
-    if req.auth.kind == "apikey" && req.auth.location == "query" && !req.auth.key.is_empty() {
-        url.query_pairs_mut()
-            .append_pair(&req.auth.key, &req.auth.value);
+    if let Some((key, value)) = query_api_key(req) {
+        let query = with_query_pair(url.query().unwrap_or_default(), key, value);
+        url.set_query(Some(&query));
     }
     Ok(url)
+}
+
+/// The API key that goes in the query, if the request's auth is set that way.
+fn query_api_key(req: &RequestDoc) -> Option<(&str, &str)> {
+    let a = &req.auth;
+    (a.kind == "apikey" && a.location == "query" && !a.key.is_empty())
+        .then_some((a.key.as_str(), a.value.as_str()))
+}
+
+/// `query` with `key` set to `value`, like the server's `Set`: the first pair
+/// with that key (compared decoded) takes the new value in its place, later
+/// ones are dropped, and without one the pair is added at the end. Every other
+/// pair stays as written, in the same order and encoding.
+fn with_query_pair(query: &str, key: &str, value: &str) -> String {
+    let pair: String = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair(key, value)
+        .finish();
+    let has_key = |segment: &str| {
+        url::form_urlencoded::parse(segment.as_bytes())
+            .next()
+            .is_some_and(|(k, _)| k == key)
+    };
+    let mut out: Vec<&str> = Vec::new();
+    let mut placed = false;
+    for segment in query
+        .split('&')
+        .filter(|s| !query.is_empty() || !s.is_empty())
+    {
+        if !has_key(segment) {
+            out.push(segment);
+        } else if !placed {
+            out.push(&pair);
+            placed = true;
+        }
+    }
+    if !placed {
+        out.push(&pair);
+    }
+    out.join("&")
+}
+
+/// `url` as typed, with the query API key set in its query (before any
+/// `#fragment`). The rest of the text, `{{variables}}` included, is untouched.
+fn with_query_api_key(url: &str, key: &str, value: &str) -> String {
+    let (before_fragment, fragment) = match url.split_once('#') {
+        Some((b, f)) => (b, Some(f)),
+        None => (url, None),
+    };
+    let (base, query) = before_fragment
+        .split_once('?')
+        .unwrap_or((before_fragment, ""));
+    let mut out = format!("{base}?{}", with_query_pair(query, key, value));
+    if let Some(f) = fragment {
+        out.push('#');
+        out.push_str(f);
+    }
+    out
 }
 
 /// Sends the request from this machine. `{{variables}}` are sent as written:
@@ -388,7 +445,11 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
 
 /// The request as a cURL command (variables are left as `{{name}}`).
 pub fn curl(req: &RequestDoc) -> String {
-    let mut s = format!("curl -X {} '{}'", req.method, req.url);
+    let url = match query_api_key(req) {
+        Some((key, value)) => with_query_api_key(&req.url, key, value),
+        None => req.url.clone(),
+    };
+    let mut s = format!("curl -X {} '{}'", req.method, url);
     for h in req
         .headers
         .iter()
@@ -995,7 +1056,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "#63: a query API key should replace a parameter with the same key; main appends it"]
     fn a_query_api_key_replaces_the_same_key_in_the_url() {
         assert_eq!(
             query_key("https://x.test/items?api_key=old", vec![]),
@@ -1009,7 +1069,6 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "#63: a query API key should replace a parameter with the same key; main appends it"]
     fn a_query_api_key_replaces_the_same_key_in_a_params_row() {
         assert_eq!(
             query_key(
@@ -1017,6 +1076,81 @@ mod tests {
                 vec![kv("a", "1", true), kv("api_key", "old", true)]
             ),
             "https://x.test/items?a=1&api_key=new"
+        );
+    }
+
+    #[test]
+    fn a_query_api_key_goes_out_once_however_often_the_key_was_typed() {
+        // Like the server's `Set`: one pair, where the first one was.
+        assert_eq!(
+            query_key(
+                "https://x.test/items?api_key=a&z=1&api%5Fkey=b",
+                vec![kv("api_key", "c", true), kv("y", "2", true)]
+            ),
+            "https://x.test/items?api_key=new&z=1&y=2"
+        );
+        // A key that only starts the same is another parameter.
+        assert_eq!(
+            query_key("https://x.test/items?api_key_2=x&api_key", vec![]),
+            "https://x.test/items?api_key_2=x&api_key=new"
+        );
+        // The key and value are encoded like any added pair.
+        let url = send_url(&RequestDoc {
+            url: "https://x.test/items?a=1#top".into(),
+            auth: Auth {
+                key: "k y".into(),
+                value: "a&b".into(),
+                location: "query".into(),
+                ..auth("apikey")
+            },
+            ..RequestDoc::new_local("t")
+        })
+        .unwrap();
+        assert_eq!(url.as_str(), "https://x.test/items?a=1&k+y=a%26b#top");
+    }
+
+    #[test]
+    fn a_query_api_key_is_replaced_in_what_the_target_receives() {
+        let seen = sent_as(RequestDoc {
+            url: "/items?a=1&api_key=old".into(),
+            params: vec![kv("api_key", "older", true), kv("b", "2", true)],
+            auth: Auth {
+                key: "api_key".into(),
+                value: "new".into(),
+                location: "query".into(),
+                ..auth("apikey")
+            },
+            ..RequestDoc::new_local("t")
+        });
+        assert_eq!(seen.target, "/items?a=1&api_key=new&b=2");
+    }
+
+    #[test]
+    fn copy_as_curl_has_the_query_api_key_once() {
+        let with_key = |url: &str, location: &str| {
+            curl(&RequestDoc {
+                url: url.into(),
+                auth: Auth {
+                    key: "api_key".into(),
+                    value: "new".into(),
+                    location: location.into(),
+                    ..auth("apikey")
+                },
+                ..RequestDoc::new_local("t")
+            })
+        };
+        assert_eq!(
+            with_key("{{base_url}}/items?a=1&api_key=old&q=a%20b#top", "query"),
+            "curl -X GET '{{base_url}}/items?a=1&api_key=new&q=a%20b#top'"
+        );
+        assert_eq!(
+            with_key("https://x.test/items", "query"),
+            "curl -X GET 'https://x.test/items?api_key=new'"
+        );
+        // In a header, the URL is shown as typed.
+        assert_eq!(
+            with_key("https://x.test/items?api_key=old", "header"),
+            "curl -X GET 'https://x.test/items?api_key=old'"
         );
     }
 
