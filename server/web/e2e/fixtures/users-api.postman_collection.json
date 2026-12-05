@@ -1,0 +1,51 @@
+{
+  "info": {
+    "name": "Users API",
+    "description": "The example collection used by the end-to-end tests and the README screenshots.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "List users",
+      "request": {
+        "method": "GET",
+        "header": [
+          { "key": "Accept", "value": "application/json" },
+          { "key": "X-Client", "value": "requara-e2e" }
+        ],
+        "url": {
+          "raw": "{{base_url}}/v1/users?limit=20&role=admin",
+          "host": ["{{base_url}}"],
+          "path": ["v1", "users"],
+          "query": [
+            { "key": "limit", "value": "20", "description": "Page size, max 100" },
+            { "key": "role", "value": "admin", "description": "Filter by role" },
+            { "key": "cursor", "value": "{{next_cursor}}", "description": "From previous page", "disabled": true }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Create user",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"name\": \"Katherine Johnson\",\n  \"role\": \"member\"\n}",
+          "options": { "raw": { "language": "json" } }
+        },
+        "url": { "raw": "{{base_url}}/v1/users", "host": ["{{base_url}}"], "path": ["v1", "users"] }
+      }
+    },
+    {
+      "name": "Delete user",
+      "request": {
+        "method": "DELETE",
+        "header": [],
+        "url": { "raw": "{{base_url}}/v1/users/usr_3m9q", "host": ["{{base_url}}"], "path": ["v1", "users", "usr_3m9q"] }
+      }
+    }
+  ],
+  "variable": [{ "key": "base_url", "value": "https://api.requara.test" }]
+}

@@ -9,6 +9,9 @@
     "typecheck": "tsc -b --noEmit",
     "preview": "vite preview",
     "test": "vitest run",
+    "e2e": "playwright test --project=chromium --project=firefox",
+    "e2e:stack": "playwright test --project=stack --workers=1",
+    "screenshots": "playwright test --project=screenshots",
     "core": "cd ../api && GOOS=js GOARCH=wasm go build -trimpath -ldflags '-s -w' -o ../web/public/core/requara-core.wasm ./cmd/requara-wasm && install -m 0644 \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" ../web/public/core/"
   },
   "dependencies": {
@@ -28,6 +31,7 @@
     "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@testing-library/react": "^16.3.3",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

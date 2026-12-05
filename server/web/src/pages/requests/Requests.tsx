@@ -611,7 +611,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
               />
             </span>
             {/* Saved or Unsaved, beside the title (C15). Unsaved is neutral, never warning. */}
-            <span className="rq-chip" role="status">
+            <span className="rq-chip" role="status" data-testid="save-state">
               {dirty ? (
                 <>
                   <span className="rq-dot" style={{ width: 8, height: 8, background: "var(--rq-unsaved)" }} aria-hidden />
