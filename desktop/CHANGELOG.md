@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/anilcharles/Requara/compare/desktop-v0.1.5...desktop-v0.1.6) (2026-12-05)
+
+
+### Bug Fixes
+
+* **desktop:** a query API key replaces a parameter with the same key ([#116](https://github.com/anilcharles/Requara/issues/116)) ([f20add4](https://github.com/anilcharles/Requara/commit/f20add4ca2960d05979565740277e843c053f317)), closes [#63](https://github.com/anilcharles/Requara/issues/63)
+
 ## [0.1.5](https://github.com/anilcharles/Requara/compare/desktop-v0.1.4...desktop-v0.1.5) (2026-12-05)
 
 
