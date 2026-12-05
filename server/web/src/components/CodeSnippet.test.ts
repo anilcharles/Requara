@@ -228,3 +228,54 @@ describe.each(LANGS)("snippet query (%s)", (lang) => {
     expect(url("https://x.test/docs?page=2#what?", [kv("page", "2"), kv("limit", "20")])).toBe("https://x.test/docs?page=2&limit=20#what?");
   });
 });
+
+// A query API key is written once, where the server puts it (#113): it replaces a parameter
+// with the same key and leaves the rest of the query as typed. Checked in every language.
+describe.each(LANGS)("snippet query API key (%s)", (lang) => {
+  const url = (u: string, params: KV[] = [], key = "api_key", value = "new") =>
+    urlIn(snippet(requestDoc({ url: u, params, auth: { type: "apikey", key, value, in: "query" } }), lang), lang);
+
+  it("replaces the key where the URL already has it", () => {
+    expect(url("https://x.test/items?api_key=old")).toBe("https://x.test/items?api_key=new");
+  });
+
+  it("keeps every other pair as typed, in the same order", () => {
+    expect(url("https://x.test/items?b=2&api_key=old&a=1%2C2&flag")).toBe("https://x.test/items?b=2&api_key=new&a=1%2C2&flag");
+  });
+
+  it("replaces the key when an enabled Params row has it", () => {
+    expect(url("https://x.test/items?page=1", [kv("api_key", "old"), kv("limit", "20")])).toBe("https://x.test/items?page=1&api_key=new&limit=20");
+    expect(url("https://x.test/items", [kv("api_key", "old")])).toBe("https://x.test/items?api_key=new");
+  });
+
+  it("writes the key once when the URL and a row both have it", () => {
+    expect(url("https://x.test/items?api_key=a&page=1", [kv("api_key", "b")])).toBe("https://x.test/items?api_key=new&page=1");
+  });
+
+  it("ignores a row that is switched off", () => {
+    expect(url("https://x.test/items", [kv("api_key", "old", false)])).toBe("https://x.test/items?api_key=new");
+  });
+
+  it("adds the key at the end when it is not there", () => {
+    expect(url("https://x.test/items")).toBe("https://x.test/items?api_key=new");
+    expect(url("https://x.test/items?page=1", [kv("limit", "20")])).toBe("https://x.test/items?page=1&limit=20&api_key=new");
+    expect(url("https://x.test/items?")).toBe("https://x.test/items?api_key=new");
+  });
+
+  it("compares the key decoded", () => {
+    expect(url("https://x.test/items?api%5Fkey=old&page=1")).toBe("https://x.test/items?api_key=new&page=1");
+    expect(url("https://x.test/items?api+key=old", [], "api key")).toBe("https://x.test/items?api%20key=new");
+    expect(url("https://x.test/items?api_key2=old")).toBe("https://x.test/items?api_key2=old&api_key=new");
+  });
+
+  it("keeps the fragment at the end", () => {
+    expect(url("https://x.test/items?api_key=old#top")).toBe("https://x.test/items?api_key=new#top");
+    expect(url("https://x.test/items#top")).toBe("https://x.test/items?api_key=new#top");
+  });
+
+  it("leaves an API key in a header out of the query", () => {
+    const code = snippet(requestDoc({ url: "https://x.test/items?api_key=old", auth: { type: "apikey", key: "api_key", value: "new" } }), lang);
+    expect(urlIn(code, lang)).toBe("https://x.test/items?api_key=old");
+    expect(code).toMatch(/api_key\W{1,4}new/);
+  });
+});
