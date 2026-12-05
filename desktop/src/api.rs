@@ -1310,12 +1310,9 @@ mod tests {
 
     #[test]
     fn a_server_that_is_not_there_says_so() {
-        // A port that was free a moment ago and has no listener now.
-        let port = {
-            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            l.local_addr().unwrap().port()
-        };
-        let e = Client::new(&format!("http://127.0.0.1:{port}"), None)
+        // Port 1 is never handed out to a listener, so no parallel test can
+        // be bound there: the connection is always refused.
+        let e = Client::new("http://127.0.0.1:1", None)
             .unwrap()
             .version()
             .unwrap_err();
