@@ -7,6 +7,7 @@ name: CI
 #   Changed folders ─┬─ Dependency vulnerabilities ─┐
 #                    ├─ Server API (Go) ────────────┤
 #                    ├─ Server web UI ──────────────┼─ Docker image ── Docker image (api), (web)
+#                    │   └─ Web end-to-end (Playwright: the built UI in Chromium and Firefox)
 #   Secret scan ─────┼──────────────────────────────┘
 #                    ├─ Desktop (macOS)
 #                    └─ Helm chart (GitHub-hosted Linux: lint, install into a kind cluster,
@@ -27,7 +28,8 @@ name: CI
 #
 # On pull requests, "Changed folders" lists the changed files and jobs for
 # untouched folders are skipped:
-#   server/ or dev/        Dependency vulnerabilities, Go, web, image, Helm
+#   server/ or dev/        Dependency vulnerabilities, Go, web, web end-to-end,
+#                          image, Helm
 #   desktop/               Dependency vulnerabilities, Desktop
 #   .github/workflows/     everything
 #   anything else (docs)   Secret scan only
@@ -243,6 +245,48 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test # unit tests (Vitest), once
       - run: npm run build # type-checks, then bundles
+
+  # The signed-out app, from the built UI, in two browsers (server/web/e2e).
+  # The APIs its requests go to are stubbed, so this needs no server, no Docker
+  # and no internet. The signed-in tests (e2e/stack) need the whole stack and
+  # are not run here.
+  web-e2e:
+    name: Web end-to-end (Playwright)
+    timeout-minutes: 20
+    needs: [changes, web]
+    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
+    runs-on: [self-hosted, speklo]
+    defaults: { run: { working-directory: server/web } }
+    steps:
+      - name: Keep the Mac awake during this job
+        run: caffeinate -i -t 3600 >/dev/null 2>&1 &
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/api/go.mod
+          cache: false # modules and the build cache are already on the runner's disk
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22 # no cache input: npm's download cache is already on the runner's disk
+      - run: npm ci --no-audit --no-fund
+      - name: Browsers (Chromium and Firefox)
+        run: |
+          # Kept in the runner's tool folder, never ~/Library/Caches/ms-playwright:
+          # downloaded once per Playwright version (pinned in package.json).
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TOOL_CACHE/ms-playwright" >> "$GITHUB_ENV"
+          PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TOOL_CACHE/ms-playwright" npx playwright install chromium firefox
+      - name: Build the engine (Go as WebAssembly) and the UI
+        run: npm run core && npm run build
+      - run: npm run e2e
+      - name: Keep the report and traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: web-e2e-report
+          path: |
+            server/web/playwright-report/
+            server/web/test-results/
+          retention-days: 7
 
   image:
     name: Docker image

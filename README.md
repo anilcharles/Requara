@@ -73,6 +73,22 @@ Sign in as `alex.chen` / `requara-dev`. Stop everything with `./dev/scripts/dev-
 
 The web UI's unit tests (Vitest) run with `cd server/web && npm test`.
 
+### End-to-end tests and the README screenshots
+
+The web UI has a Playwright suite in [`server/web/e2e`](server/web/e2e/README.md). From `server/web`:
+
+```sh
+npx playwright install chromium firefox        # once per Playwright version
+npm run core && npm run build                  # the engine (Go as WebAssembly) and the UI
+npm run e2e                                    # the signed-out app in Chromium and Firefox; no server needed
+REQUARA_E2E_URL=http://localhost:8080 npm run e2e:stack   # signed in, against the stack from "Develop"
+npm run screenshots                            # retakes docs/screenshots/web-dark.png and web-light.png
+```
+
+The two web screenshots at the top of this page are made by `npm run screenshots`, from the same
+fixtures the tests use (`server/web/e2e/fixtures`). Retake them with it, never by hand: two runs
+give the same files.
+
 ## Releases
 
 [release-please](https://github.com/googleapis/release-please) reads commit messages (the PR title, since PRs are squash-merged) and keeps one release PR open per product:

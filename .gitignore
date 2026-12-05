@@ -16,3 +16,7 @@ server/deploy/.env
 # Personal-workspace engine, built from server/api/cmd/requara-wasm (npm run core)
 server/web/public/core/requara-core.wasm*
 server/web/public/core/wasm_exec.js
+
+# Playwright end-to-end tests (server/web/e2e): results, traces and the HTML report
+server/web/test-results/
+server/web/playwright-report/

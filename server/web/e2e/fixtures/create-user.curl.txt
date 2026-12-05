@@ -1,0 +1,4 @@
+curl -X POST 'https://api.requara.test/v1/users?notify=true' \
+  -H 'Content-Type: application/json' \
+  -H 'X-Trace: e2e-curl' \
+  -d '{"name": "Katherine Johnson", "role": "member"}'
