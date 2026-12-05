@@ -12,14 +12,21 @@ type Lang = "curl" | "fetch" | "python" | "go" | "httpie";
 function parts(r: RequestDoc) {
   // Like the send path: a row the URL's own query already has (same key and
   // value) is written once.
-  const inUrl = new Set((r.url.split("#")[0].split("?")[1] ?? "").split("&").filter(Boolean).map((kv) => {
+  // Variables are not substituted in snippets, so ?limit={{n}} plus a row
+  // limit=20 is shown twice here even though it is sent once.
+  const hashAt = r.url.indexOf("#");
+  const base = hashAt < 0 ? r.url : r.url.slice(0, hashAt);
+  const fragment = hashAt < 0 ? "" : r.url.slice(hashAt);
+  const queryAt = base.indexOf("?");
+  const inUrl: [string, string][] = (queryAt < 0 ? "" : base.slice(queryAt + 1)).split("&").filter(Boolean).map((kv) => {
     const i = kv.indexOf("=");
-    return i < 0 ? `${decodeQuery(kv)}=` : `${decodeQuery(kv.slice(0, i))}=${decodeQuery(kv.slice(i + 1))}`;
-  }));
+    return i < 0 ? [decodeQuery(kv), ""] : [decodeQuery(kv.slice(0, i)), decodeQuery(kv.slice(i + 1))];
+  });
   const qs = r.params
-    .filter((p) => p.enabled && p.key && !inUrl.has(`${p.key}=${p.value}`))
+    .filter((p) => p.enabled && p.key && !inUrl.some(([k, v]) => k === p.key && v === p.value))
     .map((p) => `${encodeURIComponent(p.key)}=${encodeURIComponent(p.value)}`);
-  let url = r.url + (qs.length ? (r.url.includes("?") ? "&" : "?") + qs.join("&") : "");
+  // The fragment is put back last, so everything added lands in the query.
+  let url = base + (qs.length ? (queryAt < 0 ? "?" : "&") + qs.join("&") : "");
   const headers: [string, string][] = r.headers.filter((h) => h.enabled && h.key).map((h) => [h.key, h.value]);
   const a = r.auth;
   if (a.type === "bearer") headers.push(["Authorization", `Bearer ${a.token ?? ""}`]);
@@ -30,6 +37,7 @@ function parts(r: RequestDoc) {
   }
   if (a.type === "oauth2") headers.push(["Authorization", "Bearer {{access_token}}"]);
   if (a.type === "jwt") headers.push(["Authorization", `${a.headerPrefix || "Bearer"} {{jwt}}`]);
+  url += fragment;
   const hasCT = headers.some(([k]) => k.toLowerCase() === "content-type");
   let body = "";
   if (["json", "raw", "graphql", "form-urlencoded"].includes(r.bodyMode)) {
