@@ -64,3 +64,5 @@ Signing matters for the keychain. Requara stores its sign-in in the macOS keycha
 The first launch after switching to a stable identity asks once for the keychain password; choose "Always Allow". Later installs with the same identity do not ask again.
 
 Contributors using Claude Code: the `desktop-install` skill (`.claude/skills/desktop-install/SKILL.md`) sets the same rules for building, installing and taking screenshots, so the app doesn't trigger keychain prompts.
+
+<!-- test -->
