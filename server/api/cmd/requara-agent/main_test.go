@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -211,5 +214,118 @@ func TestSendOptionsAndErrors(t *testing.T) {
 	}
 	if out := send(sendIn{Method: "GET", URL: "http://127.0.0.1:1/"}); out.Error == "" || out.Status != 0 {
 		t.Errorf("nothing listening: %+v", out)
+	}
+}
+
+// serve starts the agent's own server (newServer) on a free loopback port,
+// after change has adjusted it, and returns its address.
+func serve(t *testing.T, change func(*http.Server)) string {
+	t.Helper()
+	ts := httptest.NewUnstartedServer(nil)
+	ts.Config = newServer("", pairing)
+	if change != nil {
+		change(ts.Config)
+	}
+	ts.Start()
+	t.Cleanup(ts.Close)
+	return ts.Listener.Addr().String()
+}
+
+// untilClosed reads conn until the agent closes it, and returns what came
+// and how long it took. It fails the test if the agent hasn't closed the
+// connection after wait.
+func untilClosed(t *testing.T, conn net.Conn, wait time.Duration) (string, time.Duration) {
+	t.Helper()
+	start := time.Now()
+	_ = conn.SetReadDeadline(start.Add(wait))
+	raw, err := io.ReadAll(conn)
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		t.Fatalf("the agent still held the connection after %v (got %q)", wait, raw)
+	}
+	return string(raw), time.Since(start)
+}
+
+func TestServerLimits(t *testing.T) {
+	srv := newServer("127.0.0.1:0", pairing)
+	if srv.ReadHeaderTimeout != headerTimeout || srv.ReadTimeout != readTimeout || srv.IdleTimeout != idleTimeout {
+		t.Errorf("header %v, read %v, idle %v; want %v, %v, %v", srv.ReadHeaderTimeout, srv.ReadTimeout, srv.IdleTimeout, headerTimeout, readTimeout, idleTimeout)
+	}
+	if headerTimeout <= 0 || readTimeout <= 0 || idleTimeout <= 0 {
+		t.Error("every limit must be set")
+	}
+	// A WriteTimeout would cut a send to a slow target (timeoutMs goes up to five minutes).
+	if srv.WriteTimeout != 0 {
+		t.Errorf("WriteTimeout = %v, want none", srv.WriteTimeout)
+	}
+}
+
+func TestStalledBodyIsEnded(t *testing.T) {
+	const limit = 300 * time.Millisecond
+	addr := serve(t, func(c *http.Server) { c.ReadTimeout = limit })
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// The headers promise a large body; only its first bytes ever come.
+	fmt.Fprintf(conn, "POST /send HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nX-Requara-Agent-Token: %s\r\nContent-Length: 1000000\r\n\r\n{\"method\":", addr, pairing)
+	got, took := untilClosed(t, conn, 20*limit)
+	if took < limit/2 {
+		t.Errorf("closed after %v, before the limit of %v", took, limit)
+	}
+	if !strings.HasPrefix(got, "HTTP/1.1 400") {
+		t.Errorf("answer %.200q, want a 400", got)
+	}
+}
+
+func TestIdleConnectionIsClosed(t *testing.T) {
+	const limit = 300 * time.Millisecond
+	addr := serve(t, func(c *http.Server) { c.IdleTimeout = limit })
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "GET /health HTTP/1.1\r\nHost: %s\r\n\r\n", addr)
+	got, took := untilClosed(t, conn, 20*limit)
+	if !strings.HasPrefix(got, "HTTP/1.1 200") || !strings.Contains(got, "requara-agent") {
+		t.Errorf("answer %.200q, want /health's", got)
+	}
+	if took < limit/2 {
+		t.Errorf("closed after %v, before the limit of %v", took, limit)
+	}
+}
+
+// A send takes as long as its target, up to the request's timeoutMs: the
+// read limit must not end it.
+func TestSlowTargetOutlivesTheReadTimeout(t *testing.T) {
+	const limit = 200 * time.Millisecond
+	addr := serve(t, func(c *http.Server) { c.ReadTimeout = limit })
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		time.Sleep(4 * limit)
+		fmt.Fprint(w, "late but whole")
+	}))
+	defer slow.Close()
+
+	raw, _ := json.Marshal(sendIn{Method: "GET", URL: slow.URL, TimeoutMs: 10000})
+	req, _ := http.NewRequest("POST", "http://"+addr+"/send", bytes.NewReader(raw))
+	req.Header.Set("X-Requara-Agent-Token", pairing)
+	start := time.Now()
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out sendOut
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := base64.StdEncoding.DecodeString(out.Body)
+	if resp.StatusCode != http.StatusOK || out.Status != 200 || string(body) != "late but whole" {
+		t.Errorf("status %d, out %+v, body %q; want the target's answer", resp.StatusCode, out, body)
+	}
+	if took := time.Since(start); took < 4*limit {
+		t.Errorf("answered after %v, before the target did", took)
 	}
 }
