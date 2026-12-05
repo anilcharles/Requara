@@ -1,6 +1,6 @@
 [package]
 name = "requara-desktop"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 description = "Requara desktop: the enterprise client for Requara servers, built with GPUI"
 publish = false
