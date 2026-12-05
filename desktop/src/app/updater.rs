@@ -802,6 +802,8 @@ impl RequaraApp {
             .items_baseline()
             .text_size(fs())
             .line_height(px(18.));
+        // Words that touch, like "(" "#52" ")", stay together on a line.
+        let mut group: Option<Div> = None;
         let mut space = false;
         let mut n = 0usize;
         for span in spans {
@@ -816,7 +818,6 @@ impl RequaraApp {
                 let mut atom = div()
                     .id(("update-word", block * 1000 + n))
                     .flex_none()
-                    .when(std::mem::take(&mut space), |d| d.ml(px(3.5)))
                     .when(span.bold, |d| {
                         d.font_weight(FontWeight::SEMIBOLD).text_color(p.text)
                     })
@@ -833,15 +834,25 @@ impl RequaraApp {
                             let _ = open::that_detached(&url);
                         }));
                 }
-                line = line.child(atom);
+                let new_group = || h_flex().flex_none().items_baseline();
+                group = Some(match group.take() {
+                    Some(g) if !space => g.child(atom),
+                    Some(g) => {
+                        line = line.child(g);
+                        new_group().ml(px(3.5)).child(atom)
+                    }
+                    None => new_group().child(atom),
+                });
+                space = false;
             }
         }
+        line = line.children(group);
         line
     }
 
     fn update_notes(&self, max_h: f32, p: &Pal, cx: &Context<Self>) -> Stateful<Div> {
         let u = &self.updater;
-        let mut list = v_flex();
+        let mut list = v_flex().pt(px(4.)).px(px(16.)).pb(px(12.));
         let mut after_item = false;
         for (i, block) in u.notes.iter().enumerate() {
             let el = match block {
@@ -878,16 +889,14 @@ impl RequaraApp {
         let scroll = u.notes_scroll.clone();
         let box_ = div()
             .id("update-notes")
-            .max_h(px(max_h))
+            // The limit applies inside the 1px edge; the padding is on the list.
+            .max_h(px(max_h - 2.))
             .overflow_y_scroll()
             .track_scroll(&u.notes_scroll)
             .rounded(px(8.))
             .border_1()
             .border_color(p.line2)
             .bg(p.canvas)
-            .pt(px(4.))
-            .px(px(16.))
-            .pb(px(12.))
             .text_color(p.dim)
             .role(Role::Region)
             .aria_label("Release notes")
@@ -1043,11 +1052,9 @@ impl RequaraApp {
                     .child(chip(&version, true, dark, p))
                     .child(spacer())
                     .child(hint(meta, p));
-                let how = if std::path::Path::new("/var/lib/dpkg").exists() {
-                    ".deb"
-                } else {
-                    "pacman"
-                };
+                let pacman = std::path::Path::new("/var/lib/pacman").exists()
+                    && !std::path::Path::new("/var/lib/dpkg").exists();
+                let how = if pacman { "pacman" } else { ".deb" };
                 let note = package.then(|| {
                     h_flex()
                         .items_start()
@@ -1305,6 +1312,9 @@ impl RequaraApp {
             }
         };
         dialog(width, p)
+            // `dialog()` caps the height at 76% for dialogs with a scrolling
+            // body; here only the notes box scrolls, at its own height.
+            .max_h(relative(1.))
             .id("update-dialog")
             .role(if alert {
                 Role::AlertDialog
