@@ -23,7 +23,18 @@ app="$app_dir/Requara.app"
 # A running copy must quit first: copying over its binary breaks its code pages.
 # Only the copy installed here: the dev server (`go run ./cmd/requara`) is
 # also a process called "requara" and must keep running.
-pkill -f "^$app/Contents/MacOS/requara" 2>/dev/null || true
+# The program's path is compared as plain text, never as a pattern: a "." or
+# "+" in REQUARA_APP_DIR must not match some other process.
+running_copies() {
+  ps -axo pid=,comm= | REQUARA_BIN="$1" awk '{
+    pid = $1
+    sub(/^[ \t]*[0-9]+[ \t]+/, "")
+    if ($0 == ENVIRON["REQUARA_BIN"]) print pid
+  }'
+}
+for pid in $(running_copies "$app/Contents/MacOS/requara"); do
+  kill "$pid" 2>/dev/null || true
+done
 sleep 1
 
 cd "$here"
