@@ -25,6 +25,11 @@ url = "2"
 jiff = "1"
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
 
+[dev-dependencies]
+# GPUI's headless test app (`#[gpui_kit::test]`, `TestAppContext`) for the view tests.
+gpui-kit = { version = "0.11.0", features = ["test-support"] }
+tempfile = "3"
+
 [features]
 # Development only: `REQUARA_SHOT=out.png cargo run --features screenshot` renders the
 # window to a PNG and quits, so the UI can be checked without a screen capture.

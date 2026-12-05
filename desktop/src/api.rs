@@ -13,6 +13,24 @@ use crate::local::{RequestDoc, null_default};
 /// The server API versions this build understands (`/api/version` → `api`).
 pub const SUPPORTED_API: std::ops::RangeInclusive<u32> = 1..=1;
 
+/// Whether this build can talk to a server at that version. The error says
+/// which side to update.
+pub fn check_supported(v: &ServerVersion) -> Result<()> {
+    if SUPPORTED_API.contains(&v.api) {
+        return Ok(());
+    }
+    Err(anyhow!(
+        "This server runs Requara {} (API v{}), which this app doesn't support. {}",
+        v.version,
+        v.api,
+        if v.api > *SUPPORTED_API.end() {
+            "Update the Requara app."
+        } else {
+            "Ask your admin to upgrade the server."
+        }
+    ))
+}
+
 #[derive(Clone)]
 pub struct Client {
     base: String,
@@ -1025,4 +1043,378 @@ fn connect_error(e: reqwest::Error) -> anyhow::Error {
 
 fn encode(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testutil::{Reply, TestServer};
+
+    fn version(api: u32) -> ServerVersion {
+        ServerVersion {
+            version: "9.9.9".into(),
+            api,
+        }
+    }
+
+    #[test]
+    fn a_supported_api_level_is_accepted() {
+        for api in SUPPORTED_API {
+            assert!(check_supported(&version(api)).is_ok(), "api {api}");
+        }
+    }
+
+    #[test]
+    fn a_newer_server_is_refused_and_says_to_update_the_app() {
+        let e = check_supported(&version(SUPPORTED_API.end() + 1)).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            format!(
+                "This server runs Requara 9.9.9 (API v{}), which this app doesn't support. Update the Requara app.",
+                SUPPORTED_API.end() + 1
+            )
+        );
+        assert!(check_supported(&version(u32::MAX)).is_err());
+    }
+
+    #[test]
+    fn an_older_server_is_refused_and_says_to_upgrade_the_server() {
+        let below = SUPPORTED_API.start() - 1;
+        let e = check_supported(&version(below)).unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            format!(
+                "This server runs Requara 9.9.9 (API v{below}), which this app doesn't support. Ask your admin to upgrade the server."
+            )
+        );
+    }
+
+    #[test]
+    fn the_version_is_read_from_the_server_and_checked() {
+        for (api, ok) in [(1, true), (2, false), (0, false)] {
+            let server = TestServer::start(move |_| {
+                Reply::json(
+                    200,
+                    &format!(r#"{{"version":"0.4.0","api":{api},"commit":"abc"}}"#),
+                )
+            });
+            let v = Client::new(&server.url, None).unwrap().version().unwrap();
+            assert_eq!((v.version.as_str(), v.api), ("0.4.0", api));
+            assert_eq!(check_supported(&v).is_ok(), ok, "api {api}");
+            let seen = server.seen();
+            assert_eq!(
+                (seen.method.as_str(), seen.target.as_str()),
+                ("GET", "/api/version")
+            );
+            // Not signed in yet: no token goes out.
+            assert_eq!(seen.header("authorization"), None);
+        }
+    }
+
+    #[test]
+    fn calls_carry_the_session_token_and_say_who_is_calling() {
+        let server = TestServer::start(|_| Reply::json(200, "[]"));
+        let c = Client::new(&format!("{}/", server.url), Some("tok-123".into())).unwrap();
+        assert_eq!(c.base(), server.url);
+        assert!(c.workspaces().unwrap().is_empty());
+        let seen = server.seen();
+        assert_eq!(seen.target, "/api/workspaces");
+        assert_eq!(seen.header("authorization"), Some("Bearer tok-123"));
+        assert_eq!(
+            seen.header("user-agent"),
+            Some(concat!("Requara-Desktop/", env!("CARGO_PKG_VERSION")))
+        );
+    }
+
+    #[test]
+    fn picking_a_workspace_is_saved_on_the_server_with_the_token() {
+        // The workspace isn't sent on each call: the server keeps it per person.
+        let server = TestServer::start(|_| Reply::json(204, ""));
+        let c = Client::new(&server.url, Some("tok".into())).unwrap();
+        c.set_workspace("ws-2").unwrap();
+        let seen = server.seen();
+        assert_eq!(
+            (seen.method.as_str(), seen.target.as_str()),
+            ("PATCH", "/api/me/preferences")
+        );
+        assert_eq!(seen.header("authorization"), Some("Bearer tok"));
+        assert_eq!(seen.header("content-type"), Some("application/json"));
+        assert_eq!(seen.json(), json!({ "workspaceId": "ws-2" }));
+    }
+
+    #[test]
+    fn me_reads_the_workspace_and_the_banner() {
+        let server = TestServer::start(|seen| match seen.target.as_str() {
+            "/api/me" => Reply::json(
+                200,
+                r#"{"name":"Alex Chen","email":"alex@acme.test","canEdit":true,"workspaceId":"ws-1","memberRole":"owner","new":1}"#,
+            ),
+            "/api/instance" => Reply::json(
+                200,
+                r#"{"banner":{"message":"Maintenance at 5","level":"warning"}}"#,
+            ),
+            _ => Reply::json(404, r#"{"error":"not found"}"#),
+        });
+        let me = Client::new(&server.url, Some("tok".into()))
+            .unwrap()
+            .me()
+            .unwrap();
+        assert_eq!(me.name, "Alex Chen");
+        assert!(me.can_edit && !me.can_publish && !me.is_admin);
+        assert_eq!(me.workspace_id, "ws-1");
+        assert_eq!(me.member_role, "owner");
+        assert_eq!(me.banner.unwrap().message, "Maintenance at 5");
+        for _ in 0..2 {
+            assert_eq!(server.seen().header("authorization"), Some("Bearer tok"));
+        }
+    }
+
+    #[test]
+    fn me_works_without_a_banner_or_on_an_older_server() {
+        for instance in [
+            Reply::json(404, r#"{"error":"not found"}"#),
+            Reply::json(200, r#"{"banner":null}"#),
+            Reply::json(200, r#"{"banner":{"message":"   "}}"#),
+        ] {
+            let server = TestServer::start(move |seen| {
+                if seen.target == "/api/me" {
+                    Reply::json(200, r#"{"name":"A","email":"a@acme.test"}"#)
+                } else {
+                    Reply {
+                        status: instance.status,
+                        content_type: instance.content_type,
+                        body: instance.body.clone(),
+                        location: None,
+                    }
+                }
+            });
+            let me = Client::new(&server.url, None).unwrap().me().unwrap();
+            assert!(me.banner.is_none());
+            assert_eq!(me.workspace_id, "");
+        }
+    }
+
+    #[test]
+    fn the_code_and_verifier_are_traded_for_a_token() {
+        let server = TestServer::start(|_| Reply::json(200, r#"{"token":"session-token"}"#));
+        let t = Client::new(&server.url, None)
+            .unwrap()
+            .exchange("the-code", "the-verifier")
+            .unwrap();
+        assert_eq!(t.token, "session-token");
+        let seen = server.seen();
+        assert_eq!(
+            (seen.method.as_str(), seen.target.as_str()),
+            ("POST", "/auth/desktop/token")
+        );
+        assert_eq!(
+            seen.json(),
+            json!({ "code": "the-code", "verifier": "the-verifier" })
+        );
+        assert_eq!(seen.header("authorization"), None);
+    }
+
+    #[test]
+    fn a_search_term_is_escaped() {
+        let server = TestServer::start(|_| Reply::json(200, "[]"));
+        let c = Client::new(&server.url, Some("t".into())).unwrap();
+        c.search("list users & more/?#é").unwrap();
+        assert_eq!(
+            server.seen().target,
+            "/api/search?q=list+users+%26+more%2F%3F%23%C3%A9"
+        );
+    }
+
+    fn failing(status: u16, content_type: &'static str, body: &'static str) -> anyhow::Error {
+        let server = TestServer::start(move |_| Reply {
+            status,
+            content_type,
+            body: body.into(),
+            location: None,
+        });
+        Client::new(&server.url, Some("t".into()))
+            .unwrap()
+            .workspaces()
+            .unwrap_err()
+    }
+
+    #[test]
+    fn the_servers_error_message_is_surfaced() {
+        let e = failing(
+            403,
+            "application/json",
+            r#"{"error":"You can't edit this workspace."}"#,
+        );
+        assert_eq!(e.to_string(), "You can't edit this workspace.");
+        assert!(!is_unauthorized(&e));
+        // problem+json
+        let e = failing(
+            422,
+            "application/problem+json",
+            r#"{"title":"Name is required","status":422}"#,
+        );
+        assert_eq!(e.to_string(), "Name is required");
+    }
+
+    #[test]
+    fn an_error_without_a_message_names_the_status() {
+        assert_eq!(
+            failing(500, "text/plain", "boom").to_string(),
+            "500 Internal Server Error"
+        );
+        assert_eq!(failing(502, "text/html", "").to_string(), "502 Bad Gateway");
+        assert_eq!(
+            failing(400, "application/json", r#"{"error":42}"#).to_string(),
+            "400 Bad Request"
+        );
+    }
+
+    #[test]
+    fn an_expired_session_is_told_apart_from_other_errors() {
+        let e = failing(401, "application/json", r#"{"error":"Session expired"}"#);
+        assert!(is_unauthorized(&e));
+        assert_eq!(e.to_string(), "Session expired");
+        assert!(is_unauthorized(&failing(401, "text/plain", "")));
+        assert!(!is_unauthorized(&failing(403, "text/plain", "")));
+    }
+
+    #[test]
+    fn an_answer_that_is_not_the_expected_json_is_an_error() {
+        let server = TestServer::start(|_| Reply::text(200, "<html>a proxy's login page</html>"));
+        let e = Client::new(&server.url, None)
+            .unwrap()
+            .version()
+            .unwrap_err();
+        assert!(
+            e.to_string()
+                .starts_with("Unexpected response from the server:"),
+            "{e}"
+        );
+        // The right JSON type, the wrong shape.
+        let server = TestServer::start(|_| Reply::json(200, r#"{"version":"1.0.0"}"#));
+        assert!(Client::new(&server.url, None).unwrap().version().is_err());
+    }
+
+    #[test]
+    fn an_empty_answer_is_fine_where_nothing_is_expected() {
+        let server = TestServer::start(|_| Reply::json(204, ""));
+        let c = Client::new(&server.url, Some("t".into())).unwrap();
+        c.logout().unwrap();
+        let seen = server.seen();
+        assert_eq!(
+            (seen.method.as_str(), seen.target.as_str()),
+            ("POST", "/auth/logout")
+        );
+        assert_eq!(seen.header("authorization"), Some("Bearer t"));
+    }
+
+    #[test]
+    fn a_server_that_is_not_there_says_so() {
+        // Port 1 is never handed out to a listener, so no parallel test can
+        // be bound there: the connection is always refused.
+        let e = Client::new("http://127.0.0.1:1", None)
+            .unwrap()
+            .version()
+            .unwrap_err();
+        let text = e.to_string();
+        assert!(
+            text.starts_with("Can't reach the Requara server ("),
+            "{text}"
+        );
+        assert!(
+            text.ends_with("Check the server address and your network."),
+            "{text}"
+        );
+        assert!(!is_unauthorized(&e));
+    }
+
+    fn doc() -> RequestDoc {
+        serde_json::from_value(json!({
+            "id": "r1", "name": "List users", "method": "GET",
+            "url": "{{base_url}}/v1/users",
+            "params": [{ "key": "limit", "value": "20", "enabled": true }],
+            "headers": null, "bodyMode": "none", "body": "",
+            "auth": { "type": "inherit" },
+            "apiId": "a1", "settings": { "timeoutMs": 500 }
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn saving_a_request_sends_it_whole_and_reads_the_saved_one() {
+        let server = TestServer::start(|seen| Reply::json(200, &seen.body));
+        let c = Client::new(&server.url, Some("tok".into())).unwrap();
+        let saved = c.save_request(&doc()).unwrap();
+        assert_eq!(saved, doc());
+        let seen = server.seen();
+        assert_eq!(
+            (seen.method.as_str(), seen.target.as_str()),
+            ("PUT", "/api/requests/r1")
+        );
+        assert_eq!(seen.header("authorization"), Some("Bearer tok"));
+        let body = seen.json();
+        // Fields the desktop doesn't edit go back unchanged.
+        assert_eq!(body["apiId"], "a1");
+        assert_eq!(body["settings"]["timeoutMs"], 500);
+        assert_eq!(body["bodyMode"], "none");
+        assert_eq!(body["params"][0]["key"], "limit");
+    }
+
+    #[test]
+    fn sending_through_the_server_carries_the_draft_and_the_environment() {
+        let server = TestServer::start(|_| {
+            Reply::json(
+                200,
+                r#"{"result":{"status":200,"statusText":"OK","durationMs":12,"sizeBytes":2,
+                    "headers":[{"key":"Content-Type","value":"application/json"}],"body":"{}",
+                    "tests":[{"name":"is ok","pass":true}],"logs":null}}"#,
+            )
+        });
+        let c = Client::new(&server.url, Some("tok".into())).unwrap();
+        let r = c.send(&doc(), Some("env-1")).unwrap().result;
+        assert_eq!(
+            (r.status, r.status_text.as_str(), r.duration_ms),
+            (200, "OK", 12)
+        );
+        assert_eq!(r.headers[0].key, "Content-Type");
+        assert!(r.tests.unwrap()[0].pass);
+        assert!(r.logs.is_none());
+        let seen = server.seen();
+        assert_eq!(
+            (seen.method.as_str(), seen.target.as_str()),
+            ("POST", "/api/requests/r1/send")
+        );
+        assert_eq!(seen.header("authorization"), Some("Bearer tok"));
+        let body = seen.json();
+        assert_eq!(body["environmentId"], "env-1");
+        assert_eq!(body["draft"]["url"], "{{base_url}}/v1/users");
+        assert_eq!(body["draft"]["params"][0]["value"], "20");
+
+        // No environment picked.
+        c.send(&doc(), None).unwrap();
+        assert_eq!(server.seen().json()["environmentId"], "");
+    }
+
+    #[test]
+    fn providers_and_lists_are_read() {
+        let server = TestServer::start(|seen| match seen.target.as_str() {
+            "/auth/providers" => Reply::json(
+                200,
+                r#"{"org":"Acme","providers":[{"id":"google","name":"Google"},{"id":"oidc","name":"Acme SSO"}]}"#,
+            ),
+            "/api/workspaces" => Reply::json(
+                200,
+                r#"[{"id":"ws-1","name":"Payments","role":"owner"},{"name":"Old"}]"#,
+            ),
+            _ => Reply::json(404, r#"{"error":"not found"}"#),
+        });
+        let c = Client::new(&server.url, Some("t".into())).unwrap();
+        let p = c.providers().unwrap();
+        assert_eq!(p.org, "Acme");
+        assert_eq!(p.providers[1].id, "oidc");
+        let w = c.workspaces().unwrap();
+        assert_eq!((w[0].id.as_str(), w[0].role.as_str()), ("ws-1", "owner"));
+        assert_eq!((w[1].id.as_str(), w[1].name.as_str()), ("", "Old"));
+        assert_eq!(c.request("nope").unwrap_err().to_string(), "not found");
+    }
 }
