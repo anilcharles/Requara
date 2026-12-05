@@ -5,6 +5,11 @@ alex@acme.dev as the instance admin (REQUARA_ADMIN_EMAILS / admins.txt).
 
     python3 dev/scripts/e2e_admin.py [http://localhost:8080]
 
+Other addresses come from the environment, for when the server doesn't run on
+this machine (CI runs this in a pod next to it):
+    REQUARA_E2E_MAILPIT   Mailpit's HTTP API (default http://localhost:8025)
+    REQUARA_E2E_KEYCLOAK  Keycloak's public address (default http://localhost:8081)
+
 Covers: provider list, OIDC + SAML + email sign-in (browser and desktop),
 admin from the server's list only, admin API and tokens, deactivation, SCIM,
 the audit log and CSV export, banner, workspaces and members."""
@@ -12,7 +17,8 @@ import base64, hashlib, html, http.cookiejar, json, os, re, secrets, sys, time
 import urllib.error, urllib.parse, urllib.request
 
 BACKEND = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080"
-MAILPIT = "http://localhost:8025"
+MAILPIT = os.environ.get("REQUARA_E2E_MAILPIT", "http://localhost:8025")
+KEYCLOAK = os.environ.get("REQUARA_E2E_KEYCLOAK", "http://localhost:8081")
 PASSWORD = "requara-dev"
 RUN = secrets.token_hex(3)
 
@@ -89,7 +95,7 @@ def saml_signin(b, username, query="", keep=None):
     if keep is not None:
         keep.append(form)
     # The IdP's auto-submitting form: a cross-site POST, so no Requara cookies matter.
-    return b.raw("POST", acs, form, {"Content-Type": "application/x-www-form-urlencoded", "Origin": "http://localhost:8081"})
+    return b.raw("POST", acs, form, {"Content-Type": "application/x-www-form-urlencoded", "Origin": KEYCLOAK})
 
 
 def mail_ids(to):
