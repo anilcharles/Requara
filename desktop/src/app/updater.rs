@@ -326,9 +326,7 @@ impl RequaraApp {
     /// Changes the saved settings without dropping what else is in the file.
     fn save_update_settings(&mut self, change: impl Fn(&mut Settings)) {
         change(&mut self.settings);
-        let mut saved = Settings::load();
-        change(&mut saved);
-        let _ = saved.save();
+        let _ = Settings::update(|s| change(s));
     }
 
     // ----- actions -----

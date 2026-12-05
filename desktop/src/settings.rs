@@ -23,6 +23,9 @@ pub struct Settings {
     /// When GitHub was last asked for a newer version (Unix seconds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_checked: Option<i64>,
+    /// Keys this build doesn't know (a newer version's): kept when saving.
+    #[serde(flatten)]
+    pub other: serde_json::Map<String, serde_json::Value>,
 }
 
 /// The folder the app keeps its settings and this computer's requests in.
@@ -53,25 +56,35 @@ impl Settings {
         path().map(|p| Self::load_from(&p)).unwrap_or_default()
     }
 
-    /// Reads the settings file at `path`; a missing or unreadable file gives the defaults.
-    fn load_from(path: &Path) -> Self {
-        fs::read(path)
+    /// Reads the settings file at `p`; a missing or unreadable file gives the defaults.
+    fn load_from(p: &Path) -> Self {
+        fs::read(p)
             .ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default()
     }
 
-    pub fn save(&self) -> anyhow::Result<()> {
-        let p = path().ok_or_else(|| anyhow::anyhow!("no config directory on this system"))?;
-        self.save_to(&p)
-    }
-
-    fn save_to(&self, path: &Path) -> anyhow::Result<()> {
-        if let Some(dir) = path.parent() {
+    fn save_to(&self, p: &Path) -> anyhow::Result<()> {
+        if let Some(dir) = p.parent() {
             fs::create_dir_all(dir)?;
         }
-        fs::write(path, serde_json::to_vec_pretty(self)?)?;
+        fs::write(p, serde_json::to_vec_pretty(self)?)?;
         Ok(())
+    }
+
+    /// Changes the saved settings: reads the file, applies `change` and
+    /// writes it back, so one part of the app saving its setting never drops
+    /// what another part (the theme, the zoom, the update check) saved since.
+    /// Every write goes through here; there is no "save what I hold".
+    pub fn update(change: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
+        let p = path().ok_or_else(|| anyhow::anyhow!("no config directory on this system"))?;
+        Self::update_at(&p, change)
+    }
+
+    fn update_at(p: &Path, change: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
+        let mut saved = Self::load_from(p);
+        change(&mut saved);
+        saved.save_to(p)
     }
 }
 
@@ -144,6 +157,7 @@ mod tests {
             server_url: Some("https://requara.acme.com".into()),
             theme: Some("light".into()),
             zoom: Some(120),
+            ..Default::default()
         };
         s.save_to(&path).unwrap();
         let back = Settings::load_from(&path);
@@ -154,12 +168,11 @@ mod tests {
 
     #[test]
     fn save_and_load_use_the_same_file() {
-        let s = Settings {
-            server_url: Some("http://localhost:8080".into()),
-            ..Default::default()
-        };
-        s.save().unwrap();
-        assert_eq!(Settings::load().server_url, s.server_url);
+        Settings::update(|s| s.server_url = Some("http://localhost:8080".into())).unwrap();
+        assert_eq!(
+            Settings::load().server_url.as_deref(),
+            Some("http://localhost:8080")
+        );
         assert!(config_dir().unwrap().join("settings.json").is_file());
     }
 
@@ -216,6 +229,45 @@ mod tests {
         fs::remove_file(&path).unwrap();
         fs::create_dir(&path).unwrap();
         assert_eq!(Settings::load_from(&path).server_url, None);
+    }
+
+    #[test]
+    fn a_settings_write_keeps_the_other_settings() {
+        let dir = std::env::temp_dir().join(format!("requara-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let p = dir.join("settings.json");
+
+        // The app starts and holds a copy; the update check then saves its fields.
+        Settings::update_at(&p, |s| s.server_url = Some("https://a.example".into())).unwrap();
+        let held = Settings::load_from(&p);
+        Settings::update_at(&p, |s| {
+            s.update_checked = Some(1_796_000_000);
+            s.update_skip = Some("0.2.0".into());
+            s.zoom = Some(110);
+        })
+        .unwrap();
+        assert_eq!(held.update_checked, None, "the held copy is older");
+
+        // Changing the theme writes only the theme.
+        Settings::update_at(&p, |s| s.theme = Some("light".into())).unwrap();
+        let s = Settings::load_from(&p);
+        assert_eq!(s.theme.as_deref(), Some("light"));
+        assert_eq!(s.update_checked, Some(1_796_000_000));
+        assert_eq!(s.update_skip.as_deref(), Some("0.2.0"));
+        assert_eq!(s.zoom, Some(110));
+        assert_eq!(s.server_url.as_deref(), Some("https://a.example"));
+
+        // A key from a newer version is kept too.
+        let mut raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        raw["from_a_newer_version"] = serde_json::json!({"a": 1});
+        std::fs::write(&p, raw.to_string()).unwrap();
+        Settings::update_at(&p, |s| s.theme = Some("dark".into())).unwrap();
+        let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+        assert_eq!(raw["from_a_newer_version"]["a"], 1);
+        assert_eq!(raw["update_checked"], 1_796_000_000_i64);
+        assert_eq!(raw["theme"], "dark");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

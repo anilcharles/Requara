@@ -58,9 +58,7 @@ actions!(
 /// Sets the UI zoom (percent), saves it and redraws every window.
 pub fn set_zoom(percent: u32, cx: &mut App) {
     let v = style::set_zoom_percent(percent);
-    let mut s = Settings::load();
-    s.zoom = (v != 100).then_some(v);
-    let _ = s.save();
+    let _ = Settings::update(|s| s.zoom = (v != 100).then_some(v));
     style::apply_brand(cx);
     cx.refresh_windows();
 }
@@ -1384,8 +1382,8 @@ impl RequaraApp {
                 }
                 match result.and_then(|token| Client::new(&server, Some(token))) {
                     Ok(client) => {
-                        this.settings.server_url = Some(server);
-                        let _ = this.settings.save();
+                        this.settings.server_url = Some(server.clone());
+                        let _ = Settings::update(|s| s.server_url = Some(server));
                         this.client = Some(client);
                         this.sign_in = SignIn::Closed;
                         this.load_organization(cx);
@@ -1507,8 +1505,9 @@ impl RequaraApp {
     fn set_theme(&mut self, pref: ThemePref, window: &mut Window, cx: &mut Context<Self>) {
         self.theme = pref;
         self.menu = None;
-        self.settings.theme = Some(pref.key().to_string());
-        let _ = self.settings.save();
+        let theme = Some(pref.key().to_string());
+        self.settings.theme = theme.clone();
+        let _ = Settings::update(|s| s.theme = theme);
         apply_theme(pref, Some(window), cx);
         cx.notify();
     }
