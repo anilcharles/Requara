@@ -30,6 +30,7 @@ Every test starts with an empty browser profile, so with the first-use data only
 | `environments.spec.ts` | Environments: `{{variables}}` in the URL and a header; switching |
 | `import.spec.ts` | Importing a Postman collection and a cURL command (`fixtures/`) |
 | `theme.spec.ts` | Light and dark, kept across a reload |
+| `select.spec.ts` | A narrow Select's list keeps a menu's width; other menus keep theirs (#99) |
 
 ## Set B: signed in (`npm run e2e:stack`)
 
