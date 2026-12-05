@@ -194,7 +194,8 @@ jobs:
     timeout-minutes: 30
     needs: vulnerabilities
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: [self-hosted, speklo]
+    # The runner for Docker and kind jobs, so they run one at a time.
+    runs-on: [self-hosted, speklo, requara-2]
     env:
       REQUARA_CI_RUN: ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
