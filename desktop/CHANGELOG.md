@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/anilcharles/Requara/compare/desktop-v0.1.3...desktop-v0.1.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **desktop:** match the Environments page to the web app ([#52](https://github.com/anilcharles/Requara/issues/52)) ([51f3da1](https://github.com/anilcharles/Requara/commit/51f3da1615ca6eade703e0cd39f3827b25df7f14))
+
 ## [0.1.3](https://github.com/anilcharles/Requara/compare/desktop-v0.1.2...desktop-v0.1.3) (2026-12-05)
 
 
