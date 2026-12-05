@@ -84,3 +84,5 @@ After the first server release, make the `server` GHCR package public (Package s
 ## The desktop app and the server
 
 The desktop app checks `GET /api/version` before signing in. The server reports its `api` level; the app knows which levels it supports (`desktop/src/api.rs`, `SUPPORTED_API`). Raise `APIVersion` in `server/api/internal/api/version.go` only for changes older apps can't handle, and ship a desktop release that supports it first.
+
+<!-- test -->
