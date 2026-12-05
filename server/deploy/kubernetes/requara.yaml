@@ -88,6 +88,9 @@ spec:
               value: /run/secrets/requara/admins
           volumeMounts:
             - { name: admins, mountPath: /run/secrets/requara, readOnly: true }
+            # The root filesystem is read-only; request scripts run in a
+            # sandbox that needs a scratch folder.
+            - { name: tmp, mountPath: /tmp }
           readinessProbe:
             httpGet: { path: /healthz, port: http }
           livenessProbe:
@@ -105,6 +108,8 @@ spec:
           secret:
             secretName: requara-admins
             items: [{ key: emails, path: admins }]
+        - name: tmp
+          emptyDir: { sizeLimit: 256Mi }
 ---
 apiVersion: v1
 kind: Service
