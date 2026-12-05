@@ -154,7 +154,8 @@ export function SidebarUser() {
       : [{ key: "/settings/preferences", label: "Preferences", end: "⌘," }, { type: "separator", key: "s4" }, { key: "signin", label: "Sign in to your organization" }]) as MenuItem[]),
   ];
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "10px 4px 4px 6px", borderTop: "1px solid var(--rq-line)", marginTop: 8, minWidth: 0 }}>
+    // Signed out, "Sign in" takes its own line under the name: beside it, the 232 px sidebar leaves the name about 50 px.
+    <div style={{ display: "flex", flexWrap: signedIn ? "nowrap" : "wrap", alignItems: "center", gap: 6, padding: "10px 4px 4px 6px", borderTop: "1px solid var(--rq-line)", marginTop: 8, minWidth: 0 }}>
       <Menu
         align="start"
         trigger={
@@ -171,12 +172,12 @@ export function SidebarUser() {
         items={items}
         onSelect={(k) => (k === "signout" ? signOut() : k === "signin" ? setSigningIn(true) : nav(k))}
       />
+      <IconButton label="Settings" icon={<SlidersHorizontal />} onClick={() => nav("/settings/preferences")} />
       {!signedIn && (
-        <Button size="sm" onClick={() => setSigningIn(true)}>
+        <Button size="sm" onClick={() => setSigningIn(true)} style={{ flexBasis: "100%", marginRight: 2 }}>
           Sign in
         </Button>
       )}
-      <IconButton label="Settings" icon={<SlidersHorizontal />} onClick={() => nav("/settings/preferences")} />
       <SignInModal open={signingIn} onClose={() => setSigningIn(false)} />
     </div>
   );
