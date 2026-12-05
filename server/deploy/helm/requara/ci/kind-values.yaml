@@ -1,11 +1,32 @@
-# Values for the CI install test in a kind cluster: email sign-in through a
-# Mailpit next to it, and small volumes.
-url: http://localhost:8080
-admins: [admin@example.com]
+# Values for CI's install into the kind cluster "requara-ci" (ci/kind-e2e.sh).
+# Everything is reached by its name inside the run's namespace: the server as
+# http://requara, Keycloak and Mailpit from ci/e2e-stack.yaml next to it. The
+# end-to-end scripts run in a pod in the same namespace, so "url" is the
+# address they call and no port on the runner is used.
+url: http://requara
+# dev/scripts/e2e_admin.py expects these: Keycloak's realm "acme" as the OIDC
+# provider "company" and the SAML provider "corp", email links, alex as admin,
+# and partner.example / evil.example outside the allowed domains.
+admins: [alex@acme.dev]
+auth:
+  providers: company,corp,email
+  env:
+    REQUARA_AUTH_COMPANY_ISSUER: http://keycloak:8080/realms/acme
+    REQUARA_AUTH_COMPANY_CLIENT_ID: requara-web
+    # The test realm's client secret from dev/infra/keycloak/acme-realm.json; not a real one.
+    REQUARA_AUTH_COMPANY_CLIENT_SECRET: dev-requara-web-secret
+    REQUARA_AUTH_CORP_TYPE: saml
+    REQUARA_AUTH_CORP_METADATA_URL: http://keycloak:8080/realms/acme/protocol/saml/descriptor
 smtp:
   addr: mailpit:1025
 extraEnv:
+  # e2e_parity.py has the server call fakes on a pod address.
   REQUARA_ALLOW_PRIVATE_NETWORK: "true"
+  REQUARA_ALLOWED_DOMAINS: acme.dev,example.com
+# Small: the runner's Docker VM (4 CPUs, 8 GB) is shared.
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 256Mi }
 bundled:
   postgres: { storage: 1Gi }
   openbao: { storage: 256Mi }
