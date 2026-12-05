@@ -71,6 +71,8 @@ The interface is set in Plus Jakarta Sans, and code (URLs, bodies, JSON) in JetB
 
 Sign in as `alex.chen` / `requara-dev`. Stop everything with `./dev/scripts/dev-down.sh`.
 
+The web UI's unit tests (Vitest) run with `cd server/web && npm test`.
+
 ## Releases
 
 [release-please](https://github.com/googleapis/release-please) reads commit messages (the PR title, since PRs are squash-merged) and keeps one release PR open per product:

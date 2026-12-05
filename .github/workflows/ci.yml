@@ -172,6 +172,7 @@ jobs:
         with:
           node-version: 22 # no cache input: npm's download cache is already on the runner's disk
       - run: npm ci --no-audit --no-fund
+      - run: npm test # unit tests (Vitest), once
       - run: npm run build # type-checks, then bundles
 
   image:

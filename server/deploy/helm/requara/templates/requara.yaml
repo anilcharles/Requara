@@ -65,6 +65,9 @@ spec:
           {{- end }}
           volumeMounts:
             - { name: admins, mountPath: /run/secrets/requara, readOnly: true }
+            # The root filesystem is read-only; request scripts run in a
+            # sandbox that needs a scratch folder.
+            - { name: tmp, mountPath: /tmp }
           # OpenBao may still be starting: wait up to ~3 minutes before restarting.
           startupProbe:
             httpGet: { path: /healthz, port: http }
@@ -84,6 +87,8 @@ spec:
           secret:
             secretName: {{ $full }}-admins
             items: [{ key: admins, path: admins }]
+        - name: tmp
+          emptyDir: { sizeLimit: 256Mi }
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
       {{- end }}

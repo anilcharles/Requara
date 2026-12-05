@@ -1304,19 +1304,7 @@ impl RequaraApp {
                 .spawn(async move {
                     let c = Client::new(&url, None)?;
                     // Only talk to servers whose API this build understands.
-                    let v = c.version()?;
-                    if !api::SUPPORTED_API.contains(&v.api) {
-                        anyhow::bail!(
-                            "This server runs Requara {} (API v{}), which this app doesn't support. {}",
-                            v.version,
-                            v.api,
-                            if v.api > *api::SUPPORTED_API.end() {
-                                "Update the Requara app."
-                            } else {
-                                "Ask your admin to upgrade the server."
-                            }
-                        );
-                    }
+                    api::check_supported(&c.version()?)?;
                     c.providers()
                 })
                 .await;
@@ -1327,9 +1315,17 @@ impl RequaraApp {
                 match result {
                     Ok(p) if p.providers.is_empty() => {
                         this.sign_in = SignIn::Server;
-                        this.sign_in_error = Some("This server has no sign-in options set up yet. Ask your admin.".into());
+                        this.sign_in_error = Some(
+                            "This server has no sign-in options set up yet. Ask your admin.".into(),
+                        );
                     }
-                    Ok(p) => this.sign_in = SignIn::Choose { server, org: p.org, providers: p.providers },
+                    Ok(p) => {
+                        this.sign_in = SignIn::Choose {
+                            server,
+                            org: p.org,
+                            providers: p.providers,
+                        }
+                    }
                     Err(e) => {
                         this.sign_in = SignIn::Server;
                         this.sign_in_error = Some(format!("{e:#}"));
@@ -4181,4 +4177,630 @@ fn json_line(line: &str, key: Hsla, string: Hsla, number: Hsla, punct: Hsla) -> 
         }
     }
     StyledText::new(line.to_string()).with_highlights(hl)
+}
+
+/// View logic, run in GPUI's headless test app: no real window opens, the
+/// settings and requests folder is a temporary one and the keychain is off
+/// (see `settings::config_dir` and `auth::entry`).
+#[cfg(test)]
+mod tests {
+    use super::{Load, Origin, RequaraApp, ThemePref, View, apply_theme, bind_keys, load_fonts};
+    use crate::api::Client;
+    use crate::local::{Auth, Kv, LocalStore, RequestDoc};
+    use crate::testutil::{Reply, TestServer};
+    use gpui_kit::component::input::InputState;
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{
+        self as gpui, AppContext as _, Entity, TestAppContext, VisualTestContext, WindowOptions,
+    };
+
+    fn kv(k: &str, v: &str) -> Kv {
+        Kv {
+            key: k.into(),
+            value: v.into(),
+            enabled: true,
+            ..Default::default()
+        }
+    }
+
+    /// Starts the app as `main` does, with `saved` as this computer's requests.
+    fn open(
+        saved: Vec<RequestDoc>,
+        cx: &mut TestAppContext,
+    ) -> (Entity<RequaraApp>, VisualTestContext) {
+        if !saved.is_empty() {
+            LocalStore { requests: saved }.save().unwrap();
+        }
+        let (window, app) = cx.update(|cx| {
+            gpui_kit::init(cx);
+            load_fonts(cx);
+            apply_theme(ThemePref::Dark, None, cx);
+            bind_keys(cx);
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| RequaraApp::new(window, cx))
+            })
+            .unwrap()
+        });
+        let mut cx = VisualTestContext::from_window(window, cx);
+        frame(&mut cx);
+        (app, cx)
+    }
+
+    /// Lets finished work land and draws a frame, as the window would.
+    fn frame(cx: &mut VisualTestContext) {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.render_frame(cx));
+        cx.run_until_parked();
+    }
+
+    fn set(input: &Entity<InputState>, text: &str, cx: &mut VisualTestContext) {
+        let input = input.clone();
+        cx.update(|window, cx| input.update(cx, |s, cx| s.set_value(text.to_string(), window, cx)));
+    }
+
+    /// The request the active tab would save or send now.
+    fn draft(app: &Entity<RequaraApp>, cx: &mut VisualTestContext) -> RequestDoc {
+        app.update(cx, |app, cx| app.editor().unwrap().to_doc(cx))
+    }
+
+    fn dirty(app: &Entity<RequaraApp>, cx: &mut VisualTestContext) -> bool {
+        app.update(cx, |app, cx| app.editor().unwrap().is_dirty(cx))
+    }
+
+    fn users() -> RequestDoc {
+        RequestDoc {
+            url: "https://api.acme.dev/v1/users".into(),
+            params: vec![kv("limit", "20")],
+            headers: vec![kv("Accept", "application/json")],
+            ..RequestDoc::new_local("List users")
+        }
+    }
+
+    #[gpui::test]
+    fn a_first_start_opens_the_example_request(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.view == View::Requests);
+            assert!(
+                app.client.is_none(),
+                "signed out: the keychain is off in tests"
+            );
+            assert_eq!(app.editors.len(), 1);
+            assert!(app.editors[0].origin == Origin::Local);
+        });
+        let d = draft(&app, &mut cx);
+        assert_eq!(d.name, "Example request");
+        assert_eq!(d.method, "GET");
+        assert!(!dirty(&app, &mut cx));
+    }
+
+    #[gpui::test]
+    fn opening_a_request_gives_it_a_tab_once(cx: &mut TestAppContext) {
+        let second = RequestDoc {
+            method: "POST".into(),
+            url: "https://api.acme.dev/v1/charges".into(),
+            body_mode: "json".into(),
+            body: "{\"amount\": 4200}".into(),
+            ..RequestDoc::new_local("Create charge")
+        };
+        let (app, mut cx) = open(vec![users(), second.clone()], cx);
+        // The first saved request is open at the start, unchanged.
+        assert_eq!(draft(&app, &mut cx), users_saved(&app, &mut cx, 0));
+        assert!(!dirty(&app, &mut cx));
+
+        let id = second.id.clone();
+        cx.update(|window, cx| app.update(cx, |app, cx| app.open_local(&id, window, cx)));
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert_eq!((app.editors.len(), app.active), (2, 1));
+        });
+        assert_eq!(draft(&app, &mut cx), second);
+        assert!(!dirty(&app, &mut cx));
+
+        // Opening it again, or the first one, switches tabs; nothing is added.
+        let first = users_saved(&app, &mut cx, 0).id;
+        for (id, active) in [(second.id.clone(), 1), (first, 0), ("no-such-id".into(), 0)] {
+            cx.update(|window, cx| app.update(cx, |app, cx| app.open_local(&id, window, cx)));
+            app.update(&mut cx, |app, _| {
+                assert_eq!((app.editors.len(), app.active), (2, active), "{id}");
+            });
+        }
+    }
+
+    fn users_saved(app: &Entity<RequaraApp>, cx: &mut VisualTestContext, i: usize) -> RequestDoc {
+        app.update(cx, |app, _| app.store.requests[i].clone())
+    }
+
+    #[gpui::test]
+    fn opening_from_another_page_goes_back_to_the_requests(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let id = users_saved(&app, &mut cx, 0).id;
+        app.update(&mut cx, |app, cx| app.open_view(View::History, cx));
+        app.update(&mut cx, |app, _| assert!(app.view == View::History));
+        cx.update(|window, cx| app.update(cx, |app, cx| app.open_local(&id, window, cx)));
+        app.update(&mut cx, |app, _| assert!(app.view == View::Requests));
+    }
+
+    #[gpui::test]
+    fn editing_the_url_changes_what_would_be_sent(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let url = app.update(&mut cx, |app, _| app.editors[0].url.clone());
+        set(&url, "https://api.acme.dev/v2/people", &mut cx);
+        frame(&mut cx);
+        let d = draft(&app, &mut cx);
+        assert_eq!(d.url, "https://api.acme.dev/v2/people");
+        // Only the URL changed.
+        assert_eq!(
+            d,
+            RequestDoc {
+                url: d.url.clone(),
+                ..users_saved(&app, &mut cx, 0)
+            }
+        );
+        assert!(dirty(&app, &mut cx));
+        // Back to what was saved: not an edit any more.
+        set(&url, "https://api.acme.dev/v1/users", &mut cx);
+        assert!(!dirty(&app, &mut cx));
+    }
+
+    #[gpui::test]
+    fn typing_in_a_params_field_edits_the_request(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let value = app.update(&mut cx, |app, _| app.editors[0].params[0].value.clone());
+        cx.update(|window, cx| value.update(cx, |s, cx| s.focus(window, cx)));
+        frame(&mut cx);
+        // Key by key, through the window, as from the keyboard. A field focused
+        // from code has its caret at the start.
+        cx.update(|window, cx| window.input("1 a", cx));
+        frame(&mut cx);
+        assert_eq!(draft(&app, &mut cx).params, [kv("limit", "1 a20")]);
+        assert!(dirty(&app, &mut cx));
+    }
+
+    #[gpui::test]
+    fn the_params_table_keeps_one_blank_row_that_is_not_sent(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        // One saved row and the blank one below it, in both tables.
+        app.update(&mut cx, |app, _| {
+            assert_eq!(app.editors[0].params.len(), 2);
+            assert_eq!(app.editors[0].headers.len(), 2);
+        });
+        assert_eq!(draft(&app, &mut cx).params, [kv("limit", "20")]);
+        assert!(!dirty(&app, &mut cx));
+
+        // Typing in the blank row makes it a parameter, and a new blank row follows.
+        let (key, value) = app.update(&mut cx, |app, _| {
+            let row = &app.editors[0].params[1];
+            (row.key.clone(), row.value.clone())
+        });
+        set(&key, "role", &mut cx);
+        set(&value, "admin", &mut cx);
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| assert_eq!(app.editors[0].params.len(), 3));
+        assert_eq!(
+            draft(&app, &mut cx).params,
+            [kv("limit", "20"), kv("role", "admin")]
+        );
+        assert!(dirty(&app, &mut cx));
+        // The headers were not touched.
+        assert_eq!(
+            draft(&app, &mut cx).headers,
+            [kv("Accept", "application/json")]
+        );
+    }
+
+    /// Clicks the checkbox of the first Params row.
+    fn toggle_first_param(app: &Entity<RequaraApp>, cx: &mut VisualTestContext) {
+        frame(cx);
+        let key = app.update(cx, |app, _| app.editors[0].params[0].key.clone());
+        let input = gpui::ElementId::NamedInteger("input".into(), key.entity_id().as_u64());
+        let field = cx.update(|window, _| window.within("kv-true-0").find(input).bounds());
+        let at = gpui::point(field.left() - gpui::px(21.), field.center().y);
+        cx.simulate_click(at, gpui::Modifiers::default());
+        frame(cx);
+    }
+
+    #[gpui::test]
+    fn editing_and_switching_off_a_params_row(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let value = app.update(&mut cx, |app, _| app.editors[0].params[0].value.clone());
+        set(&value, "50", &mut cx);
+        assert_eq!(draft(&app, &mut cx).params, [kv("limit", "50")]);
+
+        // The row's checkbox, in the 28px column left of the key.
+        toggle_first_param(&app, &mut cx);
+        let d = draft(&app, &mut cx);
+        assert_eq!(
+            d.params,
+            [Kv {
+                enabled: false,
+                ..kv("limit", "50")
+            }]
+        );
+        // A row that is off stays in the request but is not sent.
+        assert!(crate::local::params_to_add(&d.url, &d.params).is_empty());
+        toggle_first_param(&app, &mut cx);
+        assert_eq!(draft(&app, &mut cx).params, [kv("limit", "50")]);
+
+        // Emptied: the row is no longer part of the request.
+        let key = app.update(&mut cx, |app, _| app.editors[0].params[0].key.clone());
+        set(&key, "", &mut cx);
+        set(&value, "", &mut cx);
+        assert!(draft(&app, &mut cx).params.is_empty());
+    }
+
+    #[gpui::test]
+    fn send_uses_the_edits_not_the_saved_request(cx: &mut TestAppContext) {
+        let server = TestServer::echo();
+        let (app, mut cx) = open(vec![users()], cx);
+        let (url, key, value) = app.update(&mut cx, |app, _| {
+            let e = &app.editors[0];
+            (
+                e.url.clone(),
+                e.params[1].key.clone(),
+                e.params[1].value.clone(),
+            )
+        });
+        set(&url, &format!("{}/v1/users?limit=20", server.url), &mut cx);
+        set(&key, "role", &mut cx);
+        set(&value, "team lead", &mut cx);
+        frame(&mut cx);
+
+        app.update(&mut cx, |app, cx| app.send_active(cx));
+        app.update(&mut cx, |app, _| {
+            assert!(app.editors[0].result.is_loading());
+        });
+        frame(&mut cx);
+
+        let seen = server.seen();
+        // `limit=20` is in the URL and in a row: sent once (#58).
+        assert_eq!(
+            (seen.method.as_str(), seen.target.as_str()),
+            ("GET", "/v1/users?limit=20&role=team+lead")
+        );
+        assert_eq!(seen.header("accept"), Some("application/json"));
+        app.update(&mut cx, |app, _| {
+            let Load::Ready(r) = &app.editors[0].result else {
+                panic!("the response should be shown");
+            };
+            assert_eq!(r.status, 200);
+            assert_eq!(r.body, "{\n  \"ok\": true\n}");
+        });
+        // Sending doesn't save: the tab still has unsaved edits and the file is as it was.
+        assert!(dirty(&app, &mut cx));
+        assert_eq!(
+            LocalStore::load().requests[0],
+            users_saved(&app, &mut cx, 0)
+        );
+        assert_eq!(
+            users_saved(&app, &mut cx, 0).url,
+            "https://api.acme.dev/v1/users"
+        );
+    }
+
+    #[gpui::test]
+    fn a_failed_send_shows_the_error(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let url = app.update(&mut cx, |app, _| app.editors[0].url.clone());
+        set(&url, "", &mut cx);
+        app.update(&mut cx, |app, cx| app.send_active(cx));
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            let Load::Failed(e) = &app.editors[0].result else {
+                panic!("the error should be shown");
+            };
+            assert_eq!(e, "Enter a URL to send the request to.");
+        });
+    }
+
+    #[gpui::test]
+    fn saving_writes_the_edits_to_this_computer(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let (name, url) = app.update(&mut cx, |app, _| {
+            (app.editors[0].name.clone(), app.editors[0].url.clone())
+        });
+        set(&name, "List people", &mut cx);
+        set(&url, "https://api.acme.dev/v2/people", &mut cx);
+        assert!(dirty(&app, &mut cx));
+        app.update(&mut cx, |app, cx| app.save_active(cx));
+        assert!(!dirty(&app, &mut cx));
+        let saved = LocalStore::load().requests;
+        assert_eq!(saved.len(), 1);
+        assert_eq!(saved[0], draft(&app, &mut cx));
+        assert_eq!(
+            (saved[0].name.as_str(), saved[0].url.as_str()),
+            ("List people", "https://api.acme.dev/v2/people")
+        );
+    }
+
+    #[gpui::test]
+    fn closing_a_tab_keeps_unsaved_edits_to_a_local_request(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let id = users_saved(&app, &mut cx, 0).id;
+        let url = app.update(&mut cx, |app, _| app.editors[0].url.clone());
+        set(&url, "https://api.acme.dev/v3/users", &mut cx);
+        app.update(&mut cx, |app, cx| app.close_tab(&id, false, cx));
+        app.update(&mut cx, |app, _| assert!(app.editors.is_empty()));
+        assert_eq!(
+            LocalStore::load().requests[0].url,
+            "https://api.acme.dev/v3/users"
+        );
+        frame(&mut cx); // the empty state draws
+    }
+
+    #[gpui::test]
+    fn a_new_request_is_saved_opened_and_can_be_deleted(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.update(|window, cx| app.update(cx, |app, cx| app.new_local(window, cx)));
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert_eq!((app.editors.len(), app.active), (2, 1));
+        });
+        let d = draft(&app, &mut cx);
+        assert_eq!(
+            (d.name.as_str(), d.method.as_str(), d.url.as_str()),
+            ("Untitled request", "GET", "")
+        );
+        assert!(!dirty(&app, &mut cx));
+        assert_eq!(LocalStore::load().requests.len(), 2);
+
+        app.update(&mut cx, |app, cx| app.delete_local(cx));
+        app.update(&mut cx, |app, _| {
+            assert_eq!((app.editors.len(), app.active), (1, 0));
+        });
+        let left = LocalStore::load().requests;
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].name, "List users");
+    }
+
+    #[gpui::test]
+    fn auth_and_body_of_the_other_kinds_are_not_part_of_the_request(cx: &mut TestAppContext) {
+        let saved = RequestDoc {
+            method: "POST".into(),
+            auth: Auth {
+                kind: "bearer".into(),
+                token: "{{secret_key}}".into(),
+                ..Default::default()
+            },
+            body_mode: "json".into(),
+            body: "{}".into(),
+            ..users()
+        };
+        let (app, mut cx) = open(vec![saved.clone()], cx);
+        assert_eq!(draft(&app, &mut cx), saved);
+
+        // Switch to an API key in the query; the bearer token is dropped from the request.
+        let (key, value) = app.update(&mut cx, |app, _| {
+            let e = &mut app.editors[0];
+            e.auth_kind = "apikey".into();
+            e.auth_in = "query".into();
+            (e.auth_key.clone(), e.auth_value.clone())
+        });
+        set(&key, "api_key", &mut cx);
+        set(&value, "abc", &mut cx);
+        assert_eq!(
+            draft(&app, &mut cx).auth,
+            Auth {
+                kind: "apikey".into(),
+                key: "api_key".into(),
+                value: "abc".into(),
+                location: "query".into(),
+                ..Default::default()
+            }
+        );
+        // Back to bearer: the token typed before is still in its field.
+        app.update(&mut cx, |app, _| app.editors[0].auth_kind = "bearer".into());
+        assert_eq!(draft(&app, &mut cx).auth, saved.auth);
+        assert!(!dirty(&app, &mut cx));
+    }
+
+    #[gpui::test]
+    fn the_timeout_setting_is_kept_with_the_request(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        assert!(!draft(&app, &mut cx).extra.contains_key("settings"));
+        let timeout = app.update(&mut cx, |app, _| app.editors[0].timeout.clone());
+        set(&timeout, " 500 ", &mut cx);
+        assert_eq!(draft(&app, &mut cx).extra["settings"]["timeoutMs"], 500);
+        assert!(dirty(&app, &mut cx));
+        for not_a_time in ["", "soon", "-5", "0"] {
+            set(&timeout, not_a_time, &mut cx);
+            assert!(!dirty(&app, &mut cx), "{not_a_time:?}");
+        }
+    }
+
+    #[gpui::test]
+    fn clearing_a_saved_timeout_sends_the_default(cx: &mut TestAppContext) {
+        let mut saved = users();
+        saved.extra.insert(
+            "settings".into(),
+            serde_json::json!({ "timeoutMs": 500, "followRedirects": false }),
+        );
+        let (app, mut cx) = open(vec![saved], cx);
+        assert!(!dirty(&app, &mut cx));
+        let timeout = app.update(&mut cx, |app, cx| {
+            let t = app.editors[0].timeout.clone();
+            assert_eq!(t.read(cx).value().as_ref(), "500");
+            t
+        });
+        set(&timeout, "", &mut cx);
+        // 0 is read as "the default" when sending; the other settings stay.
+        assert_eq!(
+            draft(&app, &mut cx).extra["settings"],
+            serde_json::json!({ "timeoutMs": 0, "followRedirects": false })
+        );
+    }
+
+    // ----- a request of the organization, through a server in the test process -----
+
+    const TEAM_REQUEST: &str = r#"{"id":"r1","apiId":"a1","folder":"Users","name":"List users","method":"GET",
+        "url":"{{base_url}}/v1/users","params":[{"key":"limit","value":"20","enabled":true}],"headers":null,
+        "bodyMode":"none","body":"","auth":{"type":"inherit"},"preScript":"","postScript":"",
+        "settings":{"timeoutMs":500},"updatedAt":"2026-01-01T00:00:00Z"}"#;
+
+    fn team_server() -> TestServer {
+        TestServer::start(|seen| match (seen.method.as_str(), seen.target.as_str()) {
+            ("GET", "/api/requests/r1") => Reply::json(200, TEAM_REQUEST),
+            ("PUT", "/api/requests/r1") => Reply::json(200, &seen.body),
+            ("POST", "/api/requests/r1/send") => Reply::json(
+                200,
+                r#"{"result":{"status":201,"statusText":"Created","durationMs":7,"sizeBytes":8,
+                    "headers":[{"key":"X-A","value":"1"}],"body":"{\"a\":1}"}}"#,
+            ),
+            ("GET", "/api/collections" | "/api/requests/r1/examples") => Reply::json(200, "[]"),
+            _ => Reply::json(404, r#"{"error":"not found"}"#),
+        })
+    }
+
+    /// The app signed in to `server`, with the organization's request r1 open.
+    fn open_team(
+        server: &TestServer,
+        cx: &mut TestAppContext,
+    ) -> (Entity<RequaraApp>, VisualTestContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let client = Client::new(&server.url, Some("tok".into())).unwrap();
+        app.update(&mut cx, |app, cx| {
+            app.client = Some(client);
+            app.open_team("r1".into(), "Users API".into(), "Users".into(), cx);
+            assert_eq!(app.opening.as_deref(), Some("r1"));
+        });
+        // The fetch lands, then the tab gets its inputs on the next frame;
+        // showing it also loads its examples.
+        frame(&mut cx);
+        frame(&mut cx);
+        let fetched = server.drain();
+        assert_eq!(fetched[0].target, "/api/requests/r1");
+        assert_eq!(fetched[0].header("authorization"), Some("Bearer tok"));
+        (app, cx)
+    }
+
+    #[gpui::test]
+    fn opening_a_team_request_fetches_it_and_gives_it_a_tab(cx: &mut TestAppContext) {
+        let server = team_server();
+        let (app, mut cx) = open_team(&server, cx);
+        app.update(&mut cx, |app, _| {
+            assert_eq!(app.opening, None);
+            assert_eq!((app.editors.len(), app.active), (2, 1));
+            let e = &app.editors[1];
+            assert!(e.origin == Origin::Team);
+            assert_eq!((e.api.as_str(), e.folder.as_str()), ("Users API", "Users"));
+        });
+        let expected: RequestDoc = serde_json::from_str(TEAM_REQUEST).unwrap();
+        // Untouched, it is exactly what the server sent, unknown fields included.
+        assert_eq!(draft(&app, &mut cx), expected);
+        assert!(!dirty(&app, &mut cx));
+
+        // Opening it again switches to its tab without another fetch.
+        app.update(&mut cx, |app, cx| {
+            app.active = 0;
+            app.open_team("r1".into(), "Users API".into(), "Users".into(), cx);
+            assert_eq!((app.editors.len(), app.active), (2, 1));
+        });
+        frame(&mut cx);
+        assert!(
+            !server
+                .drain()
+                .iter()
+                .any(|s| s.target == "/api/requests/r1")
+        );
+    }
+
+    #[gpui::test]
+    fn a_team_request_that_cannot_be_fetched_shows_the_servers_message(cx: &mut TestAppContext) {
+        let server = team_server();
+        let (app, mut cx) = open(vec![users()], cx);
+        let client = Client::new(&server.url, Some("tok".into())).unwrap();
+        app.update(&mut cx, |app, cx| {
+            app.client = Some(client);
+            app.open_team("gone".into(), "Users API".into(), "Users".into(), cx);
+        });
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert_eq!(app.opening, None);
+            assert_eq!(app.banner.as_deref(), Some("not found"));
+            assert_eq!(app.editors.len(), 1);
+        });
+    }
+
+    #[gpui::test]
+    fn a_team_request_is_sent_by_the_server_with_the_edits(cx: &mut TestAppContext) {
+        let server = team_server();
+        let (app, mut cx) = open_team(&server, cx);
+        let (url, key, value) = app.update(&mut cx, |app, _| {
+            let e = &app.editors[1];
+            (
+                e.url.clone(),
+                e.params[1].key.clone(),
+                e.params[1].value.clone(),
+            )
+        });
+        set(&url, "{{base_url}}/v2/users", &mut cx);
+        set(&key, "role", &mut cx);
+        set(&value, "admin", &mut cx);
+        frame(&mut cx);
+        app.update(&mut cx, |app, cx| {
+            app.active_env = Some("env-1".into());
+            app.send_active(cx);
+        });
+        frame(&mut cx);
+
+        let seen = server
+            .drain()
+            .into_iter()
+            .find(|s| s.method == "POST")
+            .expect("the send reached the server");
+        assert_eq!(seen.target, "/api/requests/r1/send");
+        assert_eq!(seen.header("authorization"), Some("Bearer tok"));
+        let body = seen.json();
+        assert_eq!(body["environmentId"], "env-1");
+        assert_eq!(body["draft"]["url"], "{{base_url}}/v2/users");
+        assert_eq!(
+            body["draft"]["params"],
+            serde_json::json!([
+                { "key": "limit", "value": "20", "enabled": true },
+                { "key": "role", "value": "admin", "enabled": true }
+            ])
+        );
+        // What the desktop doesn't edit goes along unchanged.
+        assert_eq!(body["draft"]["apiId"], "a1");
+        assert_eq!(body["draft"]["settings"]["timeoutMs"], 500);
+        app.update(&mut cx, |app, _| {
+            let Load::Ready(r) = &app.editors[1].result else {
+                panic!("the response should be shown");
+            };
+            assert_eq!((r.status, r.status_text.as_str()), (201, "Created"));
+            assert_eq!(r.body, "{\n  \"a\": 1\n}");
+        });
+    }
+
+    #[gpui::test]
+    fn a_dirty_team_tab_asks_before_closing_and_saving_goes_to_the_server(cx: &mut TestAppContext) {
+        let server = team_server();
+        let (app, mut cx) = open_team(&server, cx);
+        let name = app.update(&mut cx, |app, _| app.editors[1].name.clone());
+        set(&name, "List all users", &mut cx);
+        app.update(&mut cx, |app, cx| {
+            app.close_tab("r1", false, cx);
+            assert_eq!(app.confirm_close.as_deref(), Some("r1"));
+            assert_eq!(app.editors.len(), 2);
+        });
+
+        app.update(&mut cx, |app, cx| app.save_active(cx));
+        frame(&mut cx);
+        let put = server
+            .drain()
+            .into_iter()
+            .find(|s| s.method == "PUT")
+            .expect("the save reached the server");
+        assert_eq!(put.target, "/api/requests/r1");
+        assert_eq!(put.json()["name"], "List all users");
+        assert!(!dirty(&app, &mut cx));
+        // Nothing of the organization's is written to this computer.
+        assert_eq!(LocalStore::load().requests.len(), 1);
+
+        app.update(&mut cx, |app, cx| {
+            app.close_tab("r1", false, cx);
+            assert_eq!(app.confirm_close, None);
+            assert_eq!(app.editors.len(), 1);
+        });
+    }
 }
