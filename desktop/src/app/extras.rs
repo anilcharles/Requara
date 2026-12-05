@@ -1860,10 +1860,8 @@ fn dq(s: &str) -> String {
 
 /// URL with the enabled params, headers (with auth) and the body to send.
 fn parts(r: &RequestDoc) -> (String, Vec<(String, String)>, String) {
-    let qs: Vec<String> = r
-        .params
-        .iter()
-        .filter(|p| p.enabled && !p.key.is_empty())
+    let qs: Vec<String> = crate::local::params_to_add(&r.url, &r.params)
+        .into_iter()
         .map(|p| format!("{}={}", urlencode(&p.key), urlencode(&p.value)))
         .collect();
     let join = |url: &str| if url.contains('?') { '&' } else { '?' };
@@ -2097,6 +2095,40 @@ mod tests {
         assert!(s.contains("-H 'Content-Type: application/json'"));
         assert!(s.contains("--data-raw '{\"amount\": 4200}'"));
         assert!(!s.contains("X-Off"));
+    }
+
+    #[test]
+    fn a_param_the_url_already_carries_is_shown_once() {
+        let mut d = doc();
+        d.url = "{{base_url}}/v1/users?limit=20&role=admin&q=a%20b".into();
+        d.params = ["limit=20", "role=admin", "q=a b", "tag=x"]
+            .iter()
+            .map(|p| {
+                let (k, v) = p.split_once('=').unwrap();
+                Kv {
+                    key: k.into(),
+                    value: v.into(),
+                    enabled: true,
+                    ..Default::default()
+                }
+            })
+            .collect();
+        let s = snippet(&d, Lang::Curl);
+        assert!(
+            s.starts_with("curl -X POST '{{base_url}}/v1/users?limit=20&role=admin&q=a%20b&tag=x'"),
+            "{s}"
+        );
+    }
+
+    #[test]
+    fn a_param_repeated_with_another_value_is_shown_as_written() {
+        let mut d = doc();
+        d.url = "{{base_url}}/v1/users?tag=a".into();
+        d.params[0].key = "tag".into();
+        d.params[0].value = "b".into();
+        assert!(
+            snippet(&d, Lang::Curl).starts_with("curl -X POST '{{base_url}}/v1/users?tag=a&tag=b'")
+        );
     }
 
     #[test]
