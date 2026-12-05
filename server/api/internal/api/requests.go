@@ -286,15 +286,32 @@ const maxRequestBody = 16 << 20
 
 const filesTooBig = "Files in a request can be up to 10 MB in total"
 
+// base64Bytes is the number of bytes s decodes to, with or without padding.
+// The web sends each file as padded base64 without a data: prefix.
+func base64Bytes(s string) int {
+	n := len(s) / 4 * 3
+	switch rest := len(s) % 4; {
+	case rest > 0: // unpadded
+		n += rest * 3 / 4
+	case strings.HasSuffix(s, "=="):
+		n -= 2
+	case strings.HasSuffix(s, "="):
+		n--
+	}
+	return n
+}
+
+// requestTooBig counts the bytes of the files, not their base64 length: each
+// file is padded on its own, so the base64 of 10 MB has no single length.
 func requestTooBig(in *requestDoc) bool {
 	n := 0
 	for _, f := range in.FormData {
-		n += len(f.Value)
+		n += base64Bytes(f.Value)
 	}
 	if in.BodyFile != nil {
-		n += len(in.BodyFile.Data)
+		n += base64Bytes(in.BodyFile.Data)
 	}
-	return n > maxRequestFile*4/3
+	return n > maxRequestFile
 }
 
 func (s *Server) createRequest(w http.ResponseWriter, r *http.Request) {

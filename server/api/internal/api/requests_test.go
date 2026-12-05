@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -182,10 +183,9 @@ func TestRequestRefusals(t *testing.T) {
 		before := e.count(`SELECT count(*) FROM requests`)
 		var d requestDoc
 		decode(t, e.call(owner, "POST", "/api/requests", map[string]any{"name": "small", "body": "kept"}), http.StatusCreated, &d)
-		limit := maxRequestFile * 4 / 3 // base64 length of 10 MB
 		for name, big := range map[string]requestDoc{
-			"body file":   {Name: "big", BodyFile: &runner.File{Data: strings.Repeat("A", limit+1)}},
-			"form fields": {Name: "big", FormData: []runner.FormField{{Key: "a", Type: "file", Value: strings.Repeat("A", limit/2)}, {Key: "b", Type: "file", Value: strings.Repeat("A", limit-limit/2+1)}}},
+			"body file":   {Name: "big", BodyFile: &runner.File{Data: base64Of(maxRequestFile + 1)}},
+			"form fields": {Name: "big", FormData: []runner.FormField{{Key: "a", Type: "file", Value: base64Of(maxRequestFile / 2)}, {Key: "b", Type: "file", Value: base64Of(maxRequestFile/2 + 1)}}},
 		} {
 			for what, rec := range map[string]*httptest.ResponseRecorder{
 				"create": e.call(owner, "POST", "/api/requests", big),
@@ -247,23 +247,83 @@ func TestRequestRefusals(t *testing.T) {
 	})
 }
 
+// base64Of is what the web sends for a file of n bytes: padded base64.
+func base64Of(n int) string {
+	return base64.StdEncoding.EncodeToString(make([]byte, n))
+}
+
 func TestRequestTooBigCountsFormFieldsAndTheBodyFile(t *testing.T) {
-	limit := maxRequestFile * 4 / 3 // base64 length of 10 MB
-	atLimit := strings.Repeat("A", limit)
+	ten := base64Of(maxRequestFile) // 13,981,016 characters, two of them padding
+	if len(ten) != 13981016 || !strings.HasSuffix(ten, "A==") {
+		t.Fatalf("base64 of 10 MB: %d characters ending %q", len(ten), ten[len(ten)-2:])
+	}
+	half := base64Of(maxRequestFile / 2)
 	cases := []struct {
 		name string
 		doc  requestDoc
 		big  bool
 	}{
 		{"nothing", requestDoc{}, false},
-		{"exactly the limit", requestDoc{BodyFile: &runner.File{Data: atLimit}}, false},
-		{"body file over", requestDoc{BodyFile: &runner.File{Data: atLimit + "A"}}, true},
-		{"fields and file together over", requestDoc{BodyFile: &runner.File{Data: atLimit[:limit/2]},
-			FormData: []runner.FormField{{Value: atLimit[limit/2:]}, {Value: "A"}}}, true},
+		{"exactly 10 MB", requestDoc{BodyFile: &runner.File{Data: ten}}, false},
+		{"exactly 10 MB, unpadded", requestDoc{BodyFile: &runner.File{Data: strings.TrimRight(ten, "=")}}, false},
+		{"one byte over", requestDoc{BodyFile: &runner.File{Data: base64Of(maxRequestFile + 1)}}, true},
+		{"one byte over, unpadded", requestDoc{BodyFile: &runner.File{Data: strings.TrimRight(base64Of(maxRequestFile+1), "=")}}, true},
+		{"fields and file together at 10 MB", requestDoc{BodyFile: &runner.File{Data: half},
+			FormData: []runner.FormField{{Value: base64Of(maxRequestFile/2 - 1)}, {Value: base64Of(1)}}}, false},
+		{"fields and file together over", requestDoc{BodyFile: &runner.File{Data: half},
+			FormData: []runner.FormField{{Value: half}, {Value: base64Of(1)}}}, true},
 	}
 	for _, c := range cases {
 		if got := requestTooBig(&c.doc); got != c.big {
 			t.Errorf("%s: requestTooBig = %v, want %v", c.name, got, c.big)
+		}
+	}
+	for n := 0; n < 50; n++ {
+		padded := base64Of(n)
+		if got := base64Bytes(padded); got != n {
+			t.Errorf("base64Bytes of %d padded bytes = %d", n, got)
+		}
+		if got := base64Bytes(strings.TrimRight(padded, "=")); got != n {
+			t.Errorf("base64Bytes of %d unpadded bytes = %d", n, got)
+		}
+	}
+}
+
+// A file of exactly 10 MB, which the web allows, is 13,981,016 base64
+// characters with its padding: the server must take it, and refuse one byte more.
+func TestRequestTakesAFileOfExactlyTenMB(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	var received atomic.Int64
+	tg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, _ := io.Copy(io.Discard, r.Body)
+		received.Store(n)
+	}))
+	t.Cleanup(tg.Close)
+	doc := func(n int) requestDoc {
+		return requestDoc{Name: "ten", Method: "POST", URL: tg.URL + "/upload", BodyMode: "binary",
+			BodyFile: &runner.File{Name: "ten.bin", Data: base64Of(n)}}
+	}
+	ten, over := doc(maxRequestFile), doc(maxRequestFile+1)
+
+	var d, loaded requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", ten), http.StatusCreated, &d)
+	decode(t, e.call(owner, "PUT", "/api/requests/"+d.ID, ten), http.StatusOK, &loaded)
+	if loaded.BodyFile == nil || len(loaded.BodyFile.Data) != len(ten.BodyFile.Data) {
+		t.Fatal("the 10 MB file was not stored whole")
+	}
+	var out sendOut
+	decode(t, e.call(owner, "POST", "/api/requests/"+d.ID+"/send", map[string]any{"draft": ten}), http.StatusOK, &out)
+	if out.Result.Status != http.StatusOK || received.Load() != maxRequestFile {
+		t.Errorf("send with a 10 MB file: status %d, error %q, %d bytes reached the target", out.Result.Status, out.Result.Error, received.Load())
+	}
+
+	for what, rec := range map[string]*httptest.ResponseRecorder{
+		"create": e.call(owner, "POST", "/api/requests", over),
+		"update": e.call(owner, "PUT", "/api/requests/"+d.ID, over),
+		"send":   e.call(owner, "POST", "/api/requests/"+d.ID+"/send", map[string]any{"draft": over}),
+	} {
+		if rec.Code != http.StatusRequestEntityTooLarge || errorOf(rec) != filesTooBig {
+			t.Errorf("%s with 10 MB and one byte: status %d, error %q; want 413", what, rec.Code, errorOf(rec))
 		}
 	}
 }
@@ -288,7 +348,7 @@ func TestRequestTakesFilesUpToTenMB(t *testing.T) {
 	}
 
 	// Exactly 10 MB, split over a form field and the body file.
-	half := strings.Repeat("A", maxRequestFile*4/3/2)
+	half := base64Of(maxRequestFile / 2)
 	ten := six
 	ten.BodyFile = &runner.File{Name: "half.bin", Data: half}
 	ten.FormData = []runner.FormField{{Key: "file", Type: "file", FileName: "half.bin", Value: half, Enabled: true}}
