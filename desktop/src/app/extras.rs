@@ -2162,4 +2162,292 @@ mod tests {
             snippet(&d, Lang::Python).contains("url = \"{{base_url}}/v2/charges?api_key=abc\"")
         );
     }
+
+    // ----- one snippet per language, whole -----
+
+    /// POST with a param, an enabled and a disabled header, bearer auth and a JSON body.
+    fn full() -> RequestDoc {
+        let mut d = doc();
+        d.headers.insert(
+            0,
+            Kv {
+                key: "Accept".into(),
+                value: "application/json".into(),
+                enabled: true,
+                ..Default::default()
+            },
+        );
+        d
+    }
+
+    /// GET with nothing else.
+    fn bare() -> RequestDoc {
+        let mut d = RequestDoc::new_local("Ping");
+        d.method = "get".into();
+        d.url = "https://x.test/ping".into();
+        d
+    }
+
+    const URL: &str = "{{base_url}}/v2/charges?expand=customer%20id";
+
+    #[test]
+    fn curl_snippet() {
+        assert_eq!(
+            snippet(&full(), Lang::Curl),
+            format!(
+                "curl -X POST '{URL}' \\\n  -H 'Accept: application/json' \\\n  -H 'Authorization: Bearer {{{{secret_key}}}}' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{{\"amount\": 4200}}'"
+            )
+        );
+        assert_eq!(
+            snippet(&bare(), Lang::Curl),
+            "curl -X GET 'https://x.test/ping'"
+        );
+    }
+
+    #[test]
+    fn httpie_snippet() {
+        assert_eq!(
+            snippet(&full(), Lang::Httpie),
+            format!(
+                "echo '{{\"amount\": 4200}}' | http POST '{URL}' \\\n  'Accept:application/json' \\\n  'Authorization:Bearer {{{{secret_key}}}}' \\\n  'Content-Type:application/json'"
+            )
+        );
+        assert_eq!(
+            snippet(&bare(), Lang::Httpie),
+            "http GET 'https://x.test/ping'"
+        );
+    }
+
+    #[test]
+    fn javascript_snippet() {
+        assert_eq!(
+            snippet(&full(), Lang::Fetch),
+            [
+                &format!("const res = await fetch(\"{URL}\", {{"),
+                "  method: \"POST\",",
+                "  headers: {",
+                "    \"Accept\": \"application/json\",",
+                "    \"Authorization\": \"Bearer {{secret_key}}\",",
+                "    \"Content-Type\": \"application/json\",",
+                "  },",
+                "  body: JSON.stringify({\"amount\": 4200}),",
+                "});",
+                "console.log(res.status, await res.text());",
+            ]
+            .join("\n")
+        );
+        assert_eq!(
+            snippet(&bare(), Lang::Fetch),
+            "const res = await fetch(\"https://x.test/ping\", {\n  method: \"GET\",\n});\nconsole.log(res.status, await res.text());"
+        );
+        // A body that isn't JSON is a string.
+        let mut d = bare();
+        d.method = "POST".into();
+        d.body_mode = "raw".into();
+        d.body = "say \"hi\"\n".into();
+        assert!(snippet(&d, Lang::Fetch).contains("\n  body: \"say \\\"hi\\\"\\n\",\n"));
+    }
+
+    #[test]
+    fn python_snippet() {
+        assert_eq!(
+            snippet(&full(), Lang::Python),
+            [
+                "import requests",
+                "",
+                &format!("url = \"{URL}\""),
+                "headers = {",
+                "    \"Accept\": \"application/json\",",
+                "    \"Authorization\": \"Bearer {{secret_key}}\",",
+                "    \"Content-Type\": \"application/json\",",
+                "}",
+                "payload = \"{\\\"amount\\\": 4200}\"",
+                "",
+                "response = requests.request(\"POST\", url, headers=headers, data=payload)",
+                "print(response.status_code, response.text)",
+            ]
+            .join("\n")
+        );
+        assert_eq!(
+            snippet(&bare(), Lang::Python),
+            "import requests\n\nurl = \"https://x.test/ping\"\n\nresponse = requests.request(\"GET\", url)\nprint(response.status_code, response.text)"
+        );
+    }
+
+    #[test]
+    fn go_snippet() {
+        assert_eq!(
+            snippet(&full(), Lang::Go),
+            [
+                "package main",
+                "",
+                "import (",
+                "\t\"fmt\"",
+                "\t\"io\"",
+                "\t\"net/http\"",
+                "\t\"strings\"",
+                ")",
+                "",
+                "func main() {",
+                "\tbody := strings.NewReader(\"{\\\"amount\\\": 4200}\")",
+                &format!("\treq, err := http.NewRequest(\"POST\", \"{URL}\", body)"),
+                "\tif err != nil {",
+                "\t\tpanic(err)",
+                "\t}",
+                "\treq.Header.Set(\"Accept\", \"application/json\")",
+                "\treq.Header.Set(\"Authorization\", \"Bearer {{secret_key}}\")",
+                "\treq.Header.Set(\"Content-Type\", \"application/json\")",
+                "\tres, err := http.DefaultClient.Do(req)",
+                "\tif err != nil {",
+                "\t\tpanic(err)",
+                "\t}",
+                "\tdefer res.Body.Close()",
+                "\tout, _ := io.ReadAll(res.Body)",
+                "\tfmt.Println(res.Status, string(out))",
+                "}",
+            ]
+            .join("\n")
+        );
+        // No body: no "strings" import, a nil reader.
+        let s = snippet(&bare(), Lang::Go);
+        assert!(!s.contains("\"strings\""), "{s}");
+        assert!(
+            s.contains(
+                "\tvar body io.Reader\n\treq, err := http.NewRequest(\"GET\", \"https://x.test/ping\", body)"
+            ),
+            "{s}"
+        );
+    }
+
+    #[test]
+    fn the_languages_are_listed_as_in_the_web_app() {
+        let labels: Vec<&str> = Lang::ALL.iter().map(|l| l.label()).collect();
+        assert_eq!(labels, ["cURL", "JavaScript", "Python", "Go", "HTTPie"]);
+    }
+
+    fn headers_of(d: &RequestDoc) -> String {
+        snippet(d, Lang::Curl)
+    }
+
+    #[test]
+    fn each_auth_kind_in_a_snippet() {
+        let mut d = bare();
+        for kind in ["none", "inherit", ""] {
+            d.auth.kind = kind.into();
+            d.auth.token = "stale".into();
+            assert_eq!(
+                headers_of(&d),
+                "curl -X GET 'https://x.test/ping'",
+                "{kind}"
+            );
+        }
+        d.auth.kind = "basic".into();
+        d.auth.username = "alex".into();
+        d.auth.password = "hunter2".into();
+        let s = headers_of(&d);
+        // The password is never written into a snippet.
+        assert!(
+            s.contains("-H 'Authorization: Basic <base64 of alex:…>'"),
+            "{s}"
+        );
+        assert!(!s.contains("hunter2"));
+        d.auth.password.clear();
+        assert!(headers_of(&d).contains("-H 'Authorization: Basic <base64 of alex:>'"));
+
+        d.auth.kind = "apikey".into();
+        d.auth.key = "X-API-Key".into();
+        d.auth.value = "{{api_key}}".into();
+        d.auth.location = "header".into();
+        assert_eq!(
+            headers_of(&d),
+            "curl -X GET 'https://x.test/ping' \\\n  -H 'X-API-Key: {{api_key}}'"
+        );
+        d.auth.location = "query".into();
+        d.auth.value = "a b".into();
+        d.url = "https://x.test/ping?x=1".into();
+        assert_eq!(
+            headers_of(&d),
+            "curl -X GET 'https://x.test/ping?x=1&X-API-Key=a%20b'"
+        );
+        // No key name: nothing is added.
+        d.auth.key.clear();
+        assert_eq!(headers_of(&d), "curl -X GET 'https://x.test/ping?x=1'");
+    }
+
+    #[test]
+    fn each_body_mode_in_a_snippet() {
+        let mut d = bare();
+        d.method = "POST".into();
+        d.body = "a=1".into();
+        let first = "curl -X POST 'https://x.test/ping'";
+        for (mode, expected) in [
+            ("none", first.to_string()),
+            ("", first.to_string()),
+            ("raw", format!("{first} \\\n  --data-raw 'a=1'")),
+            (
+                "json",
+                format!("{first} \\\n  -H 'Content-Type: application/json' \\\n  --data-raw 'a=1'"),
+            ),
+            (
+                "graphql",
+                format!("{first} \\\n  -H 'Content-Type: application/json' \\\n  --data-raw 'a=1'"),
+            ),
+            (
+                "form-urlencoded",
+                format!(
+                    "{first} \\\n  -H 'Content-Type: application/x-www-form-urlencoded' \\\n  --data-raw 'a=1'"
+                ),
+            ),
+        ] {
+            d.body_mode = mode.into();
+            assert_eq!(snippet(&d, Lang::Curl), expected, "{mode}");
+        }
+    }
+
+    #[test]
+    fn a_content_type_header_of_your_own_is_not_doubled() {
+        let mut d = full();
+        d.headers[0].key = "content-type".into();
+        d.headers[0].value = "application/vnd.acme+json".into();
+        let s = snippet(&d, Lang::Curl);
+        assert!(s.contains("-H 'content-type: application/vnd.acme+json'"));
+        assert!(!s.contains("Content-Type: application/json"), "{s}");
+    }
+
+    #[test]
+    fn quotes_and_backslashes_are_escaped_in_code_strings() {
+        let mut d = bare();
+        d.headers = vec![Kv {
+            key: "X-Note".into(),
+            value: "a \"quoted\" \\ value".into(),
+            enabled: true,
+            ..Default::default()
+        }];
+        let escaped = "\"a \\\"quoted\\\" \\\\ value\"";
+        assert!(snippet(&d, Lang::Fetch).contains(&format!("    \"X-Note\": {escaped},")));
+        assert!(snippet(&d, Lang::Python).contains(&format!("    \"X-Note\": {escaped},")));
+        assert!(snippet(&d, Lang::Go).contains(&format!("req.Header.Set(\"X-Note\", {escaped})")));
+        // The shell ones use single quotes, so only `'` needs care.
+        d.headers[0].value = "it's".into();
+        assert!(snippet(&d, Lang::Curl).contains("-H 'X-Note: it'\\''s'"));
+        assert!(snippet(&d, Lang::Httpie).contains("'X-Note:it'\\''s'"));
+    }
+
+    #[test]
+    fn keyless_and_disabled_params_are_left_out_and_values_are_escaped() {
+        let mut d = bare();
+        d.params = [("q", "a&b=c/d", true), ("", "x", true), ("off", "1", false)]
+            .iter()
+            .map(|(k, v, on)| Kv {
+                key: k.to_string(),
+                value: v.to_string(),
+                enabled: *on,
+                ..Default::default()
+            })
+            .collect();
+        assert_eq!(
+            snippet(&d, Lang::Curl),
+            "curl -X GET 'https://x.test/ping?q=a%26b%3Dc%2Fd'"
+        );
+    }
 }

@@ -132,7 +132,7 @@ pub struct LocalStore {
 }
 
 fn dir() -> Option<PathBuf> {
-    Some(dirs::config_dir()?.join("Requara"))
+    crate::settings::config_dir()
 }
 
 /// The first desktop builds kept headers as one text block.
@@ -586,5 +586,621 @@ mod tests {
             ..RequestDoc::new_local("t")
         });
         assert_eq!(c, "curl -X GET 'https://x.test' \\\n  -H 'A: b'");
+    }
+
+    // ----- sending, against a server inside the test process -----
+
+    use crate::testutil::{Reply, Seen, TestServer};
+
+    fn auth(kind: &str) -> Auth {
+        Auth {
+            kind: kind.into(),
+            ..Default::default()
+        }
+    }
+
+    /// Sends `doc` (its URL is a path on the test server) and returns what arrived.
+    fn sent_as(mut doc: RequestDoc) -> Seen {
+        let server = TestServer::echo();
+        doc.url = format!("{}{}", server.url, doc.url);
+        send(&doc).unwrap();
+        server.seen()
+    }
+
+    fn post() -> RequestDoc {
+        RequestDoc {
+            method: "POST".into(),
+            url: "/things".into(),
+            ..RequestDoc::new_local("t")
+        }
+    }
+
+    #[test]
+    fn disabled_and_keyless_headers_are_left_out() {
+        let seen = sent_as(RequestDoc {
+            headers: vec![
+                kv("X-On", "1", true),
+                kv("X-Off", "2", false),
+                kv("", "no key", true),
+            ],
+            ..post()
+        });
+        assert_eq!(seen.header("x-on"), Some("1"));
+        assert!(seen.headers("x-off").is_empty());
+        assert!(!seen.headers.iter().any(|(_, v)| v == "no key"));
+        assert_eq!(
+            seen.header("user-agent"),
+            Some(concat!("Requara-Desktop/", env!("CARGO_PKG_VERSION")))
+        );
+    }
+
+    #[test]
+    fn a_header_given_twice_is_sent_twice_in_order() {
+        let seen = sent_as(RequestDoc {
+            headers: vec![
+                kv("X-Tag", "a", true),
+                kv("x-tag", "b", true),
+                kv("X-Tag", "off", false),
+            ],
+            ..post()
+        });
+        assert_eq!(seen.headers("x-tag"), ["a", "b"]);
+    }
+
+    #[test]
+    fn no_auth_and_inherit_send_no_authorization() {
+        for kind in ["none", "inherit", ""] {
+            let seen = sent_as(RequestDoc {
+                auth: Auth {
+                    // Left over from another auth type: not sent.
+                    token: "stale".into(),
+                    username: "u".into(),
+                    key: "X-Key".into(),
+                    value: "v".into(),
+                    ..auth(kind)
+                },
+                ..post()
+            });
+            assert!(seen.headers("authorization").is_empty(), "{kind}");
+            assert!(seen.headers("x-key").is_empty(), "{kind}");
+            assert_eq!(seen.target, "/things", "{kind}");
+        }
+    }
+
+    #[test]
+    fn bearer_auth_sends_the_token() {
+        let seen = sent_as(RequestDoc {
+            auth: Auth {
+                token: "abc.def".into(),
+                ..auth("bearer")
+            },
+            ..post()
+        });
+        assert_eq!(seen.header("authorization"), Some("Bearer abc.def"));
+        // No token typed yet: no header rather than an empty one.
+        let seen = sent_as(RequestDoc {
+            auth: auth("bearer"),
+            ..post()
+        });
+        assert!(seen.headers("authorization").is_empty());
+    }
+
+    #[test]
+    fn basic_auth_sends_user_and_password_in_base64() {
+        let seen = sent_as(RequestDoc {
+            auth: Auth {
+                username: "Aladdin".into(),
+                password: "open sesame".into(),
+                ..auth("basic")
+            },
+            ..post()
+        });
+        // The example in RFC 7617.
+        assert_eq!(
+            seen.header("authorization"),
+            Some("Basic QWxhZGRpbjpvcGVuIHNlc2FtZQ==")
+        );
+    }
+
+    #[test]
+    fn an_api_key_goes_in_a_header_or_in_the_query() {
+        let key = |location: &str| Auth {
+            key: "X-API-Key".into(),
+            value: "k 1".into(),
+            location: location.into(),
+            ..auth("apikey")
+        };
+        for location in ["header", ""] {
+            let seen = sent_as(RequestDoc {
+                auth: key(location),
+                ..post()
+            });
+            assert_eq!(seen.header("x-api-key"), Some("k 1"), "{location:?}");
+            assert_eq!(seen.target, "/things");
+        }
+        let seen = sent_as(RequestDoc {
+            auth: key("query"),
+            params: vec![kv("a", "1", true)],
+            ..post()
+        });
+        assert!(seen.headers("x-api-key").is_empty());
+        assert_eq!(seen.target, "/things?a=1&X-API-Key=k+1");
+        // No key name: nothing is added.
+        let seen = sent_as(RequestDoc {
+            auth: Auth {
+                value: "v".into(),
+                location: "query".into(),
+                ..auth("apikey")
+            },
+            ..post()
+        });
+        assert_eq!(seen.target, "/things");
+    }
+
+    fn with_body(mode: &str, body: &str) -> RequestDoc {
+        RequestDoc {
+            body_mode: mode.into(),
+            body: body.into(),
+            ..post()
+        }
+    }
+
+    #[test]
+    fn body_mode_none_sends_no_body() {
+        // Text left in the editor from another mode is not sent.
+        let seen = sent_as(with_body("none", "left over"));
+        assert_eq!(seen.body, "");
+        assert!(seen.headers("content-type").is_empty());
+    }
+
+    #[test]
+    fn a_json_body_is_sent_as_written() {
+        let text = "{\n  \"amount\": 4200,\n  \"note\": \"café\"\n}";
+        let seen = sent_as(with_body("json", text));
+        assert_eq!(seen.body, text);
+        assert_eq!(seen.header("content-type"), Some("application/json"));
+        assert_eq!(
+            seen.header("content-length"),
+            Some(text.len().to_string().as_str())
+        );
+    }
+
+    #[test]
+    fn a_url_encoded_body_is_sent_as_written() {
+        let seen = sent_as(with_body("form-urlencoded", "a=1&b=two+words"));
+        assert_eq!(seen.body, "a=1&b=two+words");
+        assert_eq!(
+            seen.header("content-type"),
+            Some("application/x-www-form-urlencoded")
+        );
+    }
+
+    #[test]
+    fn a_raw_body_is_plain_text() {
+        let seen = sent_as(with_body("raw", "hello <world>"));
+        assert_eq!(seen.body, "hello <world>");
+        assert_eq!(seen.header("content-type"), Some("text/plain"));
+    }
+
+    #[test]
+    fn a_graphql_body_is_wrapped_as_a_query() {
+        let seen = sent_as(with_body("graphql", "{ users { id \"x\" } }"));
+        assert_eq!(seen.header("content-type"), Some("application/json"));
+        assert_eq!(
+            seen.json(),
+            serde_json::json!({ "query": "{ users { id \"x\" } }" })
+        );
+    }
+
+    #[test]
+    fn a_content_type_header_of_your_own_replaces_the_default() {
+        let seen = sent_as(RequestDoc {
+            headers: vec![kv("content-type", "application/vnd.acme+json", true)],
+            ..with_body("json", "{}")
+        });
+        assert_eq!(
+            seen.header("content-type"),
+            Some("application/vnd.acme+json")
+        );
+        // A disabled one doesn't count.
+        let seen = sent_as(RequestDoc {
+            headers: vec![kv("Content-Type", "text/csv", false)],
+            ..with_body("json", "{}")
+        });
+        assert_eq!(seen.header("content-type"), Some("application/json"));
+    }
+
+    #[test]
+    fn get_and_head_send_no_body() {
+        for method in ["GET", "HEAD"] {
+            let seen = sent_as(RequestDoc {
+                method: method.into(),
+                ..with_body("json", "{\"a\":1}")
+            });
+            assert_eq!(seen.method, method);
+            assert_eq!(seen.body, "", "{method}");
+            assert!(seen.headers("content-type").is_empty(), "{method}");
+        }
+    }
+
+    #[test]
+    fn every_method_is_sent_as_named() {
+        for method in METHODS {
+            let seen = sent_as(RequestDoc {
+                method: method.into(),
+                ..post()
+            });
+            assert_eq!(seen.method, method);
+        }
+    }
+
+    /// Environments live on the organization's server, so a local send does
+    /// not fill in `{{variables}}`: they go out as typed.
+    #[test]
+    fn variables_are_sent_as_written() {
+        let seen = sent_as(RequestDoc {
+            url: "/users/{{user_id}}".into(),
+            params: vec![kv("q", "{{term}}", true)],
+            headers: vec![kv("X-Trace", "{{trace_id}}", true)],
+            auth: Auth {
+                token: "{{secret_key}}".into(),
+                ..auth("bearer")
+            },
+            ..with_body("json", "{\"name\":\"{{name}}\"}")
+        });
+        assert_eq!(seen.target, "/users/%7B%7Buser_id%7D%7D?q=%7B%7Bterm%7D%7D");
+        assert_eq!(seen.header("x-trace"), Some("{{trace_id}}"));
+        assert_eq!(seen.header("authorization"), Some("Bearer {{secret_key}}"));
+        assert_eq!(seen.body, "{\"name\":\"{{name}}\"}");
+    }
+
+    #[test]
+    fn a_variable_for_the_host_stays_in_the_url() {
+        // Not sent here: there is no such host, and tests stay on 127.0.0.1.
+        let url = send_url(&RequestDoc {
+            url: "{{base_url}}/v1/users".into(),
+            params: vec![kv("limit", "20", true)],
+            ..RequestDoc::new_local("t")
+        })
+        .unwrap();
+        assert_eq!(url.as_str(), "https://{{base_url}}/v1/users?limit=20");
+    }
+
+    #[test]
+    fn a_url_without_a_scheme_gets_https() {
+        let url = |u: &str| {
+            send_url(&RequestDoc {
+                url: u.into(),
+                ..RequestDoc::new_local("t")
+            })
+            .unwrap()
+            .to_string()
+        };
+        assert_eq!(url("api.acme.dev/v1"), "https://api.acme.dev/v1");
+        assert_eq!(
+            url("  http://localhost:3000/x  "),
+            "http://localhost:3000/x"
+        );
+        for blank in ["", "   "] {
+            let e = send(&RequestDoc {
+                url: blank.into(),
+                ..RequestDoc::new_local("t")
+            })
+            .unwrap_err();
+            assert_eq!(e.to_string(), "Enter a URL to send the request to.");
+        }
+    }
+
+    #[test]
+    fn the_typed_query_is_kept_as_typed_with_rows_added_after_it() {
+        // The cases #61 lists for "Encode URL" on: order kept, `%20` kept, a bare flag kept.
+        assert_eq!(
+            sent(
+                "https://x.test/s?b=2&flag&q=a%20b&a=1",
+                vec![kv("z", "a b&c", true)]
+            ),
+            "https://x.test/s?b=2&flag&q=a%20b&a=1&z=a+b%26c"
+        );
+    }
+
+    #[test]
+    fn the_response_is_read_with_its_status_headers_and_size() {
+        let server = TestServer::start(|_| Reply::text(404, "nothing here"));
+        let res = send(&RequestDoc {
+            url: format!("{}/missing", server.url),
+            ..RequestDoc::new_local("t")
+        })
+        .unwrap();
+        assert_eq!((res.status, res.status_text.as_str()), (404, "Not Found"));
+        assert_eq!(res.body, "nothing here");
+        assert_eq!(res.size_bytes, 12);
+        assert!(
+            res.headers
+                .iter()
+                .any(|(k, v)| k == "content-type" && v == "text/plain")
+        );
+    }
+
+    #[test]
+    fn redirects_are_followed_unless_the_request_says_not_to() {
+        let server = TestServer::start(|seen| match seen.target.as_str() {
+            "/old" => Reply::redirect("/new"),
+            _ => Reply::text(200, "arrived"),
+        });
+        let mut doc = RequestDoc {
+            url: format!("{}/old", server.url),
+            ..RequestDoc::new_local("t")
+        };
+        let res = send(&doc).unwrap();
+        assert_eq!((res.status, res.body.as_str()), (200, "arrived"));
+        assert_eq!(server.seen().target, "/old");
+        assert_eq!(server.seen().target, "/new");
+
+        doc.extra.insert(
+            "settings".into(),
+            serde_json::json!({ "followRedirects": false }),
+        );
+        let res = send(&doc).unwrap();
+        assert_eq!(res.status, 302);
+        assert!(
+            res.headers
+                .iter()
+                .any(|(k, v)| k == "location" && v == "/new")
+        );
+        assert_eq!(server.seen().target, "/old");
+        assert_eq!(server.pending(), 0);
+    }
+
+    #[test]
+    fn a_target_that_is_not_listening_is_an_error_naming_the_url() {
+        let port = {
+            let l = TcpListener::bind("127.0.0.1:0").unwrap();
+            l.local_addr().unwrap().port()
+        };
+        let e = send(&RequestDoc {
+            url: format!("http://127.0.0.1:{port}/x"),
+            ..RequestDoc::new_local("t")
+        })
+        .unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            format!("Couldn't reach http://127.0.0.1:{port}/x")
+        );
+    }
+
+    // ----- behaviour that open issues define and main doesn't have yet -----
+
+    fn query_key(url: &str, params: Vec<Kv>) -> String {
+        send_url(&RequestDoc {
+            url: url.into(),
+            params,
+            auth: Auth {
+                key: "api_key".into(),
+                value: "new".into(),
+                location: "query".into(),
+                ..auth("apikey")
+            },
+            ..RequestDoc::new_local("t")
+        })
+        .unwrap()
+        .to_string()
+    }
+
+    #[test]
+    fn a_query_api_key_is_added_when_the_key_is_not_there() {
+        assert_eq!(
+            query_key("https://x.test/items?a=1", vec![kv("b", "2", true)]),
+            "https://x.test/items?a=1&b=2&api_key=new"
+        );
+    }
+
+    #[test]
+    #[ignore = "#63: a query API key should replace a parameter with the same key; main appends it"]
+    fn a_query_api_key_replaces_the_same_key_in_the_url() {
+        assert_eq!(
+            query_key("https://x.test/items?api_key=old", vec![]),
+            "https://x.test/items?api_key=new"
+        );
+        // Every other pair stays as typed, in the same order and encoding.
+        assert_eq!(
+            query_key("https://x.test/items?a=1&api_key=old&q=a%20b", vec![]),
+            "https://x.test/items?a=1&api_key=new&q=a%20b"
+        );
+    }
+
+    #[test]
+    #[ignore = "#63: a query API key should replace a parameter with the same key; main appends it"]
+    fn a_query_api_key_replaces_the_same_key_in_a_params_row() {
+        assert_eq!(
+            query_key(
+                "https://x.test/items",
+                vec![kv("a", "1", true), kv("api_key", "old", true)]
+            ),
+            "https://x.test/items?a=1&api_key=new"
+        );
+    }
+
+    fn encode_off(url: &str, params: Vec<Kv>) -> RequestDoc {
+        let mut doc = RequestDoc {
+            url: url.into(),
+            params,
+            ..RequestDoc::new_local("t")
+        };
+        doc.extra
+            .insert("settings".into(), serde_json::json!({ "encodeURL": false }));
+        doc
+    }
+
+    #[test]
+    #[ignore = "#64: with Encode URL off, Params rows should go out as written; main always encodes them"]
+    fn with_encode_url_off_a_params_row_is_sent_as_written() {
+        let server = TestServer::echo();
+        send(&encode_off(
+            &format!("{}/search", server.url),
+            vec![kv("q", "a%20b", true)],
+        ))
+        .unwrap();
+        assert_eq!(server.seen().target, "/search?q=a%20b");
+    }
+
+    #[test]
+    #[ignore = "#64: with Encode URL off, a URL that can't be sent should be an error; main encodes and sends it"]
+    fn with_encode_url_off_a_url_with_a_raw_space_is_an_error() {
+        let server = TestServer::echo();
+        let result = send(&encode_off(&format!("{}/a b?q=c d", server.url), vec![]));
+        assert!(result.is_err());
+        assert_eq!(server.pending(), 0, "nothing malformed is sent");
+    }
+
+    #[test]
+    #[ignore = "#64: Copy as cURL should show the URL that is sent; main leaves the Params rows out"]
+    fn copy_as_curl_shows_the_url_that_is_sent() {
+        let doc = RequestDoc {
+            url: "https://x.test/users?a=1".into(),
+            params: vec![kv("limit", "20", true), kv("off", "x", false)],
+            ..RequestDoc::new_local("t")
+        };
+        assert_eq!(
+            curl(&doc),
+            format!("curl -X GET '{}'", send_url(&doc).unwrap())
+        );
+    }
+
+    // ----- Copy as cURL -----
+
+    #[test]
+    fn copy_as_curl_has_enabled_headers_and_a_one_line_body() {
+        let c = curl(&RequestDoc {
+            url: "{{base_url}}/v2/charges".into(),
+            headers: vec![
+                kv("Accept", "application/json", true),
+                kv("X-Off", "1", false),
+                kv("", "keyless", true),
+            ],
+            ..with_body("json", "{\n  \"amount\": 4200\n}")
+        });
+        assert_eq!(
+            c,
+            "curl -X POST '{{base_url}}/v2/charges' \\\n  -H 'Accept: application/json' \\\n  -d '{ \"amount\": 4200 }'"
+        );
+        // Body mode "none": no -d, whatever is left in the editor.
+        assert_eq!(
+            curl(&RequestDoc {
+                url: "https://x.test".into(),
+                ..with_body("none", "left over")
+            }),
+            "curl -X POST 'https://x.test'"
+        );
+    }
+
+    // ----- the requests kept on this computer -----
+
+    #[test]
+    fn a_new_request_is_a_get_with_no_body_no_auth_and_its_own_id() {
+        let a = RequestDoc::new_local("Untitled request");
+        let b = RequestDoc::new_local("Untitled request");
+        assert_eq!(
+            (
+                a.method.as_str(),
+                a.body_mode.as_str(),
+                a.auth.kind.as_str()
+            ),
+            ("GET", "none", "none")
+        );
+        assert!(a.id.starts_with("local-") && a.id.len() == 22, "{}", a.id);
+        assert_ne!(a.id, b.id);
+    }
+
+    #[test]
+    fn with_nothing_saved_the_store_starts_with_the_example() {
+        let store = LocalStore::load();
+        assert_eq!(store.requests.len(), 1);
+        assert_eq!(store.requests[0].name, "Example request");
+        // Loading doesn't write.
+        assert!(!dir().unwrap().join("requests-v2.json").exists());
+    }
+
+    #[test]
+    fn saved_requests_load_back_the_same() {
+        let mut store = LocalStore { requests: vec![] };
+        let mut doc = RequestDoc {
+            params: vec![kv("limit", "20", true), kv("off", "x", false)],
+            headers: vec![kv("X-A", "1", true)],
+            auth: Auth {
+                key: "api_key".into(),
+                value: "abc".into(),
+                location: "query".into(),
+                ..auth("apikey")
+            },
+            ..with_body("json", "{\"a\":1}")
+        };
+        doc.extra
+            .insert("settings".into(), serde_json::json!({ "timeoutMs": 500 }));
+        store.put(doc.clone());
+        store.put(RequestDoc::new_local("Second"));
+        assert_eq!(LocalStore::load().requests[0], doc);
+        assert_eq!(LocalStore::load().requests.len(), 2);
+
+        // Same id: replaced in place, not added.
+        doc.name = "Renamed".into();
+        store.put(doc.clone());
+        let back = LocalStore::load();
+        assert_eq!(back.requests.len(), 2);
+        assert_eq!(back.requests[0].name, "Renamed");
+
+        store.remove(&doc.id);
+        let back = LocalStore::load();
+        assert_eq!(back.requests.len(), 1);
+        assert_eq!(back.requests[0].name, "Second");
+    }
+
+    #[test]
+    fn requests_from_the_first_file_format_are_carried_over() {
+        let dir = dir().unwrap();
+        fs::write(
+            dir.join("requests.json"),
+            r##"{"requests":[
+                {"name":"Old one","method":"POST","url":"https://x.test",
+                 "headers":"Accept: application/json\n# a comment: skipped\nnot a header\nX-Url: http://a.test:80\n",
+                 "body":"hi"},
+                {"name":"No body","method":"GET","url":"https://y.test"}]}"##,
+        )
+        .unwrap();
+        let store = LocalStore::load();
+        assert_eq!(store.requests.len(), 2);
+        let old = &store.requests[0];
+        assert_eq!(
+            (old.name.as_str(), old.method.as_str()),
+            ("Old one", "POST")
+        );
+        assert_eq!(
+            old.headers,
+            [
+                kv("Accept", "application/json", true),
+                kv("X-Url", "http://a.test:80", true)
+            ]
+        );
+        assert_eq!((old.body_mode.as_str(), old.body.as_str()), ("raw", "hi"));
+        assert_eq!(store.requests[1].body_mode, "none");
+        // Written in the new format, so the next start reads that.
+        assert!(dir.join("requests-v2.json").is_file());
+        assert_eq!(LocalStore::load().requests[0].id, old.id);
+    }
+
+    #[test]
+    fn a_corrupt_requests_file_gives_the_example_without_panicking() {
+        let dir = dir().unwrap();
+        for bad in [
+            &b"{\"requests\": [{\"id\""[..],
+            b"",
+            b"null",
+            &[0xff, 0x00][..],
+        ] {
+            fs::write(dir.join("requests-v2.json"), bad).unwrap();
+            fs::write(dir.join("requests.json"), bad).unwrap();
+            let store = LocalStore::load();
+            assert_eq!(store.requests.len(), 1, "{bad:?}");
+            assert_eq!(store.requests[0].name, "Example request");
+        }
     }
 }

@@ -11,6 +11,8 @@ mod app;
 mod auth;
 mod local;
 mod settings;
+#[cfg(test)]
+mod testutil;
 mod time;
 
 use gpui_kit::*;
