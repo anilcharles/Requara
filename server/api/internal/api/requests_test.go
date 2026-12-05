@@ -343,9 +343,8 @@ func TestSendLeavesOutASecretItCannotDecrypt(t *testing.T) {
 }
 
 // Issue #57: a query parameter that is in both the URL and the Params rows
-// goes out twice. The fix is in pull request #60 and not on main yet.
+// went out twice. Fixed by pull request #60.
 func TestSendQueryParamOnceWhenURLAndParamsBothHaveIt(t *testing.T) {
-	t.Skip("expected to fail until #57 is fixed (pull request #60 is not on main yet); remove this skip when it is merged")
 	e, _, owner := oneWorkspace(t)
 	tg := newTarget(t)
 	var d requestDoc
