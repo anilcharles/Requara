@@ -33,6 +33,7 @@ gpui_kit::assets::icon_assets!(
         Ellipsis,
         Funnel,
         Layers,
+        Lock,
         LogOut,
         Monitor,
         Moon,
