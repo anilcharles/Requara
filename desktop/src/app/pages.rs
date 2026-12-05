@@ -1111,10 +1111,12 @@ impl RequaraApp {
                             .when(is_active, |d| d.child(tag("Active", tokens::tag_ok(dark)).mr(px(4.))))
                             .when(env.is_global, |d| d.child(tag_plain("Applies to every environment", &pl).mr(px(4.))))
                             .child(
-                                web_primary("save-env", "Save", !dirty || p.env_saving, &pl)
-                                    .when(dirty && !p.env_saving, |d| {
-                                        d.on_click(cx.listener(|this, _, _, cx| this.save_env(cx)))
-                                    }),
+                                Button::new("save-env")
+                                    .primary()
+                                    .label("Save")
+                                    .disabled(!dirty)
+                                    .loading(p.env_saving)
+                                    .on_click(cx.listener(|this, _, _, cx| this.save_env(cx))),
                             ),
                     )
                     .child(v_flex().rounded_lg().border_1().border_color(border).overflow_hidden().child(head).children(body))
@@ -1146,9 +1148,13 @@ impl RequaraApp {
                     "Variables resolve in URLs, headers, bodies and scripts as {{name}}.",
                     muted,
                 )
+                // The web's header has 20px under it; this page's gap is 16.
+                .mb(px(4.))
                 .child(div().w(px(240.)).child(Input::new(&p.new_env)))
                 .child(
-                    web_primary("new-env", "New environment", false, &pl)
+                    Button::new("new-env")
+                        .primary()
+                        .label("New environment")
                         .on_click(cx.listener(|this, _, window, cx| this.create_env(window, cx))),
                 ),
             )
@@ -1425,19 +1431,6 @@ impl RequaraApp {
 const VAR_COL: f32 = 200.;
 /// Left inset of a cell's text in that table: 10px left of its header label.
 const CELL_INSET: f32 = 2.;
-
-/// The web's primary button (`.rq-btn--primary`) as the Environments page
-/// draws it: white 600 label, radius 8, and 45% opacity when disabled. The
-/// shared `Btn::Primary` keeps the design notes' dark label.
-fn web_primary(id: &'static str, label: &'static str, disabled: bool, p: &Pal) -> Stateful<Div> {
-    let accent = p.accent;
-    btn(id, Btn::Primary, false, p)
-        .rounded(px(8.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(white())
-        .when(disabled, |d| d.opacity(0.45).hover(move |d| d.bg(accent)))
-        .child(label)
-}
 
 /// Title and subtitle on the left; add the page's buttons with `.child()`.
 fn page_header(title: &str, subtitle: &str, muted: Hsla) -> Div {
