@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.4](https://github.com/anilcharles/Requara/compare/server-v0.1.3...server-v0.1.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* **web:** keep "Not signed in" readable in the sidebar foot ([#50](https://github.com/anilcharles/Requara/issues/50)) ([8de8529](https://github.com/anilcharles/Requara/commit/8de8529fe3b5011365f3bd78726dc46f1fa8ccd5))
+
 ## [0.1.3](https://github.com/anilcharles/Requara/compare/server-v0.1.2...server-v0.1.3) (2026-12-05)
 
 
