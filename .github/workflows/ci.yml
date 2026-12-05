@@ -110,6 +110,26 @@ jobs:
       - run: go vet ./...
       # The database tests need a real Postgres. It is a throwaway: no volume,
       # a name unique to this run, a free port Docker picks on 127.0.0.1.
+      # If a runner dies mid-job, the last step never runs and its container
+      # stays. Remove those: only names starting with requara-ci-pg-, and only
+      # ones created more than 60 minutes ago (the job's limit is 20), because
+      # the other runner on this Mac may be using a younger one right now.
+      - name: Remove throwaway Postgres containers left by dead runs
+        run: |
+          now="$(date -u +%s)"
+          docker ps -a --filter 'name=^/?requara-ci-pg-' --format '{{.Names}}' | while read -r name; do
+            case "$name" in requara-ci-pg-*) ;; *) continue ;; esac
+            created="$(docker inspect -f '{{.Created}}' "$name" 2>/dev/null | cut -c1-19)"
+            # BSD date (macOS) first, then GNU date. An unreadable date removes nothing.
+            at="$(date -j -u -f '%Y-%m-%dT%H:%M:%S' "$created" +%s 2>/dev/null || date -u -d "${created}Z" +%s 2>/dev/null || true)"
+            case "$at" in ''|*[!0-9]*) echo "skipping $name: cannot read its creation time"; continue ;; esac
+            if [ $((now - at)) -gt 3600 ]; then
+              echo "removing $name, created $created UTC"
+              docker rm -f -v "$name" || true
+            else
+              echo "keeping $name, created $created UTC (under 60 minutes old)"
+            fi
+          done
       - name: Start a throwaway Postgres for the tests
         run: |
           docker run -d --name "$PG_CONTAINER" \

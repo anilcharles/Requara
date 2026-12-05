@@ -297,6 +297,9 @@ func TestStartStopsWithItsContext(t *testing.T) {
 	}
 }
 
+// This only guards against a hang: Start may refuse a cancelled context or
+// start and stop at once, and both are fine. What it must not do is leave a
+// client running.
 func TestStartWithACancelledContext(t *testing.T) {
 	pool := testdb.Migrated(t)
 	ctx, cancel := context.WithCancel(context.Background())
