@@ -1,0 +1,363 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/anilcharles/requara/server/api/internal/runner"
+)
+
+func fullRequest() requestDoc {
+	no := false
+	return requestDoc{
+		Kind: "http", Folder: "Users", Name: "List users", Method: "post", URL: "{{base_url}}/v1/users",
+		Params:   []runner.KV{{Key: "limit", Value: "20", Enabled: true}, {Key: "cursor", Value: "{{next}}", Description: "next page", Enabled: false}},
+		Headers:  []runner.KV{{Key: "Accept", Value: "application/json", Enabled: true}},
+		BodyMode: "json", Body: "{\n  \"name\": \"Zoë\",\n  \"emoji\": \"✓\"\n}",
+		Auth:      runner.Auth{Type: "bearer", Token: "{{secret_key}}"},
+		PreScript: "env.set('a', '1');", PostScript: "test('ok', () => expect(res.status).toBe(200));",
+		Settings: runner.Settings{FollowRedirects: &no, TimeoutMs: 1500},
+		FormData: []runner.FormField{{Key: "file", Value: "aGVsbG8=", Type: "file", FileName: "hello.txt", ContentType: "text/plain", Enabled: true}},
+		BodyFile: &runner.File{Name: "blob.bin", ContentType: "application/octet-stream", Data: "AAEC"},
+		Messages: json.RawMessage(`[{"name":"ping","body":"{}"}]`),
+	}
+}
+
+// comparable drops what the server sets itself, and the raw messages
+// (compared apart, as JSON).
+func comparable(d requestDoc) requestDoc {
+	d.ID, d.UpdatedAt, d.Messages = "", time.Time{}, nil
+	return d
+}
+
+func TestRequestSavedIsWhatIsLoaded(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	in := fullRequest()
+
+	var created requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", in), http.StatusCreated, &created)
+	if created.ID == "" || created.UpdatedAt.IsZero() {
+		t.Fatalf("no id or timestamp: %+v", created)
+	}
+	var loaded requestDoc
+	decode(t, e.call(owner, "GET", "/api/requests/"+created.ID, nil), http.StatusOK, &loaded)
+
+	expect := in
+	expect.Method = "POST" // stored in upper case
+	for name, got := range map[string]requestDoc{"create response": created, "loaded": loaded} {
+		same(t, name, comparable(got), comparable(expect))
+		var gm, wm any
+		_ = json.Unmarshal(got.Messages, &gm)
+		_ = json.Unmarshal(in.Messages, &wm)
+		same(t, name+" messages", gm, wm)
+	}
+}
+
+func TestRequestCreateDefaults(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	var d requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{"kind": "something-else"}), http.StatusCreated, &d)
+	if d.Name != "Untitled request" || d.Method != "GET" || d.BodyMode != "none" || d.Auth.Type != "inherit" || d.Kind != "http" {
+		t.Errorf("defaults: %+v", d)
+	}
+	if d.Params == nil || d.Headers == nil || d.FormData == nil || d.BodyFile != nil || string(d.Messages) != "[]" {
+		t.Errorf("empty lists must be [] and no body file: params=%v headers=%v form=%v file=%v messages=%s", d.Params, d.Headers, d.FormData, d.BodyFile, d.Messages)
+	}
+	if d.APIID != nil || d.CollectionID != nil {
+		t.Errorf("a loose request belongs to no API or collection: %+v", d)
+	}
+
+	var ws requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{"kind": "websocket", "url": "wss://echo.test"}), http.StatusCreated, &ws)
+	if ws.Kind != "websocket" {
+		t.Errorf("kind = %q, want websocket", ws.Kind)
+	}
+}
+
+func TestRequestUpdate(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	var d requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", fullRequest()), http.StatusCreated, &d)
+
+	change := requestDoc{Name: "Renamed", Method: "patch", URL: "https://api.test/v2", BodyMode: "none",
+		Headers: []runner.KV{{Key: "X-New", Value: "1", Enabled: true}}, Auth: runner.Auth{Type: "none"}}
+	var updated requestDoc
+	decode(t, e.call(owner, "PUT", "/api/requests/"+d.ID, change), http.StatusOK, &updated)
+	var loaded requestDoc
+	decode(t, e.call(owner, "GET", "/api/requests/"+d.ID, nil), http.StatusOK, &loaded)
+
+	for name, got := range map[string]requestDoc{"update response": updated, "loaded": loaded} {
+		if got.Name != "Renamed" || got.Method != "PATCH" || got.URL != "https://api.test/v2" || got.Auth.Type != "none" || got.Body != "" {
+			t.Errorf("%s: %+v", name, got)
+		}
+		same(t, name+" headers", got.Headers, change.Headers)
+		// The update replaces every list: what was not sent is gone.
+		if len(got.Params) != 0 || len(got.FormData) != 0 || got.BodyFile != nil || got.PreScript != "" {
+			t.Errorf("%s keeps old values: params=%v form=%v file=%v pre=%q", name, got.Params, got.FormData, got.BodyFile, got.PreScript)
+		}
+		// An empty folder leaves the request where it is.
+		if got.Folder != "Users" {
+			t.Errorf("%s: folder = %q, want it kept", name, got.Folder)
+		}
+	}
+	if !loaded.UpdatedAt.After(d.UpdatedAt) {
+		t.Errorf("updatedAt did not move: %v → %v", d.UpdatedAt, loaded.UpdatedAt)
+	}
+
+	change.Folder = "Admin"
+	decode(t, e.call(owner, "PUT", "/api/requests/"+d.ID, change), http.StatusOK, &updated)
+	if updated.Folder != "Admin" {
+		t.Errorf("folder = %q, want Admin", updated.Folder)
+	}
+}
+
+func TestRequestDelete(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	var d, kept requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{"name": "Gone"}), http.StatusCreated, &d)
+	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{"name": "Kept"}), http.StatusCreated, &kept)
+
+	want(t, e.call(owner, "DELETE", "/api/requests/"+d.ID, nil), http.StatusNoContent)
+	want(t, e.call(owner, "GET", "/api/requests/"+d.ID, nil), http.StatusNotFound)
+	want(t, e.call(owner, "GET", "/api/requests/"+kept.ID, nil), http.StatusOK)
+	// Deleting what is already gone is not an error.
+	want(t, e.call(owner, "DELETE", "/api/requests/"+d.ID, nil), http.StatusNoContent)
+}
+
+func TestRequestsAreListedInTheTree(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	var col struct{ ID string }
+	decode(t, e.call(owner, "POST", "/api/collections", map[string]any{"name": "Orders"}), http.StatusCreated, &col)
+	for _, r := range []map[string]any{
+		{"name": "First", "collectionId": col.ID, "folder": "A"},
+		{"name": "Second", "collectionId": col.ID, "folder": "A"},
+		{"name": "Socket", "collectionId": col.ID, "folder": "B", "kind": "websocket"},
+		{"name": "Loose", "method": "delete"},
+	} {
+		want(t, e.call(owner, "POST", "/api/requests", r), http.StatusCreated)
+	}
+	var tr tree
+	decode(t, e.call(owner, "GET", "/api/collections", nil), http.StatusOK, &tr)
+	if len(tr) != 2 || tr[0].Kind != "collection" || tr[0].Name != "Orders" || tr[1].Kind != "scratch" {
+		t.Fatalf("tree: %+v", tr)
+	}
+	names, _ := tr.find(col.ID)
+	same(t, "requests in creation order", names, []string{"First", "Second", "Socket"})
+	if f := tr[0].Folders; len(f) != 2 || f[0].Name != "A" || f[1].Name != "B" || f[1].Requests[0].Method != "WS" {
+		t.Errorf("folders: %+v", f)
+	}
+	if r := tr[1].Folders[0].Requests[0]; r.Name != "Loose" || r.Method != "DELETE" {
+		t.Errorf("scratch: %+v", r)
+	}
+}
+
+func TestRequestRefusals(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	other := e.workspace("Other")
+	var foreign string
+	e.scan(&foreign, `INSERT INTO collections (workspace_id, name) VALUES ($1, 'Theirs') RETURNING id::text`, other)
+
+	t.Run("invalid JSON", func(t *testing.T) {
+		rec := e.call(owner, "POST", "/api/requests", "{not json")
+		want(t, rec, http.StatusBadRequest)
+		if !strings.HasPrefix(errorOf(rec), "Invalid JSON") {
+			t.Errorf("error = %q", errorOf(rec))
+		}
+	})
+	t.Run("a collection of another workspace", func(t *testing.T) {
+		rec := e.call(owner, "POST", "/api/requests", map[string]any{"name": "x", "collectionId": foreign})
+		want(t, rec, http.StatusBadRequest)
+		if n := e.count(`SELECT count(*) FROM requests WHERE collection_id::text = $1`, foreign); n != 0 {
+			t.Errorf("%d requests were put in another workspace's collection", n)
+		}
+	})
+	t.Run("files over the limit", func(t *testing.T) {
+		before := e.count(`SELECT count(*) FROM requests`)
+		big := requestDoc{Name: "big", BodyFile: &runner.File{Data: strings.Repeat("A", maxRequestFile*4/3+1)}}
+		// Today the 5 MB cap on any JSON body answers first (400), before
+		// the 10 MB file check (413) can; see TestRequestTakesAFileUnderTenMB.
+		if rec := e.call(owner, "POST", "/api/requests", big); rec.Code != http.StatusRequestEntityTooLarge && rec.Code != http.StatusBadRequest {
+			t.Errorf("create: status %d, want it refused; body: %s", rec.Code, rec.Body.String())
+		}
+		var d requestDoc
+		decode(t, e.call(owner, "POST", "/api/requests", map[string]any{"name": "small", "body": "kept"}), http.StatusCreated, &d)
+		if rec := e.call(owner, "PUT", "/api/requests/"+d.ID, big); rec.Code != http.StatusRequestEntityTooLarge && rec.Code != http.StatusBadRequest {
+			t.Errorf("update: status %d, want it refused; body: %s", rec.Code, rec.Body.String())
+		}
+		if n := e.count(`SELECT count(*) FROM requests`); n != before+1 {
+			t.Errorf("%d requests stored, want only the small one", n-before)
+		}
+		if n := e.count(`SELECT count(*) FROM requests WHERE id::text = $1 AND body = 'kept'`, d.ID); n != 1 {
+			t.Error("the refused update changed the stored request")
+		}
+	})
+	t.Run("an id that does not exist", func(t *testing.T) {
+		const missing = "/api/requests/00000000-0000-0000-0000-000000000000"
+		want(t, e.call(owner, "GET", missing, nil), http.StatusNotFound)
+		want(t, e.call(owner, "PUT", missing, map[string]any{"name": "x"}), http.StatusNotFound)
+		want(t, e.call(owner, "POST", missing+"/send", nil), http.StatusNotFound)
+		want(t, e.call(owner, "GET", "/api/requests/not-a-uuid", nil), http.StatusNotFound)
+	})
+}
+
+func TestRequestTooBigCountsFormFieldsAndTheBodyFile(t *testing.T) {
+	limit := maxRequestFile * 4 / 3 // base64 length of 10 MB
+	atLimit := strings.Repeat("A", limit)
+	cases := []struct {
+		name string
+		doc  requestDoc
+		big  bool
+	}{
+		{"nothing", requestDoc{}, false},
+		{"exactly the limit", requestDoc{BodyFile: &runner.File{Data: atLimit}}, false},
+		{"body file over", requestDoc{BodyFile: &runner.File{Data: atLimit + "A"}}, true},
+		{"fields and file together over", requestDoc{BodyFile: &runner.File{Data: atLimit[:limit/2]},
+			FormData: []runner.FormField{{Value: atLimit[limit/2:]}, {Value: "A"}}}, true},
+	}
+	for _, c := range cases {
+		if got := requestTooBig(&c.doc); got != c.big {
+			t.Errorf("%s: requestTooBig = %v, want %v", c.name, got, c.big)
+		}
+	}
+}
+
+// The error text promises 10 MB of files, but readJSON caps every JSON body
+// at 5 MB, so a 6 MB file is refused as "Invalid JSON: http: request body
+// too large". Found while writing the tests for #68.
+func TestRequestTakesAFileUnderTenMB(t *testing.T) {
+	t.Skip("expected to fail: a file between about 3.7 MB and 10 MB is refused by the 5 MB JSON body cap (issue #87, found in #68); remove this skip when #87 is fixed")
+	e, _, owner := oneWorkspace(t)
+	six := requestDoc{Name: "six", BodyFile: &runner.File{Data: strings.Repeat("A", 6<<20*4/3)}}
+	want(t, e.call(owner, "POST", "/api/requests", six), http.StatusCreated)
+}
+
+// target records what the runner sent.
+type target struct {
+	*httptest.Server
+	mu   sync.Mutex
+	urls []string
+	auth []string
+}
+
+func newTarget(t *testing.T) *target {
+	tg := &target{}
+	tg.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tg.mu.Lock()
+		tg.urls = append(tg.urls, r.URL.RequestURI())
+		tg.auth = append(tg.auth, r.Header.Get("Authorization"))
+		tg.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(tg.Close)
+	return tg
+}
+
+type sendOut struct {
+	Result      runner.Result `json:"result"`
+	HistoryID   string        `json:"historyId"`
+	Environment string        `json:"environment"`
+}
+
+func TestSendRequest(t *testing.T) {
+	e, ws, owner := oneWorkspace(t)
+	tg := newTarget(t)
+
+	var env struct{ ID string }
+	decode(t, e.call(owner, "POST", "/api/environments", map[string]any{"name": "Staging"}), http.StatusCreated, &env)
+	want(t, e.call(owner, "PUT", "/api/environments/"+env.ID+"/variables", []map[string]any{
+		{"key": "base_url", "value": tg.URL, "enabled": true},
+		{"key": "secret_key", "value": "tok-12345678", "kind": "secret", "enabled": true},
+	}), http.StatusOK)
+
+	var d requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{
+		"name": "List users", "url": "{{base_url}}/v1/users",
+		"params": []map[string]any{{"key": "limit", "value": "20", "enabled": true}, {"key": "off", "value": "1", "enabled": false}},
+		"auth":   map[string]any{"type": "bearer", "token": "{{secret_key}}"},
+	}), http.StatusCreated, &d)
+
+	var out sendOut
+	decode(t, e.call(owner, "POST", "/api/requests/"+d.ID+"/send", nil), http.StatusOK, &out)
+	if out.Result.Status != 200 || out.Result.Body != `{"ok":true}` || out.Environment != "Staging" || out.Result.Error != "" {
+		t.Fatalf("result: %+v", out)
+	}
+	if len(tg.urls) != 1 || tg.urls[0] != "/v1/users?limit=20" {
+		t.Errorf("the target got %v, want one call to /v1/users?limit=20", tg.urls)
+	}
+	if tg.auth[0] != "Bearer tok-12345678" {
+		t.Errorf("the target got Authorization %q, want the decrypted secret", tg.auth[0])
+	}
+	// The secret is not shown back, in the answer or in history.
+	if raw, _ := json.Marshal(out); strings.Contains(string(raw), "tok-12345678") {
+		t.Errorf("the response shows the secret: %s", raw)
+	}
+	var stored string
+	e.scan(&stored, `SELECT req_headers::text || res_body FROM history WHERE id::text = $1 AND workspace_id::text = $2`, out.HistoryID, ws)
+	if strings.Contains(stored, "tok-12345678") {
+		t.Errorf("history stores the secret: %s", stored)
+	}
+
+	// An unsaved draft is what gets sent, and it changes nothing stored.
+	decode(t, e.call(owner, "POST", "/api/requests/"+d.ID+"/send", map[string]any{
+		"draft": map[string]any{"name": "List users", "method": "GET", "url": tg.URL + "/draft", "auth": map[string]any{"type": "none"}},
+	}), http.StatusOK, &out)
+	if got := tg.urls[len(tg.urls)-1]; got != "/draft" {
+		t.Errorf("the draft was not what was sent: %s", got)
+	}
+	var again requestDoc
+	decode(t, e.call(owner, "GET", "/api/requests/"+d.ID, nil), http.StatusOK, &again)
+	if again.URL != "{{base_url}}/v1/users" {
+		t.Errorf("sending a draft changed the saved request: %q", again.URL)
+	}
+
+	var history []struct{ ID, Method, URL string }
+	decode(t, e.call(owner, "GET", "/api/history", nil), http.StatusOK, &history)
+	if len(history) != 2 {
+		t.Errorf("history has %d entries, want 2", len(history))
+	}
+}
+
+func TestSendLeavesOutASecretItCannotDecrypt(t *testing.T) {
+	e, ws, owner := oneWorkspace(t)
+	tg := newTarget(t)
+	var env struct{ ID string }
+	decode(t, e.call(owner, "POST", "/api/environments", map[string]any{"name": "Staging"}), http.StatusCreated, &env)
+	want(t, e.call(owner, "PUT", "/api/environments/"+env.ID+"/variables", []map[string]any{
+		{"key": "api_token", "value": "tok-12345678", "kind": "secret", "enabled": true},
+	}), http.StatusOK)
+	var d requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{"url": tg.URL + "/x"}), http.StatusCreated, &d)
+
+	e.bao.DropKey(transitKey(ws)) // what a dev-mode OpenBao restart does
+	var out sendOut
+	decode(t, e.call(owner, "POST", "/api/requests/"+d.ID+"/send", nil), http.StatusOK, &out)
+	if out.Result.Status != 200 || !strings.Contains(out.Result.ScriptError, "Couldn't decrypt api_token") {
+		t.Errorf("status %d, scriptError %q", out.Result.Status, out.Result.ScriptError)
+	}
+}
+
+// Issue #57: a query parameter that is in both the URL and the Params rows
+// went out twice. Fixed by pull request #60.
+func TestSendQueryParamOnceWhenURLAndParamsBothHaveIt(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	tg := newTarget(t)
+	var d requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{
+		"url": tg.URL + "/v1/users?limit=20&role=admin",
+		"params": []map[string]any{
+			{"key": "limit", "value": "20", "enabled": true},
+			{"key": "role", "value": "admin", "enabled": true},
+			{"key": "cursor", "value": "{{next_cursor}}", "enabled": false},
+		},
+	}), http.StatusCreated, &d)
+	want(t, e.call(owner, "POST", "/api/requests/"+d.ID+"/send", nil), http.StatusOK)
+	if len(tg.urls) != 1 || tg.urls[0] != "/v1/users?limit=20&role=admin" {
+		t.Errorf("the target got %v, want /v1/users?limit=20&role=admin once", tg.urls)
+	}
+}

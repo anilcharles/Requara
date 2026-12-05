@@ -95,6 +95,9 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, speklo]
     defaults: { run: { working-directory: server/api } }
+    env:
+      # The throwaway Postgres of this run; the last step removes exactly this one.
+      PG_CONTAINER: requara-ci-pg-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Keep the Mac awake during this job
         run: caffeinate -i -t 3600 >/dev/null 2>&1 &
@@ -105,7 +108,54 @@ jobs:
           cache: false # modules and the build cache are already on the runner's disk
       - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
-      - run: go test ./...
+      # The database tests need a real Postgres. It is a throwaway: no volume,
+      # a name unique to this run, a free port Docker picks on 127.0.0.1.
+      # If a runner dies mid-job, the last step never runs and its container
+      # stays. Remove those: only names starting with requara-ci-pg-, and only
+      # ones created more than 60 minutes ago (the job's limit is 20), because
+      # the other runner on this Mac may be using a younger one right now.
+      - name: Remove throwaway Postgres containers left by dead runs
+        run: |
+          now="$(date -u +%s)"
+          docker ps -a --filter 'name=^/?requara-ci-pg-' --format '{{.Names}}' | while read -r name; do
+            case "$name" in requara-ci-pg-*) ;; *) continue ;; esac
+            created="$(docker inspect -f '{{.Created}}' "$name" 2>/dev/null | cut -c1-19)"
+            # BSD date (macOS) first, then GNU date. An unreadable date removes nothing.
+            at="$(date -j -u -f '%Y-%m-%dT%H:%M:%S' "$created" +%s 2>/dev/null || date -u -d "${created}Z" +%s 2>/dev/null || true)"
+            case "$at" in ''|*[!0-9]*) echo "skipping $name: cannot read its creation time"; continue ;; esac
+            if [ $((now - at)) -gt 3600 ]; then
+              echo "removing $name, created $created UTC"
+              docker rm -f -v "$name" || true
+            else
+              echo "keeping $name, created $created UTC (under 60 minutes old)"
+            fi
+          done
+      - name: Start a throwaway Postgres for the tests
+        run: |
+          docker run -d --name "$PG_CONTAINER" \
+            -e POSTGRES_USER=requara -e POSTGRES_PASSWORD=requara -e POSTGRES_DB=requara \
+            -p 127.0.0.1::5432 postgres:17
+          for i in $(seq 1 60); do
+            # The image starts Postgres once to set it up, then again for real:
+            # only a connection over TCP proves the second start.
+            if docker exec "$PG_CONTAINER" pg_isready -q -h 127.0.0.1 -U requara; then ready=1; break; fi
+            sleep 1
+          done
+          test -n "${ready:-}" || { docker logs "$PG_CONTAINER"; exit 1; }
+          port="$(docker port "$PG_CONTAINER" 5432/tcp | head -n 1 | sed 's/.*://')"
+          test -n "$port"
+          echo "REQUARA_TEST_DATABASE_URL=postgres://requara:requara@127.0.0.1:${port}/requara?sslmode=disable" >> "$GITHUB_ENV"
+      - name: go test (a missing database fails here, it does not skip)
+        env:
+          REQUARA_TEST_DATABASE_REQUIRED: "1"
+        run: go test ./...
+      - run: go test -race ./internal/events/... ./internal/jobs/...
+        env:
+          REQUARA_TEST_DATABASE_REQUIRED: "1"
+      - name: Remove the throwaway Postgres
+        if: always()
+        # Only the container this run started, by its exact name.
+        run: docker rm -f -v "$PG_CONTAINER" || true
 
   web:
     name: Server web UI (React)
