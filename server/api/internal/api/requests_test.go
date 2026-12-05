@@ -1,11 +1,14 @@
 package api
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -178,22 +181,61 @@ func TestRequestRefusals(t *testing.T) {
 	})
 	t.Run("files over the limit", func(t *testing.T) {
 		before := e.count(`SELECT count(*) FROM requests`)
-		big := requestDoc{Name: "big", BodyFile: &runner.File{Data: strings.Repeat("A", maxRequestFile*4/3+1)}}
-		// Today the 5 MB cap on any JSON body answers first (400), before
-		// the 10 MB file check (413) can; see TestRequestTakesAFileUnderTenMB.
-		if rec := e.call(owner, "POST", "/api/requests", big); rec.Code != http.StatusRequestEntityTooLarge && rec.Code != http.StatusBadRequest {
-			t.Errorf("create: status %d, want it refused; body: %s", rec.Code, rec.Body.String())
-		}
 		var d requestDoc
 		decode(t, e.call(owner, "POST", "/api/requests", map[string]any{"name": "small", "body": "kept"}), http.StatusCreated, &d)
-		if rec := e.call(owner, "PUT", "/api/requests/"+d.ID, big); rec.Code != http.StatusRequestEntityTooLarge && rec.Code != http.StatusBadRequest {
-			t.Errorf("update: status %d, want it refused; body: %s", rec.Code, rec.Body.String())
+		for name, big := range map[string]requestDoc{
+			"body file":   {Name: "big", BodyFile: &runner.File{Data: base64Of(maxRequestFile + 1)}},
+			"form fields": {Name: "big", FormData: []runner.FormField{{Key: "a", Type: "file", Value: base64Of(maxRequestFile / 2)}, {Key: "b", Type: "file", Value: base64Of(maxRequestFile/2 + 1)}}},
+		} {
+			for what, rec := range map[string]*httptest.ResponseRecorder{
+				"create": e.call(owner, "POST", "/api/requests", big),
+				"update": e.call(owner, "PUT", "/api/requests/"+d.ID, big),
+				"send":   e.call(owner, "POST", "/api/requests/"+d.ID+"/send", map[string]any{"draft": big}),
+			} {
+				// Not want(): it would print megabytes of body on a failure.
+				if rec.Code != http.StatusRequestEntityTooLarge || errorOf(rec) != "Files in a request can be up to 10 MB in total" {
+					t.Errorf("%s, %s: status %d, error %q; want 413", what, name, rec.Code, errorOf(rec))
+				}
+			}
 		}
 		if n := e.count(`SELECT count(*) FROM requests`); n != before+1 {
 			t.Errorf("%d requests stored, want only the small one", n-before)
 		}
 		if n := e.count(`SELECT count(*) FROM requests WHERE id::text = $1 AND body = 'kept'`, d.ID); n != 1 {
-			t.Error("the refused update changed the stored request")
+			t.Error("a refused update changed the stored request")
+		}
+		if n := e.count(`SELECT count(*) FROM history`); n != 0 {
+			t.Errorf("%d refused sends were run", n)
+		}
+	})
+	t.Run("a body over the cap", func(t *testing.T) {
+		before := e.count(`SELECT count(*) FROM requests`)
+		var d requestDoc
+		decode(t, e.call(owner, "POST", "/api/requests", map[string]any{"name": "small"}), http.StatusCreated, &d)
+		// Over the cap for a request with files (16 MB), in a field that the file check does not count.
+		huge := map[string]any{"name": "huge", "body": strings.Repeat("A", maxRequestBody)}
+		for what, rec := range map[string]*httptest.ResponseRecorder{
+			"create": e.call(owner, "POST", "/api/requests", huge),
+			"update": e.call(owner, "PUT", "/api/requests/"+d.ID, huge),
+			"send":   e.call(owner, "POST", "/api/requests/"+d.ID+"/send", map[string]any{"draft": huge}),
+		} {
+			want(t, rec, http.StatusRequestEntityTooLarge)
+			if errorOf(rec) != "The request is too large: it can be up to 16 MB" {
+				t.Errorf("%s: error = %q", what, errorOf(rec))
+			}
+		}
+		if n := e.count(`SELECT count(*) FROM requests`); n != before+1 {
+			t.Errorf("%d requests stored, want only the small one", n-before)
+		}
+	})
+	t.Run("other endpoints keep the 5 MB cap", func(t *testing.T) {
+		rec := e.call(owner, "POST", "/api/collections", map[string]any{"name": strings.Repeat("A", maxJSONBody)})
+		want(t, rec, http.StatusRequestEntityTooLarge)
+		if errorOf(rec) != "The request is too large: it can be up to 5 MB" {
+			t.Errorf("error = %q", errorOf(rec))
+		}
+		if n := e.count(`SELECT count(*) FROM collections WHERE length(name) > 1000`); n != 0 {
+			t.Errorf("%d oversized collections stored", n)
 		}
 	})
 	t.Run("an id that does not exist", func(t *testing.T) {
@@ -205,35 +247,123 @@ func TestRequestRefusals(t *testing.T) {
 	})
 }
 
+// base64Of is what the web sends for a file of n bytes: padded base64.
+func base64Of(n int) string {
+	return base64.StdEncoding.EncodeToString(make([]byte, n))
+}
+
 func TestRequestTooBigCountsFormFieldsAndTheBodyFile(t *testing.T) {
-	limit := maxRequestFile * 4 / 3 // base64 length of 10 MB
-	atLimit := strings.Repeat("A", limit)
+	ten := base64Of(maxRequestFile) // 13,981,016 characters, two of them padding
+	if len(ten) != 13981016 || !strings.HasSuffix(ten, "A==") {
+		t.Fatalf("base64 of 10 MB: %d characters ending %q", len(ten), ten[len(ten)-2:])
+	}
+	half := base64Of(maxRequestFile / 2)
 	cases := []struct {
 		name string
 		doc  requestDoc
 		big  bool
 	}{
 		{"nothing", requestDoc{}, false},
-		{"exactly the limit", requestDoc{BodyFile: &runner.File{Data: atLimit}}, false},
-		{"body file over", requestDoc{BodyFile: &runner.File{Data: atLimit + "A"}}, true},
-		{"fields and file together over", requestDoc{BodyFile: &runner.File{Data: atLimit[:limit/2]},
-			FormData: []runner.FormField{{Value: atLimit[limit/2:]}, {Value: "A"}}}, true},
+		{"exactly 10 MB", requestDoc{BodyFile: &runner.File{Data: ten}}, false},
+		{"exactly 10 MB, unpadded", requestDoc{BodyFile: &runner.File{Data: strings.TrimRight(ten, "=")}}, false},
+		{"one byte over", requestDoc{BodyFile: &runner.File{Data: base64Of(maxRequestFile + 1)}}, true},
+		{"one byte over, unpadded", requestDoc{BodyFile: &runner.File{Data: strings.TrimRight(base64Of(maxRequestFile+1), "=")}}, true},
+		{"fields and file together at 10 MB", requestDoc{BodyFile: &runner.File{Data: half},
+			FormData: []runner.FormField{{Value: base64Of(maxRequestFile/2 - 1)}, {Value: base64Of(1)}}}, false},
+		{"fields and file together over", requestDoc{BodyFile: &runner.File{Data: half},
+			FormData: []runner.FormField{{Value: half}, {Value: base64Of(1)}}}, true},
 	}
 	for _, c := range cases {
 		if got := requestTooBig(&c.doc); got != c.big {
 			t.Errorf("%s: requestTooBig = %v, want %v", c.name, got, c.big)
 		}
 	}
+	for n := 0; n < 50; n++ {
+		padded := base64Of(n)
+		if got := base64Bytes(padded); got != n {
+			t.Errorf("base64Bytes of %d padded bytes = %d", n, got)
+		}
+		if got := base64Bytes(strings.TrimRight(padded, "=")); got != n {
+			t.Errorf("base64Bytes of %d unpadded bytes = %d", n, got)
+		}
+	}
 }
 
-// The error text promises 10 MB of files, but readJSON caps every JSON body
-// at 5 MB, so a 6 MB file is refused as "Invalid JSON: http: request body
-// too large". Found while writing the tests for #68.
-func TestRequestTakesAFileUnderTenMB(t *testing.T) {
-	t.Skip("expected to fail: a file between about 3.7 MB and 10 MB is refused by the 5 MB JSON body cap (issue #87, found in #68); remove this skip when #87 is fixed")
+// A file of exactly 10 MB, which the web allows, is 13,981,016 base64
+// characters with its padding: the server must take it, and refuse one byte more.
+func TestRequestTakesAFileOfExactlyTenMB(t *testing.T) {
 	e, _, owner := oneWorkspace(t)
-	six := requestDoc{Name: "six", BodyFile: &runner.File{Data: strings.Repeat("A", 6<<20*4/3)}}
-	want(t, e.call(owner, "POST", "/api/requests", six), http.StatusCreated)
+	var received atomic.Int64
+	tg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, _ := io.Copy(io.Discard, r.Body)
+		received.Store(n)
+	}))
+	t.Cleanup(tg.Close)
+	doc := func(n int) requestDoc {
+		return requestDoc{Name: "ten", Method: "POST", URL: tg.URL + "/upload", BodyMode: "binary",
+			BodyFile: &runner.File{Name: "ten.bin", Data: base64Of(n)}}
+	}
+	ten, over := doc(maxRequestFile), doc(maxRequestFile+1)
+
+	var d, loaded requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", ten), http.StatusCreated, &d)
+	decode(t, e.call(owner, "PUT", "/api/requests/"+d.ID, ten), http.StatusOK, &loaded)
+	if loaded.BodyFile == nil || len(loaded.BodyFile.Data) != len(ten.BodyFile.Data) {
+		t.Fatal("the 10 MB file was not stored whole")
+	}
+	var out sendOut
+	decode(t, e.call(owner, "POST", "/api/requests/"+d.ID+"/send", map[string]any{"draft": ten}), http.StatusOK, &out)
+	if out.Result.Status != http.StatusOK || received.Load() != maxRequestFile {
+		t.Errorf("send with a 10 MB file: status %d, error %q, %d bytes reached the target", out.Result.Status, out.Result.Error, received.Load())
+	}
+
+	for what, rec := range map[string]*httptest.ResponseRecorder{
+		"create": e.call(owner, "POST", "/api/requests", over),
+		"update": e.call(owner, "PUT", "/api/requests/"+d.ID, over),
+		"send":   e.call(owner, "POST", "/api/requests/"+d.ID+"/send", map[string]any{"draft": over}),
+	} {
+		if rec.Code != http.StatusRequestEntityTooLarge || errorOf(rec) != filesTooBig {
+			t.Errorf("%s with 10 MB and one byte: status %d, error %q; want 413", what, rec.Code, errorOf(rec))
+		}
+	}
+}
+
+// Files travel as base64 inside the JSON body, so the body cap must leave
+// room for the 10 MB of files the server promises (issue #87).
+func TestRequestTakesFilesUpToTenMB(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	var received atomic.Int64 // bytes of the upload that reached the target
+	tg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n, _ := io.Copy(io.Discard, r.Body)
+		received.Store(n)
+	}))
+	t.Cleanup(tg.Close)
+	six := requestDoc{Name: "six", Method: "POST", URL: tg.URL + "/upload", BodyMode: "binary",
+		BodyFile: &runner.File{Name: "six.bin", Data: strings.Repeat("A", 6<<20*4/3)}}
+	var d, loaded requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", six), http.StatusCreated, &d)
+	decode(t, e.call(owner, "GET", "/api/requests/"+d.ID, nil), http.StatusOK, &loaded)
+	if loaded.BodyFile == nil || len(loaded.BodyFile.Data) != len(six.BodyFile.Data) {
+		t.Fatal("the 6 MB file was not stored whole")
+	}
+
+	// Exactly 10 MB, split over a form field and the body file.
+	half := base64Of(maxRequestFile / 2)
+	ten := six
+	ten.BodyFile = &runner.File{Name: "half.bin", Data: half}
+	ten.FormData = []runner.FormField{{Key: "file", Type: "file", FileName: "half.bin", Value: half, Enabled: true}}
+	want(t, e.call(owner, "POST", "/api/requests", ten), http.StatusCreated)
+	decode(t, e.call(owner, "PUT", "/api/requests/"+d.ID, ten), http.StatusOK, &loaded)
+	if len(loaded.FormData) != 1 || len(loaded.FormData[0].Value) != len(half) || loaded.BodyFile == nil || len(loaded.BodyFile.Data) != len(half) {
+		t.Error("the update did not store 10 MB of files whole")
+	}
+
+	// The editor sends its unsaved request, files included, as the draft.
+	var out sendOut
+	decode(t, e.call(owner, "POST", "/api/requests/"+d.ID+"/send", map[string]any{"draft": six}), http.StatusOK, &out)
+	if out.Result.Status != http.StatusOK || received.Load() != 6<<20 {
+		t.Errorf("send with a 6 MB file in the draft: status %d, error %q, %d bytes reached the target", out.Result.Status, out.Result.Error, received.Load())
+	}
 }
 
 // target records what the runner sent.

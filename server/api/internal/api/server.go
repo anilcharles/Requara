@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -442,9 +443,24 @@ func httpError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
 
+// maxJSONBody caps a JSON request body. Endpoints that take a request with
+// files in it use maxRequestBody (requests.go) instead.
+const maxJSONBody = 5 << 20
+
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 5<<20))
+	return readJSONLimit(w, r, v, maxJSONBody)
+}
+
+// readJSONLimit decodes a JSON body of at most max bytes. A longer body is
+// answered with 413, anything else that does not decode with 400.
+func readJSONLimit(w http.ResponseWriter, r *http.Request, v any, max int64) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, max))
 	if err := dec.Decode(v); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			httpError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("The request is too large: it can be up to %d MB", max>>20))
+			return false
+		}
 		httpError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
 		return false
 	}
