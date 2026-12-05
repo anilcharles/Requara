@@ -253,9 +253,27 @@ pub struct LocalResponse {
     pub body: String,
 }
 
-/// Sends the request from this machine. `{{variables}}` are sent as written:
-/// environments live on the organization's server.
-pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
+/// The Params rows to add to `url`: enabled, with a key, and not already in the
+/// URL's own query with the same key and value (compared decoded, so `a%20b`
+/// in the URL is the row value `a b`). A key repeated with another value, or
+/// repeated only within the rows, is kept as written. Sending and the code
+/// snippets both use this, so a snippet shows what is really sent.
+pub fn params_to_add<'a>(url: &str, params: &'a [Kv]) -> Vec<&'a Kv> {
+    let before_fragment = url.split('#').next().unwrap_or_default();
+    let query = before_fragment.split_once('?').map_or("", |(_, q)| q);
+    let carried: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
+        .into_owned()
+        .collect();
+    params
+        .iter()
+        .filter(|p| p.enabled && !p.key.is_empty())
+        .filter(|p| !carried.iter().any(|(k, v)| *k == p.key && *v == p.value))
+        .collect()
+}
+
+/// The URL a request is sent to: its own URL, then the Params rows the URL's
+/// query doesn't already carry, then the query API key.
+fn send_url(req: &RequestDoc) -> Result<url::Url> {
     let raw = req.url.trim();
     if raw.is_empty() {
         bail!("Enter a URL to send the request to.");
@@ -266,13 +284,20 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
         format!("https://{raw}")
     };
     let mut url = url::Url::parse(&raw).with_context(|| format!("{raw} isn't a valid URL"))?;
-    for p in req.params.iter().filter(|p| p.enabled && !p.key.is_empty()) {
+    for p in params_to_add(&raw, &req.params) {
         url.query_pairs_mut().append_pair(&p.key, &p.value);
     }
     if req.auth.kind == "apikey" && req.auth.location == "query" && !req.auth.key.is_empty() {
         url.query_pairs_mut()
             .append_pair(&req.auth.key, &req.auth.value);
     }
+    Ok(url)
+}
+
+/// Sends the request from this machine. `{{variables}}` are sent as written:
+/// environments live on the organization's server.
+pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
+    let url = send_url(req)?;
 
     let method = reqwest::Method::from_bytes(req.method.as_bytes()).context("unknown method")?;
     // The request's own Settings tab.
@@ -455,6 +480,101 @@ mod tests {
         assert_eq!(res.status, 201);
         assert!(res.headers.iter().any(|(k, v)| k == "x-test" && v == "yes"));
         assert_eq!(res.body, "{\n  \"ok\": true\n}");
+    }
+
+    fn sent(url: &str, params: Vec<Kv>) -> String {
+        send_url(&RequestDoc {
+            url: url.into(),
+            params,
+            ..RequestDoc::new_local("t")
+        })
+        .unwrap()
+        .to_string()
+    }
+
+    #[test]
+    fn a_param_the_url_already_carries_is_sent_once() {
+        assert_eq!(
+            sent(
+                "https://api.acme.dev/v1/users?limit=20&role=admin",
+                vec![kv("limit", "20", true), kv("role", "admin", true)]
+            ),
+            "https://api.acme.dev/v1/users?limit=20&role=admin"
+        );
+        // Compared decoded: `a%20b` in the URL is the row value `a b`.
+        assert_eq!(
+            sent("https://x.test/?q=a%20b", vec![kv("q", "a b", true)]),
+            "https://x.test/?q=a%20b"
+        );
+    }
+
+    #[test]
+    fn a_param_repeated_with_another_value_is_sent_as_written() {
+        assert_eq!(
+            sent("https://x.test/?tag=a", vec![kv("tag", "b", true)]),
+            "https://x.test/?tag=a&tag=b"
+        );
+        // Repeated only within the rows, or only within the URL.
+        assert_eq!(
+            sent(
+                "https://x.test/",
+                vec![kv("tag", "a", true), kv("tag", "a", true)]
+            ),
+            "https://x.test/?tag=a&tag=a"
+        );
+        assert_eq!(
+            sent("https://x.test/?tag=a&tag=a", vec![]),
+            "https://x.test/?tag=a&tag=a"
+        );
+    }
+
+    #[test]
+    fn a_row_the_url_lacks_is_added() {
+        assert_eq!(
+            sent("https://x.test/users", vec![kv("limit", "20", true)]),
+            "https://x.test/users?limit=20"
+        );
+        assert_eq!(
+            sent("https://x.test/users?a=1", vec![kv("limit", "20", true)]),
+            "https://x.test/users?a=1&limit=20"
+        );
+    }
+
+    #[test]
+    fn a_query_only_in_the_url_is_sent_unchanged() {
+        assert_eq!(
+            sent("https://x.test/users?limit=20&role=admin", vec![]),
+            "https://x.test/users?limit=20&role=admin"
+        );
+    }
+
+    #[test]
+    fn disabled_and_keyless_rows_are_ignored() {
+        assert_eq!(
+            sent(
+                "https://x.test/users?limit=20",
+                vec![kv("off", "x", false), kv("", "y", true)]
+            ),
+            "https://x.test/users?limit=20"
+        );
+    }
+
+    #[test]
+    fn the_query_api_key_is_still_added() {
+        let url = send_url(&RequestDoc {
+            url: "https://x.test/?limit=20".into(),
+            params: vec![kv("limit", "20", true)],
+            auth: Auth {
+                kind: "apikey".into(),
+                location: "query".into(),
+                key: "api_key".into(),
+                value: "abc".into(),
+                ..Default::default()
+            },
+            ..RequestDoc::new_local("t")
+        })
+        .unwrap();
+        assert_eq!(url.as_str(), "https://x.test/?limit=20&api_key=abc");
     }
 
     #[test]
