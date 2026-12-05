@@ -1,0 +1,90 @@
+# What the end-to-end scripts need next to the server in CI's kind cluster:
+# Mailpit (email links), Keycloak with the realm "acme" (ConfigMap
+# "keycloak-realm", made by ci/kind-e2e.sh from ci/e2e-realm.py), and a pod to
+# run the scripts in. All of it lives in the run's namespace and goes with it.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: mailpit }
+spec:
+  selector: { matchLabels: { app: mailpit } }
+  template:
+    metadata: { labels: { app: mailpit } }
+    spec:
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.27
+          ports: [{ containerPort: 1025 }, { containerPort: 8025 }]
+          readinessProbe: { tcpSocket: { port: 1025 }, periodSeconds: 2 }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 96Mi }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: mailpit }
+spec:
+  selector: { app: mailpit }
+  ports: [{ name: smtp, port: 1025 }, { name: http, port: 8025 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: keycloak }
+spec:
+  selector: { matchLabels: { app: keycloak } }
+  template:
+    metadata: { labels: { app: keycloak } }
+    spec:
+      containers:
+        - name: keycloak
+          # Same version as dev/docker-compose.yml. Its own file database: the
+          # realm is imported at every start and nothing has to be kept.
+          image: quay.io/keycloak/keycloak:26.4
+          args: [start-dev, --import-realm]
+          env:
+            - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin }
+            - { name: KC_BOOTSTRAP_ADMIN_PASSWORD, value: admin }
+            # The one address everyone uses: the server and the test pod.
+            - { name: KC_HOSTNAME, value: "http://keycloak:8080" }
+            - { name: KC_HEALTH_ENABLED, value: "true" }
+            - { name: JAVA_OPTS_KC_HEAP, value: "-Xms128m -Xmx384m" }
+          ports: [{ containerPort: 8080 }, { containerPort: 9000 }]
+          readinessProbe:
+            httpGet: { path: /health/ready, port: 9000 }
+            periodSeconds: 3
+            failureThreshold: 100
+          resources:
+            requests: { cpu: 100m, memory: 384Mi }
+            limits: { memory: 768Mi }
+          volumeMounts: [{ name: realm, mountPath: /opt/keycloak/data/import, readOnly: true }]
+      volumes:
+        - name: realm
+          configMap: { name: keycloak-realm }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: keycloak }
+spec:
+  selector: { app: keycloak }
+  ports: [{ name: http, port: 8080 }]
+---
+# The scripts are copied in and run with "kubectl exec".
+apiVersion: v1
+kind: Pod
+metadata: { name: e2e, labels: { app: e2e } }
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+    - name: e2e
+      image: python:3.12-slim-bookworm
+      command: [sleep, infinity]
+      env:
+        - name: POD_IP
+          valueFrom: { fieldRef: { fieldPath: status.podIP } }
+        - { name: PYTHONUNBUFFERED, value: "1" }
+        - { name: REQUARA_E2E_MAILPIT, value: "http://mailpit:8025" }
+        - { name: REQUARA_E2E_KEYCLOAK, value: "http://keycloak:8080" }
+        # e2e_parity.py's fake provider, echo API and proxy listen here.
+        - { name: REQUARA_E2E_FAKE_HOST, value: "$(POD_IP)" }
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 256Mi }

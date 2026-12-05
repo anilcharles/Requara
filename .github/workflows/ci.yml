@@ -7,7 +7,8 @@ name: CI
 #        ├─ Server API (Go) ──┐
 #        ├─ Server web UI ────┴─ Docker image (one image: Go serves the API and the UI)
 #        ├─ Desktop (macOS)
-#        └─ Helm chart (GitHub-hosted Linux: lint, then install into a kind cluster)
+#        └─ Helm chart (GitHub-hosted Linux: lint, install into a kind cluster,
+#                       then the end-to-end scripts against that install)
 #
 # A leaked secret or a vulnerable dependency stops everything; an image is
 # only built from code whose checks passed. Jobs from pull requests
@@ -229,8 +230,11 @@ jobs:
 
   # The Helm chart, installed for real: build the image from this commit, start
   # a kind cluster, install the chart with its bundled Postgres, OpenBao and
-  # S3, and check the server answers. Runs on a GitHub-hosted Linux machine
-  # (Kubernetes in Docker needs Linux), in parallel with the jobs on the Mac.
+  # S3, check the server answers, then run the end-to-end scripts in
+  # dev/scripts against it from a pod next to the server, with a Keycloak and
+  # a Mailpit beside them. Runs on a GitHub-hosted Linux machine (Kubernetes
+  # in Docker needs Linux), in parallel with the jobs on the Mac. The steps
+  # are in server/deploy/helm/requara/ci/kind-e2e.sh.
   helm:
     name: Helm chart
     timeout-minutes: 30
@@ -244,6 +248,12 @@ jobs:
         run: |
           helm lint server/deploy/helm/requara
           helm lint server/deploy/helm/requara -f server/deploy/helm/requara/ci/kind-values.yaml
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          cluster_name: requara
+      # Before the image build, so their images are pulled and Keycloak starts meanwhile.
+      - name: Start Mailpit, Keycloak and the test pod
+        run: server/deploy/helm/requara/ci/kind-e2e.sh stack
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - name: Build the image from this commit
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
@@ -253,40 +263,22 @@ jobs:
           tags: requara:ci
           cache-from: type=gha,scope=helm-ci
           cache-to: type=gha,mode=max,scope=helm-ci
-      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
-        with:
-          cluster_name: requara
       - name: Install the chart
-        run: |
-          kind load docker-image requara:ci --name requara
-          kubectl create namespace requara
-          # Email sign-in needs an SMTP server: Mailpit, like in development.
-          kubectl -n requara create deployment mailpit --image=axllent/mailpit:v1.27 --port=1025
-          kubectl -n requara expose deployment mailpit --port=1025
-          helm install requara server/deploy/helm/requara -n requara \
-            -f server/deploy/helm/requara/ci/kind-values.yaml \
-            --set image.repository=requara --set image.tag=ci --set image.pullPolicy=Never \
-            --wait --timeout 10m
+        run: server/deploy/helm/requara/ci/kind-e2e.sh install
       - name: The server answers
-        run: |
-          kubectl -n requara port-forward svc/requara 8080:80 > /tmp/port-forward.log 2>&1 &
-          for _ in $(seq 1 30); do curl -sf http://localhost:8080/healthz >/dev/null && break; sleep 2; done
-          curl -sf http://localhost:8080/api/version | tee /tmp/version.json
-          grep -q '"name":"requara"' /tmp/version.json
-          curl -sf -o /dev/null http://localhost:8080/
-          curl -sf http://localhost:8080/auth/providers | grep -q '"id":"email"'
+        run: server/deploy/helm/requara/ci/kind-e2e.sh answers
       - name: OpenBao unseals itself after a restart
-        run: |
-          kubectl -n requara delete pod requara-openbao-0 --wait=true
-          kubectl -n requara wait --for=condition=Ready pod/requara-openbao-0 --timeout=180s
-          kubectl -n requara rollout restart deployment/requara
-          kubectl -n requara rollout status deployment/requara --timeout=180s
+        run: server/deploy/helm/requara/ci/kind-e2e.sh openbao
+      # For requara-cli, which e2e_collections.py runs.
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/api/go.mod
+          cache-dependency-path: server/api/go.sum
+      - name: End-to-end scripts (admin, parity, collections)
+        run: server/deploy/helm/requara/ci/kind-e2e.sh e2e
       - name: What went wrong
         if: failure()
-        run: |
-          kubectl -n requara get pods -o wide || true
-          kubectl -n requara describe pods | tail -n 80 || true
-          for p in $(kubectl -n requara get pods -o name); do echo "== $p"; kubectl -n requara logs "$p" --tail=40 || true; done
+        run: server/deploy/helm/requara/ci/kind-e2e.sh debug
 
   # The runner is a Mac, so CI builds the macOS desktop app. Windows and Linux
   # installers are built at release time (release.yml).
