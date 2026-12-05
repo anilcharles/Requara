@@ -1,3 +1,5 @@
+<p align="center"><img src="branding/requara-icon.svg" alt="Requara icon" width="96" height="96"></p>
+
 # Requara
 
 ![Requara's web request page in dark mode: the List users request in the Users API collection, with its query parameters on the left and the JSON response on the right](docs/screenshots/web-dark.png)
