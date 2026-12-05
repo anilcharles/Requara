@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/anilcharles/Requara/compare/server-v0.1.5...server-v0.1.6) (2026-12-05)
+
+
+### Bug Fixes
+
+* **web:** long menus scroll and stay inside the window ([#101](https://github.com/anilcharles/Requara/issues/101)) ([5cefc40](https://github.com/anilcharles/Requara/commit/5cefc40439eeeb1842775789e766f2e52df3d223)), closes [#95](https://github.com/anilcharles/Requara/issues/95)
+
 ## [0.1.5](https://github.com/anilcharles/Requara/compare/server-v0.1.4...server-v0.1.5) (2026-12-05)
 
 
