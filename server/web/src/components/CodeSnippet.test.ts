@@ -209,24 +209,22 @@ describe.each(LANGS)("snippet query (%s)", (lang) => {
     expect(url("https://x.test/users?a=b", [kv("a", "c"), kv("b", "a")])).toBe("https://x.test/users?a=b&a=c&b=a");
   });
 
-  // #57 (fix in PR #60, not on main yet): these describe the fixed behaviour.
-  // When #57 is merged they start passing, Vitest reports them as failed
-  // ("expected to fail"), and the `.fails` marks must be removed.
-  it.fails("#57: writes a parameter once when the URL and an enabled row carry the same key and value", () => {
+  // #57 (fixed by PR #60).
+  it("#57: writes a parameter once when the URL and an enabled row carry the same key and value", () => {
     expect(url("{{base_url}}/v1/users?limit=20&role=admin", [kv("limit", "20"), kv("role", "admin"), kv("cursor", "{{next_cursor}}", false)])).toBe(
       "{{base_url}}/v1/users?limit=20&role=admin",
     );
   });
 
-  it.fails("#57: still adds the rows the URL doesn't carry", () => {
+  it("#57:still adds the rows the URL doesn't carry", () => {
     expect(url("https://x.test/users?limit=20", [kv("limit", "20"), kv("role", "admin")])).toBe("https://x.test/users?limit=20&role=admin");
   });
 
-  it.fails("#57: puts the rows in the query, before a #fragment", () => {
+  it("#57:puts the rows in the query, before a #fragment", () => {
     expect(url("https://x.test/docs#section", [kv("limit", "20")])).toBe("https://x.test/docs?limit=20#section");
   });
 
-  it.fails("#57: a #fragment that contains a question mark is not taken for the query", () => {
+  it("#57:a #fragment that contains a question mark is not taken for the query", () => {
     expect(url("https://x.test/docs?page=2#what?", [kv("page", "2"), kv("limit", "20")])).toBe("https://x.test/docs?page=2&limit=20#what?");
   });
 });
