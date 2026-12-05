@@ -16,6 +16,13 @@ pub struct Settings {
     /// UI zoom in percent, 80 to 150 (100 when unset).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub zoom: Option<u32>,
+    /// The update the person chose to skip, e.g. "0.2.0": not offered again
+    /// until a newer one is out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_skip: Option<String>,
+    /// When GitHub was last asked for a newer version (Unix seconds).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_checked: Option<i64>,
 }
 
 /// The folder the app keeps its settings and this computer's requests in.

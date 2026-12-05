@@ -33,6 +33,7 @@ mod extras;
 mod pages;
 mod style;
 mod tokens;
+mod updater;
 
 use style::px;
 use style::*;
@@ -49,6 +50,7 @@ actions!(
         ZoomIn,
         ZoomOut,
         ZoomReset,
+        CheckForUpdates,
         Quit
     ]
 );
@@ -73,7 +75,11 @@ pub fn init_zoom(cx: &mut App) {
     cx.set_menus(vec![
         gpui_kit::Menu {
             name: "Requara".into(),
-            items: vec![MenuItem::action("Quit Requara", Quit)],
+            items: vec![
+                MenuItem::action("Check for Updates…", CheckForUpdates),
+                MenuItem::separator(),
+                MenuItem::action("Quit Requara", Quit),
+            ],
             disabled: false,
         },
         gpui_kit::Menu {
@@ -223,6 +229,8 @@ enum Dialog {
     Code,
     Cookies,
     Example(String),
+    /// The in-app update, in whichever state it is (see `updater.rs`).
+    Update,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -674,6 +682,8 @@ pub struct RequaraApp {
     console: console::Console,
     /// Search, Share, Code, Cookies, Monitors and Examples.
     extras: extras::Extras,
+    /// The in-app update: the sidebar row and its dialog.
+    updater: updater::Updater,
     /// Set when the workspace changed: reload everything on the next frame.
     reload_org: bool,
     /// Screenshot mode: the dialog or menu to open once the window exists.
@@ -721,6 +731,7 @@ impl RequaraApp {
         let design = design::Design::new(&mut subs, window, cx);
         let console = console::Console::new(&mut subs, window, cx);
         let extras = extras::Extras::new(&mut subs, window, cx);
+        let updater = updater::Updater::new(&settings, cx);
         let mut this = Self {
             settings,
             view: View::Requests,
@@ -750,6 +761,7 @@ impl RequaraApp {
             design,
             console,
             extras,
+            updater,
             reload_org: false,
             shot_dialog: None,
             shot_send: None,
@@ -769,6 +781,10 @@ impl RequaraApp {
         }
         if this.client.is_some() {
             this.load_organization(cx);
+        }
+        // Screenshot runs show sample data and never ask GitHub.
+        if std::env::var_os("REQUARA_SHOT").is_none() {
+            this.start_update_checks(cx);
         }
         this
     }
@@ -927,6 +943,11 @@ impl RequaraApp {
                 Some("settings") => ConfigTab::Settings,
                 _ => e.tab,
             };
+        }
+        // An update state: available, package, downloading, installing, ready,
+        // failed, checking, uptodate, checkfailed; "row-…" for the sidebar row alone.
+        if let Some(state) = var("REQUARA_SHOT_UPDATE") {
+            self.shot_update(&state);
         }
         if var("REQUARA_SHOT_PUBLISH").is_some() {
             self.design.shot_publish();
@@ -1867,6 +1888,8 @@ impl RequaraApp {
                                     .on_click(|_, w, cx| w.dispatch_action(Box::new(ZoomIn), cx)),
                             ),
                     )
+                    .child(menu_sep(&p))
+                    .child(self.render_update_menu_item(&p, cx))
                     .child(menu_sep(&p));
                 if signed_in {
                     let base = server.clone().unwrap_or_default();
@@ -3800,6 +3823,7 @@ impl Render for RequaraApp {
         self.materialize_pages(window, cx);
         self.materialize_design(window, cx);
         self.after_fetch(window, cx);
+        self.update_focus(window, cx);
         #[cfg(feature = "screenshot")]
         if let Some(d) = self.shot_dialog.take() {
             match d.as_str() {
@@ -3859,6 +3883,7 @@ impl Render for RequaraApp {
         let console = self.render_console(cx);
         let dialog = self.render_dialog(cx);
         let toast = self.render_toast(cx);
+        let update_row = self.render_update_row(cx);
         let p = pal(cx);
         let search_btn = icon_btn("search-open", IconName::Search, 28., &p).on_click(
             cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Search, window, cx)),
@@ -3886,19 +3911,26 @@ impl Render for RequaraApp {
                     .child(search_btn),
             )
             .child(div().flex_1().min_h_0().child(sidebar_body))
-            // The user row at the bottom: avatar, then the account menu.
+            // The foot: the update row when there is one, then the user row
+            // (avatar and the account menu).
             .child(
-                h_flex()
+                v_flex()
                     .flex_none()
                     .p(px(8.))
                     .gap(px(4.))
-                    .items_center()
-                    .child(account)
-                    .child(div().flex_1())
+                    .children(update_row)
                     .child(
-                        icon_btn("user-settings", IconName::SlidersVertical, 24., &p).on_click(
-                            cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Account, cx)),
-                        ),
+                        h_flex()
+                            .gap(px(4.))
+                            .items_center()
+                            .child(account)
+                            .child(div().flex_1())
+                            .child(
+                                icon_btn("user-settings", IconName::SlidersVertical, 24., &p)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.toggle_menu(Menu::Account, cx)
+                                    })),
+                            ),
                     ),
             );
         // The chrome row: open-request tabs, then the right cluster.
@@ -3941,6 +3973,9 @@ impl Render for RequaraApp {
             }))
             .on_action(cx.listener(|this, _: &OpenSearch, window, cx| {
                 this.open_dialog(Dialog::Search, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &CheckForUpdates, window, cx| {
+                this.open_updates(window, cx);
             }))
             // Dragging the console's top edge resizes it.
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {

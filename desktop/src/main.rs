@@ -14,6 +14,7 @@ mod settings;
 #[cfg(test)]
 mod testutil;
 mod time;
+mod update;
 
 use gpui_kit::*;
 
@@ -25,6 +26,8 @@ gpui_kit::assets::icon_assets!(
         BookOpen,
         Boxes,
         Check,
+        CircleAlert,
+        CircleCheck,
         ChevronDown,
         ChevronRight,
         Clock,
@@ -33,15 +36,18 @@ gpui_kit::assets::icon_assets!(
         Copy,
         Download,
         Ellipsis,
+        ExternalLink,
         Funnel,
         Layers,
         Lock,
         LogOut,
         Monitor,
         Moon,
+        Package,
         PencilRuler,
         Play,
         Plus,
+        RotateCw,
         RotateCcwClock,
         Server,
         Search,
@@ -66,6 +72,14 @@ impl AssetSource for AppAssets {
         if path == "icons/history.svg" {
             return Ok(Some(
                 include_bytes!("../assets/icons/history.svg")
+                    .as_slice()
+                    .into(),
+            ));
+        }
+        // The turning arc of the update dialog's spinner.
+        if path == "icons/spinner-arc.svg" {
+            return Ok(Some(
+                include_bytes!("../assets/icons/spinner-arc.svg")
                     .as_slice()
                     .into(),
             ));
