@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.5](https://github.com/anilcharles/Requara/compare/server-v0.1.4...server-v0.1.5) (2026-12-05)
+
+
+### Bug Fixes
+
+* **server:** give the server pod a writable /tmp so request scripts run on Kubernetes ([#85](https://github.com/anilcharles/Requara/issues/85)) ([f9e9d13](https://github.com/anilcharles/Requara/commit/f9e9d1346e1a7ff3f681b04f440b546eef115f64)), closes [#81](https://github.com/anilcharles/Requara/issues/81)
+* **server:** send a query parameter once when the URL and Params both have it ([#60](https://github.com/anilcharles/Requara/issues/60)) ([417797c](https://github.com/anilcharles/Requara/commit/417797cbb45e20597784d3c90f99e472a0bc94fe))
+
 ## [0.1.4](https://github.com/anilcharles/Requara/compare/server-v0.1.3...server-v0.1.4) (2026-12-05)
 
 
