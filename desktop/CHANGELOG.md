@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.5](https://github.com/anilcharles/Requara/compare/desktop-v0.1.4...desktop-v0.1.5) (2026-12-05)
+
+
+### Bug Fixes
+
+* **desktop:** send a query param once when the URL already carries it ([#59](https://github.com/anilcharles/Requara/issues/59)) ([70d84a3](https://github.com/anilcharles/Requara/commit/70d84a3df423e99f33e86487f5c6092adb559751)), closes [#58](https://github.com/anilcharles/Requara/issues/58) [#57](https://github.com/anilcharles/Requara/issues/57)
+
 ## [0.1.4](https://github.com/anilcharles/Requara/compare/desktop-v0.1.3...desktop-v0.1.4) (2026-12-05)
 
 
