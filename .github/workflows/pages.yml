@@ -1,14 +1,13 @@
 name: Website
 
-# Builds the product website (site/, Astro, base /Requara/) and deploys it to
-# GitHub Pages: https://anilcharles.github.io/Requara/
+# Builds the product website (site/, Astro) and deploys it to GitHub Pages in one
+# artifact: stable at https://anilcharles.github.io/Requara/ and beta at
+# https://anilcharles.github.io/Requara/beta/. Each tree is built from the commit
+# of its newest release (.github/scripts/build-pages.sh logs the tag and commit).
 # Runs on the self-hosted runner, like the other workflows.
 on:
-  push:
-    branches: [main]
-    paths: ['site/**', '.github/workflows/pages.yml']
   pull_request:
-    paths: ['site/**', '.github/workflows/pages.yml']
+    paths: ['site/**', '.github/workflows/pages.yml', '.github/scripts/build-pages.sh']
   workflow_dispatch:
 
 permissions:
@@ -23,27 +22,29 @@ jobs:
     name: Build website
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, speklo]
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
+      # Full history and tags: each tree is built from its release tag's commit.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Keep the Mac awake
         run: caffeinate -i -t 3600 >/dev/null 2>&1 &
-      - name: Build
-        working-directory: site
-        run: |
-          npm ci --no-audit --no-fund
-          npm run build
+      - name: Build stable and beta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/build-pages.sh "$RUNNER_TEMP/pages"
       # upload-pages-artifact needs GNU tar (gtar), which the macOS runner lacks,
-      # so it packs site/dist with the system bsdtar and uploads the same
+      # so it packs the built trees with the system bsdtar and uploads the same
       # artifact (name github-pages, file artifact.tar) that deploy-pages reads.
       - name: Pack the site for Pages
-        if: github.event_name != 'pull_request'
-        run: tar --dereference -cf "$RUNNER_TEMP/artifact.tar" -C site/dist .
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: tar --dereference -cf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/pages" .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           name: github-pages
           path: ${{ runner.temp }}/artifact.tar
@@ -53,7 +54,8 @@ jobs:
   deploy:
     name: Deploy to GitHub Pages
     needs: build
-    if: github.event_name != 'pull_request'
+    # Only main deploys: a workflow_dispatch from another branch must never reach the live site.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, speklo]
     timeout-minutes: 10
     permissions:

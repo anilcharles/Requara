@@ -1,6 +1,8 @@
 (()=>{
 const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s);
 const B=document.documentElement.dataset.base;
+/* the beta tree is built under /beta/ and lists prereleases; stable lists the rest */
+const BETA=/\/beta\/$/.test(B);
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in','drawn');io.unobserve(e.target)}}),{threshold:.15});
 $$('.rv').forEach(el=>{const sib=[...el.parentElement.children].filter(x=>x.classList.contains('rv'));el.style.setProperty('--i',Math.min(sib.indexOf(el),5));io.observe(el)});
@@ -58,11 +60,11 @@ if(spec){const rows=[...spec.querySelectorAll('li')];const wait=ms=>new Promise(
 
 /* newest stable desktop-v* release from the GitHub API, cached for the session (rate limit) */
 async function latestDesktop(fresh){
-  const K='rq-desktop-rel';
+  const K='rq-desktop-rel-'+(BETA?'beta':'stable');
   if(!fresh){try{const c=JSON.parse(sessionStorage.getItem(K));if(c&&Date.now()-c.t<6e5)return c.rel}catch(e){}}
   const r=await fetch('https://api.github.com/repos/anilcharles/Requara/releases?per_page=50',{headers:{Accept:'application/vnd.github+json'}});
   if(!r.ok)throw new Error('HTTP '+r.status);
-  const rel=(await r.json()).filter(x=>!x.draft&&!x.prerelease&&/^desktop-v/.test(x.tag_name))
+  const rel=(await r.json()).filter(x=>!x.draft&&!!x.prerelease===BETA&&/^desktop-v/.test(x.tag_name))
     .sort((a,b)=>new Date(b.published_at)-new Date(a.published_at))[0]||null;
   try{sessionStorage.setItem(K,JSON.stringify({t:Date.now(),rel}))}catch(e){}
   return rel;
@@ -90,7 +92,7 @@ if(cat){
     show('load');
     try{
       const rel=await latestDesktop(true);
-      if(!rel){$('#dl-err-t').textContent='No desktop release has been published yet.';show('err');return}
+      if(!rel){$('#dl-err-t').textContent=(BETA?'No beta desktop release has been published yet.':'No desktop release has been published yet.');show('err');return}
       const rows=RULES.map(u=>({...u,a:rel.assets.find(a=>u.re.test(a.name))})).filter(u=>u.a);
       if(!rows.length)throw new Error('no assets');
       const det=rows.find(u=>u.os===want);
