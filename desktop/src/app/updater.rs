@@ -412,10 +412,11 @@ impl RequaraApp {
         let source = update::Source::current();
         let current = Version::current();
         let platform = self.updater.platform;
+        let betas = self.settings.update_betas;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { update::check(&source, current, platform) })
+                .spawn(async move { update::check(&source, current, platform, betas) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.update_checked(result, manual);
