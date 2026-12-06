@@ -1,6 +1,9 @@
-// Package seed creates the demo "Acme Payments" workspace on first start:
-// six APIs (Payments with unpublished changes), saved requests, environments
-// with OpenBao-encrypted secrets, and mock servers so Send works out of the box.
+// Package seed creates the demo "Fieldline Logistics" workspace on the first
+// start of a dev server (REQUARA_ENV=dev; installs start empty): six APIs
+// (Shipments API with unpublished changes), saved requests, environments with
+// OpenBao-encrypted secrets, and mock servers so Send works out of the box.
+// The workspace has auto-join off, like any workspace an admin creates; the
+// instance admins are invited to it as owners.
 package seed
 
 import (
@@ -17,14 +20,21 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-//go:embed specs/payments.yaml
-var paymentsYAML []byte
+//go:embed specs/shipments.yaml
+var shipmentsYAML []byte
+
+// Slug is the demo workspace's slug. A database that has it, or the demo
+// from before the rename (acme-payments), is not seeded again.
+const Slug = "fieldline-logistics"
 
 type Syncer func(ctx context.Context, tx pgx.Tx, ws, apiID string, doc *openapi3.T, urlPrefix string) error
 
-func Run(ctx context.Context, db *pgxpool.Pool, b *bao.Client, publicURL string, sync Syncer) error {
+// Run seeds the demo workspace unless the database has it. owners (the
+// instance admins' emails) are invited to it as owners, so the people who
+// run a dev server find it after signing in; nobody else joins it.
+func Run(ctx context.Context, db *pgxpool.Pool, b *bao.Client, publicURL string, owners []string, sync Syncer) error {
 	var exists bool
-	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workspaces WHERE slug='acme-payments')`).Scan(&exists); err != nil || exists {
+	if err := db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM workspaces WHERE slug IN ($1, 'acme-payments'))`, Slug).Scan(&exists); err != nil || exists {
 		return err
 	}
 	tx, err := db.Begin(ctx)
@@ -33,26 +43,32 @@ func Run(ctx context.Context, db *pgxpool.Pool, b *bao.Client, publicURL string,
 	}
 	defer tx.Rollback(ctx)
 	var ws string
-	if err := tx.QueryRow(ctx, `INSERT INTO workspaces (name, slug, auto_join) VALUES ('Acme Payments','acme-payments', true) RETURNING id`).Scan(&ws); err != nil {
+	if err := tx.QueryRow(ctx, `INSERT INTO workspaces (name, slug, auto_join) VALUES ('Fieldline Logistics', $1, false) RETURNING id`, Slug).Scan(&ws); err != nil {
 		return err
 	}
-
-	// --- Payments API: published v2.4.0 plus unpublished v2.5.0 changes ---
-	pub, err := spec.Parse(paymentsYAML)
-	if err != nil {
-		return fmt.Errorf("payments spec: %w", err)
+	for _, email := range owners {
+		if _, err := tx.Exec(ctx, `INSERT INTO invites (workspace_id, email, role) VALUES ($1, lower($2), 'owner')
+			ON CONFLICT (workspace_id, email) DO NOTHING`, ws, email); err != nil {
+			return err
+		}
 	}
-	draft, _ := spec.Parse(paymentsYAML)
+
+	// --- Shipments API: published v2.4.0 plus unpublished v2.5.0 changes ---
+	pub, err := spec.Parse(shipmentsYAML)
+	if err != nil {
+		return fmt.Errorf("shipments spec: %w", err)
+	}
+	draft, _ := spec.Parse(shipmentsYAML)
 	addDraftChanges(draft)
-	payments, err := insertAPI(ctx, tx, ws, "Payments API", "payments-api", "Charges, refunds, payouts and disputes", "Payments",
+	shipments, err := insertAPI(ctx, tx, ws, "Shipments API", "shipments-api", "Book shipments, print labels and schedule pickups", "Shipping",
 		"published", "v2.4.0", draft, pub)
 	if err != nil {
 		return err
 	}
-	if err := sync(ctx, tx, ws, payments, pub, "{{base_url}}"); err != nil {
+	if err := sync(ctx, tx, ws, shipments, pub, "{{base_url}}"); err != nil {
 		return err
 	}
-	if err := customizeCreateCharge(ctx, tx, payments); err != nil {
+	if err := customizeCreateShipment(ctx, tx, shipments); err != nil {
 		return err
 	}
 
@@ -62,15 +78,15 @@ func Run(ctx context.Context, db *pgxpool.Pool, b *bao.Client, publicURL string,
 		ops                                               []op
 	}
 	others := []small{
-		{"Identity API", "identity-api", "Users, sessions and OAuth clients", "Platform", "published", "v1.9.2", "identity_url", identityOps},
-		{"Notifications", "notifications", "Email, SMS and push delivery", "Growth", "published", "v3.1.0", "notifications_url", notificationOps},
-		{"Webhooks", "webhooks", "Event subscriptions and delivery logs", "Payments", "published", "v2.0.0", "webhooks_url", webhookOps},
-		{"Ledger API", "ledger-api", "Double-entry balances and journals", "Finance eng", "draft", "v0.7.0", "ledger_url", ledgerOps},
-		{"Reports API", "reports-api", "CSV and scheduled financial exports", "Finance eng", "deprecated", "v1.0.3", "reports_url", reportOps},
+		{"Tracking API", "tracking-api", "Shipment status and scan events", "Platform", "published", "v1.9.2", "tracking_url", trackingOps},
+		{"Notifications", "notifications", "Delivery emails, SMS and push", "Customer care", "published", "v3.1.0", "notifications_url", notificationOps},
+		{"Webhooks", "webhooks", "Event subscriptions and delivery logs", "Shipping", "published", "v2.0.0", "webhooks_url", webhookOps},
+		{"Warehouse API", "warehouse-api", "Stock levels and pick lists", "Fulfilment", "draft", "v0.7.0", "warehouse_url", warehouseOps},
+		{"Reports API", "reports-api", "CSV and scheduled delivery reports", "Operations", "deprecated", "v1.0.3", "reports_url", reportOps},
 	}
-	ids := map[string]string{"payments-api": payments}
+	ids := map[string]string{"shipments-api": shipments}
 	for _, o := range others {
-		doc := build(o.name, o.version, "https://api.acme.dev", o.ops)
+		doc := build(o.name, o.version, "https://api.fieldline.example", o.ops)
 		var published *openapi3.T
 		if o.status != "draft" {
 			published = doc
@@ -91,8 +107,8 @@ func Run(ctx context.Context, db *pgxpool.Pool, b *bao.Client, publicURL string,
 		enabled         bool
 		latency         int
 	}{
-		{"payments-api", "Payments sandbox", "payments-sandbox", true, 120},
-		{"identity-api", "Identity local", "identity-local", true, 40},
+		{"shipments-api", "Shipments sandbox", "shipments-sandbox", true, 120},
+		{"tracking-api", "Tracking local", "tracking-local", true, 40},
 		{"webhooks", "Webhooks replay", "webhooks-replay", false, 0},
 	} {
 		if _, err := tx.Exec(ctx, `INSERT INTO mock_servers (workspace_id, api_id, name, slug, enabled, latency_ms) VALUES ($1,$2,$3,$4,$5,$6)`,
@@ -110,31 +126,31 @@ func Run(ctx context.Context, db *pgxpool.Pool, b *bao.Client, publicURL string,
 		vars        []v
 	}{
 		{"Production", "#52C41A", false, []v{
-			{"base_url", mock("payments-sandbox"), "default"},
-			{"identity_url", mock("identity-local"), "default"},
+			{"base_url", mock("shipments-sandbox"), "default"},
+			{"tracking_url", mock("tracking-local"), "default"},
 			{"webhooks_url", mock("webhooks-replay"), "default"},
-			{"notifications_url", "https://api.acme.dev", "default"},
-			{"ledger_url", "https://api.acme.dev", "default"},
-			{"reports_url", "https://api.acme.dev", "default"},
+			{"notifications_url", "https://api.fieldline.example", "default"},
+			{"warehouse_url", "https://api.fieldline.example", "default"},
+			{"reports_url", "https://api.fieldline.example", "default"},
 			{"secret_key", "demo-live-secret-not-a-real-key", "secret"},
-			{"customer_id", "cus_Qw81nTz4", "default"},
+			{"location_id", "loc_Rtd01", "default"},
 			{"webhook_secret", "demo-webhook-secret-not-real", "secret"},
 			{"timeout_ms", "30000", "default"},
 		}},
 		{"Staging", "#FAAD14", false, []v{
-			{"base_url", mock("payments-sandbox"), "default"},
-			{"identity_url", mock("identity-local"), "default"},
+			{"base_url", mock("shipments-sandbox"), "default"},
+			{"tracking_url", mock("tracking-local"), "default"},
 			{"secret_key", "demo-staging-secret-not-a-real-key", "secret"},
-			{"customer_id", "cus_Stg41nTz", "default"},
+			{"location_id", "loc_Stg01", "default"},
 		}},
 		{"Local", "#BFBFBF", false, []v{
 			{"base_url", "http://localhost:4010", "default"},
-			{"identity_url", "http://localhost:4011", "default"},
+			{"tracking_url", "http://localhost:4011", "default"},
 			{"secret_key", "demo-local-secret", "secret"},
-			{"customer_id", "cus_Local01", "default"},
+			{"location_id", "loc_Local01", "default"},
 		}},
 		{"Globals", "#BFBFBF", true, []v{
-			{"acme_version", "2026-10-01", "default"},
+			{"fieldline_version", "2026-10-01", "default"},
 		}},
 	}
 	for i, e := range envs {
@@ -170,7 +186,7 @@ func insertAPI(ctx context.Context, tx pgx.Tx, ws, name, slug, desc, owner, stat
 		current = version
 	}
 	draftVersion := version
-	if published != nil && name == "Payments API" {
+	if published != nil && name == "Shipments API" {
 		draftVersion = "v2.5.0"
 	}
 	var id string
@@ -191,59 +207,65 @@ func insertAPI(ctx context.Context, tx pgx.Tx, ws, name, slug, desc, owner, stat
 
 // addDraftChanges makes the three unpublished changes shown in the design.
 func addDraftChanges(doc *openapi3.T) {
-	cc := doc.Components.Schemas["ChargeCreate"].Value
-	capture := openapi3.NewBoolSchema()
-	capture.Description = "Capture immediately. Defaults to true"
-	capture.Example = false
-	cc.Properties["capture"] = openapi3.NewSchemaRef("", capture)
-	cc.Extensions["x-order"] = []any{"amount", "currency", "customer", "capture", "description", "metadata"}
-	op := doc.Paths.Value("/v2/charges").Post
-	expand := openapi3.NewQueryParameter("expand[]").WithSchema(openapi3.NewStringSchema().WithEnum("customer"))
+	sc := doc.Components.Schemas["ShipmentCreate"].Value
+	signature := openapi3.NewBoolSchema()
+	signature.Description = "Ask for a signature on delivery. Defaults to false"
+	signature.Example = true
+	sc.Properties["signature_required"] = openapi3.NewSchemaRef("", signature)
+	sc.Extensions["x-order"] = []any{"service", "weight_grams", "origin", "destination", "signature_required", "reference", "metadata"}
+	op := doc.Paths.Value("/v2/shipments").Post
+	expand := openapi3.NewQueryParameter("expand[]").WithSchema(openapi3.NewStringSchema().WithEnum("label"))
 	expand.Description = "Inline related objects in the response"
 	op.Parameters = append(op.Parameters, &openapi3.ParameterRef{Value: expand})
-	desc := "The card was declined"
-	declined := &openapi3.Response{Description: &desc, Content: openapi3.NewContentWithJSONSchemaRef(
+	desc := "The destination can't be delivered to"
+	undeliverable := &openapi3.Response{Description: &desc, Content: openapi3.NewContentWithJSONSchemaRef(
 		openapi3.NewSchemaRef("#/components/schemas/Problem", doc.Components.Schemas["Problem"].Value))}
-	declined.Content["application/json"].Example = map[string]any{
-		"type": "https://docs.acme.dev/errors/card-declined", "title": "Card declined", "status": 402, "detail": "insufficient_funds",
+	undeliverable.Content["application/json"].Example = map[string]any{
+		"type": "https://docs.fieldline.example/errors/undeliverable", "title": "Address not deliverable", "status": 422, "detail": "unknown_postcode",
 	}
-	op.Responses.Set("402", &openapi3.ResponseRef{Value: declined})
-	op.Description = "Creates a charge against a customer's default payment method. Pass capture: false to authorize now and capture later, within 7 days."
+	op.Responses.Set("422", &openapi3.ResponseRef{Value: undeliverable})
+	op.Description = "Books a shipment from one of your locations to a destination address. Pass signature_required: true for parcels that need a signature on delivery."
 	doc.Info.Version = "2.5.0"
 }
 
-func customizeCreateCharge(ctx context.Context, tx pgx.Tx, apiID string) error {
+func customizeCreateShipment(ctx context.Context, tx pgx.Tx, apiID string) error {
 	headers, _ := json.Marshal([]map[string]any{
 		{"key": "Content-Type", "value": "application/json", "enabled": true},
 		{"key": "Idempotency-Key", "value": "{{$uuid}}", "description": "New value on every send", "enabled": true},
-		{"key": "Acme-Version", "value": "{{acme_version}}", "description": "Pins the API version", "enabled": true},
+		{"key": "Fieldline-Version", "value": "{{fieldline_version}}", "description": "Pins the API version", "enabled": true},
 		{"key": "Accept", "value": "application/json", "enabled": true},
 	})
 	params, _ := json.Marshal([]map[string]any{
-		{"key": "expand[]", "value": "customer", "description": "Inline the customer object", "enabled": true},
+		{"key": "expand[]", "value": "label", "description": "Inline the shipping label", "enabled": true},
 		{"key": "idempotent", "value": "true", "description": "Retry safely on network errors", "enabled": true},
 		{"key": "livemode", "value": "false", "description": "Ignored by this endpoint", "enabled": false},
 	})
 	body := strings.TrimSpace(`
 {
-  "amount": 4200,
-  "currency": "usd",
-  "customer": "{{customer_id}}",
-  "capture": false,
-  "description": "Order 1042, annual plan",
+  "service": "express",
+  "weight_grams": 4200,
+  "origin": "{{location_id}}",
+  "destination": {
+    "name": "Jo Park",
+    "street": "Coolsingel 40",
+    "postcode": "3011 AB",
+    "city": "Rotterdam",
+    "country": "NL"
+  },
+  "reference": "Order 1042",
   "metadata": {
     "order_id": "ord_8Kx2Lm",
     "channel": "web"
   }
 }`)
 	tests := `test("returns 201", () => expect(res.status).toBe(201));
-test("is uncaptured", () => expect(res.json.captured).toBe(false));
-test("amount matches", () => expect(res.json.amount).toBe(4200));
+test("is booked", () => expect(res.json.status).toBe("booked"));
+test("weight matches", () => expect(res.json.weight_grams).toBe(4200));
 test("under 500 ms", () => expect(res.time).toBeLessThan(500));
 
-env.set("charge_id", res.json.id);`
+env.set("shipment_id", res.json.id);`
 	_, err := tx.Exec(ctx, `UPDATE requests SET headers=$2, params=$3, body=$4, body_mode='json', post_script=$5, sort=-1
-		WHERE api_id=$1 AND operation_key='POST /v2/charges'`, apiID, headers, params, body, tests)
+		WHERE api_id=$1 AND operation_key='POST /v2/shipments'`, apiID, headers, params, body, tests)
 	return err
 }
 
@@ -255,29 +277,29 @@ type op struct {
 	resp                       map[string]any // 2xx example
 }
 
-var identityOps = []op{
-	{"GET", "/v1/users/me", "Get the current user", "Users", nil, map[string]any{"id": "usr_7Hn2", "email": "alex@acme.dev", "name": "Alex Chen"}},
-	{"GET", "/v1/users/{id}", "Retrieve a user", "Users", nil, map[string]any{"id": "usr_7Hn2", "email": "alex@acme.dev", "name": "Alex Chen"}},
-	{"POST", "/v1/sessions", "Create a session", "Sessions", map[string]any{"user_id": "usr_7Hn2", "ttl_seconds": 3600}, map[string]any{"id": "ses_Qx81", "expires_in": 3600}},
-	{"DELETE", "/v1/sessions/{id}", "End a session", "Sessions", nil, map[string]any{"id": "ses_Qx81", "ended": true}},
-	{"POST", "/v1/oauth/clients", "Create an OAuth client", "OAuth clients", map[string]any{"name": "Mobile app", "redirect_uris": []any{"acme://callback"}}, map[string]any{"client_id": "cli_4kT9", "name": "Mobile app"}},
+var trackingOps = []op{
+	{"GET", "/v1/trackers/{id}", "Retrieve a tracker", "Trackers", nil, map[string]any{"id": "FL482093311NL", "status": "in_transit", "eta": "2026-12-09"}},
+	{"GET", "/v1/trackers/{id}/events", "List scan events", "Trackers", nil, map[string]any{"data": []any{map[string]any{"at": "Rotterdam hub", "event": "sorted"}}}},
+	{"POST", "/v1/trackers", "Create a tracker", "Trackers", map[string]any{"tracking_number": "FL482093311NL", "notify": true}, map[string]any{"id": "FL482093311NL", "status": "booked"}},
+	{"POST", "/v1/proof_of_delivery", "Request proof of delivery", "Proof of delivery", map[string]any{"tracking_number": "FL482093311NL"}, map[string]any{"id": "pod_Qx81", "status": "pending"}},
+	{"GET", "/v1/proof_of_delivery/{id}", "Retrieve proof of delivery", "Proof of delivery", nil, map[string]any{"id": "pod_Qx81", "signed_by": "J. Park"}},
 }
 var notificationOps = []op{
-	{"POST", "/v3/messages", "Send a message", "Messages", map[string]any{"channel": "email", "to": "jo@example.com", "template": "receipt"}, map[string]any{"id": "msg_91aZ", "status": "queued"}},
+	{"POST", "/v3/messages", "Send a message", "Messages", map[string]any{"channel": "email", "to": "jo@example.com", "template": "out_for_delivery"}, map[string]any{"id": "msg_91aZ", "status": "queued"}},
 	{"GET", "/v3/messages/{id}", "Retrieve a message", "Messages", nil, map[string]any{"id": "msg_91aZ", "status": "delivered"}},
-	{"GET", "/v3/templates", "List templates", "Templates", nil, map[string]any{"data": []any{map[string]any{"id": "receipt", "channel": "email"}}}},
+	{"GET", "/v3/templates", "List templates", "Templates", nil, map[string]any{"data": []any{map[string]any{"id": "out_for_delivery", "channel": "email"}}}},
 }
 var webhookOps = []op{
-	{"POST", "/v2/webhook_endpoints", "Create an endpoint", "Endpoints", map[string]any{"url": "https://example.com/hooks", "events": []any{"charge.succeeded"}}, map[string]any{"id": "we_12Lm", "url": "https://example.com/hooks"}},
+	{"POST", "/v2/webhook_endpoints", "Create an endpoint", "Endpoints", map[string]any{"url": "https://example.com/hooks", "events": []any{"shipment.delivered"}}, map[string]any{"id": "we_12Lm", "url": "https://example.com/hooks"}},
 	{"GET", "/v2/webhook_endpoints", "List endpoints", "Endpoints", nil, map[string]any{"data": []any{}}},
 	{"GET", "/v2/deliveries", "List deliveries", "Deliveries", nil, map[string]any{"data": []any{map[string]any{"id": "dlv_8Kq", "status": 200}}}},
 }
-var ledgerOps = []op{
-	{"POST", "/v1/journals", "Post a journal entry", "Journals", map[string]any{"debit": "cash", "credit": "revenue", "amount": 4200}, map[string]any{"id": "jrn_1", "balanced": true}},
-	{"GET", "/v1/accounts/{id}/balance", "Get an account balance", "Accounts", nil, map[string]any{"account": "cash", "balance": 4200}},
+var warehouseOps = []op{
+	{"POST", "/v1/pick_lists", "Create a pick list", "Pick lists", map[string]any{"location": "loc_Rtd01", "orders": []any{"ord_8Kx2Lm"}}, map[string]any{"id": "pl_1", "lines": 3}},
+	{"GET", "/v1/stock/{id}", "Get a stock level", "Stock", nil, map[string]any{"sku": "BOX-M", "on_hand": 420}},
 }
 var reportOps = []op{
-	{"POST", "/v1/exports", "Create an export", "Exports", map[string]any{"type": "payouts", "format": "csv"}, map[string]any{"id": "exp_3", "status": "pending"}},
+	{"POST", "/v1/exports", "Create an export", "Exports", map[string]any{"type": "deliveries", "format": "csv"}, map[string]any{"id": "exp_3", "status": "pending"}},
 	{"GET", "/v1/exports/{id}", "Retrieve an export", "Exports", nil, map[string]any{"id": "exp_3", "status": "ready"}},
 }
 
