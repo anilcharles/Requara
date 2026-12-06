@@ -328,7 +328,7 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 	u, err := url.Parse(parse)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		res.URL = redact(req.URL)
-		res.Error = "Invalid URL. Include the scheme, for example https://api.example.com"
+		res.Error = "Invalid URL. Enter a host and path, for example api.example.com/users"
 		return res
 	}
 	// The URL bar and the Params table are separate, so the same parameter can
