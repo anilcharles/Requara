@@ -2321,22 +2321,7 @@ mod tests {
         fs::write(src.join("Requara.app/Contents/Info.plist"), "<plist/>").unwrap();
         std::os::unix::fs::symlink("/Applications", src.join("Applications")).unwrap();
         let dmg = dir.join("Requara_9.9.9_aarch64.dmg");
-        run(
-            Command::new(HDIUTIL)
-                .args([
-                    "create",
-                    "-quiet",
-                    "-fs",
-                    "HFS+",
-                    "-volname",
-                    "Requara",
-                    "-srcfolder",
-                ])
-                .arg(&src)
-                .arg(&dmg),
-            "building the test disk image",
-        )
-        .unwrap();
+        disk_image(&src, &dmg);
 
         let target = dir.join("apps/Requara.app");
         fs::create_dir_all(target.join("Contents/MacOS")).unwrap();
@@ -2456,22 +2441,30 @@ mod tests {
 
     #[cfg(target_os = "macos")]
     fn disk_image(src: &Path, dmg: &Path) {
-        run(
-            Command::new(HDIUTIL)
-                .args([
-                    "create",
-                    "-quiet",
-                    "-fs",
-                    "HFS+",
-                    "-volname",
-                    "Requara",
-                    "-srcfolder",
-                ])
+        // hdiutil create attaches a scratch image while it copies; two runs at
+        // once (parallel tests) or a busy disk (CI under load) can make it
+        // fail with no output. Run one at a time, and retry a failed run
+        // without -quiet so a real failure still says why (#284).
+        static HDIUTIL_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = HDIUTIL_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut last = None;
+        for attempt in 1..=3 {
+            let _ = fs::remove_file(dmg);
+            let mut cmd = Command::new(HDIUTIL);
+            cmd.arg("create");
+            if attempt == 1 {
+                cmd.arg("-quiet");
+            }
+            cmd.args(["-fs", "HFS+", "-volname", "Requara", "-srcfolder"])
                 .arg(src)
-                .arg(dmg),
-            "building the test disk image",
-        )
-        .unwrap();
+                .arg(dmg);
+            match run(&mut cmd, "building the test disk image") {
+                Ok(()) => return,
+                Err(e) => last = Some(e),
+            }
+            std::thread::sleep(std::time::Duration::from_millis(500 * attempt));
+        }
+        panic!("hdiutil failed 3 times: {:#}", last.unwrap());
     }
 
     /// Every file under `dir` with its bytes, to compare two states of a bundle.
