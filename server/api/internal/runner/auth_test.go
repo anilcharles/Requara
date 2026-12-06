@@ -292,3 +292,18 @@ func TestAPIKeyHeaderEmptyKey(t *testing.T) {
 		t.Fatalf("named key: %q %s", res.Body, res.Error)
 	}
 }
+
+// A header API key whose name is an unset variable fails with a message
+// naming the variable, not net/http's invalid header field name.
+func TestAPIKeyHeaderUnresolvedKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	defer srv.Close()
+	res := send(t, Spec{Method: "GET", URL: srv.URL, Auth: Auth{Type: "apikey", Key: "{{missing}}", Value: "abc", In: "header"}}, nil)
+	if res.Error != `variable "missing" is not set` {
+		t.Fatalf("error %q", res.Error)
+	}
+	res = send(t, Spec{Method: "GET", URL: srv.URL, Auth: Auth{Type: "apikey", Key: "{{k}}", Value: "abc", In: "header"}, PreScript: `env.set("k", "X-Key")`}, nil)
+	if res.Error != "" {
+		t.Fatalf("resolved key: %q", res.Error)
+	}
+}
