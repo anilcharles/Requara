@@ -10,7 +10,7 @@ import (
 
 func loadPayments(t *testing.T) *openapi3.T {
 	t.Helper()
-	raw, err := os.ReadFile("../seed/specs/payments.yaml")
+	raw, err := os.ReadFile("testdata/payments.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func TestOperationsFieldsAndEdit(t *testing.T) {
 }
 
 func TestLint(t *testing.T) {
-	raw, _ := os.ReadFile("../seed/specs/payments.yaml")
+	raw, _ := os.ReadFile("testdata/payments.yaml")
 	rep := Lint(raw)
 	if rep.Rules == 0 {
 		t.Fatal("no rules ran")

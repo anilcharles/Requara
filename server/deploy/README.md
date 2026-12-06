@@ -59,7 +59,9 @@ If a setting is missing, the API container stops at start and its log names it.
 Google, GitHub (without `ALLOWED_ORGS`), GitLab.com and Microsoft `organizations` let
 anyone with an account sign in. Limit who joins:
 
-- `REQUARA_ALLOWED_DOMAINS=your-company.com` — email domains that may join (`*` = anyone),
+- `REQUARA_ALLOWED_DOMAINS=your-company.com` — email domains that may join. Unset, it is `*`:
+  anyone the provider lets sign in may join, so set it unless the provider itself limits who
+  gets in,
 - `REQUARA_AUTH_GITHUB_ALLOWED_ORGS=acme` — only members of your GitHub organization,
 - invites — anyone an owner or admin invites can join, whatever their domain,
 - SCIM — people your directory provisions can join (see below).
@@ -69,6 +71,19 @@ publish API versions. They match role or group names from the provider (or the l
 a group path such as `/engineering/requara-admin`; GitHub groups are `org` and `org/team`).
 
 The same person signing in with two different providers gets two separate accounts.
+
+**Which workspaces new people join.** Someone who may join gets an account, plus the
+workspaces they were invited to with the invite's role. A workspace an admin marks **Everyone
+joins** (admin console → Workspaces; off for every new workspace) also takes in everyone who
+signs in, on their first sign-in and on later ones:
+
+- as **viewer**: they can see and send its requests but not change them; an owner can give them
+  another role,
+- as **owner** when their roles or groups match `REQUARA_ADMIN_GROUPS`.
+
+Turn it off on the same page; people who already joined stay members until an owner removes
+them (while it is on, someone removed joins again at their next sign-in). Nobody joins a
+workspace this way unless an admin turned it on.
 
 ### Instance admins
 
@@ -223,8 +238,11 @@ is aborted and the server stops before migrating.
   only be reached from a team workspace or the desktop app. The engine (`/core/`, about 16 MB
   compressed) downloads once and is cached.
 
-- First start seeds a demo "Acme Payments" workspace with sample APIs. It's marked "Everyone
-  joins", so everyone who signs in joins it; change that, or delete it, in the admin console.
-  People can create their own workspaces unless an admin turns that off.
+- An install starts with no workspaces. Only a development server (`REQUARA_ENV=dev`) seeds the
+  demo "Fieldline Logistics" workspace (a "Shipments API" and five more sample APIs), with
+  "Everyone joins" off; the instance admins are invited to it as owners. Installs from before this kept their "Acme Payments" demo as it
+  was: if it is marked "Everyone joins", new people join it (as viewers now). Turn that off, or
+  delete the workspace, in the admin console. People can create their own workspaces unless an
+  admin turns that off.
 - `REQUARA_ALLOW_PRIVATE_NETWORK=true` lets the request runner call internal addresses. Only turn
   it on when your APIs are internal: it lets every user reach anything this server can.

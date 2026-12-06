@@ -68,8 +68,13 @@ func run() error {
 	if err := api.SyncAdmins(ctx, pool, cfg); err != nil {
 		return err
 	}
-	if err := seed.Run(ctx, pool, baoClient, cfg.PublicURL, api.SyncRequests); err != nil {
-		return err
+	// The demo workspace is for development only: an install
+	// (REQUARA_ENV=prod, as the Helm chart and the compose bundle set it)
+	// starts empty.
+	if cfg.Env == "dev" {
+		if err := seed.Run(ctx, pool, baoClient, cfg.PublicURL, cfg.Admins, api.SyncRequests); err != nil {
+			return err
+		}
 	}
 
 	app := api.New(cfg, pool, baoClient, signin, s3, jobClient)

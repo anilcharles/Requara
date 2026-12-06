@@ -322,6 +322,11 @@ ok(f"admin token lists {len(users)} users")
 bot.api("GET", "/api/apis", headers=tok, expect=403)
 bot.api("POST", "/api/admin/tokens", {"name": "x"}, headers=tok, expect=403)
 ok("admin token can't use the workspace API or mint tokens")
+# API keys need a workspace. No workspace takes people in by itself (auto-join
+# is off unless an admin turns it on, and installs have no demo), so priya
+# makes her own.
+_, keyws = priya.api("POST", "/api/workspaces", {"name": f"Keys {RUN}"}, expect=201)
+atexit.register(tidy_up, [f"/api/admin/workspaces/{keyws['id']}"])
 _, keyres = priya.api("POST", "/api/me/keys", {"name": "full", "scopes": ["full access"]}, expect=201)
 bot.api("GET", "/api/admin/users", headers={"Authorization": "Bearer " + keyres["key"]}, expect=403)
 ok("a user's full-access API key can't use the admin API")
