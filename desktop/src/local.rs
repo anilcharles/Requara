@@ -18,6 +18,8 @@ pub const BODY_MODES: [(&str, &str); 5] = [
     ("raw", "Raw"),
     ("graphql", "GraphQL"),
 ];
+/// The "inherit" label for a request in a collection, as the web has it.
+pub const INHERIT_FROM_COLLECTION: &str = "Inherit from collection";
 pub const AUTH_TYPES: [(&str, &str); 9] = [
     (
         "inherit",
@@ -177,6 +179,26 @@ pub struct RequestDoc {
 }
 
 impl RequestDoc {
+    /// Whether the request belongs to a collection or an API, so "Inherit"
+    /// means the collection's auth, as on the web.
+    pub fn in_collection(&self) -> bool {
+        ["collectionId", "apiId"].iter().any(|k| {
+            self.extra
+                .get(*k)
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| !s.is_empty())
+        })
+    }
+
+    /// The label of the "inherit" auth type for this request (the web's `inheritLabel`).
+    pub fn inherit_label(&self) -> &'static str {
+        if self.in_collection() {
+            INHERIT_FROM_COLLECTION
+        } else {
+            AUTH_TYPES[0].1
+        }
+    }
+
     pub fn new_local(name: &str) -> Self {
         Self {
             id: new_id(),
@@ -2938,5 +2960,19 @@ mod tests {
             assert_eq!(store.requests.len(), 1, "{bad:?}");
             assert_eq!(store.requests[0].name, "Example request");
         }
+    }
+
+    #[test]
+    fn inherit_says_collection_for_a_request_in_one_as_on_the_web() {
+        let mut d = RequestDoc::new_local("r");
+        assert_eq!(d.inherit_label(), AUTH_TYPES[0].1);
+        d.extra.insert("collectionId".into(), "".into());
+        assert_eq!(
+            d.inherit_label(),
+            AUTH_TYPES[0].1,
+            "an empty id is no collection"
+        );
+        d.extra.insert("apiId".into(), "a1".into());
+        assert_eq!(d.inherit_label(), "Inherit from collection");
     }
 }
