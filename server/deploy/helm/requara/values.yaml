@@ -16,7 +16,9 @@ orgName: Requara
 
 auth:
   # Comma-separated sign-in providers: google, microsoft, github, gitlab,
-  # email, or your own OIDC/SAML ids. See server/deploy/README.md.
+  # email, or your own OIDC/SAML ids (lower-case letters, digits, - and _,
+  # starting with a letter or digit, at most 40 characters).
+  # See server/deploy/README.md.
   providers: email
   # Non-secret provider settings, e.g. REQUARA_AUTH_GOOGLE_CLIENT_ID.
   env: {}

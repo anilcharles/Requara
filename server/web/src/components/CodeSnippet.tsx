@@ -32,7 +32,7 @@ function parts(r: RequestDoc) {
   if (a.type === "bearer") headers.push(["Authorization", `Bearer ${a.token ?? ""}`]);
   if (a.type === "basic") headers.push(["Authorization", `Basic <base64 of ${a.username ?? ""}:${a.password ? "…" : ""}>`]);
   if (a.type === "apikey" && a.key) {
-    if (a.in === "query") url += (url.includes("?") ? "&" : "?") + `${encodeURIComponent(a.key)}=${encodeURIComponent(a.value ?? "")}`;
+    if (a.in === "query") url = setQuery(url, a.key, a.value ?? "");
     else headers.push([a.key, a.value ?? ""]);
   }
   if (a.type === "oauth2") headers.push(["Authorization", "Bearer {{access_token}}"]);
@@ -58,6 +58,32 @@ function decodeQuery(s: string): string {
   } catch {
     return s;
   }
+}
+
+// Puts key=value in the query of a URL that has no fragment, the way the
+// server adds a query API key: where the query first has that key (compared
+// decoded; later repeats of it are dropped), or at the end. Every other pair
+// stays as typed, in the same order.
+function setQuery(url: string, key: string, value: string): string {
+  const pair = `${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
+  const queryAt = url.indexOf("?");
+  if (queryAt < 0) return `${url}?${pair}`;
+  const out: string[] = [];
+  let done = false;
+  for (const kv of url.slice(queryAt + 1).split("&")) {
+    const i = kv.indexOf("=");
+    if (kv === "" || decodeQuery(i < 0 ? kv : kv.slice(0, i)) !== key) out.push(kv);
+    else if (!done) {
+      out.push(pair);
+      done = true;
+    }
+  }
+  if (!done) {
+    // After "?" or a trailing "&" no separator is needed.
+    if (out.length && out[out.length - 1] === "") out[out.length - 1] = pair;
+    else out.push(pair);
+  }
+  return url.slice(0, queryAt + 1) + out.join("&");
 }
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;

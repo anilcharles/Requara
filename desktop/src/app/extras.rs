@@ -296,19 +296,30 @@ impl RequaraApp {
                 self.load_members(cx);
             }
             Dialog::Cookies => self.load_cookies(cx),
-            Dialog::Code | Dialog::Example(_) => {}
+            Dialog::Code | Dialog::Example(_) | Dialog::Update => {}
         }
         self.dialog = Some(d);
         cx.notify();
     }
 
     pub(super) fn close_dialog(&mut self, cx: &mut Context<Self>) {
+        // An update being installed keeps its dialog until it is done.
+        if self.update_dialog_locked() {
+            return;
+        }
+        if self.dialog == Some(Dialog::Update) {
+            self.update_dialog_closed();
+        }
         self.dialog = None;
         self.extras.naming_example = None;
         cx.notify();
     }
 
-    pub(super) fn render_dialog(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_dialog(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let p = pal(cx);
         let (top, body): (f32, AnyElement) = if self.extras.naming_example.is_some() {
             (140., self.render_name_example(&p, cx))
@@ -323,10 +334,14 @@ impl RequaraApp {
                 Dialog::Code => (70., self.render_code(&p, cx)),
                 Dialog::Cookies => (70., self.render_cookies(&p, cx)),
                 Dialog::Example(id) => (70., self.render_example(&id, &p, cx)),
+                Dialog::Update => (120., self.render_update_dialog(&p, window, cx)),
             }
         };
+        // The update note sets the dimming per theme: black at 55% dark, 25% light.
+        let light_update = self.dialog == Some(Dialog::Update) && !cx.theme().is_dark();
         Some(
             overlay("dialog-overlay", top, &p)
+                .when(light_update, |d| d.bg(black().opacity(0.25)))
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
@@ -1655,11 +1670,10 @@ impl RequaraApp {
                 )
                 .when(open, |d| {
                     d.child(deferred(
-                        menu(p)
+                        menu_scroll(SharedString::from(format!("opts-{key}")), px(240.), p)
                             .top(px(32.))
                             .left_0()
                             .w_full()
-                            .max_h(px(240.))
                             .children(options.into_iter().map(|(v, l)| {
                                 menu_item(SharedString::from(format!("opt-{key}-{v}")), p)
                                     .child(l)

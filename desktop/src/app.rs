@@ -33,6 +33,7 @@ mod extras;
 mod pages;
 mod style;
 mod tokens;
+mod updater;
 
 use style::px;
 use style::*;
@@ -49,16 +50,36 @@ actions!(
         ZoomIn,
         ZoomOut,
         ZoomReset,
+        CheckForUpdates,
         Quit
     ]
 );
 
+/// Whether this run asks GitHub for updates. Only a screenshot run does not
+/// (it shows sample data), and only a build with the `screenshot` feature has
+/// screenshot runs: in a release build no environment variable turns the
+/// update check off.
+fn checks_for_updates() -> bool {
+    #[cfg(feature = "screenshot")]
+    let screenshot_run = std::env::var_os("REQUARA_SHOT").is_some();
+    #[cfg(not(feature = "screenshot"))]
+    let screenshot_run = false;
+    !screenshot_run
+}
+
+#[cfg(all(test, not(feature = "screenshot")))]
+mod update_check_tests {
+    /// Without the screenshot feature there is nothing to read: always on.
+    #[test]
+    fn a_build_without_screenshots_always_checks_for_updates() {
+        assert!(super::checks_for_updates());
+    }
+}
+
 /// Sets the UI zoom (percent), saves it and redraws every window.
 pub fn set_zoom(percent: u32, cx: &mut App) {
     let v = style::set_zoom_percent(percent);
-    let mut s = Settings::load();
-    s.zoom = (v != 100).then_some(v);
-    let _ = s.save();
+    Settings::update_or_log(|s| s.zoom = (v != 100).then_some(v));
     style::apply_brand(cx);
     cx.refresh_windows();
 }
@@ -73,7 +94,11 @@ pub fn init_zoom(cx: &mut App) {
     cx.set_menus(vec![
         gpui_kit::Menu {
             name: "Requara".into(),
-            items: vec![MenuItem::action("Quit Requara", Quit)],
+            items: vec![
+                MenuItem::action("Check for Updates…", CheckForUpdates),
+                MenuItem::separator(),
+                MenuItem::action("Quit Requara", Quit),
+            ],
             disabled: false,
         },
         gpui_kit::Menu {
@@ -223,6 +248,8 @@ enum Dialog {
     Code,
     Cookies,
     Example(String),
+    /// The in-app update, in whichever state it is (see `updater.rs`).
+    Update,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -717,13 +744,22 @@ pub struct RequaraApp {
     console: console::Console,
     /// Search, Share, Code, Cookies, Monitors and Examples.
     extras: extras::Extras,
+    /// The in-app update: the sidebar row and its dialog.
+    updater: updater::Updater,
     /// Set when the workspace changed: reload everything on the next frame.
     reload_org: bool,
     /// Screenshot mode: the dialog or menu to open once the window exists.
     #[allow(dead_code)]
     shot_dialog: Option<String>,
+    /// Where the workspace and environment buttons are, for their menus' height.
+    ws_spot: Spot,
+    env_spot: Spot,
+    ws_scroll: ScrollHandle,
     #[allow(dead_code)]
     shot_send: Option<String>,
+    /// Screenshot mode: keep the workspace menu scrolled to its last row.
+    #[allow(dead_code)]
+    shot_menu_end: bool,
     /// Screenshot mode: a response to show on the first opened request.
     shot_resp: Option<Resp>,
     /// Screenshot mode with the reference data: hide this computer's requests.
@@ -764,6 +800,7 @@ impl RequaraApp {
         let design = design::Design::new(&mut subs, window, cx);
         let console = console::Console::new(&mut subs, window, cx);
         let extras = extras::Extras::new(&mut subs, window, cx);
+        let updater = updater::Updater::new(&settings, cx);
         let mut this = Self {
             settings,
             view: View::Requests,
@@ -793,9 +830,14 @@ impl RequaraApp {
             design,
             console,
             extras,
+            updater,
             reload_org: false,
             shot_dialog: None,
+            ws_spot: Spot::default(),
+            env_spot: Spot::default(),
+            ws_scroll: ScrollHandle::new(),
             shot_send: None,
+            shot_menu_end: false,
             shot_resp: None,
             shot_ref: false,
             _subs: subs,
@@ -812,6 +854,9 @@ impl RequaraApp {
         }
         if this.client.is_some() {
             this.load_organization(cx);
+        }
+        if checks_for_updates() {
+            this.start_update_checks(cx);
         }
         this
     }
@@ -995,6 +1040,11 @@ impl RequaraApp {
                 Some("settings") => ConfigTab::Settings,
                 _ => e.tab,
             };
+        }
+        // An update state: available, package, downloading, installing, ready,
+        // failed, checking, uptodate, checkfailed; "row-…" for the sidebar row alone.
+        if let Some(state) = var("REQUARA_SHOT_UPDATE") {
+            self.shot_update(&state);
         }
         if var("REQUARA_SHOT_PUBLISH").is_some() {
             self.design.shot_publish();
@@ -1429,10 +1479,10 @@ impl RequaraApp {
                 }
                 match result.and_then(|token| Client::new(&server, Some(token))) {
                     Ok(client) => {
-                        this.settings.server_url = Some(server);
+                        this.settings.server_url = Some(server.clone());
                         // A screenshot run leaves the saved settings as they were.
                         if !auth::session_only() {
-                            let _ = this.settings.save();
+                            Settings::update_or_log(|s| s.server_url = Some(server));
                         }
                         this.client = Some(client);
                         this.sign_in = SignIn::Closed;
@@ -1555,14 +1605,20 @@ impl RequaraApp {
     fn set_theme(&mut self, pref: ThemePref, window: &mut Window, cx: &mut Context<Self>) {
         self.theme = pref;
         self.menu = None;
-        self.settings.theme = Some(pref.key().to_string());
-        let _ = self.settings.save();
+        let theme = Some(pref.key().to_string());
+        self.settings.theme = theme.clone();
+        Settings::update_or_log(|s| s.theme = theme);
         apply_theme(pref, Some(window), cx);
         cx.notify();
     }
 
-    fn render_header(&mut self, cx: &mut Context<Self>) -> (AnyElement, AnyElement, AnyElement) {
+    fn render_header(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, AnyElement, AnyElement) {
         let p = pal(cx);
+        let window_h = window.viewport_size().height;
         let signed_in = self.client.is_some();
 
         // ----- brand and workspace, as wide as the sidebar -----
@@ -1580,6 +1636,7 @@ impl RequaraApp {
         let ws_menu = div()
             .relative()
             .min_w_0()
+            .child(mark_spot(&self.ws_spot))
             .child(
                 btn("workspace", Btn::Ghost, false, &p)
                     .max_w(px(220.))
@@ -1598,7 +1655,14 @@ impl RequaraApp {
                         .w(px(14.))
                         .when(on, |d| d.child(icon(IconName::Check, 14., p.mute)))
                 };
-                let mut m = menu(&p).bottom(px(44.)).left_0().w(px(250.));
+                // Below the button, as on the web; a long list scrolls inside the window.
+                let top = px(32.);
+                let room = menu_room(&self.ws_spot, top, window_h);
+                let mut m = menu_scroll("ws-menu", room, &p)
+                    .track_scroll(&self.ws_scroll)
+                    .top(top)
+                    .left_0()
+                    .w(px(250.));
                 m = m
                     .child(menu_label("On this computer", &p))
                     .child(
@@ -1685,6 +1749,7 @@ impl RequaraApp {
             let active = self.active_env.clone();
             div()
                 .relative()
+                .child(mark_spot(&self.env_spot))
                 .child(
                     // Design: padding 6px 10px, radius 8, the selected fill with
                     // a hairline ring, 12.5px bold.
@@ -1707,9 +1772,11 @@ impl RequaraApp {
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Env, cx))),
                 )
                 .when(self.menu == Some(Menu::Env), |d| {
+                    let top = px(32.);
+                    let room = menu_room(&self.env_spot, top, window_h);
                     d.child(deferred(
-                        menu(&p)
-                            .top(px(32.))
+                        menu_scroll("env-menu", room, &p)
+                            .top(top)
                             .right_0()
                             .w(px(220.))
                             .child(menu_label("Environment", &p))
@@ -1936,6 +2003,8 @@ impl RequaraApp {
                                     .on_click(|_, w, cx| w.dispatch_action(Box::new(ZoomIn), cx)),
                             ),
                     )
+                    .child(menu_sep(&p))
+                    .child(self.render_update_menu_item(&p, cx))
                     .child(menu_sep(&p));
                 if signed_in {
                     let base = server.clone().unwrap_or_default();
@@ -3869,6 +3938,7 @@ impl Render for RequaraApp {
         self.materialize_pages(window, cx);
         self.materialize_design(window, cx);
         self.after_fetch(window, cx);
+        self.update_focus(window, cx);
         #[cfg(feature = "screenshot")]
         if let Some(d) = self.shot_dialog.take() {
             match d.as_str() {
@@ -3877,11 +3947,22 @@ impl Render for RequaraApp {
                 "code" => self.open_dialog(Dialog::Code, window, cx),
                 "cookies" => self.open_dialog(Dialog::Cookies, window, cx),
                 "workspace" => self.menu = Some(Menu::Workspace),
+                // The long workspace menu, scrolled to its last row.
+                "workspace-end" => {
+                    self.menu = Some(Menu::Workspace);
+                    self.shot_menu_end = true;
+                }
+                "env" => self.menu = Some(Menu::Env),
                 "theme" => self.menu = Some(Menu::Theme),
                 "account" => self.menu = Some(Menu::Account),
                 "more" => self.menu = Some(Menu::More),
                 _ => {}
             }
+        }
+        // On every frame: the workspaces arrive after the menu has opened.
+        #[cfg(feature = "screenshot")]
+        if self.shot_menu_end {
+            self.ws_scroll.scroll_to_bottom();
         }
         #[cfg(feature = "screenshot")]
         if self.shot_send.is_some() && self.editor().map(|e| &e.id) == self.shot_send.as_ref() {
@@ -3920,14 +4001,15 @@ impl Render for RequaraApp {
             View::Design => self.render_design(cx),
             View::Docs => self.render_docs(cx),
         };
-        let (brand, right, account) = self.render_header(cx);
+        let (brand, right, account) = self.render_header(window, cx);
         let banner = self.render_banner(cx);
         let sidebar_body = self.render_sidebar(cx);
         let sign_in = self.render_sign_in_panel(cx);
         let publish = self.render_publish_panel(cx);
         let console = self.render_console(cx);
-        let dialog = self.render_dialog(cx);
+        let dialog = self.render_dialog(window, cx);
         let toast = self.render_toast(cx);
+        let update_row = self.render_update_row(cx);
         let p = pal(cx);
         let search_btn = icon_btn("search-open", IconName::Search, 28., &p).on_click(
             cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Search, window, cx)),
@@ -3955,19 +4037,26 @@ impl Render for RequaraApp {
                     .child(search_btn),
             )
             .child(div().flex_1().min_h_0().child(sidebar_body))
-            // The user row at the bottom: avatar, then the account menu.
+            // The foot: the update row when there is one, then the user row
+            // (avatar and the account menu).
             .child(
-                h_flex()
+                v_flex()
                     .flex_none()
                     .p(px(8.))
                     .gap(px(4.))
-                    .items_center()
-                    .child(account)
-                    .child(div().flex_1())
+                    .children(update_row)
                     .child(
-                        icon_btn("user-settings", IconName::SlidersVertical, 24., &p).on_click(
-                            cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Account, cx)),
-                        ),
+                        h_flex()
+                            .gap(px(4.))
+                            .items_center()
+                            .child(account)
+                            .child(div().flex_1())
+                            .child(
+                                icon_btn("user-settings", IconName::SlidersVertical, 24., &p)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.toggle_menu(Menu::Account, cx)
+                                    })),
+                            ),
                     ),
             );
         // The chrome row: open-request tabs, then the right cluster.
@@ -4010,6 +4099,9 @@ impl Render for RequaraApp {
             }))
             .on_action(cx.listener(|this, _: &OpenSearch, window, cx| {
                 this.open_dialog(Dialog::Search, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &CheckForUpdates, window, cx| {
+                this.open_updates(window, cx);
             }))
             // Dragging the console's top edge resizes it.
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
@@ -4993,6 +5085,142 @@ mod tests {
             app.close_tab("r1", false, cx);
             assert_eq!(app.confirm_close, None);
             assert_eq!(app.editors.len(), 1);
+        });
+    }
+
+    /// A server whose account has `count` team workspaces, w01 the current one.
+    fn workspaces_server(count: usize) -> TestServer {
+        let list: Vec<_> = (1..=count)
+            .map(|i| serde_json::json!({"id": format!("w{i:02}"), "name": format!("Team {i:02}"), "role": "editor"}))
+            .collect();
+        let list = serde_json::to_string(&list).unwrap();
+        TestServer::start(
+            move |seen| match (seen.method.as_str(), seen.target.as_str()) {
+                ("GET", "/api/me") => Reply::json(
+                    200,
+                    r#"{"name":"Alex","email":"alex@example.test","workspaceId":"w01"}"#,
+                ),
+                ("GET", "/api/workspaces") => Reply::json(200, &list),
+                ("GET", "/api/environments") => Reply::json(200, r#"{"items":[],"activeId":""}"#),
+                ("GET", "/api/instance") => Reply::json(200, "{}"),
+                ("PATCH", "/api/me/preferences") => Reply::json(200, "{}"),
+                ("GET", _) => Reply::json(200, "[]"),
+                _ => Reply::json(404, r#"{"error":"not found"}"#),
+            },
+        )
+    }
+
+    /// The app signed in to `server`, in a window of the given size.
+    fn open_signed_in(
+        server: &TestServer,
+        size: (f32, f32),
+        cx: &mut TestAppContext,
+    ) -> (Entity<RequaraApp>, VisualTestContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.simulate_resize(gpui::size(gpui::px(size.0), gpui::px(size.1)));
+        let client = Client::new(&server.url, Some("tok".into())).unwrap();
+        app.update(&mut cx, |app, cx| {
+            app.client = Some(client);
+            app.load_organization(cx);
+        });
+        frame(&mut cx);
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| assert!(app.me.ready().is_some()));
+        (app, cx)
+    }
+
+    /// Where the workspace menu's panel is, and its row `ix` (0 and 2 are the
+    /// two headings, 1 is "My requests", 3 the first team workspace).
+    fn ws_menu(
+        app: &Entity<RequaraApp>,
+        ix: usize,
+        cx: &mut VisualTestContext,
+    ) -> (gpui::Bounds<gpui::Pixels>, gpui::Bounds<gpui::Pixels>) {
+        app.update(cx, |app, _| {
+            // The handle keeps each row's place in the list; scrolling moves it.
+            let row = app.ws_scroll.bounds_for_item(ix).expect("the row is drawn");
+            (app.ws_scroll.bounds(), row + app.ws_scroll.offset())
+        })
+    }
+
+    /// Opens the workspace menu with a click on its button; returns the button's bounds.
+    fn open_workspace_menu(
+        app: &Entity<RequaraApp>,
+        cx: &mut VisualTestContext,
+    ) -> gpui::Bounds<gpui::Pixels> {
+        let button = app.update(cx, |app, _| app.ws_spot.get());
+        cx.simulate_click(button.center(), gpui::Modifiers::default());
+        frame(cx);
+        app.update(cx, |app, _| {
+            assert!(app.menu == Some(super::Menu::Workspace))
+        });
+        button
+    }
+
+    /// At the default window size and at the smallest one the app allows (main.rs).
+    const WINDOW_SIZES: [(f32, f32); 2] = [(1440., 900.), (960., 600.)];
+
+    #[gpui::test]
+    fn a_long_workspace_menu_stays_in_the_window_and_scrolls_to_every_workspace(
+        cx: &mut TestAppContext,
+    ) {
+        for (w, h) in WINDOW_SIZES {
+            let server = workspaces_server(30);
+            let (app, mut cx) = open_signed_in(&server, (w, h), cx);
+            let button = open_workspace_menu(&app, &mut cx);
+            // Row 32 is the 30th team workspace, the last row.
+            let (panel, first) = ws_menu(&app, 1, &mut cx);
+            let (_, last) = ws_menu(&app, 32, &mut cx);
+
+            // Below its button and inside the window, with the web's 8px margin.
+            assert!(panel.top() >= button.bottom(), "{panel:?} {button:?}");
+            assert!(panel.left() >= gpui::px(0.) && panel.right() <= gpui::px(w));
+            assert!(panel.bottom() <= gpui::px(h - 8.), "{panel:?} in {w}x{h}");
+            // The list starts at its top: the first row is in view, the last is not.
+            assert!(first.top() >= panel.top() && first.bottom() <= panel.bottom());
+            assert!(last.top() >= panel.bottom(), "{last:?} below {panel:?}");
+
+            // Scrolling brings the last workspace into view, and it can be chosen.
+            cx.simulate_event(gpui::ScrollEvent {
+                position: panel.center(),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(-5000.))),
+                ..Default::default()
+            });
+            frame(&mut cx);
+            let (panel, last) = ws_menu(&app, 32, &mut cx);
+            assert!(
+                last.top() >= panel.top() && last.bottom() <= panel.bottom(),
+                "{last:?} in {panel:?}"
+            );
+            assert_eq!(last.size.height, gpui::px(30.), "rows keep their height");
+            server.drain();
+            cx.simulate_click(last.center(), gpui::Modifiers::default());
+            frame(&mut cx);
+            app.update(&mut cx, |app, _| assert!(app.menu.is_none()));
+            let sent = server.drain();
+            let switch = sent
+                .iter()
+                .find(|s| s.method == "PATCH")
+                .expect("the choice goes to the server");
+            assert_eq!(switch.target, "/api/me/preferences");
+            assert_eq!(switch.json()["workspaceId"], "w30");
+        }
+    }
+
+    #[gpui::test]
+    fn a_short_workspace_menu_is_as_tall_as_its_rows_and_does_not_scroll(cx: &mut TestAppContext) {
+        let server = workspaces_server(2);
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
+        let button = open_workspace_menu(&app, &mut cx);
+        let (panel, first) = ws_menu(&app, 1, &mut cx);
+        // Row 4 is the second team workspace, the last row.
+        let (_, last) = ws_menu(&app, 4, &mut cx);
+        assert!(panel.top() >= button.bottom());
+        // Three 30px rows, two headings and the panel's padding: nowhere near the window's edge.
+        assert!(panel.size.height < gpui::px(160.), "{panel:?}");
+        assert!(first.top() >= panel.top() && last.bottom() <= panel.bottom());
+        app.update(&mut cx, |app, _| {
+            assert_eq!(app.ws_scroll.max_offset().y, gpui::px(0.));
         });
     }
 }

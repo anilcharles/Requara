@@ -9,7 +9,7 @@
 //! 4. The app trades the one-time code plus the verifier for a session token
 //!    (`POST /auth/desktop/token`) and keeps it in the OS keychain.
 
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read as _, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
@@ -59,8 +59,11 @@ fn challenge_for(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
-/// The address the browser is opened at to sign in.
+/// The address the browser is opened at to sign in. The provider id comes
+/// from the server's settings, where nothing limits its characters, so it is
+/// percent-encoded; the port and the base64url challenge need no escaping.
 fn login_url(server: &str, provider: &str, port: u16, challenge: &str) -> String {
+    let provider: String = url::form_urlencoded::byte_serialize(provider.as_bytes()).collect();
     format!(
         "{server}/auth/login?provider={provider}&desktop_port={port}&desktop_challenge={challenge}"
     )
@@ -77,25 +80,56 @@ enum Callback {
     Other,
 }
 
+/// The longest request line read from a connection. The real callback is
+/// far shorter (a 43-character code, or a one-sentence error).
+const MAX_REQUEST_LINE: u64 = 8 * 1024;
+/// The longest error text taken from the callback and shown in the app.
+const MAX_ERROR_CHARS: usize = 300;
+
 /// Reads the request line the browser sent, e.g. `GET /callback?code=abc HTTP/1.1`.
-fn parse_callback(request_line: &str) -> Result<Callback> {
-    let target = request_line.split_whitespace().nth(1).unwrap_or("/");
-    let parsed = url::Url::parse(&format!("http://127.0.0.1{target}"))?;
-    if parsed.path() != "/callback" {
-        return Ok(Callback::Other);
+/// Only a `GET` of exactly `/callback` over HTTP/1.x is the callback; every
+/// other line (another method, another path, a target that isn't a path,
+/// missing or extra words) is `Other`.
+fn parse_callback(request_line: &str) -> Callback {
+    let mut words = request_line.split_ascii_whitespace();
+    let (Some("GET"), Some(target), Some("HTTP/1.1" | "HTTP/1.0"), None) =
+        (words.next(), words.next(), words.next(), words.next())
+    else {
+        return Callback::Other;
+    };
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    if path != "/callback" {
+        return Callback::Other;
     }
     let param = |k: &str| {
-        parsed
-            .query_pairs()
+        url::form_urlencoded::parse(query.as_bytes())
             .find(|(name, _)| name == k)
             .map(|(_, v)| v.into_owned())
     };
-    Ok(match param("code") {
+    match param("code") {
         Some(code) => Callback::Code(code),
-        None => Callback::Failed(
-            param("error").unwrap_or_else(|| "The server didn't send a sign-in code.".into()),
-        ),
-    })
+        None => Callback::Failed(match param("error") {
+            Some(error) if !error.trim().is_empty() => shown_error(&error),
+            _ => "The server didn't send a sign-in code.".into(),
+        }),
+    }
+}
+
+/// The callback's error text as the app shows it: one line, of limited
+/// length. Anything on this Mac can call the callback, so the text isn't
+/// trusted to be the server's.
+fn shown_error(error: &str) -> String {
+    let one_line: String = error
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let one_line = one_line.trim();
+    if one_line.chars().count() <= MAX_ERROR_CHARS {
+        return one_line.to_string();
+    }
+    let mut cut: String = one_line.chars().take(MAX_ERROR_CHARS).collect();
+    cut.push('…');
+    cut
 }
 
 fn wait_for_code(listener: &TcpListener) -> Result<String> {
@@ -104,50 +138,72 @@ fn wait_for_code(listener: &TcpListener) -> Result<String> {
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
-                if let Some(result) = handle(stream)? {
+                if let Some(result) = handle(stream) {
                     return result;
                 }
             }
             Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                if Instant::now() > deadline {
-                    bail!("Sign-in timed out. Try again.");
-                }
                 std::thread::sleep(Duration::from_millis(150));
             }
             Err(e) => return Err(e.into()),
+        }
+        if Instant::now() > deadline {
+            bail!("Sign-in timed out. Try again.");
         }
     }
 }
 
 /// Answers one browser request. `Some` once the callback arrived (with the
-/// code or the error the server sent), `None` for anything else (a favicon).
-fn handle(mut stream: TcpStream) -> Result<Option<Result<String>>> {
-    stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    let mut line = String::new();
-    BufReader::new(&stream).read_line(&mut line)?;
-    match parse_callback(&line)? {
+/// code or the error the server sent), `None` for anything else: a favicon,
+/// a connection that sends nothing or closes early, a line that isn't an
+/// HTTP request. Those never end the sign-in; it keeps waiting.
+fn handle(mut stream: TcpStream) -> Option<Result<String>> {
+    let Some(line) = read_request_line(&stream) else {
+        let _ = respond(&mut stream, "404 Not Found", "Not found");
+        return None;
+    };
+    // The answer page is a courtesy: if the browser already went away, the
+    // callback still counts.
+    match parse_callback(&line) {
         Callback::Other => {
-            respond(&mut stream, "404 Not Found", "Not found")?;
-            Ok(None)
+            let _ = respond(&mut stream, "404 Not Found", "Not found");
+            None
         }
         Callback::Code(code) => {
-            respond(
+            let _ = respond(
                 &mut stream,
                 "200 OK",
                 "You're signed in to Requara. You can close this tab and go back to the app.",
-            )?;
-            Ok(Some(Ok(code)))
+            );
+            Some(Ok(code))
         }
         Callback::Failed(err) => {
-            respond(
+            let _ = respond(
                 &mut stream,
                 "400 Bad Request",
                 "Sign-in didn't finish. Go back to the app and try again.",
-            )?;
-            Ok(Some(Err(anyhow!(err))))
+            );
+            Some(Err(anyhow!(err)))
         }
     }
+}
+
+/// The first line of the request, or `None` when it didn't arrive whole
+/// within five seconds, is longer than `MAX_REQUEST_LINE`, or isn't text.
+fn read_request_line(stream: &TcpStream) -> Option<String> {
+    stream.set_nonblocking(false).ok()?;
+    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+    stream
+        .set_write_timeout(Some(Duration::from_secs(5)))
+        .ok()?;
+    let mut line = Vec::new();
+    BufReader::new(stream.take(MAX_REQUEST_LINE))
+        .read_until(b'\n', &mut line)
+        .ok()?;
+    if line.last() != Some(&b'\n') {
+        return None;
+    }
+    String::from_utf8(line).ok()
 }
 
 fn respond(stream: &mut TcpStream, status: &str, message: &str) -> Result<()> {
@@ -199,7 +255,6 @@ pub fn delete_token(server: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Read as _;
 
     #[test]
     fn the_sign_in_url_names_the_provider_port_and_challenge() {
@@ -267,7 +322,7 @@ mod tests {
     }
 
     fn cb(line: &str) -> Callback {
-        parse_callback(line).unwrap()
+        parse_callback(line)
     }
 
     #[test]
@@ -354,22 +409,184 @@ mod tests {
 
     #[test]
     fn a_malformed_request_line_does_not_panic_or_give_a_code() {
-        // Nothing, or no target: read as "/".
+        // Nothing, or no target: not a request line.
         for line in ["", "\r\n", "GET", "   "] {
             assert_eq!(cb(line), Callback::Other, "{line:?}");
         }
-        // A target that isn't a path is an error or "not the callback", never a code.
+        // A target that isn't the path `/callback` is not the callback.
         for line in [
             "GET callback?code=abc HTTP/1.1",
+            // Used to be read as a port (`http://127.0.0.1:0/callback`) and accepted.
+            "GET :0/callback?code=abc HTTP/1.1",
+            "GET @evil.test/callback?code=abc HTTP/1.1",
+            "GET .evil.test/callback?code=abc HTTP/1.1",
             "GET http://evil.test/callback?code=abc HTTP/1.1",
+            "GET http://127.0.0.1/callback?code=abc HTTP/1.1",
+            "GET //callback?code=abc HTTP/1.1",
+            "GET /callback/../callback?code=abc HTTP/1.1",
+            "GET /callback%3Fcode=abc HTTP/1.1",
+            "GET /callback#?code=abc HTTP/1.1",
+            "GET /callbacks?code=abc HTTP/1.1",
+            "GET /Callback?code=abc HTTP/1.1",
             "\u{0}\u{1}\u{2} \u{3}",
             "GET /call back?code=abc HTTP/1.1",
         ] {
-            assert!(
-                !matches!(parse_callback(line), Ok(Callback::Code(_))),
-                "{line:?}"
+            assert_eq!(cb(line), Callback::Other, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn only_a_get_over_http_1_is_the_callback() {
+        for line in [
+            "POST /callback?code=abc HTTP/1.1",
+            "HEAD /callback?code=abc HTTP/1.1",
+            "OPTIONS /callback?code=abc HTTP/1.1",
+            "PUT /callback?error=nope HTTP/1.1",
+            "get /callback?code=abc HTTP/1.1",
+            "GETX /callback?code=abc HTTP/1.1",
+            // No version, an unknown one, or words after it.
+            "GET /callback?code=abc",
+            "GET /callback?code=abc HTTP/2.0",
+            "GET /callback?code=abc FTP/1.1",
+            "GET /callback?error=nope http/1.1",
+            "GET /callback?code=abc HTTP/1.1 extra",
+        ] {
+            assert_eq!(cb(line), Callback::Other, "{line:?}");
+        }
+        assert_eq!(
+            cb("GET /callback?code=abc HTTP/1.0\r\n"),
+            Callback::Code("abc".into())
+        );
+    }
+
+    #[test]
+    fn the_error_text_is_one_line_of_limited_length() {
+        assert_eq!(
+            cb("GET /callback?error=line+one%0D%0Aline%09two%00 HTTP/1.1"),
+            Callback::Failed("line one  line two".into())
+        );
+        let long = "x".repeat(5000);
+        let Callback::Failed(shown) = cb(&format!("GET /callback?error={long} HTTP/1.1")) else {
+            panic!("not a failure");
+        };
+        assert_eq!(shown.chars().count(), MAX_ERROR_CHARS + 1);
+        assert!(shown.ends_with('…'));
+        // Cut on a character, not in the middle of one.
+        let Callback::Failed(shown) = cb(&format!(
+            "GET /callback?error={} HTTP/1.1",
+            "%C3%A9".repeat(400)
+        )) else {
+            panic!("not a failure");
+        };
+        assert_eq!(shown, format!("{}…", "é".repeat(MAX_ERROR_CHARS)));
+        // An empty error says as much as none.
+        for line in [
+            "GET /callback?error= HTTP/1.1",
+            "GET /callback?error=%20%0A HTTP/1.1",
+        ] {
+            assert_eq!(
+                cb(line),
+                Callback::Failed("The server didn't send a sign-in code.".into()),
+                "{line}"
             );
         }
+    }
+
+    #[test]
+    fn a_provider_id_is_percent_encoded_in_the_sign_in_url() {
+        for id in [
+            "acme&desktop_port=1",
+            "a b",
+            "a+b",
+            "a#frag",
+            "a?b=c",
+            "a%26b",
+            "a/b",
+            "sso=x&redirect=//evil.test",
+            "società",
+            "",
+        ] {
+            let url = login_url("https://requara.acme.com", id, 51234, "abc-_123");
+            let parsed = url::Url::parse(&url).unwrap();
+            assert_eq!(parsed.host_str(), Some("requara.acme.com"), "{id}");
+            assert_eq!(parsed.path(), "/auth/login", "{id}");
+            assert_eq!(parsed.fragment(), None, "{id}");
+            let q: Vec<(String, String)> = parsed.query_pairs().into_owned().collect();
+            assert_eq!(
+                q,
+                [
+                    ("provider".to_string(), id.to_string()),
+                    ("desktop_port".to_string(), "51234".to_string()),
+                    ("desktop_challenge".to_string(), "abc-_123".to_string()),
+                ],
+                "{id}"
+            );
+        }
+        // The ids servers use today are sent as they are.
+        for id in ["google", "github", "microsoft", "sso", "acme-sso", "okta_2"] {
+            let url = login_url("https://a.test", id, 1, "c");
+            assert!(url.contains(&format!("?provider={id}&")), "{url}");
+        }
+    }
+
+    /// Sends raw bytes to the listener and returns its whole answer.
+    fn raw(port: u16, bytes: &[u8]) -> String {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        // The listener may close before it has read everything (a line that
+        // is too long), which resets the connection: that is an answer too.
+        let _ = s.write_all(bytes);
+        let mut out = String::new();
+        let _ = s.read_to_string(&mut out);
+        out
+    }
+
+    #[test]
+    fn the_listener_keeps_waiting_after_requests_that_are_not_the_callback() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let waiting = std::thread::spawn(move || wait_for_code(&listener));
+        let long = format!("GET /callback?code={} HTTP/1.1\r\n\r\n", "a".repeat(20_000));
+        for bytes in [
+            &b"POST /callback?code=posted HTTP/1.1\r\n\r\n"[..],
+            b"GET :0/callback?code=port HTTP/1.1\r\n\r\n",
+            b"GET http://evil.test/callback?code=absolute HTTP/1.1\r\n\r\n",
+            b"POST /callback?error=posted HTTP/1.1\r\n\r\n",
+            b"GET /callback?code=no-version\r\n\r\n",
+            b"GET /callback?code=\xff\xfe HTTP/1.1\r\n\r\n",
+            b"\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03\n",
+            b"\r\n",
+        ] {
+            let answer = raw(port, bytes);
+            assert!(
+                answer.starts_with("HTTP/1.1 404 Not Found"),
+                "{:?} gave {answer}",
+                String::from_utf8_lossy(&bytes[..bytes.len().min(60)])
+            );
+        }
+        // A line longer than the limit: refused, whatever the browser sees.
+        let answer = raw(port, long.as_bytes());
+        assert!(!answer.contains("200 OK"), "{answer}");
+        // A connection that closes without sending anything, and one that
+        // closes in the middle of the line.
+        drop(TcpStream::connect(("127.0.0.1", port)).unwrap());
+        let mut half = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        half.write_all(b"GET /callback?code=half").unwrap();
+        drop(half);
+        assert!(!waiting.is_finished());
+        let page = browser(port, "/callback?code=the-real-one");
+        assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
+        assert_eq!(waiting.join().unwrap().unwrap(), "the-real-one");
+    }
+
+    #[test]
+    fn the_listener_counts_a_callback_whose_browser_left_before_the_answer() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.write_all(b"GET /callback?code=gone HTTP/1.1\r\n\r\n")
+            .unwrap();
+        drop(s);
+        assert_eq!(wait_for_code(&listener).unwrap(), "gone");
     }
 
     /// Plays the browser against the real listener.

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """End-to-end smoke test: signs in through Keycloak's real login form, then
-exercises the Requara API (send, secrets, keys, design, publish, mocks)."""
+exercises the Requara API (send, secrets, keys, design, publish, mocks).
+
+    python3 dev/scripts/smoke.py [http://localhost:8080]"""
 import http.cookiejar, json, re, sys, urllib.parse, urllib.request, html
 
-BACKEND = "http://localhost:8080"
+BACKEND = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else "http://localhost:8080"
 jar = http.cookiejar.CookieJar()
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

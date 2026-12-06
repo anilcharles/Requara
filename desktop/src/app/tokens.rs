@@ -209,3 +209,40 @@ pub fn lnum(dark: bool) -> Hsla {
         rgb(0xB4B4BB).into()
     }
 }
+
+/// The tint behind accent-coloured text (`--rq-accent-soft`): the update row
+/// and the new-version chip.
+pub fn accent_soft(dark: bool) -> Hsla {
+    if dark {
+        rgba(0x3D8BFF24).into() // 14%
+    } else {
+        rgba(0x1D4ED81A).into() // 10%
+    }
+}
+
+/// `accent_soft` under the pointer.
+pub fn accent_soft_hover(dark: bool) -> Hsla {
+    if dark {
+        rgba(0x3D8BFF38).into() // 22%
+    } else {
+        rgba(0x1D4ED829).into() // 16%
+    }
+}
+
+/// The error tint: `err` at 9% in dark, 6% in light.
+pub fn err_soft(dark: bool) -> Hsla {
+    if dark {
+        rgba(0xF8717117).into()
+    } else {
+        rgba(0xB91C1C0F).into()
+    }
+}
+
+/// The edge of an error box: `err` at 24%.
+pub fn err_edge(dark: bool) -> Hsla {
+    if dark {
+        rgba(0xF871713D).into()
+    } else {
+        rgba(0xB91C1C3D).into()
+    }
+}

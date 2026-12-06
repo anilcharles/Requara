@@ -17,11 +17,13 @@ import (
 	"net/http/httptrace"
 	"net/url"
 	"regexp"
-	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/anilcharles/requara/server/api/internal/sandbox"
 	"github.com/google/uuid"
@@ -289,6 +291,22 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 	}
 	req.Headers = filled
 	req.Body = Substitute(req.Body, vars)
+	// With Encode URL off the URL goes out as written, so one that can't be
+	// sent that way stops here instead of going out malformed.
+	asWritten := func(base, query string) bool {
+		if s.Settings.encode() {
+			return true
+		}
+		if msg := unsendableAsWritten(base, query); msg != "" {
+			res.URL = redact(req.URL)
+			res.Error = msg
+			return false
+		}
+		return true
+	}
+	if base, typed, _ := splitURL(req.URL); !asWritten(base, typed) {
+		return res
+	}
 	u, err := url.Parse(req.URL)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		res.URL = redact(req.URL)
@@ -299,52 +317,42 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 	// be written in both. A row the URL's own query already carries (same key
 	// and value) is sent once; everything else goes out as written, repeats
 	// included (tag=a&tag=b).
+	//
+	// The query typed in the URL goes out as typed: same order, same encoding,
+	// nothing dropped. Rows follow it in row order: percent-encoded, or with
+	// Encode URL off as written (and then compared as written too).
+	typed := u.RawQuery
 	if s.Settings.encode() {
-		// The query typed in the URL goes out as typed: same order, same
-		// encoding, nothing dropped. Rows follow it, percent-encoded, in row order.
-		typed := wireQuery(u.RawQuery)
-		query := typed
-		for _, p := range s.Params {
-			if !p.Enabled || p.Key == "" {
-				continue
-			}
-			k, v := Substitute(p.Key, vars), Substitute(p.Value, vars)
-			if queryHas(typed, k, v) {
-				continue
-			}
-			query = appendQuery(query, k, v)
+		typed = wireQuery(typed)
+	}
+	query := typed
+	for _, p := range s.Params {
+		if !p.Enabled || p.Key == "" {
+			continue
 		}
-		u.RawQuery = query
-	} else {
-		inURL := u.Query()
-		q := u.Query()
-		for _, p := range s.Params {
-			if !p.Enabled || p.Key == "" {
-				continue
+		k, v := Substitute(p.Key, vars), Substitute(p.Value, vars)
+		if s.Settings.encode() {
+			if !queryHas(typed, k, v) {
+				query = appendQuery(query, url.QueryEscape(k)+"="+url.QueryEscape(v))
 			}
-			k, v := Substitute(p.Key, vars), Substitute(p.Value, vars)
-			if slices.Contains(inURL[k], v) {
-				continue
-			}
-			q.Add(k, v)
+		} else if !queryHasWritten(typed, k, v) {
+			query = appendQuery(query, k+"="+v)
 		}
-		u.RawQuery = rawQuery(q)
+	}
+	u.RawQuery = query
+	if !asWritten("", u.RawQuery) {
+		return res
 	}
 	// A query API key or JWT replaces a parameter with the same key and leaves
-	// the rest of the query as it is.
-	authInQuery := func(key, value string) {
-		u, err := url.Parse(req.URL)
-		if err != nil {
-			return
-		}
+	// the rest of the query as it is. It reports whether the URL can be sent.
+	authInQuery := func(key, value string) bool {
 		if s.Settings.encode() {
-			u.RawQuery = setQuery(u.RawQuery, key, value)
+			u.RawQuery = setQuery(u.RawQuery, url.QueryEscape(key)+"="+url.QueryEscape(value), func(k string) bool { return queryDecode(k) == key })
 		} else {
-			qq := u.Query()
-			qq.Set(key, value)
-			u.RawQuery = qq.Encode()
+			u.RawQuery = setQuery(u.RawQuery, key+"="+value, func(k string) bool { return k == key })
 		}
 		req.URL = u.String()
+		return asWritten("", u.RawQuery)
 	}
 	req.URL = u.String()
 	if s.BodyMode != "none" && s.BodyMode != "" {
@@ -368,7 +376,9 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 		req.Headers["Authorization"] = "Basic " + base64.StdEncoding.EncodeToString([]byte(cred))
 	case "apikey":
 		if s.Auth.In == "query" {
-			authInQuery(Substitute(s.Auth.Key, vars), Substitute(s.Auth.Value, vars))
+			if !authInQuery(Substitute(s.Auth.Key, vars), Substitute(s.Auth.Value, vars)) {
+				return res
+			}
 		} else {
 			req.Headers[Substitute(s.Auth.Key, vars)] = Substitute(s.Auth.Value, vars)
 		}
@@ -387,7 +397,10 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 			return res
 		}
 		if s.Auth.In == "query" {
-			authInQuery(Substitute(s.Auth.Key, vars), tok)
+			if !authInQuery(Substitute(s.Auth.Key, vars), tok) {
+				res.URL = redactor(append(secretValues, tok))(req.URL)
+				return res
+			}
 		} else {
 			prefix := s.Auth.HeaderPrefix
 			if prefix == "" {
@@ -668,20 +681,66 @@ func headerLookup(h map[string]string, name string) (string, bool) {
 	return "", false
 }
 
+// needsEncoding reports whether a byte of a query can't go on the request line
+// as it is: spaces, control characters, anything outside ASCII, and " < > ',
+// which the desktop app's HTTP client always encodes (so both apps do).
+func needsEncoding(c byte) bool {
+	return c <= ' ' || c >= 0x7f || c == '"' || c == '<' || c == '>' || c == '\''
+}
+
 // wireQuery makes a typed query safe to put on the request line without
-// changing what it says: only spaces and bytes outside printable ASCII are
-// percent-encoded (they can't be sent as they are). Everything else, valid
-// percent-encoding or not, stays byte for byte.
+// changing what it says: only the bytes that can't be sent as they are get
+// percent-encoded. Everything else, valid percent-encoding or not, stays byte
+// for byte.
 func wireQuery(raw string) string {
 	var b strings.Builder
 	for i := 0; i < len(raw); i++ {
-		if c := raw[i]; c <= ' ' || c >= 0x7f {
+		if c := raw[i]; needsEncoding(c) {
 			fmt.Fprintf(&b, "%%%02X", c)
 		} else {
 			b.WriteByte(c)
 		}
 	}
 	return b.String()
+}
+
+// splitURL cuts a URL as written into what comes before the query, the query
+// and the fragment.
+func splitURL(raw string) (base, query, fragment string) {
+	raw, fragment, _ = strings.Cut(raw, "#")
+	base, query, _ = strings.Cut(raw, "?")
+	return base, query, fragment
+}
+
+// unsendableAsWritten is the error for a URL that can't be sent without
+// encoding it (Encode URL is off), or "" when it can: a space, a control
+// character or a non-ASCII character anywhere, or " < > ' # in the query (a #
+// from a Params row would cut the query short).
+func unsendableAsWritten(base, query string) string {
+	at := strings.IndexFunc(base, func(c rune) bool { return c <= ' ' || c >= 0x7f })
+	text := base
+	if at < 0 {
+		text = query
+		at = strings.IndexFunc(query, func(c rune) bool { return c >= 0x7f || needsEncoding(byte(c)) || c == '#' })
+	}
+	if at < 0 {
+		return ""
+	}
+	c, size := utf8.DecodeRuneInString(text[at:])
+	what := "the character " + string(c)
+	switch {
+	case c == ' ':
+		what = "a space"
+	case unicode.IsControl(c):
+		what = "a control character (" + strings.Trim(strconv.QuoteToASCII(string(c)), `"`) + ")"
+	}
+	var encoded strings.Builder
+	for i := at; i < at+size; i++ {
+		fmt.Fprintf(&encoded, "%%%02X", text[i])
+	}
+	return `"Encode URL automatically" is off, so the URL is sent as written, and it has ` + what +
+		" in it, which can't be sent. Write it encoded (" + encoded.String() +
+		"), or turn the setting on in the request's Settings tab."
 }
 
 // queryDecode reads one key or value of a query; text that isn't valid
@@ -707,28 +766,39 @@ func queryHas(raw, key, value string) bool {
 	return false
 }
 
-// appendQuery adds key=value, percent-encoded, after what raw already has.
-func appendQuery(raw, key, value string) string {
-	pair := url.QueryEscape(key) + "=" + url.QueryEscape(value)
+// queryHasWritten reports whether the raw query carries key=value exactly as
+// written (or the bare key, for an empty value). Nothing is decoded.
+func queryHasWritten(raw, key, value string) bool {
+	for _, pair := range strings.Split(raw, "&") {
+		if pair == key+"="+value || (value == "" && pair == key) {
+			return true
+		}
+	}
+	return false
+}
+
+// appendQuery adds pair (key=value, as it is to be sent) after what raw
+// already has.
+func appendQuery(raw, pair string) string {
 	if raw == "" || strings.HasSuffix(raw, "&") {
 		return raw + pair
 	}
 	return raw + "&" + pair
 }
 
-// setQuery puts key=value where the raw query first has key (dropping later
-// repeats of it), or at the end; every other pair stays as it is.
-func setQuery(raw, key, value string) string {
+// setQuery puts pair where the raw query first has a key hasKey picks
+// (dropping later ones), or at the end; every other pair stays as it is.
+func setQuery(raw, pair string, hasKey func(writtenKey string) bool) string {
 	if raw == "" {
-		return appendQuery(raw, key, value)
+		return pair
 	}
 	var out []string
 	done := false
-	for _, pair := range strings.Split(raw, "&") {
-		if k, _, _ := strings.Cut(pair, "="); pair == "" || queryDecode(k) != key {
-			out = append(out, pair)
+	for _, seg := range strings.Split(raw, "&") {
+		if k, _, _ := strings.Cut(seg, "="); seg == "" || !hasKey(k) {
+			out = append(out, seg)
 		} else if !done {
-			out = append(out, url.QueryEscape(key)+"="+url.QueryEscape(value))
+			out = append(out, pair)
 			done = true
 		}
 	}
@@ -736,18 +806,7 @@ func setQuery(raw, key, value string) string {
 	if done {
 		return raw
 	}
-	return appendQuery(raw, key, value)
-}
-
-func rawQuery(q url.Values) string {
-	var parts []string
-	for k, vs := range q {
-		for _, v := range vs {
-			parts = append(parts, k+"="+v)
-		}
-	}
-	sort.Strings(parts)
-	return strings.Join(parts, "&")
+	return appendQuery(raw, pair)
 }
 
 func redactor(secrets []string) func(string) string {

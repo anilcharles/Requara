@@ -1,6 +1,6 @@
 // The code snippet for a request, in each language.
 import type { Page } from "@playwright/test";
-import { addRow, editorText, expect, newRequest, openApp, openRequestTab, squash, TARGET, test } from "./support/app";
+import { addRow, editorText, expect, newRequest, openApp, openRequestTab, send, squash, TARGET, test } from "./support/app";
 
 // Found by role alone, then checked by its title: in Playwright's Firefox, reading the editor's
 // lines through a dialog that is looked up by its name crashes the page.
@@ -71,4 +71,35 @@ test("a parameter that is in the URL and in Params is in the snippet once", asyn
   await addRow(page, "role", "admin");
   await openSnippet(page);
   await expect.poll(() => editorText(snippetDialog(page))).toBe(`curl -X GET '${TARGET}/v1/users?page=1&role=admin'`);
+});
+
+test("a query API key is in the snippet once, as it is sent", async ({ page, target }) => {
+  // #113: the snippet used to add the key after the one already in the query.
+  await openApp(page);
+  await newRequest(page, { name: "List items", url: `${TARGET}/v1/items?api_key=old&page=1` });
+  await addRow(page, "role", "admin");
+  await openRequestTab(page, "Auth");
+  await page.getByRole("button", { name: /^Inherit/ }).click();
+  await page.getByRole("menuitem", { name: "API key", exact: true }).click();
+  await page.getByPlaceholder("X-API-Key").fill("api_key");
+  await page.getByPlaceholder("{{api_key}}").fill("new");
+  await page.getByRole("tab", { name: "Query", exact: true }).click();
+
+  await send(page);
+  expect(target.last.url.search).toBe("?api_key=new&page=1&role=admin");
+
+  await openSnippet(page);
+  const dialog = snippetDialog(page);
+  const shown = `${TARGET}/v1/items${target.last.url.search}`;
+  const has = async (text: string) => expect.poll(async () => squash(await editorText(dialog))).toContain(squash(text));
+  await expect.poll(() => editorText(dialog)).toBe(`curl -X GET '${shown}'`);
+  for (const [name, text] of [
+    ["JavaScript", `await fetch("${shown}", {`],
+    ["Python", `url = "${shown}"`],
+    ["Go", `http.NewRequest("GET", "${shown}", body)`],
+    ["HTTPie", `http GET '${shown}'`],
+  ]) {
+    await dialog.getByRole("tab", { name, exact: true }).click();
+    await has(text);
+  }
 });

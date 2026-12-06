@@ -589,6 +589,7 @@ pub fn icon_btn(id: impl Into<ElementId>, name: IconName, size: f32, p: &Pal) ->
 }
 
 /// A dropdown panel (`.rq-menu`); position it with `.top()`/`.left()`/`.right_0()`.
+/// For a list that can grow without limit, use [`menu_scroll`].
 pub fn menu(p: &Pal) -> Div {
     gpui_kit::component::v_flex()
         .absolute()
@@ -604,12 +605,51 @@ pub fn menu(p: &Pal) -> Div {
         .occlude()
 }
 
+/// A dropdown panel that is never taller than `max_h` and scrolls when its
+/// rows need more, like the web's `.rq-menu[role="menu"]`. A short list looks
+/// the same as in [`menu`].
+pub fn menu_scroll(id: impl Into<ElementId>, max_h: Pixels, p: &Pal) -> Stateful<Div> {
+    menu(p).id(id).max_h(max_h).overflow_y_scroll()
+}
+
+/// Where an element was drawn in the window in the last frame.
+pub type Spot = std::rc::Rc<std::cell::Cell<Bounds<Pixels>>>;
+
+/// An invisible child that records where its `.relative()` parent is drawn,
+/// so a menu hanging from that parent knows how much room the window leaves.
+pub fn mark_spot(spot: &Spot) -> impl IntoElement + use<> {
+    let spot = spot.clone();
+    canvas(
+        move |bounds, window, _| {
+            // A menu already open was sized from the old place: draw once more.
+            if spot.replace(bounds) != bounds {
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
+/// The space the window keeps free around a menu (the web's `collisionPadding`).
+const MENU_EDGE: f32 = 8.;
+/// A menu never gets shorter than this, however small the window is.
+const MENU_MIN: f32 = 120.;
+
+/// The tallest a menu may be when it opens `top` below the top edge of
+/// `anchor` in a window `window_h` high: down to the window's edge, less a margin.
+pub fn menu_room(anchor: &Spot, top: Pixels, window_h: Pixels) -> Pixels {
+    (window_h - anchor.get().top() - top - px(MENU_EDGE)).max(px(MENU_MIN))
+}
+
 /// A menu row (`.rq-menu-item`).
 pub fn menu_item(id: impl Into<ElementId>, p: &Pal) -> Stateful<Div> {
     let hover = p.hover;
     h_flex()
         .id(id)
         .h(px(30.))
+        .flex_none()
         .px(px(8.))
         .gap(px(8.))
         .rounded(px(6.))
@@ -619,6 +659,7 @@ pub fn menu_item(id: impl Into<ElementId>, p: &Pal) -> Stateful<Div> {
 /// A menu's small grey heading (`.rq-menu-label`).
 pub fn menu_label(text: impl Into<SharedString>, p: &Pal) -> Div {
     div()
+        .flex_none()
         .pt(px(6.))
         .pb(px(3.))
         .px(px(8.))
@@ -628,7 +669,7 @@ pub fn menu_label(text: impl Into<SharedString>, p: &Pal) -> Div {
 }
 
 pub fn menu_sep(p: &Pal) -> Div {
-    div().h(px(1.)).my(px(4.)).mx(px(2.)).bg(p.line)
+    div().h(px(1.)).flex_none().my(px(4.)).mx(px(2.)).bg(p.line)
 }
 
 /// A centred dialog over a dimmed window (`.rq-dialog`).
