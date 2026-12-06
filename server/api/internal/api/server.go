@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -466,20 +468,81 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return readJSONLimit(w, r, v, maxJSONBody)
 }
 
-// readJSONLimit decodes a JSON body of at most max bytes. A longer body is
-// answered with 413, anything else that does not decode with 400.
+// readJSONLimit decodes a JSON body of at most max bytes. What does not
+// decode is answered as decodeBody says.
 func readJSONLimit(w http.ResponseWriter, r *http.Request, v any, max int64) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, max))
-	if err := dec.Decode(v); err != nil {
-		var tooBig *http.MaxBytesError
-		if errors.As(err, &tooBig) {
-			httpError(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("The request is too large: it can be up to %d MB", max>>20))
-			return false
-		}
-		httpError(w, http.StatusBadRequest, "Invalid JSON: "+err.Error())
+	if status, msg := decodeBody(w, r, v, max); status != 0 {
+		httpError(w, status, msg)
 		return false
 	}
 	return true
+}
+
+// What a caller is told when the body did not arrive. The network error
+// itself names the server's and the client's addresses, so it goes to the
+// log and never into an answer.
+const (
+	bodyTooSlow  = "The request took too long to arrive"
+	bodyCutShort = "The request was cut short before all of it arrived"
+)
+
+// bodyReader remembers the error that ended the reading of a body, so a body
+// that did not arrive can be told from one that arrived and is not JSON.
+type bodyReader struct {
+	r   io.Reader
+	err error
+}
+
+func (b *bodyReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err != nil && err != io.EOF {
+		b.err = err
+	}
+	return n, err
+}
+
+// decodeBody decodes a JSON body of at most max bytes into v. It returns 0,
+// or the status and message to answer with:
+//
+//   - 413 for a body over max;
+//   - 408 for a body that did not arrive within the server's read limit;
+//   - 400 with a plain message for a body that could not be read for any
+//     other reason (the connection closed or was reset);
+//   - 400 with the decoder's message for a body that arrived and is not the
+//     JSON that was asked for.
+func decodeBody(w http.ResponseWriter, r *http.Request, v any, max int64) (status int, msg string) {
+	body := &bodyReader{r: http.MaxBytesReader(w, r.Body, max)}
+	err := json.NewDecoder(body).Decode(v)
+	if err == nil {
+		return 0, ""
+	}
+	if body.err != nil {
+		return bodyReadFailure(r, body.err, fmt.Sprintf("The request is too large: it can be up to %d MB", max>>20))
+	}
+	switch {
+	case errors.Is(err, io.EOF):
+		return http.StatusBadRequest, "Invalid JSON: the body is empty"
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return http.StatusBadRequest, "Invalid JSON: the body ends before the JSON does"
+	}
+	return http.StatusBadRequest, "Invalid JSON: " + err.Error()
+}
+
+// bodyReadFailure is the answer to a body that could not be read: tooLarge
+// with 413 when it is over its limit, else a plain message, with err in the
+// log only.
+func bodyReadFailure(r *http.Request, err error, tooLarge string) (status int, msg string) {
+	var tooBig *http.MaxBytesError
+	if errors.As(err, &tooBig) {
+		return http.StatusRequestEntityTooLarge, tooLarge
+	}
+	status, msg = http.StatusBadRequest, bodyCutShort
+	var timeout interface{ Timeout() bool }
+	if errors.Is(err, os.ErrDeadlineExceeded) || errors.As(err, &timeout) && timeout.Timeout() {
+		status, msg = http.StatusRequestTimeout, bodyTooSlow
+	}
+	slog.Warn("request body not read", "method", r.Method, "path", r.URL.Path, "status", status, "err", err)
+	return status, msg
 }
 
 func serverError(w http.ResponseWriter, err error) {

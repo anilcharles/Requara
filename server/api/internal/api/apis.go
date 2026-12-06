@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
@@ -284,12 +285,14 @@ func (s *Server) importAPI(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
 		r.Body = http.MaxBytesReader(w, r.Body, maxImportBody)
 		if err := r.ParseMultipartForm(maxImportFile); err != nil {
-			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) {
-				httpError(w, http.StatusRequestEntityTooLarge, importTooLarge)
-				return
+			// A form that arrived and can't be parsed keeps its old answer;
+			// one that did not arrive says so.
+			status, msg := http.StatusBadRequest, importTooLarge
+			var netErr net.Error
+			if errors.As(err, &netErr) || errors.As(err, new(*http.MaxBytesError)) {
+				status, msg = bodyReadFailure(r, err, importTooLarge)
 			}
-			httpError(w, http.StatusBadRequest, importTooLarge)
+			httpError(w, status, msg)
 			return
 		}
 		// Parts that went to temporary files are removed when the import ends.
