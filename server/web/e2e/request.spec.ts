@@ -74,3 +74,30 @@ test("scrolling a long response body draws no line on top of another (#325)", as
   boxes.sort((a, b) => a[0] - b[0]);
   for (let i = 1; i < boxes.length; i++) expect(boxes[i][0]).toBeGreaterThanOrEqual(boxes[i - 1][1] - 0.5);
 });
+
+test("an unsaved method change shows in the tab and the sidebar at once, and back to GET when reverted (#336)", async ({ page }) => {
+  await openApp(page);
+  await newRequest(page, { name: "Untitled request", method: "POST", url: `${TARGET}/v1/users` });
+  await expect(savedChip(page)).toHaveText("Unsaved");
+
+  const tab = page.getByRole("tablist", { name: "Open requests" }).getByRole("tab", { selected: true });
+  await expect(tab.locator(".rq-mlabel")).toHaveText("POST");
+  const row = treeRequest(page, "Untitled request").locator("xpath=..");
+  await expect(row.locator(".rq-mlabel")).toHaveText("POST");
+
+  // Back to the saved method: no unsaved change, GET everywhere.
+  await page.getByRole("button", { name: "Method POST" }).click();
+  await page.getByRole("menuitem", { name: "GET", exact: true }).click();
+  await urlBox(page).fill("");
+  await expect(tab.locator(".rq-mlabel")).toHaveText("GET");
+  await expect(row.locator(".rq-mlabel")).toHaveText("GET");
+
+  // Saved as DELETE, it stays DEL after the draft is gone.
+  await page.getByRole("button", { name: "Method GET" }).click();
+  await page.getByRole("menuitem", { name: "DELETE", exact: true }).click();
+  await expect(row.locator(".rq-mlabel")).toHaveText("DEL");
+  await save(page);
+  await expect(savedChip(page)).toHaveText("Saved");
+  await expect(tab.locator(".rq-mlabel")).toHaveText("DEL");
+  await expect(row.locator(".rq-mlabel")).toHaveText("DEL");
+});
