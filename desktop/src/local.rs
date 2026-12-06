@@ -2202,6 +2202,16 @@ mod tests {
     }
 
     #[test]
+    fn copy_as_curl_keeps_whitespace_in_the_body() {
+        let body = "{\"name\": \"Ada  Love\tlace\nX\"}";
+        let c = curl(&RequestDoc {
+            url: "https://x.test".into(),
+            ..with_body("json", body)
+        });
+        assert!(c.ends_with(&format!("  --data-raw '{body}'")), "{c}");
+    }
+
+    #[test]
     fn copy_as_curl_has_enabled_headers_and_the_body_as_typed() {
         let c = curl(&RequestDoc {
             url: "{{base_url}}/v2/charges".into(),
