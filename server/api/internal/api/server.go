@@ -201,6 +201,7 @@ func (s *Server) Routes() http.Handler {
 			r.Get("/mocks", s.listMocks)
 			r.Post("/mocks", s.createMock)
 			r.Patch("/mocks/{id}", s.updateMock)
+			r.Delete("/mocks/{id}", s.deleteMock)
 			r.Get("/mocks/calls", s.mockCalls)
 			r.Get("/mocks/stream", s.mockStream)
 		})
