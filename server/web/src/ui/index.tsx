@@ -4,7 +4,7 @@
 import * as DM from "@radix-ui/react-dropdown-menu";
 import * as TT from "@radix-ui/react-tooltip";
 import { Loader2 } from "lucide-react";
-import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useCallback, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import "./ui.css";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -117,6 +117,31 @@ export type MenuItem =
   | { type: "separator"; key: string }
   | { type: "label"; key: string; label: ReactNode };
 
+// Scroll hint for menus (#100): sets data-fade-top / data-fade-bottom while there are items
+// above / below the visible part; ui.css fades that edge (24 px, 120 ms). A menu that fits shows none.
+function updateFade(el: HTMLElement) {
+  // Keyboard focus scrolls an item just into view and leaves the menu's own padding hidden;
+  // only padding left beyond the edge is not "more items", so it doesn't count.
+  const cs = getComputedStyle(el);
+  const top = el.scrollTop > (parseFloat(cs.paddingTop) || 0) + 1;
+  const bottom = el.scrollHeight - el.clientHeight - el.scrollTop > (parseFloat(cs.paddingBottom) || 0) + 1;
+  el.toggleAttribute("data-fade-top", top);
+  el.toggleAttribute("data-fade-bottom", bottom);
+}
+function useScrollFade() {
+  const obs = useRef<ResizeObserver | null>(null);
+  return useCallback((el: HTMLDivElement | null) => {
+    obs.current?.disconnect();
+    obs.current = null;
+    if (!el) return;
+    updateFade(el);
+    if (typeof ResizeObserver !== "undefined") {
+      obs.current = new ResizeObserver(() => updateFade(el));
+      obs.current.observe(el);
+    }
+  }, []);
+}
+
 export function Menu({
   trigger,
   items,
@@ -132,11 +157,12 @@ export function Menu({
   side?: "top" | "bottom" | "left" | "right";
   matchTrigger?: boolean; // exactly as wide as the trigger (never under the menu floor), as a select's list is; long labels end in an ellipsis
 }) {
+  const fadeRef = useScrollFade();
   return (
     <DM.Root modal={false}>
       <DM.Trigger asChild>{trigger}</DM.Trigger>
       <DM.Portal>
-        <DM.Content className={cx("rq-menu", matchTrigger && "rq-menu--match")} align={align} side={side} sideOffset={6} collisionPadding={8}>
+        <DM.Content ref={fadeRef} onScroll={(e) => updateFade(e.currentTarget)} className={cx("rq-menu", matchTrigger && "rq-menu--match")} align={align} side={side} sideOffset={6} collisionPadding={8}>
           {items.map((it) =>
             "type" in it && it.type === "separator" ? (
               <DM.Separator key={it.key} className="rq-menu-sep" />
