@@ -279,15 +279,39 @@ func marshalExtras(in *requestDoc) (formData, bodyFile, messages []byte) {
 
 const maxRequestFile = 10 << 20 // base64 data in form fields and binary bodies
 
+// maxRequestBody caps the JSON body of the endpoints that take a request with
+// its files: 10 MB of files is 14 MB of base64, and the rest of the request
+// (URL, headers, body, scripts) needs room next to it.
+const maxRequestBody = 16 << 20
+
+const filesTooBig = "Files in a request can be up to 10 MB in total"
+
+// base64Bytes is the number of bytes s decodes to, with or without padding.
+// The web sends each file as padded base64 without a data: prefix.
+func base64Bytes(s string) int {
+	n := len(s) / 4 * 3
+	switch rest := len(s) % 4; {
+	case rest > 0: // unpadded
+		n += rest * 3 / 4
+	case strings.HasSuffix(s, "=="):
+		n -= 2
+	case strings.HasSuffix(s, "="):
+		n--
+	}
+	return n
+}
+
+// requestTooBig counts the bytes of the files, not their base64 length: each
+// file is padded on its own, so the base64 of 10 MB has no single length.
 func requestTooBig(in *requestDoc) bool {
 	n := 0
 	for _, f := range in.FormData {
-		n += len(f.Value)
+		n += base64Bytes(f.Value)
 	}
 	if in.BodyFile != nil {
-		n += len(in.BodyFile.Data)
+		n += base64Bytes(in.BodyFile.Data)
 	}
-	return n > maxRequestFile*4/3
+	return n > maxRequestFile
 }
 
 func (s *Server) createRequest(w http.ResponseWriter, r *http.Request) {
@@ -296,7 +320,7 @@ func (s *Server) createRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in requestDoc
-	if !readJSON(w, r, &in) {
+	if !readJSONLimit(w, r, &in, maxRequestBody) {
 		return
 	}
 	if in.Name == "" {
@@ -315,7 +339,7 @@ func (s *Server) createRequest(w http.ResponseWriter, r *http.Request) {
 		in.Kind = "http"
 	}
 	if requestTooBig(&in) {
-		httpError(w, http.StatusRequestEntityTooLarge, "Files in a request can be up to 10 MB in total")
+		httpError(w, http.StatusRequestEntityTooLarge, filesTooBig)
 		return
 	}
 	if in.CollectionID != nil && !s.collectionInWorkspace(r.Context(), p.WorkspaceID, *in.CollectionID) {
@@ -344,11 +368,11 @@ func (s *Server) updateRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in requestDoc
-	if !readJSON(w, r, &in) {
+	if !readJSONLimit(w, r, &in, maxRequestBody) {
 		return
 	}
 	if requestTooBig(&in) {
-		httpError(w, http.StatusRequestEntityTooLarge, "Files in a request can be up to 10 MB in total")
+		httpError(w, http.StatusRequestEntityTooLarge, filesTooBig)
 		return
 	}
 	params, headers, auth, settings := marshalRequest(&in)
@@ -519,7 +543,12 @@ func (s *Server) sendRequest(w http.ResponseWriter, r *http.Request) {
 		EnvironmentID string            `json:"environmentId"`
 		Data          map[string]string `json:"data"` // the Collection Runner's iteration data
 	}
-	if r.ContentLength != 0 && !readJSON(w, r, &in) {
+	// The draft carries the editor's files, like a saved request.
+	if r.ContentLength != 0 && !readJSONLimit(w, r, &in, maxRequestBody) {
+		return
+	}
+	if in.Draft != nil && requestTooBig(in.Draft) {
+		httpError(w, http.StatusRequestEntityTooLarge, filesTooBig)
 		return
 	}
 	if in.Draft != nil {
