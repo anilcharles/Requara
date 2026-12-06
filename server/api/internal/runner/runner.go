@@ -1160,3 +1160,27 @@ func (r *Runner) Fetch(ctx context.Context, rawURL string, limit int64) ([]byte,
 	}
 	return b, nil
 }
+
+// withScheme adds a scheme to a URL written without one: http:// for
+// localhost, 127.0.0.1, ::1 and *.local hosts, https:// for every other host.
+func withScheme(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.Contains(raw, "://") {
+		return raw
+	}
+	host := raw
+	if i := strings.IndexAny(host, "/?#"); i >= 0 {
+		host = host[:i]
+	}
+	if i := strings.LastIndex(host, "@"); i >= 0 {
+		host = host[i+1:]
+	}
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	if host == "localhost" || host == "127.0.0.1" || host == "::1" || strings.HasSuffix(host, ".local") {
+		return "http://" + raw
+	}
+	return "https://" + raw
+}
