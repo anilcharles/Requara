@@ -900,6 +900,9 @@ pub fn sq(s: &str) -> String {
 }
 
 #[cfg(test)]
+mod request_cases;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::io::{Read, Write};
