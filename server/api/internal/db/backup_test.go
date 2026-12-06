@@ -231,14 +231,14 @@ func TestFailedFileBackupStopsMigration(t *testing.T) {
 }
 
 func TestBackupOffMigratesWithoutBackup(t *testing.T) {
-	b, err := db.NewBackup(db.BackupOff, "")
+	b, err := db.NewBackup(db.BackupOff, "", 5)
 	if err != nil || b != nil {
 		t.Fatalf("off: %v, %v", b, err)
 	}
-	if _, err := db.NewBackup("s3", "/x"); err == nil {
+	if _, err := db.NewBackup("s3", "/x", 5); err == nil {
 		t.Error("an unknown method should be refused")
 	}
-	if _, err := db.NewBackup(db.BackupFile, ""); err == nil {
+	if _, err := db.NewBackup(db.BackupFile, "", 5); err == nil {
 		t.Error("file without a directory should be refused")
 	}
 	latest, _ := db.LatestVersion()
@@ -271,5 +271,70 @@ func TestUnwritableBackupDirStopsMigration(t *testing.T) {
 	}
 	if v, _ := version(t, dbURL); v != latest-1 {
 		t.Errorf("schema was migrated to %d", v)
+	}
+}
+
+func TestFileBackupKeepsOnlyTheNewest(t *testing.T) {
+	dir := t.TempDir()
+	touch := func(name string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Older backups of app (versions of different widths), plus files that
+	// must survive: another database's backup and an unrelated file.
+	touch("app_backup_v9_20260101000000.dump")
+	touch("app_backup_v10_20260201000000.dump")
+	touch("app_backup_v11_20260301000000.dump")
+	touch("other_backup_v1_20250101000000.dump")
+	touch("notes.txt")
+	b := db.FileBackup{Dir: dir, PgDump: fakePgDump(t, false), Keep: 2}
+	where, _, err := b.Save(context.Background(), "postgres://u@localhost/app", "app", "app_backup_v12_20260401000000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := filepath.Glob(filepath.Join(dir, "*"))
+	for i := range got {
+		got[i] = filepath.Base(got[i])
+	}
+	want := []string{"app_backup_v11_20260301000000.dump", "app_backup_v12_20260401000000.dump", "notes.txt", "other_backup_v1_20250101000000.dump"}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("left %v, want %v", got, want)
+	}
+	if filepath.Base(where) != "app_backup_v12_20260401000000.dump" {
+		t.Errorf("where = %q", where)
+	}
+}
+
+func TestFileBackupKeepOneNeverDeletesTheNewest(t *testing.T) {
+	dir := t.TempDir()
+	// An old backup with a timestamp later than the new one (clock skew)
+	// is still deleted; the one just written is kept.
+	if err := os.WriteFile(filepath.Join(dir, "app_backup_v1_29990101000000.dump"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := db.FileBackup{Dir: dir, PgDump: fakePgDump(t, false), Keep: 1}
+	where, _, err := b.Save(context.Background(), "postgres://u@localhost/app", "app", "app_backup_v2_20260101000000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := filepath.Glob(filepath.Join(dir, "*"))
+	if len(got) != 1 || got[0] != where {
+		t.Errorf("left %v, want only %s", got, where)
+	}
+}
+
+func TestFailedFileBackupDeletesNothing(t *testing.T) {
+	dir := t.TempDir()
+	old := filepath.Join(dir, "app_backup_v1_20250101000000.dump")
+	if err := os.WriteFile(old, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := db.FileBackup{Dir: dir, PgDump: fakePgDump(t, true), Keep: 1}
+	if _, _, err := b.Save(context.Background(), "postgres://u@localhost/app", "app", "app_backup_v2_20260101000000"); err == nil {
+		t.Fatal("want an error")
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Errorf("old backup deleted after a failed backup: %v", err)
 	}
 }

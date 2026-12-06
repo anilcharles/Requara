@@ -91,6 +91,7 @@ spec:
             # into the requara-backups volume), database or off.
             - { name: REQUARA_BACKUP_METHOD, value: file }
             - { name: REQUARA_BACKUP_DIR, value: /var/lib/requara/backups }
+            - { name: REQUARA_BACKUP_KEEP, value: "5" }
           volumeMounts:
             - { name: admins, mountPath: /run/secrets/requara, readOnly: true }
             # The root filesystem is read-only; request scripts run in a
