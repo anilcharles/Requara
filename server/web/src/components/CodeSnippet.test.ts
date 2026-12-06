@@ -470,3 +470,16 @@ describe.each(LANGS)("snippet with Encode URL off (%s)", (lang) => {
     expect(url("https://x.test/items?page=1#top", [], { type: "jwt", in: "query", key: "to:ken" })).toBe("https://x.test/items?page=1&to:ken={{jwt}}#top");
   });
 });
+
+describe("query API key with an empty key (#179)", () => {
+  it("adds ?=value with no existing query", () => {
+    expect(urlIn(snippet(requestDoc({ url: "https://api.example.com/items", auth: { type: "apikey", in: "query", key: "", value: "abc123" } }), "curl"), "curl")).toBe("https://api.example.com/items?=abc123");
+  });
+  it("adds &=value after an existing query and replaces an existing empty-key pair", () => {
+    expect(urlIn(snippet(requestDoc({ url: "https://api.example.com/items?a=1", auth: { type: "apikey", in: "query", value: "abc123" } }), "curl"), "curl")).toBe("https://api.example.com/items?a=1&=abc123");
+    expect(urlIn(snippet(requestDoc({ url: "https://api.example.com/items?=old&a=1", auth: { type: "apikey", in: "query", key: "", value: "abc123" } }), "curl"), "curl")).toBe("https://api.example.com/items?=abc123&a=1");
+  });
+  it("leaves a header API key with an empty key out", () => {
+    expect(snippet(requestDoc({ auth: { type: "apikey", key: "", value: "abc123" } }), "curl")).not.toContain("abc123");
+  });
+});
