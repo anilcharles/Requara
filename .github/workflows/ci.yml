@@ -277,6 +277,17 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TOOL_CACHE/ms-playwright" npx playwright install chromium firefox
       - name: Build the engine (Go as WebAssembly) and the UI
         run: npm run core && npm run build
+      # Both runners are on the same Mac and share localhost, so two of these
+      # jobs (two pull requests) can run at once. Each run asks the system for
+      # a free port just before it starts; playwright.config.ts serves the
+      # built UI there with --strictPort and never reuses a server in CI, so a
+      # clash still fails loudly and no run can test another run's build.
+      - name: Pick a free port for this run
+        run: |
+          port=$(node -e 'const s = require("node:net").createServer(); s.listen(0, "localhost", () => { console.log(s.address().port); s.close(); });')
+          case "$port" in ''|*[!0-9]*) echo "::error::no free port found (got '$port')"; exit 1 ;; esac
+          echo "REQUARA_E2E_PORT=$port" >> "$GITHUB_ENV"
+          echo "Web end-to-end tests use http://localhost:$port (runner $RUNNER_NAME)"
       - run: npm run e2e
       - name: Keep the report and traces of a failed run
         if: failure()
