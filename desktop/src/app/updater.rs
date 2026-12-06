@@ -123,9 +123,25 @@ impl Updater {
     }
 
     /// Whether "install" means opening the release page: a system package,
-    /// or a copy the download may not replace.
+    /// a copy the download may not replace, or a release without this
+    /// platform's installer.
     fn by_hand(&self) -> bool {
-        !self.platform.self_updates() || self.signed_differently
+        !self.platform.self_updates() || self.signed_differently || self.no_file()
+    }
+
+    /// Whether the release has no installer this copy could put in place.
+    fn no_file(&self) -> bool {
+        self.platform.self_updates()
+            && self
+                .release
+                .as_ref()
+                .is_some_and(|r| update::pick_asset(r, self.platform).is_none())
+    }
+
+    /// The notes are read from the top each time the dialog opens or shows
+    /// another release, not from where they were last left.
+    fn notes_to_top(&self) {
+        self.notes_scroll.set_offset(point(px(0.), px(0.)));
     }
 
     /// The new version as text, e.g. `0.2.0`.
@@ -198,6 +214,35 @@ fn exact(
         .w(text_width(text, family, weight, size, window))
         .whitespace_nowrap()
         .child(text.to_string())
+}
+
+/// The system's own UI font, for the characters the UI font has no drawing
+/// for (see `font_runs`).
+const SYSTEM: &str = ".SystemUIFont";
+
+/// Whether `c` is a keyboard symbol or an arrow ("⌘", "⌥", "⇧", "⏎", "→").
+/// Plus Jakarta Sans has none of these, so the system picks another font for
+/// them, and not the one a browser picks for the same text: its "⌘" is wider.
+fn is_symbol(c: char) -> bool {
+    matches!(c, '\u{2190}'..='\u{21FF}' | '\u{2300}'..='\u{23FF}')
+}
+
+/// `word` cut into the parts drawn in the UI font (`false`) and the parts
+/// drawn in the system font (`true`), in order. Nothing is left out.
+fn font_runs(word: &str) -> Vec<(&str, bool)> {
+    let mut runs: Vec<(&str, bool)> = Vec::new();
+    let mut start = 0;
+    let mut kind = None;
+    for (i, c) in word.char_indices() {
+        let symbol = is_symbol(c);
+        if kind.is_some_and(|k| k != symbol) {
+            runs.extend(kind.map(|k| (&word[start..i], k)));
+            start = i;
+        }
+        kind = Some(symbol);
+    }
+    runs.extend(kind.map(|k| (&word[start..], k)));
+    runs
 }
 
 /// Digits that all take the same width, for numbers that change or line up.
@@ -408,6 +453,9 @@ impl RequaraApp {
                     if self.updater.release.as_ref().map(|r| r.version) != Some(release.version) {
                         self.updater.signed_differently = false;
                     }
+                    if self.updater.release.as_ref().map(|r| r.version) != Some(release.version) {
+                        self.updater.notes_to_top();
+                    }
                     self.updater.notes = update::parse_notes(&release.notes);
                     self.updater.release = Some(release);
                     self.updater.phase = Phase::Available;
@@ -447,6 +495,7 @@ impl RequaraApp {
         }
         self.dialog = Some(Dialog::Update);
         self.updater.focus_dialog = true;
+        self.updater.notes_to_top();
         cx.notify();
     }
 
@@ -997,8 +1046,35 @@ impl RequaraApp {
                 } else {
                     base
                 };
-                let width = text_width(word, family, weight, size, window);
-                let mut atom = exact(word, family, weight, size, window)
+                // "⌘F," is "⌘" in the system font and "F," in the UI font, as
+                // in a browser. Code keeps its own font throughout.
+                let runs = if span.code {
+                    vec![(word, false)]
+                } else {
+                    font_runs(word)
+                };
+                let part = |text: &str, symbol: bool| {
+                    let family = if symbol { SYSTEM } else { family };
+                    (
+                        text_width(text, family, weight, size, window),
+                        exact(text, family, weight, size, window)
+                            .when(symbol, |d| d.font_family(SYSTEM)),
+                    )
+                };
+                let (width, atom) = match runs.as_slice() {
+                    [(text, false)] => part(text, false),
+                    runs => {
+                        let mut row = h_flex().flex_none().items_baseline();
+                        let mut width = px(0.);
+                        for (text, symbol) in runs {
+                            let (w, el) = part(text, *symbol);
+                            width += w;
+                            row = row.child(el);
+                        }
+                        (width, row.w(width))
+                    }
+                };
+                let mut atom = atom
                     .id(("update-word", block * 1000 + n))
                     .font_weight(weight)
                     .when(span.bold, |d| d.text_color(p.text))
@@ -1267,6 +1343,8 @@ impl RequaraApp {
                     .child(hint(meta, p).font_features(tabular()));
                 let why = if u.signed_differently {
                     update::SIGNED_DIFFERENTLY.to_string()
+                } else if u.no_file() {
+                    update::NO_FILE.to_string()
                 } else {
                     u.linux_install.why()
                 };
@@ -1613,16 +1691,23 @@ impl RequaraApp {
         if state == "package" {
             u.platform = Platform::LinuxPackage;
         }
+        // The release is past its upload time and has no file for this computer.
+        if state == "nofile"
+            && let Some(r) = &mut u.release
+        {
+            r.assets.clear();
+        }
         u.signed_differently = state == "signed";
         if open {
             self.dialog = Some(Dialog::Update);
         }
+        self.updater.notes_to_top();
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{DISABLED, faded};
+    use super::{DISABLED, faded, font_runs};
     use crate::app::tokens;
     use gpui_kit::{Hsla, Rgba, rgb};
 
@@ -1651,6 +1736,28 @@ mod tests {
             let on = |v: u32| faded(rgb(v).into(), DISABLED, rgb(t.popover).into());
             near(on(t.accent), fill);
             near(on(t.on_accent), label);
+        }
+    }
+
+    /// Keyboard symbols and arrows go to the system font, everything else
+    /// stays in the UI font, and no character is lost or moved.
+    #[test]
+    fn only_symbols_the_ui_font_lacks_leave_it() {
+        assert_eq!(font_runs("⌘F,"), [("⌘", true), ("F,", false)]);
+        assert_eq!(font_runs("⇧⌘P"), [("⇧⌘", true), ("P", false)]);
+        assert_eq!(
+            font_runs("a→b⏎"),
+            [("a", false), ("→", true), ("b", false), ("⏎", true)]
+        );
+        assert_eq!(font_runs("⌥"), [("⌥", true)]);
+        // Plain words, accents, punctuation the UI font has, and emoji.
+        for word in ["desktop:", "(#52)", "naïve", "“ok”", "0.2.0…", "•", "🎉"] {
+            assert_eq!(font_runs(word), [(word, false)], "{word}");
+        }
+        assert_eq!(font_runs(""), []);
+        for word in ["⌘F,", "x⌘", "⌘⌘a⌥b", "é⇧é"] {
+            let joined: String = font_runs(word).iter().map(|(t, _)| *t).collect();
+            assert_eq!(joined, word);
         }
     }
 
