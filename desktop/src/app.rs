@@ -581,15 +581,7 @@ impl Editor {
         }
         let mut extra = self.doc.extra.clone();
         let mut settings = self.settings.clone();
-        match self.timeout.read(cx).value().trim().parse::<i64>() {
-            Ok(ms) if ms > 0 => {
-                settings.insert("timeoutMs".into(), ms.into());
-            }
-            _ if settings.contains_key("timeoutMs") => {
-                settings.insert("timeoutMs".into(), 0.into());
-            }
-            _ => {}
-        }
+        set_timeout(&mut settings, self.timeout.read(cx).value().as_ref());
         if !settings.is_empty() || extra.contains_key("settings") {
             extra.insert("settings".into(), settings.into());
         }
@@ -615,6 +607,35 @@ impl Editor {
 
     fn is_dirty(&self, cx: &App) -> bool {
         self.to_doc(cx) != self.doc
+    }
+
+    /// `doc` is now what is saved. The tab's settings take its timeout, so a
+    /// timeout typed and saved in this tab is cleared the same way as one the
+    /// request was opened with. The switches are left as they are: one may
+    /// have been flipped while the save was on its way.
+    fn saved(&mut self, doc: RequestDoc) {
+        match doc.extra.get("settings").and_then(|s| s.get("timeoutMs")) {
+            Some(ms) => self.settings.insert("timeoutMs".into(), ms.clone()),
+            None => self.settings.remove("timeoutMs"),
+        };
+        self.doc = doc;
+        self.notice = None;
+    }
+}
+
+/// Writes the timeout field into the settings to save. A time in milliseconds
+/// is kept; anything else (empty, not a number, zero or less) means "the
+/// default", written as 0 once the request has had a timeout, as the web
+/// does, and left out for a request that never had one.
+fn set_timeout(settings: &mut serde_json::Map<String, serde_json::Value>, field: &str) {
+    match field.trim().parse::<i64>() {
+        Ok(ms) if ms > 0 => {
+            settings.insert("timeoutMs".into(), ms.into());
+        }
+        _ if settings.contains_key("timeoutMs") => {
+            settings.insert("timeoutMs".into(), 0.into());
+        }
+        _ => {}
     }
 }
 
@@ -1066,8 +1087,7 @@ impl RequaraApp {
         let doc = e.to_doc(cx);
         match e.origin {
             Origin::Local => {
-                e.doc = doc.clone();
-                e.notice = None;
+                e.saved(doc.clone());
                 self.store.put(doc);
             }
             Origin::Team => {
@@ -1082,10 +1102,7 @@ impl RequaraApp {
                         };
                         e.saving = false;
                         match r {
-                            Ok(saved) => {
-                                e.doc = saved;
-                                e.notice = None;
-                            }
+                            Ok(saved) => e.saved(saved),
                             Err(err) => e.notice = Some(format!("Couldn't save: {err}")),
                         }
                     },
@@ -4630,6 +4647,77 @@ mod tests {
         );
     }
 
+    #[test]
+    fn the_timeout_field_is_written_into_the_settings() {
+        let write = |before: serde_json::Value, field: &str| {
+            let mut settings = before.as_object().unwrap().clone();
+            super::set_timeout(&mut settings, field);
+            serde_json::Value::Object(settings)
+        };
+        assert_eq!(
+            write(serde_json::json!({}), " 500 "),
+            serde_json::json!({ "timeoutMs": 500 })
+        );
+        for cleared in ["", "soon", "-5", "0"] {
+            // Never had a timeout: no key.
+            assert_eq!(
+                write(serde_json::json!({}), cleared),
+                serde_json::json!({}),
+                "{cleared:?}"
+            );
+            // Had one (or was cleared before): 0, as the web writes it.
+            for had in [500, 0] {
+                assert_eq!(
+                    write(serde_json::json!({ "timeoutMs": had }), cleared),
+                    serde_json::json!({ "timeoutMs": 0 }),
+                    "{cleared:?}"
+                );
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn clearing_a_timeout_saved_in_this_tab_saves_zero_too(cx: &mut TestAppContext) {
+        // Opened without a timeout, then one is typed and saved in this tab.
+        let (app, mut cx) = open(vec![users()], cx);
+        let timeout = app.update(&mut cx, |app, _| app.editors[0].timeout.clone());
+        set(&timeout, "5000", &mut cx);
+        app.update(&mut cx, |app, cx| app.save_active(cx));
+        assert!(!dirty(&app, &mut cx));
+        assert_eq!(
+            LocalStore::load().requests[0].extra["settings"],
+            serde_json::json!({ "timeoutMs": 5000 })
+        );
+
+        // Cleared and saved again: the same document as for a request opened with a timeout.
+        set(&timeout, "", &mut cx);
+        assert!(dirty(&app, &mut cx));
+        app.update(&mut cx, |app, cx| app.save_active(cx));
+        assert!(!dirty(&app, &mut cx));
+        let saved = LocalStore::load().requests;
+        assert_eq!(
+            saved[0].extra["settings"],
+            serde_json::json!({ "timeoutMs": 0 })
+        );
+        assert_eq!(saved[0], draft(&app, &mut cx));
+    }
+
+    #[gpui::test]
+    fn a_request_that_never_had_a_timeout_saves_without_one(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let (name, timeout) = app.update(&mut cx, |app, _| {
+            (app.editors[0].name.clone(), app.editors[0].timeout.clone())
+        });
+        set(&name, "List people", &mut cx);
+        set(&timeout, "", &mut cx);
+        app.update(&mut cx, |app, cx| app.save_active(cx));
+        assert!(
+            !LocalStore::load().requests[0]
+                .extra
+                .contains_key("settings")
+        );
+    }
+
     // ----- a request of the organization, through a server in the test process -----
 
     const TEAM_REQUEST: &str = r#"{"id":"r1","apiId":"a1","folder":"Users","name":"List users","method":"GET",
@@ -4796,6 +4884,26 @@ mod tests {
         assert!(!dirty(&app, &mut cx));
         // Nothing of the organization's is written to this computer.
         assert_eq!(LocalStore::load().requests.len(), 1);
+
+        // A timeout typed and saved in this tab, then cleared, is saved as 0.
+        let timeout = app.update(&mut cx, |app, _| {
+            app.editors[1].settings.remove("timeoutMs");
+            app.editors[1].timeout.clone()
+        });
+        set(&timeout, "5000", &mut cx);
+        app.update(&mut cx, |app, cx| app.save_active(cx));
+        frame(&mut cx);
+        set(&timeout, "", &mut cx);
+        app.update(&mut cx, |app, cx| app.save_active(cx));
+        frame(&mut cx);
+        let puts: Vec<_> = server
+            .drain()
+            .into_iter()
+            .filter(|s| s.method == "PUT")
+            .map(|s| s.json()["settings"]["timeoutMs"].clone())
+            .collect();
+        assert_eq!(puts, [serde_json::json!(5000), serde_json::json!(0)]);
+        assert!(!dirty(&app, &mut cx));
 
         app.update(&mut cx, |app, cx| {
             app.close_tab("r1", false, cx);
