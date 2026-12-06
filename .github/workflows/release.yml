@@ -238,3 +238,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.release-please.outputs.desktop_tag }}
         run: find target/packages -maxdepth 1 -type f -print0 | xargs -0 gh release upload "$TAG" --clobber
+
+  # A new beta changes what the beta website shows. Events made by GITHUB_TOKEN
+  # don't start workflows, so this job dispatches pages.yml itself. Only a push
+  # (a release-please beta) does this; a rebuild by hand doesn't touch the site.
+  pages:
+    needs: release-please
+    if: >-
+      github.event_name == 'push' &&
+      (contains(needs.release-please.outputs.server_tag, '-beta.') || contains(needs.release-please.outputs.desktop_tag, '-beta.'))
+    runs-on: [self-hosted, speklo]
+    permissions:
+      actions: write # gh workflow run pages.yml
+    steps:
+      - name: Rebuild the websites (the beta site shows the new beta)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml -R "$REPO" --ref main

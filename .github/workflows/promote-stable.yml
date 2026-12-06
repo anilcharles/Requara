@@ -310,3 +310,19 @@ jobs:
           gh release edit "server-v$STABLE" -R "$REPO" --draft=false --prerelease=false --latest
           docker buildx imagetools create -t "$image:latest" "$image:$STABLE"
           docker buildx imagetools inspect "$image:latest"
+
+  # Rebuilds the stable website once the new stable is published. Dispatches
+  # pages.yml (GITHUB_TOKEN events don't start workflows). Runs in "production"
+  # like the other jobs, so the owner approves it too.
+  pages:
+    needs: publish
+    runs-on: [self-hosted, speklo]
+    environment: production
+    permissions:
+      actions: write # gh workflow run pages.yml
+    steps:
+      - name: Rebuild the websites (the stable site shows the new version)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml -R "$REPO" --ref main
