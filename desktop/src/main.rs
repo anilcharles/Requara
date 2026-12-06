@@ -94,6 +94,14 @@ impl AssetSource for AppAssets {
                     .into(),
             ));
         }
+        // The Requara icon for the sidebar header, the web's favicon.svg as shipped.
+        if path == "icons/requara.svg" {
+            return Ok(Some(
+                include_bytes!("../assets/icons/requara.svg")
+                    .as_slice()
+                    .into(),
+            ));
+        }
         // The checkbox tick, drawn at the weight of the browser's native one.
         if path == "icons/tick.svg" {
             return Ok(Some(
