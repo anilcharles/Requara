@@ -61,38 +61,57 @@ const DITTO: &str = "/usr/bin/ditto";
 
 // ----- versions -----
 
-/// A plain `X.Y.Z` version. Pre-release tags do not parse, so they are never offered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+/// An `X.Y.Z` version, with an optional pre-release tag (`0.1.6-beta.1`).
+/// Ordered as semver orders them: `0.1.6-beta.1 < 0.1.6-beta.2 < 0.1.6`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Version {
     pub major: u64,
     pub minor: u64,
     pub patch: u64,
+    /// Empty for a stable release.
+    pub pre: semver::Prerelease,
 }
 
 impl Version {
-    pub fn parse(s: &str) -> Option<Self> {
-        let mut parts = s.trim().split('.');
-        let mut next = || -> Option<u64> {
-            let p = parts.next()?;
-            (!p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())).then(|| p.parse().ok())?
-        };
-        let v = Self {
-            major: next()?,
-            minor: next()?,
-            patch: next()?,
-        };
-        parts.next().is_none().then_some(v)
+    pub const fn new(major: u64, minor: u64, patch: u64) -> Self {
+        Self {
+            major,
+            minor,
+            patch,
+            pre: semver::Prerelease::EMPTY,
+        }
     }
 
-    /// The version this build was compiled as.
+    /// Parses `X.Y.Z` or `X.Y.Z-pre`; build metadata (`+…`) is refused.
+    pub fn parse(s: &str) -> Option<Self> {
+        let v = semver::Version::parse(s.trim()).ok()?;
+        v.build.is_empty().then_some(Self {
+            major: v.major,
+            minor: v.minor,
+            patch: v.patch,
+            pre: v.pre,
+        })
+    }
+
+    /// Whether this is a pre-release (a beta).
+    pub fn is_pre(&self) -> bool {
+        !self.pre.is_empty()
+    }
+
+    /// The version this build was compiled as. Cargo checks the package
+    /// version is semver, so this always parses; 0.0.0 is only a fallback.
     pub fn current() -> Self {
-        Self::parse(env!("CARGO_PKG_VERSION")).expect("the package version is X.Y.Z")
+        Self::parse(env!("CARGO_PKG_VERSION")).unwrap_or(Self::new(0, 0, 0))
     }
 }
 
 impl std::fmt::Display for Version {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)?;
+        if self.is_pre() {
+            write!(f, "-{}", self.pre)?;
+        }
+        Ok(())
     }
 }
 
@@ -163,14 +182,30 @@ struct RawAsset {
 /// 1970) the file is not coming, say because that platform's job failed. The
 /// release is then offered anyway, and the dialog sends the person to the
 /// release page ([`NO_FILE`]) instead of saying "You're up to date" for good.
+#[cfg(test)]
 pub fn newest_release(json: &str, platform: Platform, now: i64) -> Result<Option<Release>> {
+    newest_release_with(json, platform, now, false)
+}
+
+/// [`newest_release`], also counting pre-releases (betas) when `betas` is
+/// set: a beta copy is offered newer betas and the stable release after them;
+/// a stable copy is never offered a beta.
+pub fn newest_release_with(
+    json: &str,
+    platform: Platform,
+    now: i64,
+    betas: bool,
+) -> Result<Option<Release>> {
     let raw: Vec<RawRelease> =
         serde_json::from_str(json).context("the release list is not what GitHub sends")?;
     Ok(raw
         .into_iter()
-        .filter(|r| !r.draft && !r.prerelease)
+        .filter(|r| !r.draft && (betas || !r.prerelease))
         .filter_map(|r| {
             let version = Version::parse(r.tag_name.strip_prefix(TAG_PREFIX)?)?;
+            if version.is_pre() && !betas {
+                return None;
+            }
             Some(Release {
                 version,
                 tag: r.tag_name,
@@ -193,7 +228,7 @@ pub fn newest_release(json: &str, platform: Platform, now: i64) -> Result<Option
                 || pick_asset(r, platform).is_some()
                 || published_before(r, now - UPLOAD_GRACE.as_secs() as i64)
         })
-        .max_by_key(|r| r.version))
+        .max_by(|a, b| a.version.cmp(&b.version)))
 }
 
 /// Whether `release` says when it was published and that was before `then`
@@ -332,7 +367,10 @@ pub fn check(source: &Source, current: Version, platform: Platform) -> Result<Op
         .send()?
         .error_for_status()?
         .text()?;
-    Ok(newest_release(&body, platform, now)?.filter(|r| r.version > current))
+    Ok(
+        newest_release_with(&body, platform, now, current.is_pre())?
+            .filter(|r| r.version > current),
+    )
 }
 
 // ----- which download fits this computer -----
@@ -1371,14 +1409,14 @@ mod tests {
 
     #[test]
     fn versions_parse_and_compare() {
-        assert_eq!(
-            v("0.2.0"),
-            Version {
-                major: 0,
-                minor: 2,
-                patch: 0
-            }
-        );
+        assert_eq!(v("0.2.0"), Version::new(0, 2, 0));
+        // Pre-releases, in semver order.
+        assert!(v("0.1.6-beta.1") < v("0.1.6-beta.2"));
+        assert!(v("0.1.6-beta.2") < v("0.1.6"));
+        assert!(v("0.1.6-beta.10") > v("0.1.6-beta.9"), "numbers, not text");
+        assert!(v("0.1.5") < v("0.1.6-beta.1"));
+        assert!(v("0.1.6-beta.1").is_pre() && !v("0.1.6").is_pre());
+        assert_eq!(v("0.1.6-beta.1").to_string(), "0.1.6-beta.1");
         assert!(v("0.2.0") > v("0.1.3"));
         assert!(v("0.10.0") > v("0.9.9"), "numbers, not text");
         assert!(v("1.0.0") > v("0.99.99"));
@@ -1390,7 +1428,8 @@ mod tests {
             "1.2.3.4",
             "1.2.x",
             "v1.2.3",
-            "1.2.3-rc1",
+            "1.2.3+build",
+            "1.2.3-",
             "1..3",
             "+1.2.3",
         ] {
@@ -1447,6 +1486,40 @@ mod tests {
         assert_eq!(newest_release(none, p, NOW).unwrap(), None);
         assert_eq!(newest_release("[]", p, NOW).unwrap(), None);
         assert!(newest_release(r#"{"message":"rate limited"}"#, p, NOW).is_err());
+    }
+
+    #[test]
+    fn betas_are_offered_only_to_beta_copies() {
+        let rel = |tag: &str, pre: bool| {
+            format!(
+                r#"{{"tag_name":"desktop-v{tag}","draft":false,"prerelease":{pre},"assets":[]}}"#
+            )
+        };
+        let p = Platform::LinuxPackage;
+        let newest = |list: &[String], betas: bool| {
+            newest_release_with(&format!("[{}]", list.join(",")), p, NOW, betas)
+                .unwrap()
+                .map(|r| r.version.to_string())
+        };
+        let betas = [
+            rel("0.1.5", false),
+            rel("0.1.6-beta.1", true),
+            rel("0.1.6-beta.2", true),
+        ];
+        // beta -> beta: the newer beta.
+        assert_eq!(newest(&betas, true).as_deref(), Some("0.1.6-beta.2"));
+        // stable -> beta: never; the stable copy stays on the newest stable.
+        assert_eq!(newest(&betas, false).as_deref(), Some("0.1.5"));
+        // A beta tag without GitHub's pre-release flag is still a beta.
+        assert_eq!(
+            newest(&[rel("0.1.5", false), rel("0.1.6-beta.3", false)], false).as_deref(),
+            Some("0.1.5")
+        );
+        // beta -> stable: the release after the betas wins.
+        let mut all = betas.to_vec();
+        all.push(rel("0.1.6", false));
+        assert_eq!(newest(&all, true).as_deref(), Some("0.1.6"));
+        assert_eq!(newest(&all, false).as_deref(), Some("0.1.6"));
     }
 
     #[test]
