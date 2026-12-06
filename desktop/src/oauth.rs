@@ -5,9 +5,8 @@
 //! one got by signing in in the browser (authorization code with PKCE); and
 //! an HS256/384/512 JWT signed here.
 //!
-//! Signing in follows RFC 8252: the browser is sent back to a fixed loopback
-//! address ([`REDIRECT_URI`]), which is the one to register with the
-//! identity provider. For a team request the server builds the sign-in
+//! Signing in follows RFC 8252: the browser is sent back to the loopback
+//! address on a port the OS picks for each sign-in ([`listen`]). For a team request the server builds the sign-in
 //! address and trades the code (it fills in the {{variables}}, secrets
 //! included); for a request on this computer the app does both itself.
 
@@ -27,10 +26,18 @@ use sha2::{Digest, Sha256, Sha384, Sha512};
 use crate::api::Client;
 use crate::local::Auth;
 
-/// The loopback port the identity provider sends the browser back to.
-pub const REDIRECT_PORT: u16 = 47913;
-/// The redirect URI to register with the identity provider.
-pub const REDIRECT_URI: &str = "http://127.0.0.1:47913/callback";
+/// The redirect URI's shape, shown before a sign-in has picked its port.
+/// Identity providers that follow RFC 8252 (section 7.3) accept any port on
+/// the loopback address.
+pub const REDIRECT_PATTERN: &str = "http://127.0.0.1:<port>/callback";
+
+/// A loopback port picked by the OS for one sign-in, and its redirect URI.
+pub fn listen() -> Result<(TcpListener, String)> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))
+        .context("couldn't open a local port for the sign-in to come back to")?;
+    let port = listener.local_addr()?.port();
+    Ok((listener, format!("http://127.0.0.1:{port}/callback")))
+}
 
 /// What a token endpoint answered.
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -348,11 +355,14 @@ pub struct Team {
 }
 
 /// Signs in in the system browser and returns the tokens. Blocks until the
-/// browser comes back to [`REDIRECT_URI`] or five minutes pass.
-pub fn sign_in(a: &Auth, team: Option<Team>, cancel: &AtomicBool) -> Result<TokenSet> {
-    let listener = TcpListener::bind(("127.0.0.1", REDIRECT_PORT)).with_context(|| {
-        format!("Port {REDIRECT_PORT} on this computer is in use, so the sign-in can't come back. Close what uses it and try again.")
-    })?;
+/// browser comes back to `redirect` (from [`listen`]) or five minutes pass.
+pub fn sign_in(
+    listener: TcpListener,
+    redirect: &str,
+    a: &Auth,
+    team: Option<Team>,
+    cancel: &AtomicBool,
+) -> Result<TokenSet> {
     let state = random(32);
     let verifier = random(64);
     let url = match &team {
@@ -360,11 +370,11 @@ pub fn sign_in(a: &Auth, team: Option<Team>, cancel: &AtomicBool) -> Result<Toke
             a,
             &t.collection_id,
             &t.environment_id,
-            REDIRECT_URI,
+            redirect,
             &state,
             &verifier,
         )?,
-        None => authorize_url(a, REDIRECT_URI, &state, &verifier)?,
+        None => authorize_url(a, redirect, &state, &verifier)?,
     };
     open::that_detached(&url).with_context(|| format!("couldn't open the browser at {url}"))?;
     let code = crate::auth::wait_for_provider_code(&listener, &state, cancel)?;
@@ -373,17 +383,19 @@ pub fn sign_in(a: &Auth, team: Option<Team>, cancel: &AtomicBool) -> Result<Toke
             a,
             &t.collection_id,
             &t.environment_id,
-            REDIRECT_URI,
+            redirect,
             &verifier,
             &code,
         ),
-        None => exchange_code(a, &code, &verifier, REDIRECT_URI),
+        None => exchange_code(a, &code, &verifier, redirect),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const R: &str = "http://127.0.0.1:50000/callback";
     use crate::testutil::{Reply, TestServer};
 
     #[test]
@@ -531,6 +543,16 @@ mod tests {
     }
 
     #[test]
+    fn each_sign_in_listens_on_a_port_the_os_picks() {
+        let (a, ra) = listen().unwrap();
+        let (b, rb) = listen().unwrap();
+        let port = |l: &TcpListener| l.local_addr().unwrap().port();
+        assert_ne!(port(&a), port(&b));
+        assert_eq!(ra, format!("http://127.0.0.1:{}/callback", port(&a)));
+        assert_eq!(rb, format!("http://127.0.0.1:{}/callback", port(&b)));
+    }
+
+    #[test]
     fn a_form_encoded_answer_is_read() {
         let t = read_token(200, "200 OK".into(), "access_token=abc&scope=x").unwrap();
         assert_eq!(t.access_token, "abc");
@@ -575,13 +597,12 @@ mod tests {
             audience: "https://api.example.com".into(),
             ..oauth("authorization_code", "")
         };
-        let u =
-            url::Url::parse(&authorize_url(&a, REDIRECT_URI, "st", "verifier").unwrap()).unwrap();
+        let u = url::Url::parse(&authorize_url(&a, R, "st", "verifier").unwrap()).unwrap();
         let q: HashMap<_, _> = u.query_pairs().into_owned().collect();
         assert_eq!(q["tenant"], "t");
         assert_eq!(q["response_type"], "code");
         assert_eq!(q["client_id"], "app");
-        assert_eq!(q["redirect_uri"], REDIRECT_URI);
+        assert_eq!(q["redirect_uri"], R);
         assert_eq!(q["state"], "st");
         assert_eq!(q["scope"], "read write");
         assert_eq!(q["audience"], "https://api.example.com");
@@ -596,7 +617,7 @@ mod tests {
             ..a.clone()
         };
         assert!(
-            !authorize_url(&off, REDIRECT_URI, "s", "v")
+            !authorize_url(&off, R, "s", "v")
                 .unwrap()
                 .contains("code_challenge")
         );
@@ -643,7 +664,7 @@ mod tests {
             client_secret: String::new(),
             ..oauth("authorization_code", &format!("{}/token", server.url))
         };
-        let t = exchange_code(&a, "c0de", "ver", REDIRECT_URI).unwrap();
+        let t = exchange_code(&a, "c0de", "ver", R).unwrap();
         assert_eq!(
             (t.access_token.as_str(), t.refresh_token.as_str()),
             ("a", "r")
@@ -652,7 +673,7 @@ mod tests {
         let body = server.drain()[0].body.clone();
         assert_eq!(
             body,
-            "grant_type=authorization_code&code=c0de&redirect_uri=http%3A%2F%2F127.0.0.1%3A47913%2Fcallback&code_verifier=ver&client_id=app"
+            "grant_type=authorization_code&code=c0de&redirect_uri=http%3A%2F%2F127.0.0.1%3A50000%2Fcallback&code_verifier=ver&client_id=app"
         );
     }
 }

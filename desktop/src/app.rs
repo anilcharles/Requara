@@ -374,6 +374,12 @@ struct Editor {
     oauth_tokens: oauth::TokenSet,
     /// Set while signing in in the browser; storing true cancels it.
     oauth_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// The redirect URI of the last sign-in (its port is picked by the OS).
+    oauth_redirect: Option<String>,
+    /// The JWT payload box's height (unzoomed px), and a drag of its grip:
+    /// the pointer's y where it started and the height then.
+    payload_h: f32,
+    payload_drag: Option<(f32, f32)>,
     /// JWT bearer.
     auth_alg: String,
     auth_secret: Entity<InputState>,
@@ -395,6 +401,10 @@ struct Editor {
     _subs: Vec<Subscription>,
 }
 
+/// The Auth tab's control height and row gap: the web AuthEditor's (30, 14).
+const AUTH_CONTROL_H: f32 = 30.;
+const AUTH_GAP: f32 = 14.;
+
 /// `value`, or `default` when it is empty.
 fn or(value: &str, default: &str) -> String {
     if value.is_empty() { default } else { value }.to_string()
@@ -415,6 +425,19 @@ fn text_input(
     });
     // Re-render the window as people type (dirty dot, blank table row).
     subs.push(cx.subscribe(&e, |_, _, _: &InputEvent, cx| cx.notify()));
+    e
+}
+
+/// A text input whose value is hidden until its eye is clicked (the web's Input.Password).
+fn secret_input(
+    placeholder: &'static str,
+    value: &str,
+    subs: &mut Vec<Subscription>,
+    window: &mut Window,
+    cx: &mut Context<RequaraApp>,
+) -> Entity<InputState> {
+    let e = text_input(placeholder, value, subs, window, cx);
+    e.update(cx, |s, cx| s.set_masked(true, window, cx));
     e
 }
 
@@ -541,15 +564,15 @@ impl Editor {
             } else {
                 a.location.clone()
             },
-            auth_token: text_input("{{secret_key}}", &a.token, s, window, cx),
+            auth_token: secret_input("{{secret_key}}", &a.token, s, window, cx),
             auth_user: text_input("Username", &a.username, s, window, cx),
-            auth_pass: text_input("Password", &a.password, s, window, cx),
+            auth_pass: secret_input("Password", &a.password, s, window, cx),
             auth_key: text_input("X-API-Key", &a.key, s, window, cx),
-            auth_value: text_input("{{api_key}}", &a.value, s, window, cx),
+            auth_value: secret_input("{{api_key}}", &a.value, s, window, cx),
             auth_grant: or(&a.grant_type, "manual"),
             auth_pkce: or(&a.pkce, "S256"),
             auth_client_auth: or(&a.client_auth, "header"),
-            auth_access: text_input("{{access_token}}", &a.token, s, window, cx),
+            auth_access: secret_input("{{access_token}}", &a.token, s, window, cx),
             auth_url: text_input(
                 "https://auth.example.com/authorize",
                 &a.auth_url,
@@ -565,7 +588,7 @@ impl Editor {
                 cx,
             ),
             auth_client_id: text_input("", &a.client_id, s, window, cx),
-            auth_client_secret: text_input("", &a.client_secret, s, window, cx),
+            auth_client_secret: secret_input("", &a.client_secret, s, window, cx),
             auth_scope: text_input("read write", &a.scope, s, window, cx),
             auth_scope_code: text_input("openid profile offline_access", &a.scope, s, window, cx),
             auth_audience: text_input("https://api.example.com", &a.audience, s, window, cx),
@@ -575,8 +598,11 @@ impl Editor {
                 expires_at: a.expires_at,
             },
             oauth_cancel: None,
+            oauth_redirect: None,
+            payload_h: 95.,
+            payload_drag: None,
             auth_alg: or(&a.algorithm, "HS256"),
-            auth_secret: text_input("{{jwt_secret}}", &a.secret, s, window, cx),
+            auth_secret: secret_input("{{jwt_secret}}", &a.secret, s, window, cx),
             auth_payload: text_area(
                 r#"{"sub": "{{user_id}}", "exp": 1924992000}"#,
                 &a.payload,
@@ -2793,72 +2819,141 @@ impl RequaraApp {
     /// A segmented-control choice that changes something on the active editor.
     /// A labelled input, as the Auth tab lays them out (the web's AuthEditor
     /// fields are monospaced).
-    fn auth_field(label: &'static str, input: &Entity<InputState>) -> Div {
+    /// A label with the web's 6px under it; the control is added after.
+    fn auth_label(label: &'static str) -> Div {
         v_flex()
-            .gap_2()
-            .child(div().text_sm().child(label))
-            .child(div().font_family(MONO).child(Input::new(input)))
+            .gap(px(6.))
+            .child(div().text_size(fs()).child(label))
+    }
+
+    /// A labelled monospaced input; a masked one gets the web's show/hide eye.
+    fn auth_field(label: &'static str, input: &Entity<InputState>) -> Div {
+        Self::auth_label(label).child(
+            div()
+                .font_family(MONO)
+                .child(Input::new(input).mask_toggle().h(px(AUTH_CONTROL_H))),
+        )
+    }
+
+    /// A labelled input in the UI font (names, not secrets or code).
+    fn auth_text_field(label: &'static str, input: &Entity<InputState>) -> Div {
+        Self::auth_label(label).child(Input::new(input).h(px(AUTH_CONTROL_H)))
+    }
+
+    /// The web kit's Segmented control: a filled track, the chosen option filled.
+    fn seg_track(items: Vec<Stateful<Div>>, cx: &Context<Self>) -> Div {
+        let p = pal(cx);
+        h_flex()
+            .flex_none()
+            .p(px(3.))
+            .gap(px(2.))
+            .rounded(px(8.))
+            .bg(p.field)
+            .border_1()
+            .border_color(p.line)
+            .children(items)
+    }
+
+    fn track_segment(
+        id: SharedString,
+        label: &str,
+        active: bool,
+        cx: &Context<Self>,
+        on: impl Fn(&mut Editor) + 'static,
+    ) -> Stateful<Div> {
+        let p = pal(cx);
+        let hover = p.state_hover;
+        h_flex()
+            .id(id)
+            .flex_none()
+            .h(px(24.))
+            .px(px(10.))
+            .rounded(px(6.))
+            .text_size(fs())
+            .font_weight(if active {
+                FontWeight::SEMIBOLD
+            } else {
+                FontWeight::MEDIUM
+            })
+            .text_color(if active { p.text } else { p.dim })
+            .when(active, |d| d.bg(p.sel))
+            .when(!active, |d| d.hover(move |d| d.bg(hover)))
+            .child(label.to_string())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(e) = this.editors.get_mut(this.active) {
+                    on(e);
+                }
+                cx.notify();
+            }))
     }
 
     /// The OAuth 2.0 fields for the grant chosen, as the web's AuthEditor.
     fn render_oauth2(&self, e: &Editor, cx: &Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let field = Self::auth_field;
-        let grants = h_flex()
-            .gap_1()
-            .flex_wrap()
-            .children(local::GRANT_TYPES.map(|(grant, label)| {
-                Self::segment(
-                    SharedString::from(format!("grant-{grant}")),
-                    label,
-                    e.auth_grant == grant,
+        let grants = Self::seg_track(
+            local::GRANT_TYPES
+                .map(|(grant, label)| {
+                    Self::track_segment(
+                        SharedString::from(format!("grant-{grant}")),
+                        label,
+                        e.auth_grant == grant,
+                        cx,
+                        move |e| e.auth_grant = grant.to_string(),
+                    )
+                })
+                .into(),
+            cx,
+        );
+        let client_auth = Self::seg_track(
+            vec![
+                Self::track_segment(
+                    "client-header".into(),
+                    "Client credentials in Basic header",
+                    e.auth_client_auth != "body",
                     cx,
-                    move |e| e.auth_grant = grant.to_string(),
-                )
-            }));
-        let client_auth = h_flex()
-            .gap_1()
-            .child(Self::segment(
-                "client-header".into(),
-                "Client credentials in Basic header",
-                e.auth_client_auth != "body",
-                cx,
-                |e| e.auth_client_auth = "header".into(),
-            ))
-            .child(Self::segment(
-                "client-body".into(),
-                "In the request body",
-                e.auth_client_auth == "body",
-                cx,
-                |e| e.auth_client_auth = "body".into(),
-            ));
-        let body = v_flex().gap_4();
+                    |e| e.auth_client_auth = "header".into(),
+                ),
+                Self::track_segment(
+                    "client-body".into(),
+                    "In the request body",
+                    e.auth_client_auth == "body",
+                    cx,
+                    |e| e.auth_client_auth = "body".into(),
+                ),
+            ],
+            cx,
+        );
+        let body = v_flex().gap(px(AUTH_GAP));
         let body = match e.auth_grant.as_str() {
             "client_credentials" | "password" => body
                 .child(field("Access token URL", &e.auth_token_url))
                 .child(field("Client ID", &e.auth_client_id))
                 .child(field("Client secret", &e.auth_client_secret))
                 .when(e.auth_grant == "password", |d| {
-                    d.child(field("Username", &e.auth_user))
+                    d.child(Self::auth_text_field("Username", &e.auth_user))
                         .child(field("Password", &e.auth_pass))
                 })
                 .child(field("Scope", &e.auth_scope))
-                .child(client_auth)
-                .child(div().text_sm().text_color(muted).child(
+                .child(div().flex().child(client_auth))
+                .child(div().text_size(fs_sm()).text_color(muted).child(
                     "Requara fetches the token before sending and reuses it until it expires.",
                 )),
             "authorization_code" => {
                 let has_secret = !e.auth_client_secret.read(cx).value().is_empty();
-                let pkce = h_flex().gap_1().children(
-                    [("S256", "SHA-256"), ("plain", "Plain"), ("off", "Off")].map(|(v, label)| {
-                        Self::segment(
-                            SharedString::from(format!("pkce-{v}")),
-                            label,
-                            e.auth_pkce == v,
-                            cx,
-                            move |e| e.auth_pkce = v.to_string(),
-                        )
-                    }),
+                let pkce = Self::seg_track(
+                    [("S256", "SHA-256"), ("plain", "Plain"), ("off", "Off")]
+                        .map(|(v, label)| {
+                            Self::track_segment(
+                                SharedString::from(format!("pkce-{v}")),
+                                label,
+                                e.auth_pkce == v,
+                                cx,
+                                move |e| e.auth_pkce = v.to_string(),
+                            )
+                        })
+                        .into(),
+                    cx,
                 );
                 body.child(field("Authorization URL", &e.auth_url))
                     .child(field("Access token URL", &e.auth_token_url))
@@ -2869,62 +2964,50 @@ impl RequaraApp {
                     ))
                     .child(field("Scope", &e.auth_scope_code))
                     .child(field("Audience (optional)", &e.auth_audience))
-                    .child(
-                        v_flex()
-                            .gap_2()
-                            .child(div().text_sm().child("PKCE"))
-                            .child(pkce),
-                    )
-                    .when(has_secret, |d| d.child(client_auth))
-                    .child(self.render_redirect_uri(cx))
+                    .child(Self::auth_label("PKCE").child(div().flex().child(pkce)))
+                    .when(has_secret, |d| d.child(div().flex().child(client_auth)))
+                    .child(self.render_redirect_uri(e, cx))
                     .child(self.render_oauth_sign_in(e, cx))
             }
             _ => body.child(field("Access token", &e.auth_access)),
         };
         v_flex()
-            .gap_4()
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(div().text_sm().child("Grant type"))
-                    .child(grants),
-            )
+            .gap(px(AUTH_GAP))
+            .child(Self::auth_label("Grant type").child(div().flex().child(grants)))
             .child(body)
             .into_any_element()
     }
 
     /// The redirect URI to register with the identity provider, with a copy button.
-    fn render_redirect_uri(&self, cx: &Context<Self>) -> Div {
+    fn render_redirect_uri(&self, e: &Editor, cx: &Context<Self>) -> Div {
         let p = pal(cx);
-        v_flex()
-            .gap_2()
-            .child(
-                div()
-                    .text_sm()
-                    .child("Redirect URI (register it with the identity provider)"),
-            )
-            .child(
-                h_flex()
-                    .gap(px(6.))
-                    .child(
-                        div()
-                            .px(px(6.))
-                            .py(px(2.))
-                            .rounded(px(4.))
-                            .bg(p.hover)
-                            .font_family(MONO)
-                            .text_size(fs_sm())
-                            .child(oauth::REDIRECT_URI),
-                    )
-                    .child(icon_btn("copy-redirect", IconName::Copy, 21., &p).on_click(
-                        cx.listener(|this, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                oauth::REDIRECT_URI.into(),
-                            ));
+        let uri = e
+            .oauth_redirect
+            .clone()
+            .unwrap_or_else(|| oauth::REDIRECT_PATTERN.to_string());
+        let copied = uri.clone();
+        Self::auth_label("Redirect URI (register it with the identity provider)").child(
+            h_flex()
+                .gap(px(6.))
+                .child(
+                    div()
+                        .px(px(6.))
+                        .py(px(2.))
+                        .rounded(px(4.))
+                        .bg(p.hover)
+                        .font_family(MONO)
+                        .text_size(fs_sm())
+                        .child(uri),
+                )
+                .child(
+                    icon_btn("copy-redirect", IconName::Copy, 21., &p).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(copied.clone()));
                             this.toast("Redirect URI copied", cx);
-                        }),
+                        },
                     )),
-            )
+                ),
+        )
     }
 
     /// Get new access token, Cancel and Clear token, and where the token stands.
@@ -3005,19 +3088,20 @@ impl RequaraApp {
         let picker = div()
             .relative()
             .w(px(160.))
-            .h(px(34.))
+            .h(px(AUTH_CONTROL_H))
             .child(
                 h_flex()
                     .id("jwt-algorithm")
-                    .h(px(34.))
+                    .h(px(AUTH_CONTROL_H))
                     .px_3()
                     .justify_between()
                     .rounded_md()
                     .border_1()
                     .border_color(border)
                     .text_sm()
+                    .bg(pal(cx).field)
                     .child(e.auth_alg.clone())
-                    .child(div().text_xs().text_color(muted).child("▾"))
+                    .child(icon(IconName::ChevronDown, 14., muted))
                     .on_click(
                         cx.listener(|this, _, _, cx| this.toggle_menu(Menu::JwtAlgorithm, cx)),
                     ),
@@ -3025,7 +3109,7 @@ impl RequaraApp {
             .when(self.menu == Some(Menu::JwtAlgorithm), |d| {
                 d.child(deferred(
                     menu(&pal(cx))
-                        .top(px(34. + MENU_GAP))
+                        .top(px(AUTH_CONTROL_H + MENU_GAP))
                         .left_0()
                         .w(px(160.))
                         .children(["HS256", "HS384", "HS512"].map(|alg| {
@@ -3041,24 +3125,47 @@ impl RequaraApp {
                         })),
                 ))
             });
-        v_flex()
-            .gap_4()
+        let grip = div()
+            .id("payload-grip")
+            .absolute()
+            .right(px(2.))
+            .bottom(px(2.))
+            .size(px(12.))
+            .cursor(CursorStyle::ResizeUpDown)
+            // The web textarea's corner grip: two short diagonal strokes.
             .child(
-                v_flex()
-                    .gap_2()
-                    .child(div().text_sm().child("Algorithm"))
-                    .child(picker),
+                div().absolute().right_0().bottom_0().child(
+                    icon(IconName::Minus, 12., muted)
+                        .rotate(gpui::radians(-std::f32::consts::FRAC_PI_4)),
+                ),
             )
+            .child(
+                div().absolute().right(px(-2.)).bottom(px(-2.)).child(
+                    icon(IconName::Minus, 6., muted)
+                        .rotate(gpui::radians(-std::f32::consts::FRAC_PI_4)),
+                ),
+            )
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                    if let Some(e) = this.editors.get_mut(this.active) {
+                        e.payload_drag = Some((f32::from(ev.position.y), e.payload_h));
+                    }
+                    cx.stop_propagation();
+                }),
+            );
+        v_flex()
+            .gap(px(AUTH_GAP))
+            .child(Self::auth_label("Algorithm").child(picker))
             .child(Self::auth_field("Secret", &e.auth_secret))
             .child(
-                v_flex()
-                    .gap_2()
-                    .child(div().text_sm().child("Payload (JSON)"))
-                    .child(
-                        div()
-                            .font_family(MONO)
-                            .child(Textarea::new(&e.auth_payload).h(px(96.))),
-                    ),
+                Self::auth_label("Payload (JSON)").child(
+                    div()
+                        .relative()
+                        .font_family(MONO)
+                        .child(Textarea::new(&e.auth_payload).h(px(e.payload_h)))
+                        .child(grip),
+                ),
             )
             .child(Self::auth_field("Header prefix", &e.auth_prefix))
             .into_any_element()
@@ -3097,6 +3204,15 @@ impl RequaraApp {
                 })
             }
         };
+        let (listener, redirect) = match oauth::listen() {
+            Ok(l) => l,
+            Err(err) => {
+                let message = format!("{err:#}");
+                self.toast(message, cx);
+                return;
+            }
+        };
+        e.oauth_redirect = Some(redirect.clone());
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         e.oauth_cancel = Some(cancel.clone());
         let id = e.id.clone();
@@ -3105,7 +3221,7 @@ impl RequaraApp {
             let flag = cancel.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { oauth::sign_in(&auth, team, &flag) })
+                .spawn(async move { oauth::sign_in(listener, &redirect, &auth, team, &flag) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let Some(e) = this.editors.iter_mut().find(|e| e.id == id) else {
@@ -3707,27 +3823,23 @@ impl RequaraApp {
                     .iter()
                     .find(|(k, _)| *k == e.auth_kind)
                     .map_or("No auth", |(_, l)| l);
-                let field = |label: &'static str, input: &Entity<InputState>| {
-                    v_flex()
-                        .gap_2()
-                        .child(div().text_sm().child(label))
-                        .child(Input::new(input))
-                };
+                let field = Self::auth_text_field;
                 let type_picker = div()
                     .relative()
-                    .h(px(34.))
+                    .h(px(AUTH_CONTROL_H))
                     .child(
                         h_flex()
                             .id("auth-type")
-                            .h(px(34.))
+                            .h(px(AUTH_CONTROL_H))
                             .px_3()
                             .justify_between()
                             .rounded_md()
                             .border_1()
                             .border_color(border)
                             .text_sm()
+                            .bg(pal(cx).field)
                             .child(current.to_string())
-                            .child(div().text_xs().text_color(muted).child("▾"))
+                            .child(icon(IconName::ChevronDown, 14., muted))
                             .on_click(
                                 cx.listener(|this, _, _, cx| this.toggle_menu(Menu::AuthType, cx)),
                             ),
@@ -3735,9 +3847,9 @@ impl RequaraApp {
                     .when(self.menu == Some(Menu::AuthType), |d| {
                         d.child(deferred(
                             menu(&pal(cx))
-                                .top(px(34. + MENU_GAP))
+                                .top(px(AUTH_CONTROL_H + MENU_GAP))
                                 .left_0()
-                                .w(px(520.))
+                                .w_full()
                                 .children(local::AUTH_TYPES.map(|(kind, label)| {
                                     menu_item(SharedString::from(format!("auth-{kind}")), &pal(cx))
                                         .child(label)
@@ -3752,26 +3864,27 @@ impl RequaraApp {
                         ))
                     });
                 let fields: AnyElement = match e.auth_kind.as_str() {
-                    "bearer" => field("Token", &e.auth_token).font_family(MONO).into_any_element(),
+                    "bearer" => Self::auth_field("Token", &e.auth_token).into_any_element(),
                     "basic" => v_flex()
-                        .gap_4()
+                        .gap(px(AUTH_GAP))
                         .child(field("Username", &e.auth_user))
-                        .child(field("Password", &e.auth_pass))
+                        .child(Self::auth_field("Password", &e.auth_pass))
                         .into_any_element(),
                     "apikey" => v_flex()
-                        .gap_4()
-                        .child(field("Key", &e.auth_key))
-                        .child(field("Value", &e.auth_value).font_family(MONO))
-                        .child(
-                            h_flex()
-                                .gap_1()
-                                .child(Self::segment("in-header".into(), "Header", e.auth_in != "query", cx, |e| {
+                        .gap(px(AUTH_GAP))
+                        .child(Self::auth_field("Key", &e.auth_key))
+                        .child(Self::auth_field("Value", &e.auth_value))
+                        .child(Self::seg_track(
+                            vec![
+                                Self::track_segment("in-header".into(), "Header", e.auth_in != "query", cx, |e| {
                                     e.auth_in = "header".into()
-                                }))
-                                .child(Self::segment("in-query".into(), "Query", e.auth_in == "query", cx, |e| {
+                                }),
+                                Self::track_segment("in-query".into(), "Query", e.auth_in == "query", cx, |e| {
                                     e.auth_in = "query".into()
-                                })),
-                        )
+                                }),
+                            ],
+                            cx,
+                        ))
                         .into_any_element(),
                     "oauth2" => self.render_oauth2(e, cx),
                     "jwt" => self.render_jwt(e, cx),
@@ -3786,16 +3899,23 @@ impl RequaraApp {
                         .into_any_element(),
                     _ => div().into_any_element(),
                 };
+                // The web's AuthEditor: 560 wide at most, 14 between rows.
+                let _ = is_local;
+                let has_fields = e.auth_kind != "none" && e.auth_kind != "inherit";
                 v_flex()
-                    .w(px(520.))
-                    .gap_4()
-                    .child(v_flex().gap_2().child(div().text_sm().child("Type")).child(type_picker))
+                    .w_full()
+                    .max_w(px(560.))
+                    .gap(px(AUTH_GAP))
+                    .child(Self::auth_label("Type").child(type_picker))
                     .child(fields)
-                    .child(div().text_xs().text_color(muted).child(if is_local {
-                        "Sent from this computer exactly as typed."
-                    } else {
-                        "Use {{variables}} for secrets. Their values come from the active environment and never leave the server."
-                    }))
+                    .when(has_fields, |d| {
+                        d.child(
+                            div()
+                                .text_size(fs_sm())
+                                .text_color(muted)
+                                .child("Use {{variables}} for secrets and keep their values in an environment."),
+                        )
+                    })
                     .into_any_element()
             }
             ConfigTab::Body => {
@@ -4675,6 +4795,14 @@ impl Render for RequaraApp {
                     this.console.drag_to(e.position.y.into(), height.into());
                     cx.notify();
                 }
+                // Dragging the JWT payload's grip makes the box taller or shorter.
+                let y = f32::from(e.position.y);
+                if let Some(ed) = this.editors.get_mut(this.active)
+                    && let Some((start, h)) = ed.payload_drag
+                {
+                    ed.payload_h = (h + (y - start) / style::zoom()).clamp(60., 600.);
+                    cx.notify();
+                }
             }))
             .on_mouse_up(
                 MouseButton::Left,
@@ -4682,6 +4810,9 @@ impl Render for RequaraApp {
                     if this.console.dragging {
                         this.console.dragging = false;
                         cx.notify();
+                    }
+                    for e in &mut this.editors {
+                        e.payload_drag = None;
                     }
                 }),
             )
