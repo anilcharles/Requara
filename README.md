@@ -95,9 +95,12 @@ range and any free API port, and tell each side about the other:
 ```
 
 - `.dev/` (the server's OpenBao credentials) is made by `dev-up.sh` in the checkout it was run
-  from. In another worktree, point the server at them:
+  from. A server started from a git worktree of that checkout finds them there by itself (it
+  asks git where the main checkout is, and logs the files it read). Where it can't (a separate
+  clone, or `dev-up.sh` was run in a worktree), it stops and says so; point it at them:
   `BAO_ROLE_ID_FILE=/path/to/checkout/.dev/approle-role-id` and
-  `BAO_SECRET_ID_FILE=/path/to/checkout/.dev/approle-secret-id`.
+  `BAO_SECRET_ID_FILE=/path/to/checkout/.dev/approle-secret-id`. Those two always win over the
+  automatic lookup.
 - Both copies use the same dev database and the same sign-in session (a browser keeps one
   cookie per host, whatever the port).
 - A UI port outside 5173 to 5179: `python3 dev/scripts/keycloak-ports.py http://localhost:6001`
