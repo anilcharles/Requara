@@ -461,11 +461,37 @@ fn check_sendable_as_written(base: &str, query: &str) -> Result<()> {
     );
 }
 
+/// The first `{{variable}}` in the scheme or the host (and port) of a typed
+/// URL. A local send doesn't fill variables in, so one there can only end in a
+/// lookup of a host that doesn't exist. Elsewhere (the sign-in before `@`, the
+/// path, the query) a variable is sent as written.
+fn variable_in_address(raw: &str) -> Option<&str> {
+    let is_end = |c: char| matches!(c, '/' | '?' | '#');
+    let (scheme, rest) = match raw.split_once("://") {
+        Some((scheme, rest)) if !scheme.contains(is_end) => (scheme, rest),
+        _ => ("", raw),
+    };
+    let authority = rest.split(is_end).next().unwrap_or_default();
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    [scheme, host].into_iter().find_map(|part| {
+        let start = part.find("{{")?;
+        let end = start + part[start..].find("}}")? + 2;
+        Some(&part[start..end])
+    })
+}
+
 /// The URL a request is sent to: its own URL with the query from `send_query`.
 fn send_url(req: &RequestDoc) -> Result<url::Url> {
     let raw = req.url.trim();
     if raw.is_empty() {
         bail!("Enter a URL to send the request to.");
+    }
+    if let Some(variable) = variable_in_address(raw) {
+        bail!(
+            "The URL's address still holds the variable {variable}. A request sent from this \
+             computer doesn't fill in variables: environments live on the organization's \
+             server. Write the address out in its place."
+        );
     }
     let raw = if raw.contains("://") {
         raw.to_string()
@@ -1092,16 +1118,62 @@ mod tests {
         assert_eq!(seen.body, "{\"name\":\"{{name}}\"}");
     }
 
+    /// A variable where the address is can't be sent as written: it would be
+    /// looked up as a host. The send stops before the network, and says which.
     #[test]
-    fn a_variable_for_the_host_stays_in_the_url() {
-        // Not sent here: there is no such host, and tests stay on 127.0.0.1.
-        let url = send_url(&RequestDoc {
-            url: "{{base_url}}/v1/users".into(),
-            params: vec![kv("limit", "20", true)],
-            ..RequestDoc::new_local("t")
-        })
-        .unwrap();
-        assert_eq!(url.as_str(), "https://{{base_url}}/v1/users?limit=20");
+    fn a_variable_in_the_address_is_an_error_that_names_it() {
+        let error = |u: &str| {
+            send(&RequestDoc {
+                url: u.into(),
+                params: vec![kv("limit", "20", true)],
+                ..RequestDoc::new_local("t")
+            })
+            .unwrap_err()
+            .to_string()
+        };
+        for (typed, variable) in [
+            ("{{base_url}}/v1/users", "{{base_url}}"),
+            ("  {{base_url}}  ", "{{base_url}}"),
+            ("https://{{host}}/v1/users", "{{host}}"),
+            ("{{scheme}}://api.acme.dev/v1/users", "{{scheme}}"),
+            ("https://api.{{region}}.acme.dev/v1", "{{region}}"),
+            ("https://api.acme.dev:{{port}}/v1", "{{port}}"),
+            ("https://me@{{host}}?a={{b}}", "{{host}}"),
+        ] {
+            assert_eq!(
+                error(typed),
+                format!(
+                    "The URL's address still holds the variable {variable}. A request sent \
+                     from this computer doesn't fill in variables: environments live on the \
+                     organization's server. Write the address out in its place."
+                ),
+                "{typed}"
+            );
+        }
+    }
+
+    /// Only the scheme and the host are checked: a variable anywhere after
+    /// them still goes out as typed.
+    #[test]
+    fn a_variable_after_the_address_stays_in_the_url() {
+        let url = |u: &str| {
+            send_url(&RequestDoc {
+                url: u.into(),
+                ..RequestDoc::new_local("t")
+            })
+            .unwrap()
+            .to_string()
+        };
+        assert_eq!(
+            url("api.acme.dev/{{version}}/users?next={{host}}#{{top}}"),
+            "https://api.acme.dev/%7B%7Bversion%7D%7D/users?next={{host}}#{{top}}"
+        );
+        assert_eq!(
+            url("http://{{user}}@localhost:3000/x"),
+            "http://%7B%7Buser%7D%7D@localhost:3000/x"
+        );
+        // Not a whole variable, so not named as one.
+        assert_eq!(variable_in_address("https://a{{b/c}}"), None);
     }
 
     #[test]
