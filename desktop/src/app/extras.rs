@@ -682,6 +682,7 @@ impl RequaraApp {
                             let k2 = key.clone();
                             div()
                                 .relative()
+                                .h(px(28.))
                                 .child(
                                     btn(
                                         SharedString::from(format!("role-{key}")),
@@ -840,6 +841,7 @@ impl RequaraApp {
                     .child(
                         div()
                             .relative()
+                            .h(px(28.))
                             .child(
                                 btn("invite-role", Btn::Secondary, false, p)
                                     .w(px(110.))
@@ -1666,6 +1668,7 @@ impl RequaraApp {
             let open = f.open == Some(key);
             div()
                 .relative()
+                .h(px(28.))
                 .child(
                     btn(
                         SharedString::from(format!("pick-{key}")),

@@ -78,6 +78,12 @@ pub(super) struct Design {
 }
 
 impl Design {
+    /// Screenshot mode: open the method picker.
+    #[cfg(feature = "screenshot")]
+    pub(super) fn open_method_menu(&mut self) {
+        self.menu = Some(DesignMenu::Method);
+    }
+
     pub(super) fn new(
         subs: &mut Vec<Subscription>,
         window: &mut Window,
@@ -727,6 +733,7 @@ impl RequaraApp {
         let method_picker = div()
             .relative()
             .flex_none()
+            .h(px(34.))
             .child(
                 h_flex()
                     .id("design-method")
