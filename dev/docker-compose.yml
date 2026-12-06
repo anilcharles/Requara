@@ -3,6 +3,12 @@
 # with any OpenID Connect provider (see server/deploy/README.md).
 # OpenBao runs on the host (see scripts/bao-up.sh) so it can reach
 # Keycloak at the same issuer URL the browser uses (http://localhost:8081).
+#
+# CI runs Postgres, S3 and Mailpit from this file on the same Mac as the dev
+# stack, so the host ports can be moved (REQUARA_DEV_*_PORT) and CI starts
+# them under its own project name (COMPOSE_PROJECT_NAME): then a CI run
+# never recreates or stops the dev containers. dev/scripts/e2e-server.sh
+# reads the same variables.
 name: requara
 
 services:
@@ -12,7 +18,7 @@ services:
       POSTGRES_USER: requara
       POSTGRES_PASSWORD: requara
       POSTGRES_DB: requara
-    ports: ["5433:5432"]
+    ports: ["${REQUARA_DEV_PG_PORT:-5433}:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U requara"]
@@ -59,7 +65,7 @@ services:
     # `up --wait` (dev-up.sh, CI) wait until S3 really answers.
     image: chrislusf/seaweedfs:4.56
     command: ["server", "-ip=s3", "-ip.bind=0.0.0.0", "-master.electionTimeout=1s", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/config/s3.json", "-master.volumeSizeLimitMB=256"]
-    ports: ["9000:8333"]
+    ports: ["${REQUARA_DEV_S3_PORT:-9000}:8333"]
     healthcheck:
       # Healthy once the S3 API answers (403 without keys is fine).
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/ 2>&1 | grep -qE '403|Forbidden' || wget -q -O /dev/null http://127.0.0.1:8333/"]
@@ -69,7 +75,7 @@ services:
 
   mailpit:
     image: axllent/mailpit:latest
-    ports: ["1025:1025", "8025:8025"]
+    ports: ["${REQUARA_DEV_SMTP_PORT:-1025}:1025", "${REQUARA_DEV_MAILPIT_PORT:-8025}:8025"]
 
 volumes:
   pgdata: {}
