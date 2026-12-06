@@ -524,7 +524,7 @@ impl RequaraApp {
             .pt_7()
             .pb_10()
             .gap_4()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 page_header("APIs", &subtitle, muted)
                     .child(div().w(px(260.)).child(Input::new(&p.api_search))),
@@ -753,7 +753,7 @@ impl RequaraApp {
             .pt_7()
             .pb_8()
             .gap_4()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 page_header(
                     "History",
@@ -1151,7 +1151,7 @@ impl RequaraApp {
             .pt_7()
             .pb_8()
             .gap_4()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 page_header(
                     "Environments",
@@ -1408,7 +1408,7 @@ impl RequaraApp {
             .pt_7()
             .pb_8()
             .gap_5()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(page_header(
                 "Mock servers",
                 "Serve example responses from your specs. Send Prefer: code=402 to get a specific documented response.",

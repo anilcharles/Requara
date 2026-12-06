@@ -11,6 +11,7 @@
 //! straight from it. Signing in to the organization's Requara server adds the
 //! team's collections, environments, APIs, monitors and mock servers.
 
+use gpui_kit::component::scroll::ScrollableElement as _;
 use std::collections::HashMap;
 
 use gpui_kit::base::input::TextareaState;
@@ -2378,8 +2379,8 @@ impl RequaraApp {
         filter_input = filter_input.prefix(icon(IconName::Funnel, 13., p.mute));
         v_flex()
             .w(px(tokens::size::SIDEBAR))
-            .h_full()
-            .flex_none()
+            .flex_1()
+            .min_h_0()
             // Design: the sidebar pads 10px; nav rows sit 33px apart (7px 8px, 2px gaps).
             .px(px(10.))
             .pb(px(8.))
@@ -2413,7 +2414,7 @@ impl RequaraApp {
                     .flex_1()
                     .min_h_0()
                     .gap(px(1.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .children(tree),
             )
             .into_any_element()
@@ -3423,7 +3424,7 @@ impl RequaraApp {
                             .pl(px(28.))
                             .pr(px(28.))
                             .pb(px(16.))
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .child(config_tabs)
                             .child(panel),
                     )
@@ -3747,7 +3748,7 @@ impl RequaraApp {
             .size_full()
             .pb(px(16.))
             .gap(px(6.))
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(tabs)
             .children(script_error.map(|s| {
                 div()
@@ -4054,7 +4055,9 @@ impl Render for RequaraApp {
                     .child(brand)
                     .child(search_btn),
             )
-            .child(div().flex_1().min_h_0().child(sidebar_body))
+            // A flex column, so the sidebar body is bounded and its tree scrolls
+            // (a block wrapper let `h_full` grow to the tree's height).
+            .child(v_flex().flex_1().min_h_0().child(sidebar_body))
             // The foot: the update row when there is one, then the user row
             // (avatar and the account menu).
             .child(
