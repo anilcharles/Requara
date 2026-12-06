@@ -109,7 +109,7 @@ func TestEmailSignIn(t *testing.T) {
 	want(t, e.call("", "GET", "/auth/email?flow="+flow, nil), http.StatusGone)
 	again := e.emailLink(flow, "ivy@example.test") + "-again"
 	e.exec(`UPDATE email_logins SET token_hash = $1`, hashToken(again))
-	if msg := signInError(t, e.call("", "POST", "/auth/email/verify", "token="+again, asForm)); !strings.Contains(msg, "expired") {
+	if msg := signInError(t, e.call("", "POST", "/auth/email/verify", "token="+again, asForm)); msg != "sign-in expired, please try again" {
 		t.Errorf("a second link on a used flow: %q", msg)
 	}
 	if n := e.count(`SELECT count(*) FROM sessions WHERE user_id = 'email:ivy@example.test'`); n != 1 {
