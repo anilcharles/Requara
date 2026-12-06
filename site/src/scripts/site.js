@@ -56,11 +56,24 @@ if(spec){const rows=[...spec.querySelectorAll('li')];const wait=ms=>new Promise(
   if(RM)rows.forEach(r=>r.classList.add('in'));
   else document.fonts.ready.then(()=>{const o=new IntersectionObserver(es=>{if(es[0].isIntersecting){o.disconnect();compose()}},{threshold:.4});o.observe(spec)});}
 
+/* newest stable desktop-v* release from the GitHub API, cached for the session (rate limit) */
+async function latestDesktop(fresh){
+  const K='rq-desktop-rel';
+  if(!fresh){try{const c=JSON.parse(sessionStorage.getItem(K));if(c&&Date.now()-c.t<6e5)return c.rel}catch(e){}}
+  const r=await fetch('https://api.github.com/repos/anilcharles/Requara/releases?per_page=50',{headers:{Accept:'application/vnd.github+json'}});
+  if(!r.ok)throw new Error('HTTP '+r.status);
+  const rel=(await r.json()).filter(x=>!x.draft&&!x.prerelease&&/^desktop-v/.test(x.tag_name))
+    .sort((a,b)=>new Date(b.published_at)-new Date(a.published_at))[0]||null;
+  try{sessionStorage.setItem(K,JSON.stringify({t:Date.now(),rel}))}catch(e){}
+  return rel;
+}
+const hver=$('#hdr-ver');
+const fillHdr=rel=>{if(hver&&rel){hver.textContent=rel.tag_name.replace(/^desktop-/,'')+' · '+new Date(rel.published_at).toLocaleDateString('en-GB',{month:'short',year:'numeric'});hver.hidden=false}};
+
 /* download: newest stable desktop-v* release from the GitHub API, fetched in the browser */
 const cat=$('#cat');
 if(cat){
-  const REPO='https://github.com/anilcharles/Requara',API='https://api.github.com/repos/anilcharles/Requara/releases?per_page=50';
-  const RULES=[
+    const RULES=[
     {os:'mac',re:/_aarch64\.dmg$/,pl:'macOS',ar:'Apple silicon',fm:'Disk image',name:'macOS, Apple silicon'},
     {os:'mac-intel',re:/_x64\.dmg$/,pl:'macOS',ar:'Intel',fm:'Disk image',name:'macOS, Intel'},
     {os:'win',re:/-setup\.exe$/i,pl:'Windows',ar:'x64',fm:'Installer',name:'Windows x64'},
@@ -76,10 +89,7 @@ if(cat){
   async function load(){
     show('load');
     try{
-      const r=await fetch(API,{headers:{Accept:'application/vnd.github+json'}});
-      if(!r.ok)throw new Error('HTTP '+r.status);
-      const rel=(await r.json()).filter(x=>!x.draft&&!x.prerelease&&/^desktop-v/.test(x.tag_name))
-        .sort((a,b)=>new Date(b.published_at)-new Date(a.published_at))[0];
+      const rel=await latestDesktop(true);
       if(!rel){$('#dl-err-t').textContent='No desktop release has been published yet.';show('err');return}
       const rows=RULES.map(u=>({...u,a:rel.assets.find(a=>u.re.test(a.name))})).filter(u=>u.a);
       if(!rows.length)throw new Error('no assets');
@@ -87,7 +97,7 @@ if(cat){
       $('#cat-ready').innerHTML=rows.map(u=>'<tr'+(u===det?' class="det"':'')+'><td class="pl">'+u.pl+(u===det?'<small>Detected</small>':'')+'</td><td>'+u.ar+'</td><td>'+u.fm+'</td><td class="fn">'+esc(u.a.name)+'</td><td class="go"><a href="'+esc(u.a.browser_download_url)+'">Download</a></td></tr>').join('');
       $('#rel-ver').textContent=rel.tag_name.replace(/^desktop-/,'');
       $('#rel-date').textContent=new Date(rel.published_at).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
-      $('#rel-notes').href=rel.html_url;
+      $('#rel-notes').href=rel.html_url;fillHdr(rel);
       show('ok');
       if(det){$('#pk-name').textContent=det.name;$('#pk-file').textContent=det.a.name;$('#pk-go').href=det.a.browser_download_url;$('#pk-ext').textContent=(det.a.name.match(/\.[A-Za-z]+$/)||[''])[0]}
       else $('#picked').hidden=true;
@@ -95,7 +105,7 @@ if(cat){
     }catch(e){$('#dl-err-t').textContent='The release list from GitHub could not be loaded.';show('err')}
   }
   $('#dl-retry').onclick=load;load();
-}
+}else latestDesktop(false).then(fillHdr,()=>{});
 
 const sh=$('#sheet'),mb=$('#mbtn');mb.onclick=()=>{sh.hidden=false;mb.setAttribute('aria-expanded','true');$('#mclose').focus()};
 $('#mclose').onclick=()=>{sh.hidden=true;mb.setAttribute('aria-expanded','false');mb.focus()};
