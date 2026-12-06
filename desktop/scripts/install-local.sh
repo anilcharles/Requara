@@ -34,7 +34,11 @@ app="$app_dir/Requara.app"
 running_copies() {
   local pid prog
   ps -axo pid=,comm= | while read -r pid prog; do
-    if [ "$prog" -ef "$1" ]; then echo "$pid"; fi
+    # A relative name would be read against this script's folder, not the
+    # process's own, and could match another program: only full paths count.
+    case "$prog" in
+      /*) if [ "$prog" -ef "$1" ]; then echo "$pid"; fi ;;
+    esac
   done
 }
 # `install-local.sh --running` only lists them (used by install-local.test.sh).
