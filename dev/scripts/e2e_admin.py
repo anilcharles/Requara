@@ -246,7 +246,10 @@ assert me["isAdmin"] is False, me
 priya.api("GET", "/api/admin/overview", expect=403)
 priya.api("GET", "/api/admin/users", expect=403)
 ok("priya is not admin: /api/admin answers 403")
-# There's no API to make someone admin.
+# There's no API to make someone admin. (Preferences need a workspace, and
+# an install has none until someone makes one.)
+_, alexws = alex.api("POST", "/api/workspaces", {"name": f"Alex {RUN}"}, expect=201)
+atexit.register(tidy_up, [f"/api/admin/workspaces/{alexws['id']}"])
 st, _ = alex.api("PATCH", "/api/me/preferences", {"isAdmin": True})
 assert st == 400, st
 ok("no way to grant admin from the browser")
