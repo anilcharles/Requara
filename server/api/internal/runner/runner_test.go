@@ -195,6 +195,59 @@ func TestQueryIsSentAsTyped(t *testing.T) {
 	}
 }
 
+// With AWS Signature auth, the query the server receives is the one that was
+// signed: every pair on the wire is in the canonical query, with Encode URL on
+// and off. The server works the signature out again from what it received.
+func TestAWSSignatureCoversTheQueryThatIsSent(t *testing.T) {
+	const secret = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"
+	var got, sig, want string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.RawQuery
+		var signed string
+		signed, sig = signedWith(r.Header.Get("Authorization"))
+		want = func(canonical string) string {
+			return awsSignature(r.Method, r.URL.EscapedPath(), canonical, r.Header, r.Host, signed, secret, "eu-west-1", "execute-api")
+		}(r.Header.Get("X-Test-Canonical"))
+	}))
+	defer srv.Close()
+	on := func(k, v string) KV { return KV{Key: k, Value: v, Enabled: true} }
+	off := false
+	for _, c := range []struct {
+		name, query string
+		params      []KV
+		settings    Settings
+		sent        string // the query on the wire
+		canonical   string // what SigV4 signs for it, written out by hand
+	}{
+		{"invalid percent-encoding", "?a=%zz&b=1", nil, Settings{}, "a=%zz&b=1", "a=%25zz&b=1"},
+		{"semicolon", "?a=1;c=2&b=1", nil, Settings{}, "a=1;c=2&b=1", "a=1%3Bc%3D2&b=1"},
+		{"repeated keys", "?b=2&a=1&b=1", nil, Settings{}, "b=2&a=1&b=1", "a=1&b=1&b=2"},
+		{"valueless key and an empty pair", "?flag&&a=1", nil, Settings{}, "flag&&a=1", "a=1&flag="},
+		{"a space is sent encoded and signed once", "?q=a b&p=a+b", nil, Settings{}, "q=a%20b&p=a+b", "p=a%20b&q=a%20b"},
+		{"rows are signed too", "?b=2&a=%zz", []KV{on("z", "x y"), on("c", "1;2")}, Settings{}, "b=2&a=%zz&z=x+y&c=1%3B2", "a=%25zz&b=2&c=1%3B2&z=x%20y"},
+		{"Encode URL off: invalid percent-encoding", "?a=%zz&b=1", nil, Settings{EncodeURL: &off}, "a=%zz&b=1", "a=%25zz&b=1"},
+		{"Encode URL off: semicolon, flag, empty pair", "?b=2&c=1;d&flag&&e=+", nil, Settings{EncodeURL: &off}, "b=2&c=1;d&flag&&e=+", "b=2&c=1%3Bd&e=%20&flag="},
+		{"Encode URL off: rows as written", "?b=2", []KV{on("q", "a%20b"), on("d", "x&y=%zz")}, Settings{EncodeURL: &off}, "b=2&q=a%20b&d=x&y=%zz", "b=2&d=x&q=a%20b&y=%25zz"},
+	} {
+		got, sig, want = "", "", ""
+		res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(), Spec{
+			Method: "GET", URL: srv.URL + "/v1/users" + c.query, Params: c.params, Settings: c.settings,
+			Headers: []KV{on("X-Test-Canonical", c.canonical)},
+			Auth:    Auth{Type: "awsv4", AccessKey: "AKIDEXAMPLE", SecretKey: secret, Region: "eu-west-1", Service: "execute-api"},
+		}, map[string]string{}, nil)
+		if res.Error != "" {
+			t.Errorf("%s: %s", c.name, res.Error)
+			continue
+		}
+		if got != c.sent {
+			t.Errorf("%s: sent %q, want %q", c.name, got, c.sent)
+		}
+		if sig == "" || sig != want {
+			t.Errorf("%s: signature %q doesn't cover the sent query %q (canonical %q gives %q)", c.name, sig, got, c.canonical, want)
+		}
+	}
+}
+
 // With Encode URL off nothing is encoded, decoded, sorted or dropped: the typed
 // query, the Params rows and a query API key or JWT go out as written, and
 // keys and values are compared as written. The cases are the desktop app's
