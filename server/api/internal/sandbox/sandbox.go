@@ -397,7 +397,13 @@ func eval(ctx context.Context, dir, code string) (result string, err error) {
 			err = fmt.Errorf("%v", r)
 		}
 	}()
+	wasm, err := limitedModule()
+	if err != nil {
+		return "", fmt.Errorf("start sandbox: %w", err)
+	}
 	rt, err := qjs.New(qjs.Option{
+		// The memory cap that holds: see wasmlimit.go.
+		QuickJSWasmBytes: wasm,
 		// The runtime mounts CWD as the script's "/": an empty, read-only
 		// directory, never the server's own working directory.
 		CWD:                dir,

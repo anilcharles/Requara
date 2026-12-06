@@ -1,9 +1,11 @@
 package sandbox
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -85,12 +87,52 @@ func TestInfiniteLoopTimesOut(t *testing.T) {
 
 func TestMemoryLimit(t *testing.T) {
 	realLimit(t)
-	out, err := Run(context.Background(), `const a = []; while (true) a.push("x".repeat(1e6));`, Input{})
+	for _, script := range []string{
+		// Many allocations, each far below the limit: the total must be capped.
+		`const a = []; let s = "x"; while (true) { s += s; a.push(s); }`,
+		`const a = []; while (true) a.push(new ArrayBuffer(4 << 20));`,
+		// One allocation above the limit.
+		`new ArrayBuffer(64 << 20);`,
+	} {
+		start := time.Now()
+		out, err := Run(context.Background(), script, Input{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Error != "out of memory" {
+			t.Fatalf("%s: want the QuickJS out-of-memory error, got %q", script, out.Error)
+		}
+		// Well before the time limit, so this is not the timeout firing.
+		if d := time.Since(start); d > timeLimit/2 {
+			t.Fatalf("%s: stopped after %v", script, d)
+		}
+	}
+}
+
+// Scripts may still use most of the memory they are promised.
+func TestMemoryBelowLimit(t *testing.T) {
+	realLimit(t)
+	out, err := Run(context.Background(), `const a = []; for (let i = 0; i < 6; i++) a.push(new ArrayBuffer(4 << 20)); console.log(a.length)`, Input{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Error == "" {
-		t.Fatal("expected an out-of-memory error")
+	if out.Error != "" || len(out.Logs) != 1 || out.Logs[0] != "6" {
+		t.Fatalf("24 MB should fit: error %q, logs %q", out.Error, out.Logs)
+	}
+}
+
+// qjs.wasm must be the exact module the qjs Go package was built for.
+func TestWasmMatchesModule(t *testing.T) {
+	dir, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/fastschema/qjs").Output()
+	if err != nil {
+		t.Skipf("go list: %v", err)
+	}
+	want, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(dir)), "qjs.wasm"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(qjsWasm, want) {
+		t.Fatal("internal/sandbox/qjs.wasm differs from the qjs module's; copy it again after upgrading qjs")
 	}
 }
 
