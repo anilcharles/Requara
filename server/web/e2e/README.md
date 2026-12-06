@@ -42,12 +42,16 @@ Every test starts with an empty browser profile, so with the first-use data only
 ```sh
 ./dev/scripts/dev-up.sh
 (cd server/api && go run ./cmd/requara)
-REQUARA_E2E_URL=http://localhost:8080 npm run e2e:stack
+npm run dev
+REQUARA_E2E_URL=http://localhost:5173 npm run e2e:stack
 ```
 
-`REQUARA_E2E_URL` is the address the app is opened at: the server itself when it serves the
-built UI (`REQUARA_STATIC_DIR`), or the Vite dev server in front of it. Keycloak must allow
-that address as a redirect. Without `REQUARA_E2E_URL` every test is skipped and says why.
+`REQUARA_E2E_URL` is the address the app is opened at: the Vite dev server in front of the
+server, or the server itself when it serves the built UI (`REQUARA_STATIC_DIR`). It must be
+the server's `REQUARA_FRONTEND_URL` (sign-in comes back there), and Keycloak must allow it as
+a redirect: the dev realm allows `http://localhost:5173` to `5179`. To run against a second
+copy on other ports, see "A second copy on other ports" in the repo's README. Without
+`REQUARA_E2E_URL` every test is skipped and says why.
 These tests are not part of the pull-request job.
 
 Each test creates its own team workspace with a unique name, so runs can repeat against the

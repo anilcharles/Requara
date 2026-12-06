@@ -1,21 +1,26 @@
-import { defineConfig } from "vite";
+import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
+import { devServerSettings } from "./src/devServer.ts";
 
-// The Go backend runs on :8080. Proxying keeps the session cookie on the
-// app's own origin and makes /auth/callback (Keycloak's redirect) reach Go.
-const backend = "http://localhost:8080";
-
-export default defineConfig({
-  plugins: [react()],
-  server: {
-    port: 5173,
-    strictPort: true,
-    // Anchored patterns: a plain "/api" prefix would also swallow the app's own /apis page.
-    proxy: {
-      "^/api(/|$)": { target: backend },
-      "^/auth(/|$)": { target: backend },
-      "^/mock(/|$)": { target: backend },
-      "^/scim(/|$)": { target: backend },
+// The dev UI runs on :5173 and the Go backend on :8080. Proxying keeps the session cookie on
+// the app's own origin and makes /auth/callback (Keycloak's redirect) reach Go.
+// A second copy (a git worktree, say) picks its own with REQUARA_WEB_PORT and REQUARA_API_URL
+// (src/devServer.ts; the README's "A second copy on other ports" has the whole recipe).
+export default defineConfig(({ mode }) => {
+  const { port, backend } = devServerSettings(loadEnv(mode, ".", "REQUARA_"));
+  return {
+    plugins: [react()],
+    server: {
+      port,
+      // If the port is taken, fail; never move to another one, which Keycloak wouldn't allow.
+      strictPort: true,
+      // Anchored patterns: a plain "/api" prefix would also swallow the app's own /apis page.
+      proxy: {
+        "^/api(/|$)": { target: backend },
+        "^/auth(/|$)": { target: backend },
+        "^/mock(/|$)": { target: backend },
+        "^/scim(/|$)": { target: backend },
+      },
     },
-  },
+  };
 });
