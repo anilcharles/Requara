@@ -1923,19 +1923,8 @@ impl RequaraApp {
                     .flex_none()
                     .text_size(px(14.))
                     .font_weight(FontWeight::EXTRA_BOLD)
-                    .child(
-                        div()
-                            .size(px(22.))
-                            .rounded(px(6.))
-                            .bg(rgb(tok().accent))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .text_size(px(12.))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(gpui_kit::white())
-                            .child("R"),
-                    )
+                    // The Requara icon as the web's header shows it (favicon.svg, 22px).
+                    .child(gpui::img("icons/requara.svg").size(px(22.)).flex_none())
                     .on_click(cx.listener(|this, _, _, cx| this.open_view(View::Requests, cx))),
             )
             .child(ws_menu)
