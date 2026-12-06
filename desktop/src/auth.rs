@@ -230,6 +230,13 @@ fn entry(server: &str) -> Result<keyring::Entry> {
     Ok(keyring::Entry::new(KEYCHAIN_SERVICE, server)?)
 }
 
+/// A screenshot run (`REQUARA_SHOT` on a build with the `screenshot` feature)
+/// keeps the session in memory only: nothing goes to the keychain, which is
+/// off there, or to the saved settings.
+pub fn session_only() -> bool {
+    cfg!(feature = "screenshot") && std::env::var_os("REQUARA_SHOT").is_some()
+}
+
 pub fn load_token(server: &str) -> Option<String> {
     entry(server).ok()?.get_password().ok()
 }
