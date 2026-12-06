@@ -950,6 +950,14 @@ pub struct RequaraApp {
 }
 
 impl RequaraApp {
+    /// The method the tree shows for a request: the open tab's draft, like the web, else the saved one.
+    fn tree_method<'a>(&'a self, origin: Origin, id: &str, saved: &'a str) -> &'a str {
+        self.editors
+            .iter()
+            .find(|e| e.origin == origin && e.id == id)
+            .map_or(saved, |e| e.method.as_str())
+    }
+
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
         let store = LocalStore::load();
@@ -1156,7 +1164,7 @@ impl RequaraApp {
         self.shot_ref = true;
     }
 
-    /// Screenshot mode only: REQUARA_SHOT_TAB and REQUARA_SHOT_AUTH on the
+    /// Screenshot mode only: REQUARA_SHOT_TAB, REQUARA_SHOT_METHOD and REQUARA_SHOT_AUTH on the
     /// request in front, and REQUARA_SHOT_SCROLL=auth-end.
     #[cfg(feature = "screenshot")]
     fn shot_apply_editor(&mut self, window: &mut Window) {
@@ -1177,6 +1185,10 @@ impl RequaraApp {
                 Some("settings") => ConfigTab::Settings,
                 _ => e.tab,
             };
+            // An unsaved method on the open tab, as if picked from the method menu.
+            if let Some(m) = var("REQUARA_SHOT_METHOD") {
+                e.method = m;
+            }
             // An auth type to show on the Auth tab: "oauth2:authorization_code", "jwt", …
             if let Some(kind) = var("REQUARA_SHOT_AUTH") {
                 let (kind, grant) = kind.split_once(':').unwrap_or((&kind, ""));
@@ -2455,7 +2467,10 @@ impl RequaraApp {
                     let active = selected.as_deref() == Some(r.id.as_str());
                     tree.push(
                         tree_row(SharedString::from(format!("r-{}", r.id)), 0., active)
-                            .child(method_badge(&r.method, 40.))
+                            .child(method_badge(
+                                self.tree_method(Origin::Local, &r.id, &r.method),
+                                40.,
+                            ))
                             .child(div().flex_1().truncate().child(r.name.clone()))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 this.open_local(&id, window, cx)
@@ -2529,7 +2544,7 @@ impl RequaraApp {
                             };
                             tree.push(
                                 tree_row(SharedString::from(format!("r-{}", r.id)), if flat { 0. } else { 1. }, active)
-                                    .child(method_badge(&r.method, 40.))
+                                    .child(method_badge(self.tree_method(Origin::Team, &r.id, &r.method), 40.))
                                     .child(div().flex_1().truncate().child(r.name.clone()))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         if matches!(this.view, View::Design | View::Docs) && !op_key.is_empty() {
@@ -6194,6 +6209,22 @@ mod tests {
             };
             assert_eq!((r.status, r.status_text.as_str()), (201, "Created"));
             assert_eq!(r.body, "{\n  \"a\": 1\n}");
+        });
+    }
+
+    #[gpui::test]
+    fn the_tree_shows_an_open_tabs_unsaved_method_like_the_web(cx: &mut TestAppContext) {
+        let server = team_server();
+        let (app, mut cx) = open_team(&server, cx);
+        app.update(&mut cx, |app, _| {
+            let saved = app.editors[1].doc.method.clone();
+            for m in ["POST", "GET", "DELETE"] {
+                app.editors[1].method = m.into();
+                assert_eq!(app.tree_method(Origin::Team, "r1", &saved), m);
+            }
+            // Another request, or a local one with the same id, keeps its saved method.
+            assert_eq!(app.tree_method(Origin::Team, "r2", "PUT"), "PUT");
+            assert_eq!(app.tree_method(Origin::Local, "r1", "GET"), "GET");
         });
     }
 
