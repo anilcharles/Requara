@@ -785,22 +785,38 @@ pub(crate) fn url_as_shown(req: &RequestDoc) -> String {
 /// by a person.
 pub fn curl(req: &RequestDoc) -> String {
     let url = url_as_shown(req);
-    let mut s = format!("curl -X {} '{}'", req.method, url);
+    let mut s = format!("curl -X {} {}", shell_method(&req.method), sq(&url));
     for h in req
         .headers
         .iter()
         .filter(|h| h.enabled && !h.key.is_empty())
     {
-        s.push_str(&format!(" \\\n  -H '{}: {}'", h.key, h.value));
+        s.push_str(&format!(
+            " \\\n  -H {}",
+            sq(&format!("{}: {}", h.key, h.value))
+        ));
     }
     for (key, value) in auth_headers(&req.auth) {
         s.push_str(&format!(" \\\n  -H {}", sq(&format!("{key}: {value}"))));
     }
     if req.body_mode != "none" && !req.body.is_empty() {
         let one_line = req.body.split_whitespace().collect::<Vec<_>>().join(" ");
-        s.push_str(&format!(" \\\n  -d '{one_line}'"));
+        s.push_str(&format!(" \\\n  -d {}", sq(&one_line)));
     }
     s
+}
+
+/// The method as a shell word: left bare when it is only letters, digits,
+/// `-`, `_` or `.` (every real method), and single-quoted otherwise.
+pub fn shell_method(m: &str) -> String {
+    if !m.is_empty()
+        && m.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    {
+        m.to_string()
+    } else {
+        sq(m)
+    }
 }
 
 /// The headers the auth adds to a request shown as code, written the way the
@@ -829,7 +845,9 @@ pub fn auth_headers(auth: &Auth) -> Vec<(String, String)> {
 
 /// `s` as one single-quoted shell word: a `'` inside closes the quote, adds
 /// an escaped one and opens it again.
-fn sq(s: &str) -> String {
+/// `s` as one single-quoted shell word: each `'` becomes `'\''`, so no value
+/// can end the quoted string early.
+pub fn sq(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
@@ -2128,6 +2146,31 @@ mod tests {
     }
 
     // ----- Copy as cURL -----
+
+    #[test]
+    fn copy_as_curl_escapes_single_quotes() {
+        let c = curl(&RequestDoc {
+            url: "https://x.test/it's".into(),
+            headers: vec![
+                kv("X-Note", "don't", true),
+                kv("X-Evil", "'; echo hi; '", true),
+            ],
+            ..with_body("json", r#"{"name": "it's"}"#)
+        });
+        assert_eq!(
+            c,
+            r#"curl -X POST 'https://x.test/it'\''s' \
+  -H 'X-Note: don'\''t' \
+  -H 'X-Evil: '\''; echo hi; '\''' \
+  -d '{"name": "it'\''s"}'"#
+        );
+        let m = curl(&RequestDoc {
+            method: "GET; rm x".into(),
+            url: "https://x.test".into(),
+            ..Default::default()
+        });
+        assert_eq!(m, "curl -X 'GET; rm x' 'https://x.test'");
+    }
 
     #[test]
     fn copy_as_curl_has_enabled_headers_and_a_one_line_body() {
