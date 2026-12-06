@@ -183,7 +183,9 @@ def run(args, tmp):
     browser_file = os.path.join(tmp, "browser-url")
     state_file = os.path.join(tmp, "state")
     shot = os.path.join(tmp, "signed-in.png")
-    env = dict(os.environ)
+    # The caller's environment without its REQUARA_SHOT_* test hooks: a leftover
+    # REQUARA_SHOT_SERVER and _TOKEN would start the app already signed in.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("REQUARA_SHOT_")}
     env.update(
         REQUARA_SHOT=shot,
         # The app renders its window to REQUARA_SHOT after this many seconds and
@@ -218,9 +220,27 @@ def run(args, tmp):
             st = listener_status(port, method, target)
             if st != 404:
                 raise Failed(f"{method} {target.split('?')[0]} to the app's listener: want 404, got {st}")
-        s = wait_for("the app's state", state, proc, args.timeout)
-        if s != "waiting":
-            raise Failed(f"after two requests that aren't the callback the app should still be waiting, but says: {s}")
+        # The app writes its state every 200 ms, so the file can still say
+        # "checking" or "choose" (or what it said before these requests): wait
+        # for "waiting", then see that it is still there a few writes later.
+        def waiting():
+            s = state()
+            if s.startswith("failed "):
+                raise Failed(
+                    "after two requests that aren't the callback the app should still be waiting, "
+                    "but sign-in failed: " + s[len("failed "):]
+                )
+            return s == "waiting"
+
+        try:
+            wait_for("the app to wait for the callback", waiting, proc, args.timeout)
+        except Failed as e:
+            raise Failed(f"{e} (the app's state: {state() or 'none yet'})")
+        time.sleep(0.6)
+        if proc.poll() is not None:
+            raise Failed(f"the app quit (exit {proc.returncode}) after two requests that aren't the callback")
+        if not waiting():
+            raise Failed(f"after two requests that aren't the callback the app should still be waiting, but says: {state()}")
         ok("requests that aren't the callback (wrong path; wrong path and method) get 404 and the app keeps waiting")
 
         callback = f"http://127.0.0.1:{port}/callback?"
