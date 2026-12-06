@@ -28,6 +28,11 @@ const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 const REQUEST_LINE_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long one write of the answer page may take.
 const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long, after answering, the listener reads and drops what the client
+/// still sends (the headers, say) before it closes. Closing with unread bytes
+/// makes the OS reset the connection, which can throw away the answer before
+/// the browser has read it.
+const LINGER: Duration = Duration::from_millis(500);
 
 /// Runs the whole browser sign-in and returns a session token. Blocks until
 /// the person finishes in the browser or the five minutes run out.
@@ -251,12 +256,39 @@ fn respond(stream: &mut TcpStream, status: &str, message: &str) -> Result<()> {
          <body style=\"font-family:system-ui;background:#14161F;color:#fff;display:grid;place-items:center;height:100vh;margin:0\">\
          <p style=\"font-size:18px\">{message}</p>"
     );
-    write!(
-        stream,
+    let answer = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
-    )?;
+    );
+    stream.write_all(answer.as_bytes())?;
+    stream.flush()?;
+    close_gently(stream);
     Ok(())
+}
+
+/// Ends the answer, then reads and drops what the client still sends, until
+/// it closes or `LINGER` runs out, so the close doesn't become a reset that
+/// discards the answer.
+fn close_gently(stream: &mut TcpStream) {
+    if stream.shutdown(std::net::Shutdown::Write).is_err() {
+        return;
+    }
+    let deadline = Instant::now() + LINGER;
+    let mut sink = [0u8; 1024];
+    while let Some(left) = deadline
+        .checked_duration_since(Instant::now())
+        .filter(|left| !left.is_zero())
+    {
+        if stream.set_read_timeout(Some(left)).is_err() {
+            return;
+        }
+        match stream.read(&mut sink) {
+            Ok(0) => return,
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => return,
+        }
+    }
 }
 
 // ----- the session token in the OS keychain, one per server -----
@@ -633,8 +665,35 @@ mod tests {
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
         write!(s, "GET {target} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n").unwrap();
         let mut out = String::new();
-        s.read_to_string(&mut out).unwrap();
+        if let Err(e) = s.read_to_string(&mut out) {
+            panic!(
+                "reading the answer to {target} failed ({:?}): {e}; got so far: {out:?}",
+                e.kind()
+            );
+        }
         out
+    }
+
+    #[test]
+    fn unread_headers_dont_reset_the_answer() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let waiting = std::thread::spawn(move || wait_for_code(&listener));
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        // The listener answers on the line alone, with the headers still
+        // unread (more than one read's worth, like a browser's cookies).
+        let request = format!(
+            "GET /favicon.ico HTTP/1.1\r\nCookie: {}\r\n\r\n",
+            "x".repeat(8 * 1024)
+        );
+        s.write_all(request.as_bytes()).unwrap();
+        let mut out = String::new();
+        s.read_to_string(&mut out)
+            .expect("the answer arrives whole");
+        assert!(out.starts_with("HTTP/1.1 404 Not Found"), "{out}");
+        let page = browser(port, "/callback?code=after");
+        assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
+        assert_eq!(waiting.join().unwrap().unwrap(), "after");
     }
 
     #[test]
