@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 )
 
@@ -15,6 +16,9 @@ import (
 //	REQUARA_AUTH_GOOGLE_CLIENT_SECRET=…
 //	REQUARA_AUTH_OKTA_TYPE=oidc
 //	REQUARA_AUTH_OKTA_ISSUER=https://acme.okta.com/oauth2/default
+//
+// An id is made of lower-case letters, digits, "-" and "_" (see providerID);
+// upper-case letters are lower-cased. Anything else stops the server at startup.
 //
 // The ids google, microsoft, github and gitlab are presets: they need only a
 // client ID and secret. "email" signs people in with a one-time link (needs
@@ -89,6 +93,14 @@ func list(s string) []string {
 	return out
 }
 
+// providerID is what a provider id may look like. The id goes into
+// environment variable names (REQUARA_AUTH_<ID>_*), the OpenBao key
+// "<id>_client_secret" and URLs (/auth/saml/<id>/acs), so it has to be safe
+// in all three.
+var providerID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,39}$`)
+
+const providerIDRule = "use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters"
+
 func envKey(id, setting string) string {
 	return "REQUARA_AUTH_" + strings.ToUpper(strings.ReplaceAll(id, "-", "_")) + "_" + setting
 }
@@ -153,12 +165,22 @@ func parseProviders(getenv func(string) string, secrets, legacy map[string]strin
 
 	var out []AuthProvider
 	seen := map[string]bool{}
+	envIDs := map[string]string{} // settings prefix -> the id that uses it
 	for _, id := range ids {
 		id = strings.ToLower(id)
 		if seen[id] {
 			continue
 		}
 		seen[id] = true
+		if !providerID.MatchString(id) {
+			return nil, fmt.Errorf("REQUARA_AUTH_PROVIDERS: %q is not a valid provider id (%s)", id, providerIDRule)
+		}
+		// "my-idp" and "my_idp" would both read REQUARA_AUTH_MY_IDP_*.
+		prefix := envKey(id, "")
+		if other, ok := envIDs[prefix]; ok {
+			return nil, fmt.Errorf("REQUARA_AUTH_PROVIDERS: %q and %q both read their settings from %s*; rename one of them", other, id, prefix)
+		}
+		envIDs[prefix] = id
 		k := func(setting string) string { return getenv(envKey(id, setting)) }
 		or := func(setting, def string) string {
 			if v := k(setting); v != "" {

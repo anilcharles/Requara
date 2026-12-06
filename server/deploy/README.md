@@ -26,6 +26,13 @@ the client ID and secret in `.env` and list the provider in `REQUARA_AUTH_PROVID
 | SAML 2.0 (Okta, Entra ID, Google Workspace, ADFS, OneLogin, JumpCloud, Keycloak, …) | Create a SAML app with ACS URL `<REQUARA_URL>/auth/saml/<id>/acs` and entity ID `<REQUARA_URL>/auth/saml/<id>/metadata` | Pick an id (e.g. `corp`): `REQUARA_AUTH_CORP_TYPE=saml`, `_METADATA_URL` (or `_METADATA_FILE`, or `_SSO_URL` + `_IDP_CERT_FILE`), `_NAME` |
 | Email links | Nothing to register; needs `SMTP_ADDR` | Add `email` to `REQUARA_AUTH_PROVIDERS` |
 
+**Provider ids.** An id in `REQUARA_AUTH_PROVIDERS` is made of lower-case letters, digits, `-`
+and `_`, starts with a letter or digit, and is at most 40 characters long (`okta`, `corp`,
+`company-sso`). Upper-case letters are lower-cased. The id is part of the setting names
+(`company-sso` reads `REQUARA_AUTH_COMPANY_SSO_*`) and of the SAML addresses, so the server
+refuses to start with any other id, or with two ids that read the same settings (`my-idp` and
+`my_idp`).
+
 Provider settings, all optional except the client ID (and ISSUER for generic OIDC):
 `_NAME` (button text; by default the provider's own name, recognized from its address: Keycloak, Okta, Microsoft Entra ID, Auth0, authentik, ZITADEL, OneLogin, JumpCloud, Ping, Cognito, AD FS, Dex, …), `_SCOPES`, `_ROLES_CLAIM` and `_GROUPS_CLAIM` (claim paths such as
 `realm_access.roles`), `_ACCOUNT_URL`, `_DISCOVERY_URL`, `_TYPE` (`oidc`, `github`, `saml` or
