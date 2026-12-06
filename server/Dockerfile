@@ -2,8 +2,9 @@
 # Build context: server/
 #
 # One image, one Go program: it serves the API, sign-in, mock servers and the
-# web UI from the same origin. Everything that runs is memory-safe Go on a
-# distroless base (no shell, no package manager, no C web server).
+# web UI from the same origin. The server is memory-safe Go on a slim Debian
+# base; the only other program is pg_dump, which backs the database up before
+# a migration (REQUARA_BACKUP_METHOD=file).
 #
 # Downloaded packages and compiled Go packages go into BuildKit cache mounts.
 # A builder that keeps its state (CI's, or your own machine's) then fetches
@@ -46,14 +47,36 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
  && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" /out/core/ \
  && gzip -9 -k /out/core/requara-core.wasm
 
-# 4. The image: the Go binary plus the built UI.
-FROM gcr.io/distroless/static-debian12:nonroot
+# 4. The image: the Go binary, the built UI, and pg_dump from the PostgreSQL
+#    apt repository, the same major version as the bundled postgres:17
+#    (pg_dump refuses a newer server). Debian, not Alpine (see step 1).
+FROM debian:bookworm-slim
+ARG PG_MAJOR=17
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl; \
+    install -d /usr/share/postgresql-common/pgdg; \
+    curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc; \
+    echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt bookworm-pgdg main" > /etc/apt/sources.list.d/pgdg.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends postgresql-client-${PG_MAJOR}; \
+    apt-get purge -y --auto-remove curl; \
+    rm -rf /var/lib/apt/lists/*; \
+    ln -s /usr/lib/postgresql/${PG_MAJOR}/bin/pg_dump /usr/local/bin/pg_dump; \
+    ln -s /usr/lib/postgresql/${PG_MAJOR}/bin/pg_restore /usr/local/bin/pg_restore; \
+    groupadd -g 65532 nonroot; \
+    useradd -u 65532 -g 65532 -d /home/nonroot -m -s /usr/sbin/nologin nonroot; \
+    install -d -o 65532 -g 65532 -m 700 /var/lib/requara/backups
 COPY --from=api /out/requara /requara
 COPY --from=web /web/dist /web
 COPY --from=core /out/core/ /web/core/
 ENV REQUARA_ENV=prod \
     REQUARA_ADDR=:8080 \
-    REQUARA_STATIC_DIR=/web
+    REQUARA_STATIC_DIR=/web \
+    REQUARA_BACKUP_METHOD=file \
+    REQUARA_BACKUP_DIR=/var/lib/requara/backups
+# Backups before migrations; mount a volume here to keep them.
+VOLUME /var/lib/requara/backups
 EXPOSE 8080
-USER nonroot
+USER 65532:65532
 ENTRYPOINT ["/requara"]

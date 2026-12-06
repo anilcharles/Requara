@@ -34,6 +34,19 @@ smtp:
   addr: ""                # host:port
   from: "Requara <no-reply@localhost>"
 
+# Backup before an upgrade migrates the database (REQUARA_BACKUP_METHOD):
+# file (pg_dump into a PersistentVolumeClaim), database (a copy on the
+# Postgres server) or off. See server/deploy/README.md.
+backup:
+  method: file
+  persistence:
+    size: 5Gi
+    storageClass: ""      # default storage class when empty
+    existingClaim: ""     # use your own PVC instead
+    # A PVC is ReadWriteOnce by default; with replicaCount > 1 across nodes,
+    # use a ReadWriteMany class or existingClaim.
+    accessModes: [ReadWriteOnce]
+
 # Any other REQUARA_* settings, e.g. REQUARA_ALLOWED_DOMAINS.
 extraEnv: {}
 

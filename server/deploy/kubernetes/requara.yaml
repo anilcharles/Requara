@@ -71,8 +71,9 @@ spec:
     spec:
       securityContext:
         runAsNonRoot: true
-        runAsUser: 65532   # distroless "nonroot"; a name can't be checked
+        runAsUser: 65532   # the image's "nonroot" user; a name can't be checked
         runAsGroup: 65532
+        fsGroup: 65532     # the backup volume is writable by the server
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: requara
@@ -86,11 +87,16 @@ spec:
             # var: REQUARA_ADMIN_EMAILS with valueFrom.secretKeyRef.)
             - name: REQUARA_ADMIN_EMAILS_FILE
               value: /run/secrets/requara/admins
+            # Backup before an upgrade migrates the database: file (pg_dump
+            # into the requara-backups volume), database or off.
+            - { name: REQUARA_BACKUP_METHOD, value: file }
+            - { name: REQUARA_BACKUP_DIR, value: /var/lib/requara/backups }
           volumeMounts:
             - { name: admins, mountPath: /run/secrets/requara, readOnly: true }
             # The root filesystem is read-only; request scripts run in a
             # sandbox that needs a scratch folder.
             - { name: tmp, mountPath: /tmp }
+            - { name: backups, mountPath: /var/lib/requara/backups }
           readinessProbe:
             httpGet: { path: /healthz, port: http }
           livenessProbe:
@@ -110,6 +116,19 @@ spec:
             items: [{ key: emails, path: admins }]
         - name: tmp
           emptyDir: { sizeLimit: 256Mi }
+        - name: backups
+          persistentVolumeClaim: { claimName: requara-backups }
+---
+# pg_dump files taken before migrations. Two replicas on different nodes need
+# a ReadWriteMany storage class; otherwise use ReadWriteOnce with one replica.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: requara-backups
+spec:
+  accessModes: [ReadWriteMany]
+  resources:
+    requests: { storage: 5Gi }
 ---
 apiVersion: v1
 kind: Service

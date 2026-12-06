@@ -149,6 +149,26 @@ docker compose pull && docker compose up -d
 
 Database migrations run when the API starts.
 
+### Backups before upgrades
+
+When the new version has to migrate an older database, it backs the database up first. If the
+backup fails, the server stops without migrating, so you can always go back. Choose the method
+with `REQUARA_BACKUP_METHOD`:
+
+| Method | What it does | Restore |
+|---|---|---|
+| `file` (default) | `pg_dump` custom-format archive in `REQUARA_BACKUP_DIR` (`/var/lib/requara/backups`, the `backups` volume; a PVC in Helm), named `<db>_backup_v<schema>_<UTC time>.dump` | stop Requara, `pg_restore --clean --if-exists --no-owner -d <database url> <file>`, start the previous image |
+| `database` | a copy on the same Postgres server (`CREATE DATABASE … TEMPLATE`); needs `CREATEDB` and no other server connected | rename the databases (the log gives the SQL) |
+| `off` | no backup | — |
+
+The image ships `pg_dump` 17, matching the bundled `postgres:17`; it can't dump a newer server.
+The backup folder must be writable by uid 65532. A `backups` volume created by this version is;
+one created earlier (or a host folder) may need `chown 65532:65532`. If the server can't write
+there, it says so and stops before migrating.
+The log line `database backup taken` says where the backup is and how to restore it. Backups
+are never deleted by Requara; remove old ones yourself. Object storage and remote-host targets
+are planned as further methods.
+
 ## Collections, runner, monitors and the CLI
 
 - **Collections** work like Postman's: variables, auth and pre-request/test scripts on the
