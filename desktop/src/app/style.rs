@@ -978,15 +978,25 @@ pub fn checkbox(id: impl Into<ElementId>, checked: bool, p: &Pal) -> Stateful<Di
 }
 
 /// The kit switch (design/proposals/2026-12-06-settings-mcp-beta.md, decision 6),
-/// shared by every switch in the app: 30×18, radius 9, a 12 px knob at inset 2. Off: a 1 px
-/// control-line border, no fill and a muted knob; on: accent with a white knob.
-pub fn switch(id: &'static str, on: bool, p: &Pal) -> Stateful<Div> {
+/// shared by every switch in the app: 30×18, radius 9, a 12 px knob at inset 2.
+/// Off: a 1 px control-line border, no fill and a muted knob; on: accent with
+/// a white knob. It is a Tab stop with the 2 px focus ring on `surface`, and
+/// says "switch", its `label` and on/off to screen readers. The caller adds
+/// the click and the Space/Enter key (see [`switch_key`]).
+pub fn switch(
+    id: &'static str,
+    label: &'static str,
+    on: bool,
+    handle: &FocusHandle,
+    surface: Hsla,
+    p: &Pal,
+) -> Stateful<Div> {
     let (border, track, knob) = if on {
-        (p.accent, p.accent, gpui::white())
+        (p.accent, p.accent, gpui_kit::white())
     } else {
         (p.control_line, transparent_black(), p.mute)
     };
-    div()
+    let el = div()
         .id(id)
         .flex_none()
         .w(px(30.))
@@ -997,6 +1007,9 @@ pub fn switch(id: &'static str, on: bool, p: &Pal) -> Stateful<Div> {
         .bg(track)
         .cursor_pointer()
         .relative()
+        .role(Role::Switch)
+        .aria_label(label)
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
         .child(
             div()
                 .absolute()
@@ -1006,5 +1019,25 @@ pub fn switch(id: &'static str, on: bool, p: &Pal) -> Stateful<Div> {
                 .size(px(12.))
                 .rounded_full()
                 .bg(knob),
-        )
+        );
+    focus_ring(el, handle, surface)
+}
+
+/// Whether a key press toggles a [`switch`]: Space or Enter, as on the web.
+pub fn switch_key(key: &str) -> bool {
+    matches!(key, "space" | "enter")
+}
+
+/// The 2px focus ring, 2px away from the control, on `surface`.
+pub fn focus_ring(el: Stateful<Div>, handle: &FocusHandle, surface: Hsla) -> Stateful<Div> {
+    let focus: Hsla = rgb(tok().focus).into();
+    let shadow = |color, spread: f32| BoxShadow {
+        color,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(spread),
+        inset: false,
+    };
+    el.track_focus(handle)
+        .focus_visible(move |s| s.shadow(vec![shadow(focus, 4.), shadow(surface, 2.)]))
 }

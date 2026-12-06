@@ -80,6 +80,8 @@ pub(super) struct Updater {
     notes_scroll: ScrollHandle,
     /// Move the focus into the dialog on the next frame.
     focus_dialog: bool,
+    /// Settings › Preferences: the "Beta updates" switch.
+    pub(super) beta_switch: FocusHandle,
     /// What had the focus before the dialog opened.
     restore: Option<FocusHandle>,
     restore_due: bool,
@@ -105,6 +107,7 @@ impl Updater {
             left: stop(cx),
             secondary: stop(cx),
             primary: stop(cx),
+            beta_switch: stop(cx),
             notes_focus: stop(cx),
             notes_scroll: ScrollHandle::new(),
             focus_dialog: false,
@@ -159,19 +162,7 @@ fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// The 2px focus ring, 2px away from the control, on `surface`.
-fn ring(el: Stateful<Div>, handle: &FocusHandle, surface: Hsla) -> Stateful<Div> {
-    let focus: Hsla = rgb(tok().focus).into();
-    let shadow = |color, spread: f32| BoxShadow {
-        color,
-        offset: point(px(0.), px(0.)),
-        blur_radius: px(0.),
-        spread_radius: px(spread),
-        inset: false,
-    };
-    el.track_focus(handle)
-        .focus_visible(move |s| s.shadow(vec![shadow(focus, 4.), shadow(surface, 2.)]))
-}
+use super::style::focus_ring as ring;
 
 /// How wide `text` really is. GPUI rounds every text element up to a whole
 /// point, so a row built from many small ones (the words of the release

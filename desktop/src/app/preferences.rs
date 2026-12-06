@@ -15,6 +15,12 @@ pub(super) fn beta_keep_line(installed: &str) -> String {
     format!("Turning this off keeps {installed} until the next stable release is newer.")
 }
 
+/// The "keeps X until the next stable release" line: only while the switch
+/// is on and the installed copy is a beta (a stable copy has nothing to keep).
+pub(super) fn shows_keep_line(betas: bool, installed_is_beta: bool) -> bool {
+    betas && installed_is_beta
+}
+
 /// A small tag after a label or a version: "New" (accent) or "Beta" (warn).
 fn tag(text: &'static str, beta: bool, dark: bool, p: &Pal) -> Div {
     let (fg, bg) = if beta {
@@ -39,13 +45,23 @@ fn tag(text: &'static str, beta: bool, dark: bool, p: &Pal) -> Div {
 }
 
 /// A Settings nav entry: the current page, or a disabled placeholder.
+///
+/// Selected as the web's `.rq-row[aria-current="page"]`: dark, the
+/// sel-chrome fill with a 1 px white 6% ring; light, white with a line2 ring.
 fn nav_item(text: &'static str, on: bool, dark: bool, p: &Pal) -> Div {
     div()
         .px(px(10.))
         .py(px(6.))
         .rounded(px(6.))
+        .border_1()
+        .border_color(transparent_black())
         .when(on, |d| {
-            d.bg(tokens::sel(dark)).font_weight(FontWeight::MEDIUM)
+            let d = d.font_weight(FontWeight::MEDIUM);
+            if dark {
+                d.bg(p.sel_chrome).border_color(white().opacity(0.06))
+            } else {
+                d.bg(white()).border_color(p.line2)
+            }
         })
         .when(!on, |d| d.text_color(p.faint))
         .child(text)
@@ -198,13 +214,31 @@ impl RequaraApp {
                                     .when(!betas, |d| d.child(tag("New", false, dark, p))),
                             )
                             .child(help(BETA_HELP, p))
-                            .when(betas, |d| {
+                            .when(shows_keep_line(betas, is_beta), |d| {
                                 d.child(help(beta_keep_line(installed), p).mt(px(4.)))
                             }),
                     )
-                    .child(switch("pref-beta-updates", betas, p).on_click(
-                        cx.listener(move |this, _, _, cx| this.set_beta_updates(!betas, cx)),
-                    )),
+                    .child(
+                        switch(
+                            "pref-beta-updates",
+                            "Beta updates",
+                            betas,
+                            &self.updater.beta_switch,
+                            p.popover,
+                            p,
+                        )
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.set_beta_updates(!betas, cx)),
+                        )
+                        .on_key_down(cx.listener(
+                            move |this, e: &KeyDownEvent, _, cx| {
+                                if switch_key(e.keystroke.key.as_str()) {
+                                    cx.stop_propagation();
+                                    this.set_beta_updates(!betas, cx);
+                                }
+                            },
+                        )),
+                    ),
             );
 
         dialog(640., p)
@@ -239,7 +273,7 @@ impl RequaraApp {
 
 #[cfg(test)]
 mod tests {
-    use super::{BETA_HELP, beta_keep_line};
+    use super::{BETA_HELP, beta_keep_line, shows_keep_line};
 
     #[test]
     fn the_copy_matches_the_approved_note() {
@@ -248,5 +282,13 @@ mod tests {
             "Turning this off keeps 0.1.6-beta.1 until the next stable release is newer."
         );
         assert!(BETA_HELP.ends_with("Takes effect at the next check."));
+    }
+
+    #[test]
+    fn the_keep_line_shows_only_on_a_beta_with_the_switch_on() {
+        assert!(shows_keep_line(true, true));
+        assert!(!shows_keep_line(true, false), "a stable copy keeps nothing");
+        assert!(!shows_keep_line(false, true));
+        assert!(!shows_keep_line(false, false));
     }
 }
