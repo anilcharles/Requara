@@ -571,7 +571,7 @@ impl Editor {
             } else {
                 a.location.clone()
             },
-            auth_token: secret_input("{{secret_key}}", &a.token, s, window, cx),
+            auth_token: secret_input("{{token}}", &a.token, s, window, cx),
             auth_user: text_input("", &a.username, s, window, cx),
             auth_pass: secret_input("", &a.password, s, window, cx),
             auth_key: text_input("X-API-Key", &a.key, s, window, cx),
@@ -938,6 +938,9 @@ pub struct RequaraApp {
     /// Screenshot mode: keep the workspace menu scrolled to its last row.
     #[allow(dead_code)]
     shot_menu_end: bool,
+    /// Screenshot mode: REQUARA_SHOT_TAB/AUTH/SCROLL still to apply.
+    #[cfg(feature = "screenshot")]
+    shot_editor: bool,
     /// Screenshot mode: a response to show on the first opened request.
     shot_resp: Option<Resp>,
     /// Screenshot mode with the reference data: hide this computer's requests.
@@ -1019,6 +1022,8 @@ impl RequaraApp {
             ws_scroll: ScrollHandle::new(),
             shot_send: None,
             shot_menu_end: false,
+            #[cfg(feature = "screenshot")]
+            shot_editor: false,
             shot_resp: None,
             shot_ref: false,
             _subs: subs,
@@ -1044,6 +1049,14 @@ impl RequaraApp {
 
     /// Screenshot mode (development builds only): go to the page and state
     /// named by REQUARA_SHOT_* so each screen can be rendered to a PNG.
+    ///
+    /// The request pane's state goes on the request in front once it has opened
+    /// (also with REQUARA_SHOT_REF): REQUARA_SHOT_TAB (params, headers, body,
+    /// auth, scripts, settings), REQUARA_SHOT_AUTH ("oauth2:client_credentials",
+    /// "jwt", …) and REQUARA_SHOT_SCROLL=auth-end, which scrolls the pane to its
+    /// end so the lower Auth fields and the footer show. REQUARA_SHOT_DIALOG=grant-type
+    /// opens the OAuth grant-type menu (shown when the grants don't fit one row,
+    /// e.g. with REQUARA_SHOT_ZOOM=130).
     #[cfg(feature = "screenshot")]
     /// Screenshot mode only: the design reference's data (design/redesign/ref),
     /// so the app can be compared with it pixel for pixel.
@@ -1143,6 +1156,66 @@ impl RequaraApp {
         self.shot_ref = true;
     }
 
+    /// Screenshot mode only: REQUARA_SHOT_TAB and REQUARA_SHOT_AUTH on the
+    /// request in front, and REQUARA_SHOT_SCROLL=auth-end.
+    #[cfg(feature = "screenshot")]
+    fn shot_apply_editor(&mut self, window: &mut Window) {
+        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        // The open request as one in a collection, for the "Inherit from collection" label.
+        if var("REQUARA_SHOT_IN_COLLECTION").is_some()
+            && let Some(e) = self.editors.get_mut(self.active)
+        {
+            e.doc.extra.insert("apiId".into(), "c1".into());
+        }
+        if let Some(e) = self.editors.get_mut(self.active) {
+            e.tab = match var("REQUARA_SHOT_TAB").as_deref() {
+                Some("params") => ConfigTab::Params,
+                Some("auth") => ConfigTab::Auth,
+                Some("headers") => ConfigTab::Headers,
+                Some("body") => ConfigTab::Body,
+                Some("scripts") => ConfigTab::Scripts,
+                Some("settings") => ConfigTab::Settings,
+                _ => e.tab,
+            };
+            // An auth type to show on the Auth tab: "oauth2:authorization_code", "jwt", …
+            if let Some(kind) = var("REQUARA_SHOT_AUTH") {
+                let (kind, grant) = kind.split_once(':').unwrap_or((&kind, ""));
+                e.auth_kind = kind.to_string();
+                if !grant.is_empty() {
+                    e.auth_grant = grant.to_string();
+                }
+            }
+        }
+        // The request pane scrolled to its end, as a person would with the
+        // wheel, so the lower Auth fields and the footer are in the picture.
+        // Two frames later: the pane needs one to lay out the new tab.
+        if var("REQUARA_SHOT_SCROLL").as_deref() == Some("auth-end") {
+            window.on_next_frame(|window, _| {
+                window.on_next_frame(|window, cx| {
+                    // Inside the request pane (the card's left half) at any window size.
+                    let size = window.viewport_size();
+                    let at = point(size.width * 0.4, size.height * 0.6);
+                    window.dispatch_event(
+                        PlatformInput::MouseMove(MouseMoveEvent {
+                            position: at,
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                    window.dispatch_event(
+                        PlatformInput::Scroll(ScrollEvent {
+                            position: at,
+                            delta: ScrollDelta::Pixels(point(px(0.), px(-5000.))),
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                    window.refresh();
+                });
+            });
+        }
+    }
+
     /// Screenshot mode only: where sign-in stands, as one line, for the
     /// end-to-end check (dev/scripts/e2e_desktop_signin.py) to read from the
     /// file named by REQUARA_SHOT_STATE_FILE.
@@ -1211,27 +1284,10 @@ impl RequaraApp {
         }
         // A dialog or menu over the window.
         self.shot_dialog = var("REQUARA_SHOT_DIALOG");
-        if let Some(e) = self.editors.get_mut(self.active) {
-            e.tab = match var("REQUARA_SHOT_TAB").as_deref() {
-                Some("params") => ConfigTab::Params,
-                Some("auth") => ConfigTab::Auth,
-                Some("headers") => ConfigTab::Headers,
-                Some("body") => ConfigTab::Body,
-                Some("scripts") => ConfigTab::Scripts,
-                Some("settings") => ConfigTab::Settings,
-                _ => e.tab,
-            };
-        }
-        // An auth type to show on the Auth tab: "oauth2:authorization_code", "jwt", …
-        if let Some(kind) = var("REQUARA_SHOT_AUTH")
-            && let Some(e) = self.editors.get_mut(self.active)
-        {
-            let (kind, grant) = kind.split_once(':').unwrap_or((&kind, ""));
-            e.auth_kind = kind.to_string();
-            if !grant.is_empty() {
-                e.auth_grant = grant.to_string();
-            }
-        }
+        // The tab and auth type go on the request in front once the first
+        // frame has opened it: with REQUARA_SHOT_REF the reference requests
+        // only open then (`pending_open`), so setting them here would be lost.
+        self.shot_editor = true;
         // An update state: available, package, downloading, installing, ready,
         // failed, checking, uptodate, checkfailed; "row-…" for the sidebar row alone.
         if let Some(state) = var("REQUARA_SHOT_UPDATE") {
@@ -3953,10 +4009,13 @@ impl RequaraApp {
             ConfigTab::Params => self.render_kv_table(e, true, cx),
             ConfigTab::Headers => self.render_kv_table(e, false, cx),
             ConfigTab::Auth => {
+                let inherit = e.doc.inherit_label();
+                let label =
+                    move |kind: &str, l: &'static str| if kind == "inherit" { inherit } else { l };
                 let current = local::AUTH_TYPES
                     .iter()
                     .find(|(k, _)| *k == e.auth_kind)
-                    .map_or("No auth", |(_, l)| l);
+                    .map_or("No auth", |(k, l)| label(k, l));
                 let field = Self::auth_text_field;
                 let type_picker = div()
                     .relative()
@@ -3984,9 +4043,9 @@ impl RequaraApp {
                                 .top(px(AUTH_CONTROL_H + MENU_GAP))
                                 .left_0()
                                 .w_full()
-                                .children(local::AUTH_TYPES.map(|(kind, label)| {
+                                .children(local::AUTH_TYPES.map(|(kind, text)| {
                                     menu_item(SharedString::from(format!("auth-{kind}")), &pal(cx))
-                                        .child(label)
+                                        .child(label(kind, text))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             if let Some(e) = this.editors.get_mut(this.active) {
                                                 e.auth_kind = kind.to_string();
@@ -4039,6 +4098,8 @@ impl RequaraApp {
                         .child(Self::auth_field("Username", &e.auth_user))
                         .child(Self::auth_secret_field("Password", &e.auth_pass))
                         .into_any_element(),
+                    // In a collection the web shows no hint: the label says it all.
+                    "inherit" if e.doc.in_collection() => div().into_any_element(),
                     "inherit" => div()
                         .text_sm()
                         .text_color(muted)
@@ -4773,6 +4834,10 @@ impl Render for RequaraApp {
         self.after_import(cx);
         self.update_focus(window, cx);
         #[cfg(feature = "screenshot")]
+        if std::mem::take(&mut self.shot_editor) {
+            self.shot_apply_editor(window);
+        }
+        #[cfg(feature = "screenshot")]
         if let Some(d) = self.shot_dialog.take() {
             match d.as_str() {
                 "search" => self.open_dialog(Dialog::Search, window, cx),
@@ -4795,6 +4860,10 @@ impl Render for RequaraApp {
                 "account" => self.menu = Some(Menu::Account),
                 "more" => self.menu = Some(Menu::More),
                 "auth-type" => self.menu = Some(Menu::AuthType),
+                // The OAuth grant-type menu. It drops from the select the Auth
+                // pane shows when the four grants don't fit one row, as at
+                // REQUARA_SHOT_ZOOM=130 in the default window.
+                "grant-type" => self.menu = Some(Menu::GrantType),
                 "design-method" => self.design.open_method_menu(),
                 // The "New workspace" dialog; "new-workspace:<name>" types a name,
                 // "new-workspace-error:<name>" also shows the server refusing it.
