@@ -51,7 +51,7 @@ export default function AdminWorkspaces() {
             render: (_, w) => (
               <Space>
                 <span style={{ fontWeight: 500 }}>{w.name}</span>
-                {w.autoJoin && <Tag color="blue">Everyone joins</Tag>}
+                {w.autoJoin && <Tag color="blue">Auto-join · viewer</Tag>}
                 {w.owners === 0 && <Tag color="warning">No owner</Tag>}
               </Space>
             ),
