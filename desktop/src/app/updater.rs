@@ -450,10 +450,10 @@ impl RequaraApp {
                     self.updater.skipped = self.settings.update_skip.as_deref()
                         == Some(release.version.to_string().as_str());
                     // A newer release may be signed like this copy: try it.
-                    if self.updater.release.as_ref().map(|r| r.version) != Some(release.version) {
+                    if self.updater.release.as_ref().map(|r| &r.version) != Some(&release.version) {
                         self.updater.signed_differently = false;
                     }
-                    if self.updater.release.as_ref().map(|r| r.version) != Some(release.version) {
+                    if self.updater.release.as_ref().map(|r| &r.version) != Some(&release.version) {
                         self.updater.notes_to_top();
                     }
                     self.updater.notes = update::parse_notes(&release.notes);
@@ -1651,11 +1651,7 @@ impl RequaraApp {
         let u = &mut self.updater;
         u.notes = update::parse_notes(notes);
         u.release = Some(Release {
-            version: Version {
-                major: 0,
-                minor: 2,
-                patch: 0,
-            },
+            version: Version::new(0, 2, 0),
             tag: "desktop-v0.2.0".into(),
             published: Some("2026-12-03T10:00:00Z".into()),
             notes: notes.into(),
