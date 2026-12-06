@@ -639,6 +639,28 @@ fn set_timeout(settings: &mut serde_json::Map<String, serde_json::Value>, field:
     }
 }
 
+/// Where sign-in stands, as the one line the end-to-end check reads:
+/// `signed-in <email>` once the server answered for the account, `failed
+/// <why>` when sign-in or that first call failed, otherwise the step it is at
+/// (`loading` between the code exchange and the account, or the panel's name).
+/// It never carries the session token or the sign-in code.
+#[cfg(any(test, feature = "screenshot"))]
+fn sign_in_state(
+    signed_in: bool,
+    account: Option<Result<&str, &str>>,
+    panel: &str,
+    error: Option<&str>,
+) -> String {
+    let one_line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+    match (signed_in, account, error) {
+        (true, Some(Ok(email)), _) => format!("signed-in {}", one_line(email)),
+        (true, Some(Err(e)), _) => format!("failed {}", one_line(e)),
+        (true, None, _) => "loading".into(),
+        (false, _, Some(e)) => format!("failed {}", one_line(e)),
+        (false, _, None) => panel.into(),
+    }
+}
+
 /// The optional sign-in panel.
 enum SignIn {
     Closed,
@@ -893,6 +915,31 @@ impl RequaraApp {
         }
         self.view = View::Requests;
         self.shot_ref = true;
+    }
+
+    /// Screenshot mode only: where sign-in stands, as one line, for the
+    /// end-to-end check (dev/scripts/e2e_desktop_signin.py) to read from the
+    /// file named by REQUARA_SHOT_STATE_FILE.
+    #[cfg(feature = "screenshot")]
+    pub fn shot_state(&self) -> String {
+        let panel = match &self.sign_in {
+            SignIn::Closed => "closed",
+            SignIn::Server => "server",
+            SignIn::Checking => "checking",
+            SignIn::Choose { .. } => "choose",
+            SignIn::Waiting { .. } => "waiting",
+        };
+        let account = match &self.me {
+            Load::Ready((me, _)) => Some(Ok(me.email.as_str())),
+            Load::Failed(e) => Some(Err(e.as_str())),
+            Load::Idle | Load::Loading => None,
+        };
+        sign_in_state(
+            self.client.is_some(),
+            account,
+            panel,
+            self.sign_in_error.as_deref(),
+        )
     }
 
     #[cfg(feature = "screenshot")]
@@ -1370,7 +1417,9 @@ impl RequaraApp {
                 .background_executor()
                 .spawn(async move {
                     let token = auth::sign_in(&url, &provider.id)?;
-                    auth::save_token(&url, &token)?;
+                    if !auth::session_only() {
+                        auth::save_token(&url, &token)?;
+                    }
                     Ok::<_, anyhow::Error>(token)
                 })
                 .await;
@@ -1381,7 +1430,10 @@ impl RequaraApp {
                 match result.and_then(|token| Client::new(&server, Some(token))) {
                     Ok(client) => {
                         this.settings.server_url = Some(server);
-                        let _ = this.settings.save();
+                        // A screenshot run leaves the saved settings as they were.
+                        if !auth::session_only() {
+                            let _ = this.settings.save();
+                        }
                         this.client = Some(client);
                         this.sign_in = SignIn::Closed;
                         this.load_organization(cx);
@@ -4202,6 +4254,38 @@ fn json_line(line: &str, key: Hsla, string: Hsla, number: Hsla, punct: Hsla) -> 
 #[cfg(test)]
 mod tests {
     use super::{Load, Origin, RequaraApp, ThemePref, View, apply_theme, bind_keys, load_fonts};
+
+    #[test]
+    fn the_sign_in_state_line_says_where_sign_in_stands() {
+        use super::sign_in_state as state;
+        // Not signed in: the panel's step, or why it failed.
+        assert_eq!(state(false, None, "closed", None), "closed");
+        assert_eq!(state(false, None, "waiting", None), "waiting");
+        assert_eq!(
+            state(false, None, "server", Some("keychain is off")),
+            "failed keychain is off"
+        );
+        // Signed in: nothing until the server answered for the account.
+        assert_eq!(state(true, None, "closed", None), "loading");
+        assert_eq!(
+            state(true, Some(Ok("alex@acme.dev")), "closed", None),
+            "signed-in alex@acme.dev"
+        );
+        assert_eq!(
+            state(true, Some(Err("HTTP 500")), "closed", None),
+            "failed HTTP 500"
+        );
+        // Always one line.
+        assert_eq!(
+            state(false, None, "server", Some("line one\r\n  line two\n")),
+            "failed line one line two"
+        );
+        // An account from an earlier session doesn't count once signed out.
+        assert_eq!(
+            state(false, Some(Ok("alex@acme.dev")), "server", None),
+            "server"
+        );
+    }
     use crate::api::Client;
     use crate::local::{Auth, Kv, LocalStore, RequestDoc};
     use crate::testutil::{Reply, TestServer};

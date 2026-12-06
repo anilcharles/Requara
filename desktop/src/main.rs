@@ -150,6 +150,22 @@ fn main() {
         #[cfg(feature = "screenshot")]
         if let Ok(path) = std::env::var("REQUARA_SHOT") {
             view.update(cx, |app, cx| app.shot_setup(cx));
+            // The end-to-end sign-in check follows the app through this file.
+            if let Ok(file) = std::env::var("REQUARA_SHOT_STATE_FILE") {
+                let app = view.downgrade();
+                cx.spawn(async move |cx| {
+                    let mut written = String::new();
+                    while let Ok(state) = app.update(cx, |app, _| app.shot_state()) {
+                        if state != written && std::fs::write(&file, &state).is_ok() {
+                            written = state;
+                        }
+                        cx.background_executor()
+                            .timer(std::time::Duration::from_millis(200))
+                            .await;
+                    }
+                })
+                .detach();
+            }
             cx.spawn(async move |cx| {
                 let wait = std::env::var("REQUARA_SHOT_WAIT")
                     .ok()
@@ -158,7 +174,15 @@ fn main() {
                 cx.background_executor()
                     .timer(std::time::Duration::from_secs(wait))
                     .await;
-                match cx.update_window(handle, |_, window, _| window.render_to_image()) {
+                // Draw first: the picture is of the last frame drawn, and macOS
+                // stops asking for frames when the window can't be seen (the
+                // display is asleep or locked), which would give a stale one.
+                match cx.update_window(handle, |_, window, cx| {
+                    let drawn = window.draw(cx);
+                    let image = window.render_to_image();
+                    drawn.clear(cx);
+                    image
+                }) {
                     Ok(Ok(image)) => match image.save(&path) {
                         Ok(()) => eprintln!("screenshot saved to {path}"),
                         Err(e) => eprintln!("couldn't save the screenshot: {e}"),
