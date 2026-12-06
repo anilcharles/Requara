@@ -47,6 +47,8 @@ type Config struct {
 	// (file, database or off; file in prod, off otherwise) and, for file,
 	// REQUARA_BACKUP_DIR.
 	BackupMethod, BackupDir string
+	// REQUARA_BACKUP_KEEP: file backups to keep (default 5; 0 keeps all).
+	BackupKeep int
 
 	SessionKey []byte
 
@@ -81,6 +83,11 @@ func Load(ctx context.Context) (*Config, *bao.Client, error) {
 		StaticDir:   os.Getenv("REQUARA_STATIC_DIR"),
 	}
 	c.BackupMethod, c.BackupDir = backupSettings(os.Getenv, c.Env)
+	keep, err := backupKeep(os.Getenv)
+	if err != nil {
+		return nil, nil, err
+	}
+	c.BackupKeep = keep
 	// REQUARA_SSO_DOMAINS is the older name.
 	for _, d := range list(env("REQUARA_ALLOWED_DOMAINS", env("REQUARA_SSO_DOMAINS", "*"))) {
 		c.AllowedDomains = append(c.AllowedDomains, strings.ToLower(d))
@@ -169,4 +176,18 @@ func backupSettings(getenv func(string) string, appEnv string) (method, dir stri
 		dir = "/var/lib/requara/backups"
 	}
 	return method, dir
+}
+
+// backupKeep reads REQUARA_BACKUP_KEEP: how many file backups to keep
+// (default 5, 0 keeps them all).
+func backupKeep(getenv func(string) string) (int, error) {
+	v := strings.TrimSpace(getenv("REQUARA_BACKUP_KEEP"))
+	if v == "" {
+		return 5, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("REQUARA_BACKUP_KEEP %q: use a whole number, 0 to keep every backup", v)
+	}
+	return n, nil
 }

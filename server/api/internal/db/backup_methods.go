@@ -5,11 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -35,13 +38,14 @@ const (
 )
 
 // NewBackup returns the backup for method; nil for "off".
-func NewBackup(method, dir string) (Backup, error) {
+// keep is how many file backups to keep (0 keeps them all).
+func NewBackup(method, dir string, keep int) (Backup, error) {
 	switch method {
 	case BackupFile:
 		if dir == "" {
 			return nil, errors.New("REQUARA_BACKUP_DIR must be set for the file backup method")
 		}
-		return FileBackup{Dir: dir}, nil
+		return FileBackup{Dir: dir, Keep: keep}, nil
 	case BackupDatabase:
 		return DatabaseBackup{}, nil
 	case BackupOff:
@@ -56,6 +60,9 @@ func NewBackup(method, dir string) (Backup, error) {
 type FileBackup struct {
 	Dir    string
 	PgDump string // pg_dump binary; "" finds it on PATH
+	// Keep is how many backups of the database to keep in Dir; older ones
+	// are deleted after a new one succeeds. 0 keeps them all.
+	Keep int
 }
 
 func (FileBackup) Method() string { return BackupFile }
@@ -97,7 +104,58 @@ func (f FileBackup) Save(ctx context.Context, dbURL, source, name string) (strin
 	if err := os.Rename(tmp, final); err != nil {
 		return "", "", err
 	}
+	f.prune(source, final)
 	return final, fmt.Sprintf("stop the server, then restore with: pg_restore --clean --if-exists --no-owner -d <database url> %s; then start the previous image (e.g. :latest)", final), nil
+}
+
+// backupFile matches the files FileBackup writes: <db>_backup_v<n>_<UTC time>.dump.
+var backupFile = regexp.MustCompile(`^(.+)_backup_v\d+_(\d{14})\.dump$`)
+
+// prune deletes the oldest backups of source beyond Keep. It runs only after
+// newest was written, never deletes newest, and only logs failures: the new
+// backup is what matters for the migration.
+func (f FileBackup) prune(source, newest string) {
+	if f.Keep <= 0 {
+		return
+	}
+	entries, err := os.ReadDir(f.Dir)
+	if err != nil {
+		slog.Warn("could not list old backups", "dir", f.Dir, "err", err)
+		return
+	}
+	type backup struct{ name, stamp string }
+	var old []backup
+	for _, e := range entries {
+		m := backupFile.FindStringSubmatch(e.Name())
+		if e.Type().IsRegular() && m != nil && isBackupOf(source, e.Name(), m) &&
+			filepath.Join(f.Dir, e.Name()) != newest {
+			old = append(old, backup{e.Name(), m[2]})
+		}
+	}
+	// Newest first, by the timestamp in the name.
+	sort.Slice(old, func(i, j int) bool {
+		if old[i].stamp != old[j].stamp {
+			return old[i].stamp > old[j].stamp
+		}
+		return old[i].name > old[j].name
+	})
+	for i := f.Keep - 1; i < len(old); i++ {
+		p := filepath.Join(f.Dir, old[i].name)
+		if err := os.Remove(p); err != nil {
+			slog.Warn("could not delete old backup", "file", p, "err", err)
+			continue
+		}
+		slog.Info("old backup deleted", "file", p, "keep", f.Keep)
+	}
+}
+
+// isBackupOf reports whether file (matched by backupFile as m) is a backup
+// of source. backupName shortens long names to fit 63 bytes.
+func isBackupOf(source, file string, m []string) bool {
+	if m[1] == source {
+		return true
+	}
+	return len(strings.TrimSuffix(file, ".dump")) == 63 && strings.HasPrefix(source, m[1])
 }
 
 // DatabaseBackup copies the database to a new database on the same Postgres

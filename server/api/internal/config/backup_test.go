@@ -17,3 +17,17 @@ func TestBackupSettings(t *testing.T) {
 		}
 	}
 }
+
+func TestBackupKeep(t *testing.T) {
+	for v, want := range map[string]int{"": 5, "0": 0, " 3 ": 3} {
+		n, err := backupKeep(func(string) string { return v })
+		if err != nil || n != want {
+			t.Errorf("%q: got %d %v, want %d", v, n, err, want)
+		}
+	}
+	for _, v := range []string{"-1", "five"} {
+		if _, err := backupKeep(func(string) string { return v }); err == nil {
+			t.Errorf("%q: want an error", v)
+		}
+	}
+}

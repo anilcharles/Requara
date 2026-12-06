@@ -166,7 +166,10 @@ The backup folder must be writable by uid 65532. A `backups` volume created by t
 one created earlier (or a host folder) may need `chown 65532:65532`. If the server can't write
 there, it says so and stops before migrating.
 The log line `database backup taken` says where the backup is and how to restore it. Backups
-are never deleted by Requara; remove old ones yourself. Object storage and remote-host targets
+are kept up to `REQUARA_BACKUP_KEEP` (default 5) per database: after a new file backup
+succeeds, the oldest beyond that number are deleted, never the one just taken; `0` keeps them
+all. A failed backup deletes nothing. Copies made by the `database` method are never deleted;
+drop old ones yourself. Object storage and remote-host targets
 are planned as further methods.
 
 ## Collections, runner, monitors and the CLI
