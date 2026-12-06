@@ -406,6 +406,10 @@ func TestEncodeURLOnEncodesQuotesAndControlCharacters(t *testing.T) {
 		{"other control characters", "/s?q=a\x01b\x1fc\x7fd", nil, Auth{}, "/s?q=a%01b%1Fc%7Fd"},
 		{"tab from a variable", "/s?q={{tab}}", nil, Auth{}, "/s?q=x%09y"},
 		{"tab, then a fragment", "/s?q=a\tb#top", nil, Auth{}, "/s?q=a%09b"},
+		{"tab in the path", "/a\tb", nil, Auth{}, "/a%09b"},
+		{"control characters in the path", "/a\x01b\x7f/c?q=1", nil, Auth{}, "/a%01b%7F/c?q=1"},
+		{"tab in the fragment", "/s?q=1#a\tb", nil, Auth{}, "/s?q=1"},
+		{"tab in a fragment with no query", "/s#a\tb", nil, Auth{}, "/s"},
 		{"a row the tabbed query carries is sent once", "/s?q=a\tb", []KV{on("q", "a\tb"), on("r", "c\td")}, Auth{}, "/s?q=a%09b&r=c%09d"},
 		{"API key replaces its key next to a tab", "/s?k=old&q=a\tb", nil, Auth{Type: "apikey", In: "query", Key: "k", Value: "new"}, "/s?k=new&q=a%09b"},
 	} {
