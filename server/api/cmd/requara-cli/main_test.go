@@ -219,6 +219,27 @@ func TestRunPassesOnTheServersRefusal(t *testing.T) {
 	}
 }
 
+// A wrong --workspace is the server's 403: the CLI says so and runs nothing
+// (main exits non-zero on any error from run).
+func TestAWorkspaceTheKeyIsNotInIsAnError(t *testing.T) {
+	s := newServer(t)
+	s.fail["/api/collections"] = "You're not a member of that workspace"
+	for _, cmd := range [][]string{{"collections"}, {"run", "c-1"}} {
+		out, err := cli(t, append(cmd, "--server", s.URL, "--key", "rk_test", "--workspace", "not-mine")...)
+		if err == nil || err.Error() != "GET /api/collections: You're not a member of that workspace" {
+			t.Errorf("%v: err = %v", cmd, err)
+		}
+		if out != "" {
+			t.Errorf("%v printed %q", cmd, out)
+		}
+	}
+	for _, call := range s.calls {
+		if call != "GET /api/collections" {
+			t.Errorf("went on to %s after the refusal", call)
+		}
+	}
+}
+
 func TestReadData(t *testing.T) {
 	dir := t.TempDir()
 	write := func(name, content string) string {

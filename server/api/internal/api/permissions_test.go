@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -272,34 +273,79 @@ func TestXWorkspaceHeader(t *testing.T) {
 		same(t, "the header wins over the preference", see(w.edith, "X-Workspace: "+w.acme), []string{"Acme request", "n"})
 	})
 
-	t.Run("pointing at a workspace the caller is not in gives no way in", func(t *testing.T) {
+	t.Run("a preference for a workspace since left falls back to the first joined", func(t *testing.T) {
+		w.exec(`DELETE FROM members WHERE workspace_id::text = $1 AND user_id = 'edith'`, third)
+		same(t, "stale preference", see(w.edith), []string{"Acme request", "n"})
+		// Named in the header, the same workspace is refused.
+		want(t, w.call(w.edith, "GET", "/api/collections", nil, "X-Workspace: "+third), http.StatusForbidden)
+		w.exec(`UPDATE users SET prefs = '{}' WHERE id = 'edith'`)
+	})
+
+	const notAMember = "You're not a member of that workspace"
+	refused := func(t *testing.T, rec *httptest.ResponseRecorder, what string) {
+		t.Helper()
+		if rec.Code != http.StatusForbidden || errorOf(rec) != notAMember {
+			t.Errorf("%s → %d %s, want 403 %q", what, rec.Code, rec.Body.String(), notAMember)
+		}
+	}
+
+	t.Run("naming a workspace the caller is not in is refused", func(t *testing.T) {
 		before := w.snapshot()
 		for _, ep := range w.endpoints() {
-			rec := w.call(w.mallory, ep.method, ep.path, ep.body, "X-Workspace: "+w.acme)
-			body := rec.Body.String()
-			if strings.Contains(body, "Acme") || strings.Contains(body, "acme") {
-				t.Errorf("%s %s with X-Workspace: Acme shows Acme's data to mallory: %s", ep.method, ep.path, body)
-			}
-			if ep.write && ep.okStatus == 201 && rec.Code == http.StatusCreated {
-				continue // lands in mallory's own workspace; checked below
-			}
-			if rec.Code == http.StatusOK && ep.write {
-				t.Errorf("%s %s with X-Workspace: Acme → 200 for someone who is not a member", ep.method, ep.path)
+			refused(t, w.call(w.mallory, ep.method, ep.path, ep.body, "X-Workspace: "+w.acme), ep.method+" "+ep.path)
+		}
+		// Nothing was read or written: not in Acme, and not in mallory's own
+		// workspace either.
+		if w.snapshot() != before {
+			t.Error("a refused X-Workspace call changed stored data")
+		}
+		if n := w.count(`SELECT count(*) FROM requests WHERE workspace_id::text = $1`, w.other); n != 0 {
+			t.Errorf("%d requests landed in the caller's own workspace", n)
+		}
+		// The calls that need no workspace are refused too when they name one.
+		for _, path := range []string{"/api/me", "/api/workspaces", "/api/instance"} {
+			refused(t, w.call(w.mallory, "GET", path, nil, "X-Workspace: "+w.acme), "GET "+path)
+			refused(t, w.call(w.nomad, "GET", path, nil, "X-Workspace: "+w.acme), "nomad GET "+path)
+			if path != "/api/me" { // needs the sign-in providers, which this harness has none of
+				want(t, w.call(w.nomad, "GET", path, nil), http.StatusOK)
 			}
 		}
-		if n := w.count(`SELECT count(*) FROM requests WHERE workspace_id::text = $1 AND name IN ('new', 'https://x.test')`, w.acme); n != 0 {
+		refused(t, w.call(w.nomad, "GET", "/api/collections", nil, "X-Workspace: "+w.acme), "nomad")
+	})
+
+	t.Run("a value that is not a workspace id is refused", func(t *testing.T) {
+		before := w.snapshot()
+		for _, junk := range []string{"not-an-id", "' OR 1=1 --", "Other", "00000000-0000-0000-0000-000000000000", w.other + "x"} {
+			refused(t, w.call(w.mallory, "GET", "/api/collections", nil, "X-Workspace: "+junk), "GET with "+junk)
+			refused(t, w.call(w.mallory, "POST", "/api/requests", map[string]any{"name": "x"}, "X-Workspace: "+junk), "POST with "+junk)
+		}
+		if w.snapshot() != before {
+			t.Error("a refused X-Workspace call changed stored data")
+		}
+	})
+
+	t.Run("an API key and a browser session are held to the same rule", func(t *testing.T) {
+		const key = "rk_test-mallory-key"
+		w.exec(`INSERT INTO api_keys (user_id, name, prefix, last4, hash, scopes) VALUES ('mallory', 'ci', 'rk_test', '-key', $1, '{"full access"}')`, hashToken(key))
+		refused(t, w.call(key, "POST", "/api/requests", map[string]any{"name": "x"}, "X-Workspace: "+w.acme), "API key")
+		want(t, w.call(key, "POST", "/api/requests", map[string]any{"name": "by key"}, "X-Workspace: "+strings.ToUpper(w.other)), http.StatusCreated)
+
+		const cookie = "browser-session-of-mallory"
+		w.exec(`INSERT INTO sessions (id_hash, user_id, id_token, expires_at) VALUES ($1, 'mallory', '', now() + interval '1 hour')`, hashToken(cookie))
+		browser := func(ws string) *httptest.ResponseRecorder {
+			req := httptest.NewRequest("POST", "/api/requests", strings.NewReader(`{"name":"by cookie"}`))
+			req.AddCookie(&http.Cookie{Name: sessionCookie, Value: cookie})
+			req.Header.Set("X-Requested-With", "requara")
+			req.Header.Set("X-Workspace", ws)
+			rec := httptest.NewRecorder()
+			w.h.ServeHTTP(rec, req)
+			return rec
+		}
+		refused(t, browser(w.acme), "browser session")
+		want(t, browser(w.other), http.StatusCreated)
+		if n := w.count(`SELECT count(*) FROM requests WHERE workspace_id::text = $1 AND name IN ('x', 'by key', 'by cookie')`, w.acme); n != 0 {
 			t.Errorf("%d requests were created in Acme by someone who is not a member", n)
 		}
-		w.exec(`DELETE FROM requests WHERE workspace_id::text = $1`, w.other)
-		w.exec(`DELETE FROM collections WHERE workspace_id::text = $1`, w.other)
-		w.exec(`DELETE FROM environments WHERE workspace_id::text = $1`, w.other)
-		if w.snapshot() != before {
-			t.Error("X-Workspace let someone change a workspace they are not in")
-		}
-		// Someone in no workspace gets no further with the header.
-		want(t, w.call(w.nomad, "GET", "/api/collections", nil, "X-Workspace: "+w.acme), http.StatusForbidden)
-		// Nor does a value that is not an id at all.
-		same(t, "X-Workspace: junk", see(w.mallory, "X-Workspace: ' OR 1=1 --"), nil)
 	})
 }
 
