@@ -1655,11 +1655,10 @@ impl RequaraApp {
                 )
                 .when(open, |d| {
                     d.child(deferred(
-                        menu(p)
+                        menu_scroll(SharedString::from(format!("opts-{key}")), px(240.), p)
                             .top(px(32.))
                             .left_0()
                             .w_full()
-                            .max_h(px(240.))
                             .children(options.into_iter().map(|(v, l)| {
                                 menu_item(SharedString::from(format!("opt-{key}-{v}")), p)
                                     .child(l)
