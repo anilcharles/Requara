@@ -45,6 +45,9 @@
 # .dev/e2e-<port>-failed/ until the next start on that port; everything else
 # is removed as usual.
 # Other ports: REQUARA_E2E_SERVER_PORT, REQUARA_E2E_KEYCLOAK_PORT, REQUARA_E2E_BAO_PORT.
+# Postgres, S3 and Mailpit somewhere else (CI's own compose project, see
+# dev/docker-compose.yml): COMPOSE_PROJECT_NAME and REQUARA_DEV_PG_PORT,
+# REQUARA_DEV_S3_PORT, REQUARA_DEV_SMTP_PORT, REQUARA_DEV_MAILPIT_PORT.
 set -euo pipefail
 cd "$(dirname "$0")/../.."  # repo root
 
@@ -60,6 +63,10 @@ STATE=$PWD/.dev/e2e-$PORT
 KEPT=$STATE-failed
 VALUES=server/deploy/helm/requara/ci/kind-values.yaml
 COMPOSE=(docker compose -f dev/docker-compose.yml)
+PG_PORT=${REQUARA_DEV_PG_PORT:-5433}
+S3_PORT=${REQUARA_DEV_S3_PORT:-9000}
+SMTP_PORT=${REQUARA_DEV_SMTP_PORT:-1025}
+MAILPIT_PORT=${REQUARA_DEV_MAILPIT_PORT:-8025}
 
 usage() {
   cat >&2 <<EOF
@@ -111,7 +118,7 @@ for port in "$PORT" "$KC_PORT" "$BAO_PORT"; do
   fi
 done
 psql() { "${COMPOSE[@]}" exec -T postgres psql -U requara -d postgres -v ON_ERROR_STOP=1 -q "$@"; }
-if ! psql -c 'select 1' >/dev/null 2>&1 || ! curl -sf http://localhost:8025/api/v1/info >/dev/null; then
+if ! psql -c 'select 1' >/dev/null 2>&1 || ! curl -sf "http://localhost:$MAILPIT_PORT/api/v1/info" >/dev/null; then
   echo "the dev Postgres and Mailpit aren't running: start them with ./dev/scripts/dev-up.sh" >&2
   exit 1
 fi
@@ -174,9 +181,9 @@ export BAO_ADDR=http://127.0.0.1:$BAO_PORT BAO_TOKEN=root
 bao server -dev -dev-no-store-token -dev-root-token-id=root -dev-listen-address="127.0.0.1:$BAO_PORT" > "$STATE/bao.log" 2>&1 &
 bao_pid=$!
 printf "waiting for OpenBao"; until curl -sf "$BAO_ADDR/v1/sys/health" >/dev/null; do printf .; sleep 1; done; echo
-bao kv put -mount=secret requara/dev/postgres url="postgres://requara:requara@localhost:5433/$DB?sslmode=disable" >/dev/null
-bao kv put -mount=secret requara/dev/s3 endpoint="localhost:9000" access_key="requara" secret_key="requara-dev-s3" bucket="$BUCKET" >/dev/null
-bao kv put -mount=secret requara/dev/smtp addr="localhost:1025" from="Requara <no-reply@requara.local>" >/dev/null
+bao kv put -mount=secret requara/dev/postgres url="postgres://requara:requara@localhost:$PG_PORT/$DB?sslmode=disable" >/dev/null
+bao kv put -mount=secret requara/dev/s3 endpoint="localhost:$S3_PORT" access_key="requara" secret_key="requara-dev-s3" bucket="$BUCKET" >/dev/null
+bao kv put -mount=secret requara/dev/smtp addr="localhost:$SMTP_PORT" from="Requara <no-reply@requara.local>" >/dev/null
 bao kv put -mount=secret requara/dev/session hash_key="$(openssl rand -hex 32)" >/dev/null
 bao secrets enable transit >/dev/null
 bao policy write requara-backend dev/infra/openbao/policies/requara-backend.hcl >/dev/null
@@ -250,13 +257,14 @@ for _ in $(seq 1 60); do
 done; echo
 curl -sf "$URL/healthz" >/dev/null || { tail -n 40 "$STATE/server.log" >&2; die "the server didn't start (its log is above)"; }
 
-export REQUARA_E2E_KEYCLOAK=$KC
+export REQUARA_E2E_KEYCLOAK=$KC REQUARA_E2E_MAILPIT=http://localhost:$MAILPIT_PORT
 if [ "$mode" = run ]; then
   for round in $(seq 1 "$rounds"); do
     for script in e2e_admin.py e2e_parity.py e2e_collections.py; do
       echo "== $script (run $round of $rounds)"
       case $script in
         e2e_collections.py) args=("$URL" "$STATE/requara-cli") ;;
+        e2e_parity.py) args=("$URL" "$REQUARA_E2E_MAILPIT") ;;
         *) args=("$URL") ;;
       esac
       if ! python3 -u "dev/scripts/$script" "${args[@]}" 2>&1 | tee "$STATE/script.out"; then
@@ -301,8 +309,8 @@ if [ "$FRONTEND" = "$URL" ]; then
   cat <<EOF
 
 Run the scripts against it, in any order, as often as you like:
-  REQUARA_E2E_KEYCLOAK=$KC python3 dev/scripts/e2e_admin.py $URL
-  python3 dev/scripts/e2e_parity.py $URL
+  REQUARA_E2E_KEYCLOAK=$KC REQUARA_E2E_MAILPIT=$REQUARA_E2E_MAILPIT python3 dev/scripts/e2e_admin.py $URL
+  python3 dev/scripts/e2e_parity.py $URL $REQUARA_E2E_MAILPIT
   python3 dev/scripts/e2e_collections.py $URL $STATE/requara-cli
 EOF
 fi

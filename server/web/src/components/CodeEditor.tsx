@@ -138,6 +138,8 @@ export default function CodeEditor({ value, language, onChange, readOnly, height
           automaticLayout: true,
           wordWrap: "on",
           overviewRulerLanes: 0,
+          // Monaco pins the enclosing lines ("data": [, {) on scroll by default; the design has no sticky header (#325).
+          stickyScroll: { enabled: false },
           scrollbar: { verticalScrollbarSize: 8, horizontalScrollbarSize: 8 },
           fixedOverflowWidgets: true,
         }}

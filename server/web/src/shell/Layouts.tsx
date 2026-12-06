@@ -10,6 +10,7 @@ import { downloadCollection, ImportModal, NewCollectionModal, RenameCollectionMo
 import ConsoleDock from "./Console";
 import Header, { CreateWorkspaceModal, SidebarUser, WorkspaceSwitcher } from "./Header";
 import { useMe } from "./session";
+import { shownMethod, useDraftVersion } from "../pages/requests/drafts";
 import { TopbarSlot } from "./topbar";
 
 export const useInstance = () => useQuery({ queryKey: ["instance"], queryFn: () => get<Instance>("/api/instance"), staleTime: 60_000 });
@@ -158,6 +159,7 @@ type SiderProps = {
 };
 
 export function CollectionsSider({ onPick, isSelected }: SiderProps) {
+  useDraftVersion(); // re-render when an open request's unsaved method changes
   const nav = useNavigate();
   const newRequest = useNewRequest();
   const deleteCollection = useDeleteCollection();
@@ -347,11 +349,12 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                       {fo &&
                         f.requests.map((r) => {
                           const sel = isSelected?.(r, c) ?? false;
+                          const m = shownMethod(r.id, r.method); // an unsaved method change shows here too (#336)
                           return row(
                             r.id,
                             depth,
                             <>
-                              <span className="rq-mlabel" style={{ width: 40, flexShrink: 0, textAlign: "right", color: methodColor[r.method] ?? "var(--rq-mute)" }}>{r.method === "DELETE" ? "DEL" : r.method}</span>
+                              <span className="rq-mlabel" style={{ width: 40, flexShrink: 0, textAlign: "right", color: methodColor[m] ?? "var(--rq-mute)" }}>{m === "DELETE" ? "DEL" : m}</span>
                               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</span>
                             </>,
                             () => onPick(r, c),
