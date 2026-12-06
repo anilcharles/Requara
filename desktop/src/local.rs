@@ -694,13 +694,21 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
     })
 }
 
+/// The request's URL as it is shown in code (Copy as cURL, the code
+/// snippets): as typed, with the query that is sent, before the fragment. The
+/// one difference from what is sent is that a `{{name}}` in a Params row or in
+/// the query API key stays as written where the send would percent-encode it.
+pub(crate) fn url_as_shown(req: &RequestDoc) -> String {
+    let query = query_with(req, &req.url, query_escape_keeping_variables);
+    with_query(&req.url, query)
+}
+
 /// The request as a cURL command, with the query that is sent, except that a
 /// `{{name}}` in a Params row or in the query API key is left as written
 /// where the send would percent-encode it: the command is read and filled in
 /// by a person.
 pub fn curl(req: &RequestDoc) -> String {
-    let query = query_with(req, &req.url, query_escape_keeping_variables);
-    let url = with_query(&req.url, query);
+    let url = url_as_shown(req);
     let mut s = format!("curl -X {} '{}'", req.method, url);
     for h in req
         .headers
@@ -1649,6 +1657,66 @@ mod tests {
             curl(&doc),
             format!("curl -X GET '{}'", send_url(&doc).unwrap())
         );
+    }
+
+    /// Issue #112: the URL the code snippets show is the URL that is sent,
+    /// with the setting on and off, fragment aside (a fragment is never sent).
+    #[test]
+    fn the_url_shown_in_code_is_the_url_that_is_sent() {
+        for encode in [true, false] {
+            for (url, params, auth) in [
+                // A row with a space and one with `%20`.
+                (
+                    "https://x.test/items",
+                    vec![kv("q", "a b", true), kv("r", "c%20d", true)],
+                    auth("none"),
+                ),
+                // The key typed, in a row, absent, and with a fragment.
+                (
+                    "https://x.test/items?api_key=old&a=1",
+                    vec![],
+                    query_auth("api_key", "new"),
+                ),
+                (
+                    "https://x.test/items",
+                    vec![kv("api_key", "old", true), kv("r", "c%20d", true)],
+                    query_auth("api_key", "new"),
+                ),
+                (
+                    "https://x.test/items?a=1",
+                    vec![kv("r", "c%20d", true)],
+                    query_auth("api_key", "n%20w"),
+                ),
+                (
+                    "https://x.test/items?api_key=old#top",
+                    vec![kv("r", "c%20d", true)],
+                    query_auth("api_key", "new"),
+                ),
+            ] {
+                let mut doc = RequestDoc {
+                    url: url.into(),
+                    params,
+                    auth,
+                    ..RequestDoc::new_local("t")
+                };
+                doc.extra.insert(
+                    "settings".into(),
+                    serde_json::json!({ "encodeURL": encode }),
+                );
+                let Ok(mut sent) = send_url(&doc) else {
+                    // Off, and a raw space: nothing is sent; shown as written.
+                    assert!(!encode && url_as_shown(&doc).contains(' '), "{url}");
+                    continue;
+                };
+                let fragment = sent.fragment().map(|f| format!("#{f}")).unwrap_or_default();
+                sent.set_fragment(None);
+                assert_eq!(
+                    url_as_shown(&doc),
+                    format!("{sent}{fragment}"),
+                    "{url} {encode}"
+                );
+            }
+        }
     }
 
     fn query_auth(key: &str, value: &str) -> Auth {
