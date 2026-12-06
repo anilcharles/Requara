@@ -560,7 +560,7 @@ func (s *Server) sendRequest(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"result": res, "historyId": historyID, "environment": envName})
+	s.writeJSONFor(w, r, p, http.StatusOK, map[string]any{"result": res, "historyId": historyID, "environment": envName})
 }
 
 // sendDoc sends a request the way its collection and environment say, keeps

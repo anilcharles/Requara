@@ -457,7 +457,7 @@ func (s *Server) runCollectionAPI(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(time.Duration(in.DelayMs) * time.Millisecond)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	s.writeJSONFor(w, r, p, http.StatusOK, map[string]any{
 		"iterations": out, "passed": passed, "failed": failed, "errors": errs, "durationMs": time.Since(started).Milliseconds(),
 	})
 }

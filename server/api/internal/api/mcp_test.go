@@ -1,7 +1,9 @@
 package api
 
 import (
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -52,5 +54,60 @@ func TestEnvironmentRenameAndDelete(t *testing.T) {
 	want(t, w.call(w.edith, "DELETE", "/api/environments/"+w.environment, nil), http.StatusNoContent)
 	if n := w.count(`SELECT count(*) FROM env_vars WHERE env_id::text=$1`, w.environment); n != 0 {
 		t.Errorf("variables left = %d", n)
+	}
+}
+
+// What requara-cli mcp reaches (send_request, list_history, get_history)
+// never shows a resolved secret value, even when the target echoes it back
+// in its response headers and body.
+func TestMCPNeverSeesASecretValue(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	const secret = "tok-mcp-9f8e7d6c"
+	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		w.Header().Set("X-Echo", r.Header.Get("Authorization"))
+		_, _ = w.Write([]byte(r.URL.RequestURI() + " " + r.Header.Get("X-Key") + " " + string(b)))
+	}))
+	defer echo.Close()
+
+	var env struct{ ID string }
+	decode(t, e.call(owner, "POST", "/api/environments", map[string]any{"name": "Staging"}), http.StatusCreated, &env)
+	want(t, e.call(owner, "PUT", "/api/environments/"+env.ID+"/variables", []map[string]any{
+		{"key": "tok", "value": secret, "kind": "secret", "enabled": true},
+	}), http.StatusOK)
+	var d requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{
+		"name": "echo", "method": "POST", "url": echo.URL + "/x?k={{tok}}",
+		"headers":  []map[string]any{{"key": "X-Key", "value": "{{tok}}", "enabled": true}},
+		"bodyMode": "raw", "body": `{"t":"{{tok}}"}`,
+		"auth": map[string]any{"type": "bearer", "token": "{{tok}}"},
+	}), http.StatusCreated, &d)
+
+	token := "rk_test_mcp_secret"
+	e.exec(`INSERT INTO api_keys (user_id, name, prefix, last4, hash, scopes) VALUES ('olivia', 'mcp', 'rk_test', 'xxxx', $1, '{"full access"}')`, hashToken(token))
+	e.exec(`UPDATE users SET prefs = prefs || '{"mcpAccess": true}' WHERE id = 'olivia'`)
+	mcp := "X-Requara-Client: mcp"
+
+	rec := e.call(token, "POST", "/api/requests/"+d.ID+"/send", map[string]any{"environmentId": env.ID}, mcp)
+	want(t, rec, http.StatusOK)
+	var out sendOut
+	decode(t, rec, http.StatusOK, &out)
+	if out.Result.Status != 200 || !strings.Contains(out.Result.Body, "/x?k=") {
+		t.Fatalf("the send didn't reach the echo target: %+v", out.Result)
+	}
+	if strings.Contains(rec.Body.String(), secret) {
+		t.Errorf("send_request shows the secret: %s", rec.Body.String())
+	}
+	for _, path := range []string{"/api/history", "/api/history/" + out.HistoryID} {
+		rec := e.call(token, "GET", path, nil, mcp)
+		want(t, rec, http.StatusOK)
+		if strings.Contains(rec.Body.String(), secret) {
+			t.Errorf("%s shows the secret: %s", path, rec.Body.String())
+		}
+	}
+	// Outside MCP nothing changes (that is the owner's call): the web UI's
+	// call still gets the response as the target sent it.
+	if rec := e.call(owner, "GET", "/api/history/"+out.HistoryID, nil); !strings.Contains(rec.Body.String(), secret) {
+		t.Errorf("a web call's History changed: %s", rec.Body.String())
 	}
 }

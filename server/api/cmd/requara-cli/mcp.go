@@ -264,7 +264,7 @@ func mcpTools() []mcpTool {
 				}
 				return ok, c.do("DELETE", "/api/requests/"+esc(str(a, "id")), nil, nil)
 			}},
-		{Name: "send_request", Description: "Send a saved request and return its response (secret values are redacted).", InputSchema: schema("*id:string:request id", "environmentId:string:environment id (default: your active one)"),
+		{Name: "send_request", Description: "Send a saved request and return its response. The value of every secret stored in the workspace is shown as •••••••• wherever it appears, in the request and in the response (headers, body, logs); a secret shorter than 4 characters is not masked.", InputSchema: schema("*id:string:request id", "environmentId:string:environment id (default: your active one)"),
 			call: func(c *client, a map[string]any) (any, error) {
 				if err := need(a, "id"); err != nil {
 					return nil, err
@@ -377,7 +377,7 @@ func mcpTools() []mcpTool {
 				var out any
 				return out, c.do("GET", "/api/history?"+q.Encode(), nil, &out)
 			}},
-		{Name: "get_history", Description: "Read one History entry: the request sent and the response.", InputSchema: schema("*id:string:history id"), Annotations: readOnly,
+		{Name: "get_history", Description: "Read one History entry: the request sent and the response, with secret values shown as ••••••••.", InputSchema: schema("*id:string:history id"), Annotations: readOnly,
 			call: func(c *client, a map[string]any) (any, error) {
 				if err := need(a, "id"); err != nil {
 					return nil, err
