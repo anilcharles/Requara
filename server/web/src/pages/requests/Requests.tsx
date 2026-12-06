@@ -7,7 +7,7 @@ import { mono } from "../../components/bits";
 import CodeEditor from "../../components/CodeEditor";
 import KeyValueTable from "../../components/KeyValueTable";
 import AuthEditor from "../../components/AuthEditor";
-import CodeSnippetModal from "../../components/CodeSnippet";
+import CodeSnippetModal, { snippet } from "../../components/CodeSnippet";
 import { BinaryEditor, FormDataEditor } from "../../components/FormDataEditor";
 import { useExamples } from "./Examples";
 import WebSocketPanel from "./WebSocket";
@@ -578,10 +578,9 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     );
   }
 
+  // The same text as the Code dialog's cURL tab: one builder, in CodeSnippet.
   const curl = () => {
-    const h = draft.headers.filter((x) => x.enabled).map((x) => ` \\\n  -H '${x.key}: ${x.value}'`).join("");
-    const b = draft.bodyMode !== "none" && draft.body ? ` \\\n  -d '${draft.body.replace(/\s*\n\s*/g, " ")}'` : "";
-    navigator.clipboard.writeText(`curl -X ${draft.method} '${draft.url}'${h}${b}`);
+    navigator.clipboard.writeText(snippet(draft, "curl"));
     message.success("Copied. Variables are left as {{name}}.");
   };
 
