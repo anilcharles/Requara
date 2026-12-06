@@ -3,6 +3,9 @@
   "include-component-in-tag": true,
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": true,
+  "versioning": "prerelease",
+  "prerelease-type": "beta",
+  "prerelease": true,
   "packages": {
     "server": {
       "component": "server",
@@ -20,13 +23,15 @@
           "path": "deploy/helm/requara/Chart.yaml",
           "jsonpath": "$.appVersion"
         }
-      ]
+      ],
+      "release-as": "0.1.6-beta.1"
     },
     "desktop": {
       "component": "desktop",
       "package-name": "requara-desktop",
       "release-type": "rust",
-      "changelog-path": "CHANGELOG.md"
+      "changelog-path": "CHANGELOG.md",
+      "release-as": "0.1.6-beta.1"
     }
   }
 }

@@ -59,8 +59,8 @@ jobs:
           TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if [[ ! "$TAG" =~ ^(server|desktop)-v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
-            echo "::error::tag must look like server-v1.2.3 or desktop-v1.2.3"; exit 1
+          if [[ ! "$TAG" =~ ^(server|desktop)-v([0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?)$ ]]; then
+            echo "::error::tag must look like server-v1.2.3[-beta.N] or desktop-v1.2.3[-beta.N]"; exit 1
           fi
           product="${BASH_REMATCH[1]}" version="${BASH_REMATCH[2]}"
           gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null
