@@ -1,9 +1,9 @@
-import { SettingOutlined } from "../ui/icons";
+import { DeleteOutlined, SettingOutlined } from "../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Button, Card, Empty, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, theme, Typography } from "../ui/kit";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
-import { get, mocksPath, subscribeMockCalls, patch, post, type ApiSummary, type Mock, type MockCall } from "../api";
+import { del, get, mocksPath, subscribeMockCalls, patch, post, type ApiSummary, type Mock, type MockCall } from "../api";
 import { Dot, Method, mono, PageHeader, StatusTag } from "../components/bits";
 
 export default function Mocks() {
@@ -14,6 +14,7 @@ export default function Mocks() {
   const calls = useQuery({ queryKey: ["mock-calls"], queryFn: () => get<MockCall[]>("/api/mocks/calls") });
   const [live, setLive] = useState(false);
   const [edit, setEdit] = useState<Mock | "new" | null>(null);
+  const [removing, setRemoving] = useState<Mock | null>(null);
 
   // Live log of calls to the mock servers.
   useEffect(
@@ -48,6 +49,7 @@ export default function Mocks() {
                 </div>
               </div>
               <Button type="text" size="small" icon={<SettingOutlined />} aria-label="Mock settings" onClick={() => setEdit(m)} />
+              <Button type="text" size="small" icon={<DeleteOutlined />} aria-label="Delete mock server" onClick={() => setRemoving(m)} />
               <Switch checked={m.enabled} onChange={() => toggle.mutate(m)} aria-label={m.enabled ? "Stop" : "Start"} />
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "14px 0", padding: "6px 10px", background: token.colorFillQuaternary, border: `1px solid ${token.colorSplit}`, borderRadius: 6 }}>
@@ -93,6 +95,7 @@ export default function Mocks() {
         />
       </Card>
       <MockModal mock={edit} onClose={() => setEdit(null)} />
+      <DeleteMockDialog mock={removing} onClose={() => setRemoving(null)} />
     </div>
   );
 }
@@ -136,6 +139,41 @@ function MockModal({ mock, onClose }: { mock: Mock | "new" | null; onClose: () =
           </Form.Item>
         </Space>
       </Form>
+    </Modal>
+  );
+}
+
+/** Confirms deleting a mock server; its recorded calls go with it. */
+export function DeleteMockDialog({ mock, onClose }: { mock: Mock | null; onClose: () => void }) {
+  const qc = useQueryClient();
+  const { message } = App.useApp();
+  const remove = useMutation({
+    mutationFn: (m: Mock) => del(`/api/mocks/${m.id}`),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["mocks"] });
+      qc.invalidateQueries({ queryKey: ["mock-calls"] });
+      message.success("Mock server deleted");
+      onClose();
+    },
+    onError: (e: Error) => message.error(e.message),
+  });
+  return (
+    <Modal
+      open={!!mock}
+      title={`Delete ${mock?.name ?? "mock server"}?`}
+      onCancel={onClose}
+      footer={
+        <>
+          <Button onClick={onClose} autoFocus>
+            Cancel
+          </Button>
+          <Button type="primary" danger loading={remove.isPending} onClick={() => mock && remove.mutate(mock)}>
+            Delete
+          </Button>
+        </>
+      }
+    >
+      <Typography.Text type="secondary">Its URL stops working and its call history is deleted too. This can't be undone.</Typography.Text>
     </Modal>
   );
 }
