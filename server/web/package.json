@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "playwright test --project=chromium --project=firefox",
-    "e2e:stack": "playwright test --project=stack --workers=1",
+    "e2e:stack": "playwright test --project=stack --project=stack-firefox --workers=1",
     "screenshots": "playwright test --project=screenshots",
     "core": "cd ../api && GOOS=js GOARCH=wasm go build -trimpath -ldflags '-s -w' -o ../web/public/core/requara-core.wasm ./cmd/requara-wasm && install -m 0644 \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" ../web/public/core/"
   },
