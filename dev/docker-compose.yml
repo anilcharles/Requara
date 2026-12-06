@@ -50,9 +50,21 @@ services:
 
   s3:
     # S3-compatible object storage for large response bodies (SeaweedFS).
-    image: chrislusf/seaweedfs:latest
-    command: ["server", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/config/s3.json", "-master.volumeSizeLimitMB=256"]
+    # Pinned: `latest` changes under us. -ip=s3 gives the master a stable
+    # address (the compose service name) instead of the container's IP, which
+    # changes on every recreate; the raft state kept in /data then still names
+    # this master. A single master still waits one election timeout (10s by
+    # default) before it leads, and until then every call fails with raft
+    # "Not current leader": 1s keeps that window short. The healthcheck makes
+    # `up --wait` (dev-up.sh, CI) wait until S3 really answers.
+    image: chrislusf/seaweedfs:4.56
+    command: ["server", "-ip=s3", "-ip.bind=0.0.0.0", "-master.electionTimeout=1s", "-dir=/data", "-s3", "-s3.port=8333", "-s3.config=/config/s3.json", "-master.volumeSizeLimitMB=256"]
     ports: ["9000:8333"]
+    healthcheck:
+      # Healthy once the S3 API answers (403 without keys is fine).
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8333/ 2>&1 | grep -qE '403|Forbidden' || wget -q -O /dev/null http://127.0.0.1:8333/"]
+      interval: 3s
+      retries: 40
     volumes: ["s3data:/data", "./infra/seaweedfs:/config:ro"]
 
   mailpit:
