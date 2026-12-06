@@ -1,0 +1,123 @@
+<main id="docs">
+  <div class="docs">
+    <div class="g">
+      <aside class="dnav" aria-label="Documentation">
+        <button class="dtoggle" id="dtoggle" aria-expanded="false"><span id="dcur">Contents</span><span aria-hidden="true">+</span></button>
+        <nav>
+          <h5>Getting started</h5>
+          <a href="#d-intro" aria-current="true">Introduction</a><a href="#d-install">Install</a><a href="#d-first">First request</a>
+          <h5>API client</h5>
+          <a href="#d-env">Environments and variables</a><a href="#d-auth">Auth</a><a href="#d-coll">Collections and scripts</a><a href="#d-import">Import and export</a><a href="#d-runner">Runner, monitors and CLI</a>
+          <h5>Desktop app</h5>
+          <a href="#d-desktop">Install and connect</a>
+          <h5>Self-hosting</h5>
+          <a href="#d-compose">Docker Compose</a><a href="#d-helm">Helm on Kubernetes</a><a href="#d-signin">Sign-in providers</a><a href="#d-admins">Admins, SCIM and audit</a><a href="#d-prod">Production, upgrades, backups</a>
+        </nav>
+      </aside>
+      <article class="dmain">
+        <div class="kicker" style="margin-bottom:16px">Docs</div>
+        <h1 class="display" id="d-intro">Introduction</h1>
+        <p>Requara is an API client and platform for designing, mocking and testing APIs with your team. It ships as two products:</p>
+        <table><thead><tr><th>Product</th><th>What it is</th></tr></thead><tbody>
+          <tr><td>Server</td><td>One Go program that serves the API and the React web UI. You self-host it with Docker Compose or Helm, next to Postgres, OpenBao (secrets) and S3 storage.</td></tr>
+          <tr><td>Desktop</td><td>A native GPUI app for macOS, Windows and Linux. It works on its own as a local API client; signing in to your team's server adds collaboration.</td></tr>
+        </tbody></table>
+        <p>You can also use the web app without signing in. <b>My workspace</b> keeps your APIs, requests, environments, history and mock servers in your own browser and runs the same engine as the server, as WebAssembly (about 16 MB, downloaded once and cached).</p>
+
+        <h2 id="d-install">Install</h2>
+        <h3>Desktop app</h3>
+        <p>Download the build for your platform from the <a href="%BASE%download/">Download page</a>:</p>
+        <table><thead><tr><th>Platform</th><th>File</th></tr></thead><tbody>
+          <tr><td>macOS</td><td><code>.dmg</code> for Apple silicon or Intel. Open it and drag Requara to Applications.</td></tr>
+          <tr><td>Windows</td><td><code>x64-setup.exe</code> installer.</td></tr>
+          <tr><td>Linux</td><td><code>.AppImage</code>, <code>.deb</code>, a <code>.tar.gz</code>, or a <code>PKGBUILD</code> for Arch.</td></tr>
+        </tbody></table>
+        <h3>Web</h3>
+        <p>Open your organization's Requara address in a browser. Nothing to install. To run your own server, see <a href="#d-compose">Docker Compose</a>.</p>
+
+        <h2 id="d-first">First request</h2>
+        <ol><li>In Collections, create a collection named <code>Users API</code>.</li><li>Add a request <code>List users</code> with the method <code>GET</code>.</li><li>Enter the URL, add query parameters in Params, and press Send (<code>⌘ Enter</code> on macOS, <code>Ctrl Enter</code> elsewhere).</li><li>Read the response: status, time and size, then Body, Headers, Cookies and Timeline.</li></ol>
+        <div class="code"><div class="code-h"><span>request</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">GET</span> {{base_url}}/v1/users?limit=20&amp;role=admin</span><span class="l">Accept: application/json</span></pre></div>
+
+        <h2 id="d-env">Environments and variables</h2>
+        <p>An environment is a named set of variables, such as <code>Staging</code> and <code>Production</code>. Pick the active one in the top bar; <code>{{name}}</code> anywhere in a request (URL, params, headers, body, auth) resolves from it when you send. Switch the environment and the same request runs against another server.</p>
+        <table><thead><tr><th>Kind</th><th>Use</th></tr></thead><tbody>
+          <tr><td>Default</td><td>Plain values such as <code>base_url</code>.</td></tr>
+          <tr><td>Secret</td><td>Tokens and passwords. Stored encrypted in OpenBao on a team server, and never shown again after saving.</td></tr>
+          <tr><td>Script</td><td>Set by pre-request or test scripts, e.g. <code>pm.environment.set("token", …)</code>.</td></tr>
+        </tbody></table>
+        <p>Variables are looked up in order: data file (Runner), environment, collection, then the Global environment. Each scope is saved where it lives.</p>
+        <div class="code"><div class="code-h"><span>Staging</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">base_url</span>  <span class="s">https://staging.api.example.com</span></span><span class="l"><span class="k">token</span>     <span class="c">secret · ••••••••</span></span></pre></div>
+
+        <h2 id="d-auth">Auth</h2>
+        <p>Set auth on a request, or once on the collection and leave requests on <b>Inherit from collection</b>.</p>
+        <table><thead><tr><th>Type</th><th>Notes</th></tr></thead><tbody>
+          <tr><td>Bearer token</td><td>Sends <code>Authorization: Bearer …</code>.</td></tr>
+          <tr><td>Basic auth</td><td>Username and password.</td></tr>
+          <tr><td>API key</td><td>A key and value, in a header or the query.</td></tr>
+          <tr><td>OAuth 2.0</td><td>Paste a token, or get one with client credentials, password, or authorization code with PKCE (refresh included).</td></tr>
+          <tr><td>JWT bearer</td><td>Signs a JWT and sends it as a bearer token.</td></tr>
+          <tr><td>AWS Signature</td><td>Signs requests with AWS Signature v4.</td></tr>
+          <tr><td>Digest auth</td><td>HTTP digest challenge and response.</td></tr>
+        </tbody></table>
+
+        <h2 id="d-coll">Collections and scripts</h2>
+        <p>Collections work like Postman's: variables, auth and pre-request and test scripts on the collection apply to every request in it. Scripts written for Postman run unchanged: <code>pm.test</code>, <code>pm.expect</code>, <code>pm.response</code>, <code>pm.environment</code> and <code>pm.sendRequest</code>.</p>
+        <div class="code"><div class="code-h"><span>Tests · List users</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">pm.test</span>(<span class="s">"returns admins"</span>, () =&gt; {</span><span class="l">  <span class="k">pm.expect</span>(pm.response.code).to.equal(200);</span><span class="l">  <span class="k">pm.expect</span>(pm.response.json().data.every(u =&gt; u.role === <span class="s">"admin"</span>)).to.be.true;</span><span class="l">});</span></pre></div>
+
+        <h2 id="d-import">Import and export</h2>
+        <ul><li><b>Postman collections</b> v2.0 and v2.1: import a file or pasted JSON; export as Postman v2.1.</li><li><b>cURL</b>: paste a command to create a request, into Scratch or a collection.</li><li><b>OpenAPI</b>: import a spec on the APIs page to design, lint, document and mock it.</li><li><b>Copy to team workspace</b> moves work from My workspace to your organization's server.</li></ul>
+
+        <h2 id="d-runner">Runner, monitors and CLI</h2>
+        <ul><li><b>Collection Runner</b> sends a collection in order, for any number of iterations, with CSV or JSON data files whose columns become variables.</li><li><b>Monitors</b> run a collection on the server on a schedule (every 5 minutes to every week) and email you when a test fails. Needs SMTP.</li><li><b>requara-cli</b> runs collections in CI, like Newman, and exits with 1 when a test fails.</li></ul>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l">REQUARA_URL=https://requara.example.com REQUARA_API_KEY=rk_live_… \</span><span class="l">  <span class="k">requara-cli</span> run <span class="s">"Users API"</span> --env Staging --data users.csv \</span><span class="l">  --reporter junit --out results.xml</span></pre></div>
+        <p>The API key needs the <code>collections:read</code> and <code>runs:write</code> scopes. <b>requara-agent</b> lets My workspace in the browser reach localhost and APIs without CORS: run it, then paste its token in Preferences → Local agent.</p>
+
+        <h2 id="d-desktop">Desktop app: install and connect</h2>
+        <p>The desktop app is a full API client without a server; your work stays on your computer. To collaborate, connect it to your team's server:</p>
+        <ol><li>Choose Sign in and enter your server address, e.g. <code>https://requara.example.com</code>.</li><li>The app checks <code>GET /api/version</code> to make sure it supports the server.</li><li>Sign in with one of the providers your server enabled (Google, GitHub, Microsoft, company SSO, email link).</li></ol>
+        <p>Once connected, the desktop app and the web app share the same team workspaces.</p>
+
+        <h2 id="d-compose">Self-host with Docker Compose</h2>
+        <p>The self-host bundle runs everything on one machine: the web UI and API, Postgres, OpenBao for secrets and SeaweedFS for S3 storage. Each server release attaches it as <code>requara-selfhost-X.Y.Z.tar.gz</code>, with the version pinned.</p>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">tar</span> xzf requara-selfhost-0.1.1.tar.gz &amp;&amp; <span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env    <span class="c"># your URL, sign-in providers, admins</span></span><span class="l"><span class="k">docker compose</span> up -d</span></pre></div>
+        <p>Open <code>REQUARA_URL</code> (default <code>http://localhost:8080</code>) and sign in. If a setting is missing, the API container stops at start and its log names it.</p>
+        <div class="code"><div class="code-h"><span>.env</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">REQUARA_VERSION</span>=0.1.5</span><span class="l"><span class="k">REQUARA_URL</span>=https://requara.example.com</span><span class="l"><span class="k">REQUARA_ORG_NAME</span>=Example Inc</span><span class="l"><span class="k">REQUARA_AUTH_PROVIDERS</span>=google,github</span><span class="l"><span class="k">REQUARA_ALLOWED_DOMAINS</span>=example.com</span></pre></div>
+
+        <h2 id="d-helm">Helm on Kubernetes</h2>
+        <p>The chart is versioned with the server and, by default, runs its own Postgres, OpenBao and S3 storage, like the Compose setup.</p>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">helm</span> install requara oci://ghcr.io/anilcharles/charts/requara --version 0.1.2 \</span><span class="l">  --namespace requara --create-namespace \</span><span class="l">  --set url=https://requara.your-company.com --set <span class="s">'admins={you@your-company.com}'</span></span></pre></div>
+        <p>All settings are in the chart's <code>values.yaml</code>. To use a plain manifest instead, adapt <code>kubernetes/requara.yaml</code> from the repository. Every setting: <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md">server/deploy/README.md</a> and the chart's <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/helm/requara/values.yaml">values.yaml</a>.</p>
+
+        <h2 id="d-signin">Sign-in providers</h2>
+        <p>Enable any number in <code>REQUARA_AUTH_PROVIDERS</code>. Every provider uses the same callback URL: <code>&lt;REQUARA_URL&gt;/auth/callback</code>.</p>
+        <table><thead><tr><th>Provider</th><th>Settings</th></tr></thead><tbody>
+          <tr><td>Google</td><td><code>REQUARA_AUTH_GOOGLE_CLIENT_ID</code>, <code>_CLIENT_SECRET</code></td></tr>
+          <tr><td>Microsoft Entra ID</td><td><code>_CLIENT_ID</code>, <code>_CLIENT_SECRET</code>, <code>_TENANT</code></td></tr>
+          <tr><td>GitHub</td><td><code>_CLIENT_ID</code>, <code>_CLIENT_SECRET</code>, optional <code>_ALLOWED_ORGS</code>, <code>_URL</code> for Enterprise Server</td></tr>
+          <tr><td>GitLab</td><td><code>_CLIENT_ID</code>, <code>_CLIENT_SECRET</code>, <code>_URL</code> for self-managed</td></tr>
+          <tr><td>Any OIDC</td><td>Okta, Auth0, Keycloak, Authentik, Zitadel, Dex…: <code>_ISSUER</code>, <code>_CLIENT_ID</code>, <code>_CLIENT_SECRET</code>, <code>_NAME</code></td></tr>
+          <tr><td>SAML 2.0</td><td><code>_TYPE=saml</code>, <code>_METADATA_URL</code>; ACS URL <code>&lt;REQUARA_URL&gt;/auth/saml/&lt;id&gt;/acs</code></td></tr>
+          <tr><td>Email links</td><td>Add <code>email</code>; needs <code>SMTP_ADDR</code>. Links work once, for 15 minutes.</td></tr>
+        </tbody></table>
+        <p>Limit who joins with <code>REQUARA_ALLOWED_DOMAINS</code>, GitHub <code>ALLOWED_ORGS</code>, invites, or SCIM. <code>REQUARA_ADMIN_GROUPS</code> makes people workspace owners; <code>REQUARA_PUBLISHER_GROUPS</code> lets them publish API versions.</p>
+
+        <h2 id="d-admins">Admins, SCIM and audit</h2>
+        <p>Instance admins run the console at <code>&lt;REQUARA_URL&gt;/admin</code>: users, invites, workspaces, the audit log, SCIM, admin tokens and settings. Admins are named on the server, never in the browser: in <code>admins.txt</code> (a Docker secret), <code>REQUARA_ADMIN_EMAILS</code>, a Kubernetes Secret, or OpenBao.</p>
+        <ul><li><b>SCIM 2.0</b> at <code>&lt;REQUARA_URL&gt;/scim/v2</code>, with an admin token, creates and deactivates accounts.</li><li><b>Audit log</b>: sign-ins, membership, keys, settings and publishing events, kept for <code>REQUARA_AUDIT_RETENTION_DAYS</code> (default 365); export as CSV.</li><li><b>Admin API</b> under <code>/api/admin</code>, with <code>Authorization: Bearer sa_…</code>.</li></ul>
+
+        <h2 id="d-prod">Production, upgrades, backups</h2>
+        <ul><li>Put <code>REQUARA_URL</code> behind HTTPS (Caddy, Traefik or your load balancer) and pin <code>REQUARA_VERSION</code> to a release.</li><li>Back up the volumes <code>pgdata</code>, <code>s3data</code>, <code>openbao-data</code> <b>and</b> <code>openbao-keys</code>.</li><li><code>REQUARA_ALLOW_PRIVATE_NETWORK=true</code> lets the request runner call internal addresses. Turn it on only when your APIs are internal.</li></ul>
+        <div class="callout"><b>Keep openbao-keys safe.</b> Losing it makes the encrypted environment secrets unreadable.</div>
+        <div class="code"><div class="code-h"><span>upgrade</span><button class="copy">Copy</button></div><pre><span class="l"><span class="c"># set REQUARA_VERSION in .env to the new release</span></span><span class="l"><span class="k">docker compose</span> pull &amp;&amp; <span class="k">docker compose</span> up -d</span></pre></div>
+        <p>Database migrations run when the API starts.</p>
+      </article>
+      <div class="dside">
+        <div class="note"><b>One workspace</b>The desktop app and the web share team workspaces when the app is connected to your server.</div>
+        <div class="note"><b>Shortcut</b><span class="mono">⌘ Enter</span> sends the open request on macOS; <span class="mono">Ctrl Enter</span> elsewhere.</div>
+        <div class="note"><b>Demo data</b>A new server seeds an "Acme Payments" workspace with sample APIs. Change or delete it in the admin console.</div>
+      </div>
+    </div>
+  </div>
+</main>
+

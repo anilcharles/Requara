@@ -1,0 +1,31 @@
+---
+import '../styles/site.css';
+import headerRaw from '../chrome/header.html?raw';
+import footerRaw from '../chrome/footer.html?raw';
+import siteJs from '../scripts/site.js?raw';
+interface Props { title: string; current: 'home' | 'download' | 'self-host' | 'docs' }
+const { title, current } = Astro.props;
+const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
+const hrefs = { home: base, download: base + 'download/', 'self-host': base + 'self-host/', docs: base + 'docs/' };
+const header = headerRaw.replaceAll('%BASE%', base).replace('<nav class="menu" aria-label="Main">', '<nav class="menu" aria-label="Main">').replace(new RegExp('(<nav class="menu"[\\s\\S]*?)<a href="' + hrefs[current] + '">'), '$1<a href="' + hrefs[current] + '" aria-current="page">');
+const footer = footerRaw.replaceAll('%BASE%', base);
+---
+<!doctype html>
+<html lang="en" data-theme="dark" data-face="serif" data-base={base}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{title}</title>
+<meta name="description" content="Requara: the API client you can run yourself. On the web, on your desktop, or on your own server.">
+<link rel="icon" href={base + 'img/favicon.png'}>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,400;6..72,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script is:inline>if(matchMedia('(prefers-color-scheme: light)').matches)document.documentElement.dataset.theme='light'</script>
+</head>
+<body>
+<Fragment set:html={header} />
+<slot />
+<Fragment set:html={footer} />
+<script is:inline set:html={siteJs}></script>
+</body>
+</html>

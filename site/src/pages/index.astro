@@ -1,0 +1,6 @@
+---
+import Site from '../layouts/Site.astro';
+import raw from '../content/home.html?raw';
+const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
+---
+<Site title="Requara — the API client you can run yourself" current="home"><Fragment set:html={raw.replaceAll('%BASE%', base)} /></Site>
