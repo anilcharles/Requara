@@ -473,6 +473,40 @@ func TestSendLeavesOutASecretItCannotDecrypt(t *testing.T) {
 	}
 }
 
+// Issue #307: in a workspace created after the server signed in to OpenBao,
+// a secret saved and then sent after OpenBao stopped honouring the token
+// (it was restarted) is decrypted and used, not a 500.
+func TestSendDecryptsASecretInANewWorkspaceAfterTheTokenIsRefused(t *testing.T) {
+	e := newEnv(t)
+	owner := e.user("olivia")
+	e.bao.RevokeTokens()
+	ws := e.workspace("Created later")
+	e.join(ws, "olivia", "owner")
+	tg := newTarget(t)
+	var env struct{ ID string }
+	decode(t, e.call(owner, "POST", "/api/environments", map[string]any{"name": "Staging"}), http.StatusCreated, &env)
+	want(t, e.call(owner, "PUT", "/api/environments/"+env.ID+"/variables", []map[string]any{
+		{"key": "api_token", "value": "tok-12345678", "kind": "secret", "enabled": true},
+	}), http.StatusOK)
+	var d requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{
+		"url": tg.URL + "/x", "auth": map[string]any{"type": "bearer", "token": "{{api_token}}"},
+	}), http.StatusCreated, &d)
+
+	e.bao.RevokeTokens()
+	var out sendOut
+	decode(t, e.call(owner, "POST", "/api/requests/"+d.ID+"/send", nil), http.StatusOK, &out)
+	if out.Result.Status != 200 || out.Result.ScriptError != "" {
+		t.Fatalf("status %d, scriptError %q", out.Result.Status, out.Result.ScriptError)
+	}
+	if len(tg.auth) != 1 || tg.auth[0] != "Bearer tok-12345678" {
+		t.Errorf("the target got Authorization %v, want the decrypted secret", tg.auth)
+	}
+	if !e.bao.HasKey(transitKey(ws)) {
+		t.Error("no Transit key for the new workspace")
+	}
+}
+
 // Issue #167: the note names the variables and what to do, and no cause the
 // server can't see (it used to blame a dev-mode restart).
 func TestUndecryptableNote(t *testing.T) {

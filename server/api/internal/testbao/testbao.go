@@ -28,6 +28,7 @@ type Fake struct {
 	secrets map[string]map[string]any // KV v2 path -> data
 	fail    map[string]int            // path prefix -> HTTP status to answer with
 	ttl     int
+	revoked int // tokens token-1 … token-<revoked> are refused
 }
 
 // New starts the stand-in; it stops when the test ends.
@@ -41,6 +42,10 @@ func New(t testing.TB) *Fake {
 
 // Logins is how many AppRole logins succeeded.
 func (f *Fake) Logins() int { f.mu.Lock(); defer f.mu.Unlock(); return f.logins }
+
+// RevokeTokens makes every token issued so far invalid, as a restarted
+// dev-mode OpenBao does; Transit keys are kept.
+func (f *Fake) RevokeTokens() { f.mu.Lock(); defer f.mu.Unlock(); f.revoked = f.logins }
 
 // HasKey reports whether a Transit key was created.
 func (f *Fake) HasKey(name string) bool { f.mu.Lock(); defer f.mu.Unlock(); return f.keys[name] }
@@ -97,7 +102,8 @@ func (f *Fake) serve(w http.ResponseWriter, r *http.Request) {
 		}})
 		return
 	}
-	if !strings.HasPrefix(r.Header.Get("X-Vault-Token"), "token-") {
+	var n int
+	if _, err := fmt.Sscanf(r.Header.Get("X-Vault-Token"), "token-%d", &n); err != nil || n <= f.revoked {
 		writeErr(w, http.StatusForbidden, "permission denied")
 		return
 	}

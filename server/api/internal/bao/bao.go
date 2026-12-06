@@ -6,14 +6,35 @@ package bao
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/openbao/openbao/api/v2"
 )
+
+// write is a Logical write that signs in again once when OpenBao answers 403.
+// A token can stop working before the renew loop replaces it: OpenBao was
+// restarted or replaced (a dev-mode or a second dev OpenBao loses every token),
+// or the machine slept through the renewal. Without this every Transit call
+// failed with "permission denied" until the backend was restarted (issue #307).
+func (b *Client) write(ctx context.Context, path string, data map[string]any) (*api.Secret, error) {
+	s, err := b.api.Logical().WriteWithContext(ctx, path, data)
+	var re *api.ResponseError
+	if err == nil || !errors.As(err, &re) || re.StatusCode != http.StatusForbidden {
+		return s, err
+	}
+	if _, lerr := b.login(ctx); lerr != nil {
+		slog.Error("openbao re-login after 403 failed", "err", lerr)
+		return s, err
+	}
+	slog.Info("openbao token was refused; signed in again", "path", path)
+	return b.api.Logical().WriteWithContext(ctx, path, data)
+}
 
 type Client struct {
 	api      *api.Client
@@ -96,7 +117,7 @@ func (b *Client) ensureKey(ctx context.Context, key string) error {
 		return nil
 	}
 	// Creating an existing key is a no-op in Transit.
-	if _, err := b.api.Logical().WriteWithContext(ctx, "transit/keys/"+key, map[string]any{"type": "aes256-gcm96"}); err != nil {
+	if _, err := b.write(ctx, "transit/keys/"+key, map[string]any{"type": "aes256-gcm96"}); err != nil {
 		return fmt.Errorf("ensure transit key %s: %w", key, err)
 	}
 	b.mu.Lock()
@@ -110,7 +131,7 @@ func (b *Client) Encrypt(ctx context.Context, key, plaintext string) (string, er
 	if err := b.ensureKey(ctx, key); err != nil {
 		return "", err
 	}
-	s, err := b.api.Logical().WriteWithContext(ctx, "transit/encrypt/"+key, map[string]any{
+	s, err := b.write(ctx, "transit/encrypt/"+key, map[string]any{
 		"plaintext": base64.StdEncoding.EncodeToString([]byte(plaintext)),
 	})
 	if err != nil {
@@ -131,7 +152,7 @@ func (b *Client) DecryptBatch(ctx context.Context, key string, ciphertexts []str
 	for i, c := range ciphertexts {
 		items[i] = map[string]any{"ciphertext": c}
 	}
-	s, err := b.api.Logical().WriteWithContext(ctx, "transit/decrypt/"+key, map[string]any{"batch_input": items})
+	s, err := b.write(ctx, "transit/decrypt/"+key, map[string]any{"batch_input": items})
 	if err != nil {
 		if strings.Contains(err.Error(), "encryption key not found") {
 			slog.Warn("transit key missing; secrets under it can't be decrypted", "key", key)
