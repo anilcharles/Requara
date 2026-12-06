@@ -1,0 +1,99 @@
+<main id="home">
+  <section class="vh" aria-label="Requara in use">
+    <div class="g">
+      <div class="hc">
+          <h1 class="display">The API client you can run yourself.</h1>
+          <p>Send requests, switch environments, read every response. On the web, on your desktop, or on your own server.</p>
+          <div class="acts"><a class="btn btn-ink" href="%BASE%download/"><span class="lg">Download for macOS</span><span class="sm">Download</span> <span class="arr">→</span></a><a class="btn" href="%BASE%self-host/">Self-host</a></div>
+          <div class="cap"><span>Recorded in the web app · 16 s</span><button class="pp" id="pp" aria-label="Pause video"><svg viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="1" width="3.5" height="12"/><rect x="8.5" y="1" width="3.5" height="12"/></svg></button></div>
+        </div>
+      <div class="stage"><div class="win"><div class="bar"><i></i><i></i><i></i><span>localhost:8080 · Requara</span></div><div class="screen">
+        <video id="hv" muted loop playsinline preload="metadata" poster="%BASE%media/hero-poster.png" aria-label="Recording of the Requara web app: the List users request is sent on Staging, the environment is switched to Production, it is sent again, and the response headers and body are opened.">
+      <source src="%BASE%media/hero.webm" type="video/webm"><source src="%BASE%media/hero.mp4" type="video/mp4">
+    </video>
+      </div></div></div>
+    </div>
+  </section>
+
+  <section class="anat">
+    <div class="g">
+      <div class="txt">
+        <div class="kicker rv">Requara — API client and platform</div>
+        <h2 class="display rv">A precise instrument for working with HTTP.</h2>
+        <p class="lead rv">Compose requests, keep them in collections, run them against any environment, and read every byte of the response.</p>
+      </div>
+      <div class="spec" id="spec" aria-label="Anatomy of a request: the List users request and its response">
+        <div class="spec-h"><span>Fig. 1 — Anatomy of a request</span><span>Users API / List users</span></div>
+        <ol>
+          <li><span class="n">1</span><code><span class="meth">GET</span> /v1/users?limit=20&amp;role=admin</code><em>Request line: method, path and query</em></li>
+          <li><span class="n">2</span><code>Host: <span class="var">{{base_url}}</span></code><em>Variable, resolved from the active environment</em></li>
+          <li><span class="n">3</span><code>Authorization: Bearer <span class="var">{{token}}</span></code><em>Auth applied by the collection</em></li>
+          <li><span class="n">4</span><code>Accept: application/json</code><em>Header</em></li>
+          <li class="gap"><span class="n"></span><code></code></li>
+          <li class="res"><span class="n">5</span><code><span class="ok">200 OK</span>  142 ms  2.4 KB</code><em><b>Response.</b> Status, time and size, measured</em></li>
+          <li class="res"><span class="n">6</span><code>{ "data": [ … ], "total": 2 }</code><em>Body, formatted JSON</em></li>
+        </ol>
+        <div class="spec-f"><span>HTTP/1.1</span><span>Environment: Production</span></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="facts rv">
+    <dl class="g">
+      <div class="fact"><dt>Runs on</dt><dd>Web, macOS, Windows, Linux</dd></div>
+      <div class="fact"><dt>Deploy</dt><dd>Docker Compose or Helm</dd></div>
+      <div class="fact"><dt>Data</dt><dd>PostgreSQL, on your servers</dd></div>
+      <div class="fact"><dt>Licence</dt><dd>Open source</dd></div>
+    </dl>
+  </div>
+
+  <section class="sec">
+    <div class="g">
+      <div class="num rv"><b>§ 1</b>Compose</div>
+      <h2 class="display rv">Every part of a request, in its place.</h2>
+      <div class="body rv"><p>Method, URL, parameters, headers, body and auth each have their own field. Variables like <code class="mono">{{base_url}}</code> resolve from the environment you pick, so one request works against staging and production.</p></div>
+      <dl class="side rv"><dt>Fields</dt><dd>Params · Headers · Body · Auth · Scripts</dd><dt>Variables</dt><dd>Per environment</dd></dl>
+      <figure class="rv"><div class="frame web-crop-host"><img class="shot-web" src="%BASE%img/web-dark.png" width="1440" height="900" alt="Requara's web request page with the List users request, its query parameters and the JSON response"></div>
+        <figcaption><b>Fig. 2</b><span>Request page, web. Users API / List users.</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="g">
+      <div class="num rv"><b>§ 2</b>Inspect</div>
+      <h2 class="display rv">Read every byte of the response.</h2>
+      <div class="body rv"><p>Status, time and size are measured on every send. The body is formatted and numbered line by line; headers, cookies and the timeline sit one tab away. The desktop app, built with GPUI for macOS, Windows and Linux, reads the same workspace.</p></div>
+      <dl class="side rv"><dt>Measured</dt><dd>200 OK · 142 ms · 2.4 KB</dd><dt>Views</dt><dd>Body · Headers · Cookies · Timeline</dd></dl>
+      <figure class="rv half"><div class="frame crop"><img class="shot-desk" src="%BASE%img/desktop-dark.png" width="1440" height="900" alt="The Requara desktop app with the Users API collection open"></div>
+        <figcaption><b>Fig. 3</b><span>Response pane, desktop app on macOS, 1:1. Tabs, status line and the first ten lines of the body.</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section class="sec" id="deploy">
+    <div class="g">
+      <div class="num rv"><b>§ 3</b>Deploy</div>
+      <h2 class="display rv">Three ways to run it. One workspace.</h2>
+      <div class="cols rv">
+        <div class="col"><h3><span>3.1</span>Web</h3><p>Open your server in a browser. Nothing to install on the client.</p></div>
+        <div class="col"><h3><span>3.2</span>Desktop</h3><p>Native builds for four platforms, connected to your server or used alone.</p><a href="%BASE%download/">Download</a></div>
+        <div class="col"><h3><span>3.3</span>Self-host</h3><p>One image serves the API and the web UI. PostgreSQL keeps the data.</p><a href="%BASE%docs/#d-compose">Self-hosting guide</a></div>
+      </div>
+      <div class="rv" style="grid-column:3/13;margin-top:48px">
+        <div class="seg" role="tablist" aria-label="Install method"><button role="tab" aria-selected="true" data-t="compose">Docker Compose</button><button role="tab" aria-selected="false" data-t="helm">Helm</button></div>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div>
+<pre id="t-compose"><span class="l"><span class="k">tar</span> xzf requara-selfhost-0.1.1.tar.gz &amp;&amp; <span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env    <span class="c"># your URL, sign-in providers, admins</span></span><span class="l"><span class="k">docker compose</span> up -d</span></pre>
+<pre id="t-helm" hidden><span class="l"><span class="k">helm</span> install requara oci://ghcr.io/anilcharles/charts/requara --version 0.1.2 \</span><span class="l">  --namespace requara --create-namespace \</span><span class="l">  --set url=https://requara.your-company.com --set <span class="s">'admins={you@your-company.com}'</span></span></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="close">
+    <div class="g">
+      <div class="rv" style="grid-column:1/3;font:400 12px var(--mono);color:var(--mute);padding-top:14px"><b style="display:block;font-weight:500;color:var(--text)">§ 4</b>Begin</div>
+      <h2 class="display rv">Send the first request.</h2>
+      <div class="acts rv"><a class="btn btn-ink" href="%BASE%download/">Download <span class="arr">→</span></a><a class="btn" href="%BASE%docs/">Read the docs</a></div>
+    </div>
+  </section>
+</main>
+

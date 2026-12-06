@@ -1,0 +1,41 @@
+<main id="self-host">
+  <div class="dl-top">
+    <div class="g">
+      <div class="kicker rv" style="grid-column:1/8">Self-host</div>
+      <h1 class="display rv">Run it on your own servers.</h1>
+      <p class="lead rv" style="grid-column:1/9;margin-top:20px">One image serves the API and the web UI. It needs Postgres, OpenBao (secrets) and S3 storage next to it; the Docker Compose bundle and the Helm chart start all of them, wired together.</p>
+      <div class="meta rv"><a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md">Configuration and sign-in setup</a><a href="https://github.com/anilcharles/Requara/tree/main/server/deploy/helm/requara">Helm chart</a><a href="%BASE%docs/#d-compose">Self-hosting docs</a></div>
+    </div>
+  </div>
+  <section class="sec" id="deploy" style="padding-top:56px">
+    <div class="g">
+      <div class="num rv"><b>§ 3</b>Deploy</div>
+      <h2 class="display rv">Three ways to run it. One workspace.</h2>
+      <div class="cols rv">
+        <div class="col"><h3><span>3.1</span>Web</h3><p>Open your server in a browser. Nothing to install on the client.</p></div>
+        <div class="col"><h3><span>3.2</span>Desktop</h3><p>Native builds for four platforms, connected to your server or used alone.</p><a href="%BASE%download/">Download</a></div>
+        <div class="col"><h3><span>3.3</span>Self-host</h3><p>One image serves the API and the web UI. PostgreSQL keeps the data.</p><a href="%BASE%docs/#d-compose">Self-hosting guide</a></div>
+      </div>
+      <div class="rv" style="grid-column:3/13;margin-top:48px">
+        <div class="seg" role="tablist" aria-label="Install method"><button role="tab" aria-selected="true" data-t="compose">Docker Compose</button><button role="tab" aria-selected="false" data-t="helm">Helm</button></div>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div>
+<pre id="t-compose"><span class="l"><span class="k">tar</span> xzf requara-selfhost-0.1.1.tar.gz &amp;&amp; <span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env    <span class="c"># your URL, sign-in providers, admins</span></span><span class="l"><span class="k">docker compose</span> up -d</span></pre>
+<pre id="t-helm" hidden><span class="l"><span class="k">helm</span> install requara oci://ghcr.io/anilcharles/charts/requara --version 0.1.2 \</span><span class="l">  --namespace requara --create-namespace \</span><span class="l">  --set url=https://requara.your-company.com --set <span class="s">'admins={you@your-company.com}'</span></span></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="sec" style="padding-top:56px">
+    <div class="g">
+      <div class="num rv"><b>§ 4</b>Artifacts</div>
+      <div class="rv" style="grid-column:3/13"><table class="cat" style="margin-top:0">
+          <thead><tr><th>Artifact</th><th>Source</th><th>Use</th></tr></thead>
+          <tbody>
+            <tr><td class="fn">ghcr.io/anilcharles/requara:0.1.5</td><td>Container registry</td><td>API and web UI</td></tr>
+            <tr><td class="fn">requara-selfhost-0.1.5.tar.gz</td><td>Release assets</td><td>Docker Compose bundle with Postgres, OpenBao and S3 storage</td></tr>
+            <tr><td class="fn">oci://ghcr.io/anilcharles/charts/requara</td><td>Container registry</td><td>Helm chart</td></tr>
+          </tbody>
+        </table></div>
+    </div>
+  </section>
+</main>
