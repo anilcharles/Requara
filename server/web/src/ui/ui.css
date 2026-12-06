@@ -358,15 +358,16 @@ a { color: var(--rq-var); }
 /* checkbox line, switch */
 .rq-checkline { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; }
 .rq-switch {
-  position: relative; width: 30px; height: 18px; padding: 0; border-radius: 9px; border: 0; flex-shrink: 0;
-  background: var(--rq-line2); cursor: pointer; transition: background .15s;
+  position: relative; box-sizing: border-box; width: 30px; height: 18px; padding: 0; border-radius: 9px; flex-shrink: 0;
+  border: 1px solid var(--rq-control-line); background: transparent; cursor: pointer; transition: background .15s, border-color .15s;
 }
-.rq-switch span { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; }
-.rq-switch[aria-checked="true"] { background: var(--rq-accent); }
-.rq-switch[aria-checked="true"] span { transform: translateX(12px); }
+/* off: muted knob on a bordered, transparent track (3:1 non-text contrast) */
+.rq-switch span { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--rq-text-muted); transition: transform .15s, background .15s; }
+.rq-switch[aria-checked="true"] { background: var(--rq-accent); border-color: var(--rq-accent); }
+.rq-switch[aria-checked="true"] span { transform: translateX(12px); background: #fff; }
 .rq-switch:disabled { opacity: .45; cursor: default; }
 .rq-switch--sm { width: 26px; height: 16px; }
-.rq-switch--sm span { width: 12px; height: 12px; }
+.rq-switch--sm span { width: 10px; height: 10px; }
 .rq-switch--sm[aria-checked="true"] span { transform: translateX(10px); }
 .rq-switch:focus-visible { outline: 2px solid var(--rq-accent); outline-offset: 2px; }
 
