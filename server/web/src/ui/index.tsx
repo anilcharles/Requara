@@ -123,18 +123,20 @@ export function Menu({
   onSelect,
   align = "start",
   side = "bottom",
+  matchTrigger,
 }: {
   trigger: ReactNode; // one element, e.g. a Button
   items: MenuItem[];
   onSelect: (key: string) => void;
   align?: "start" | "center" | "end";
   side?: "top" | "bottom" | "left" | "right";
+  matchTrigger?: boolean; // at least as wide as the trigger, as a select's list is
 }) {
   return (
     <DM.Root modal={false}>
       <DM.Trigger asChild>{trigger}</DM.Trigger>
       <DM.Portal>
-        <DM.Content className="rq-menu" align={align} side={side} sideOffset={6} collisionPadding={8}>
+        <DM.Content className={cx("rq-menu", matchTrigger && "rq-menu--match")} align={align} side={side} sideOffset={6} collisionPadding={8}>
           {items.map((it) =>
             "type" in it && it.type === "separator" ? (
               <DM.Separator key={it.key} className="rq-menu-sep" />
