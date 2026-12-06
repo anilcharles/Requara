@@ -26,6 +26,12 @@ const (
 	timeLimit   = 2 * time.Second
 )
 
+// runLimit is how long one run of a script may take: always timeLimit in the
+// server. It is a variable only so this package's tests can raise it: a
+// process's first run also compiles the QuickJS module, which on a busy
+// machine alone can take longer than timeLimit.
+var runLimit = timeLimit
+
 // Request is what a pre-request script can read and change.
 type Request struct {
 	Method  string            `json:"method"`
@@ -344,7 +350,7 @@ func runOnce(ctx context.Context, script string, in Input) (*Output, error) {
 		"\ntry { (function () {\n" + script + "\n})(); } catch (e) { if (e !== __PENDING) __out.error = String((e && e.message) || e); }\n" +
 		"Object.keys(tests).forEach((k) => __out.tests.push({ name: k, pass: !!tests[k], ms: 0, error: tests[k] ? undefined : \"failed\" }));\nJSON.stringify(__out);"
 
-	ctx, cancel := context.WithTimeout(ctx, timeLimit)
+	ctx, cancel := context.WithTimeout(ctx, runLimit)
 	defer cancel()
 	result, err := eval(ctx, code)
 	if err != nil {

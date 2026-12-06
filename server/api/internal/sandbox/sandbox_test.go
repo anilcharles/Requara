@@ -5,7 +5,33 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
+
+// Tests whose scripts are meant to finish run with a limit a busy machine
+// can't reach: a process's first run also compiles the QuickJS module, which
+// under load alone took longer than the 2 s that real scripts get. Tests about
+// the limit itself call realLimit.
+func TestMain(m *testing.M) {
+	runLimit = time.Minute
+	os.Exit(m.Run())
+}
+
+// realLimit gives the test's scripts the 2 s limit the server uses.
+func realLimit(t *testing.T) {
+	t.Helper()
+	old := runLimit
+	runLimit = timeLimit
+	t.Cleanup(func() { runLimit = old })
+}
+
+// The server's limit is 2 s; only the tests raise it.
+func TestRealLimit(t *testing.T) {
+	realLimit(t)
+	if timeLimit != 2*time.Second || runLimit != timeLimit {
+		t.Fatalf("scripts get %v (limit %v), want 2s", runLimit, timeLimit)
+	}
+}
 
 func TestTestsAndEnv(t *testing.T) {
 	out, err := Run(context.Background(), `
@@ -21,6 +47,9 @@ console.log("done", 1);
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if out.Error != "" {
+		t.Fatalf("script error: %s", out.Error)
 	}
 	if len(out.Tests) != 3 || !out.Tests[0].Pass || !out.Tests[1].Pass || out.Tests[2].Pass {
 		t.Fatalf("unexpected tests: %+v", out.Tests)
@@ -46,16 +75,23 @@ func TestPreRequestMutation(t *testing.T) {
 }
 
 func TestInfiniteLoopTimesOut(t *testing.T) {
+	realLimit(t)
+	start := time.Now()
 	out, err := Run(context.Background(), `while (true) {}`, Input{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Error == "" {
-		t.Fatal("expected a timeout error")
+	if out.Error != "script timed out after 2s" {
+		t.Fatalf("expected the timeout error, got %q", out.Error)
+	}
+	// The loop is stopped by the limit, not by something earlier.
+	if d := time.Since(start); d < timeLimit {
+		t.Fatalf("stopped after %v, before the %v limit", d, timeLimit)
 	}
 }
 
 func TestMemoryLimit(t *testing.T) {
+	realLimit(t)
 	out, err := Run(context.Background(), `const a = []; while (true) a.push("x".repeat(1e6));`, Input{})
 	if err != nil {
 		t.Fatal(err)
