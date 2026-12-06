@@ -312,10 +312,13 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 	// would otherwise never reach the encoding. The rest of the URL is parsed
 	// as written, so a control character in the scheme or host stays an error.
 	parse := req.URL
-	if base, typed, fragment := splitURL(req.URL); s.Settings.encode() && typed != "" {
-		parse = base + "?" + wireQuery(typed)
+	if base, typed, fragment := splitURL(req.URL); s.Settings.encode() {
+		parse = encodePathControls(base)
+		if strings.Contains(req.URL, "?") && (!strings.Contains(req.URL, "#") || strings.Index(req.URL, "?") < strings.Index(req.URL, "#")) {
+			parse += "?" + wireQuery(typed)
+		}
 		if strings.Contains(req.URL, "#") {
-			parse += "#" + fragment
+			parse += "#" + controlsEncoded(fragment)
 		}
 	}
 	u, err := url.Parse(parse)
@@ -711,6 +714,37 @@ func wireQuery(raw string) string {
 		}
 	}
 	return b.String()
+}
+
+// controlsEncoded percent-encodes the control characters in s (bytes below
+// 0x20 and 0x7f) and leaves everything else as written.
+func controlsEncoded(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c < 0x20 || c == 0x7f {
+			fmt.Fprintf(&b, "%%%02X", c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// encodePathControls percent-encodes control characters in the path of a URL
+// (what follows the host), so a tab in the path is sent as %09, the way the
+// desktop app sends it. The scheme and host are left as written, so a control
+// character there stays an error.
+func encodePathControls(base string) string {
+	start := 0
+	if i := strings.Index(base, "://"); i >= 0 {
+		start = i + 3
+	}
+	slash := strings.IndexByte(base[start:], '/')
+	if slash < 0 {
+		return base
+	}
+	at := start + slash
+	return base[:at] + controlsEncoded(base[at:])
 }
 
 // splitURL cuts a URL as written into what comes before the query, the query
