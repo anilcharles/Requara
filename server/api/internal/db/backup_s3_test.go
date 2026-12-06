@@ -24,6 +24,7 @@ type fakeS3 struct {
 	objects map[string][]byte
 	parts   map[string][]byte
 	fail    bool
+	aborts  int // multipart uploads aborted (DELETE ?uploadId)
 }
 
 func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +48,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		delete(f.parts, r.URL.Path)
 		fmt.Fprintf(w, `<CompleteMultipartUploadResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><Bucket>backups</Bucket><Key>k</Key><ETag>"x"</ETag></CompleteMultipartUploadResult>`)
 	case r.Method == http.MethodDelete && q.Has("uploadId"):
+		f.aborts++
 		delete(f.parts, r.URL.Path)
 		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodPut:
@@ -153,5 +155,44 @@ func TestS3BackupNeedsSettings(t *testing.T) {
 	_, err := db.NewBackup(db.BackupS3, "", 0, db.S3Settings{})
 	if err == nil || !strings.Contains(err.Error(), "REQUARA_BACKUP_S3_BUCKET") || !strings.Contains(err.Error(), "OpenBao") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// A pg_dump that fails after more than one part (16 MiB) was uploaded must
+// abort the multipart upload, leaving no object and no parts behind.
+func TestS3BackupAbortsTheUploadWhenPgDumpFailsMidway(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "pg_dump")
+	script := "#!/bin/sh\nhead -c 18874368 /dev/zero\necho 'connection lost' >&2; exit 1\n" // 18 MiB
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeS3{objects: map[string][]byte{}, parts: map[string][]byte{}}
+	b := s3Backup(t, f, false)
+	b.PgDump = bin
+	_, _, err := b.Save(context.Background(), "postgres://u:pw@localhost/app", "app", "app_backup_v1_20260101000000")
+	if err == nil || !strings.Contains(err.Error(), "connection lost") {
+		t.Fatalf("err = %v", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.aborts != 1 {
+		t.Errorf("multipart aborts = %d, want 1", f.aborts)
+	}
+	if len(f.objects) != 0 || len(f.parts) != 0 {
+		t.Errorf("left behind: objects %d, uploads with parts %d", len(f.objects), len(f.parts))
+	}
+}
+
+func TestS3BackupRefusesAnEndpointWithAPath(t *testing.T) {
+	for _, ep := range []string{"https://s3.example.com/backups", "http://seaweedfs:8333/a/b", "ftp://host"} {
+		_, err := db.NewBackup(db.BackupS3, "", 0, db.S3Settings{Endpoint: ep, Bucket: "b", AccessKey: "a", SecretKey: "s"})
+		if err == nil {
+			t.Errorf("%s: want an error", ep)
+		}
+	}
+	for _, ep := range []string{"https://s3.example.com", "https://s3.example.com/", "seaweedfs:8333"} {
+		if _, err := db.NewBackup(db.BackupS3, "", 0, db.S3Settings{Endpoint: ep, Bucket: "b", AccessKey: "a", SecretKey: "s"}); err != nil {
+			t.Errorf("%s: %v", ep, err)
+		}
 	}
 }

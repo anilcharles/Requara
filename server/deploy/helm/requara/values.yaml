@@ -47,10 +47,10 @@ backup:
   # secret/requara/prod/backup (access_key, secret_key), not from values.
   s3:
     endpoint: ""          # e.g. https://s3.eu-west-1.amazonaws.com
-    region: ""
+    region: ""            # empty: the key also needs s3:GetBucketLocation
     bucket: ""
     prefix: ""            # e.g. requara/
-    pathStyle: false      # true for MinIO and SeaweedFS
+    pathStyle: false      # true for SeaweedFS
   persistence:
     size: 5Gi
     storageClass: ""      # default storage class when empty

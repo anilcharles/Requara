@@ -16,7 +16,7 @@ import (
 )
 
 // BackupS3 is the REQUARA_BACKUP_METHOD for S3-compatible object storage
-// (AWS S3, MinIO, SeaweedFS, R2).
+// (AWS S3, SeaweedFS, R2).
 const BackupS3 = "s3"
 
 // S3Settings say where the s3 backup goes. The keys come from OpenBao
@@ -26,7 +26,7 @@ type S3Settings struct {
 	Region    string
 	Bucket    string
 	Prefix    string // key prefix, e.g. "requara/"
-	PathStyle bool   // bucket in the path, not the host name (MinIO, SeaweedFS)
+	PathStyle bool   // bucket in the path, not the host name (SeaweedFS)
 	AccessKey string
 	SecretKey string
 }
@@ -55,19 +55,37 @@ func newS3Backup(s S3Settings) (S3Backup, error) {
 	if len(missing) > 0 {
 		return S3Backup{}, fmt.Errorf("the s3 backup method needs %s", strings.Join(missing, ", "))
 	}
+	if _, err := endpointURL(s.Endpoint); err != nil {
+		return S3Backup{}, err
+	}
 	return S3Backup{S3Settings: s}, nil
+}
+
+// endpointURL parses REQUARA_BACKUP_S3_ENDPOINT (https:// when no scheme is
+// given). A path is refused rather than dropped: the bucket and key go in
+// REQUARA_BACKUP_S3_BUCKET and REQUARA_BACKUP_S3_PREFIX.
+func endpointURL(endpoint string) (*url.URL, error) {
+	ep := endpoint
+	if !strings.Contains(ep, "://") {
+		ep = "https://" + ep
+	}
+	u, err := url.Parse(ep)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, fmt.Errorf("REQUARA_BACKUP_S3_ENDPOINT %q is not an http(s) URL", endpoint)
+	}
+	if strings.Trim(u.Path, "/") != "" || u.RawQuery != "" {
+		return nil, fmt.Errorf("REQUARA_BACKUP_S3_ENDPOINT %q has a path; give only scheme and host "+
+			"(put the bucket in REQUARA_BACKUP_S3_BUCKET and folders in REQUARA_BACKUP_S3_PREFIX)", endpoint)
+	}
+	return u, nil
 }
 
 func (S3Backup) Method() string { return BackupS3 }
 
 func (b S3Backup) client() (*minio.Client, error) {
-	ep := b.Endpoint
-	if !strings.Contains(ep, "://") {
-		ep = "https://" + ep
-	}
-	u, err := url.Parse(ep)
-	if err != nil || u.Host == "" {
-		return nil, fmt.Errorf("REQUARA_BACKUP_S3_ENDPOINT %q is not a URL", b.Endpoint)
+	u, err := endpointURL(b.Endpoint)
+	if err != nil {
+		return nil, err
 	}
 	lookup := minio.BucketLookupDNS
 	if b.PathStyle {

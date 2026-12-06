@@ -15,6 +15,10 @@ import (
 // TestS3BackupAgainstARealBucket runs only when REQUARA_TEST_BACKUP_S3 is
 // set (e.g. http://localhost:9000 for the dev SeaweedFS, keys requara /
 // requara-dev-s3), with a real pg_dump (REQUARA_TEST_PG_DUMP or on PATH).
+// A throwaway SeaweedFS works too:
+//
+//	docker run -d --rm -p 127.0.0.1:19000:8333 chrislusf/seaweedfs server -s3 -dir=/data
+//
 // It leaves the object in the bucket so it can be restored by hand.
 func TestS3BackupAgainstARealBucket(t *testing.T) {
 	ep := os.Getenv("REQUARA_TEST_BACKUP_S3")
