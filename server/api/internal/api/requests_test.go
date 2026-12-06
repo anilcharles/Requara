@@ -464,11 +464,25 @@ func TestSendLeavesOutASecretItCannotDecrypt(t *testing.T) {
 	var d requestDoc
 	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{"url": tg.URL + "/x"}), http.StatusCreated, &d)
 
-	e.bao.DropKey(transitKey(ws)) // what a dev-mode OpenBao restart does
+	e.bao.DropKey(transitKey(ws)) // OpenBao no longer has the workspace's key
 	var out sendOut
 	decode(t, e.call(owner, "POST", "/api/requests/"+d.ID+"/send", nil), http.StatusOK, &out)
-	if out.Result.Status != 200 || !strings.Contains(out.Result.ScriptError, "Couldn't decrypt api_token") {
-		t.Errorf("status %d, scriptError %q", out.Result.Status, out.Result.ScriptError)
+	const note = "Couldn't decrypt api_token, so it was left out. OpenBao doesn't have this workspace's key, or the key it has can't read what is stored. Re-enter it in Environments."
+	if out.Result.Status != 200 || out.Result.ScriptError != note {
+		t.Errorf("status %d, scriptError %q, want %q", out.Result.Status, out.Result.ScriptError, note)
+	}
+}
+
+// Issue #167: the note names the variables and what to do, and no cause the
+// server can't see (it used to blame a dev-mode restart).
+func TestUndecryptableNote(t *testing.T) {
+	got := undecryptableNote([]string{"api_token", "db_password"})
+	const want = "Couldn't decrypt api_token, db_password, so they were left out. OpenBao doesn't have this workspace's key, or the key it has can't read what is stored. Re-enter them in Environments."
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+	if strings.Contains(strings.ToLower(got), "dev-mode") || strings.Contains(got, "restart") {
+		t.Errorf("the note names a cause the server can't see: %q", got)
 	}
 }
 

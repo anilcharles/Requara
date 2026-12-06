@@ -637,14 +637,26 @@ func (s *Server) sendDoc(ctx context.Context, p *Principal, d *requestDoc, envID
 		}
 	}
 	if len(unreadable) > 0 {
-		res.ScriptError = strings.TrimSpace(fmt.Sprintf("Couldn't decrypt %s, so %s left out. OpenBao no longer has this workspace's key (a dev-mode restart clears it). Re-enter the value in Environments. %s",
-			strings.Join(unreadable, ", "), map[bool]string{true: "it was", false: "they were"}[len(unreadable) == 1], res.ScriptError))
+		res.ScriptError = strings.TrimSpace(undecryptableNote(unreadable) + " " + res.ScriptError)
 	}
 	historyID, err := s.saveHistory(ctx, p, d, envName, res)
 	if err != nil {
 		return nil, "", "", err
 	}
 	return res, envName, historyID, nil
+}
+
+// undecryptableNote tells the user which secrets a send went without. It
+// names only what DecryptBatch can show: the workspace's key isn't in
+// OpenBao, or OpenBao answered with an error for that value. Why either
+// happened isn't known here, so the note doesn't say.
+func undecryptableNote(names []string) string {
+	was, them := "they were", "them"
+	if len(names) == 1 {
+		was, them = "it was", "it"
+	}
+	return fmt.Sprintf("Couldn't decrypt %s, so %s left out. OpenBao doesn't have this workspace's key, or the key it has can't read what is stored. Re-enter %s in Environments.",
+		strings.Join(names, ", "), was, them)
 }
 
 // globalsEnv is the workspace's Globals environment, made the first time a
