@@ -461,11 +461,65 @@ fn check_sendable_as_written(base: &str, query: &str) -> Result<()> {
     );
 }
 
+/// The first `{{variable}}` in the scheme or the host (and port) of a typed
+/// URL. A local send doesn't fill variables in, so one there can only end in a
+/// lookup of a host that doesn't exist. Elsewhere (the sign-in before `@`, the
+/// path, the query) a variable is sent as written.
+fn variable_in_address(raw: &str) -> Option<&str> {
+    let (scheme, rest) = match raw.split_once("://") {
+        Some((scheme, rest)) if !scheme.contains(['/', '?', '#']) => (scheme, rest),
+        _ => ("", raw),
+    };
+    // The URL parser reads `\` as `/` for these schemes (no scheme is sent as
+    // https), so there it ends the address as well.
+    let backslash_ends = scheme.is_empty()
+        || ["http", "https", "ws", "wss", "ftp", "file"]
+            .iter()
+            .any(|s| scheme.eq_ignore_ascii_case(s));
+    let is_end = |c: char| matches!(c, '/' | '?' | '#') || (backslash_ends && c == '\\');
+    let authority = rest.split(is_end).next().unwrap_or_default();
+    let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    [scheme, host].into_iter().find_map(|part| {
+        let start = part.find("{{")?;
+        let end = start + part[start..].find("}}")? + 2;
+        Some(&part[start..end])
+    })
+}
+
+/// The error for a variable left in the scheme or the host of a URL.
+fn variable_in_address_error(variable: &str) -> anyhow::Error {
+    anyhow::anyhow!(
+        "The URL's address still holds the variable {variable}. A request sent from this \
+         computer doesn't fill in variables: environments live on the organization's server. \
+         Write the address out in its place."
+    )
+}
+
+/// Parses the URL to send to, and refuses one whose host, as the parser reads
+/// it, holds `{{`. That is the last word on what would be looked up: it
+/// catches what the text check can't see (extra slashes, a tab the parser
+/// drops) and a half-written variable, named up to its `}}` or to the end of
+/// the host.
+fn parse_send_url(text: &str, raw: &str) -> Result<url::Url> {
+    let url = url::Url::parse(text).with_context(|| format!("{raw} isn't a valid URL"))?;
+    if let Some(host) = url.host_str()
+        && let Some(start) = host.find("{{")
+    {
+        let found = &host[start..];
+        let found = found.find("}}").map_or(found, |end| &found[..end + 2]);
+        return Err(variable_in_address_error(found));
+    }
+    Ok(url)
+}
+
 /// The URL a request is sent to: its own URL with the query from `send_query`.
 fn send_url(req: &RequestDoc) -> Result<url::Url> {
     let raw = req.url.trim();
     if raw.is_empty() {
         bail!("Enter a URL to send the request to.");
+    }
+    if let Some(variable) = variable_in_address(raw) {
+        return Err(variable_in_address_error(variable));
     }
     let raw = if raw.contains("://") {
         raw.to_string()
@@ -474,12 +528,12 @@ fn send_url(req: &RequestDoc) -> Result<url::Url> {
     };
     let text = with_send_query(req, &raw);
     if encodes_url(req) {
-        return url::Url::parse(&text).with_context(|| format!("{raw} isn't a valid URL"));
+        return parse_send_url(&text, &raw);
     }
     // Checked on the query itself: a `#` in a row would otherwise cut it short.
     let query = send_query(req, &raw);
     check_sendable_as_written(split_url(&raw).0, &query)?;
-    let url = url::Url::parse(&text).with_context(|| format!("{raw} isn't a valid URL"))?;
+    let url = parse_send_url(&text, &raw)?;
     if url.query().unwrap_or_default() != query {
         bail!(
             "\"Encode URL automatically\" is off, so the URL is sent as written, and its query \
@@ -1092,16 +1146,78 @@ mod tests {
         assert_eq!(seen.body, "{\"name\":\"{{name}}\"}");
     }
 
+    /// A variable where the address is can't be sent as written: it would be
+    /// looked up as a host. The send stops before the network, and says which.
     #[test]
-    fn a_variable_for_the_host_stays_in_the_url() {
-        // Not sent here: there is no such host, and tests stay on 127.0.0.1.
-        let url = send_url(&RequestDoc {
-            url: "{{base_url}}/v1/users".into(),
-            params: vec![kv("limit", "20", true)],
-            ..RequestDoc::new_local("t")
-        })
-        .unwrap();
-        assert_eq!(url.as_str(), "https://{{base_url}}/v1/users?limit=20");
+    fn a_variable_in_the_address_is_an_error_that_names_it() {
+        let error = |u: &str| {
+            send(&RequestDoc {
+                url: u.into(),
+                params: vec![kv("limit", "20", true)],
+                ..RequestDoc::new_local("t")
+            })
+            .unwrap_err()
+            .to_string()
+        };
+        for (typed, variable) in [
+            ("{{base_url}}/v1/users", "{{base_url}}"),
+            ("  {{base_url}}  ", "{{base_url}}"),
+            ("https://{{host}}/v1/users", "{{host}}"),
+            ("{{scheme}}://api.acme.dev/v1/users", "{{scheme}}"),
+            ("https://api.{{region}}.acme.dev/v1", "{{region}}"),
+            ("https://api.acme.dev:{{port}}/v1", "{{port}}"),
+            ("https://me@{{host}}?a={{b}}", "{{host}}"),
+            // Only the URL parser finds these in the host.
+            ("//{{host}}/x", "{{host}}"),
+            ("https:///{{host}}/x", "{{host}}"),
+            ("https://{\t{host}}/x", "{{host}}"),
+            // Half-written: named as far as it goes.
+            ("https://{{host/v1", "{{host"),
+            ("https://a{{b/c}}", "{{b"),
+            // The parser decodes the host, so this is the same lookup.
+            ("https://%7B%7Bhost%7D%7D/x", "{{host}}"),
+        ] {
+            assert_eq!(
+                error(typed),
+                format!(
+                    "The URL's address still holds the variable {variable}. A request sent \
+                     from this computer doesn't fill in variables: environments live on the \
+                     organization's server. Write the address out in its place."
+                ),
+                "{typed}"
+            );
+        }
+    }
+
+    /// Only the scheme and the host are checked: a variable anywhere after
+    /// them still goes out as typed.
+    #[test]
+    fn a_variable_after_the_address_stays_in_the_url() {
+        let url = |u: &str| {
+            send_url(&RequestDoc {
+                url: u.into(),
+                ..RequestDoc::new_local("t")
+            })
+            .unwrap()
+            .to_string()
+        };
+        assert_eq!(
+            url("api.acme.dev/{{version}}/users?next={{host}}#{{top}}"),
+            "https://api.acme.dev/%7B%7Bversion%7D%7D/users?next={{host}}#{{top}}"
+        );
+        assert_eq!(
+            url("http://{{user}}@localhost:3000/x"),
+            "http://%7B%7Buser%7D%7D@localhost:3000/x"
+        );
+        // A backslash ends the address like a slash does (http and https).
+        assert_eq!(
+            url("https://api.acme.dev\\{{x}}"),
+            "https://api.acme.dev/%7B%7Bx%7D%7D"
+        );
+        assert_eq!(variable_in_address("https://api.acme.dev\\{{x}}"), None);
+        // The text check names whole variables only; a half-written one in
+        // the host is refused after parsing.
+        assert_eq!(variable_in_address("https://a{{b/c}}"), None);
     }
 
     #[test]
