@@ -34,6 +34,7 @@ name: CI
 #                          image, Helm
 #   desktop/               Dependency vulnerabilities, Desktop
 #   .github/workflows/     everything
+#   testdata/              the server and desktop jobs (shared request cases)
 #   anything else (docs)   Secret scan only
 # Pushes to main run everything. "Docker image (api)" and "Docker image (web)"
 # are required by the rules for main, so they always report: passed when the
@@ -98,6 +99,8 @@ jobs:
                 .github/workflows/*) all=true ;;
                 server/*|dev/*) server=true ;;
                 desktop/*) desktop=true ;;
+                # The shared request cases (#180) are read by the Go, web and desktop tests.
+                testdata/*) server=true; desktop=true ;;
               esac
             done <<< "$files"
           fi
@@ -222,6 +225,9 @@ jobs:
         env:
           REQUARA_TEST_DATABASE_REQUIRED: "1"
         run: go test ./...
+      # Go's test cache doesn't see the shared cases file outside the module
+      # (testdata/request-cases.json, #180), so those cases always run afresh.
+      - run: go test -count=1 -run TestSharedRequestCases ./internal/runner
       - run: go test -race ./internal/events/... ./internal/jobs/...
         env:
           REQUARA_TEST_DATABASE_REQUIRED: "1"

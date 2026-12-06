@@ -14,5 +14,8 @@
     "allowImportingTsExtensions": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "vite.config.ts"],
+  // requestCases.test.ts imports testdata/ at the repo root, outside the Docker
+  // build context (server/web). Vitest still runs it; tsc skips it.
+  "exclude": ["src/components/requestCases.test.ts"]
 }

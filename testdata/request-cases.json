@@ -1,0 +1,367 @@
+{
+  "about": "Shared request-building cases (issue #180). Each case is a request in, and what must come out: `send` is what goes on the wire (checked by the Go runner tests, and the URL by the desktop's local send), `curl` is the URL and headers of the cURL command (checked by the web snippet and the desktop Copy as cURL; compared as parts, not as text). `headers` lists pairs that must be present, in that order among themselves; other headers may be there too. `xfail` names the sides (go, web, desktop) that get a case wrong today, by an open issue: that side's test expects the case to fail, and fails once it passes, so the fix removes the mark. URLs use http://api.example.test, which the Go and desktop tests swap for a local test server. Add a case by editing this file only.",
+  "cases": [
+    {
+      "name": "the typed query is sent as typed",
+      "note": "#61",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users?b=2&a=%zz&q=a+b&next=/x:y&flag&&e=%2f"
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users?b=2&a=%zz&q=a+b&next=/x:y&flag&&e=%2f"
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users?b=2&a=%zz&q=a+b&next=/x:y&flag&&e=%2f"
+      }
+    },
+    {
+      "name": "a space and non-ASCII in the query are percent-encoded",
+      "note": "#61 #178",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users?q=a b&c=é"
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users?q=a%20b&c=%C3%A9"
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users?q=a%20b&c=%C3%A9"
+      }
+    },
+    {
+      "name": "quotes and angle brackets in the query are encoded",
+      "note": "#131 #178",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users?q=\"<>'"
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users?q=%22%3C%3E%27"
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users?q=%22%3C%3E%27"
+      }
+    },
+    {
+      "name": "params rows follow the typed query, encoded, in row order",
+      "note": "#61 #64 #181",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users?b=2&a=%zz",
+        "params": [
+          {
+            "key": "z",
+            "value": "x y",
+            "enabled": true
+          },
+          {
+            "key": "c",
+            "value": "1&2",
+            "enabled": true
+          },
+          {
+            "key": "off",
+            "value": "1",
+            "enabled": false
+          }
+        ]
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users?b=2&a=%zz&z=x+y&c=1%262"
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users?b=2&a=%zz&z=x+y&c=1%262"
+      }
+    },
+    {
+      "name": "a row the URL already carries is sent once",
+      "note": "#129",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users?b=2&flag&a=1",
+        "params": [
+          {
+            "key": "a",
+            "value": "1",
+            "enabled": true
+          },
+          {
+            "key": "flag",
+            "value": "",
+            "enabled": true
+          },
+          {
+            "key": "b",
+            "value": "3",
+            "enabled": true
+          }
+        ]
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users?b=2&flag&a=1&b=3"
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users?b=2&flag&a=1&b=3"
+      }
+    },
+    {
+      "name": "a row after a trailing & is not joined with a second &",
+      "note": "#181",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users?a=1&",
+        "params": [
+          {
+            "key": "b",
+            "value": "2",
+            "enabled": true
+          }
+        ]
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users?a=1&b=2"
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users?a=1&b=2"
+      }
+    },
+    {
+      "name": "Encode URL off: the query and rows go out as written",
+      "note": "#62 #64 #177",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users?q=a%20b&x=%zz",
+        "params": [
+          {
+            "key": "r",
+            "value": "1,2",
+            "enabled": true
+          }
+        ],
+        "settings": {
+          "encodeURL": false
+        }
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users?q=a%20b&x=%zz&r=1,2"
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users?q=a%20b&x=%zz&r=1,2"
+      }
+    },
+    {
+      "name": "a query API key is added last",
+      "note": "#63 #112 #113",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users?b=2&flag",
+        "auth": {
+          "type": "apikey",
+          "in": "query",
+          "key": "api_key",
+          "value": "s 1"
+        }
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users?b=2&flag&api_key=s+1"
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users?b=2&flag&api_key=s+1"
+      }
+    },
+    {
+      "name": "a query API key replaces its key in place, once",
+      "note": "#63 #112 #113",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users?b=2&api_key=old&a=%zz&api_key=older",
+        "auth": {
+          "type": "apikey",
+          "in": "query",
+          "key": "api_key",
+          "value": "new"
+        }
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users?b=2&api_key=new&a=%zz"
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users?b=2&api_key=new&a=%zz"
+      }
+    },
+    {
+      "name": "a query API key replaces a params row",
+      "note": "#63",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users?b=2",
+        "params": [
+          {
+            "key": "api_key",
+            "value": "old",
+            "enabled": true
+          }
+        ],
+        "auth": {
+          "type": "apikey",
+          "in": "query",
+          "key": "api_key",
+          "value": "new"
+        }
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users?b=2&api_key=new"
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users?b=2&api_key=new"
+      }
+    },
+    {
+      "name": "a header API key is a header, not in the URL",
+      "note": "#114",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users",
+        "auth": {
+          "type": "apikey",
+          "in": "header",
+          "key": "X-Api-Key",
+          "value": "k1"
+        }
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users",
+        "headers": [
+          [
+            "X-Api-Key",
+            "k1"
+          ]
+        ]
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users",
+        "headers": [
+          [
+            "X-Api-Key",
+            "k1"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "bearer auth after the request's own headers",
+      "note": "#114 #160",
+      "request": {
+        "method": "POST",
+        "url": "http://api.example.test/v1/users",
+        "headers": [
+          {
+            "key": "X-Trace",
+            "value": "t1",
+            "enabled": true
+          },
+          {
+            "key": "X-Off",
+            "value": "1",
+            "enabled": false
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "token": "tok"
+        }
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users",
+        "headers": [
+          [
+            "X-Trace",
+            "t1"
+          ],
+          [
+            "Authorization",
+            "Bearer tok"
+          ]
+        ]
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users",
+        "headers": [
+          [
+            "X-Trace",
+            "t1"
+          ],
+          [
+            "Authorization",
+            "Bearer tok"
+          ]
+        ],
+        "absent": [
+          "X-Off"
+        ]
+      }
+    },
+    {
+      "name": "basic auth: sent encoded, shown without the password",
+      "note": "#114 #160",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users",
+        "auth": {
+          "type": "basic",
+          "username": "ann",
+          "password": "pw"
+        }
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users",
+        "headers": [
+          [
+            "Authorization",
+            "Basic YW5uOnB3"
+          ]
+        ]
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users",
+        "headers": [
+          [
+            "Authorization",
+            "Basic <base64 of ann:…>"
+          ]
+        ]
+      }
+    },
+    {
+      "name": "an empty bearer token still sends the header, as the server does",
+      "note": "#162",
+      "request": {
+        "method": "GET",
+        "url": "http://api.example.test/v1/users",
+        "auth": {
+          "type": "bearer",
+          "token": ""
+        }
+      },
+      "send": {
+        "url": "http://api.example.test/v1/users",
+        "headers": [
+          [
+            "Authorization",
+            "Bearer"
+          ]
+        ]
+      },
+      "curl": {
+        "url": "http://api.example.test/v1/users",
+        "headers": [
+          [
+            "Authorization",
+            "Bearer "
+          ]
+        ]
+      }
+    }
+  ]
+}
