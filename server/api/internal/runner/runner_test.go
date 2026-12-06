@@ -156,6 +156,7 @@ func TestQueryIsSentAsTyped(t *testing.T) {
 		{"empty pairs", "?a=1&&b=2&", nil, Auth{}, "a=1&&b=2&"},
 		{"variables", "?z={{n}}&{{k}}=1", nil, Auth{}, "z=20&limit=1"},
 		{"a space and non-ASCII can't be sent as they are", "?q=a b&c=é", nil, Auth{}, "q=a%20b&c=%C3%A9"},
+		{"a quote, angle brackets and an apostrophe are encoded, like the desktop app does", "?q=\"<>'", nil, Auth{}, "q=%22%3C%3E%27"},
 		{"rows follow, encoded, in row order", "?b=2&a=%zz", []KV{on("z", "x y"), on("c", "1&2")}, Auth{}, "b=2&a=%zz&z=x+y&c=1%262"},
 		{"row the URL carries is sent once", "?b=2&flag&a=1", []KV{on("a", "1"), on("flag", ""), on("b", "3")}, Auth{}, "b=2&flag&a=1&b=3"},
 		{"row after a trailing &", "?a=1&", []KV{on("b", "2")}, Auth{}, "a=1&b=2"},
@@ -191,5 +192,133 @@ func TestQueryIsSentAsTyped(t *testing.T) {
 	parts := strings.Split(got, "&")
 	if len(parts) != 3 || parts[0] != "b=2" || parts[2] != "a=%zz" || !strings.HasPrefix(parts[1], "token=ey") {
 		t.Errorf("JWT: sent %q", got)
+	}
+}
+
+// With Encode URL off nothing is encoded, decoded, sorted or dropped: the typed
+// query, the Params rows and a query API key or JWT go out as written, and
+// keys and values are compared as written. The cases are the desktop app's
+// (desktop/src/local.rs), which must send the same.
+func TestEncodeURLOffSendsTheQueryAsWritten(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.RawQuery
+	}))
+	defer srv.Close()
+	on := func(k, v string) KV { return KV{Key: k, Value: v, Enabled: true} }
+	key := func(k, v string) Auth { return Auth{Type: "apikey", In: "query", Key: k, Value: v} }
+	off := false
+	for _, c := range []struct {
+		name, query string
+		params      []KV
+		auth        Auth
+		want        string
+	}{
+		{"encoded values kept", "?q=a%20b&x=1%262", nil, Auth{}, "q=a%20b&x=1%262"},
+		{"order, invalid encoding, semicolon, flag, empty pairs", "?b=2&a=%zz&c=1;d&flag&&e=+", nil, Auth{}, "b=2&a=%zz&c=1;d&flag&&e=+"},
+		{"variables", "?z={{n}}&{{k}}=%2F", nil, Auth{}, "z=20&limit=%2F"},
+		{"rows follow as written, in row order", "?b=2", []KV{on("q", "a%20b"), on("c", "1+2"), on("d", "x&y=z")}, Auth{}, "b=2&q=a%20b&c=1+2&d=x&y=z"},
+		{"a row the URL carries, as written, is sent once", "?q=a%20b&flag&a=1", []KV{on("q", "a%20b"), on("flag", ""), on("a", "2")}, Auth{}, "q=a%20b&flag&a=1&a=2"},
+		{"rows are compared as written, not decoded", "?q=a%20b", []KV{on("q", "a+b")}, Auth{}, "q=a%20b&q=a+b"},
+		{"disabled and keyless rows are left out", "", []KV{{Key: "off", Value: "x"}, on("", "y"), on("a", "1")}, Auth{}, "a=1"},
+		{"row after a trailing &", "?a=1&", []KV{on("b", "2")}, Auth{}, "a=1&b=2"},
+		{"API key is added last, as written", "?q=a%20b", []KV{on("z", "%2F")}, key("api_key", "s%201"), "q=a%20b&z=%2F&api_key=s%201"},
+		{"API key replaces its key in place, the rest untouched", "?q=a%20b&api_key=old&x=1%262&api_key=older", []KV{on("api_key", "row")}, key("api_key", "new"), "q=a%20b&api_key=new&x=1%262"},
+		{"API key is matched by its written key", "?api%5Fkey=old", nil, key("api_key", "new"), "api%5Fkey=old&api_key=new"},
+	} {
+		got = ""
+		res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(),
+			Spec{Method: "GET", URL: srv.URL + "/v1/users" + c.query, Params: c.params, Auth: c.auth, Settings: Settings{EncodeURL: &off}},
+			map[string]string{"n": "20", "k": "limit"}, nil)
+		if res.Error != "" {
+			t.Errorf("%s: %s", c.name, res.Error)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s: sent %q, want %q", c.name, got, c.want)
+		}
+		if !strings.HasSuffix(res.URL, "?"+c.want) {
+			t.Errorf("%s: reported URL %q, want query %q", c.name, res.URL, c.want)
+		}
+	}
+
+	// A JWT in the query: its own key is replaced, the rest stays as written.
+	got = ""
+	res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(),
+		Spec{Method: "GET", URL: srv.URL + "/v1/users?q=a%20b&token=old&x=1%262", Settings: Settings{EncodeURL: &off},
+			Auth: Auth{Type: "jwt", In: "query", Key: "token", Secret: "s3cret-key", Payload: `{"sub":"1"}`}},
+		map[string]string{}, nil)
+	if res.Error != "" {
+		t.Fatal(res.Error)
+	}
+	parts := strings.Split(got, "&")
+	if len(parts) != 3 || parts[0] != "q=a%20b" || parts[2] != "x=1%262" || !strings.HasPrefix(parts[1], "token=ey") {
+		t.Errorf("JWT: sent %q", got)
+	}
+}
+
+// With Encode URL off, a URL that can't be sent as written is an error that
+// names the character and the setting; nothing malformed goes out.
+func TestEncodeURLOffRefusesWhatCannotBeSentAsWritten(t *testing.T) {
+	sent := 0
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent++
+		got = r.URL.RawQuery
+	}))
+	defer srv.Close()
+	on := func(k, v string) KV { return KV{Key: k, Value: v, Enabled: true} }
+	off := false
+	for _, c := range []struct {
+		name, rest string
+		params     []KV
+		auth       Auth
+		want       []string
+	}{
+		{"space in the query", "/s?q=a b", nil, Auth{}, []string{"a space", "(%20)"}},
+		{"space in the path", "/a b", nil, Auth{}, []string{"a space"}},
+		{"space in a row", "/s", []KV{on("q", "a b")}, Auth{}, []string{"a space"}},
+		{"space from a variable", "/s?q={{v}}", nil, Auth{}, []string{"a space"}},
+		{"non-ASCII in a row", "/s", []KV{on("q", "café")}, Auth{}, []string{"the character é", "(%C3%A9)"}},
+		{"non-ASCII in the path", "/café", nil, Auth{}, []string{"the character é"}},
+		{"tab in the query", "/s?q=a\tb", nil, Auth{}, []string{`a control character (\t)`, "(%09)"}},
+		{"newline in the path", "/s\nx", nil, Auth{}, []string{"a control character"}},
+		{"# from a row", "/s", []KV{on("q", "a#b")}, Auth{}, []string{"the character #", "(%23)"}},
+		{"quote in the query", "/s?q=\"a\"", nil, Auth{}, []string{`the character " in it`, "(%22)"}},
+		{"angle bracket in a row", "/s", []KV{on("q", "<a>")}, Auth{}, []string{"the character <"}},
+		{"apostrophe in the query", "/s?q='a'", nil, Auth{}, []string{"the character '", "(%27)"}},
+		{"space in the API key's name", "/s", nil, Auth{Type: "apikey", In: "query", Key: "api key", Value: "x"}, []string{"a space"}},
+		{"space in the JWT's key", "/s", nil, Auth{Type: "jwt", In: "query", Key: "to ken", Secret: "s3cret-key", Payload: `{"sub":"1"}`}, []string{"a space"}},
+	} {
+		res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(),
+			Spec{Method: "GET", URL: srv.URL + c.rest, Params: c.params, Auth: c.auth, Settings: Settings{EncodeURL: &off}},
+			map[string]string{"v": "a b"}, nil)
+		for _, want := range append(c.want, `"Encode URL automatically" is off`, "turn the setting on") {
+			if !strings.Contains(res.Error, want) {
+				t.Errorf("%s: error %q, want it to say %q", c.name, res.Error, want)
+			}
+		}
+		if res.Status != 0 || res.ReqHeaders == nil {
+			t.Errorf("%s: status %d, headers %v", c.name, res.Status, res.ReqHeaders)
+		}
+		if strings.Contains(res.URL, "=ey") {
+			t.Errorf("%s: the reported URL shows the token: %q", c.name, res.URL)
+		}
+	}
+	if sent != 0 {
+		t.Errorf("%d requests went out, want none", sent)
+	}
+
+	// A # typed in the URL starts the fragment, as always; it isn't an error.
+	res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(),
+		Spec{Method: "GET", URL: srv.URL + "/s?q=a%20b#top one", Settings: Settings{EncodeURL: &off}}, map[string]string{}, nil)
+	if res.Error != "" || got != "q=a%20b" {
+		t.Errorf("fragment: error %q, sent %q", res.Error, got)
+	}
+	// The same request goes out once the setting is back on.
+	res = (&Runner{AllowPrivateNetwork: true}).Send(context.Background(),
+		Spec{Method: "GET", URL: srv.URL + "/s?q=a b", Params: []KV{on("r", "c d")}}, map[string]string{}, nil)
+	if res.Error != "" || got != "q=a%20b&r=c+d" {
+		t.Errorf("setting on: error %q, sent %q", res.Error, got)
 	}
 }
