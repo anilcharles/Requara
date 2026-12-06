@@ -1,0 +1,79 @@
+name: Roll back stable
+
+# Points the stable channel back at an earlier stable version:
+#   gh workflow run rollback-stable.yml -f version=0.8.1
+#
+#   - ghcr.io/<owner>/<repo>:latest is pointed at the image X.Y.Z;
+#   - server-vX.Y.Z becomes the Latest release;
+#   - desktop: the update check offers the newest desktop release that is not a
+#     pre-release, so newer stable desktop releases are marked pre-release
+#     (kept, not deleted; mark them stable again to undo).
+# Nothing is deleted. Runs in the "production" environment: the owner approves.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Earlier stable version to go back to, e.g. 0.8.1
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: stable-channel
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    runs-on: [self-hosted, speklo]
+    environment: production
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check the version
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must look like 1.2.3 (a stable version)"; exit 1; }
+          state=$(gh release view "server-v$VERSION" -R "$REPO" --json isDraft,isPrerelease -q '"\(.isDraft) \(.isPrerelease)"') \
+            || { echo "::error::release server-v$VERSION does not exist"; exit 1; }
+          [ "$state" = "false false" ] || { echo "::error::server-v$VERSION is a draft or pre-release"; exit 1; }
+          image="ghcr.io/$(echo "$REPO" | tr '[:upper:]' '[:lower:]')"
+          docker buildx imagetools inspect "$image:$VERSION" >/dev/null || { echo "::error::no image $image:$VERSION"; exit 1; }
+      - name: Point :latest and Latest at it
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/$(echo "$REPO" | tr '[:upper:]' '[:lower:]')"
+          docker buildx imagetools create -t "$image:latest" "$image:$VERSION"
+          docker buildx imagetools inspect "$image:latest"
+          gh release edit "server-v$VERSION" -R "$REPO" --latest
+      - name: Hide newer stable desktop releases from the update check
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release list -R "$REPO" --limit 100 --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' \
+            | { grep -E '^desktop-v[0-9]+\.[0-9]+\.[0-9]+$' || true; } \
+            | while read -r tag; do
+                v="${tag#desktop-v}"
+                newest=$(printf '%s\n%s\n' "$v" "$VERSION" | sort -V | tail -1)
+                if [ "$v" != "$VERSION" ] && [ "$newest" = "$v" ]; then
+                  echo "Marking $tag pre-release"
+                  gh release edit "$tag" -R "$REPO" --prerelease --latest=false
+                fi
+              done
