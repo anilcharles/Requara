@@ -261,6 +261,18 @@ func SyncRequests(ctx context.Context, tx pgx.Tx, ws, apiID string, doc *openapi
 	return nil
 }
 
+// The largest spec file an import takes.
+const maxImportFile = 10 << 20
+
+// The largest multipart body an import reads: the file, plus 1 MB for what
+// the form adds around it (the boundary lines, the part's headers, and any
+// other small fields a client sends along). ParseMultipartForm's own argument
+// is only how much it keeps in memory; without this cap it reads a body of any
+// size and writes the rest to temporary files.
+const maxImportBody = maxImportFile + 1<<20
+
+const importTooLarge = "Upload a file up to 10 MB"
+
 // importAPI takes an uploaded file (multipart "file") or {"url": "..."}.
 func (s *Server) importAPI(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
@@ -270,23 +282,36 @@ func (s *Server) importAPI(w http.ResponseWriter, r *http.Request) {
 	var data []byte
 	var err error
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
-		if err := r.ParseMultipartForm(10 << 20); err != nil {
-			httpError(w, http.StatusBadRequest, "Upload a file up to 10 MB")
+		r.Body = http.MaxBytesReader(w, r.Body, maxImportBody)
+		if err := r.ParseMultipartForm(maxImportFile); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				httpError(w, http.StatusRequestEntityTooLarge, importTooLarge)
+				return
+			}
+			httpError(w, http.StatusBadRequest, importTooLarge)
 			return
 		}
-		f, _, ferr := r.FormFile("file")
+		// Parts that went to temporary files are removed when the import ends.
+		defer r.MultipartForm.RemoveAll()
+		f, fh, ferr := r.FormFile("file")
 		if ferr != nil {
 			httpError(w, http.StatusBadRequest, "Choose a file to import")
 			return
 		}
 		defer f.Close()
-		data, err = io.ReadAll(io.LimitReader(f, 10<<20))
+		// A file over the limit is refused, never cut short and parsed.
+		if fh.Size > maxImportFile {
+			httpError(w, http.StatusRequestEntityTooLarge, importTooLarge)
+			return
+		}
+		data, err = io.ReadAll(f)
 	} else {
 		var in struct{ URL string }
 		if !readJSON(w, r, &in) {
 			return
 		}
-		data, err = s.runner.Fetch(r.Context(), strings.TrimSpace(in.URL), 10<<20)
+		data, err = s.runner.Fetch(r.Context(), strings.TrimSpace(in.URL), maxImportFile)
 	}
 	if err != nil {
 		httpError(w, http.StatusBadRequest, "Couldn't read the spec: "+err.Error())
