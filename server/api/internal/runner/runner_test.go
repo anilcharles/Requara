@@ -106,7 +106,7 @@ func TestParamsAlreadyInURLAreSentOnce(t *testing.T) {
 		{"repeated in the rows only", "", []KV{on("tag", "a"), on("tag", "a")}, "tag=a&tag=a", Settings{}},
 		{"repeated in the URL only", "?tag=a&tag=a", nil, "tag=a&tag=a", Settings{}},
 		{"one of two rows is in the URL", "?limit=20", []KV{on("limit", "20"), on("page", "2")}, "limit=20&page=2", Settings{}},
-		{"percent-encoded in the URL, plain in the row", "?q=a%20b", []KV{on("q", "a b")}, "q=a+b", Settings{}},
+		{"percent-encoded in the URL, plain in the row", "?q=a%20b", []KV{on("q", "a b")}, "q=a%20b", Settings{}},
 		{"once in the URL, twice in the rows", "?limit=20", []KV{on("limit", "20"), on("limit", "20")}, "limit=20", Settings{}},
 		{"URL with a fragment", "?limit=20#top", []KV{on("limit", "20")}, "limit=20", Settings{}},
 		{"fragment and a new row", "?limit=20#top", []KV{on("page", "2")}, "limit=20&page=2", Settings{}},
@@ -127,5 +127,69 @@ func TestParamsAlreadyInURLAreSentOnce(t *testing.T) {
 		if reported, _, _ := strings.Cut(res.URL, "#"); !strings.HasSuffix(reported, "?"+c.want) {
 			t.Errorf("%s: reported URL %q, want query %q", c.name, res.URL, c.want)
 		}
+	}
+}
+
+// The query typed in the URL goes out as typed: nothing dropped, sorted or
+// re-encoded. Params rows follow it; a query API key or JWT replaces its own
+// key only.
+func TestQueryIsSentAsTyped(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.URL.RawQuery
+	}))
+	defer srv.Close()
+	on := func(k, v string) KV { return KV{Key: k, Value: v, Enabled: true} }
+	key := func(k, v string) Auth { return Auth{Type: "apikey", In: "query", Key: k, Value: v} }
+	for _, c := range []struct {
+		name, query string
+		params      []KV
+		auth        Auth
+		want        string
+	}{
+		{"invalid percent-encoding", "?a=%zz&b=1", nil, Auth{}, "a=%zz&b=1"},
+		{"semicolon", "?a=1;b=2&c=3", nil, Auth{}, "a=1;b=2&c=3"},
+		{"order", "?b=2&a=1", nil, Auth{}, "b=2&a=1"},
+		{"encoding", "?q=a%20b", nil, Auth{}, "q=a%20b"},
+		{"no value", "?flag", nil, Auth{}, "flag"},
+		{"plus, slash and colon", "?q=a+b&next=/x:y&e=%2f", nil, Auth{}, "q=a+b&next=/x:y&e=%2f"},
+		{"empty pairs", "?a=1&&b=2&", nil, Auth{}, "a=1&&b=2&"},
+		{"variables", "?z={{n}}&{{k}}=1", nil, Auth{}, "z=20&limit=1"},
+		{"a space and non-ASCII can't be sent as they are", "?q=a b&c=é", nil, Auth{}, "q=a%20b&c=%C3%A9"},
+		{"rows follow, encoded, in row order", "?b=2&a=%zz", []KV{on("z", "x y"), on("c", "1&2")}, Auth{}, "b=2&a=%zz&z=x+y&c=1%262"},
+		{"row the URL carries is sent once", "?b=2&flag&a=1", []KV{on("a", "1"), on("flag", ""), on("b", "3")}, Auth{}, "b=2&flag&a=1&b=3"},
+		{"row after a trailing &", "?a=1&", []KV{on("b", "2")}, Auth{}, "a=1&b=2"},
+		{"API key is added last", "?b=2&a=%zz&flag", nil, key("api_key", "s 1"), "b=2&a=%zz&flag&api_key=s+1"},
+		{"API key replaces its key in place", "?b=2&api_key=old&a=%zz&api_key=older", nil, key("api_key", "new"), "b=2&api_key=new&a=%zz"},
+		{"API key after rows", "?b=2;c&a=1", []KV{on("z", "9")}, key("{{k}}", "{{n}}"), "b=2;c&a=1&z=9&limit=20"},
+		{"API key replaces a row", "?b=2", []KV{on("api_key", "old")}, key("api_key", "new"), "b=2&api_key=new"},
+	} {
+		got = ""
+		res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(),
+			Spec{Method: "GET", URL: srv.URL + "/v1/users" + c.query, Params: c.params, Auth: c.auth},
+			map[string]string{"n": "20", "k": "limit"}, nil)
+		if res.Error != "" {
+			t.Errorf("%s: %s", c.name, res.Error)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s: sent %q, want %q", c.name, got, c.want)
+		}
+		if !strings.HasSuffix(res.URL, "?"+c.want) {
+			t.Errorf("%s: reported URL %q, want query %q", c.name, res.URL, c.want)
+		}
+	}
+
+	// A JWT in the query: its own key is replaced, the rest stays.
+	got = ""
+	res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(),
+		Spec{Method: "GET", URL: srv.URL + "/v1/users?b=2&token=old&a=%zz", Auth: Auth{Type: "jwt", In: "query", Key: "token", Secret: "s3cret-key", Payload: `{"sub":"1"}`}},
+		map[string]string{}, nil)
+	if res.Error != "" {
+		t.Fatal(res.Error)
+	}
+	parts := strings.Split(got, "&")
+	if len(parts) != 3 || parts[0] != "b=2" || parts[2] != "a=%zz" || !strings.HasPrefix(parts[1], "token=ey") {
+		t.Errorf("JWT: sent %q", got)
 	}
 }
