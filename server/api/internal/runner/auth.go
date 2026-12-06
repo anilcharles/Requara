@@ -290,6 +290,89 @@ func awsEscape(s string) string {
 	return strings.ReplaceAll(url.QueryEscape(s), "+", "%20")
 }
 
+// awsCanonicalQuery is the SigV4 canonical query for the query that is sent
+// (the URL's raw query, byte for byte what goes on the request line). Every
+// pair on the wire is in it: Go's URL.Query() can't be used, because it drops
+// pairs with invalid percent-encoding (a=%zz) or a semicolon (a=1;b=2), which
+// are sent all the same.
+//
+// The rules are AWS's: split on & only, a name without = gets an empty value,
+// each name and value is URI-encoded (RFC 3986 unreserved characters kept,
+// the rest as uppercase %XX, a space as %20), and the pairs are sorted by
+// encoded name, then by encoded value.
+//
+// AWS signs what the service reads, so each name and value is first read the
+// way a server reads it from the wire, then encoded once (a%20b stays a%20b,
+// it doesn't become a%2520b). The reading chosen where the wire is unclear:
+//   - A % that doesn't start a valid escape (%zz) is a plain percent sign and
+//     is signed as %25 (a=%zz signs as a=%25zz). Servers that accept such a
+//     query read it that way; one that refuses it rejects the request whatever
+//     the signature says.
+//   - A semicolon is an ordinary character of its name or value, signed as
+//     %3B (a=1;c=2 is one pair, a = "1;c=2"). AWS splits on & only, and the
+//     WHATWG URL standard and Go (since 1.17) no longer split on ; either.
+//   - A + is a space (%20), the form reading AWS's own SDKs sign with; a
+//     literal plus is written %2B.
+//   - An empty pair (a=1&&b=2, or a trailing &) names no parameter, so it is
+//     not signed.
+func awsCanonicalQuery(raw string) string {
+	var pairs []string
+	for _, pair := range strings.Split(raw, "&") {
+		if pair == "" {
+			continue
+		}
+		k, v, _ := strings.Cut(pair, "=")
+		pairs = append(pairs, awsEscape(awsQueryDecode(k))+"="+awsEscape(awsQueryDecode(v)))
+	}
+	// Names and values are compared apart: sorting the joined "name=value"
+	// text would put a=1 after a-b=1, because "=" sorts after "-".
+	sort.Slice(pairs, func(i, j int) bool {
+		ki, vi, _ := strings.Cut(pairs[i], "=")
+		kj, vj, _ := strings.Cut(pairs[j], "=")
+		if ki != kj {
+			return ki < kj
+		}
+		return vi < vj
+	})
+	return strings.Join(pairs, "&")
+}
+
+// awsQueryDecode reads one name or value of a sent query: %XX is the byte it
+// stands for, + is a space, and a % that doesn't start a valid escape is
+// itself.
+func awsQueryDecode(s string) string {
+	if !strings.ContainsAny(s, "%+") {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		switch c := s[i]; {
+		case c == '+':
+			b.WriteByte(' ')
+		case c == '%' && i+2 < len(s) && isHex(s[i+1]) && isHex(s[i+2]):
+			b.WriteByte(unhex(s[i+1])<<4 | unhex(s[i+2]))
+			i += 2
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+func isHex(c byte) bool {
+	return '0' <= c && c <= '9' || 'a' <= c && c <= 'f' || 'A' <= c && c <= 'F'
+}
+
+func unhex(c byte) byte {
+	switch {
+	case c >= 'a':
+		return c - 'a' + 10
+	case c >= 'A':
+		return c - 'A' + 10
+	}
+	return c - '0'
+}
+
 // signAWS adds AWS SigV4 headers to req (body is the exact payload).
 func signAWS(req *http.Request, body []byte, accessKey, secretKey, sessionToken, region, service string, now time.Time) {
 	amzDate := now.UTC().Format("20060102T150405Z")
@@ -317,26 +400,11 @@ func signAWS(req *http.Request, body []byte, accessKey, secretKey, sessionToken,
 		canonHeaders.WriteString(n + ":" + strings.TrimSpace(values[n]) + "\n")
 	}
 	signed := strings.Join(names, ";")
-	// Canonical query: sorted, AWS-escaped.
-	q := req.URL.Query()
-	keys := make([]string, 0, len(q))
-	for k := range q {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var pairs []string
-	for _, k := range keys {
-		vs := append([]string(nil), q[k]...)
-		sort.Strings(vs)
-		for _, v := range vs {
-			pairs = append(pairs, awsEscape(k)+"="+awsEscape(v))
-		}
-	}
 	path := req.URL.EscapedPath()
 	if path == "" {
 		path = "/"
 	}
-	canonical := strings.Join([]string{req.Method, path, strings.Join(pairs, "&"), canonHeaders.String(), signed, payloadHash}, "\n")
+	canonical := strings.Join([]string{req.Method, path, awsCanonicalQuery(req.URL.RawQuery), canonHeaders.String(), signed, payloadHash}, "\n")
 	scope := day + "/" + region + "/" + service + "/aws4_request"
 	toSign := "AWS4-HMAC-SHA256\n" + amzDate + "\n" + scope + "\n" + sha256Hex([]byte(canonical))
 	key := hmacSHA256(hmacSHA256(hmacSHA256(hmacSHA256([]byte("AWS4"+secretKey), day), region), service), "aws4_request")
