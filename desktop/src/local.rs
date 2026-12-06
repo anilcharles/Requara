@@ -877,6 +877,7 @@ pub fn shell_method(m: &str) -> String {
 /// key that goes in the query add nothing here.
 pub fn auth_headers(auth: &Auth) -> Vec<(String, String)> {
     match auth.kind.as_str() {
+        "bearer" if auth.token.is_empty() => vec![],
         "bearer" => vec![("Authorization".into(), format!("Bearer {}", auth.token))],
         "basic" => vec![(
             "Authorization".into(),
@@ -1195,6 +1196,19 @@ mod tests {
             assert!(seen.headers("x-key").is_empty(), "{kind}");
             assert_eq!(seen.target, "/things", "{kind}");
         }
+    }
+
+    #[test]
+    fn empty_bearer_token_adds_no_code_header() {
+        assert!(auth_headers(&auth("bearer")).is_empty());
+        let a = Auth {
+            token: "t".into(),
+            ..auth("bearer")
+        };
+        assert_eq!(
+            auth_headers(&a),
+            vec![("Authorization".into(), "Bearer t".into())]
+        );
     }
 
     #[test]

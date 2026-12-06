@@ -52,7 +52,7 @@ function parts(req: RequestDoc) {
   }
   const headers: [string, string][] = r.headers.filter((h) => h.enabled && h.key).map((h) => [h.key, h.value]);
   const a = r.auth;
-  if (a.type === "bearer") headers.push(["Authorization", `Bearer ${a.token ?? ""}`]);
+  if (a.type === "bearer" && a.token) headers.push(["Authorization", `Bearer ${a.token ?? ""}`]);
   if (a.type === "basic") headers.push(["Authorization", `Basic <base64 of ${a.username ?? ""}:${a.password ? "…" : ""}>`]);
   // In the query the server sets the key even when it is empty (?=value);
   // a header needs a name.

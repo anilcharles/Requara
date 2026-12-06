@@ -20,7 +20,7 @@
       "note": "#61 #178",
       "request": {
         "method": "GET",
-        "url": "http://api.example.test/v1/users?q=a b&c=é"
+        "url": "http://api.example.test/v1/users?q=a b&c=\u00e9"
       },
       "send": {
         "url": "http://api.example.test/v1/users?q=a%20b&c=%C3%A9"
@@ -328,13 +328,13 @@
         "headers": [
           [
             "Authorization",
-            "Basic <base64 of ann:…>"
+            "Basic <base64 of ann:\u2026>"
           ]
         ]
       }
     },
     {
-      "name": "an empty bearer token still sends the header, as the server does",
+      "name": "an empty bearer token adds no Authorization header",
       "note": "#162",
       "request": {
         "method": "GET",
@@ -346,21 +346,11 @@
       },
       "send": {
         "url": "http://api.example.test/v1/users",
-        "headers": [
-          [
-            "Authorization",
-            "Bearer"
-          ]
-        ]
+        "headers": []
       },
       "curl": {
         "url": "http://api.example.test/v1/users",
-        "headers": [
-          [
-            "Authorization",
-            "Bearer "
-          ]
-        ]
+        "headers": []
       }
     }
   ]

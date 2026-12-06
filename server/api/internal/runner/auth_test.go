@@ -266,6 +266,11 @@ func TestAuthAfterPreRequestScript(t *testing.T) {
 	if res.Body != "Bearer from-script|" {
 		t.Fatalf("bearer: %q %s", res.Body, res.Error)
 	}
+	// An empty bearer token sends no Authorization header (#162).
+	res = send(t, Spec{Method: "GET", URL: srv.URL, Auth: Auth{Type: "bearer", Token: ""}}, nil)
+	if res.Body != "|" {
+		t.Fatalf("empty bearer: %q %s", res.Body, res.Error)
+	}
 	res = send(t, Spec{Method: "GET", URL: srv.URL, Auth: Auth{Type: "apikey", Key: "k", Value: "{{v}}", In: "query"}, PreScript: `env.set("v", "42")`}, nil)
 	if res.Body != "|42" {
 		t.Fatalf("api key in query: %q", res.Body)
