@@ -32,7 +32,10 @@ function parts(r: RequestDoc) {
     const qs = rows
       .filter((p) => !inUrl.some(([k, v]) => k === p.key && v === p.value))
       .map((p) => `${queryEscape(p.key)}=${queryEscape(p.value)}`);
-    url = base + (qs.length ? (queryAt < 0 ? "?" : "&") + qs.join("&") : "");
+    // The URL's own query is shown as it is sent: only what can't go on the
+    // request line is percent-encoded.
+    const typed = queryAt < 0 ? base : base.slice(0, queryAt + 1) + wireQuery(base.slice(queryAt + 1));
+    url = typed + (qs.length ? (queryAt < 0 ? "?" : "&") + qs.join("&") : "");
   } else {
     const typed = queryAt < 0 ? "" : base.slice(queryAt + 1);
     const written = typed.split("&");
@@ -98,6 +101,28 @@ function queryEscape(s: string): string {
         : encodeURIComponent(part.replace(LONE_SURROGATE, "\uFFFD"))
             .replace(/%20/g, "+")
             .replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`),
+    )
+    .join("");
+}
+
+// The bytes of a typed query the server percent-encodes before sending: the
+// same list as needsEncoding in server/api/internal/runner/runner.go (spaces,
+// control characters, anything outside ASCII, and " < > ').
+const needsEncoding = (c: number) => c <= 0x20 || c >= 0x7f || c === 0x22 || c === 0x3c || c === 0x3e || c === 0x27;
+
+// Shows a typed query as the server sends it (wireQuery in runner.go): only
+// the bytes above become %XX, as UTF-8; everything else, valid
+// percent-encoding or not, stays as typed. A {{variable}} is kept readable:
+// the server fills it in first. Half of a surrogate pair is encoded as U+FFFD,
+// which is how the server reads it.
+function wireQuery(s: string): string {
+  const utf8 = new TextEncoder();
+  return s
+    .split(VARIABLE)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : Array.from(utf8.encode(part), (c) => (needsEncoding(c) ? `%${c.toString(16).toUpperCase().padStart(2, "0")}` : String.fromCharCode(c))).join(""),
     )
     .join("");
 }

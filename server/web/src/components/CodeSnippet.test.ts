@@ -347,6 +347,82 @@ describe.each(LANGS)("snippet JWT in the query (%s)", (lang) => {
   });
 });
 
+// With "Encode URL automatically" on, the server percent-encodes what can't go on the request
+// line in the query typed in the URL (wireQuery and needsEncoding in runner.go) and leaves the
+// rest byte for byte, so the snippet shows it that way (#178).
+describe.each(LANGS)("snippet: the URL's own query as it is sent (%s)", (lang) => {
+  // The URL the code means: in JavaScript, Python and Go it is a string literal, where a
+  // backslash or a double quote left as typed is written with a backslash.
+  const quoted = { fetch: /fetch\(("(?:[^"\\]|\\.)*")/, python: /^url = ("(?:[^"\\]|\\.)*")/m, go: /http\.NewRequest\("\w+", ("(?:[^"\\]|\\.)*")/ };
+  const url = (u: string, params: KV[] = [], auth: Auth = { type: "none" }, settings: RequestDoc["settings"] = {}) => {
+    const code = snippet(requestDoc({ url: u, params, auth, settings }), lang);
+    if (lang === "curl" || lang === "httpie") return urlIn(code, lang);
+    const m = quoted[lang].exec(code);
+    if (!m) throw new Error(`no URL found in the ${lang} snippet:\n${code}`);
+    return JSON.parse(m[1]) as string;
+  };
+
+  it("encodes a space and a double quote", () => {
+    expect(url('https://api.example.com/search?q=a b"c')).toBe("https://api.example.com/search?q=a%20b%22c");
+  });
+
+  it("encodes < > and a single quote", () => {
+    expect(url("https://x.test/s?q=<b>it's</b>")).toBe("https://x.test/s?q=%3Cb%3Eit%27s%3C/b%3E");
+  });
+
+  it("encodes a character outside ASCII as its UTF-8 bytes", () => {
+    expect(url("https://x.test/s?q=café&e=😀")).toBe("https://x.test/s?q=caf%C3%A9&e=%F0%9F%98%80");
+    // Half of a surrogate pair reaches the server as U+FFFD.
+    expect(url("https://x.test/s?q=a\uD83Db")).toBe("https://x.test/s?q=a%EF%BF%BDb");
+  });
+
+  it("encodes a tab and other control characters", () => {
+    expect(url("https://x.test/s?q=a\tb&c=\u0001\u007f\n\r\u0000")).toBe("https://x.test/s?q=a%09b&c=%01%7F%0A%0D%00");
+  });
+
+  it("encodes exactly the bytes needsEncoding lists in runner.go, and no other", () => {
+    // func needsEncoding(c byte) bool { return c <= ' ' || c >= 0x7f || c == '"' || c == '<' || c == '>' || c == '\'' }
+    const listed = (c: number) => c <= 0x20 || c >= 0x7f || c === 0x22 || c === 0x3c || c === 0x3e || c === 0x27;
+    for (let c = 0; c < 0x80; c++) {
+      const ch = String.fromCharCode(c);
+      if (ch === "#") continue; // starts the fragment
+      const hex = `%${c.toString(16).toUpperCase().padStart(2, "0")}`;
+      expect(url(`https://x.test/s?k=a${ch}b`), `byte 0x${c.toString(16)}`).toBe(`https://x.test/s?k=a${listed(c) ? hex : ch}b`);
+    }
+  });
+
+  it("keeps valid percent-encoding, : / + and everything else as typed", () => {
+    const typed = "https://x.test/s?q=a%20b+c&u=http://y.test/p?x&t=a:b,c;d@e!$*()[]{}|\\^`~&pct=100%&bad=%zz&&flag&=v";
+    expect(url(typed)).toBe(typed);
+  });
+
+  it("leaves a {{variable}} readable, spaces inside it too", () => {
+    expect(url("https://x.test/s?q={{ term }} x&n={{n}}")).toBe("https://x.test/s?q={{ term }}%20x&n={{n}}");
+  });
+
+  it("leaves the part before the query as typed", () => {
+    expect(url("{{base_url}}/a b/c?q=a b")).toBe("{{base_url}}/a b/c?q=a%20b");
+    expect(url("https://x.test/a b")).toBe("https://x.test/a b");
+  });
+
+  it("adds rows after it, and writes a row the URL already has once", () => {
+    expect(url('https://x.test/s?q=a b"c', [kv("q", 'a b"c'), kv("role", "site admin")])).toBe("https://x.test/s?q=a%20b%22c&role=site+admin");
+  });
+
+  it("puts a query API key where the typed key is, compared decoded", () => {
+    const auth: Auth = { type: "apikey", in: "query", key: "api key", value: "new" };
+    expect(url("https://x.test/s?q=a b&api key=old&p=é", [], auth)).toBe("https://x.test/s?q=a%20b&api+key=new&p=%C3%A9");
+  });
+
+  it("puts the fragment back last, as typed", () => {
+    expect(url("https://x.test/s?q=a b#se c?x=y z", [kv("r", "1")])).toBe("https://x.test/s?q=a%20b&r=1#se c?x=y z");
+  });
+
+  it("with Encode URL off, keeps the query as typed", () => {
+    expect(url('https://x.test/s?q=a b"c', [], { type: "none" }, { encodeURL: false })).toBe('https://x.test/s?q=a b"c');
+  });
+});
+
 // With "Encode URL automatically" off the server sends Params rows and query auth as written
 // (runner.Send: k+"="+v, compared with queryHasWritten), so the snippet does too (#177).
 describe.each(LANGS)("snippet with Encode URL off (%s)", (lang) => {
