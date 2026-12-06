@@ -3,7 +3,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Divider, Form, Input, Layout, Modal, Radio, Segmented, Table, theme, Typography, Upload } from "../ui/kit";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { api, get, post, type ApiSummary, type Collection } from "../api";
+import { api, ApiError, get, post, type ApiSummary, type Collection } from "../api";
+import { importFileError } from "./apiImport";
 import { Dot, PageHeader } from "../components/bits";
 import { compactNumber, timeAgo } from "../lib";
 
@@ -208,6 +209,9 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
   const run = useMutation({
     mutationFn: async () => {
       if (file) {
+        // Checked here: the server stops reading a much larger upload early, and the browser may then report a network error instead of its answer.
+        const tooLarge = importFileError(file);
+        if (tooLarge) throw new ApiError(413, tooLarge);
         const fd = new FormData();
         fd.append("file", file);
         return api<{ id: string; name: string; operations: number }>("/api/apis/import", { method: "POST", body: fd });
