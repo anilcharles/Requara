@@ -1305,6 +1305,7 @@ mod tests {
                         content_type: instance.content_type,
                         body: instance.body.clone(),
                         location: None,
+                        challenge: None,
                     }
                 }
             });
@@ -1352,6 +1353,7 @@ mod tests {
             content_type,
             body: body.into(),
             location: None,
+            challenge: None,
         });
         Client::new(&server.url, Some("t".into()))
             .unwrap()

@@ -2719,6 +2719,30 @@ mod tests {
         // No key name: nothing is added.
         d.auth.key.clear();
         assert_eq!(headers_of(&d), "curl -X GET 'https://x.test/ping?x=1'");
+
+        // AWS Signature and Digest are signed or answered when sending: the
+        // web's snippets add no header for them, and no secret is written.
+        d.url = "https://x.test/ping".into();
+        d.auth = crate::local::Auth {
+            kind: "awsv4".into(),
+            access_key: "AKID".into(),
+            secret_key: "hunter2".into(),
+            session_token: "tok".into(),
+            region: "us-east-1".into(),
+            service: "execute-api".into(),
+            ..Default::default()
+        };
+        assert_eq!(headers_of(&d), "curl -X GET 'https://x.test/ping'");
+        d.auth = crate::local::Auth {
+            kind: "digest".into(),
+            username: "alex".into(),
+            password: "hunter2".into(),
+            ..Default::default()
+        };
+        assert_eq!(headers_of(&d), "curl -X GET 'https://x.test/ping'");
+        for lang in Lang::ALL {
+            assert!(!snippet(&d, lang).contains("hunter2"), "{}", lang.label());
+        }
     }
 
     #[test]

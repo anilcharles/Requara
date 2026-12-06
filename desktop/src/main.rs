@@ -12,6 +12,7 @@ mod auth;
 mod local;
 mod oauth;
 mod settings;
+mod sigauth;
 #[cfg(test)]
 mod testutil;
 mod time;

@@ -18,7 +18,7 @@ pub const BODY_MODES: [(&str, &str); 5] = [
     ("raw", "Raw"),
     ("graphql", "GraphQL"),
 ];
-pub const AUTH_TYPES: [(&str, &str); 7] = [
+pub const AUTH_TYPES: [(&str, &str); 9] = [
     ("inherit", "Inherit from environment ({{secret_key}})"),
     ("none", "No auth"),
     ("bearer", "Bearer token"),
@@ -26,6 +26,8 @@ pub const AUTH_TYPES: [(&str, &str); 7] = [
     ("apikey", "API key"),
     ("oauth2", "OAuth 2.0"),
     ("jwt", "JWT bearer"),
+    ("awsv4", "AWS Signature"),
+    ("digest", "Digest auth"),
 ];
 
 /// The OAuth 2.0 grant types, as the web's Auth tab names them.
@@ -64,12 +66,12 @@ pub struct Kv {
 }
 
 /// A request's auth, with the server's field names (runner.Auth in
-/// server/api/internal/runner/runner.go). Fields of types the desktop doesn't
-/// edit (AWS Signature, Digest) stay in `extra` and are saved back unchanged.
+/// server/api/internal/runner/runner.go). Fields the desktop doesn't know
+/// stay in `extra` and are saved back unchanged.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Auth {
-    /// inherit | none | bearer | basic | apikey | oauth2 | jwt
+    /// inherit | none | bearer | basic | apikey | oauth2 | jwt | awsv4 | digest
     #[serde(rename = "type", default)]
     pub kind: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -124,6 +126,18 @@ pub struct Auth {
     /// Bearer when empty.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub header_prefix: String,
+
+    /// AWS Signature v4.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub access_key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub secret_key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub session_token: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub region: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub service: String,
 
     #[serde(flatten)]
     pub extra: serde_json::Map<String, serde_json::Value>,
@@ -812,33 +826,48 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
         builder = builder.danger_accept_invalid_certs(true);
     }
     let client = builder.build()?;
-    let mut rb = client.request(method.clone(), url.clone());
-    let mut has_content_type = false;
-    for h in req
-        .headers
-        .iter()
-        .filter(|h| h.enabled && !h.key.is_empty())
-    {
-        has_content_type |= h.key.eq_ignore_ascii_case("content-type");
-        rb = rb.header(&h.key, &h.value);
-    }
-    match req.auth.kind.as_str() {
-        "bearer" if !req.auth.token.is_empty() => rb = rb.bearer_auth(&req.auth.token),
-        "basic" => rb = rb.basic_auth(&req.auth.username, Some(&req.auth.password)),
-        "apikey" if req.auth.location != "query" && !req.auth.key.is_empty() => {
-            rb = rb.header(&req.auth.key, &req.auth.value)
-        }
-        _ => {}
-    }
-    if let Some(value) = authorization {
-        rb = rb.header("Authorization", value);
-    }
     let has_body = req.body_mode != "none"
         && !req.body.is_empty()
         && method != reqwest::Method::GET
         && method != reqwest::Method::HEAD;
+    // The headers in the order they go: the enabled rows, the auth, then a
+    // Content-Type when the body needs one and has none.
+    let mut headers: Vec<(String, String)> = req
+        .headers
+        .iter()
+        .filter(|h| h.enabled && !h.key.is_empty())
+        .map(|h| (h.key.clone(), h.value.clone()))
+        .collect();
+    let has_content_type = headers
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
+    let a = &req.auth;
+    match a.kind.as_str() {
+        "bearer" if !a.token.is_empty() => {
+            headers.push(("Authorization".into(), format!("Bearer {}", a.token)))
+        }
+        "basic" => {
+            use base64::Engine;
+            let pair = format!("{}:{}", a.username, a.password);
+            headers.push((
+                "Authorization".into(),
+                format!(
+                    "Basic {}",
+                    base64::engine::general_purpose::STANDARD.encode(pair)
+                ),
+            ))
+        }
+        "apikey" if a.location != "query" && !a.key.is_empty() => {
+            headers.push((a.key.clone(), a.value.clone()))
+        }
+        _ => {}
+    }
+    if let Some(value) = authorization {
+        headers.push(("Authorization".into(), value));
+    }
+    let mut body = Vec::new();
     if has_body {
-        let (content_type, body) = match req.body_mode.as_str() {
+        let (content_type, text) = match req.body_mode.as_str() {
             "json" => ("application/json", req.body.clone()),
             "graphql" => (
                 "application/json",
@@ -848,13 +877,73 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
             _ => ("text/plain", req.body.clone()),
         };
         if !has_content_type {
-            rb = rb.header("Content-Type", content_type);
+            headers.push(("Content-Type".into(), content_type.into()));
         }
-        rb = rb.body(body);
+        body = text.into_bytes();
     }
+    // AWS Signature: signed over the exact headers and body that go.
+    if a.kind == "awsv4" {
+        let added = crate::sigauth::aws_sign(
+            &crate::sigauth::AwsRequest {
+                method: method.as_str(),
+                url: &url,
+                headers: &headers,
+                body: &body,
+            },
+            &crate::sigauth::AwsKeys {
+                access_key: &a.access_key,
+                secret_key: &a.secret_key,
+                session_token: &a.session_token,
+                region: &a.region,
+                service: &a.service,
+            },
+            &crate::sigauth::amz_now(),
+        );
+        headers.retain(|(k, _)| !added.iter().any(|(n, _)| n.eq_ignore_ascii_case(k)));
+        headers.extend(added);
+    }
+    let build = |extra: Option<&str>| {
+        let mut rb = client.request(method.clone(), url.clone());
+        for (k, v) in &headers {
+            if extra.is_some() && k.eq_ignore_ascii_case("authorization") {
+                continue;
+            }
+            rb = rb.header(k, v);
+        }
+        if let Some(value) = extra {
+            rb = rb.header("Authorization", value);
+        }
+        if has_body {
+            rb = rb.body(body.clone());
+        }
+        rb
+    };
 
     let started = Instant::now();
-    let res = rb.send().with_context(|| format!("Couldn't reach {url}"))?;
+    let mut res = build(None)
+        .send()
+        .with_context(|| format!("Couldn't reach {url}"))?;
+    // HTTP Digest: answer the server's challenge and send again.
+    if a.kind == "digest" && res.status() == reqwest::StatusCode::UNAUTHORIZED {
+        let challenge = res
+            .headers()
+            .get("www-authenticate")
+            .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
+            .unwrap_or_default();
+        let uri = &url[url::Position::BeforePath..url::Position::AfterQuery];
+        let authz = crate::sigauth::digest_authorization(
+            &challenge,
+            method.as_str(),
+            uri,
+            &a.username,
+            &a.password,
+            &crate::sigauth::cnonce(),
+        )?;
+        drop(res);
+        res = build(Some(&authz))
+            .send()
+            .with_context(|| format!("Couldn't reach {url}"))?;
+    }
     let status = res.status();
     let headers: Vec<(String, String)> = res
         .headers()
@@ -1306,6 +1395,122 @@ mod tests {
             assert!(seen.headers("x-key").is_empty(), "{kind}");
             assert_eq!(seen.target, "/things", "{kind}");
         }
+    }
+
+    #[test]
+    fn aws_signature_signs_what_is_sent() {
+        let seen = sent_as(RequestDoc {
+            body_mode: "json".into(),
+            body: "{}".into(),
+            auth: Auth {
+                access_key: "AK".into(),
+                secret_key: "SK".into(),
+                session_token: "ST".into(),
+                region: "us-east-1".into(),
+                service: "execute-api".into(),
+                ..auth("awsv4")
+            },
+            ..post()
+        });
+        let authz = seen.header("authorization").expect("one Authorization");
+        assert!(
+            authz.starts_with("AWS4-HMAC-SHA256 Credential=AK/"),
+            "{authz}"
+        );
+        assert!(authz.contains("/us-east-1/execute-api/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date;x-amz-security-token, Signature="), "{authz}");
+        assert_eq!(seen.header("x-amz-security-token"), Some("ST"));
+        assert_eq!(
+            seen.header("x-amz-content-sha256"),
+            Some("44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a")
+        );
+        assert_eq!(seen.body, "{}");
+        // Recomputed from what arrived, the signature is the same.
+        let url =
+            url::Url::parse(&format!("http://{}/things", seen.header("host").unwrap())).unwrap();
+        let again = crate::sigauth::aws_sign(
+            &crate::sigauth::AwsRequest {
+                method: "POST",
+                url: &url,
+                headers: &[("Content-Type".into(), "application/json".into())],
+                body: b"{}",
+            },
+            &crate::sigauth::AwsKeys {
+                access_key: "AK",
+                secret_key: "SK",
+                session_token: "ST",
+                region: "us-east-1",
+                service: "execute-api",
+            },
+            seen.header("x-amz-date").unwrap(),
+        );
+        assert_eq!(again.last().unwrap().1, authz);
+    }
+
+    /// As TestDigest in server/api/internal/runner/auth_test.go: a 401 with a
+    /// challenge, then the same request with the answer, checked here.
+    #[test]
+    fn digest_answers_the_challenge_and_sends_again() {
+        const CHALLENGE: &str = r#"Digest realm="test", qop="auth", nonce="abc123", opaque="op""#;
+        let server = TestServer::start(|seen| {
+            let Some(a) = seen.header("authorization") else {
+                return Reply {
+                    challenge: Some(CHALLENGE.into()),
+                    ..Reply::text(401, "")
+                };
+            };
+            let cnonce = a
+                .split("cnonce=\"")
+                .nth(1)
+                .unwrap_or("")
+                .trim_end_matches('"');
+            let want = crate::sigauth::digest_authorization(
+                CHALLENGE,
+                &seen.method,
+                &seen.target,
+                "ana",
+                "pw",
+                cnonce,
+            )
+            .unwrap();
+            if a == want {
+                Reply::text(200, "ok")
+            } else {
+                Reply::text(403, "bad")
+            }
+        });
+        let doc = RequestDoc {
+            url: format!("{}/secret?x=1", server.url),
+            body_mode: "raw".into(),
+            body: "hi".into(),
+            auth: Auth {
+                username: "ana".into(),
+                password: "pw".into(),
+                ..auth("digest")
+            },
+            ..post()
+        };
+        let res = send(&doc).unwrap();
+        assert_eq!((res.status, res.body.as_str()), (200, "ok"));
+        let (first, second) = (server.seen(), server.seen());
+        assert!(first.headers("authorization").is_empty());
+        assert_eq!(second.target, "/secret?x=1");
+        assert_eq!(second.body, "hi");
+        assert!(
+            second
+                .header("authorization")
+                .unwrap()
+                .contains(r#"uri="/secret?x=1""#)
+        );
+
+        // No Digest challenge: the send says so.
+        let plain = TestServer::start(|_| Reply::text(401, ""));
+        let err = send(&RequestDoc {
+            url: format!("{}/x", plain.url),
+            ..doc
+        })
+        .unwrap_err()
+        .to_string();
+        assert!(err.contains("didn't offer Digest"), "{err}");
     }
 
     #[test]

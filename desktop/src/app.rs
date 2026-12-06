@@ -386,6 +386,12 @@ struct Editor {
     auth_secret: Entity<InputState>,
     auth_payload: Entity<TextareaState>,
     auth_prefix: Entity<InputState>,
+    /// AWS Signature (Digest uses auth_user and auth_pass).
+    auth_access_key: Entity<InputState>,
+    auth_secret_key: Entity<InputState>,
+    auth_session_token: Entity<InputState>,
+    auth_region: Entity<InputState>,
+    auth_service: Entity<InputState>,
     body_mode: String,
     body: Entity<TextareaState>,
     pre: Entity<TextareaState>,
@@ -612,6 +618,17 @@ impl Editor {
                 cx,
             ),
             auth_prefix: text_input("Bearer", &a.header_prefix, s, window, cx),
+            auth_access_key: text_input("{{aws_access_key_id}}", &a.access_key, s, window, cx),
+            auth_secret_key: secret_input(
+                "{{aws_secret_access_key}}",
+                &a.secret_key,
+                s,
+                window,
+                cx,
+            ),
+            auth_session_token: secret_input("", &a.session_token, s, window, cx),
+            auth_region: text_input("us-east-1", &a.region, s, window, cx),
+            auth_service: text_input("execute-api", &a.service, s, window, cx),
             body_mode: if doc.body_mode.is_empty() {
                 "none".into()
             } else {
@@ -735,7 +752,14 @@ impl Editor {
                 auth.header_prefix = text(&self.auth_prefix);
             }
             "bearer" => auth.token = text(&self.auth_token),
-            "basic" => {
+            "awsv4" => {
+                auth.access_key = text(&self.auth_access_key);
+                auth.secret_key = text(&self.auth_secret_key);
+                auth.session_token = text(&self.auth_session_token);
+                auth.region = text(&self.auth_region);
+                auth.service = text(&self.auth_service);
+            }
+            "basic" | "digest" => {
                 auth.username = text(&self.auth_user);
                 auth.password = text(&self.auth_pass);
             }
@@ -4009,6 +4033,23 @@ impl RequaraApp {
                         .into_any_element(),
                     "oauth2" => self.render_oauth2(e, cx),
                     "jwt" => self.render_jwt(e, cx),
+                    // The web's AuthEditor: the same fields, in the same order.
+                    "awsv4" => v_flex()
+                        .gap(px(AUTH_GAP))
+                        .child(Self::auth_field("Access key", &e.auth_access_key))
+                        .child(Self::auth_secret_field("Secret key", &e.auth_secret_key))
+                        .child(Self::auth_secret_field(
+                            "Session token (optional)",
+                            &e.auth_session_token,
+                        ))
+                        .child(Self::auth_field("Region", &e.auth_region))
+                        .child(Self::auth_field("Service", &e.auth_service))
+                        .into_any_element(),
+                    "digest" => v_flex()
+                        .gap(px(AUTH_GAP))
+                        .child(Self::auth_field("Username", &e.auth_user))
+                        .child(Self::auth_secret_field("Password", &e.auth_pass))
+                        .into_any_element(),
                     "inherit" => div()
                         .text_sm()
                         .text_color(muted)
@@ -5611,6 +5652,86 @@ mod tests {
         app.update(&mut cx, |app, _| app.editors[0].auth_kind = "bearer".into());
         assert_eq!(draft(&app, &mut cx).auth, saved.auth);
         assert!(!dirty(&app, &mut cx));
+    }
+
+    /// AWS Signature and Digest, saved by the web (its field names), open
+    /// with their values, draw, and take edits in every field.
+    #[gpui::test]
+    fn aws_and_digest_auth_open_unchanged_and_take_edits(cx: &mut TestAppContext) {
+        let auth: Auth = serde_json::from_str(
+            r#"{"type":"awsv4","accessKey":"{{aws_access_key_id}}","secretKey":"{{aws_secret}}",
+                "sessionToken":"st","region":"eu-west-1","service":"s3"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                auth.access_key.as_str(),
+                auth.secret_key.as_str(),
+                auth.session_token.as_str(),
+                auth.region.as_str(),
+                auth.service.as_str()
+            ),
+            (
+                "{{aws_access_key_id}}",
+                "{{aws_secret}}",
+                "st",
+                "eu-west-1",
+                "s3"
+            )
+        );
+        assert!(auth.extra.is_empty());
+        let saved = RequestDoc { auth, ..users() };
+        let (app, mut cx) = open(vec![saved.clone()], cx);
+        app.update(&mut cx, |app, cx| {
+            app.editors[0].tab = super::ConfigTab::Auth;
+            cx.notify();
+        });
+        frame(&mut cx);
+        assert_eq!(draft(&app, &mut cx), saved);
+        assert!(!dirty(&app, &mut cx));
+
+        let inputs = app.update(&mut cx, |app, _| {
+            let e = &app.editors[0];
+            [
+                e.auth_access_key.clone(),
+                e.auth_secret_key.clone(),
+                e.auth_session_token.clone(),
+                e.auth_region.clone(),
+                e.auth_service.clone(),
+            ]
+        });
+        for (input, value) in inputs
+            .iter()
+            .zip(["AK", "{{sk}}", "", "us-east-1", "execute-api"])
+        {
+            set(input, value, &mut cx);
+        }
+        let a = draft(&app, &mut cx).auth;
+        assert_eq!(
+            serde_json::to_value(&a).unwrap(),
+            serde_json::json!({"type":"awsv4","accessKey":"AK","secretKey":"{{sk}}",
+                "region":"us-east-1","service":"execute-api"})
+        );
+
+        // Digest: username and password, nothing of AWS's kept.
+        let (user, pass) = app.update(&mut cx, |app, cx| {
+            let e = &mut app.editors[0];
+            e.auth_kind = "digest".into();
+            cx.notify();
+            (e.auth_user.clone(), e.auth_pass.clone())
+        });
+        frame(&mut cx);
+        set(&user, "ana", &mut cx);
+        set(&pass, "{{pw}}", &mut cx);
+        assert_eq!(
+            draft(&app, &mut cx).auth,
+            Auth {
+                kind: "digest".into(),
+                username: "ana".into(),
+                password: "{{pw}}".into(),
+                ..Default::default()
+            }
+        );
     }
 
     #[gpui::test]
