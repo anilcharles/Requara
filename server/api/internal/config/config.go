@@ -87,17 +87,9 @@ func Load(ctx context.Context) (*Config, *bao.Client, error) {
 		c.AllowPrivateNetwork = c.Env == "dev"
 	}
 
-	roleID, secretID := os.Getenv("BAO_ROLE_ID"), os.Getenv("BAO_SECRET_ID")
-	var err error
-	if roleID == "" {
-		if roleID, err = readFile(env("BAO_ROLE_ID_FILE", "../../.dev/approle-role-id")); err != nil {
-			return nil, nil, fmt.Errorf("openbao role id: %w (run scripts/dev-up.sh)", err)
-		}
-	}
-	if secretID == "" {
-		if secretID, err = readFile(env("BAO_SECRET_ID_FILE", "../../.dev/approle-secret-id")); err != nil {
-			return nil, nil, fmt.Errorf("openbao secret id: %w (run scripts/dev-up.sh)", err)
-		}
+	roleID, secretID, err := baoCredentials()
+	if err != nil {
+		return nil, nil, err
 	}
 	b, err := bao.New(ctx, env("BAO_ADDR", "http://127.0.0.1:8200"), roleID, secretID)
 	if err != nil {
