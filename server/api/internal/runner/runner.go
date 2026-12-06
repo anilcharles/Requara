@@ -386,7 +386,10 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 	// can set the variables it uses (a token, a signature).
 	switch s.Auth.Type {
 	case "bearer":
-		req.Headers["Authorization"] = "Bearer " + Substitute(s.Auth.Token, vars)
+		// An empty token sends no Authorization header (issue #162).
+		if tok := Substitute(s.Auth.Token, vars); tok != "" {
+			req.Headers["Authorization"] = "Bearer " + tok
+		}
 	case "basic":
 		cred := Substitute(s.Auth.Username, vars) + ":" + Substitute(s.Auth.Password, vars)
 		req.Headers["Authorization"] = "Basic " + base64.StdEncoding.EncodeToString([]byte(cred))

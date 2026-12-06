@@ -507,3 +507,14 @@ describe("snippet scheme", () => {
     expect(snippet({ ...base, url: "api.example.com/v1" }, "curl")).toContain("'https://api.example.com/v1'");
   });
 });
+
+describe("snippet: empty bearer token (#162)", () => {
+  it("leaves the Authorization header out in every language", () => {
+    const r = requestDoc({ method: "get", url: "https://api.example.com/items", auth: { type: "bearer", token: "" } as Auth });
+    for (const lang of LANGS) expect(snippet(r, lang)).not.toMatch(/Authorization/);
+  });
+  it("keeps it when the token is set", () => {
+    const r = requestDoc({ method: "get", url: "https://api.example.com/items", auth: { type: "bearer", token: "t" } as Auth });
+    expect(snippet(r, "curl")).toContain("Authorization: Bearer t");
+  });
+});
