@@ -273,6 +273,10 @@ const maxImportBody = maxImportFile + 1<<20
 
 const importTooLarge = "Upload a file up to 10 MB"
 
+// What an upload gets when all of it arrived and it is not a multipart form
+// (the closing boundary is missing, for example): its size is not the reason.
+const importNotAForm = "Couldn't read the upload: it is not a complete multipart form"
+
 // importAPI takes an uploaded file (multipart "file") or {"url": "..."}.
 func (s *Server) importAPI(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
@@ -285,9 +289,9 @@ func (s *Server) importAPI(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxImportBody)
 		body := trackBody(r)
 		if err := r.ParseMultipartForm(maxImportFile); err != nil {
-			// A form that arrived and can't be parsed keeps its old answer;
-			// one that did not arrive (too slow, cut short, too large) says so.
-			status, msg := http.StatusBadRequest, importTooLarge
+			// A form that arrived and can't be parsed is not a form; one that
+			// did not arrive (too slow, cut short, too large) says so.
+			status, msg := http.StatusBadRequest, importNotAForm
 			if body.err != nil {
 				status, msg = bodyReadFailure(r, body.err, importTooLarge)
 			}

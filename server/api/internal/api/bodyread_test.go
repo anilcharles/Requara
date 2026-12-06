@@ -232,9 +232,34 @@ func TestUploadCutShort(t *testing.T) {
 	}
 	noAddress(t, body)
 
-	// Issue #149's case is left as it was: a whole body that is not a form.
-	rec := e.upload(owner, strings.NewReader("--xyz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.json\"\r\n\r\n{"), "multipart/form-data; boundary=xyz")
-	if rec.Code != http.StatusBadRequest || errorOf(rec) != importTooLarge {
-		t.Errorf("malformed: %d %s, want 400 %q", rec.Code, rec.Body, importTooLarge)
+}
+
+// A whole upload that is not a multipart form is refused as that, and not as
+// too large (issue #149).
+func TestUploadThatIsNotAForm(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	const part = "--xyz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.yaml\"\r\n\r\nopenapi: 3.0.0\r\n"
+	for name, c := range map[string]struct{ body, contentType string }{
+		"no closing boundary": {part, "multipart/form-data; boundary=xyz"},
+		"no boundary at all":  {"openapi: 3.0.0\n", "multipart/form-data; boundary=xyz"},
+		"empty":               {"", "multipart/form-data; boundary=xyz"},
+		"boundary not named":  {part + "--xyz--\r\n", "multipart/form-data"},
+	} {
+		rec := e.upload(owner, strings.NewReader(c.body), c.contentType)
+		if rec.Code != http.StatusBadRequest || errorOf(rec) != importNotAForm {
+			t.Errorf("%s: %d %s, want 400 %q", name, rec.Code, rec.Body, importNotAForm)
+		}
+		if strings.Contains(rec.Body.String(), "10 MB") {
+			t.Errorf("%s: the answer names the size limit: %s", name, rec.Body)
+		}
+	}
+	if strings.Contains(importNotAForm, "10 MB") {
+		t.Errorf("the message names the size limit: %q", importNotAForm)
+	}
+
+	// The same part with its closing boundary is a form, and gets past this check.
+	rec := e.upload(owner, strings.NewReader(part+"--xyz--\r\n"), "multipart/form-data; boundary=xyz")
+	if errorOf(rec) == importNotAForm || errorOf(rec) == importTooLarge {
+		t.Errorf("a complete form: %d %s", rec.Code, rec.Body)
 	}
 }
