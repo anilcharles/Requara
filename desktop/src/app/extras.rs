@@ -10,7 +10,6 @@ use crate::local::{shell_method, sq};
 #[derive(Clone, Default)]
 pub(super) struct NewWs {
     busy: bool,
-    error: Option<String>,
 }
 
 /// Languages of the Code dialog, as in the web app.
@@ -110,9 +109,12 @@ pub(super) struct Extras {
     /// A short message at the bottom of the window (`.rq-toast`).
     pub toast: Option<String>,
     toast_seq: u64,
+    /// Whether the toast is an error (the web's `message.error`).
+    toast_err: bool,
 
     // Follow-ups of finished calls, done on the next render (which has the window).
     pending_toast: Option<String>,
+    pending_toast_err: bool,
     clear_invite: bool,
     reload_members: bool,
     reload_cookies: bool,
@@ -178,7 +180,9 @@ impl Extras {
             new_ws: None,
             toast: None,
             toast_seq: 0,
+            toast_err: false,
             pending_toast: None,
+            pending_toast_err: false,
             clear_invite: false,
             reload_members: false,
             reload_cookies: false,
@@ -227,7 +231,11 @@ impl RequaraApp {
                 .update(cx, |s, cx| s.set_value("", window, cx));
         }
         if let Some(t) = self.extras.pending_toast.take() {
-            self.toast(t, cx);
+            if std::mem::take(&mut self.extras.pending_toast_err) {
+                self.toast_error(t, cx);
+            } else {
+                self.toast(t, cx);
+            }
         }
         if std::mem::take(&mut self.extras.reload_members) {
             self.load_members(cx);
@@ -248,15 +256,32 @@ impl RequaraApp {
     /// A toast from a finished call; it shows on the next render.
     pub(super) fn set_toast(&mut self, text: impl Into<String>) {
         self.extras.pending_toast = Some(text.into());
+        self.extras.pending_toast_err = false;
+    }
+
+    /// An error toast from a finished call; it shows on the next render.
+    pub(super) fn set_toast_error(&mut self, text: impl Into<String>) {
+        self.extras.pending_toast = Some(text.into());
+        self.extras.pending_toast_err = true;
     }
 
     pub(super) fn toast(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
-        self.extras.toast = Some(text.into());
+        self.show_toast(text.into(), false, 2400, cx);
+    }
+
+    /// As the web's `message.error`: a red mark, shown two seconds longer.
+    pub(super) fn toast_error(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.show_toast(text.into(), true, 4400, cx);
+    }
+
+    fn show_toast(&mut self, text: String, err: bool, ms: u64, cx: &mut Context<Self>) {
+        self.extras.toast = Some(text);
+        self.extras.toast_err = err;
         self.extras.toast_seq += 1;
         let seq = self.extras.toast_seq;
         cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(std::time::Duration::from_millis(2400))
+                .timer(std::time::Duration::from_millis(ms))
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.extras.toast_seq == seq {
@@ -290,7 +315,11 @@ impl RequaraApp {
                         .bg(p.popover)
                         .shadow_lg()
                         .text_size(fs())
-                        .child(icon(IconName::Check, 14., p.ok))
+                        .child(if self.extras.toast_err {
+                            icon(IconName::CircleX, 14., p.err)
+                        } else {
+                            icon(IconName::Check, 14., p.ok)
+                        })
                         .child(text),
                 )
                 .into_any_element(),
@@ -1288,12 +1317,10 @@ impl RequaraApp {
                 .ws_name
                 .update(cx, |s, cx| s.set_value(name.to_string(), window, cx));
             if kind.ends_with("-error") {
-                self.extras.new_ws = Some(NewWs {
-                    busy: false,
-                    error: Some(format!(
-                        "A workspace called \u{201c}{name}\u{201d} already exists."
-                    )),
-                });
+                self.toast_error(
+                    format!("A workspace called \u{201c}{name}\u{201d} already exists."),
+                    cx,
+                );
             }
         }
     }
@@ -1308,7 +1335,6 @@ impl RequaraApp {
             return;
         }
         f.busy = true;
-        f.error = None;
         self.fetch(
             cx,
             move |c| {
@@ -1327,11 +1353,13 @@ impl RequaraApp {
                     this.extras.reset();
                     this.reload_org = true;
                 }
+                // As the web: the server's message as a toast; the dialog
+                // stays open with the typed name.
                 Err(e) => {
                     if let Some(f) = this.extras.new_ws.as_mut() {
                         f.busy = false;
-                        f.error = Some(e);
                     }
+                    this.set_toast_error(e);
                 }
             },
         );
@@ -1358,13 +1386,9 @@ impl RequaraApp {
                     .child("You'll be its owner and can invite people."),
             )
             .child(
-                v_flex()
+                div()
                     .flex_none()
-                    .gap(px(6.))
-                    .child(Input::new(&self.extras.ws_name).disabled(f.busy))
-                    .when_some(f.error.clone(), |d, e| {
-                        d.child(div().text_size(fs_sm()).text_color(p.err).child(e))
-                    }),
+                    .child(Input::new(&self.extras.ws_name).disabled(f.busy)),
             )
             .child(
                 h_flex()
