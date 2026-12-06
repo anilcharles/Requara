@@ -2826,8 +2826,17 @@ impl RequaraApp {
             .child(div().text_size(fs()).child(label))
     }
 
-    /// A labelled monospaced input; a masked one gets the web's show/hide eye.
+    /// A labelled monospaced input.
     fn auth_field(label: &'static str, input: &Entity<InputState>) -> Div {
+        Self::auth_label(label).child(
+            div()
+                .font_family(MONO)
+                .child(Input::new(input).h(px(AUTH_CONTROL_H))),
+        )
+    }
+
+    /// A labelled secret (masked) input with the web's show/hide eye.
+    fn auth_secret_field(label: &'static str, input: &Entity<InputState>) -> Div {
         Self::auth_label(label).child(
             div()
                 .font_family(MONO)
@@ -2845,6 +2854,8 @@ impl RequaraApp {
         let p = pal(cx);
         h_flex()
             .flex_none()
+            .max_w_full()
+            .min_w_0()
             .p(px(3.))
             .gap(px(2.))
             .rounded(px(8.))
@@ -2868,6 +2879,12 @@ impl RequaraApp {
             .flex_none()
             .h(px(24.))
             .px(px(10.))
+            .min_w_0()
+            .flex_shrink(1.)
+            .justify_center()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            .text_ellipsis()
             .rounded(px(6.))
             .text_size(fs())
             .font_weight(if active {
@@ -2929,10 +2946,13 @@ impl RequaraApp {
             "client_credentials" | "password" => body
                 .child(field("Access token URL", &e.auth_token_url))
                 .child(field("Client ID", &e.auth_client_id))
-                .child(field("Client secret", &e.auth_client_secret))
+                .child(Self::auth_secret_field(
+                    "Client secret",
+                    &e.auth_client_secret,
+                ))
                 .when(e.auth_grant == "password", |d| {
                     d.child(Self::auth_text_field("Username", &e.auth_user))
-                        .child(field("Password", &e.auth_pass))
+                        .child(Self::auth_secret_field("Password", &e.auth_pass))
                 })
                 .child(field("Scope", &e.auth_scope))
                 .child(div().flex().child(client_auth))
@@ -2958,7 +2978,7 @@ impl RequaraApp {
                 body.child(field("Authorization URL", &e.auth_url))
                     .child(field("Access token URL", &e.auth_token_url))
                     .child(field("Client ID", &e.auth_client_id))
-                    .child(field(
+                    .child(Self::auth_secret_field(
                         "Client secret (leave empty for public clients)",
                         &e.auth_client_secret,
                     ))
@@ -2969,7 +2989,7 @@ impl RequaraApp {
                     .child(self.render_redirect_uri(e, cx))
                     .child(self.render_oauth_sign_in(e, cx))
             }
-            _ => body.child(field("Access token", &e.auth_access)),
+            _ => body.child(Self::auth_secret_field("Access token", &e.auth_access)),
         };
         v_flex()
             .gap(px(AUTH_GAP))
@@ -3157,7 +3177,7 @@ impl RequaraApp {
         v_flex()
             .gap(px(AUTH_GAP))
             .child(Self::auth_label("Algorithm").child(picker))
-            .child(Self::auth_field("Secret", &e.auth_secret))
+            .child(Self::auth_secret_field("Secret", &e.auth_secret))
             .child(
                 Self::auth_label("Payload (JSON)").child(
                     div()
@@ -3864,16 +3884,16 @@ impl RequaraApp {
                         ))
                     });
                 let fields: AnyElement = match e.auth_kind.as_str() {
-                    "bearer" => Self::auth_field("Token", &e.auth_token).into_any_element(),
+                    "bearer" => Self::auth_secret_field("Token", &e.auth_token).into_any_element(),
                     "basic" => v_flex()
                         .gap(px(AUTH_GAP))
                         .child(field("Username", &e.auth_user))
-                        .child(Self::auth_field("Password", &e.auth_pass))
+                        .child(Self::auth_secret_field("Password", &e.auth_pass))
                         .into_any_element(),
                     "apikey" => v_flex()
                         .gap(px(AUTH_GAP))
                         .child(Self::auth_field("Key", &e.auth_key))
-                        .child(Self::auth_field("Value", &e.auth_value))
+                        .child(Self::auth_secret_field("Value", &e.auth_value))
                         .child(Self::seg_track(
                             vec![
                                 Self::track_segment("in-header".into(), "Header", e.auth_in != "query", cx, |e| {
@@ -3913,6 +3933,9 @@ impl RequaraApp {
                             div()
                                 .text_size(fs_sm())
                                 .text_color(muted)
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
                                 .child("Use {{variables}} for secrets and keep their values in an environment."),
                         )
                     })
