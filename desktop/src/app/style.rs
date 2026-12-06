@@ -976,3 +976,35 @@ pub fn checkbox(id: impl Into<ElementId>, checked: bool, p: &Pal) -> Stateful<Di
             }
         })
 }
+
+/// The kit switch (design/proposals/2026-12-06-settings-mcp-beta.md, decision 6),
+/// shared by every switch in the app: 30×18, radius 9, a 12 px knob at inset 2. Off: a 1 px
+/// control-line border, no fill and a muted knob; on: accent with a white knob.
+pub fn switch(id: &'static str, on: bool, p: &Pal) -> Stateful<Div> {
+    let (border, track, knob) = if on {
+        (p.accent, p.accent, gpui::white())
+    } else {
+        (p.control_line, transparent_black(), p.mute)
+    };
+    div()
+        .id(id)
+        .flex_none()
+        .w(px(30.))
+        .h(px(18.))
+        .rounded(px(9.))
+        .border_1()
+        .border_color(border)
+        .bg(track)
+        .cursor_pointer()
+        .relative()
+        .child(
+            div()
+                .absolute()
+                // Inset 2 inside the 1 px border.
+                .top(px(2.))
+                .left(px(if on { 14. } else { 2. }))
+                .size(px(12.))
+                .rounded_full()
+                .bg(knob),
+        )
+}

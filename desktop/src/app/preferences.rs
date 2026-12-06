@@ -38,35 +38,17 @@ fn tag(text: &'static str, beta: bool, dark: bool, p: &Pal) -> Div {
         .child(text)
 }
 
-/// The kit switch: 30×18, radius 9, a 12 px knob at inset 2. Off: a 1 px
-/// control-line border, no fill and a muted knob; on: accent with a white knob.
-pub(super) fn switch(id: &'static str, on: bool, p: &Pal) -> Stateful<Div> {
-    let (border, track, knob) = if on {
-        (p.accent, p.accent, gpui::white())
-    } else {
-        (p.control_line, transparent_black(), p.mute)
-    };
+/// A Settings nav entry: the current page, or a disabled placeholder.
+fn nav_item(text: &'static str, on: bool, dark: bool, p: &Pal) -> Div {
     div()
-        .id(id)
-        .flex_none()
-        .w(px(30.))
-        .h(px(18.))
-        .rounded(px(9.))
-        .border_1()
-        .border_color(border)
-        .bg(track)
-        .cursor_pointer()
-        .relative()
-        .child(
-            div()
-                .absolute()
-                // Inset 2 inside the 1 px border.
-                .top(px(2.))
-                .left(px(if on { 14. } else { 2. }))
-                .size(px(12.))
-                .rounded_full()
-                .bg(knob),
-        )
+        .px(px(10.))
+        .py(px(6.))
+        .rounded(px(6.))
+        .when(on, |d| {
+            d.bg(tokens::sel(dark)).font_weight(FontWeight::MEDIUM)
+        })
+        .when(!on, |d| d.text_color(p.faint))
+        .child(text)
 }
 
 fn card(title: &'static str, p: &Pal) -> Div {
@@ -150,6 +132,33 @@ impl RequaraApp {
                         )),
                 ),
         );
+        let zoom_btn = |id: &'static str, glyph: IconName| icon_btn(id, glyph, 28., p);
+        let appearance = appearance.child(
+            row(false, p)
+                .child(div().flex_1().child(label("Zoom")))
+                .child(
+                    h_flex()
+                        .gap(px(4.))
+                        .items_center()
+                        .child(
+                            zoom_btn("pref-zoom-out", IconName::Minus)
+                                .on_click(|_, w, cx| w.dispatch_action(Box::new(ZoomOut), cx)),
+                        )
+                        .child(
+                            div()
+                                .id("pref-zoom-reset")
+                                .w(px(48.))
+                                .text_center()
+                                .cursor_pointer()
+                                .child(format!("{}%", style::zoom_percent()))
+                                .on_click(|_, w, cx| w.dispatch_action(Box::new(ZoomReset), cx)),
+                        )
+                        .child(
+                            zoom_btn("pref-zoom-in", IconName::Plus)
+                                .on_click(|_, w, cx| w.dispatch_action(Box::new(ZoomIn), cx)),
+                        ),
+                ),
+        );
 
         let updates = card("Updates", p)
             .child(
@@ -205,15 +214,15 @@ impl RequaraApp {
                     .items_start()
                     .gap(px(16.))
                     .child(
-                        v_flex().w(px(132.)).flex_none().child(
-                            div()
-                                .px(px(10.))
-                                .py(px(6.))
-                                .rounded(px(6.))
-                                .bg(p.hover)
-                                .font_weight(FontWeight::MEDIUM)
-                                .child("Preferences"),
-                        ),
+                        v_flex()
+                            .w(px(132.))
+                            .flex_none()
+                            .gap(px(2.))
+                            // As on the web's Settings; Profile and API keys
+                            // are web pages and are not built here yet.
+                            .child(nav_item("Profile", false, dark, p))
+                            .child(nav_item("Preferences", true, dark, p))
+                            .child(nav_item("API keys", false, dark, p)),
                     )
                     .child(
                         v_flex()

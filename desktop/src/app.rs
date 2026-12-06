@@ -55,6 +55,7 @@ actions!(
         ZoomOut,
         ZoomReset,
         CheckForUpdates,
+        OpenSettings,
         Quit
     ]
 );
@@ -99,6 +100,7 @@ pub fn init_zoom(cx: &mut App) {
         gpui_kit::Menu {
             name: "Requara".into(),
             items: vec![
+                MenuItem::action("Settings…", OpenSettings),
                 MenuItem::action("Check for Updates…", CheckForUpdates),
                 MenuItem::separator(),
                 MenuItem::action("Quit Requara", Quit),
@@ -139,6 +141,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(key("cmd-+", "ctrl-+"), ZoomIn, None),
         KeyBinding::new(key("cmd--", "ctrl--"), ZoomOut, None),
         KeyBinding::new(key("cmd-0", "ctrl-0"), ZoomReset, None),
+        KeyBinding::new(key("cmd-,", "ctrl-,"), OpenSettings, None),
         KeyBinding::new(key("cmd-q", "ctrl-q"), Quit, None),
     ]);
 }
@@ -2286,6 +2289,7 @@ impl RequaraApp {
                     )
                     .child(menu_sep(&p))
                     .child(self.render_settings_menu_item(&p, cx))
+                    .child(self.render_update_menu_item(&p, cx))
                     .child(menu_sep(&p));
                 if signed_in {
                     let base = server.clone().unwrap_or_default();
@@ -5037,6 +5041,9 @@ impl Render for RequaraApp {
             }))
             .on_action(cx.listener(|this, _: &OpenSearch, window, cx| {
                 this.open_dialog(Dialog::Search, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                this.open_preferences(window, cx);
             }))
             .on_action(cx.listener(|this, _: &CheckForUpdates, window, cx| {
                 this.open_updates(window, cx);

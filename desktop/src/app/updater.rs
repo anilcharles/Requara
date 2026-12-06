@@ -867,12 +867,26 @@ impl RequaraApp {
     }
 
     /// "Check for updates…" in the account menu, with the installed version.
-    /// The account menu's way into Settings › Preferences, where the update
-    /// controls live; the dot says an update is waiting.
+    /// The account menu's way into Settings › Preferences (⌘,).
     pub(super) fn render_settings_menu_item(&self, p: &Pal, cx: &Context<Self>) -> Stateful<Div> {
         menu_item("open-settings", p)
             .cursor_pointer()
             .child("Settings…")
+            .child(div().flex_1())
+            .child(div().text_size(px(11.5)).text_color(p.mute).child(
+                if cfg!(target_os = "macos") {
+                    "⌘,"
+                } else {
+                    "Ctrl+,"
+                },
+            ))
+            .on_click(cx.listener(|this, _, window, cx| this.open_preferences(window, cx)))
+    }
+
+    pub(super) fn render_update_menu_item(&self, p: &Pal, cx: &Context<Self>) -> Stateful<Div> {
+        menu_item("check-updates", p)
+            .cursor_pointer()
+            .child("Check for updates…")
             .child(div().flex_1())
             .children(
                 self.updater
@@ -886,7 +900,7 @@ impl RequaraApp {
                     .text_color(p.mute)
                     .child(env!("CARGO_PKG_VERSION")),
             )
-            .on_click(cx.listener(|this, _, window, cx| this.open_preferences(window, cx)))
+            .on_click(cx.listener(|this, _, window, cx| this.open_updates(window, cx)))
     }
 
     // ----- the dialog -----
