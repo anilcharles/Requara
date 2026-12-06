@@ -50,7 +50,7 @@ export function useNewRequest() {
   });
 }
 
-export function NewCollectionModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function NewCollectionModal({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated?: (id: string) => void }) {
   const { message } = App.useApp();
   const qc = useQueryClient();
   const nav = useNavigate();
@@ -61,7 +61,8 @@ export function NewCollectionModal({ open, onClose }: { open: boolean; onClose: 
       qc.invalidateQueries({ queryKey: ["collections"] });
       setName("");
       onClose();
-      nav(`/collections/${c.id}`);
+      if (onCreated) onCreated(c.id);
+      else nav(`/collections/${c.id}`);
     },
     onError: (e: Error) => message.error(e.message),
   });
