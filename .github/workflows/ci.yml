@@ -448,4 +448,10 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      # The development-only `screenshot` feature (REQUARA_SHOT_*) is gated out of the
+      # normal build; lint and test it too so it can't break unnoticed. Same build folder.
+      - name: cargo clippy (screenshot feature)
+        run: cargo clippy --all-targets --features screenshot -- -D warnings
+      - name: cargo test (screenshot feature)
+        run: cargo test --features screenshot
       - run: cargo build --release
