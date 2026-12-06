@@ -246,7 +246,7 @@ impl RequaraApp {
     // ----- toast -----
 
     /// A toast from a finished call; it shows on the next render.
-    fn set_toast(&mut self, text: impl Into<String>) {
+    pub(super) fn set_toast(&mut self, text: impl Into<String>) {
         self.extras.pending_toast = Some(text.into());
     }
 
@@ -316,7 +316,7 @@ impl RequaraApp {
                 self.load_members(cx);
             }
             Dialog::Cookies => self.load_cookies(cx),
-            Dialog::Code | Dialog::Example(_) | Dialog::Update => {}
+            Dialog::Code | Dialog::Example(_) | Dialog::Import | Dialog::Update => {}
         }
         self.dialog = Some(d);
         cx.notify();
@@ -357,6 +357,7 @@ impl RequaraApp {
                 Dialog::Code => (70., self.render_code(&p, cx)),
                 Dialog::Cookies => (70., self.render_cookies(&p, cx)),
                 Dialog::Example(id) => (70., self.render_example(&id, &p, cx)),
+                Dialog::Import => (90., self.render_import(&p, cx)),
                 Dialog::Update => (120., self.render_update_dialog(&p, window, cx)),
             }
         };
@@ -403,7 +404,7 @@ impl RequaraApp {
         )
     }
 
-    fn close_button(&self, p: &Pal, cx: &Context<Self>) -> Stateful<Div> {
+    pub(super) fn close_button(&self, p: &Pal, cx: &Context<Self>) -> Stateful<Div> {
         icon_btn("dialog-close", IconName::X, 26., p).on_click(cx.listener(|this, _, _, cx| {
             this.extras.monitor_form = None;
             this.extras.runs = None;

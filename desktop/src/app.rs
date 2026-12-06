@@ -34,6 +34,7 @@ mod extras;
 mod pages;
 mod style;
 mod tokens;
+mod transfer;
 mod updater;
 
 use style::px;
@@ -249,6 +250,8 @@ enum Dialog {
     Code,
     Cookies,
     Example(String),
+    /// Import a Postman collection or a cURL command (`transfer.rs`).
+    Import,
     /// The in-app update, in whichever state it is (see `updater.rs`).
     Update,
 }
@@ -745,6 +748,7 @@ pub struct RequaraApp {
     console: console::Console,
     /// Search, Share, Code, Cookies, Monitors and Examples.
     extras: extras::Extras,
+    transfer: transfer::Transfer,
     /// The in-app update: the sidebar row and its dialog.
     updater: updater::Updater,
     /// Set when the workspace changed: reload everything on the next frame.
@@ -801,6 +805,7 @@ impl RequaraApp {
         let design = design::Design::new(&mut subs, window, cx);
         let console = console::Console::new(&mut subs, window, cx);
         let extras = extras::Extras::new(&mut subs, window, cx);
+        let transfer = transfer::Transfer::new(&mut subs, window, cx);
         let updater = updater::Updater::new(&settings, cx);
         let mut this = Self {
             settings,
@@ -831,6 +836,7 @@ impl RequaraApp {
             design,
             console,
             extras,
+            transfer,
             updater,
             reload_org: false,
             shot_dialog: None,
@@ -869,16 +875,16 @@ impl RequaraApp {
     /// so the app can be compared with it pixel for pixel.
     fn shot_seed_reference(&mut self, dark: bool) {
         let cols = serde_json::json!([
-            {"id": "c1", "name": "Users API", "folders": [{"name": "", "requests": [
+            {"id": "c1", "kind": "collection", "name": "Users API", "folders": [{"name": "", "requests": [
                 {"id": "r1", "name": "List users", "method": "GET"},
                 {"id": "r2", "name": "Create user", "method": "POST"},
                 {"id": "r3", "name": "Get user by id", "method": "GET"},
                 {"id": "r4", "name": "Update profile", "method": "PATCH"},
                 {"id": "r5", "name": "Remove user", "method": "DELETE"}]}]},
-            {"id": "c2", "name": "Billing", "folders": [{"name": "", "requests": [
+            {"id": "c2", "kind": "collection", "name": "Billing", "folders": [{"name": "", "requests": [
                 {"id": "r6", "name": "Invoices", "method": "GET"},
                 {"id": "r7", "name": "Charge card", "method": "POST"}]}]},
-            {"id": "c3", "name": "Webhooks", "folders": []}
+            {"id": "c3", "kind": "collection", "name": "Webhooks", "folders": []}
         ]);
         if let Ok(cols) = serde_json::from_value(cols) {
             self.collections = Load::Ready(cols);
@@ -1541,6 +1547,7 @@ impl RequaraApp {
     }
 
     fn toggle_menu(&mut self, m: Menu, cx: &mut Context<Self>) {
+        self.transfer.menu = None;
         self.menu = if self.menu == Some(m) { None } else { Some(m) };
         cx.notify();
     }
@@ -2246,10 +2253,12 @@ impl RequaraApp {
                     let c_open = self.is_open(&ck, ci == 0 || self.shot_ref, filtering);
                     tree.push(
                         folder_row(SharedString::from(ck.clone()), 0.)
+                            .group(SharedString::from(format!("cg-{}", c.id)))
                             .child(chevron(c_open))
                             .child(icon(IconName::Folder, 15., p.accent))
                             .child(div().flex_1().truncate().child(c.name.clone()))
                             .child(div().text_size(fs_xs()).text_color(p.mute).font_family(MONO).child(c.version.clone()))
+                            .child(self.collection_menu(c, &p, cx))
                             .on_click(Self::toggle(ck.clone(), c_open, cx))
                             .into_any_element(),
                     );
@@ -2349,6 +2358,7 @@ impl RequaraApp {
         }
 
         let new_open = self.menu == Some(Menu::NewItem) && self.dialog.is_none();
+        let signed_in = self.client.is_some() || self.shot_ref;
         // Measured against the reference: label ink at y 208, first tree row at 238.
         let collections_head = h_flex()
             .h(px(32.))
@@ -2378,15 +2388,34 @@ impl RequaraApp {
                                 cx.listener(|this, _, _, cx| this.toggle_menu(Menu::NewItem, cx)),
                             ))
                             .when(new_open, |d| {
-                                d.child(deferred(menu(&p).top(px(28.)).left_0().w(px(220.)).child(
-                                    menu_item("new-local", &p).child("New request").on_click(
-                                        cx.listener(|this, _, window, cx| {
-                                            this.menu = None;
-                                            this.view = View::Requests;
-                                            this.new_local(window, cx)
+                                d.child(deferred(
+                                    menu(&p)
+                                        .top(px(28.))
+                                        .left_0()
+                                        .w(px(260.))
+                                        .child(
+                                            menu_item("new-local", &p)
+                                                .child("New request")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.menu = None;
+                                                    this.view = View::Requests;
+                                                    this.new_local(window, cx)
+                                                })),
+                                        )
+                                        // Imports go to the server: requests on this computer have no collections.
+                                        .when(signed_in, |m| {
+                                            m.child(menu_sep(&p)).child(
+                                                menu_item("new-import", &p)
+                                                    .child("Import Postman collection or cURL…")
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.menu = None;
+                                                            this.open_import(None, window, cx)
+                                                        },
+                                                    )),
+                                            )
                                         }),
-                                    ),
-                                )))
+                                ))
                             }),
                     ),
             );
@@ -3977,6 +4006,8 @@ impl Render for RequaraApp {
         self.materialize_pages(window, cx);
         self.materialize_design(window, cx);
         self.after_fetch(window, cx);
+        self.after_transfer(window, cx);
+        self.after_import(cx);
         self.update_focus(window, cx);
         #[cfg(feature = "screenshot")]
         if let Some(d) = self.shot_dialog.take() {
@@ -3985,6 +4016,11 @@ impl Render for RequaraApp {
                 "share" => self.open_dialog(Dialog::Share, window, cx),
                 "code" => self.open_dialog(Dialog::Code, window, cx),
                 "cookies" => self.open_dialog(Dialog::Cookies, window, cx),
+                "new" => self.menu = Some(Menu::NewItem),
+                "import" | "import-curl" | "import-file" | "import-error" => {
+                    self.shot_import(&d, window, cx)
+                }
+                "collection-menu" => self.transfer.menu = Some("c1".into()),
                 "workspace" => self.menu = Some(Menu::Workspace),
                 // The long workspace menu, scrolled to its last row.
                 "workspace-end" => {
