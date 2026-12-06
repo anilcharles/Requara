@@ -284,7 +284,11 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 
 	// 3. Fill in variables.
 	req.Method = strings.ToUpper(req.Method)
-	req.URL = Substitute(req.URL, vars)
+	// The typed URL loses its surrounding whitespace (any Unicode space, like
+	// Rust's str::trim) before variables are filled in, as the desktop does,
+	// so a stray newline or space is never sent. This applies with Encode URL
+	// on or off.
+	req.URL = Substitute(strings.TrimSpace(req.URL), vars)
 	filled := map[string]string{}
 	for k, v := range req.Headers {
 		filled[Substitute(k, vars)] = Substitute(v, vars)
