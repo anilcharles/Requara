@@ -26,6 +26,7 @@ use gpui_kit::*;
 use crate::api::{self, Client, Collection, Environments, Me, Provider, SendResult, Workspace};
 use crate::auth;
 use crate::local::{self, Auth, Kv, LocalResponse, LocalStore, RequestDoc};
+use crate::oauth;
 use crate::settings::{Settings, normalize_server_url};
 
 mod console;
@@ -234,6 +235,7 @@ enum RespTab {
 enum Menu {
     Method,
     AuthType,
+    JwtAlgorithm,
     Env,
     Account,
     Workspace,
@@ -354,6 +356,29 @@ struct Editor {
     auth_pass: Entity<InputState>,
     auth_key: Entity<InputState>,
     auth_value: Entity<InputState>,
+    /// OAuth 2.0 (the web's AuthEditor): the grant and its fields.
+    auth_grant: String,
+    auth_pkce: String,
+    auth_client_auth: String,
+    auth_access: Entity<InputState>,
+    auth_url: Entity<InputState>,
+    auth_token_url: Entity<InputState>,
+    auth_client_id: Entity<InputState>,
+    auth_client_secret: Entity<InputState>,
+    /// The scope, with the web's hint for the grant: "read write" for client
+    /// credentials and password, OpenID's for the authorization code.
+    auth_scope: Entity<InputState>,
+    auth_scope_code: Entity<InputState>,
+    auth_audience: Entity<InputState>,
+    /// The authorization code grant: the tokens got by signing in.
+    oauth_tokens: oauth::TokenSet,
+    /// Set while signing in in the browser; storing true cancels it.
+    oauth_cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    /// JWT bearer.
+    auth_alg: String,
+    auth_secret: Entity<InputState>,
+    auth_payload: Entity<TextareaState>,
+    auth_prefix: Entity<InputState>,
     body_mode: String,
     body: Entity<TextareaState>,
     pre: Entity<TextareaState>,
@@ -368,6 +393,11 @@ struct Editor {
     saving: bool,
     notice: Option<String>,
     _subs: Vec<Subscription>,
+}
+
+/// `value`, or `default` when it is empty.
+fn or(value: &str, default: &str) -> String {
+    if value.is_empty() { default } else { value }.to_string()
 }
 
 fn text_input(
@@ -516,6 +546,45 @@ impl Editor {
             auth_pass: text_input("Password", &a.password, s, window, cx),
             auth_key: text_input("X-API-Key", &a.key, s, window, cx),
             auth_value: text_input("{{api_key}}", &a.value, s, window, cx),
+            auth_grant: or(&a.grant_type, "manual"),
+            auth_pkce: or(&a.pkce, "S256"),
+            auth_client_auth: or(&a.client_auth, "header"),
+            auth_access: text_input("{{access_token}}", &a.token, s, window, cx),
+            auth_url: text_input(
+                "https://auth.example.com/authorize",
+                &a.auth_url,
+                s,
+                window,
+                cx,
+            ),
+            auth_token_url: text_input(
+                "https://auth.example.com/oauth/token",
+                &a.token_url,
+                s,
+                window,
+                cx,
+            ),
+            auth_client_id: text_input("", &a.client_id, s, window, cx),
+            auth_client_secret: text_input("", &a.client_secret, s, window, cx),
+            auth_scope: text_input("read write", &a.scope, s, window, cx),
+            auth_scope_code: text_input("openid profile offline_access", &a.scope, s, window, cx),
+            auth_audience: text_input("https://api.example.com", &a.audience, s, window, cx),
+            oauth_tokens: oauth::TokenSet {
+                access_token: a.token.clone(),
+                refresh_token: a.refresh_token.clone(),
+                expires_at: a.expires_at,
+            },
+            oauth_cancel: None,
+            auth_alg: or(&a.algorithm, "HS256"),
+            auth_secret: text_input("{{jwt_secret}}", &a.secret, s, window, cx),
+            auth_payload: text_area(
+                r#"{"sub": "{{user_id}}", "exp": 1924992000}"#,
+                &a.payload,
+                s,
+                window,
+                cx,
+            ),
+            auth_prefix: text_input("Bearer", &a.header_prefix, s, window, cx),
             body_mode: if doc.body_mode.is_empty() {
                 "none".into()
             } else {
@@ -583,11 +652,61 @@ impl Editor {
                 .map(|r| r.read(cx))
                 .collect()
         };
-        let mut auth = Auth {
-            kind: self.auth_kind.clone(),
-            ..Default::default()
+        // The same type as saved: start from what was saved, so fields this
+        // tab doesn't show (another grant's, AWS Signature's) are kept.
+        let saved = &self.doc.auth;
+        let same_kind =
+            self.auth_kind == saved.kind || (saved.kind.is_empty() && self.auth_kind == "inherit");
+        let mut auth = if same_kind {
+            Auth {
+                kind: self.auth_kind.clone(),
+                ..saved.clone()
+            }
+        } else {
+            Auth {
+                kind: self.auth_kind.clone(),
+                ..Default::default()
+            }
+        };
+        // A choice left at its default is written as the saved request had it.
+        let choice = |edited: &str, saved: &str, default: &str| {
+            if saved.is_empty() && edited == default {
+                String::new()
+            } else {
+                edited.to_string()
+            }
         };
         match self.auth_kind.as_str() {
+            "oauth2" => {
+                let code = self.auth_grant == "authorization_code";
+                auth.grant_type = choice(&self.auth_grant, &saved.grant_type, "manual");
+                if code {
+                    auth.token = self.oauth_tokens.access_token.clone();
+                    auth.refresh_token = self.oauth_tokens.refresh_token.clone();
+                    auth.expires_at = self.oauth_tokens.expires_at;
+                    auth.scope = text(&self.auth_scope_code);
+                } else {
+                    if self.auth_grant == "manual" {
+                        auth.token = text(&self.auth_access);
+                    }
+                    auth.scope = text(&self.auth_scope);
+                }
+                auth.auth_url = text(&self.auth_url);
+                auth.token_url = text(&self.auth_token_url);
+                auth.client_id = text(&self.auth_client_id);
+                auth.client_secret = text(&self.auth_client_secret);
+                auth.audience = text(&self.auth_audience);
+                auth.username = text(&self.auth_user);
+                auth.password = text(&self.auth_pass);
+                auth.client_auth = choice(&self.auth_client_auth, &saved.client_auth, "header");
+                auth.pkce = choice(&self.auth_pkce, &saved.pkce, "S256");
+            }
+            "jwt" => {
+                auth.algorithm = choice(&self.auth_alg, &saved.algorithm, "HS256");
+                auth.secret = text(&self.auth_secret);
+                auth.payload = self.auth_payload.read(cx).value().to_string();
+                auth.header_prefix = text(&self.auth_prefix);
+            }
             "bearer" => auth.token = text(&self.auth_token),
             "basic" => {
                 auth.username = text(&self.auth_user);
@@ -1047,6 +1166,16 @@ impl RequaraApp {
                 Some("settings") => ConfigTab::Settings,
                 _ => e.tab,
             };
+        }
+        // An auth type to show on the Auth tab: "oauth2:authorization_code", "jwt", …
+        if let Some(kind) = var("REQUARA_SHOT_AUTH")
+            && let Some(e) = self.editors.get_mut(self.active)
+        {
+            let (kind, grant) = kind.split_once(':').unwrap_or((&kind, ""));
+            e.auth_kind = kind.to_string();
+            if !grant.is_empty() {
+                e.auth_grant = grant.to_string();
+            }
         }
         // An update state: available, package, downloading, installing, ready,
         // failed, checking, uptodate, checkfailed; "row-…" for the sidebar row alone.
@@ -2662,6 +2791,358 @@ impl RequaraApp {
     }
 
     /// A segmented-control choice that changes something on the active editor.
+    /// A labelled input, as the Auth tab lays them out (the web's AuthEditor
+    /// fields are monospaced).
+    fn auth_field(label: &'static str, input: &Entity<InputState>) -> Div {
+        v_flex()
+            .gap_2()
+            .child(div().text_sm().child(label))
+            .child(div().font_family(MONO).child(Input::new(input)))
+    }
+
+    /// The OAuth 2.0 fields for the grant chosen, as the web's AuthEditor.
+    fn render_oauth2(&self, e: &Editor, cx: &Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let field = Self::auth_field;
+        let grants = h_flex()
+            .gap_1()
+            .flex_wrap()
+            .children(local::GRANT_TYPES.map(|(grant, label)| {
+                Self::segment(
+                    SharedString::from(format!("grant-{grant}")),
+                    label,
+                    e.auth_grant == grant,
+                    cx,
+                    move |e| e.auth_grant = grant.to_string(),
+                )
+            }));
+        let client_auth = h_flex()
+            .gap_1()
+            .child(Self::segment(
+                "client-header".into(),
+                "Client credentials in Basic header",
+                e.auth_client_auth != "body",
+                cx,
+                |e| e.auth_client_auth = "header".into(),
+            ))
+            .child(Self::segment(
+                "client-body".into(),
+                "In the request body",
+                e.auth_client_auth == "body",
+                cx,
+                |e| e.auth_client_auth = "body".into(),
+            ));
+        let body = v_flex().gap_4();
+        let body = match e.auth_grant.as_str() {
+            "client_credentials" | "password" => body
+                .child(field("Access token URL", &e.auth_token_url))
+                .child(field("Client ID", &e.auth_client_id))
+                .child(field("Client secret", &e.auth_client_secret))
+                .when(e.auth_grant == "password", |d| {
+                    d.child(field("Username", &e.auth_user))
+                        .child(field("Password", &e.auth_pass))
+                })
+                .child(field("Scope", &e.auth_scope))
+                .child(client_auth)
+                .child(div().text_sm().text_color(muted).child(
+                    "Requara fetches the token before sending and reuses it until it expires.",
+                )),
+            "authorization_code" => {
+                let has_secret = !e.auth_client_secret.read(cx).value().is_empty();
+                let pkce = h_flex().gap_1().children(
+                    [("S256", "SHA-256"), ("plain", "Plain"), ("off", "Off")].map(|(v, label)| {
+                        Self::segment(
+                            SharedString::from(format!("pkce-{v}")),
+                            label,
+                            e.auth_pkce == v,
+                            cx,
+                            move |e| e.auth_pkce = v.to_string(),
+                        )
+                    }),
+                );
+                body.child(field("Authorization URL", &e.auth_url))
+                    .child(field("Access token URL", &e.auth_token_url))
+                    .child(field("Client ID", &e.auth_client_id))
+                    .child(field(
+                        "Client secret (leave empty for public clients)",
+                        &e.auth_client_secret,
+                    ))
+                    .child(field("Scope", &e.auth_scope_code))
+                    .child(field("Audience (optional)", &e.auth_audience))
+                    .child(
+                        v_flex()
+                            .gap_2()
+                            .child(div().text_sm().child("PKCE"))
+                            .child(pkce),
+                    )
+                    .when(has_secret, |d| d.child(client_auth))
+                    .child(self.render_redirect_uri(cx))
+                    .child(self.render_oauth_sign_in(e, cx))
+            }
+            _ => body.child(field("Access token", &e.auth_access)),
+        };
+        v_flex()
+            .gap_4()
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(div().text_sm().child("Grant type"))
+                    .child(grants),
+            )
+            .child(body)
+            .into_any_element()
+    }
+
+    /// The redirect URI to register with the identity provider, with a copy button.
+    fn render_redirect_uri(&self, cx: &Context<Self>) -> Div {
+        let p = pal(cx);
+        v_flex()
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .child("Redirect URI (register it with the identity provider)"),
+            )
+            .child(
+                h_flex()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .px(px(6.))
+                            .py(px(2.))
+                            .rounded(px(4.))
+                            .bg(p.hover)
+                            .font_family(MONO)
+                            .text_size(fs_sm())
+                            .child(oauth::REDIRECT_URI),
+                    )
+                    .child(icon_btn("copy-redirect", IconName::Copy, 21., &p).on_click(
+                        cx.listener(|this, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                oauth::REDIRECT_URI.into(),
+                            ));
+                            this.toast("Redirect URI copied", cx);
+                        }),
+                    )),
+            )
+    }
+
+    /// Get new access token, Cancel and Clear token, and where the token stands.
+    fn render_oauth_sign_in(&self, e: &Editor, cx: &Context<Self>) -> Div {
+        let p = pal(cx);
+        let t = cx.theme();
+        let busy = e.oauth_cancel.is_some();
+        let tokens = &e.oauth_tokens;
+        let now = oauth::now();
+        let expired = tokens.expires_at != 0 && tokens.expires_at < now;
+        let status = if tokens.access_token.is_empty() {
+            "No token yet. Sign in to get one.".to_string()
+        } else if tokens.expires_at != 0 {
+            format!(
+                "{} {}{}",
+                if expired { "Expired" } else { "Expires" },
+                crate::time::local_date_time(tokens.expires_at),
+                if tokens.refresh_token.is_empty() {
+                    "."
+                } else {
+                    ". Requara refreshes it when it expires."
+                }
+            )
+        } else {
+            "Signed in. The provider didn't say when the token expires.".to_string()
+        };
+        let danger = expired && tokens.refresh_token.is_empty();
+        let get = btn("oauth-get-token", Btn::Primary, false, &p)
+            .child(if busy {
+                "Waiting for the browser…"
+            } else {
+                "Get new access token"
+            })
+            .when(!busy, |b| {
+                b.on_click(cx.listener(|this, _, _, cx| this.oauth_sign_in(cx)))
+            })
+            .when(busy, |b| b.opacity(0.6));
+        v_flex()
+            .gap_3()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(get)
+                    .when(busy, |d| {
+                        d.child(
+                            btn("oauth-cancel", Btn::Secondary, false, &p)
+                                .child("Cancel")
+                                .on_click(cx.listener(|this, _, _, cx| this.oauth_cancel(cx))),
+                        )
+                    })
+                    .when(!busy && !tokens.access_token.is_empty(), |d| {
+                        d.child(
+                            btn("oauth-clear", Btn::Secondary, false, &p)
+                                .child("Clear token")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(e) = this.editors.get_mut(this.active) {
+                                        e.oauth_tokens = oauth::TokenSet::default();
+                                    }
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(if danger { t.danger } else { t.muted_foreground })
+                    .child(status),
+            )
+    }
+
+    /// The JWT bearer fields, as the web's AuthEditor.
+    fn render_jwt(&self, e: &Editor, cx: &Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let border = t.border;
+        let muted = t.muted_foreground;
+        let picker = div()
+            .relative()
+            .w(px(160.))
+            .h(px(34.))
+            .child(
+                h_flex()
+                    .id("jwt-algorithm")
+                    .h(px(34.))
+                    .px_3()
+                    .justify_between()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(border)
+                    .text_sm()
+                    .child(e.auth_alg.clone())
+                    .child(div().text_xs().text_color(muted).child("▾"))
+                    .on_click(
+                        cx.listener(|this, _, _, cx| this.toggle_menu(Menu::JwtAlgorithm, cx)),
+                    ),
+            )
+            .when(self.menu == Some(Menu::JwtAlgorithm), |d| {
+                d.child(deferred(
+                    menu(&pal(cx))
+                        .top(px(34. + MENU_GAP))
+                        .left_0()
+                        .w(px(160.))
+                        .children(["HS256", "HS384", "HS512"].map(|alg| {
+                            menu_item(SharedString::from(format!("jwt-{alg}")), &pal(cx))
+                                .child(alg)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(e) = this.editors.get_mut(this.active) {
+                                        e.auth_alg = alg.to_string();
+                                    }
+                                    this.menu = None;
+                                    cx.notify();
+                                }))
+                        })),
+                ))
+            });
+        v_flex()
+            .gap_4()
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(div().text_sm().child("Algorithm"))
+                    .child(picker),
+            )
+            .child(Self::auth_field("Secret", &e.auth_secret))
+            .child(
+                v_flex()
+                    .gap_2()
+                    .child(div().text_sm().child("Payload (JSON)"))
+                    .child(
+                        div()
+                            .font_family(MONO)
+                            .child(Textarea::new(&e.auth_payload).h(px(96.))),
+                    ),
+            )
+            .child(Self::auth_field("Header prefix", &e.auth_prefix))
+            .into_any_element()
+    }
+
+    /// Authorization code: signs in in the browser and keeps the tokens on
+    /// the tab's auth (saved with the request, as the web does).
+    fn oauth_sign_in(&mut self, cx: &mut Context<Self>) {
+        let Some(e) = self.editors.get_mut(self.active) else {
+            return;
+        };
+        if e.oauth_cancel.is_some() {
+            return;
+        }
+        let auth = e.to_doc(cx).auth;
+        let team = match e.origin {
+            Origin::Local => None,
+            Origin::Team => {
+                let Some(client) = self.client.clone() else {
+                    return;
+                };
+                let id = |k: &str| {
+                    e.doc
+                        .extra
+                        .get(k)
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                };
+                Some(oauth::Team {
+                    client,
+                    collection_id: id("collectionId")
+                        .or(id("apiId"))
+                        .unwrap_or_default()
+                        .to_string(),
+                    environment_id: self.active_env.clone().unwrap_or_default(),
+                })
+            }
+        };
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        e.oauth_cancel = Some(cancel.clone());
+        let id = e.id.clone();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let flag = cancel.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { oauth::sign_in(&auth, team, &flag) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(e) = this.editors.iter_mut().find(|e| e.id == id) else {
+                    return;
+                };
+                // Cancelled, or a later sign-in took its place.
+                if !e
+                    .oauth_cancel
+                    .as_ref()
+                    .is_some_and(|c| std::sync::Arc::ptr_eq(c, &cancel))
+                {
+                    return;
+                }
+                e.oauth_cancel = None;
+                let message = match result {
+                    Ok(tokens) => {
+                        e.oauth_tokens = tokens;
+                        "Signed in. The token is saved with this request's auth.".to_string()
+                    }
+                    Err(err) => format!("{err:#}"),
+                };
+                this.toast(message, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn oauth_cancel(&mut self, cx: &mut Context<Self>) {
+        if let Some(e) = self.editors.get_mut(self.active)
+            && let Some(c) = e.oauth_cancel.take()
+        {
+            c.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        cx.notify();
+    }
+
     fn segment(
         id: SharedString,
         label: &str,
@@ -3292,6 +3773,8 @@ impl RequaraApp {
                                 })),
                         )
                         .into_any_element(),
+                    "oauth2" => self.render_oauth2(e, cx),
+                    "jwt" => self.render_jwt(e, cx),
                     "inherit" => div()
                         .text_sm()
                         .text_color(muted)
@@ -4867,6 +5350,72 @@ mod tests {
         app.update(&mut cx, |app, _| app.editors[0].auth_kind = "bearer".into());
         assert_eq!(draft(&app, &mut cx).auth, saved.auth);
         assert!(!dirty(&app, &mut cx));
+    }
+
+    #[gpui::test]
+    fn oauth2_and_jwt_auth_open_unchanged_and_take_edits(cx: &mut TestAppContext) {
+        let saved = RequestDoc {
+            auth: Auth {
+                kind: "oauth2".into(),
+                grant_type: "authorization_code".into(),
+                auth_url: "https://id.test/authorize".into(),
+                token_url: "https://id.test/token".into(),
+                client_id: "app".into(),
+                scope: "openid".into(),
+                token: "at".into(),
+                refresh_token: "rt".into(),
+                expires_at: 1_900_000_000,
+                ..Default::default()
+            },
+            ..users()
+        };
+        let (app, mut cx) = open(vec![saved.clone()], cx);
+        assert_eq!(draft(&app, &mut cx), saved);
+        assert!(!dirty(&app, &mut cx));
+
+        // Client credentials: the other grant's fields stay, the scope field is its own.
+        let scope = app.update(&mut cx, |app, _| {
+            let e = &mut app.editors[0];
+            e.auth_grant = "client_credentials".into();
+            e.auth_client_auth = "body".into();
+            e.auth_scope.clone()
+        });
+        set(&scope, "read", &mut cx);
+        let a = draft(&app, &mut cx).auth;
+        assert_eq!(
+            (
+                a.grant_type.as_str(),
+                a.scope.as_str(),
+                a.client_auth.as_str()
+            ),
+            ("client_credentials", "read", "body")
+        );
+        assert_eq!(
+            (a.auth_url.as_str(), a.refresh_token.as_str()),
+            ("https://id.test/authorize", "rt")
+        );
+
+        // JWT bearer: the algorithm left at HS256 isn't written.
+        let (secret, payload) = app.update(&mut cx, |app, _| {
+            let e = &mut app.editors[0];
+            e.auth_kind = "jwt".into();
+            (e.auth_secret.clone(), e.auth_payload.clone())
+        });
+        set(&secret, "{{jwt_secret}}", &mut cx);
+        cx.update(|window, cx| {
+            payload.update(cx, |s, cx| {
+                s.set_value(r#"{"sub":"1"}"#.to_string(), window, cx)
+            })
+        });
+        assert_eq!(
+            draft(&app, &mut cx).auth,
+            Auth {
+                kind: "jwt".into(),
+                secret: "{{jwt_secret}}".into(),
+                payload: r#"{"sub":"1"}"#.into(),
+                ..Default::default()
+            }
+        );
     }
 
     #[gpui::test]

@@ -10,6 +10,7 @@ mod api;
 mod app;
 mod auth;
 mod local;
+mod oauth;
 mod settings;
 #[cfg(test)]
 mod testutil;
