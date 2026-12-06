@@ -88,7 +88,7 @@ export function WorkspaceSwitcher() {
   return (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 3, padding: "10px 6px 8px 6px", minWidth: 0 }}>
-        <span aria-hidden className="rq-wstile">R</span>
+        <img className="rq-brandicon" src={`${import.meta.env.BASE_URL}favicon.svg`} width={22} height={22} alt="" aria-hidden />
         <Menu
           align="start"
           trigger={
