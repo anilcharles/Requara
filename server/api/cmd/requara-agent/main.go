@@ -88,9 +88,45 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	srv := &http.Server{Addr: *addr, Handler: handler(token), ReadHeaderTimeout: 10 * time.Second}
+	srv := newServer(*addr, token)
 	fmt.Printf("Requara agent listening on http://%s\n\nPairing token (paste it in Requara → Preferences → Local agent):\n\n  %s\n\n", *addr, token)
 	log.Fatal(srv.ListenAndServe())
+}
+
+// Limits on how long a client may hold a connection to the agent. They are
+// the main server's limits (internal/api), except the read limit: the
+// agent's clients are on this computer, so link speed doesn't count.
+//
+//   - headerTimeout: the request line and headers.
+//   - readTimeout: the whole request, headers and body. The largest /send
+//     body the agent reads is 20 MB (maxBody as base64 inside JSON), and it
+//     comes over loopback, where that takes well under a second; a minute
+//     leaves room for a busy computer. A body that stalls or trickles is
+//     ended when the time is up.
+//   - idleTimeout: a keep-alive connection waiting for its next request.
+//     The browser reconnects without noticing.
+//
+// The read limit only covers the request arriving: net/http lifts it once
+// the body is in, and /send does not use the request's context, so a send
+// to a slow target runs for its own timeoutMs (up to five minutes) whatever
+// the read limit is (TestSlowTargetOutlivesTheReadTimeout). There is
+// deliberately no WriteTimeout: it counts from the end of the request
+// headers to the end of the response, and would cut exactly those sends.
+const (
+	headerTimeout = 10 * time.Second
+	readTimeout   = time.Minute
+	idleTimeout   = 2 * time.Minute
+)
+
+// newServer is the agent's HTTP server, with the limits above.
+func newServer(addr, token string) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           handler(token),
+		ReadHeaderTimeout: headerTimeout,
+		ReadTimeout:       readTimeout,
+		IdleTimeout:       idleTimeout,
+	}
 }
 
 // localOnly reports whether addr is on this computer's loopback interface.
