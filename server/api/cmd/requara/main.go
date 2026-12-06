@@ -43,14 +43,11 @@ func run() error {
 	}
 	slog.Info("secrets loaded from OpenBao", "env", cfg.Env)
 
-	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	pool, err := db.Start(ctx, cfg.DatabaseURL)
 	if err != nil {
 		return err
 	}
 	defer pool.Close()
-	if err := db.Migrate(ctx, pool); err != nil {
-		return err
-	}
 
 	s3, err := storage.New(ctx, cfg.S3Endpoint, cfg.S3AccessKey, cfg.S3SecretKey, cfg.S3Bucket, false)
 	if err != nil {
