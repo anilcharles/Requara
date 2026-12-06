@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::api::{Cookie, Example, Member, Monitor, MonitorRun, SearchHit};
+use crate::local::{shell_method, sq};
 
 /// Languages of the Code dialog, as in the web app.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1883,10 +1884,6 @@ enum SearchTarget {
 
 // ----- code snippets (server/web/src/components/CodeSnippet.tsx) -----
 
-fn sq(s: &str) -> String {
-    format!("'{}'", s.replace('\'', "'\\''"))
-}
-
 fn dq(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_default()
 }
@@ -1947,7 +1944,7 @@ pub(super) fn snippet(r: &RequestDoc, lang: Lang) -> String {
     let m = r.method.to_uppercase();
     match lang {
         Lang::Curl => {
-            let mut lines = vec![format!("curl -X {m} {}", sq(&url))];
+            let mut lines = vec![format!("curl -X {} {}", shell_method(&m), sq(&url))];
             lines.extend(
                 headers
                     .iter()
@@ -1959,7 +1956,7 @@ pub(super) fn snippet(r: &RequestDoc, lang: Lang) -> String {
             lines.join(" \\\n")
         }
         Lang::Httpie => {
-            let mut lines = vec![format!("http {m} {}", sq(&url))];
+            let mut lines = vec![format!("http {} {}", shell_method(&m), sq(&url))];
             lines.extend(
                 headers
                     .iter()
