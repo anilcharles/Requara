@@ -23,6 +23,10 @@ pub struct Settings {
     /// When GitHub was last asked for a newer version (Unix seconds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_checked: Option<i64>,
+    /// "Beta updates": also offer beta releases. Off by default; turning it
+    /// off never downgrades (a beta copy waits for a newer stable release).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub update_betas: bool,
     /// Keys this build doesn't know (a newer version's): kept when saving.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
@@ -322,6 +326,22 @@ mod tests {
         fs::remove_file(&path).unwrap();
         fs::create_dir(&path).unwrap();
         assert_eq!(Settings::load_from(&path).server_url, None);
+    }
+
+    #[test]
+    fn beta_updates_are_off_by_default_and_kept() {
+        let dir = std::env::temp_dir().join(format!("requara-betas-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let p = dir.join("settings.json");
+        Settings::update_at(&p, |s| s.zoom = Some(100)).unwrap();
+        assert!(!Settings::load_from(&p).update_betas, "off by default");
+        let raw = std::fs::read_to_string(&p).unwrap();
+        assert!(!raw.contains("update_betas"), "off is not written");
+        Settings::update_at(&p, |s| s.update_betas = true).unwrap();
+        assert!(Settings::load_from(&p).update_betas, "kept after a restart");
+        Settings::update_at(&p, |s| s.update_betas = false).unwrap();
+        assert!(!Settings::load_from(&p).update_betas);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

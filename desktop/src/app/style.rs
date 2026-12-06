@@ -976,3 +976,68 @@ pub fn checkbox(id: impl Into<ElementId>, checked: bool, p: &Pal) -> Stateful<Di
             }
         })
 }
+
+/// The kit switch (design/proposals/2026-12-06-settings-mcp-beta.md, decision 6),
+/// shared by every switch in the app: 30×18, radius 9, a 12 px knob at inset 2.
+/// Off: a 1 px control-line border, no fill and a muted knob; on: accent with
+/// a white knob. It is a Tab stop with the 2 px focus ring on `surface`, and
+/// says "switch", its `label` and on/off to screen readers. The caller adds
+/// the click and the Space/Enter key (see [`switch_key`]).
+pub fn switch(
+    id: &'static str,
+    label: &'static str,
+    on: bool,
+    handle: &FocusHandle,
+    surface: Hsla,
+    p: &Pal,
+) -> Stateful<Div> {
+    let (border, track, knob) = if on {
+        (p.accent, p.accent, gpui_kit::white())
+    } else {
+        (p.control_line, transparent_black(), p.mute)
+    };
+    let el = div()
+        .id(id)
+        .flex_none()
+        .w(px(30.))
+        .h(px(18.))
+        .rounded(px(9.))
+        .border_1()
+        .border_color(border)
+        .bg(track)
+        .cursor_pointer()
+        .relative()
+        .role(Role::Switch)
+        .aria_label(label)
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .child(
+            div()
+                .absolute()
+                // Inset 2 inside the 1 px border.
+                .top(px(2.))
+                .left(px(if on { 14. } else { 2. }))
+                .size(px(12.))
+                .rounded_full()
+                .bg(knob),
+        );
+    focus_ring(el, handle, surface)
+}
+
+/// Whether a key press toggles a [`switch`]: Space or Enter, as on the web.
+pub fn switch_key(key: &str) -> bool {
+    matches!(key, "space" | "enter")
+}
+
+/// The 2px focus ring, 2px away from the control, on `surface`.
+pub fn focus_ring(el: Stateful<Div>, handle: &FocusHandle, surface: Hsla) -> Stateful<Div> {
+    let focus: Hsla = rgb(tok().focus).into();
+    let shadow = |color, spread: f32| BoxShadow {
+        color,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(spread),
+        inset: false,
+    };
+    el.track_focus(handle)
+        .focus_visible(move |s| s.shadow(vec![shadow(focus, 4.), shadow(surface, 2.)]))
+}

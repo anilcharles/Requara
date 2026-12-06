@@ -33,6 +33,7 @@ mod console;
 mod design;
 mod extras;
 mod pages;
+mod preferences;
 mod style;
 mod tokens;
 mod transfer;
@@ -54,6 +55,7 @@ actions!(
         ZoomOut,
         ZoomReset,
         CheckForUpdates,
+        OpenSettings,
         Quit
     ]
 );
@@ -98,6 +100,7 @@ pub fn init_zoom(cx: &mut App) {
         gpui_kit::Menu {
             name: "Requara".into(),
             items: vec![
+                MenuItem::action("Settings…", OpenSettings),
                 MenuItem::action("Check for Updates…", CheckForUpdates),
                 MenuItem::separator(),
                 MenuItem::action("Quit Requara", Quit),
@@ -138,6 +141,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(key("cmd-+", "ctrl-+"), ZoomIn, None),
         KeyBinding::new(key("cmd--", "ctrl--"), ZoomOut, None),
         KeyBinding::new(key("cmd-0", "ctrl-0"), ZoomReset, None),
+        KeyBinding::new(key("cmd-,", "ctrl-,"), OpenSettings, None),
         KeyBinding::new(key("cmd-q", "ctrl-q"), Quit, None),
     ]);
 }
@@ -257,6 +261,8 @@ enum Dialog {
     Import,
     /// The in-app update, in whichever state it is (see `updater.rs`).
     Update,
+    /// Settings › Preferences (see `preferences.rs`).
+    Preferences,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2282,6 +2288,7 @@ impl RequaraApp {
                             ),
                     )
                     .child(menu_sep(&p))
+                    .child(self.render_settings_menu_item(&p, cx))
                     .child(self.render_update_menu_item(&p, cx))
                     .child(menu_sep(&p));
                 if signed_in {
@@ -4859,6 +4866,36 @@ impl Render for RequaraApp {
                 "share" => self.open_dialog(Dialog::Share, window, cx),
                 "code" => self.open_dialog(Dialog::Code, window, cx),
                 "cookies" => self.open_dialog(Dialog::Cookies, window, cx),
+                "preferences" => self.open_dialog(Dialog::Preferences, window, cx),
+                "preferences-focus-theme" => {
+                    self.open_dialog(Dialog::Preferences, window, cx);
+                    window.focus(&self.updater.theme_focus[1].clone(), cx);
+                    if let Ok(k) = Keystroke::parse("f13") {
+                        window.dispatch_keystroke(k, cx);
+                    }
+                }
+                "preferences-focus-zoom" => {
+                    self.open_dialog(Dialog::Preferences, window, cx);
+                    window.focus(&self.updater.zoom_focus[1].clone(), cx);
+                    if let Ok(k) = Keystroke::parse("f13") {
+                        window.dispatch_keystroke(k, cx);
+                    }
+                }
+                "preferences-focus" => {
+                    // The switch with its keyboard focus ring: focus it, then
+                    // a key press no binding uses puts the window in keyboard
+                    // mode, as Tab would.
+                    self.open_dialog(Dialog::Preferences, window, cx);
+                    window.focus(&self.updater.beta_switch.clone(), cx);
+                    if let Ok(k) = Keystroke::parse("f13") {
+                        window.dispatch_keystroke(k, cx);
+                    }
+                }
+                "preferences-beta" => {
+                    // In memory only: screenshot mode writes no settings.
+                    self.settings.update_betas = true;
+                    self.open_dialog(Dialog::Preferences, window, cx);
+                }
                 "new" => self.menu = Some(Menu::NewItem),
                 "import" | "import-curl" | "import-file" | "import-error" => {
                     self.shot_import(&d, window, cx)
@@ -5028,6 +5065,9 @@ impl Render for RequaraApp {
             }))
             .on_action(cx.listener(|this, _: &OpenSearch, window, cx| {
                 this.open_dialog(Dialog::Search, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
+                this.open_preferences(window, cx);
             }))
             .on_action(cx.listener(|this, _: &CheckForUpdates, window, cx| {
                 this.open_updates(window, cx);

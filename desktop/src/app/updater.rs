@@ -29,6 +29,15 @@ pub(super) enum Phase {
     Failed { installing: bool, error: String },
 }
 
+/// A check found nothing: an offer that is only offered goes away; a download
+/// or install under way keeps its release.
+fn forget_offer(phase: &mut Phase, release: &mut Option<Release>) {
+    if matches!(phase, Phase::Idle | Phase::Available) {
+        *phase = Phase::Idle;
+        *release = None;
+    }
+}
+
 /// A manual check, shown in the dialog instead of the update itself.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Check {
@@ -80,6 +89,12 @@ pub(super) struct Updater {
     notes_scroll: ScrollHandle,
     /// Move the focus into the dialog on the next frame.
     focus_dialog: bool,
+    /// Settings › Preferences: the "Beta updates" switch.
+    pub(super) beta_switch: FocusHandle,
+    /// Settings › Preferences: the Dark, Light and Match system buttons.
+    pub(super) theme_focus: [FocusHandle; 3],
+    /// Settings › Preferences: zoom out, reset and in.
+    pub(super) zoom_focus: [FocusHandle; 3],
     /// What had the focus before the dialog opened.
     restore: Option<FocusHandle>,
     restore_due: bool,
@@ -105,6 +120,9 @@ impl Updater {
             left: stop(cx),
             secondary: stop(cx),
             primary: stop(cx),
+            beta_switch: stop(cx),
+            theme_focus: [stop(cx), stop(cx), stop(cx)],
+            zoom_focus: [stop(cx), stop(cx), stop(cx)],
             notes_focus: stop(cx),
             notes_scroll: ScrollHandle::new(),
             focus_dialog: false,
@@ -159,19 +177,7 @@ fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// The 2px focus ring, 2px away from the control, on `surface`.
-fn ring(el: Stateful<Div>, handle: &FocusHandle, surface: Hsla) -> Stateful<Div> {
-    let focus: Hsla = rgb(tok().focus).into();
-    let shadow = |color, spread: f32| BoxShadow {
-        color,
-        offset: point(px(0.), px(0.)),
-        blur_radius: px(0.),
-        spread_radius: px(spread),
-        inset: false,
-    };
-    el.track_focus(handle)
-        .focus_visible(move |s| s.shadow(vec![shadow(focus, 4.), shadow(surface, 2.)]))
-}
+use super::style::focus_ring as ring;
 
 /// How wide `text` really is. GPUI rounds every text element up to a whole
 /// point, so a row built from many small ones (the words of the release
@@ -412,10 +418,11 @@ impl RequaraApp {
         let source = update::Source::current();
         let current = Version::current();
         let platform = self.updater.platform;
+        let betas = self.settings.update_betas;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
-                .spawn(async move { update::check(&source, current, platform) })
+                .spawn(async move { update::check(&source, current, platform, betas) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.update_checked(result, manual);
@@ -466,6 +473,9 @@ impl RequaraApp {
                 }
             }
             None => {
+                // Nothing to offer now (the beta switch turned off, say):
+                // drop an offer that hasn't started downloading.
+                forget_offer(&mut self.updater.phase, &mut self.updater.release);
                 if showing {
                     self.updater.check = Some(Check::UpToDate);
                     self.updater.focus_dialog = true;
@@ -866,6 +876,22 @@ impl RequaraApp {
     }
 
     /// "Check for updates…" in the account menu, with the installed version.
+    /// The account menu's way into Settings › Preferences (⌘,).
+    pub(super) fn render_settings_menu_item(&self, p: &Pal, cx: &Context<Self>) -> Stateful<Div> {
+        menu_item("open-settings", p)
+            .cursor_pointer()
+            .child("Settings…")
+            .child(div().flex_1())
+            .child(div().text_size(px(11.5)).text_color(p.mute).child(
+                if cfg!(target_os = "macos") {
+                    "⌘,"
+                } else {
+                    "Ctrl+,"
+                },
+            ))
+            .on_click(cx.listener(|this, _, window, cx| this.open_preferences(window, cx)))
+    }
+
     pub(super) fn render_update_menu_item(&self, p: &Pal, cx: &Context<Self>) -> Stateful<Div> {
         menu_item("check-updates", p)
             .cursor_pointer()
@@ -1762,5 +1788,38 @@ mod tests {
         let (top, under): (Hsla, Hsla) = (rgb(0x3D8BFF).into(), rgb(0x1E1E20).into());
         near(faded(top, 1., under), 0x3D8BFF);
         near(faded(top, 0., under), 0x1E1E20);
+    }
+}
+
+#[cfg(test)]
+mod offer_tests {
+    use super::{Phase, forget_offer};
+    use crate::update::{Release, Version};
+    use std::sync::Arc;
+
+    fn beta() -> Option<Release> {
+        Some(Release {
+            version: Version::parse("1.2.0-beta.1").unwrap(),
+            tag: "v1.2.0-beta.1".into(),
+            published: None,
+            notes: String::new(),
+            assets: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn finding_nothing_drops_an_offered_beta() {
+        let (mut phase, mut release) = (Phase::Available, beta());
+        forget_offer(&mut phase, &mut release);
+        assert!(matches!(phase, Phase::Idle));
+        assert!(release.is_none());
+    }
+
+    #[test]
+    fn finding_nothing_keeps_a_download_under_way() {
+        let (mut phase, mut release) = (Phase::Downloading(Arc::default()), beta());
+        forget_offer(&mut phase, &mut release);
+        assert!(matches!(phase, Phase::Downloading(_)));
+        assert!(release.is_some());
     }
 }
