@@ -498,3 +498,12 @@ describe("Params rows join the typed query like the server (#181)", () => {
     for (const lang of LANGS) expect(urlIn(snippet(url(u), lang), lang)).toBe(want);
   });
 });
+
+describe("snippet scheme", () => {
+  it("adds the scheme the server would", async () => {
+    const { snippet } = await import("./CodeSnippet");
+    const base = requestDoc();
+    expect(snippet({ ...base, url: "localhost:8080/a" }, "curl")).toContain("'http://localhost:8080/a'");
+    expect(snippet({ ...base, url: "api.example.com/v1" }, "curl")).toContain("'https://api.example.com/v1'");
+  });
+});

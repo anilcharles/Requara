@@ -3,13 +3,16 @@ import { App, Button, Modal, Segmented, theme } from "../ui/kit";
 import { useMemo, useState } from "react";
 import type { RequestDoc } from "../api";
 import CodeEditor from "./CodeEditor";
+import { withScheme } from "../urlScheme";
 
 // Code for a request in other languages, like Postman's "Code" button.
 // {{variables}} are left as they are, in the query too.
 
 type Lang = "curl" | "fetch" | "python" | "go" | "httpie";
 
-function parts(r: RequestDoc) {
+function parts(req: RequestDoc) {
+  // The URL as the server sends it: a missing scheme is added the same way.
+  const r = { ...req, url: withScheme(req.url) };
   // Like the send path: a row the URL's own query already has (same key and
   // value) is written once.
   // Variables are not substituted in snippets, so ?limit={{n}} plus a row
