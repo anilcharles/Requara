@@ -159,6 +159,11 @@
 .rq-menu[role="menu"] {
   max-height: var(--radix-dropdown-menu-content-available-height);
   overflow-y: auto;
+  --rq-fade-top: 0px;
+  --rq-fade-bottom: 0px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--rq-fade-top), #000 calc(100% - var(--rq-fade-bottom)), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--rq-fade-top), #000 calc(100% - var(--rq-fade-bottom)), transparent 100%);
+  transition: --rq-fade-top 0.12s ease-out, --rq-fade-bottom 0.12s ease-out;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--rq-line2) transparent;
@@ -569,3 +574,10 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 /* Checkboxes as in the reference: unchecked is a plain white box with a grey edge; checked is the accent with a white tick. */
 .rq-check { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #767676; background-color: #ffffff; }
 .rq-check:checked { border-color: var(--rq-accent); background-color: var(--rq-accent); }
+
+/* Scroll hint (#100): fade the edge that has more items beyond it. */
+@property --rq-fade-top { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --rq-fade-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.rq-menu[data-fade-top] { --rq-fade-top: 24px; }
+.rq-menu[data-fade-bottom] { --rq-fade-bottom: 24px; }
+@media (prefers-reduced-motion: reduce) { .rq-menu { transition: none; } }
