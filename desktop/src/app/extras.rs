@@ -364,7 +364,7 @@ impl RequaraApp {
         // The update note sets the dimming per theme: black at 55% dark, 25% light.
         let light_update = self.dialog == Some(Dialog::Update) && !cx.theme().is_dark();
         Some(
-            overlay("dialog-overlay", top, &p)
+            overlay("dialog-overlay", &p)
                 .when(light_update, |d| d.bg(black().opacity(0.25)))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -396,7 +396,7 @@ impl RequaraApp {
                     let _ = window;
                 }))
                 .child(
-                    div()
+                    dialog_slot(top)
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(body),
                 )
@@ -1237,6 +1237,39 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Screenshot runs: the dialogs that need a server, with made-up content.
+    #[cfg(feature = "screenshot")]
+    pub(super) fn shot_extra_dialog(
+        &mut self,
+        d: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match d {
+            "monitor" => self.new_monitor(window, cx),
+            "name-example" => self.extras.naming_example = Some("shot".into()),
+            "example" => self.open_dialog(Dialog::Example("shot".into()), window, cx),
+            "runs" => {
+                let runs = (0..40)
+                    .map(|i| crate::api::MonitorRun {
+                        started_at: format!("2026-12-06T{:02}:00:00Z", i % 24),
+                        duration_ms: 120 + i,
+                        passed: 12,
+                        failed: i % 3,
+                        errors: 0,
+                    })
+                    .collect();
+                self.extras.runs = Some((
+                    "shot".into(),
+                    "Checkout API health".into(),
+                    Load::Ready(runs),
+                ));
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
     fn render_name_example(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
         dialog(420., p)
             .child(dialog_title("Save as example", p).child(self.close_button(p, cx)))
@@ -1470,7 +1503,7 @@ impl RequaraApp {
         );
     }
 
-    fn new_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn new_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut subs = vec![];
         let name = text_input("Checkout API health", "", &mut subs, window, cx);
         let notify = text_input("oncall@acme.com", "", &mut subs, window, cx);
@@ -1877,52 +1910,61 @@ impl RequaraApp {
         dialog(480., p)
             .child(dialog_title("New monitor", p).child(self.close_button(p, cx)))
             .child(
+                // The fields scroll in a short window; the title and buttons stay.
                 v_flex()
-                    .gap(px(6.))
-                    .child(label("Name"))
-                    .child(Input::new(&f.name)),
-            )
-            .child(
-                v_flex()
-                    .gap(px(6.))
-                    .child(label("Collection"))
-                    .child(picker("target", target_name, cols)),
-            )
-            .child(
-                v_flex()
-                    .gap(px(6.))
-                    .child(label("Environment"))
-                    .child(picker("env", env_name, env_opts)),
-            )
-            .child(
-                v_flex().gap(px(6.)).child(label("Run")).child(picker(
-                    "interval",
-                    interval_name,
-                    INTERVALS
-                        .iter()
-                        .map(|(v, l)| (v.to_string(), l.to_string()))
-                        .collect(),
-                )),
-            )
-            .child(
-                v_flex()
-                    .gap(px(6.))
-                    .child(label("Email on failure"))
-                    .child(Input::new(&f.notify))
+                    .id("monitor-fields")
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(12.))
+                    .overflow_y_scrollbar()
+                    .child(
+                        v_flex()
+                            .gap(px(6.))
+                            .child(label("Name"))
+                            .child(Input::new(&f.name)),
+                    )
+                    .child(
+                        v_flex()
+                            .gap(px(6.))
+                            .child(label("Collection"))
+                            .child(picker("target", target_name, cols)),
+                    )
+                    .child(
+                        v_flex()
+                            .gap(px(6.))
+                            .child(label("Environment"))
+                            .child(picker("env", env_name, env_opts)),
+                    )
+                    .child(
+                        v_flex().gap(px(6.)).child(label("Run")).child(picker(
+                            "interval",
+                            interval_name,
+                            INTERVALS
+                                .iter()
+                                .map(|(v, l)| (v.to_string(), l.to_string()))
+                                .collect(),
+                        )),
+                    )
+                    .child(
+                        v_flex()
+                            .gap(px(6.))
+                            .child(label("Email on failure"))
+                            .child(Input::new(&f.notify))
+                            .child(
+                                div()
+                                    .text_size(fs_sm())
+                                    .text_color(p.mute)
+                                    .child("Comma-separated. Needs email set up on the server."),
+                            ),
+                    )
                     .child(
                         div()
                             .text_size(fs_sm())
                             .text_color(p.mute)
-                            .child("Comma-separated. Needs email set up on the server."),
-                    ),
+                            .child("The monitor runs as you, with your access to this workspace."),
+                    )
+                    .children(f.error.clone().map(|e| div().text_color(p.err).child(e))),
             )
-            .child(
-                div()
-                    .text_size(fs_sm())
-                    .text_color(p.mute)
-                    .child("The monitor runs as you, with your access to this workspace."),
-            )
-            .children(f.error.clone().map(|e| div().text_color(p.err).child(e)))
             .child(
                 h_flex()
                     .justify_end()
