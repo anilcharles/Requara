@@ -130,7 +130,7 @@ export function Menu({
   onSelect: (key: string) => void;
   align?: "start" | "center" | "end";
   side?: "top" | "bottom" | "left" | "right";
-  matchTrigger?: boolean; // at least as wide as the trigger, as a select's list is
+  matchTrigger?: boolean; // exactly as wide as the trigger (never under the menu floor), as a select's list is; long labels end in an ellipsis
 }) {
   return (
     <DM.Root modal={false}>
@@ -152,7 +152,7 @@ export function Menu({
                 onSelect={() => onSelect(it.key)}
               >
                 {"icon" in it && it.icon}
-                {"label" in it && it.label}
+                {"label" in it && (matchTrigger ? <span className="rq-menu-text">{it.label}</span> : it.label)}
                 {"end" in it && it.end && <span className="rq-menu-end">{it.end}</span>}
               </DM.Item>
             ),

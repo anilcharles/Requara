@@ -163,10 +163,20 @@
   scrollbar-width: thin;
   scrollbar-color: var(--rq-line2) transparent;
 }
-/* A Select's list is at least as wide as its field, and never under the menu floor. */
+/* A Select's list is as wide as its field, and never under the menu floor. It does not grow
+   with its options: a label that doesn't fit ends in an ellipsis, as it does in the field. */
 .rq-menu--match {
   min-width: max(190px, var(--radix-dropdown-menu-trigger-width));
+  max-width: max(190px, var(--radix-dropdown-menu-trigger-width));
 }
+.rq-menu--match .rq-menu-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rq-menu--match .rq-menu-end { flex-shrink: 0; }
 .rq-menu-item {
   display: flex;
   align-items: center;
