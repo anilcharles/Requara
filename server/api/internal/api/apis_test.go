@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -164,4 +166,37 @@ func TestImportFromURL(t *testing.T) {
 	if got := errorOf(rec); !strings.HasPrefix(got, "Couldn't read the spec: ") {
 		t.Errorf("error = %q", got)
 	}
+}
+
+// A failed fetch never answers with the target's address or port (#191).
+func TestImportFromURLHidesAddresses(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	// A port nothing listens on: the connection is refused.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := "http://" + ln.Addr().String() + "/spec.yaml"
+	port := ln.Addr().(*net.TCPAddr).Port
+	ln.Close()
+
+	check := func(name, url, wantMsg string) {
+		t.Helper()
+		rec := e.call(owner, "POST", "/api/apis/import", map[string]string{"url": url})
+		want(t, rec, http.StatusBadRequest)
+		got := errorOf(rec)
+		if got != "Couldn't read the spec: "+wantMsg {
+			t.Errorf("%s: error = %q", name, got)
+		}
+		for _, leak := range []string{"127.0.0.1", "::1", strconv.Itoa(port)} {
+			if strings.Contains(got, leak) {
+				t.Errorf("%s: error %q names %q", name, got, leak)
+			}
+		}
+	}
+	check("refused", dead, "Connection refused")
+
+	e.srv.runner.AllowPrivateNetwork = false
+	check("blocked", "http://localhost:"+strconv.Itoa(port)+"/spec.yaml",
+		"Blocked: the host is a private or internal address. Requara only calls public hosts.")
 }

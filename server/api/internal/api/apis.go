@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/anilcharles/requara/server/api/internal/core"
 	"github.com/anilcharles/requara/server/api/internal/jobs"
+	"github.com/anilcharles/requara/server/api/internal/runner"
 	"github.com/anilcharles/requara/server/api/internal/spec"
 	"github.com/getkin/kin-openapi/openapi3"
 	"github.com/go-chi/chi/v5"
@@ -320,6 +322,11 @@ func (s *Server) importAPI(w http.ResponseWriter, r *http.Request) {
 		data, err = s.runner.Fetch(r.Context(), strings.TrimSpace(in.URL), maxImportFile)
 	}
 	if err != nil {
+		var fe *runner.FetchError
+		if errors.As(err, &fe) {
+			// The cause can name the target's addresses: log it, never answer it.
+			slog.Warn("import fetch failed", "err", fe.Err)
+		}
 		httpError(w, http.StatusBadRequest, "Couldn't read the spec: "+err.Error())
 		return
 	}
