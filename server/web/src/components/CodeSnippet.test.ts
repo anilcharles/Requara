@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { Auth, KV } from "../api";
+import type { Auth, KV, RequestDoc } from "../api";
 import { requestDoc } from "../test/helpers";
 
 // Monaco needs a real browser; snippet() itself is plain text.
@@ -344,5 +344,53 @@ describe.each(LANGS)("snippet JWT in the query (%s)", (lang) => {
       expect(urlIn(c, lang)).toBe("https://x.test/items?token=old");
       expect(c).toMatch(/Authorization\W{1,4}Bearer {{jwt}}/);
     }
+  });
+});
+
+// With "Encode URL automatically" off the server sends Params rows and query auth as written
+// (runner.Send: k+"="+v, compared with queryHasWritten), so the snippet does too (#177).
+describe.each(LANGS)("snippet with Encode URL off (%s)", (lang) => {
+  const url = (u: string, params: KV[] = [], auth: Auth = { type: "none" }, settings: RequestDoc["settings"] = { encodeURL: false }) =>
+    urlIn(snippet(requestDoc({ url: u, params, auth, settings }), lang), lang);
+
+  it("writes a row as it is, : and / included", () => {
+    expect(url("https://api.example.com/items", [kv("filter", "a:b/c")])).toBe("https://api.example.com/items?filter=a:b/c");
+    expect(url("https://api.example.com/items?page=1#top", [kv("fil:ter", "a%3Ab,c"), kv("off", "x", false), kv("", "x")])).toBe(
+      "https://api.example.com/items?page=1&fil:ter=a%3Ab,c#top",
+    );
+  });
+
+  it("with the setting on or unset, encodes as before", () => {
+    for (const on of [{ encodeURL: true }, {}]) {
+      expect(url("https://api.example.com/items", [kv("filter", "a:b/c")], { type: "none" }, on)).toBe("https://api.example.com/items?filter=a%3Ab%2Fc");
+      expect(url("https://x.test/items", [], { type: "apikey", in: "query", key: "api key", value: "a:b/c" }, on)).toBe("https://x.test/items?api+key=a%3Ab%2Fc");
+    }
+    expect(urlIn(snippet({ ...requestDoc({ params: [kv("f", "a:b")] }), settings: undefined as never }, lang), lang)).toBe("https://api.example.com/v1/users?f=a%3Ab");
+  });
+
+  it("drops a row only when the URL has it as written", () => {
+    // Encoded differently: the server sends both.
+    expect(url("https://x.test/items?f=a%3Ab", [kv("f", "a:b")])).toBe("https://x.test/items?f=a%3Ab&f=a:b");
+    expect(url("https://x.test/items?f=a:b&flag", [kv("f", "a:b"), kv("flag", ""), kv("g", "")])).toBe("https://x.test/items?f=a:b&flag&g=");
+  });
+
+  it("adds no separator after a ? or & the URL ends with", () => {
+    expect(url("https://x.test/items?", [kv("a", "1")])).toBe("https://x.test/items?a=1");
+    expect(url("https://x.test/items?a=1&", [kv("b", "2")])).toBe("https://x.test/items?a=1&b=2");
+  });
+
+  it("writes a query API key as it is", () => {
+    expect(url("https://x.test/items", [], { type: "apikey", in: "query", key: "api_key", value: "a:b/c" })).toBe("https://x.test/items?api_key=a:b/c");
+  });
+
+  it("puts query auth where the key is written, compared as written", () => {
+    const auth: Auth = { type: "apikey", in: "query", key: "api:key", value: "s/1" };
+    expect(url("https://x.test/items?b=2&api:key=old&a=1&api:key=older", [], auth)).toBe("https://x.test/items?b=2&api:key=s/1&a=1");
+    // api%3Akey is another key as written, so it stays.
+    expect(url("https://x.test/items?api%3Akey=old", [kv("api:key", "row")], auth)).toBe("https://x.test/items?api%3Akey=old&api:key=s/1");
+  });
+
+  it("writes a query JWT under its key as it is", () => {
+    expect(url("https://x.test/items?page=1#top", [], { type: "jwt", in: "query", key: "to:ken" })).toBe("https://x.test/items?page=1&to:ken={{jwt}}#top");
   });
 });

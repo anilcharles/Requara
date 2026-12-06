@@ -22,24 +22,41 @@ function parts(r: RequestDoc) {
     const i = kv.indexOf("=");
     return i < 0 ? [decodeQuery(kv), ""] : [decodeQuery(kv.slice(0, i)), decodeQuery(kv.slice(i + 1))];
   });
-  const qs = r.params
-    .filter((p) => p.enabled && p.key && !inUrl.some(([k, v]) => k === p.key && v === p.value))
-    .map((p) => `${queryEscape(p.key)}=${queryEscape(p.value)}`);
+  // With "Encode URL automatically" off the server sends rows and query auth
+  // as written (key=value, nothing encoded) and compares them as written too.
+  const encode = r.settings?.encodeURL !== false;
+  const rows = r.params.filter((p) => p.enabled && p.key);
   // The fragment is put back last, so everything added lands in the query.
-  let url = base + (qs.length ? (queryAt < 0 ? "?" : "&") + qs.join("&") : "");
+  let url: string;
+  if (encode) {
+    const qs = rows
+      .filter((p) => !inUrl.some(([k, v]) => k === p.key && v === p.value))
+      .map((p) => `${queryEscape(p.key)}=${queryEscape(p.value)}`);
+    url = base + (qs.length ? (queryAt < 0 ? "?" : "&") + qs.join("&") : "");
+  } else {
+    const typed = queryAt < 0 ? "" : base.slice(queryAt + 1);
+    const written = typed.split("&");
+    let query = typed;
+    for (const p of rows) {
+      const pair = `${p.key}=${p.value}`;
+      if (written.some((kv) => kv === pair || (p.value === "" && kv === p.key))) continue;
+      query += (query === "" || query.endsWith("&") ? "" : "&") + pair;
+    }
+    url = queryAt < 0 ? base + (query ? `?${query}` : "") : base.slice(0, queryAt + 1) + query;
+  }
   const headers: [string, string][] = r.headers.filter((h) => h.enabled && h.key).map((h) => [h.key, h.value]);
   const a = r.auth;
   if (a.type === "bearer") headers.push(["Authorization", `Bearer ${a.token ?? ""}`]);
   if (a.type === "basic") headers.push(["Authorization", `Basic <base64 of ${a.username ?? ""}:${a.password ? "…" : ""}>`]);
   if (a.type === "apikey" && a.key) {
-    if (a.in === "query") url = setQuery(url, a.key, a.value ?? "");
+    if (a.in === "query") url = setQuery(url, a.key, a.value ?? "", encode);
     else headers.push([a.key, a.value ?? ""]);
   }
   if (a.type === "oauth2") headers.push(["Authorization", "Bearer {{access_token}}"]);
   if (a.type === "jwt") {
     // In the query the server sets the token under the key, an empty key
     // included (?={{jwt}}), and uses no prefix.
-    if (a.in === "query") url = setQuery(url, a.key ?? "", "{{jwt}}");
+    if (a.in === "query") url = setQuery(url, a.key ?? "", "{{jwt}}", encode);
     else headers.push(["Authorization", `${a.headerPrefix || "Bearer"} {{jwt}}`]);
   }
   url += fragment;
@@ -88,16 +105,18 @@ function queryEscape(s: string): string {
 // Puts key=value in the query of a URL that has no fragment, the way the
 // server adds a query API key or JWT: where the query first has that key (compared
 // decoded; later repeats of it are dropped), or at the end. Every other pair
-// stays as typed, in the same order.
-function setQuery(url: string, key: string, value: string): string {
-  const pair = `${queryEscape(key)}=${queryEscape(value)}`;
+// stays as typed, in the same order. With encode off the pair is written as it
+// is and the key is compared as written.
+function setQuery(url: string, key: string, value: string, encode: boolean): string {
+  const pair = encode ? `${queryEscape(key)}=${queryEscape(value)}` : `${key}=${value}`;
+  const written = (k: string) => (encode ? decodeQuery(k) : k);
   const queryAt = url.indexOf("?");
   if (queryAt < 0) return `${url}?${pair}`;
   const out: string[] = [];
   let done = false;
   for (const kv of url.slice(queryAt + 1).split("&")) {
     const i = kv.indexOf("=");
-    if (kv === "" || decodeQuery(i < 0 ? kv : kv.slice(0, i)) !== key) out.push(kv);
+    if (kv === "" || written(i < 0 ? kv : kv.slice(0, i)) !== key) out.push(kv);
     else if (!done) {
       out.push(pair);
       done = true;
