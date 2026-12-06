@@ -402,7 +402,7 @@ mod tests {
 
     #[test]
     fn a_malformed_request_line_does_not_panic_or_give_a_code() {
-        // Nothing, or no target: read as "/".
+        // Nothing, or no target: not a request line.
         for line in ["", "\r\n", "GET", "   "] {
             assert_eq!(cb(line), Callback::Other, "{line:?}");
         }
