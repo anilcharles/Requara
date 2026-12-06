@@ -2,7 +2,7 @@
 # jwt.io's example token (HS256, secret "your-256-bit-secret") in a desktop test, commit b370d3e (PR #290 branch).
 b370d3e23b898fe4d0a6428ad35a7c937b57b852:desktop/src/oauth.rs:jwt:428
 
-# Public fake vector for the MCP masking test (commit fb81825), server/api/internal/api/mcp_test.go.
+# Fake test token, not a secret: the throwaway value in the MCP masking test, commit fb81825 (PR #355 branch).
 fb81825e79000f6bb10fd2fcb410a9ed3e508880:server/api/internal/api/mcp_test.go:generic-api-key:65
 
 # The commits that added the MCP allowlist quote that value in a comment, so gitleaks reads this file in them.
