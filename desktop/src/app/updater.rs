@@ -93,6 +93,8 @@ pub(super) struct Updater {
     pub(super) beta_switch: FocusHandle,
     /// Settings › Preferences: the Dark, Light and Match system buttons.
     pub(super) theme_focus: [FocusHandle; 3],
+    /// Settings › Preferences: zoom out, reset and in.
+    pub(super) zoom_focus: [FocusHandle; 3],
     /// What had the focus before the dialog opened.
     restore: Option<FocusHandle>,
     restore_due: bool,
@@ -120,6 +122,7 @@ impl Updater {
             primary: stop(cx),
             beta_switch: stop(cx),
             theme_focus: [stop(cx), stop(cx), stop(cx)],
+            zoom_focus: [stop(cx), stop(cx), stop(cx)],
             notes_focus: stop(cx),
             notes_scroll: ScrollHandle::new(),
             focus_dialog: false,

@@ -4874,6 +4874,13 @@ impl Render for RequaraApp {
                         window.dispatch_keystroke(k, cx);
                     }
                 }
+                "preferences-focus-zoom" => {
+                    self.open_dialog(Dialog::Preferences, window, cx);
+                    window.focus(&self.updater.zoom_focus[1].clone(), cx);
+                    if let Ok(k) = Keystroke::parse("f13") {
+                        window.dispatch_keystroke(k, cx);
+                    }
+                }
                 "preferences-focus" => {
                     // The switch with its keyboard focus ring: focus it, then
                     // a key press no binding uses puts the window in keyboard

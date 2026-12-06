@@ -126,23 +126,38 @@ impl RequaraApp {
         let is_beta = Version::parse(installed).is_some_and(|v| v.is_pre());
         let betas = self.settings.update_betas;
 
+        const PREFS: [ThemePref; 3] = [ThemePref::Dark, ThemePref::Light, ThemePref::System];
+        // One Tab stop for the group (the chosen theme); arrows move inside it.
+        for (i, pref) in PREFS.iter().enumerate() {
+            let _ = self.updater.theme_focus[i]
+                .clone()
+                .tab_stop(*pref == self.theme);
+        }
         let theme_choice = |pref: ThemePref, text: &'static str, id: &'static str| {
             let on = self.theme == pref;
-            let i = match pref {
-                ThemePref::Dark => 0,
-                ThemePref::Light => 1,
-                ThemePref::System => 2,
-            };
+            let i = PREFS.iter().position(|x| *x == pref).unwrap_or(0);
             let b = btn(id, if on { Btn::Secondary } else { Btn::Ghost }, false, p)
                 .when(on, |b| b.bg(p.sel_chrome).text_color(p.text))
                 .role(Role::RadioButton)
                 .aria_label(text)
                 .aria_selected(on)
+                .aria_toggled(if on { Toggled::True } else { Toggled::False })
                 .child(text);
             focus_ring(b, &self.updater.theme_focus[i], p.popover)
                 .on_click(cx.listener(move |this, _, window, cx| this.set_theme(pref, window, cx)))
                 .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
-                    if switch_key(e.keystroke.key.as_str()) {
+                    let key = e.keystroke.key.as_str();
+                    let step: Option<usize> = match key {
+                        "right" | "down" => Some(1),
+                        "left" | "up" => Some(PREFS.len() - 1),
+                        _ => None,
+                    };
+                    if let Some(step) = step {
+                        cx.stop_propagation();
+                        let j = (i + step) % PREFS.len();
+                        this.set_theme(PREFS[j], window, cx);
+                        window.focus(&this.updater.theme_focus[j].clone(), cx);
+                    } else if switch_key(key) {
                         cx.stop_propagation();
                         this.set_theme(pref, window, cx);
                     }
@@ -163,7 +178,18 @@ impl RequaraApp {
                         )),
                 ),
         );
-        let zoom_btn = |id: &'static str, glyph: IconName| icon_btn(id, glyph, 28., p);
+        let zoom_ctl =
+            |el: Stateful<Div>, i: usize, label: &'static str, act: fn() -> Box<dyn Action>| {
+                let el = el.role(Role::Button).aria_label(label);
+                focus_ring(el, &self.updater.zoom_focus[i], p.popover)
+                    .on_click(move |_, w, cx| w.dispatch_action(act(), cx))
+                    .on_key_down(move |e: &KeyDownEvent, w, cx| {
+                        if switch_key(e.keystroke.key.as_str()) {
+                            cx.stop_propagation();
+                            w.dispatch_action(act(), cx);
+                        }
+                    })
+            };
         let appearance = appearance.child(
             row(false, p)
                 .child(div().flex_1().child(label("Zoom")))
@@ -171,23 +197,33 @@ impl RequaraApp {
                     h_flex()
                         .gap(px(4.))
                         .items_center()
-                        .child(
-                            zoom_btn("pref-zoom-out", IconName::Minus)
-                                .on_click(|_, w, cx| w.dispatch_action(Box::new(ZoomOut), cx)),
-                        )
-                        .child(
+                        .child(zoom_ctl(
+                            icon_btn("pref-zoom-out", IconName::Minus, 28., p),
+                            0,
+                            "Zoom out",
+                            || Box::new(ZoomOut),
+                        ))
+                        .child(zoom_ctl(
                             div()
                                 .id("pref-zoom-reset")
                                 .w(px(48.))
-                                .text_center()
+                                .h(px(28.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .rounded(px(6.))
                                 .cursor_pointer()
-                                .child(format!("{}%", style::zoom_percent()))
-                                .on_click(|_, w, cx| w.dispatch_action(Box::new(ZoomReset), cx)),
-                        )
-                        .child(
-                            zoom_btn("pref-zoom-in", IconName::Plus)
-                                .on_click(|_, w, cx| w.dispatch_action(Box::new(ZoomIn), cx)),
-                        ),
+                                .child(format!("{}%", style::zoom_percent())),
+                            1,
+                            "Reset zoom",
+                            || Box::new(ZoomReset),
+                        ))
+                        .child(zoom_ctl(
+                            icon_btn("pref-zoom-in", IconName::Plus, 28., p),
+                            2,
+                            "Zoom in",
+                            || Box::new(ZoomIn),
+                        )),
                 ),
         );
 
