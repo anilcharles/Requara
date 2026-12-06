@@ -89,6 +89,18 @@ The two web screenshots at the top of this page are made by `npm run screenshots
 fixtures the tests use (`server/web/e2e/fixtures`). Retake them with it, never by hand: two runs
 give the same files.
 
+### End-to-end scripts
+
+`dev/scripts/e2e_admin.py`, `e2e_parity.py` and `e2e_collections.py` don't run against the dev server above: they sign in through the providers `company`, `corp` and `email`, as CI's Helm job sets them up. Start a server for them with `e2e-server.sh`, on top of `dev-up.sh`:
+
+```sh
+./dev/scripts/dev-up.sh              # if it isn't running: Postgres, S3 and Mailpit come from it
+./dev/scripts/e2e-server.sh run      # start the server, run the three scripts, stop it
+./dev/scripts/e2e-server.sh          # or: start it on http://localhost:18080 and leave it running; it prints the three commands
+```
+
+It runs next to the dev server and leaves its data alone: its own database (`requara_e2e_18080` in the dev Postgres, dropped on stop), its own Keycloak on :18081 (the dev realm plus what CI adds) and its own OpenBao on :18200. The sign-in settings are read from `server/deploy/helm/requara/ci/kind-values.yaml`, so CI and the local run can't drift apart. The scripts delete the workspaces and accounts they create, also when they fail part-way.
+
 ## Releases
 
 [release-please](https://github.com/googleapis/release-please) reads commit messages (the PR title, since PRs are squash-merged) and keeps one release PR open per product:

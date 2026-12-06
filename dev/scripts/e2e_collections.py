@@ -2,16 +2,18 @@
 """End-to-end test of the Postman-style features on a team workspace:
 collections with variables/auth/scripts, Postman import/export, cURL import,
 form-data, examples, cookies, the run endpoint, monitors and requara-cli.
-Needs a running server (dev/scripts/e2e_admin.py's setup) and internet
-access from it (postman-echo.com).
+Needs a running server (dev/scripts/e2e_admin.py's setup; locally
+dev/scripts/e2e-server.sh starts one) and internet access from it
+(postman-echo.com). The workspace and API key it creates are removed when it
+ends, also when it fails part-way.
 
     python3 dev/scripts/e2e_collections.py [http://localhost:8080] [path/to/requara-cli]"""
-import base64, json, os, subprocess, sys, tempfile, time
+import atexit, base64, json, os, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(__file__))
 src = open(os.path.join(os.path.dirname(__file__), "e2e_admin.py")).read().split("# ---------------------------------------------------------------------------")[0]
 ns = {"__file__": __file__}
 exec(src, ns)
-Browser, oidc_signin, ok, fail = ns["Browser"], ns["oidc_signin"], ns["ok"], ns["fail"]
+Browser, oidc_signin, ok, fail, tidy_up = ns["Browser"], ns["oidc_signin"], ns["ok"], ns["fail"], ns["tidy_up"]
 BACKEND = ns["BACKEND"]
 CLI = sys.argv[2] if len(sys.argv) > 2 else None
 ECHO = "https://postman-echo.com"
@@ -19,6 +21,8 @@ ECHO = "https://postman-echo.com"
 b = Browser()
 oidc_signin(b, "alex.chen")
 _, ws = b.api("POST", "/api/workspaces", {"name": f"Postman e2e {int(time.time()) % 10000}"}, expect=201)
+made = [f"/api/admin/workspaces/{ws['id']}"]
+atexit.register(tidy_up, made, b)  # alex is an instance admin
 H = {"X-Workspace": ws["id"]}
 api = lambda m, p, body=None, expect=None: b.api(m, p, body, headers=H, expect=expect)
 ok(f"fresh team workspace {ws['name']}")
@@ -118,6 +122,7 @@ ok(f"monitor ran: {mrun['passed']} passed, {mrun['failed']} failed, {mrun['error
 if CLI:
     print("requara-cli")
     _, key = b.api("POST", "/api/me/keys", {"name": "ci", "scopes": ["collections:read", "runs:write"]}, expect=201)
+    made[:0] = [f"/api/me/keys/{key['apiKey']['id']}"] * 2  # the first call revokes the key, the second removes it
     with tempfile.TemporaryDirectory() as d:
         csv = os.path.join(d, "data.csv")
         open(csv, "w").write("who\nci-1\nci-2\nci-3\n")
