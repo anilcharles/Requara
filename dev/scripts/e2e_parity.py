@@ -60,7 +60,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
         if u.path == "/me":
             auth = self.headers.get("Authorization", "")
             return self.send(200 if auth.removeprefix("Bearer ") in tokens else 401, {"auth": auth})
-        self.send(200, {"path": u.path, "query": q, "headers": {k.lower(): v for k, v in self.headers.items()}})
+        self.send(200, {"path": u.path, "query": q, "rawQuery": u.query, "headers": {k.lower(): v for k, v in self.headers.items()}})
 
     def do_POST(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -152,6 +152,16 @@ _, sent = api("POST", f"/api/requests/{r['id']}/send", {}, expect=200)
 assert json.loads(sent["result"]["body"]) == {"proxied": "http://api.not-real.test/orders?x=1"}, sent["result"]
 ok("a request's own proxy is used")
 
+print("encode URL")
+# The desktop app sends the same bytes for this URL (wire_query in desktop/src/local.rs).
+_, r = api("POST", "/api/requests", {"name": "Typed query", "method": "GET", "collectionId": col["id"],
+                                     "url": "{{fake}}/echo?q=\"a\"<b>'c'&t=x\ty&n=1\n2&k=%zz&s=a b+c"}, expect=201)
+_, sent = api("POST", f"/api/requests/{r['id']}/send", {}, expect=200)
+assert sent["result"]["status"] == 200, sent["result"]
+raw = json.loads(sent["result"]["body"])["rawQuery"]
+assert raw == "q=%22a%22%3Cb%3E%27c%27&t=x%09y&n=1%0A2&k=%zz&s=a%20b+c", raw
+ok("quotes, angle brackets, a tab and a newline in a typed query are sent percent-encoded; the rest as typed")
+
 print("pm.sendRequest and variable scopes")
 _, env = api("POST", "/api/environments", {"name": "Staging"}, expect=201)
 api("PUT", f"/api/environments/{env['id']}/variables", [{"key": "who", "value": "environment", "kind": "plain", "enabled": True}], expect=200)
@@ -205,12 +215,12 @@ st, h, zipped = b.raw("GET", f"{BACKEND}/api/collections/{col['id']}/export?form
 assert st == 200 and h["Content-Type"] == "application/zip" and "parity.zip" in h["Content-Disposition"], (st, h)
 import io, zipfile
 names = sorted(zipfile.ZipFile(io.BytesIO(zipped)).namelist())
-assert names[0] == "parity/001-me.yaml" and "parity/collection.yaml" in names and len(names) == 5, names
+assert names[0] == "parity/001-me.yaml" and "parity/collection.yaml" in names and len(names) == 6, names
 me = zipfile.ZipFile(io.BytesIO(zipped)).read("parity/001-me.yaml").decode()
 assert "refreshToken" not in me and ts["accessToken"] not in me, me
 ok(f"zip of {len(names)} YAML files; signed-in tokens left out")
 _, imp = api("POST", "/api/collections/import", {"format": "files", "data": base64.b64encode(zipped).decode()}, expect=201)
-assert imp["name"] == "Parity" and imp["requests"] == 4, imp
+assert imp["name"] == "Parity" and imp["requests"] == 5, imp
 _, cs2 = api("GET", f"/api/collections/{imp['id']}/settings", expect=200)
 assert {v["key"] for v in cs2["variables"]} >= {"fake", "cid", "who", "seen"}, cs2
 ok("imported back as a new collection with its variables")

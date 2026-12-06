@@ -224,6 +224,7 @@ func TestAWSSignatureCoversTheQueryThatIsSent(t *testing.T) {
 		{"repeated keys", "?b=2&a=1&b=1", nil, Settings{}, "b=2&a=1&b=1", "a=1&b=1&b=2"},
 		{"valueless key and an empty pair", "?flag&&a=1", nil, Settings{}, "flag&&a=1", "a=1&flag="},
 		{"a space is sent encoded and signed once", "?q=a b&p=a+b", nil, Settings{}, "q=a%20b&p=a+b", "p=a%20b&q=a%20b"},
+		{"a tab and quotes are sent encoded and signed once", "?q=a\tb&p=\"<>'", nil, Settings{}, "q=a%09b&p=%22%3C%3E%27", "p=%22%3C%3E%27&q=a%09b"},
 		{"rows are signed too", "?b=2&a=%zz", []KV{on("z", "x y"), on("c", "1;2")}, Settings{}, "b=2&a=%zz&z=x+y&c=1%3B2", "a=%25zz&b=2&c=1%3B2&z=x%20y"},
 		{"Encode URL off: invalid percent-encoding", "?a=%zz&b=1", nil, Settings{EncodeURL: &off}, "a=%zz&b=1", "a=%25zz&b=1"},
 		{"Encode URL off: semicolon, flag, empty pair", "?b=2&c=1;d&flag&&e=+", nil, Settings{EncodeURL: &off}, "b=2&c=1;d&flag&&e=+", "b=2&c=1%3Bd&e=%20&flag="},
@@ -373,5 +374,67 @@ func TestEncodeURLOffRefusesWhatCannotBeSentAsWritten(t *testing.T) {
 		Spec{Method: "GET", URL: srv.URL + "/s?q=a b", Params: []KV{on("r", "c d")}}, map[string]string{}, nil)
 	if res.Error != "" || got != "q=a%20b&r=c+d" {
 		t.Errorf("setting on: error %q, sent %q", res.Error, got)
+	}
+}
+
+// With Encode URL on, a typed query's " < > ' and control characters (a tab, a
+// newline) go out percent-encoded, like the desktop app sends them, and the
+// rest of the query stays byte for byte. Checked on the request line the
+// server received. A control character in the host is still an error.
+func TestEncodeURLOnEncodesQuotesAndControlCharacters(t *testing.T) {
+	sent := 0
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent++
+		got = r.RequestURI
+	}))
+	defer srv.Close()
+	on := func(k, v string) KV { return KV{Key: k, Value: v, Enabled: true} }
+	for _, c := range []struct {
+		name, rest string
+		params     []KV
+		auth       Auth
+		want       string
+	}{
+		{"double quote", "/s?q=\"a\"&b=%zz", nil, Auth{}, "/s?q=%22a%22&b=%zz"},
+		{"less than", "/s?q=a<b;c", nil, Auth{}, "/s?q=a%3Cb;c"},
+		{"greater than", "/s?q=a>b&&", nil, Auth{}, "/s?q=a%3Eb&&"},
+		{"apostrophe", "/s?q='a'&e=%2f", nil, Auth{}, "/s?q=%27a%27&e=%2f"},
+		{"tab", "/s?q=a\tb&c=+", nil, Auth{}, "/s?q=a%09b&c=+"},
+		{"tab in a key", "/s?a\tb=1", nil, Auth{}, "/s?a%09b=1"},
+		{"newline and carriage return", "/s?q=a\r\nb", nil, Auth{}, "/s?q=a%0D%0Ab"},
+		{"other control characters", "/s?q=a\x01b\x1fc\x7fd", nil, Auth{}, "/s?q=a%01b%1Fc%7Fd"},
+		{"tab from a variable", "/s?q={{tab}}", nil, Auth{}, "/s?q=x%09y"},
+		{"tab, then a fragment", "/s?q=a\tb#top", nil, Auth{}, "/s?q=a%09b"},
+		{"a row the tabbed query carries is sent once", "/s?q=a\tb", []KV{on("q", "a\tb"), on("r", "c\td")}, Auth{}, "/s?q=a%09b&r=c%09d"},
+		{"API key replaces its key next to a tab", "/s?k=old&q=a\tb", nil, Auth{Type: "apikey", In: "query", Key: "k", Value: "new"}, "/s?k=new&q=a%09b"},
+	} {
+		got = ""
+		res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(),
+			Spec{Method: "GET", URL: srv.URL + c.rest, Params: c.params, Auth: c.auth},
+			map[string]string{"tab": "x\ty"}, nil)
+		if res.Error != "" {
+			t.Errorf("%s: %s", c.name, res.Error)
+			continue
+		}
+		if got != c.want {
+			t.Errorf("%s: request line has %q, want %q", c.name, got, c.want)
+		}
+		if !strings.Contains(res.URL, c.want) {
+			t.Errorf("%s: reported URL %q, want it to hold %q", c.name, res.URL, c.want)
+		}
+	}
+
+	// In the scheme or the host a control character is still an error.
+	sent = 0
+	host := strings.TrimPrefix(srv.URL, "http://")
+	for _, u := range []string{"http://\t" + host + "/s?q=1", "http://" + host[:3] + "\t" + host[3:] + "/s?q=1", "ht\ttp://" + host + "/s?q=1", "http://" + host + "\x01/s"} {
+		res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(), Spec{Method: "GET", URL: u}, map[string]string{}, nil)
+		if !strings.Contains(res.Error, "Invalid URL") {
+			t.Errorf("%q: error %q, want Invalid URL", u, res.Error)
+		}
+	}
+	if sent != 0 {
+		t.Errorf("%d requests went out for an invalid URL, want none", sent)
 	}
 }

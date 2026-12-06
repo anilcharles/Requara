@@ -307,7 +307,18 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 	if base, typed, _ := splitURL(req.URL); !asWritten(base, typed) {
 		return res
 	}
-	u, err := url.Parse(req.URL)
+	// With Encode URL on, the typed query is made sendable before the URL is
+	// parsed: the parser refuses a tab or another control character, which
+	// would otherwise never reach the encoding. The rest of the URL is parsed
+	// as written, so a control character in the scheme or host stays an error.
+	parse := req.URL
+	if base, typed, fragment := splitURL(req.URL); s.Settings.encode() && typed != "" {
+		parse = base + "?" + wireQuery(typed)
+		if strings.Contains(req.URL, "#") {
+			parse += "#" + fragment
+		}
+	}
+	u, err := url.Parse(parse)
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		res.URL = redact(req.URL)
 		res.Error = "Invalid URL. Include the scheme, for example https://api.example.com"
@@ -319,12 +330,10 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 	// included (tag=a&tag=b).
 	//
 	// The query typed in the URL goes out as typed: same order, same encoding,
-	// nothing dropped. Rows follow it in row order: percent-encoded, or with
+	// nothing dropped (with Encode URL on, only what can't be sent as it is was
+	// percent-encoded above). Rows follow it in row order: percent-encoded, or with
 	// Encode URL off as written (and then compared as written too).
 	typed := u.RawQuery
-	if s.Settings.encode() {
-		typed = wireQuery(typed)
-	}
 	query := typed
 	for _, p := range s.Params {
 		if !p.Enabled || p.Key == "" {
