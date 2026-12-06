@@ -18,7 +18,8 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 }
 const local = `http://localhost:${port}`;
 // Set B talks to a running server and doesn't need the built UI served.
-const stackOnly = process.argv.includes("--project=stack");
+const stackOnly = process.argv.filter((a) => a.startsWith("--project=")).every((a) => a.startsWith("--project=stack")) &&
+  process.argv.some((a) => a.startsWith("--project=stack"));
 
 export default defineConfig({
   testDir: "e2e",
@@ -47,6 +48,13 @@ export default defineConfig({
       // workspace, so two tests signed in as the same person would change it under each other.
       fullyParallel: false,
       use: { ...devices["Desktop Chrome"], baseURL: process.env.REQUARA_E2E_URL },
+    },
+    {
+      // The same signed-in tests in Firefox. npm run e2e:stack runs both projects, one test at a time.
+      name: "stack-firefox",
+      testMatch: "stack/**/*.spec.ts",
+      fullyParallel: false,
+      use: { ...devices["Desktop Firefox"], baseURL: process.env.REQUARA_E2E_URL },
     },
     {
       name: "screenshots",
