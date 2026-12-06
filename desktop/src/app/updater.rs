@@ -29,6 +29,15 @@ pub(super) enum Phase {
     Failed { installing: bool, error: String },
 }
 
+/// A check found nothing: an offer that is only offered goes away; a download
+/// or install under way keeps its release.
+fn forget_offer(phase: &mut Phase, release: &mut Option<Release>) {
+    if matches!(phase, Phase::Idle | Phase::Available) {
+        *phase = Phase::Idle;
+        *release = None;
+    }
+}
+
 /// A manual check, shown in the dialog instead of the update itself.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Check {
@@ -82,6 +91,8 @@ pub(super) struct Updater {
     focus_dialog: bool,
     /// Settings › Preferences: the "Beta updates" switch.
     pub(super) beta_switch: FocusHandle,
+    /// Settings › Preferences: the Dark, Light and Match system buttons.
+    pub(super) theme_focus: [FocusHandle; 3],
     /// What had the focus before the dialog opened.
     restore: Option<FocusHandle>,
     restore_due: bool,
@@ -108,6 +119,7 @@ impl Updater {
             secondary: stop(cx),
             primary: stop(cx),
             beta_switch: stop(cx),
+            theme_focus: [stop(cx), stop(cx), stop(cx)],
             notes_focus: stop(cx),
             notes_scroll: ScrollHandle::new(),
             focus_dialog: false,
@@ -458,6 +470,9 @@ impl RequaraApp {
                 }
             }
             None => {
+                // Nothing to offer now (the beta switch turned off, say):
+                // drop an offer that hasn't started downloading.
+                forget_offer(&mut self.updater.phase, &mut self.updater.release);
                 if showing {
                     self.updater.check = Some(Check::UpToDate);
                     self.updater.focus_dialog = true;
@@ -1770,5 +1785,38 @@ mod tests {
         let (top, under): (Hsla, Hsla) = (rgb(0x3D8BFF).into(), rgb(0x1E1E20).into());
         near(faded(top, 1., under), 0x3D8BFF);
         near(faded(top, 0., under), 0x1E1E20);
+    }
+}
+
+#[cfg(test)]
+mod offer_tests {
+    use super::{Phase, forget_offer};
+    use crate::update::{Release, Version};
+    use std::sync::Arc;
+
+    fn beta() -> Option<Release> {
+        Some(Release {
+            version: Version::parse("1.2.0-beta.1").unwrap(),
+            tag: "v1.2.0-beta.1".into(),
+            published: None,
+            notes: String::new(),
+            assets: Vec::new(),
+        })
+    }
+
+    #[test]
+    fn finding_nothing_drops_an_offered_beta() {
+        let (mut phase, mut release) = (Phase::Available, beta());
+        forget_offer(&mut phase, &mut release);
+        assert!(matches!(phase, Phase::Idle));
+        assert!(release.is_none());
+    }
+
+    #[test]
+    fn finding_nothing_keeps_a_download_under_way() {
+        let (mut phase, mut release) = (Phase::Downloading(Arc::default()), beta());
+        forget_offer(&mut phase, &mut release);
+        assert!(matches!(phase, Phase::Downloading(_)));
+        assert!(release.is_some());
     }
 }

@@ -128,10 +128,25 @@ impl RequaraApp {
 
         let theme_choice = |pref: ThemePref, text: &'static str, id: &'static str| {
             let on = self.theme == pref;
-            btn(id, if on { Btn::Secondary } else { Btn::Ghost }, false, p)
+            let i = match pref {
+                ThemePref::Dark => 0,
+                ThemePref::Light => 1,
+                ThemePref::System => 2,
+            };
+            let b = btn(id, if on { Btn::Secondary } else { Btn::Ghost }, false, p)
                 .when(on, |b| b.bg(p.sel_chrome).text_color(p.text))
-                .child(text)
+                .role(Role::RadioButton)
+                .aria_label(text)
+                .aria_selected(on)
+                .child(text);
+            focus_ring(b, &self.updater.theme_focus[i], p.popover)
                 .on_click(cx.listener(move |this, _, window, cx| this.set_theme(pref, window, cx)))
+                .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                    if switch_key(e.keystroke.key.as_str()) {
+                        cx.stop_propagation();
+                        this.set_theme(pref, window, cx);
+                    }
+                }))
         };
         let appearance = card("Appearance", p).child(
             row(true, p)

@@ -4867,6 +4867,13 @@ impl Render for RequaraApp {
                 "code" => self.open_dialog(Dialog::Code, window, cx),
                 "cookies" => self.open_dialog(Dialog::Cookies, window, cx),
                 "preferences" => self.open_dialog(Dialog::Preferences, window, cx),
+                "preferences-focus-theme" => {
+                    self.open_dialog(Dialog::Preferences, window, cx);
+                    window.focus(&self.updater.theme_focus[1].clone(), cx);
+                    if let Ok(k) = Keystroke::parse("f13") {
+                        window.dispatch_keystroke(k, cx);
+                    }
+                }
                 "preferences-focus" => {
                     // The switch with its keyboard focus ring: focus it, then
                     // a key press no binding uses puts the window in keyboard
