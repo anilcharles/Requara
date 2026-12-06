@@ -295,7 +295,7 @@ fn close_gently(stream: &mut TcpStream) {
 
 fn entry(server: &str) -> Result<keyring::Entry> {
     // Screenshot runs and tests never touch the keychain, so they can't prompt for a password.
-    if cfg!(test) || std::env::var_os("REQUARA_SHOT").is_some() {
+    if cfg!(test) || session_only() {
         bail!("keychain is off in screenshot mode");
     }
     Ok(keyring::Entry::new(KEYCHAIN_SERVICE, server)?)
@@ -325,6 +325,14 @@ pub fn delete_token(server: &str) {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(not(feature = "screenshot"))]
+    #[test]
+    fn shot_variable_does_nothing_without_the_feature() {
+        // SAFETY: tests that read REQUARA_SHOT only check it, never rely on it unset.
+        unsafe { std::env::set_var("REQUARA_SHOT", "x.png") };
+        assert!(!super::session_only());
+    }
+
     use super::*;
 
     #[test]
