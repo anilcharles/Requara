@@ -23,6 +23,13 @@
 #   mail       the dev Mailpit (the scripts use addresses of their own)
 #
 # The dev database, the dev Keycloak realm and the dev OpenBao are not changed.
+# The checkout can be anywhere: nothing is mounted into a container (Docker
+# here is colima, which only shares the home folder), the realm is copied in.
+#
+# When a start or a script fails, or the server stops on its own, the logs
+# (server.log, keycloak.log, bao.log, the failed script's output) are kept in
+# .dev/e2e-<port>-failed/ until the next start on that port; everything else
+# is removed as usual.
 # Other ports: REQUARA_E2E_PORT, REQUARA_E2E_KEYCLOAK_PORT, REQUARA_E2E_BAO_PORT.
 set -euo pipefail
 cd "$(dirname "$0")/../.."  # repo root
@@ -36,6 +43,7 @@ DB=requara_e2e_$PORT
 BUCKET=requara-e2e-$PORT
 KC_NAME=requara-e2e-keycloak-$PORT
 STATE=$PWD/.dev/e2e-$PORT
+KEPT=$STATE-failed
 VALUES=server/deploy/helm/requara/ci/kind-values.yaml
 COMPOSE=(docker compose -f dev/docker-compose.yml)
 
@@ -58,32 +66,57 @@ if ! psql -c 'select 1' >/dev/null 2>&1 || ! curl -sf http://localhost:8025/api/
   exit 1
 fi
 
-server_pid= bao_pid=
+server_pid= bao_pid= last_line=
+# The logs outlive a failed run: without them a server that stopped on its own
+# can't be diagnosed.
+keep_logs() {
+  mkdir -p "$KEPT"
+  docker logs "$KC_NAME" > "$KEPT/keycloak.log" 2>&1 || rm -f "$KEPT/keycloak.log"
+  for f in server.log bao.log script.out; do
+    [ -f "$STATE/$f" ] && cp "$STATE/$f" "$KEPT/$f"
+  done
+  [ -n "$(ls -A "$KEPT")" ] || { rmdir "$KEPT"; return 1; }
+}
 cleanup() {
+  local status=$1 kept=
   trap - EXIT INT TERM
   echo "stopping the end-to-end server and removing what it used"
   [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && wait "$server_pid" 2>/dev/null
   [ -n "$bao_pid" ] && kill "$bao_pid" 2>/dev/null
-  docker rm -f "$KC_NAME" >/dev/null 2>&1
+  # 130 is Ctrl-C, the normal way to stop.
+  if [ "$status" != 0 ] && [ "$status" != 130 ] && keep_logs; then kept=1; fi
+  # Nothing below may end the clean-up early: a start that failed before the
+  # server ran has no bucket to delete, for one.
+  docker rm -f "$KC_NAME" >/dev/null 2>&1 || true
   psql -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" || echo "could not drop the database $DB" >&2
-  echo "s3.bucket.delete -name $BUCKET" | "${COMPOSE[@]}" exec -T s3 weed shell >/dev/null 2>&1
+  echo "s3.bucket.delete -name $BUCKET" | "${COMPOSE[@]}" exec -T s3 weed shell >/dev/null 2>&1 || true
   rm -rf "$STATE"
+  [ -n "$kept" ] && echo "the logs of this run are kept in $KEPT" >&2
+  # What went wrong is the last thing printed, below the logs and the clean-up.
+  [ -n "$last_line" ] && printf '%s\n' "$last_line" >&2
+  return 0
 }
-trap 'status=$?; cleanup; exit $status' EXIT
+# Stops with a message that stays the last thing printed.
+die() { last_line=$1; exit 1; }
+trap 'status=$?; cleanup "$status"; exit $status' EXIT
 trap 'exit 130' INT TERM
 
-rm -rf "$STATE"
+rm -rf "$STATE" "$KEPT"
 mkdir -p "$STATE/realm"
 
 # --- Keycloak: the dev realm with what this server adds, as in CI ---
 image=$(sed -n 's/^ *image: *\(quay\.io\/keycloak\/keycloak:.*\)$/\1/p' dev/docker-compose.yml)
 python3 server/deploy/helm/requara/ci/e2e-realm.py dev/infra/keycloak/acme-realm.json "$URL" > "$STATE/realm/acme-realm.json"
 docker rm -f "$KC_NAME" >/dev/null 2>&1 || true
-docker run -d --name "$KC_NAME" -p "127.0.0.1:$KC_PORT:8080" \
+# The realm is copied into the container, not mounted: a mount is empty when
+# the checkout is in a folder Docker doesn't share (colima: outside the home
+# folder), and Keycloak then starts without the realm.
+docker create --name "$KC_NAME" -p "127.0.0.1:$KC_PORT:8080" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
   -e KC_HOSTNAME="$KC" \
-  -v "$STATE/realm:/opt/keycloak/data/import:ro" \
   "$image" start-dev --import-realm >/dev/null
+docker cp "$STATE/realm/." "$KC_NAME:/opt/keycloak/data/import" >/dev/null
+docker start "$KC_NAME" >/dev/null
 
 # --- OpenBao: only what the server reads ---
 export BAO_ADDR=http://127.0.0.1:$BAO_PORT BAO_TOKEN=root
@@ -134,12 +167,26 @@ export REQUARA_STATIC_DIR=$PWD/server/web/public
 (cd server/api && go build -o "$STATE/requara" ./cmd/requara && go build -o "$STATE/requara-cli" ./cmd/requara-cli)
 
 # The server reads Keycloak's metadata when it starts, so Keycloak first.
+# Keycloak imports the realm before it answers, so once its own realm "master"
+# answers and "acme" doesn't, waiting longer won't help.
+kc_has() { curl -sf "$KC/realms/$1/.well-known/openid-configuration" >/dev/null; }
+kc_running() { [ "$(docker inspect -f '{{.State.Running}}' "$KC_NAME" 2>/dev/null)" = true ]; }
 printf "waiting for Keycloak"
 for _ in $(seq 1 150); do
-  curl -sf "$KC/realms/acme/.well-known/openid-configuration" >/dev/null && break
+  kc_has acme && break
+  kc_has master && break
+  kc_running || break
   printf .; sleep 2
 done; echo
-curl -sf "$KC/realms/acme/.well-known/openid-configuration" >/dev/null || { docker logs --tail 40 "$KC_NAME" >&2; echo "Keycloak didn't start" >&2; exit 1; }
+if ! kc_has acme; then
+  docker logs --tail 40 "$KC_NAME" >&2 || true
+  if kc_has master; then
+    die "Keycloak is up at $KC but the realm \"acme\" is missing: it did not import $STATE/realm/acme-realm.json (Keycloak's log is above)"
+  elif ! kc_running; then
+    die "Keycloak is not answering at $KC: its container $KC_NAME stopped (its log is above)"
+  fi
+  die "Keycloak is not answering at $KC after 5 minutes (its log is above)"
+fi
 
 (cd server/api && exec "$STATE/requara") > "$STATE/server.log" 2>&1 &
 server_pid=$!
@@ -149,7 +196,7 @@ for _ in $(seq 1 60); do
   kill -0 "$server_pid" 2>/dev/null || break
   printf .; sleep 1
 done; echo
-curl -sf "$URL/healthz" >/dev/null || { tail -n 40 "$STATE/server.log" >&2; echo "the server didn't start" >&2; exit 1; }
+curl -sf "$URL/healthz" >/dev/null || { tail -n 40 "$STATE/server.log" >&2; die "the server didn't start (its log is above)"; }
 
 export REQUARA_E2E_KEYCLOAK=$KC
 if [ "$mode" = run ]; then
@@ -160,7 +207,16 @@ if [ "$mode" = run ]; then
         e2e_collections.py) args=("$URL" "$STATE/requara-cli") ;;
         *) args=("$URL") ;;
       esac
-      python3 "dev/scripts/$script" "${args[@]}" || { tail -n 40 "$STATE/server.log" >&2; echo "== $script failed" >&2; exit 1; }
+      if ! python3 -u "dev/scripts/$script" "${args[@]}" 2>&1 | tee "$STATE/script.out"; then
+        # The server's log first, the script's own failing line last.
+        echo "-- the server's log, last 40 lines" >&2
+        tail -n 40 "$STATE/server.log" >&2
+        why="== $script failed (run $round of $rounds)"
+        kill -0 "$server_pid" 2>/dev/null || why="$why: the server is no longer running"
+        failed=$(grep '^FAIL' "$STATE/script.out" | tail -n 1 || true)
+        [ -n "$failed" ] || failed=$(grep -v '^ *$' "$STATE/script.out" | tail -n 4 || true)
+        die "$why"$'\n'"$failed"
+      fi
     done
   done
   echo "== all three scripts passed, $rounds time(s)"
@@ -179,4 +235,8 @@ Run the scripts against it, in any order, as often as you like:
 
 Ctrl-C stops it and removes its database, Keycloak and OpenBao.
 EOF
-wait "$server_pid"
+# Ctrl-C ends the script from its trap, so getting past this line means the
+# server stopped by itself.
+code=0; wait "$server_pid" || code=$?
+tail -n 40 "$STATE/server.log" >&2
+die "the server stopped on its own (exit $code); its log is above"
