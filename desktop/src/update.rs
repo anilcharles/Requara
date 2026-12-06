@@ -49,6 +49,9 @@ const MAX_REDIRECTS: usize = 5;
 /// Files of an update that have not changed for this long belong to a run
 /// that crashed, not to one under way.
 const STALE_AFTER: Duration = Duration::from_secs(60 * 60);
+/// How long a release's upload jobs get to add this platform's installer.
+/// After that the file is taken to be missing for good (see [`newest_release`]).
+const UPLOAD_GRACE: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// The system tools the macOS install uses, by full path: a program of the
 /// same name earlier on `PATH` is never run in their place.
@@ -152,10 +155,15 @@ struct RawAsset {
 /// version. Drafts, pre-releases and other components' tags are skipped.
 ///
 /// Where the app installs the update itself, a release without this
-/// platform's file is skipped too: a release is published first and its
+/// platform's file is skipped at first: a release is published first and its
 /// installers are uploaded by later jobs, so for a while the newest one has
 /// nothing to download. An older release that has the file is offered instead.
-pub fn newest_release(json: &str, platform: Platform) -> Result<Option<Release>> {
+///
+/// Once such a release is older than [`UPLOAD_GRACE`] (`now` is seconds since
+/// 1970) the file is not coming, say because that platform's job failed. The
+/// release is then offered anyway, and the dialog sends the person to the
+/// release page ([`NO_FILE`]) instead of saying "You're up to date" for good.
+pub fn newest_release(json: &str, platform: Platform, now: i64) -> Result<Option<Release>> {
     let raw: Vec<RawRelease> =
         serde_json::from_str(json).context("the release list is not what GitHub sends")?;
     Ok(raw
@@ -180,9 +188,27 @@ pub fn newest_release(json: &str, platform: Platform) -> Result<Option<Release>>
                     .collect(),
             })
         })
-        .filter(|r| !platform.self_updates() || pick_asset(r, platform).is_some())
+        .filter(|r| {
+            !platform.self_updates()
+                || pick_asset(r, platform).is_some()
+                || published_before(r, now - UPLOAD_GRACE.as_secs() as i64)
+        })
         .max_by_key(|r| r.version))
 }
+
+/// Whether `release` says when it was published and that was before `then`
+/// (seconds since 1970). A release without a readable date is not "before".
+fn published_before(release: &Release, then: i64) -> bool {
+    release
+        .published
+        .as_deref()
+        .and_then(|p| p.parse::<jiff::Timestamp>().ok())
+        .is_some_and(|p| p.as_second() < then)
+}
+
+/// What the dialog says when a release has no installer for this platform
+/// and is past the time one would have been uploaded.
+pub const NO_FILE: &str = "This release has no installer for this computer, so Requara can't install it. Download the new version from the release page.";
 
 /// Where releases come from. A release build only has `GitHub`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -297,13 +323,16 @@ fn http(source: &Source, timeout: Option<Duration>) -> Result<reqwest::blocking:
 /// `platform` can use when it is newer than `current`, and `None` when this
 /// copy is up to date.
 pub fn check(source: &Source, current: Version, platform: Platform) -> Result<Option<Release>> {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64);
     let body = http(source, Some(Duration::from_secs(30)))?
         .get(source.releases_url())
         .header("Accept", "application/vnd.github+json")
         .send()?
         .error_for_status()?
         .text()?;
-    Ok(newest_release(&body, platform)?.filter(|r| r.version > current))
+    Ok(newest_release(&body, platform, now)?.filter(|r| r.version > current))
 }
 
 // ----- which download fits this computer -----
@@ -1381,9 +1410,14 @@ mod tests {
       {"tag_name":"desktop-v0.1.10","draft":false,"prerelease":false,"assets":[]}
     ]"###;
 
+    /// 2026-12-06T11:00:00Z, as seconds since 1970.
+    const NOW: i64 = 1_796_554_800;
+
     #[test]
     fn picks_the_newest_published_desktop_release() {
-        let r = newest_release(LIST, Platform::MacArm).unwrap().unwrap();
+        let r = newest_release(LIST, Platform::MacArm, NOW)
+            .unwrap()
+            .unwrap();
         assert_eq!(r.version, v("0.2.0"));
         assert_eq!(r.tag, "desktop-v0.2.0");
         assert_eq!(r.published.as_deref(), Some("2026-12-03T10:00:00Z"));
@@ -1399,9 +1433,9 @@ mod tests {
         let none = r#"[{"tag_name":"server-v1.0.0"},{"tag_name":"desktop-v2.0.0","draft":true},
                        {"tag_name":"desktop-v2.0.0","prerelease":true}]"#;
         let p = Platform::LinuxPackage;
-        assert_eq!(newest_release(none, p).unwrap(), None);
-        assert_eq!(newest_release("[]", p).unwrap(), None);
-        assert!(newest_release(r#"{"message":"rate limited"}"#, p).is_err());
+        assert_eq!(newest_release(none, p, NOW).unwrap(), None);
+        assert_eq!(newest_release("[]", p, NOW).unwrap(), None);
+        assert!(newest_release(r#"{"message":"rate limited"}"#, p, NOW).is_err());
     }
 
     #[test]
@@ -1410,11 +1444,12 @@ mod tests {
         // uploaded its installer.
         let list = LIST.replacen(
             r#"{"tag_name":"desktop-v0.1.10","draft":false,"prerelease":false,"assets":[]}"#,
-            r#"{"tag_name":"desktop-v0.3.0","assets":[
+            r#"{"tag_name":"desktop-v0.3.0","published_at":"2026-12-06T10:00:00Z","assets":[
                 {"name":"Requara_0.3.0_aarch64.dmg","browser_download_url":"https://github.com/x/b.dmg","size":9}]}"#,
             1,
         );
-        let newest = |p| newest_release(&list, p).unwrap().map(|r| r.version);
+        // One hour after 0.3.0 came out.
+        let newest = |p| newest_release(&list, p, NOW).unwrap().map(|r| r.version);
         assert_eq!(newest(Platform::MacArm), Some(v("0.3.0")));
         // The others are offered the newest release they can download.
         for p in [Platform::MacIntel, Platform::Windows, Platform::AppImage] {
@@ -1425,12 +1460,56 @@ mod tests {
 
         // No release has the file yet: nothing to offer, not an error.
         let bare = r#"[{"tag_name":"desktop-v0.3.0","assets":[]}]"#;
-        assert_eq!(newest_release(bare, Platform::Windows).unwrap(), None);
+        assert_eq!(newest_release(bare, Platform::Windows, NOW).unwrap(), None);
+    }
+
+    #[test]
+    fn a_release_whose_file_never_came_is_offered_from_its_page() {
+        let hour = 60 * 60;
+        let list = |published: &str| {
+            LIST.replacen(
+                r#"{"tag_name":"desktop-v0.1.10","draft":false,"prerelease":false,"assets":[]}"#,
+                &format!(
+                    r#"{{"tag_name":"desktop-v0.3.0"{published},"assets":[
+                    {{"name":"Requara_0.3.0_aarch64.dmg","browser_download_url":"https://github.com/x/b.dmg","size":9}}]}}"#
+                ),
+                1,
+            )
+        };
+        let dated = list(r#","published_at":"2026-12-06T10:00:00Z""#);
+        let newest = |list: &str, now| {
+            newest_release(list, Platform::Windows, now)
+                .unwrap()
+                .unwrap()
+        };
+        // Within the time the upload jobs get: the release that has the file.
+        for after in [0, hour, 6 * hour] {
+            let r = newest(&dated, NOW - hour + after);
+            assert_eq!(r.version, v("0.2.0"), "{after}");
+            assert!(pick_asset(&r, Platform::Windows).is_some());
+        }
+        // Past it: 0.3.0 is offered, with nothing the app can install.
+        for after in [6 * hour + 1, 30 * 24 * hour] {
+            let r = newest(&dated, NOW - hour + after);
+            assert_eq!(r.version, v("0.3.0"), "{after}");
+            assert_eq!(pick_asset(&r, Platform::Windows), None);
+            assert!(r.page_url().ends_with("/releases/tag/desktop-v0.3.0"));
+        }
+        // The platform that has its file is not affected by the age.
+        let mac = newest_release(&dated, Platform::MacArm, NOW + 99 * hour).unwrap();
+        assert_eq!(mac.unwrap().version, v("0.3.0"));
+        // No date, or one that can't be read: its age is unknown, so it waits.
+        for published in ["", r#","published_at":null"#, r#","published_at":"soon""#] {
+            let r = newest(&list(published), NOW + 99 * hour);
+            assert_eq!(r.version, v("0.2.0"), "{published}");
+        }
+        // A computer whose clock is far behind never brings the offer forward.
+        assert_eq!(newest(&dated, 0).version, v("0.2.0"));
     }
 
     #[test]
     fn picks_the_asset_for_each_platform() {
-        let r = newest_release(LIST, Platform::LinuxPackage)
+        let r = newest_release(LIST, Platform::LinuxPackage, NOW)
             .unwrap()
             .unwrap();
         let name = |p| pick_asset(&r, p).map(|a| a.name.as_str());
@@ -1483,9 +1562,39 @@ mod tests {
         // A .deb copy started from another app's AppImage inherits both
         // variables, but is not inside that mount: never that app's file.
         assert_eq!(appimage_of(&outside, env(&other), env(&mount)), None);
-        // `..` and symlinks don't get around it.
+        // `..` doesn't get around it.
         let sneaky = mount.join("../usr/bin/requara");
         assert_eq!(appimage_of(&sneaky, env(&other), env(&mount)), None);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            // Nor does a link inside the mount to a program outside it.
+            let link = mount.join("usr/bin/linked");
+            symlink(&outside, &link).unwrap();
+            assert_eq!(appimage_of(&link, env(&other), env(&mount)), None);
+            // A link from outside to the program in the mount is that copy,
+            // and so is the mount named through a link.
+            let alias = dir.join("alias");
+            symlink(&inside, &alias).unwrap();
+            assert_eq!(
+                appimage_of(&alias, env(&other), env(&mount)),
+                Some(other.clone())
+            );
+            let mount_link = dir.join("mount-link");
+            symlink(&mount, &mount_link).unwrap();
+            assert_eq!(
+                appimage_of(&inside, env(&other), env(&mount_link)),
+                Some(other.clone())
+            );
+            assert_eq!(appimage_of(&outside, env(&other), env(&mount_link)), None);
+            // A copy unpacked by hand (`--appimage-extract`) and started from
+            // another app's AppImage: the bundled AppRun leaves `APPDIR` as
+            // it was inherited, so it still names the other app's mount.
+            let unpacked = dir.join("squashfs-root/usr/bin/requara");
+            fs::create_dir_all(unpacked.parent().unwrap()).unwrap();
+            fs::write(&unpacked, b"").unwrap();
+            assert_eq!(appimage_of(&unpacked, env(&other), env(&mount)), None);
+        }
         // Without the mount there is nothing to check against.
         assert_eq!(appimage_of(&inside, env(&other), None), None);
         assert_eq!(appimage_of(&inside, env(&other), Some("".into())), None);
@@ -1546,7 +1655,7 @@ mod tests {
 
     #[test]
     fn parses_release_notes() {
-        let r = newest_release(LIST, Platform::LinuxPackage)
+        let r = newest_release(LIST, Platform::LinuxPackage, NOW)
             .unwrap()
             .unwrap();
         let blocks = parse_notes(&r.notes);

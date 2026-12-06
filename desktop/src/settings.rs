@@ -84,6 +84,10 @@ impl Settings {
     ///
     /// When `p` is a symbolic link (settings kept in a dotfiles folder), the
     /// file it points to is the one replaced: the link stays a link.
+    ///
+    /// The new file takes the permissions of the one it replaces, so a file
+    /// made private (`0600`) stays private. A hard link is not kept: the other
+    /// name keeps the old contents, which is what replacing by rename means.
     fn save_to(&self, p: &Path) -> anyhow::Result<()> {
         use std::io::Write as _;
         let p = &link_target(p)?;
@@ -98,8 +102,9 @@ impl Settings {
             name.to_string_lossy(),
             std::process::id()
         ));
+        let old = fs::metadata(p).ok().map(|m| m.permissions());
         let written = (|| {
-            let mut file = fs::File::create(&tmp)?;
+            let mut file = create_like(&tmp, old.as_ref())?;
             file.write_all(&bytes)?;
             file.sync_all()?;
             fs::rename(&tmp, p)
@@ -137,6 +142,27 @@ impl Settings {
         change(&mut saved);
         saved.save_to(p)
     }
+}
+
+/// A new, empty file at `tmp`. With `like` (the permissions of the file it
+/// will replace) it is made with those from the start, so what is written to
+/// it is never readable by more people than the old file was.
+fn create_like(tmp: &Path, like: Option<&fs::Permissions>) -> std::io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if let Some(like) = like {
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+        // A leftover of a crashed run may be in the way, with other permissions.
+        let _ = fs::remove_file(tmp);
+        let file = options.mode(like.mode() & 0o7777).open(tmp)?;
+        // The mode given at creation is cut by the umask; this one is not.
+        file.set_permissions(like.clone())?;
+        return Ok(file);
+    }
+    #[cfg(not(unix))]
+    let _ = like;
+    options.open(tmp)
 }
 
 /// The file `p` names once symbolic links are followed. Unlike
@@ -180,7 +206,7 @@ pub fn normalize_server_url(input: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::normalize_server_url as n;
-    use super::{Settings, config_dir};
+    use super::{Settings, config_dir, link_target};
     use std::fs;
 
     fn file() -> (tempfile::TempDir, std::path::PathBuf) {
@@ -413,10 +439,85 @@ mod tests {
         assert!(std::fs::symlink_metadata(&p).unwrap().is_symlink());
         assert_eq!(Settings::load_from(&real).zoom, Some(90));
 
-        // A link that points at itself is an error, not a hang.
+        // A link that points at itself is an error, not a hang. Asked of the
+        // loop guard itself and of a save: reading such a file fails before
+        // either is reached, so `update_at` would pass without the guard.
         let round = config.join("round.json");
         symlink("round.json", &round).unwrap();
+        for e in [
+            link_target(&round).unwrap_err(),
+            Settings::default().save_to(&round).unwrap_err(),
+        ] {
+            assert!(
+                format!("{e:#}").contains("is a loop of symbolic links"),
+                "{e:#}"
+            );
+        }
         assert!(Settings::update_at(&round, |s| s.zoom = Some(80)).is_err());
+        assert!(std::fs::symlink_metadata(&round).unwrap().is_symlink());
+        // Two links that point at each other, too.
+        symlink("pong.json", config.join("ping.json")).unwrap();
+        symlink("ping.json", config.join("pong.json")).unwrap();
+        assert!(link_target(&config.join("ping.json")).is_err());
+        // A long chain that ends is followed to its end.
+        std::fs::write(config.join("chain-0"), "{}").unwrap();
+        for i in 1..=39 {
+            symlink(
+                format!("chain-{}", i - 1),
+                config.join(format!("chain-{i}")),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            link_target(&config.join("chain-39")).unwrap(),
+            config.join("chain-0")
+        );
+        assert_eq!(
+            std::fs::read_dir(&config).unwrap().count(),
+            45,
+            "no temp file"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_settings_write_keeps_the_files_permissions() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = scratch("permissions");
+        let p = dir.join("settings.json");
+        let mode =
+            |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+
+        // A file made private stays private, and one opened up stays open:
+        // the new file has the old one's permissions whatever the umask is.
+        for want in [0o600, 0o640, 0o666, 0o400] {
+            std::fs::write(&p, r#"{"zoom": 110}"#).unwrap();
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(want)).unwrap();
+            Settings::update_at(&p, |s| s.theme = Some("dark".into())).unwrap();
+            assert_eq!(mode(&p), want, "{want:o}");
+            let s = Settings::load_from(&p);
+            assert_eq!((s.zoom, s.theme.as_deref()), (Some(110), Some("dark")));
+            std::fs::remove_file(&p).unwrap();
+        }
+
+        // Through a link it is the real file's permissions that are kept.
+        let real = dir.join("real.json");
+        std::fs::write(&real, "{}").unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink("real.json", &p).unwrap();
+        Settings::update_at(&p, |s| s.zoom = Some(90)).unwrap();
+        assert_eq!(mode(&real), 0o600);
+        assert!(std::fs::symlink_metadata(&p).unwrap().is_symlink());
+
+        // A leftover temporary file of a crashed run, open to all, is not reused.
+        let tmp = dir.join(format!(".real.json.{}.tmp", std::process::id()));
+        std::fs::write(&tmp, "old").unwrap();
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o666)).unwrap();
+        Settings::update_at(&p, |s| s.zoom = Some(100)).unwrap();
+        assert_eq!(mode(&real), 0o600);
+        assert_eq!(Settings::load_from(&real).zoom, Some(100));
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2, "no temp file");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

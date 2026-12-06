@@ -17,21 +17,35 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# The folder as the system names it, found once: REQUARA_APP_DIR may end in a
+# slash, be relative to where the script was started, go through a symbolic
+# link or be typed in another letter case.
 app_dir="${REQUARA_APP_DIR:-/Applications}"
+mkdir -p "$app_dir"
+app_dir="$(cd "$app_dir" && pwd -P)"
 app="$app_dir/Requara.app"
 
 # A running copy must quit first: copying over its binary breaks its code pages.
 # Only the copy installed here: the dev server (`go run ./cmd/requara`) is
 # also a process called "requara" and must keep running.
-# The program's path is compared as plain text, never as a pattern: a "." or
-# "+" in REQUARA_APP_DIR must not match some other process.
+# A process is a running copy when its program is the very file installed
+# here (`-ef`: the same file, however its path is written). Nothing is matched
+# as text or as a pattern, so no other process can be taken for it.
 running_copies() {
-  ps -axo pid=,comm= | REQUARA_BIN="$1" awk '{
-    pid = $1
-    sub(/^[ \t]*[0-9]+[ \t]+/, "")
-    if ($0 == ENVIRON["REQUARA_BIN"]) print pid
-  }'
+  local pid prog
+  ps -axo pid=,comm= | while read -r pid prog; do
+    # A relative name would be read against this script's folder, not the
+    # process's own, and could match another program: only full paths count.
+    case "$prog" in
+      /*) if [ "$prog" -ef "$1" ]; then echo "$pid"; fi ;;
+    esac
+  done
 }
+# `install-local.sh --running` only lists them (used by install-local.test.sh).
+if [ "${1:-}" = "--running" ]; then
+  running_copies "$app/Contents/MacOS/requara"
+  exit 0
+fi
 for pid in $(running_copies "$app/Contents/MacOS/requara"); do
   kill "$pid" 2>/dev/null || true
 done
