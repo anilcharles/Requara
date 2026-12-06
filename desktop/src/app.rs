@@ -2852,12 +2852,14 @@ impl RequaraApp {
     /// The web kit's Segmented control: a filled track, the chosen option filled.
     fn seg_track(items: Vec<Stateful<Div>>, cx: &Context<Self>) -> Div {
         let p = pal(cx);
+        // The web kit's .rq-segmented: 2px padding, tabs 4px apart; it is as
+        // wide as its options and wraps to a second row rather than clip.
         h_flex()
             .flex_none()
+            .flex_wrap()
             .max_w_full()
-            .min_w_0()
-            .p(px(3.))
-            .gap(px(2.))
+            .p(px(2.))
+            .gap(px(4.))
             .rounded(px(8.))
             .bg(p.field)
             .border_1()
@@ -2874,17 +2876,15 @@ impl RequaraApp {
     ) -> Stateful<Div> {
         let p = pal(cx);
         let hover = p.state_hover;
+        let selector = id.to_string();
         h_flex()
             .id(id)
+            .debug_selector(move || selector.clone())
             .flex_none()
-            .h(px(24.))
+            .h(px(28.))
             .px(px(10.))
-            .min_w_0()
-            .flex_shrink(1.)
             .justify_center()
-            .overflow_hidden()
             .whitespace_nowrap()
-            .text_ellipsis()
             .rounded(px(6.))
             .text_size(fs())
             .font_weight(if active {
@@ -3922,20 +3922,26 @@ impl RequaraApp {
                 // The web's AuthEditor: 560 wide at most, 14 between rows.
                 let _ = is_local;
                 let has_fields = e.auth_kind != "none" && e.auth_kind != "inherit";
+                // The fields are 560 wide at most; the hint under them uses the
+                // pane's width and wraps only when the pane is narrower.
                 v_flex()
                     .w_full()
-                    .max_w(px(560.))
                     .gap(px(AUTH_GAP))
-                    .child(Self::auth_label("Type").child(type_picker))
-                    .child(fields)
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .max_w(px(560.))
+                            .gap(px(AUTH_GAP))
+                            .child(Self::auth_label("Type").child(type_picker))
+                            .child(fields),
+                    )
                     .when(has_fields, |d| {
                         d.child(
                             div()
+                                .id("auth-hint")
+                                .debug_selector(|| "auth-hint".to_string())
                                 .text_size(fs_sm())
                                 .text_color(muted)
-                                .whitespace_nowrap()
-                                .overflow_hidden()
-                                .text_ellipsis()
                                 .child("Use {{variables}} for secrets and keep their values in an environment."),
                         )
                     })
@@ -5570,6 +5576,76 @@ mod tests {
                 ..Default::default()
             }
         );
+    }
+
+    /// The four grant types show in full, side by side, inside the 560px form
+    /// at the default window size and the 1.3 zoom; the hint is one line.
+    #[gpui::test]
+    fn the_grant_types_fit_the_form_without_overlap(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
+        app.update(&mut cx, |app, cx| {
+            super::style::set_zoom_percent(130);
+            let e = &mut app.editors[0];
+            e.tab = super::ConfigTab::Auth;
+            e.auth_kind = "oauth2".into();
+            e.auth_grant = "authorization_code".into();
+            cx.notify();
+        });
+        frame(&mut cx);
+        let segs: Vec<_> = crate::local::GRANT_TYPES
+            .iter()
+            .map(|(g, _)| {
+                let id: &'static str = Box::leak(format!("grant-{g}").into_boxed_str());
+                cx.debug_bounds(id)
+                    .unwrap_or_else(|| panic!("{id} is drawn"))
+            })
+            .collect();
+        // Each option shows its whole label: as wide as the label's text at
+        // 13px x 1.3 plus 10px x 1.3 padding a side, measured with the UI font.
+        let need: Vec<f32> = cx.update(|window, _| {
+            crate::local::GRANT_TYPES
+                .iter()
+                .map(|(_, label)| {
+                    let mut style = window.text_style();
+                    style.font_weight = gpui::FontWeight::SEMIBOLD;
+                    let run = style.to_run(label.len());
+                    let w = window
+                        .text_system()
+                        .shape_line((*label).into(), gpui::px(13. * 1.3), &[run], None)
+                        .width;
+                    f32::from(w) + 2. * 10. * 1.3
+                })
+                .collect()
+        });
+        for (s, need) in segs.iter().zip(&need) {
+            assert!(
+                f32::from(s.size.width) >= need - 0.5,
+                "{s:?} narrower than {need}"
+            );
+        }
+        // No two options overlap; a row that runs out of room wraps instead of clipping.
+        for w in segs.windows(2) {
+            let same_row = w[0].top() == w[1].top();
+            assert!(!same_row || w[0].right() <= w[1].left(), "overlap: {w:?}");
+            assert!(
+                same_row || w[1].top() >= w[0].bottom(),
+                "rows overlap: {w:?}"
+            );
+        }
+        // All inside the 560px form.
+        let form_right = segs[0].left() - gpui::px(3. * 1.3) + gpui::px(560. * 1.3);
+        for s in &segs {
+            assert!(s.right() <= form_right, "{s:?} past {form_right:?}");
+        }
+        // The sum of the four, with the track's gaps and padding, against the form.
+        let total: f32 = need.iter().sum::<f32>() + (3. * 4. + 2. * 3.) * 1.3;
+        eprintln!(
+            "grant types need {total:.0}px of the form's {:.0}px",
+            560. * 1.3
+        );
+        assert!(total <= 560. * 1.3, "the four labels need {total}px");
+        super::style::set_zoom_percent(100);
     }
 
     #[gpui::test]
