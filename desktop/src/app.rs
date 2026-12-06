@@ -1633,6 +1633,11 @@ impl RequaraApp {
             .ready()
             .map(|(_, ws)| ws.clone())
             .unwrap_or_default();
+        let can_create = signed_in
+            && self
+                .me
+                .ready()
+                .is_some_and(|(me, _)| me.allow_workspace_creation);
         let current_id = self.current_workspace().map(|w| w.id.clone());
         let ws_menu = div()
             .relative()
@@ -1701,6 +1706,17 @@ impl RequaraApp {
                             .child(check(false))
                             .child("Sign in to your organization…")
                             .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx))),
+                    );
+                }
+                // As on the web: only for people the instance lets make workspaces.
+                if can_create {
+                    m = m.child(menu_sep(&p)).child(
+                        menu_item("ws-new", &p)
+                            .child(icon(IconName::Plus, 14., p.mute))
+                            .child("New team workspace…")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.ask_workspace_name(window, cx)
+                            })),
                     );
                 }
                 d.child(deferred(m))
@@ -3981,6 +3997,9 @@ impl Render for RequaraApp {
                 "more" => self.menu = Some(Menu::More),
                 "auth-type" => self.menu = Some(Menu::AuthType),
                 "design-method" => self.design.open_method_menu(),
+                // The "New workspace" dialog; "new-workspace:<name>" types a name,
+                // "new-workspace-error:<name>" also shows the server refusing it.
+                d if d.starts_with("new-workspace") => self.shot_new_workspace(d, window, cx),
                 _ => {}
             }
         }

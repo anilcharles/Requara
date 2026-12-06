@@ -6,6 +6,13 @@ use super::*;
 use crate::api::{Cookie, Example, Member, Monitor, MonitorRun, SearchHit};
 use crate::local::{shell_method, sq};
 
+/// The state of the "New workspace" dialog.
+#[derive(Clone, Default)]
+pub(super) struct NewWs {
+    busy: bool,
+    error: Option<String>,
+}
+
 /// Languages of the Code dialog, as in the web app.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Lang {
@@ -96,6 +103,10 @@ pub(super) struct Extras {
     /// The response being saved as an example: request id.
     naming_example: Option<String>,
 
+    /// The "New workspace" dialog: its name field, and whether it is open.
+    ws_name: Entity<InputState>,
+    pub new_ws: Option<NewWs>,
+
     /// A short message at the bottom of the window (`.rq-toast`).
     pub toast: Option<String>,
     toast_seq: u64,
@@ -138,6 +149,12 @@ impl Extras {
                 this.save_example(cx);
             }
         }));
+        let ws_name = text_input("Platform team", "", subs, window, cx);
+        subs.push(cx.subscribe(&ws_name, |this, _, e: &InputEvent, cx| {
+            if matches!(e, InputEvent::PressEnter { .. }) {
+                this.create_workspace(cx);
+            }
+        }));
         Self {
             search,
             hits: Load::Idle,
@@ -157,6 +174,8 @@ impl Extras {
             examples: HashMap::new(),
             example_name,
             naming_example: None,
+            ws_name,
+            new_ws: None,
             toast: None,
             toast_seq: 0,
             pending_toast: None,
@@ -313,6 +332,7 @@ impl RequaraApp {
         }
         self.dialog = None;
         self.extras.naming_example = None;
+        self.extras.new_ws = None;
         cx.notify();
     }
 
@@ -322,7 +342,9 @@ impl RequaraApp {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let p = pal(cx);
-        let (top, body): (f32, AnyElement) = if self.extras.naming_example.is_some() {
+        let (top, body): (f32, AnyElement) = if self.extras.new_ws.is_some() {
+            (140., self.render_new_workspace(&p, cx))
+        } else if self.extras.naming_example.is_some() {
             (140., self.render_name_example(&p, cx))
         } else if self.extras.monitor_form.is_some() {
             (90., self.render_monitor_form(&p, cx))
@@ -1236,6 +1258,128 @@ impl RequaraApp {
                         btn("ex-save", Btn::Primary, false, p)
                             .child("Save")
                             .on_click(cx.listener(|this, _, _, cx| this.save_example(cx))),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// Opens the "New workspace" dialog (as the web's `CreateWorkspaceModal`).
+    pub(super) fn ask_workspace_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        self.extras.ws_name.update(cx, |s, cx| {
+            s.set_value("", window, cx);
+            s.focus(window, cx);
+        });
+        self.extras.new_ws = Some(NewWs::default());
+        cx.notify();
+    }
+
+    #[cfg(feature = "screenshot")]
+    pub(super) fn shot_new_workspace(
+        &mut self,
+        d: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ask_workspace_name(window, cx);
+        if let Some((kind, name)) = d.split_once(':') {
+            self.extras
+                .ws_name
+                .update(cx, |s, cx| s.set_value(name.to_string(), window, cx));
+            if kind.ends_with("-error") {
+                self.extras.new_ws = Some(NewWs {
+                    busy: false,
+                    error: Some(format!(
+                        "A workspace called \u{201c}{name}\u{201d} already exists."
+                    )),
+                });
+            }
+        }
+    }
+
+    /// Makes the workspace, then switches to it and saves that on the server.
+    fn create_workspace(&mut self, cx: &mut Context<Self>) {
+        let name = self.extras.ws_name.read(cx).value().trim().to_string();
+        let Some(f) = self.extras.new_ws.as_mut() else {
+            return;
+        };
+        if name.is_empty() || f.busy {
+            return;
+        }
+        f.busy = true;
+        f.error = None;
+        self.fetch(
+            cx,
+            move |c| {
+                let ws = c.create_workspace(&name)?;
+                c.set_workspace(&ws.id)?;
+                Ok(ws)
+            },
+            |this, r| match r {
+                Ok(_) => {
+                    this.extras.new_ws = None;
+                    // Team tabs belong to the old workspace; local ones stay.
+                    this.editors.retain(|e| e.origin == Origin::Local);
+                    this.active = 0;
+                    this.pages.reset();
+                    this.design.reset();
+                    this.extras.reset();
+                    this.reload_org = true;
+                }
+                Err(e) => {
+                    if let Some(f) = this.extras.new_ws.as_mut() {
+                        f.busy = false;
+                        f.error = Some(e);
+                    }
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    fn render_new_workspace(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let f = self.extras.new_ws.clone().unwrap_or_default();
+        let blank = self.extras.ws_name.read(cx).value().trim().is_empty();
+        let off = blank || f.busy;
+        // Sized to its content: `dialog`'s relative max height resolves against
+        // the overlay's unsized wrapper and would clip the buttons.
+        dialog(420., p)
+            .max_h(px(480.))
+            .child(
+                dialog_title("New workspace", p)
+                    .flex_none()
+                    .child(self.close_button(p, cx)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(p.dim)
+                    .child("You'll be its owner and can invite people."),
+            )
+            .child(
+                v_flex()
+                    .flex_none()
+                    .gap(px(6.))
+                    .child(Input::new(&self.extras.ws_name).disabled(f.busy))
+                    .when_some(f.error.clone(), |d, e| {
+                        d.child(div().text_size(fs_sm()).text_color(p.err).child(e))
+                    }),
+            )
+            .child(
+                h_flex()
+                    .flex_none()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        btn("ws-cancel", Btn::Secondary, false, p)
+                            .child("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+                    )
+                    .child(
+                        btn("ws-create", Btn::Primary, false, p)
+                            .when(off, |d| d.opacity(0.45))
+                            .child(if f.busy { "Creating…" } else { "Create" })
+                            .on_click(cx.listener(|this, _, _, cx| this.create_workspace(cx))),
                     ),
             )
             .into_any_element()

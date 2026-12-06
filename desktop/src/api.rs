@@ -65,6 +65,9 @@ pub struct Me {
     /// The admin's banner (`GET /api/instance`), filled in by `Client::me`.
     #[serde(skip)]
     pub banner: Option<Banner>,
+    /// Whether this person may make team workspaces (`GET /api/instance`).
+    #[serde(skip)]
+    pub allow_workspace_creation: bool,
 }
 
 /// A message an instance admin shows to everyone.
@@ -76,8 +79,12 @@ pub struct Banner {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Instance {
+    #[serde(default)]
     banner: Option<Banner>,
+    #[serde(default)]
+    allow_workspace_creation: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -664,16 +671,20 @@ impl Client {
     /// Who is signed in, with the server's banner (older servers have none).
     pub fn me(&self) -> Result<Me> {
         let mut me: Me = self.get("/api/me")?;
-        me.banner = self
-            .get::<Instance>("/api/instance")
-            .ok()
-            .and_then(|i| i.banner)
-            .filter(|b| !b.message.trim().is_empty());
+        if let Ok(i) = self.get::<Instance>("/api/instance") {
+            me.allow_workspace_creation = i.allow_workspace_creation;
+            me.banner = i.banner.filter(|b| !b.message.trim().is_empty());
+        }
         Ok(me)
     }
 
     pub fn workspaces(&self) -> Result<Vec<Workspace>> {
         self.get("/api/workspaces")
+    }
+
+    /// Makes a team workspace (the caller becomes its owner) and returns it.
+    pub fn create_workspace(&self, name: &str) -> Result<Workspace> {
+        self.post("/api/workspaces", json!({ "name": name }))
     }
 
     pub fn apis(&self) -> Result<ApiList> {
@@ -1143,6 +1154,34 @@ mod tests {
     }
 
     #[test]
+    fn a_new_workspace_is_made_on_the_server() {
+        let server = TestServer::start(|_| {
+            Reply::json(
+                201,
+                r#"{"id":"ws-9","name":"Platform team","role":"owner"}"#,
+            )
+        });
+        let c = Client::new(&server.url, Some("tok".into())).unwrap();
+        let ws = c.create_workspace("Platform team").unwrap();
+        assert_eq!((ws.id.as_str(), ws.role.as_str()), ("ws-9", "owner"));
+        let seen = server.seen();
+        assert_eq!(
+            (seen.method.as_str(), seen.target.as_str()),
+            ("POST", "/api/workspaces")
+        );
+        assert_eq!(seen.header("authorization"), Some("Bearer tok"));
+        assert_eq!(seen.json(), json!({ "name": "Platform team" }));
+    }
+
+    #[test]
+    fn a_refused_workspace_name_says_why() {
+        let server = TestServer::start(|_| Reply::json(400, r#"{"error":"name is required"}"#));
+        let c = Client::new(&server.url, Some("tok".into())).unwrap();
+        let e = c.create_workspace(" ").unwrap_err().to_string();
+        assert!(e.contains("name is required"), "{e}");
+    }
+
+    #[test]
     fn me_reads_the_workspace_and_the_banner() {
         let server = TestServer::start(|seen| match seen.target.as_str() {
             "/api/me" => Reply::json(
@@ -1151,7 +1190,7 @@ mod tests {
             ),
             "/api/instance" => Reply::json(
                 200,
-                r#"{"banner":{"message":"Maintenance at 5","level":"warning"}}"#,
+                r#"{"banner":{"message":"Maintenance at 5","level":"warning"},"allowWorkspaceCreation":true}"#,
             ),
             _ => Reply::json(404, r#"{"error":"not found"}"#),
         });
@@ -1163,6 +1202,7 @@ mod tests {
         assert!(me.can_edit && !me.can_publish && !me.is_admin);
         assert_eq!(me.workspace_id, "ws-1");
         assert_eq!(me.member_role, "owner");
+        assert!(me.allow_workspace_creation);
         assert_eq!(me.banner.unwrap().message, "Maintenance at 5");
         for _ in 0..2 {
             assert_eq!(server.seen().header("authorization"), Some("Bearer tok"));
@@ -1190,6 +1230,7 @@ mod tests {
             });
             let me = Client::new(&server.url, None).unwrap().me().unwrap();
             assert!(me.banner.is_none());
+            assert!(!me.allow_workspace_creation);
             assert_eq!(me.workspace_id, "");
         }
     }
