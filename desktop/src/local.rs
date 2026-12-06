@@ -779,31 +779,61 @@ pub(crate) fn url_as_shown(req: &RequestDoc) -> String {
     with_query(&req.url, query)
 }
 
-/// The request as a cURL command, with the query that is sent, except that a
-/// `{{name}}` in a Params row or in the query API key is left as written
-/// where the send would percent-encode it: the command is read and filled in
-/// by a person.
-pub fn curl(req: &RequestDoc) -> String {
+/// The URL, the headers (the enabled rows, then the auth from
+/// [`auth_headers`], then a Content-Type when the body needs one and has none)
+/// and the body text, as every code view shows them: Copy as cURL and each
+/// code snippet language (`parts()` in server/web/src/components/CodeSnippet.tsx).
+pub(crate) fn code_parts(req: &RequestDoc) -> (String, Vec<(String, String)>, String) {
     let url = url_as_shown(req);
-    let mut s = format!("curl -X {} {}", shell_method(&req.method), sq(&url));
-    for h in req
+    let mut headers: Vec<(String, String)> = req
         .headers
         .iter()
         .filter(|h| h.enabled && !h.key.is_empty())
-    {
-        s.push_str(&format!(
-            " \\\n  -H {}",
-            sq(&format!("{}: {}", h.key, h.value))
-        ));
+        .map(|h| (h.key.clone(), h.value.clone()))
+        .collect();
+    headers.extend(auth_headers(&req.auth));
+    let has_ct = headers
+        .iter()
+        .any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
+    let mut body = String::new();
+    if ["json", "raw", "graphql", "form-urlencoded"].contains(&req.body_mode.as_str()) {
+        body = req.body.clone();
+        if !has_ct {
+            match req.body_mode.as_str() {
+                "json" | "graphql" => {
+                    headers.push(("Content-Type".into(), "application/json".into()))
+                }
+                "form-urlencoded" => headers.push((
+                    "Content-Type".into(),
+                    "application/x-www-form-urlencoded".into(),
+                )),
+                _ => {}
+            }
+        }
     }
-    for (key, value) in auth_headers(&req.auth) {
-        s.push_str(&format!(" \\\n  -H {}", sq(&format!("{key}: {value}"))));
+    (url, headers, body)
+}
+
+/// The request as a cURL command: Copy as cURL and the cURL code snippet.
+/// The URL keeps a `{{name}}` in a Params row or in the query API key as
+/// written where the send would percent-encode it: the command is read and
+/// filled in by a person. The body goes in `--data-raw` as typed.
+pub fn curl(req: &RequestDoc) -> String {
+    let (url, headers, body) = code_parts(req);
+    let mut lines = vec![format!(
+        "curl -X {} {}",
+        shell_method(&req.method.to_uppercase()),
+        sq(&url)
+    )];
+    lines.extend(
+        headers
+            .iter()
+            .map(|(k, v)| format!("  -H {}", sq(&format!("{k}: {v}")))),
+    );
+    if !body.is_empty() {
+        lines.push(format!("  --data-raw {}", sq(&body)));
     }
-    if req.body_mode != "none" && !req.body.is_empty() {
-        let one_line = req.body.split_whitespace().collect::<Vec<_>>().join(" ");
-        s.push_str(&format!(" \\\n  -d {}", sq(&one_line)));
-    }
-    s
+    lines.join(" \\\n")
 }
 
 /// The method as a shell word: left bare when it is only letters, digits,
@@ -843,8 +873,6 @@ pub fn auth_headers(auth: &Auth) -> Vec<(String, String)> {
     }
 }
 
-/// `s` as one single-quoted shell word: a `'` inside closes the quote, adds
-/// an escaped one and opens it again.
 /// `s` as one single-quoted shell word: each `'` becomes `'\''`, so no value
 /// can end the quoted string early.
 pub fn sq(s: &str) -> String {
@@ -2162,18 +2190,19 @@ mod tests {
             r#"curl -X POST 'https://x.test/it'\''s' \
   -H 'X-Note: don'\''t' \
   -H 'X-Evil: '\''; echo hi; '\''' \
-  -d '{"name": "it'\''s"}'"#
+  -H 'Content-Type: application/json' \
+  --data-raw '{"name": "it'\''s"}'"#
         );
         let m = curl(&RequestDoc {
             method: "GET; rm x".into(),
             url: "https://x.test".into(),
             ..Default::default()
         });
-        assert_eq!(m, "curl -X 'GET; rm x' 'https://x.test'");
+        assert_eq!(m, "curl -X 'GET; RM X' 'https://x.test'");
     }
 
     #[test]
-    fn copy_as_curl_has_enabled_headers_and_a_one_line_body() {
+    fn copy_as_curl_has_enabled_headers_and_the_body_as_typed() {
         let c = curl(&RequestDoc {
             url: "{{base_url}}/v2/charges".into(),
             headers: vec![
@@ -2185,7 +2214,7 @@ mod tests {
         });
         assert_eq!(
             c,
-            "curl -X POST '{{base_url}}/v2/charges' \\\n  -H 'Accept: application/json' \\\n  -d '{ \"amount\": 4200 }'"
+            "curl -X POST '{{base_url}}/v2/charges' \\\n  -H 'Accept: application/json' \\\n  -H 'Content-Type: application/json' \\\n  --data-raw '{\n  \"amount\": 4200\n}'"
         );
         // Body mode "none": no -d, whatever is left in the editor.
         assert_eq!(
