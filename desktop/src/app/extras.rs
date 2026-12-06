@@ -1530,7 +1530,7 @@ impl RequaraApp {
     pub(super) fn new_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut subs = vec![];
         let name = text_input("Checkout API health", "", &mut subs, window, cx);
-        let notify = text_input("oncall@acme.com", "", &mut subs, window, cx);
+        let notify = text_input("oncall@fieldline.example", "", &mut subs, window, cx);
         self._subs.extend(subs);
         self.extras.monitor_form = Some(MonitorForm {
             name,
@@ -2779,9 +2779,9 @@ mod tests {
     fn a_content_type_header_of_your_own_is_not_doubled() {
         let mut d = full();
         d.headers[0].key = "content-type".into();
-        d.headers[0].value = "application/vnd.acme+json".into();
+        d.headers[0].value = "application/vnd.fieldline+json".into();
         let s = snippet(&d, Lang::Curl);
-        assert!(s.contains("-H 'content-type: application/vnd.acme+json'"));
+        assert!(s.contains("-H 'content-type: application/vnd.fieldline+json'"));
         assert!(!s.contains("Content-Type: application/json"), "{s}");
     }
 

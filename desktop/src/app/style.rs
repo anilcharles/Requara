@@ -11,25 +11,56 @@ use super::tokens::{self, Tokens};
 
 pub use gpui_kit::assets::IconName;
 
-/// UI zoom, in percent (80..=150). Every `px` in the app goes through it, so
-/// Cmd+= / Cmd+- / Cmd+0 scale the whole interface like zooming a web page.
-static ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(100);
+/// A setting every helper reads without a context: one for the app, and one
+/// per thread in tests, so a test that zooms or turns the theme light can't
+/// change the layout of another test running at the same time.
+#[cfg(not(test))]
+macro_rules! app_global {
+    ($name:ident: $atomic:ty = $init:expr) => {
+        static $name: $atomic = <$atomic>::new($init);
+    };
+}
+#[cfg(test)]
+macro_rules! app_global {
+    ($name:ident: $atomic:ty = $init:expr) => {
+        thread_local! {
+            static $name: $atomic = const { <$atomic>::new($init) };
+        }
+    };
+}
+#[cfg(not(test))]
+macro_rules! with_global {
+    ($name:ident, |$v:ident| $body:expr) => {{
+        let $v = &$name;
+        $body
+    }};
+}
+#[cfg(test)]
+macro_rules! with_global {
+    ($name:ident, |$v:ident| $body:expr) => {
+        $name.with(|$v| $body)
+    };
+}
+
+// UI zoom, in percent (80..=150). Every `px` in the app goes through it, so
+// Cmd+= / Cmd+- / Cmd+0 scale the whole interface like zooming a web page.
+app_global!(ZOOM: std::sync::atomic::AtomicU32 = 100);
 
 pub const ZOOM_MIN: u32 = 80;
 pub const ZOOM_MAX: u32 = 150;
 
 pub fn zoom() -> f32 {
-    ZOOM.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.
+    zoom_percent() as f32 / 100.
 }
 
 pub fn zoom_percent() -> u32 {
-    ZOOM.load(std::sync::atomic::Ordering::Relaxed)
+    with_global!(ZOOM, |z| z.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// Sets the zoom (clamped, snapped to 10% steps); returns the value used.
 pub fn set_zoom_percent(v: u32) -> u32 {
     let v = (v.clamp(ZOOM_MIN, ZOOM_MAX) + 5) / 10 * 10;
-    ZOOM.store(v, std::sync::atomic::Ordering::Relaxed);
+    with_global!(ZOOM, |z| z.store(v, std::sync::atomic::Ordering::Relaxed));
     v
 }
 
@@ -141,12 +172,12 @@ pub struct Pal {
     pub punct: Hsla,
 }
 
-/// Set by `apply_brand`, so helpers without a context can pick the theme's tokens.
-static DARK_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+// Set by `apply_brand`, so helpers without a context can pick the theme's tokens.
+app_global!(DARK_MODE: std::sync::atomic::AtomicBool = true);
 
 /// The raw tokens of the current theme.
 pub fn tok() -> &'static Tokens {
-    if DARK_MODE.load(std::sync::atomic::Ordering::Relaxed) {
+    if with_global!(DARK_MODE, |d| d.load(std::sync::atomic::Ordering::Relaxed)) {
         &tokens::DARK
     } else {
         &tokens::LIGHT
@@ -247,7 +278,9 @@ pub fn apply_theme(pref: ThemePref, window: Option<&mut Window>, cx: &mut App) {
 /// The component library's colours and type, set from the web app's tokens.
 pub fn apply_brand(cx: &mut App) {
     let p = pal(cx);
-    DARK_MODE.store(cx.theme().is_dark(), std::sync::atomic::Ordering::Relaxed);
+    let dark = cx.theme().is_dark();
+    with_global!(DARK_MODE, |d| d
+        .store(dark, std::sync::atomic::Ordering::Relaxed));
     // `Theme::update` keeps the colours and the tokens buttons paint from in step.
     Theme::update(cx, |theme| {
         theme.font_family = SANS.into();

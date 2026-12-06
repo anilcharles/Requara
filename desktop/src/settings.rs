@@ -181,7 +181,7 @@ fn link_target(p: &Path) -> anyhow::Result<PathBuf> {
     anyhow::bail!("{} is a loop of symbolic links", p.display())
 }
 
-/// Turns what a person typed ("requara.acme.com", "http://localhost:5173/")
+/// Turns what a person typed ("requara.fieldline.example", "http://localhost:5173/")
 /// into a base URL: adds https:// when no scheme is given, drops the trailing slash.
 pub fn normalize_server_url(input: &str) -> Option<String> {
     let s = input.trim();
@@ -247,7 +247,7 @@ mod tests {
     fn saved_settings_load_back_the_same() {
         let (_dir, path) = file();
         let s = Settings {
-            server_url: Some("https://requara.acme.com".into()),
+            server_url: Some("https://requara.fieldline.example".into()),
             theme: Some("light".into()),
             zoom: Some(120),
             ..Default::default()
@@ -557,8 +557,8 @@ mod tests {
     #[test]
     fn normalizes() {
         assert_eq!(
-            n("requara.acme.com").as_deref(),
-            Some("https://requara.acme.com")
+            n("requara.fieldline.example").as_deref(),
+            Some("https://requara.fieldline.example")
         );
         assert_eq!(
             n("localhost:8080").as_deref(),
@@ -569,8 +569,8 @@ mod tests {
             Some("http://127.0.0.1:8080")
         );
         assert_eq!(
-            n("localhost.acme.com").as_deref(),
-            Some("https://localhost.acme.com")
+            n("localhost.fieldline.example").as_deref(),
+            Some("https://localhost.fieldline.example")
         );
         assert_eq!(
             n(" http://localhost:5173/ ").as_deref(),

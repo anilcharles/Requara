@@ -439,8 +439,13 @@ mod tests {
     #[test]
     fn the_sign_in_url_names_the_provider_port_and_challenge() {
         assert_eq!(
-            login_url("https://requara.acme.com", "google", 51234, "abc-_123"),
-            "https://requara.acme.com/auth/login?provider=google&desktop_port=51234&desktop_challenge=abc-_123"
+            login_url(
+                "https://requara.fieldline.example",
+                "google",
+                51234,
+                "abc-_123"
+            ),
+            "https://requara.fieldline.example/auth/login?provider=google&desktop_port=51234&desktop_challenge=abc-_123"
         );
         // A local test server, as `normalize_server_url` gives it (no trailing slash).
         let url = login_url("http://localhost:8080", "keycloak", 1, "c");
@@ -675,7 +680,7 @@ mod tests {
     #[test]
     fn a_provider_id_is_percent_encoded_in_the_sign_in_url() {
         for id in [
-            "acme&desktop_port=1",
+            "fieldline&desktop_port=1",
             "a b",
             "a+b",
             "a#frag",
@@ -686,9 +691,9 @@ mod tests {
             "società",
             "",
         ] {
-            let url = login_url("https://requara.acme.com", id, 51234, "abc-_123");
+            let url = login_url("https://requara.fieldline.example", id, 51234, "abc-_123");
             let parsed = url::Url::parse(&url).unwrap();
-            assert_eq!(parsed.host_str(), Some("requara.acme.com"), "{id}");
+            assert_eq!(parsed.host_str(), Some("requara.fieldline.example"), "{id}");
             assert_eq!(parsed.path(), "/auth/login", "{id}");
             assert_eq!(parsed.fragment(), None, "{id}");
             let q: Vec<(String, String)> = parsed.query_pairs().into_owned().collect();
@@ -703,7 +708,14 @@ mod tests {
             );
         }
         // The ids servers use today are sent as they are.
-        for id in ["google", "github", "microsoft", "sso", "acme-sso", "okta_2"] {
+        for id in [
+            "google",
+            "github",
+            "microsoft",
+            "sso",
+            "fieldline-sso",
+            "okta_2",
+        ] {
             let url = login_url("https://a.test", id, 1, "c");
             assert!(url.contains(&format!("?provider={id}&")), "{url}");
         }

@@ -1,0 +1,29 @@
+import { useSyncExternalStore } from "react";
+import type { RequestDoc } from "../../api";
+
+// Unsaved edits per request, kept while you switch tabs (the editor remounts per request).
+export const drafts = new Map<string, RequestDoc>();
+const draftListeners = new Set<() => void>();
+let draftVersion = 0;
+
+/** Keeps (or drops) a request's unsaved draft. Listeners hear when a tab gains or loses
+ * unsaved changes, and when a draft's method changes (the tab and sidebar show it, #336). */
+export function storeDraft(id: string, doc: RequestDoc | null) {
+  const before = drafts.get(id);
+  if (doc) drafts.set(id, doc);
+  else drafts.delete(id);
+  if (!!before !== !!doc || before?.method !== doc?.method) {
+    draftVersion++;
+    draftListeners.forEach((l) => l());
+  }
+}
+
+export function useDraftVersion() {
+  return useSyncExternalStore(
+    (l) => (draftListeners.add(l), () => void draftListeners.delete(l)),
+    () => draftVersion,
+  );
+}
+
+/** The method to show for a request: its unsaved draft's, else the saved one. */
+export const shownMethod = (id: string, saved: string) => drafts.get(id)?.method ?? saved;
