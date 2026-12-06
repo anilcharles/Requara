@@ -630,6 +630,26 @@ fn has_scheme(raw: &str) -> bool {
         .is_some_and(|(scheme, _)| !scheme.is_empty() && !scheme.contains(['/', '?', '#']))
 }
 
+/// Scheme for an address typed without one, matching the server's `withScheme`:
+/// local hosts get `http`, every other host gets `https`.
+fn default_scheme(raw: &str) -> &'static str {
+    let mut host = raw.split(['/', '?', '#']).next().unwrap_or("");
+    if let Some(i) = host.rfind('@') {
+        host = &host[i + 1..];
+    }
+    let host = if let Some(rest) = host.strip_prefix('[') {
+        rest.split(']').next().unwrap_or(rest)
+    } else {
+        host.rsplit_once(':').map_or(host, |(h, _)| h)
+    };
+    let host = host.to_ascii_lowercase();
+    if host == "localhost" || host == "127.0.0.1" || host == "::1" || host.ends_with(".local") {
+        "http"
+    } else {
+        "https"
+    }
+}
+
 fn send_url(req: &RequestDoc) -> Result<url::Url> {
     let raw = req.url.trim();
     if raw.is_empty() {
@@ -641,7 +661,7 @@ fn send_url(req: &RequestDoc) -> Result<url::Url> {
     let raw = if has_scheme(raw) {
         raw.to_string()
     } else {
-        format!("https://{raw}")
+        format!("{}://{raw}", default_scheme(raw))
     };
     let text = with_send_query(req, &raw);
     if encodes_url(req) {
@@ -983,6 +1003,16 @@ mod tests {
             "https://api.example.com/x"
         );
         assert_eq!(sent("http://a.test/x", vec![]), "http://a.test/x");
+        assert_eq!(sent("localhost:8080/x", vec![]), "http://localhost:8080/x");
+        assert_eq!(sent("LocalHost/x", vec![]), "http://localhost/x");
+        assert_eq!(sent("127.0.0.1:3000/x", vec![]), "http://127.0.0.1:3000/x");
+        assert_eq!(sent("[::1]:8080/x", vec![]), "http://[::1]:8080/x");
+        assert_eq!(sent("printer.local/x", vec![]), "http://printer.local/x");
+        assert_eq!(sent("user@localhost/x", vec![]), "http://user@localhost/x");
+        assert_eq!(
+            sent("localhost.evil.com/x", vec![]),
+            "https://localhost.evil.com/x"
+        );
         assert_eq!(
             sent("https://a.test/x?u=http://b", vec![]),
             "https://a.test/x?u=http://b"
