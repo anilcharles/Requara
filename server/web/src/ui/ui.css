@@ -330,6 +330,10 @@ a { color: var(--rq-var); }
 .rq-select--lg { height: 36px; }
 .rq-select--sm { height: 26px; font-size: 12px; }
 .rq-select--bare { border-color: transparent; background: transparent; }
+/* The control of a Form.Item fills the item, as .rq-input does. Only a direct child: a Select
+   in a Space or Space.Compact inside the item keeps its own size, and so does every Select
+   outside a form. A width in the caller's style still wins. */
+.rq-form-item > .rq-select { display: flex; width: 100%; }
 
 /* segmented / radio buttons */
 .rq-segmented { padding: 2px; border-radius: 8px; background: var(--rq-raise); border: 1px solid var(--rq-line); }

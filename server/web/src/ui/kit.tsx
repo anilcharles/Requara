@@ -1172,8 +1172,9 @@ function FormItem({ name, label, rules, extra, tooltip, valuePropName = "value",
       status: err ? "error" : undefined,
     });
   }
+  // rq-form-item: a Select that is the item's control fills it, as an Input does (ui.css).
   return (
-    <div style={{ marginBottom: 16, ...style }}>
+    <div className="rq-form-item" style={{ marginBottom: 16, ...style }}>
       {label && (
         <label style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6, fontSize: 12.5, color: "var(--rq-dim)" }}>
           {label}
