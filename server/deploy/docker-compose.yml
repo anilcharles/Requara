@@ -35,7 +35,7 @@ services:
       REQUARA_ADMIN_EMAILS_FILE: /run/secrets/requara_admins
       # Backup before an upgrade migrates the database: file (pg_dump into
       # the backups volume, default), database (a copy on the Postgres
-      # server), s3 (object storage) or off. See README.md, "Backups before upgrades".
+      # server), s3 (object storage), sftp (a remote host) or off. See README.md, "Backups before upgrades".
       REQUARA_BACKUP_METHOD: ${REQUARA_BACKUP_METHOD:-file}
       REQUARA_BACKUP_DIR: /var/lib/requara/backups
       REQUARA_BACKUP_KEEP: ${REQUARA_BACKUP_KEEP:-5}
@@ -45,6 +45,11 @@ services:
       REQUARA_BACKUP_S3_BUCKET: ${REQUARA_BACKUP_S3_BUCKET:-}
       REQUARA_BACKUP_S3_PREFIX: ${REQUARA_BACKUP_S3_PREFIX:-}
       REQUARA_BACKUP_S3_PATH_STYLE: ${REQUARA_BACKUP_S3_PATH_STYLE:-false}
+      # For REQUARA_BACKUP_METHOD=sftp; the key and known_hosts come from OpenBao.
+      REQUARA_BACKUP_SFTP_HOST: ${REQUARA_BACKUP_SFTP_HOST:-}
+      REQUARA_BACKUP_SFTP_PORT: ${REQUARA_BACKUP_SFTP_PORT:-22}
+      REQUARA_BACKUP_SFTP_USER: ${REQUARA_BACKUP_SFTP_USER:-}
+      REQUARA_BACKUP_SFTP_DIR: ${REQUARA_BACKUP_SFTP_DIR:-}
     secrets: [requara_admins]
     volumes:
       - "openbao-creds:/openbao-creds:ro"

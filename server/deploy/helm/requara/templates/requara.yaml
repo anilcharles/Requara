@@ -25,6 +25,12 @@ data:
   REQUARA_BACKUP_S3_PREFIX: {{ .Values.backup.s3.prefix | quote }}
   REQUARA_BACKUP_S3_PATH_STYLE: {{ .Values.backup.s3.pathStyle | quote }}
   {{- end }}
+  {{- if eq .Values.backup.method "sftp" }}
+  REQUARA_BACKUP_SFTP_HOST: {{ required "backup.sftp.host is required for the sftp backup method" .Values.backup.sftp.host | quote }}
+  REQUARA_BACKUP_SFTP_PORT: {{ .Values.backup.sftp.port | quote }}
+  REQUARA_BACKUP_SFTP_USER: {{ required "backup.sftp.user is required for the sftp backup method" .Values.backup.sftp.user | quote }}
+  REQUARA_BACKUP_SFTP_DIR: {{ .Values.backup.sftp.dir | quote }}
+  {{- end }}
   {{- range $k, $v := .Values.auth.env }}
   {{ $k }}: {{ $v | quote }}
   {{- end }}

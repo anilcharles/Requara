@@ -81,7 +81,7 @@ func s3Backup(t *testing.T, f *fakeS3, failDump bool) db.S3Backup {
 	b, err := db.NewBackup(db.BackupS3, "", 0, db.S3Settings{
 		Endpoint: srv.URL, Region: "us-east-1", Bucket: "backups", Prefix: "/requara/",
 		PathStyle: true, AccessKey: "ak", SecretKey: "sk",
-	})
+	}, db.SFTPSettings{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestFailedS3BackupStopsMigration(t *testing.T) {
 }
 
 func TestS3BackupNeedsSettings(t *testing.T) {
-	_, err := db.NewBackup(db.BackupS3, "", 0, db.S3Settings{})
+	_, err := db.NewBackup(db.BackupS3, "", 0, db.S3Settings{}, db.SFTPSettings{})
 	if err == nil || !strings.Contains(err.Error(), "REQUARA_BACKUP_S3_BUCKET") || !strings.Contains(err.Error(), "OpenBao") {
 		t.Errorf("err = %v", err)
 	}
@@ -185,13 +185,13 @@ func TestS3BackupAbortsTheUploadWhenPgDumpFailsMidway(t *testing.T) {
 
 func TestS3BackupRefusesAnEndpointWithAPath(t *testing.T) {
 	for _, ep := range []string{"https://s3.example.com/backups", "http://seaweedfs:8333/a/b", "ftp://host"} {
-		_, err := db.NewBackup(db.BackupS3, "", 0, db.S3Settings{Endpoint: ep, Bucket: "b", AccessKey: "a", SecretKey: "s"})
+		_, err := db.NewBackup(db.BackupS3, "", 0, db.S3Settings{Endpoint: ep, Bucket: "b", AccessKey: "a", SecretKey: "s"}, db.SFTPSettings{})
 		if err == nil {
 			t.Errorf("%s: want an error", ep)
 		}
 	}
 	for _, ep := range []string{"https://s3.example.com", "https://s3.example.com/", "seaweedfs:8333"} {
-		if _, err := db.NewBackup(db.BackupS3, "", 0, db.S3Settings{Endpoint: ep, Bucket: "b", AccessKey: "a", SecretKey: "s"}); err != nil {
+		if _, err := db.NewBackup(db.BackupS3, "", 0, db.S3Settings{Endpoint: ep, Bucket: "b", AccessKey: "a", SecretKey: "s"}, db.SFTPSettings{}); err != nil {
 			t.Errorf("%s: %v", ep, err)
 		}
 	}

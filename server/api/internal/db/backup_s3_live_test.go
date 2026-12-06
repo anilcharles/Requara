@@ -39,7 +39,7 @@ func TestS3BackupAgainstARealBucket(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	b, err := db.NewBackup(db.BackupS3, "", 0, s)
+	b, err := db.NewBackup(db.BackupS3, "", 0, s, db.SFTPSettings{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -160,6 +160,7 @@ with `REQUARA_BACKUP_METHOD`:
 | `file` (default) | `pg_dump` custom-format archive in `REQUARA_BACKUP_DIR` (`/var/lib/requara/backups`, the `backups` volume; a PVC in Helm), named `<db>_backup_v<schema>_<UTC time>.dump` | stop Requara, `pg_restore --clean --if-exists --no-owner -d <database url> <file>`, start the previous image |
 | `database` | a copy on the same Postgres server (`CREATE DATABASE … TEMPLATE`); needs `CREATEDB` and no other server connected | rename the databases (the log gives the SQL) |
 | `s3` | `pg_dump` streamed straight to S3-compatible object storage (AWS S3, SeaweedFS, R2), as `<prefix>/<db>_backup_v<schema>_<UTC time>.dump`; nothing is written to disk | stop Requara, download the object, `pg_restore --clean --if-exists --no-owner -d <database url> <file>`, start the previous image |
+| `sftp` | `pg_dump` streamed to a remote host over SFTP (SSH key login), as `<dir>/<db>_backup_v<schema>_<UTC time>.dump`; nothing is written to local disk | stop Requara, download the file (`scp`; the log gives the command), `pg_restore --clean --if-exists --no-owner -d <database url> <file>`, start the previous image |
 | `off` | no backup | — |
 
 The image ships `pg_dump` 17, matching the bundled `postgres:17`; it can't dump a newer server.
@@ -171,7 +172,7 @@ are kept up to `REQUARA_BACKUP_KEEP` (default 5) per database: after a new file 
 succeeds, the oldest beyond that number are deleted, never the one just taken; `0` keeps them
 all. A failed backup deletes nothing. Copies made by the `database` method are never deleted;
 drop old ones yourself. `REQUARA_BACKUP_KEEP` does not
-apply to `s3`: Requara only uploads there; expire old objects with a bucket lifecycle rule.
+apply to `s3` or `sftp`: Requara only uploads there; expire old objects with a bucket lifecycle rule (s3) or delete old files on the host (sftp).
 
 For `s3`, set where the backup goes:
 
@@ -188,6 +189,27 @@ The keys are not environment variables: put them in OpenBao,
 permission to upload (`s3:PutObject`, including multipart uploads, and `s3:AbortMultipartUpload`) to the bucket. When `REQUARA_BACKUP_S3_REGION` is empty, the client first asks the bucket for its region, so the key also needs `s3:GetBucketLocation`; set the region to avoid that. The dump is
 uploaded in 16 MiB parts held in memory. If pg_dump or the upload fails, the unfinished upload
 is aborted and the server stops before migrating.
+
+For `sftp`, set where the backup goes (Helm: `backup.sftp.host`, `port`, `user`, `dir`):
+
+| Variable | Example |
+|---|---|
+| `REQUARA_BACKUP_SFTP_HOST` | `backup.example.com` |
+| `REQUARA_BACKUP_SFTP_PORT` | `22` (default) |
+| `REQUARA_BACKUP_SFTP_USER` | `requara` |
+| `REQUARA_BACKUP_SFTP_DIR` | `/srv/backups/requara` (must exist and be writable by that user; empty is the login directory) |
+
+The key is not an environment variable: put a private key without a passphrase (OpenSSH or
+PEM; add its public key to the user's `authorized_keys`) and the host's key in known_hosts
+format in OpenBao:
+`bao kv put -mount=secret requara/prod/backup private_key=@id_ed25519 known_hosts="$(ssh-keyscan -p 22 backup.example.com)"`.
+Host-key checking is always on: a host key not in `known_hosts` stops the backup (and so the
+migration). Hashed known_hosts entries are not supported; `ssh-keyscan` without `-H` prints
+plain ones. For a port other than 22 the entry starts with `[host]:port`, as `ssh-keyscan -p`
+prints it. The dump is written as `<name>.dump.partial` and renamed when complete; if pg_dump or
+the copy fails, the partial file is deleted and the server stops before migrating. The server
+needs only SFTP (an `internal-sftp` chroot works), not a shell. `REQUARA_BACKUP_KEEP` does not
+apply to `sftp`; delete old files on the host (e.g. a cron job).
 
 ## Collections, runner, monitors and the CLI
 
