@@ -9,7 +9,12 @@ import { defineConfig, devices } from "@playwright/test";
 //
 // Only e2e/ is searched, so the unit tests under src/ are never picked up.
 
-const port = Number(process.env.REQUARA_E2E_PORT ?? 4319);
+// The port the built UI is served on: 4319 unless REQUARA_E2E_PORT says otherwise. CI sets it to
+// a free port per job run (ci.yml), because its two runners share one Mac and so one localhost.
+const port = Number(process.env.REQUARA_E2E_PORT || 4319);
+if (!Number.isInteger(port) || port < 1 || port > 65535) {
+  throw new Error(`REQUARA_E2E_PORT must be a port number, got "${process.env.REQUARA_E2E_PORT}"`);
+}
 const local = `http://localhost:${port}`;
 // Set B talks to a running server and doesn't need the built UI served.
 const stackOnly = process.argv.includes("--project=stack");
@@ -21,7 +26,7 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  // One runner runs every CI job in turn, and each test loads the wasm engine.
+  // Two CI runners share one Mac, so another job may be running, and each test loads the wasm engine.
   workers: process.env.CI ? 2 : undefined,
   timeout: 60_000,
   expect: { timeout: 15_000 },
@@ -57,7 +62,8 @@ export default defineConfig({
   webServer: stackOnly
     ? undefined
     : {
-        // The built UI (npm run build, with the engine from npm run core).
+        // The built UI (npm run build, with the engine from npm run core). --strictPort: if the
+        // port is taken, fail; never move to another port or test someone else's server.
         command: `npx vite preview --port ${port} --strictPort`,
         url: local,
         reuseExistingServer: !process.env.CI,

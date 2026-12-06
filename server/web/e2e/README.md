@@ -10,7 +10,9 @@ them in the runner's tool folder.
 The app in its signed-out, in-browser mode ("My workspace"), served from the built UI
 (`npm run core && npm run build` first) by `vite preview` on port 4319
 (`REQUARA_E2E_PORT` to change it). Runs on Chromium and Firefox, on every pull request
-(CI job `web-e2e`).
+(CI job `web-e2e`). In CI each job run picks a free port of its own and prints it in its log,
+because the two runners share one Mac and two runs can overlap; if the port is taken the run
+fails, it never uses another run's server.
 
 Nothing outside the test is reached (`support/app.ts`):
 
