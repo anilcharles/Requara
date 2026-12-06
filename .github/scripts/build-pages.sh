@@ -19,20 +19,35 @@ newest_tag() {
     -q "[.[] | select((.isDraft|not) and $filter and (.tagName|test(\"^(server|desktop)-v\")))] | sort_by(.publishedAt) | reverse | .[0].tagName // \"\""
 }
 
-# Prints origin/main, the fallback commit: a release cut before the site existed
-# is built from the site as it is on main, never from the commit this run checked out.
+# True if the commit has a site/ folder whose config reads SITE_BASE (a site cut
+# before the base was configurable would link to the wrong place under /beta/).
+has_site_base() {
+  git cat-file -e "$1:site/package.json" 2>/dev/null &&
+    git show "$1:site/astro.config.mjs" 2>/dev/null | grep -q SITE_BASE
+}
+
+# Prints the fallback commit for a release cut before the site could take a base:
+# origin/main, so a deploy never builds from a branch. Only until origin/main has
+# SITE_BASE (the commit that adds it, on a pull request) does it use this run's
+# commit, which is then the pull request's own site. Deploys run on main only,
+# where both are the same commit.
 fallback_commit() {
   local sha
   sha="$(git rev-parse --verify -q origin/main^{commit} || true)"
-  if [ -z "$sha" ] || ! git cat-file -e "$sha:site/package.json" 2>/dev/null; then
-    echo "::error::origin/main has no site/ folder to build the fallback tree from" >&2
+  if [ -n "$sha" ] && has_site_base "$sha"; then
+    echo "$sha"
+    return
+  fi
+  sha="${GITHUB_SHA:-$(git rev-parse HEAD)}"
+  if ! has_site_base "$sha"; then
+    echo "::error::neither origin/main nor this run's commit ($sha) has a site/ that takes SITE_BASE" >&2
     exit 1
   fi
   echo "$sha"
 }
 
 # Prints the commit a tree is built from. If that commit has no site/ folder
-# (a release cut before the site existed), falls back to origin/main and says so.
+# (a release cut before the site could take a base), falls back to the fallback commit (origin/main) and says so.
 source_commit() {
   local tag="$1" sha=""
   if [ -n "$tag" ]; then
@@ -41,11 +56,11 @@ source_commit() {
       echo "::error::release tag $tag is not in this checkout" >&2
       exit 1
     fi
-    if git cat-file -e "$sha:site/package.json" 2>/dev/null; then
+    if has_site_base "$sha"; then
       echo "$sha"
       return
     fi
-    echo "::warning::tag $tag ($sha) has no site/ folder; building from origin/main instead" >&2
+    echo "::warning::tag $tag ($sha) has no site/ folder that takes SITE_BASE; building from the fallback commit instead" >&2
   fi
   fallback_commit
 }
