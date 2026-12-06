@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Takes dark and light screenshots from the signed app in /Applications.
 # Usage: shot.sh <out-dir>   (extra REQUARA_SHOT_* variables are passed through)
+# Examples (see the REQUARA_SHOT_* list in desktop/src/app.rs):
+#   Auth tab on the reference data:  REQUARA_SHOT_REF=1 REQUARA_SHOT_TAB=auth
+#   Lower Auth fields and footer:    REQUARA_SHOT_TAB=auth REQUARA_SHOT_AUTH=oauth2:password REQUARA_SHOT_SCROLL=auth-end
+#   OAuth grant-type menu:           REQUARA_SHOT_TAB=auth REQUARA_SHOT_AUTH=oauth2 REQUARA_SHOT_ZOOM=130 REQUARA_SHOT_DIALOG=grant-type
 set -euo pipefail
 out="${1:?usage: shot.sh <out-dir>}"
 app=/Applications/Requara.app
