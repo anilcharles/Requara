@@ -202,3 +202,47 @@ func TestSavingVariablesIsAllOrNothing(t *testing.T) {
 	}), http.StatusInternalServerError)
 	check("OpenBao refusing to encrypt")
 }
+
+func TestEnvironmentUpdateErrors(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	newEnvironment(t, e, owner, map[string]any{"name": "Production"})
+	want(t, e.call(owner, "PATCH", "/api/environments/"+id, map[string]any{"name": "Production"}), http.StatusConflict)
+	// Any other database error is a server error, not a name clash.
+	want(t, e.call(owner, "PATCH", "/api/environments/"+id, map[string]any{"name": "bad\x00name"}), http.StatusInternalServerError)
+	want(t, e.call(owner, "PATCH", "/api/environments/"+id, map[string]any{"name": "QA"}), http.StatusNoContent)
+}
+
+func TestEnvironmentPatchVariables(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	path := "/api/environments/" + id + "/variables"
+	want(t, e.call(owner, "PUT", path, []map[string]any{
+		{"key": "a", "value": "1", "enabled": false}, {"key": "b", "value": "2", "enabled": true}, {"key": "c", "value": "3", "enabled": true},
+	}), http.StatusOK)
+	// A patch changes only what it names; a variable it doesn't name stays.
+	var vars []struct {
+		Key, Value, Kind string
+		Enabled          bool
+	}
+	decode(t, e.call(owner, "PATCH", path, map[string]any{"set": map[string]string{"a": "10", "d": "4"}, "remove": []string{"b"}}), http.StatusOK, &vars)
+	got := []string{}
+	for _, v := range vars {
+		got = append(got, v.Key+"="+v.Value)
+	}
+	if strings.Join(got, ",") != "a=10,c=3,d=4" || vars[0].Enabled {
+		t.Errorf("after patch: %+v", vars)
+	}
+	want(t, e.call(owner, "PATCH", path, map[string]any{"set": map[string]string{" ": "x"}}), http.StatusBadRequest)
+	want(t, e.call(owner, "PATCH", "/api/environments/00000000-0000-0000-0000-000000000000/variables", map[string]any{}), http.StatusNotFound)
+}
+
+func TestDeleteEnvironmentClearsPrefs(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	e.exec(`UPDATE users SET prefs = jsonb_build_object('activeEnvironmentId', $1::text, 'defaultEnvironmentId', $1::text, 'theme', 'dark') WHERE id = 'olivia'`, id)
+	want(t, e.call(owner, "DELETE", "/api/environments/"+id, nil), http.StatusNoContent)
+	if n := e.count(`SELECT count(*) FROM users WHERE id='olivia' AND prefs ? 'activeEnvironmentId' = false AND prefs ? 'defaultEnvironmentId' = false AND prefs->>'theme' = 'dark'`); n != 1 {
+		t.Error("the deleted environment's prefs were not cleared, or other prefs were lost")
+	}
+}

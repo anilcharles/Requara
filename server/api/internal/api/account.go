@@ -149,6 +149,7 @@ var prefKeys = map[string]bool{
 	"theme": true, "density": true, "codeFont": true, "codeFontSize": true, "defaultEnvironmentId": true,
 	"activeEnvironmentId": true, "sendWithCmdEnter": true, "saveResponses": true, "defaultTimeoutMs": true,
 	"notifyPublished": true, "notifyMockStopped": true, "weeklyDigest": true, "workspaceId": true,
+	"mcpAccess": true,
 }
 
 func (s *Server) updatePrefs(w http.ResponseWriter, r *http.Request) {
@@ -159,6 +160,12 @@ func (s *Server) updatePrefs(w http.ResponseWriter, r *http.Request) {
 	for k := range in {
 		if !prefKeys[k] {
 			httpError(w, http.StatusBadRequest, "Unknown preference "+k)
+			return
+		}
+	}
+	if v, ok := in["mcpAccess"]; ok {
+		if _, isBool := v.(bool); !isBool {
+			httpError(w, http.StatusBadRequest, "mcpAccess is true or false")
 			return
 		}
 	}
@@ -261,7 +268,7 @@ func (s *Server) deleteOtherSessions(w http.ResponseWriter, r *http.Request) {
 
 // ----- API keys -----
 
-var validScopes = []string{"collections:read", "collections:write", "runs:write", "metrics:read", "full access"}
+var validScopes = []string{"collections:read", "collections:write", "environments:read", "environments:write", "history:read", "runs:write", "metrics:read", "full access"}
 
 type apiKey struct {
 	ID         string     `json:"id"`

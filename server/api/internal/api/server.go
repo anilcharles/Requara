@@ -192,7 +192,10 @@ func (s *Server) Routes() http.Handler {
 			r.Get("/environments", s.listEnvironments)
 			r.Post("/environments", s.createEnvironment)
 			r.Get("/environments/{id}/variables", s.listVariables)
+			r.Patch("/environments/{id}", s.updateEnvironment)
+			r.Delete("/environments/{id}", s.deleteEnvironment)
 			r.Put("/environments/{id}/variables", s.saveVariables)
+			r.Patch("/environments/{id}/variables", s.patchVariables)
 
 			r.Get("/history", s.listHistory)
 			r.Get("/history/{id}", s.getHistory)
@@ -242,6 +245,7 @@ type Principal struct {
 	MemberRole  string // owner | editor | viewer
 	SessionHash []byte // set for cookie sessions
 	KeyScopes   []string
+	Client      string // "mcp" when the call comes through requara-cli mcp
 }
 
 type ctxKey struct{}
@@ -334,7 +338,25 @@ func (s *Server) identify(r *http.Request) (*Principal, int, string) {
 	if p.Prefs == nil {
 		p.Prefs = map[string]any{}
 	}
+	if isMCP(r) {
+		p.Client = "mcp"
+		if on, _ := p.Prefs["mcpAccess"].(bool); !on {
+			return nil, http.StatusForbidden, mcpOffMessage
+		}
+	}
 	return p, 0, ""
+}
+
+// mcpClientHeader is how requara-cli mcp tells the server a call comes
+// through MCP. The per-user mcpAccess preference (off by default) decides
+// whether such calls are let in. It is a preference, not a security
+// boundary: API key scopes are.
+const mcpClientHeader = "X-Requara-Client"
+
+const mcpOffMessage = "MCP access is off for your account. Turn it on in Requara under Settings → MCP access."
+
+func isMCP(r *http.Request) bool {
+	return strings.EqualFold(strings.TrimSpace(r.Header.Get(mcpClientHeader)), "mcp")
 }
 
 // noWorkspaceOK lists the calls that work before someone belongs to a
@@ -384,7 +406,41 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 				return
 			}
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, ctxKey{}, p)))
+		r = r.WithContext(context.WithValue(ctx, ctxKey{}, p))
+		if p.Client == "mcp" && r.Method != http.MethodGet && r.Method != http.MethodHead {
+			s.auditMCP(w, r, p, next)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// auditMCP runs a change made through MCP and records it in the audit log
+// as the key's user, marked as coming through MCP.
+func (s *Server) auditMCP(w http.ResponseWriter, r *http.Request, p *Principal, next http.Handler) {
+	ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+	next.ServeHTTP(ww, r)
+	status := ww.Status()
+	if status == 0 {
+		status = http.StatusOK
+	}
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/"), "/"), "/")
+	target, id := strings.TrimSuffix(parts[0], "s"), ""
+	if len(parts) > 1 {
+		id = parts[1]
+	}
+	verb := map[string]string{http.MethodPost: "create", http.MethodPut: "update", http.MethodPatch: "update", http.MethodDelete: "delete"}[r.Method]
+	if last := parts[len(parts)-1]; len(parts) > 2 && (last == "send" || last == "run") {
+		verb = last
+	}
+	outcome := "success"
+	if status >= 400 {
+		outcome = "failure"
+	}
+	s.audit(r.Context(), r, p, auditEntry{
+		Action: "mcp." + target + "." + verb, Outcome: outcome,
+		TargetType: target, TargetID: id, WorkspaceID: p.WorkspaceID,
+		Details: map[string]any{"client": "mcp", "method": r.Method, "path": r.URL.Path, "status": status},
 	})
 }
 
@@ -412,6 +468,7 @@ func (s *Server) adminOnly(next http.Handler) http.Handler {
 
 // keyAllows maps API-key scopes to calls: reads need collections:read,
 // sending needs runs:write, other writes need collections:write.
+// environments:read/write and history:read narrow a key to those areas.
 func keyAllows(scopes []string, r *http.Request) bool {
 	if slices.Contains(scopes, "full access") {
 		return true
@@ -422,8 +479,14 @@ func keyAllows(scopes []string, r *http.Request) bool {
 		return false
 	case strings.HasSuffix(path, "/send") || (strings.HasPrefix(path, "/api/collections/") && strings.HasSuffix(path, "/run")):
 		return slices.Contains(scopes, "runs:write")
-	case strings.HasPrefix(path, "/api/history") || strings.HasPrefix(path, "/api/mocks/calls"):
+	case strings.HasPrefix(path, "/api/history") && r.Method == http.MethodGet:
+		return slices.Contains(scopes, "history:read") || slices.Contains(scopes, "metrics:read") || slices.Contains(scopes, "collections:read")
+	case strings.HasPrefix(path, "/api/mocks/calls"):
 		return slices.Contains(scopes, "metrics:read") || slices.Contains(scopes, "collections:read")
+	case strings.HasPrefix(path, "/api/environments") && r.Method == http.MethodGet:
+		return slices.Contains(scopes, "environments:read") || slices.Contains(scopes, "collections:read")
+	case strings.HasPrefix(path, "/api/environments"):
+		return slices.Contains(scopes, "environments:write") || slices.Contains(scopes, "collections:write")
 	case r.Method == http.MethodGet:
 		return slices.Contains(scopes, "collections:read")
 	default:
