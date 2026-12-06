@@ -9,7 +9,7 @@
 //! 4. The app trades the one-time code plus the verifier for a session token
 //!    (`POST /auth/desktop/token`) and keeps it in the OS keychain.
 
-use std::io::{BufRead, BufReader, Read as _, Write};
+use std::io::{Read as _, Write};
 use std::net::{TcpListener, TcpStream};
 use std::time::{Duration, Instant};
 
@@ -23,6 +23,11 @@ use crate::api::Client;
 
 const KEYCHAIN_SERVICE: &str = "Requara";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+/// How long one connection to the local port has, from the moment it is
+/// accepted, to send its whole request line.
+const REQUEST_LINE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long one write of the answer page may take.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Runs the whole browser sign-in and returns a session token. Blocks until
 /// the person finishes in the browser or the five minutes run out.
@@ -82,7 +87,7 @@ enum Callback {
 
 /// The longest request line read from a connection. The real callback is
 /// far shorter (a 43-character code, or a one-sentence error).
-const MAX_REQUEST_LINE: u64 = 8 * 1024;
+const MAX_REQUEST_LINE: usize = 8 * 1024;
 /// The longest error text taken from the callback and shown in the app.
 const MAX_ERROR_CHARS: usize = 300;
 
@@ -133,12 +138,24 @@ fn shown_error(error: &str) -> String {
 }
 
 fn wait_for_code(listener: &TcpListener) -> Result<String> {
+    wait_for_code_within(listener, SIGN_IN_TIMEOUT, REQUEST_LINE_TIMEOUT)
+}
+
+/// Waits for the callback for at most `sign_in`, one connection at a time.
+/// Each connection has `request_line` to send its line, so none can hold up
+/// the next one, or the check of the sign-in limit, for longer than that
+/// (plus the write timeout of its answer).
+fn wait_for_code_within(
+    listener: &TcpListener,
+    sign_in: Duration,
+    request_line: Duration,
+) -> Result<String> {
     listener.set_nonblocking(true)?;
-    let deadline = Instant::now() + SIGN_IN_TIMEOUT;
+    let deadline = Instant::now() + sign_in;
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
-                if let Some(result) = handle(stream) {
+                if let Some(result) = handle(stream, Instant::now() + request_line) {
                     return result;
                 }
             }
@@ -155,10 +172,10 @@ fn wait_for_code(listener: &TcpListener) -> Result<String> {
 
 /// Answers one browser request. `Some` once the callback arrived (with the
 /// code or the error the server sent), `None` for anything else: a favicon,
-/// a connection that sends nothing or closes early, a line that isn't an
-/// HTTP request. Those never end the sign-in; it keeps waiting.
-fn handle(mut stream: TcpStream) -> Option<Result<String>> {
-    let Some(line) = read_request_line(&stream) else {
+/// a connection that sends nothing, closes early or is too slow, a line that
+/// isn't an HTTP request. Those never end the sign-in; it keeps waiting.
+fn handle(mut stream: TcpStream, line_deadline: Instant) -> Option<Result<String>> {
+    let Some(line) = read_request_line(&stream, line_deadline) else {
         let _ = respond(&mut stream, "404 Not Found", "Not found");
         return None;
     };
@@ -188,19 +205,41 @@ fn handle(mut stream: TcpStream) -> Option<Result<String>> {
     }
 }
 
-/// The first line of the request, or `None` when it didn't arrive whole
-/// within five seconds, is longer than `MAX_REQUEST_LINE`, or isn't text.
-fn read_request_line(stream: &TcpStream) -> Option<String> {
+/// The first line of the request, or `None` when it hasn't arrived whole
+/// by `deadline`, is longer than `MAX_REQUEST_LINE`, or isn't text. The
+/// deadline is for the whole line, however the bytes arrive: each read waits
+/// only for the time that is left, so a client that keeps sending a byte now
+/// and then is cut off at the deadline like one that sends nothing.
+fn read_request_line(mut stream: &TcpStream, deadline: Instant) -> Option<String> {
     stream.set_nonblocking(false).ok()?;
-    stream.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
-    stream
-        .set_write_timeout(Some(Duration::from_secs(5)))
-        .ok()?;
+    stream.set_write_timeout(Some(WRITE_TIMEOUT)).ok()?;
     let mut line = Vec::new();
-    BufReader::new(stream.take(MAX_REQUEST_LINE))
-        .read_until(b'\n', &mut line)
-        .ok()?;
-    if line.last() != Some(&b'\n') {
+    let mut chunk = [0u8; 1024];
+    loop {
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())?;
+        stream.set_read_timeout(Some(left)).ok()?;
+        let n = match stream.read(&mut chunk) {
+            // Closed before the end of the line.
+            Ok(0) => return None,
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            // Timed out (the deadline passed) or broke.
+            Err(_) => return None,
+        };
+        let seen = line.len();
+        line.extend_from_slice(&chunk[..n]);
+        if let Some(end) = chunk[..n].iter().position(|b| *b == b'\n') {
+            // What follows the line (the headers) isn't needed.
+            line.truncate(seen + end + 1);
+            break;
+        }
+        if line.len() >= MAX_REQUEST_LINE {
+            return None;
+        }
+    }
+    if line.len() > MAX_REQUEST_LINE {
         return None;
     }
     String::from_utf8(line).ok()
@@ -609,6 +648,129 @@ mod tests {
         assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
         assert!(page.contains("You're signed in to Requara."));
         assert_eq!(waiting.join().unwrap().unwrap(), "one-time-code");
+    }
+
+    /// A client that sends its request line one byte at a time, `gap` apart,
+    /// and never ends it. Returns how many bytes it got out before the
+    /// listener let go of it.
+    fn drip(port: u16, gap: Duration) -> usize {
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let mut sent = 0;
+        for byte in b"GET /callback?code=slow HTTP/1.1"
+            .iter()
+            .cycle()
+            .take(2000)
+        {
+            if s.write_all(&[*byte]).is_err() {
+                break;
+            }
+            sent += 1;
+            std::thread::sleep(gap);
+        }
+        sent
+    }
+
+    #[test]
+    fn a_slow_client_is_cut_off_at_the_deadline_and_the_callback_after_it_counts() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let line = Duration::from_millis(200);
+        let waiting = std::thread::spawn(move || {
+            wait_for_code_within(&listener, Duration::from_secs(60), line)
+        });
+        // Each byte arrives well inside the deadline, so a timeout for each
+        // read alone would never end this connection.
+        let slow = std::thread::spawn(move || drip(port, Duration::from_millis(20)));
+        std::thread::sleep(Duration::from_millis(50));
+        let started = Instant::now();
+        // Queued behind the slow connection; answered once that is dropped.
+        let page = browser(port, "/callback?code=after-the-slow-one");
+        let waited = started.elapsed();
+        assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
+        assert!(waited < Duration::from_millis(900), "waited {waited:?}");
+        assert_eq!(waiting.join().unwrap().unwrap(), "after-the-slow-one");
+        let sent = slow.join().unwrap();
+        assert!(sent < 2000, "the slow client was never cut off");
+    }
+
+    #[test]
+    fn a_slow_client_gets_the_404_at_the_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let waiting = std::thread::spawn(move || {
+            wait_for_code_within(
+                &listener,
+                Duration::from_secs(60),
+                Duration::from_millis(150),
+            )
+        });
+        let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        let started = Instant::now();
+        let mut reader = s.try_clone().unwrap();
+        let answer = std::thread::spawn(move || {
+            let mut out = String::new();
+            let _ = reader.read_to_string(&mut out);
+            (out, started.elapsed())
+        });
+        for byte in b"GET /callback?code=slow" {
+            if s.write_all(&[*byte]).is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let (out, took) = answer.join().unwrap();
+        assert!(out.starts_with("HTTP/1.1 404 Not Found"), "{out}");
+        assert!(
+            took >= Duration::from_millis(100),
+            "cut off early: {took:?}"
+        );
+        assert!(took < Duration::from_millis(800), "cut off late: {took:?}");
+        assert!(!waiting.is_finished());
+        let page = browser(port, "/callback?code=next");
+        assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
+        assert_eq!(waiting.join().unwrap().unwrap(), "next");
+    }
+
+    #[test]
+    fn sign_in_times_out_while_slow_clients_keep_arriving() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        for _ in 0..4 {
+            std::thread::spawn(move || drip(port, Duration::from_millis(20)));
+        }
+        let started = Instant::now();
+        let err = wait_for_code_within(
+            &listener,
+            Duration::from_millis(300),
+            Duration::from_millis(100),
+        )
+        .unwrap_err();
+        let took = started.elapsed();
+        assert_eq!(err.to_string(), "Sign-in timed out. Try again.");
+        assert!(took >= Duration::from_millis(300), "{took:?}");
+        assert!(took < Duration::from_millis(900), "{took:?}");
+    }
+
+    #[test]
+    fn a_line_of_exactly_the_limit_is_read_and_one_byte_more_is_not() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let waiting = std::thread::spawn(move || wait_for_code(&listener));
+        let fixed = "GET /callback?code= HTTP/1.1\n".len();
+        let over = "a".repeat(MAX_REQUEST_LINE - fixed + 1);
+        let answer = raw(
+            port,
+            format!("GET /callback?code={over} HTTP/1.1\n").as_bytes(),
+        );
+        assert!(!answer.contains("200 OK"), "{answer}");
+        assert!(!waiting.is_finished());
+        let exact = "b".repeat(MAX_REQUEST_LINE - fixed);
+        let answer = raw(
+            port,
+            format!("GET /callback?code={exact} HTTP/1.1\n").as_bytes(),
+        );
+        assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+        assert_eq!(waiting.join().unwrap().unwrap(), exact);
     }
 
     #[test]
