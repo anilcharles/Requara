@@ -345,7 +345,11 @@ impl RequaraApp {
                 self.load_members(cx);
             }
             Dialog::Cookies => self.load_cookies(cx),
-            Dialog::Code | Dialog::Example(_) | Dialog::Import | Dialog::Update => {}
+            Dialog::Code
+            | Dialog::Example(_)
+            | Dialog::Import
+            | Dialog::Update
+            | Dialog::Preferences => {}
         }
         self.dialog = Some(d);
         cx.notify();
@@ -388,6 +392,7 @@ impl RequaraApp {
                 Dialog::Example(id) => (70., self.render_example(&id, &p, cx)),
                 Dialog::Import => (90., self.render_import(&p, cx)),
                 Dialog::Update => (120., self.render_update_dialog(&p, window, cx)),
+                Dialog::Preferences => (90., self.render_preferences(&p, cx)),
             }
         };
         // The update note sets the dimming per theme: black at 55% dark, 25% light.

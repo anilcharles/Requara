@@ -33,6 +33,7 @@ mod console;
 mod design;
 mod extras;
 mod pages;
+mod preferences;
 mod style;
 mod tokens;
 mod transfer;
@@ -257,6 +258,8 @@ enum Dialog {
     Import,
     /// The in-app update, in whichever state it is (see `updater.rs`).
     Update,
+    /// Settings › Preferences (see `preferences.rs`).
+    Preferences,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2282,7 +2285,7 @@ impl RequaraApp {
                             ),
                     )
                     .child(menu_sep(&p))
-                    .child(self.render_update_menu_item(&p, cx))
+                    .child(self.render_settings_menu_item(&p, cx))
                     .child(menu_sep(&p));
                 if signed_in {
                     let base = server.clone().unwrap_or_default();
@@ -4859,6 +4862,12 @@ impl Render for RequaraApp {
                 "share" => self.open_dialog(Dialog::Share, window, cx),
                 "code" => self.open_dialog(Dialog::Code, window, cx),
                 "cookies" => self.open_dialog(Dialog::Cookies, window, cx),
+                "preferences" => self.open_dialog(Dialog::Preferences, window, cx),
+                "preferences-beta" => {
+                    // In memory only: screenshot mode writes no settings.
+                    self.settings.update_betas = true;
+                    self.open_dialog(Dialog::Preferences, window, cx);
+                }
                 "new" => self.menu = Some(Menu::NewItem),
                 "import" | "import-curl" | "import-file" | "import-error" => {
                     self.shot_import(&d, window, cx)
