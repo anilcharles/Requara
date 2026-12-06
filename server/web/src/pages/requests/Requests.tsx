@@ -393,7 +393,9 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   } else if (tab === "body") {
     panel = (
       <div style={{ display: "flex", flexDirection: "column", gap: 12, height: "100%" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          {/* The tab list keeps its width; the schema label and Beautify wrap to the next line when the pane is narrow (#352). */}
+          <div style={{ flexShrink: 0 }}>
           <Tabs
             size="sm"
             label="Body type"
@@ -409,7 +411,8 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
               { key: "binary", label: "Binary" },
             ]}
           />
-          <div style={{ display: "flex", alignItems: "center", gap: 12, color: "var(--rq-mute)", fontSize: 12 }}>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 12, marginLeft: "auto", color: "var(--rq-mute)", fontSize: 12 }}>
             {schema && draft.bodyMode === "json" && <span>Checked against {op.data?.operationId || "the"} schema</span>}
             {draft.bodyMode === "json" && (
               <UIButton
