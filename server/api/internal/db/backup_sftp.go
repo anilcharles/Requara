@@ -47,6 +47,9 @@ type SFTPBackup struct {
 	PgDump  string // pg_dump binary; "" finds it on PATH
 	signer  ssh.Signer
 	hostKey ssh.HostKeyCallback
+	// hostKeyAlgos are the algorithms of the host's keys in known_hosts, so
+	// the server offers one of those and not another key type it also has.
+	hostKeyAlgos []string
 }
 
 func newSFTPBackup(s SFTPSettings) (SFTPBackup, error) {
@@ -70,17 +73,18 @@ func newSFTPBackup(s SFTPSettings) (SFTPBackup, error) {
 	if err != nil {
 		return SFTPBackup{}, fmt.Errorf("sftp backup private_key: %w (a key with a passphrase is not supported)", err)
 	}
-	hk, err := knownHostsCallback(s.KnownHosts)
+	hk, algos, err := knownHostsCallback(s.KnownHosts, net.JoinHostPort(s.Host, strconv.Itoa(s.Port)))
 	if err != nil {
 		return SFTPBackup{}, err
 	}
-	return SFTPBackup{SFTPSettings: s, signer: signer, hostKey: hk}, nil
+	return SFTPBackup{SFTPSettings: s, signer: signer, hostKey: hk, hostKeyAlgos: algos}, nil
 }
 
 // knownHostsCallback accepts only a host key listed in text for the host
 // (host names or [host]:port, as ssh-keyscan prints them; hashed entries
-// are not supported).
-func knownHostsCallback(text string) (ssh.HostKeyCallback, error) {
+// are not supported). It also returns the host-key algorithms to ask addr
+// for: those of its keys in text.
+func knownHostsCallback(text, addr string) (ssh.HostKeyCallback, []string, error) {
 	type entry struct {
 		hosts []string
 		key   ssh.PublicKey
@@ -93,13 +97,22 @@ func knownHostsCallback(text string) (ssh.HostKeyCallback, error) {
 			break
 		}
 		if err != nil {
-			return nil, fmt.Errorf("sftp backup known_hosts: %w", err)
+			return nil, nil, fmt.Errorf("sftp backup known_hosts: %w", err)
 		}
 		entries = append(entries, entry{hosts, key})
 		rest = r
 	}
 	if len(entries) == 0 {
-		return nil, errors.New("sftp backup known_hosts has no host key")
+		return nil, nil, errors.New("sftp backup known_hosts has no host key")
+	}
+	var algos []string
+	want := knownhosts.Normalize(addr)
+	for _, e := range entries {
+		for _, h := range e.hosts {
+			if knownhosts.Normalize(h) == want {
+				algos = append(algos, keyAlgos(e.key.Type())...)
+			}
+		}
 	}
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		want := knownhosts.Normalize(hostname)
@@ -111,7 +124,15 @@ func knownHostsCallback(text string) (ssh.HostKeyCallback, error) {
 			}
 		}
 		return fmt.Errorf("host key of %s is not in known_hosts", hostname)
-	}, nil
+	}, algos, nil
+}
+
+// keyAlgos are the signature algorithms a host key of type t can use.
+func keyAlgos(t string) []string {
+	if t == ssh.KeyAlgoRSA {
+		return []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
+	}
+	return []string{t}
 }
 
 func (SFTPBackup) Method() string { return BackupSFTP }
@@ -134,10 +155,11 @@ func (b SFTPBackup) Save(ctx context.Context, dbURL, source, name string) (strin
 		return "", "", fmt.Errorf("sftp backup: connect to %s: %w", b.addr(), err)
 	}
 	sc, chans, reqs, err := ssh.NewClientConn(conn, b.addr(), &ssh.ClientConfig{
-		User:            b.User,
-		Auth:            []ssh.AuthMethod{ssh.PublicKeys(b.signer)},
-		HostKeyCallback: b.hostKey,
-		Timeout:         30 * time.Second,
+		User:              b.User,
+		Auth:              []ssh.AuthMethod{ssh.PublicKeys(b.signer)},
+		HostKeyCallback:   b.hostKey,
+		HostKeyAlgorithms: b.hostKeyAlgos,
+		Timeout:           30 * time.Second,
 	})
 	if err != nil {
 		_ = conn.Close()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/pem"
 	"net"
 	"net/url"
@@ -56,6 +57,17 @@ func startSFTPServer(t *testing.T, readOnly bool) *sftpServer {
 		return nil, os.ErrPermission
 	}}
 	cfg.AddHostKey(hostKey)
+	// A second host key of another type, not in known_hosts: like OpenSSH,
+	// which has several. The client must ask for the listed one.
+	rsaKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rsaSigner, err := ssh.NewSignerFromKey(rsaKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.AddHostKey(rsaSigner)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
