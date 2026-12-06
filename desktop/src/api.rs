@@ -1266,7 +1266,7 @@ mod tests {
         let server = TestServer::start(|seen| match seen.target.as_str() {
             "/api/me" => Reply::json(
                 200,
-                r#"{"name":"Alex Chen","email":"alex@acme.test","canEdit":true,"workspaceId":"ws-1","memberRole":"owner","new":1}"#,
+                r#"{"name":"Alex Chen","email":"alex@fieldline.example","canEdit":true,"workspaceId":"ws-1","memberRole":"owner","new":1}"#,
             ),
             "/api/instance" => Reply::json(
                 200,
@@ -1298,7 +1298,7 @@ mod tests {
         ] {
             let server = TestServer::start(move |seen| {
                 if seen.target == "/api/me" {
-                    Reply::json(200, r#"{"name":"A","email":"a@acme.test"}"#)
+                    Reply::json(200, r#"{"name":"A","email":"a@fieldline.example"}"#)
                 } else {
                     Reply {
                         status: instance.status,
@@ -1523,7 +1523,7 @@ mod tests {
         let server = TestServer::start(|seen| match seen.target.as_str() {
             "/auth/providers" => Reply::json(
                 200,
-                r#"{"org":"Acme","providers":[{"id":"google","name":"Google"},{"id":"oidc","name":"Acme SSO"}]}"#,
+                r#"{"org":"Fieldline Logistics","providers":[{"id":"google","name":"Google"},{"id":"oidc","name":"Fieldline SSO"}]}"#,
             ),
             "/api/workspaces" => Reply::json(
                 200,
@@ -1533,7 +1533,7 @@ mod tests {
         });
         let c = Client::new(&server.url, Some("t".into())).unwrap();
         let p = c.providers().unwrap();
-        assert_eq!(p.org, "Acme");
+        assert_eq!(p.org, "Fieldline Logistics");
         assert_eq!(p.providers[1].id, "oidc");
         let w = c.workspaces().unwrap();
         assert_eq!((w[0].id.as_str(), w[0].role.as_str()), ("ws-1", "owner"));
