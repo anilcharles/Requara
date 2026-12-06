@@ -337,12 +337,12 @@ impl RequaraApp {
         if !matches!(self.view, View::Design | View::Docs) || self.client.is_none() {
             return;
         }
-        // Like the web app: Payments API if there is one, else the first.
+        // Like the server demo: Shipments API if there is one, else the first.
         if self.design.api_id.is_none()
             && let Some(cols) = self.collections.ready()
             && let Some(c) = cols
                 .iter()
-                .find(|c| c.name == "Payments API")
+                .find(|c| c.name == "Shipments API")
                 .or_else(|| cols.first())
         {
             let id = c.id.clone();
