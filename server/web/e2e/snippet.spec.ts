@@ -106,3 +106,40 @@ test("a query API key is in the snippet once, as it is sent", async ({ page, tar
     await has(text);
   }
 });
+
+test("with Encode URL off, the snippet shows the query as written, as it is sent", async ({ page, target }) => {
+  // #177: the snippet used to percent-encode the row and the key although they are sent as written.
+  await openApp(page);
+  await newRequest(page, { name: "Filter items", url: `${TARGET}/v1/items?page=1` });
+  await addRow(page, "filter", "a:b/c");
+  await openRequestTab(page, "Auth");
+  await page.getByRole("button", { name: /^Inherit/ }).click();
+  await page.getByRole("menuitem", { name: "API key", exact: true }).click();
+  await page.getByPlaceholder("X-API-Key").fill("api_key");
+  await page.getByPlaceholder("{{api_key}}").fill("k:1/2");
+  await page.getByRole("tab", { name: "Query", exact: true }).click();
+  await page.getByRole("button", { name: "More request actions" }).click();
+  await page.getByRole("menuitem", { name: "Request settings" }).click();
+  const encode = page.getByText("Encode URL automatically").locator("xpath=../..").getByRole("switch");
+  await expect(encode).toHaveAttribute("aria-checked", "true");
+  await encode.click();
+  await expect(encode).toHaveAttribute("aria-checked", "false");
+
+  await send(page);
+  expect(target.last.url.search).toBe("?page=1&filter=a:b/c&api_key=k:1/2");
+
+  await openSnippet(page);
+  const dialog = snippetDialog(page);
+  const shown = `${TARGET}/v1/items${target.last.url.search}`;
+  const has = async (text: string) => expect.poll(async () => squash(await editorText(dialog))).toContain(squash(text));
+  for (const [name, text] of [
+    ["cURL", `curl -X GET '${shown}'`],
+    ["JavaScript", `await fetch("${shown}", {`],
+    ["Python", `url = "${shown}"`],
+    ["Go", `http.NewRequest("GET", "${shown}", body)`],
+    ["HTTPie", `http GET '${shown}'`],
+  ]) {
+    await dialog.getByRole("tab", { name, exact: true }).click();
+    await has(text);
+  }
+});
