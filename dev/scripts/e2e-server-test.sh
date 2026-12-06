@@ -28,7 +28,7 @@ refuses 2 '"ui" needs to know which web UI' ui http://localhost:5174 extra
 refuses 2 '"ftp://localhost:5174" is not a web UI address' ui ftp://localhost:5174
 refuses 2 '"http://localhost:5174/app" is not a web UI address' ui http://localhost:5174/app
 refuses 2 '"http://localhost" is not a web UI address' ui http://localhost
-refuses 2 "is this server's own address" ui "http://localhost:${REQUARA_E2E_PORT:-18080}"
+refuses 2 "is this server's own address" ui "http://localhost:${REQUARA_E2E_SERVER_PORT:-18080}"
 refuses 2 'usage:' bogus
 refuses 2 'usage:' up extra
 

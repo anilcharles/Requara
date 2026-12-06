@@ -70,8 +70,8 @@ REQUARA_E2E_URL=http://localhost:5174 npm run e2e:stack
 REQUARA_E2E_URL=http://localhost:18080 npm run e2e:stack
 ```
 
-The script prints these commands with the ports it really uses (`REQUARA_E2E_PORT` moves the
-server; note that `npm run e2e`, set A, reads the same variable for its own port).
+The script prints these commands with the ports it really uses (`REQUARA_E2E_SERVER_PORT` moves the
+server; `npm run e2e`, set A, has its own `REQUARA_E2E_PORT`).
 
 Each test creates its own team workspace with a unique name, so runs can repeat against the
 same server; nothing is deleted afterwards. They run one at a time: the server remembers each

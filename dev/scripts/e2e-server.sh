@@ -44,11 +44,11 @@
 # (server.log, keycloak.log, bao.log, the failed script's output) are kept in
 # .dev/e2e-<port>-failed/ until the next start on that port; everything else
 # is removed as usual.
-# Other ports: REQUARA_E2E_PORT, REQUARA_E2E_KEYCLOAK_PORT, REQUARA_E2E_BAO_PORT.
+# Other ports: REQUARA_E2E_SERVER_PORT, REQUARA_E2E_KEYCLOAK_PORT, REQUARA_E2E_BAO_PORT.
 set -euo pipefail
 cd "$(dirname "$0")/../.."  # repo root
 
-PORT=${REQUARA_E2E_PORT:-18080}
+PORT=${REQUARA_E2E_SERVER_PORT:-18080}
 KC_PORT=${REQUARA_E2E_KEYCLOAK_PORT:-18081}
 BAO_PORT=${REQUARA_E2E_BAO_PORT:-18200}
 URL=http://localhost:$PORT
@@ -95,7 +95,7 @@ case $mode in
       echo "\"$2\" is not a web UI address: give it as http://host:port with nothing after the port (ui http://localhost:5174), or \"built\"" >&2
       usage
     elif [ "$ui" = "$URL" ]; then
-      echo "$ui is this server's own address (REQUARA_E2E_PORT): to have the server serve the UI itself, use \"ui built\"" >&2
+      echo "$ui is this server's own address (REQUARA_E2E_SERVER_PORT): to have the server serve the UI itself, use \"ui built\"" >&2
       exit 2
     else
       FRONTEND=$ui
@@ -106,7 +106,7 @@ esac
 
 for port in "$PORT" "$KC_PORT" "$BAO_PORT"; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
-    echo "port $port is in use: is another e2e-server.sh running? (REQUARA_E2E_PORT, REQUARA_E2E_KEYCLOAK_PORT and REQUARA_E2E_BAO_PORT pick other ports)" >&2
+    echo "port $port is in use: is another e2e-server.sh running? (REQUARA_E2E_SERVER_PORT, REQUARA_E2E_KEYCLOAK_PORT and REQUARA_E2E_BAO_PORT pick other ports)" >&2
     exit 1
   fi
 done

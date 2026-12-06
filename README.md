@@ -105,8 +105,8 @@ range and any free API port, and tell each side about the other:
   cookie per host, whatever the port).
 - A UI port outside 5173 to 5179: `python3 dev/scripts/keycloak-ports.py http://localhost:6001`
   adds it to the running Keycloak.
-- The script-driven end-to-end run has its own throwaway server; `REQUARA_E2E_PORT` moves it:
-  `REQUARA_E2E_PORT=18090 ./dev/scripts/e2e-server.sh run` (its Keycloak and OpenBao:
+- The script-driven end-to-end run has its own throwaway server; `REQUARA_E2E_SERVER_PORT` moves it:
+  `REQUARA_E2E_SERVER_PORT=18090 ./dev/scripts/e2e-server.sh run` (its Keycloak and OpenBao:
   `REQUARA_E2E_KEYCLOAK_PORT`, `REQUARA_E2E_BAO_PORT`). Each script also takes the server's
   address: `python3 dev/scripts/e2e_parity.py http://localhost:18090`.
 - For the signed-in browser tests against a server that is thrown away afterwards, with a
@@ -155,7 +155,7 @@ The same server can sit behind a web UI, for the signed-in browser tests (`npm r
 (cd server/web && REQUARA_E2E_URL=http://localhost:18080 npm run e2e:stack)
 ```
 
-Sign-in comes back to the UI's address: `ui` makes it the server's `REQUARA_FRONTEND_URL` and the redirect its own Keycloak allows, so the port doesn't have to be one of 5173 to 5179. The script prints the commands with its real ports (`REQUARA_E2E_PORT` and the others move them). `ui` without an address, or with something that isn't `http://host:port` or `built`, stops and says what it needs. The three Python scripts pass against `ui built`, not against `ui <address>`: they need the server's own address as its frontend URL. `./dev/scripts/e2e-server-test.sh` checks how the script reads its arguments, without starting anything.
+Sign-in comes back to the UI's address: `ui` makes it the server's `REQUARA_FRONTEND_URL` and the redirect its own Keycloak allows, so the port doesn't have to be one of 5173 to 5179. The script prints the commands with its real ports (`REQUARA_E2E_SERVER_PORT` and the others move them). `ui` without an address, or with something that isn't `http://host:port` or `built`, stops and says what it needs. The three Python scripts pass against `ui built`, not against `ui <address>`: they need the server's own address as its frontend URL. `./dev/scripts/e2e-server-test.sh` checks how the script reads its arguments, without starting anything.
 
 The checkout can be anywhere (nothing is mounted into a container). When a start or a script fails, or the server stops on its own, the last line printed says what failed, and the logs are kept in `.dev/e2e-<port>-failed/` until the next start on that port.
 
