@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -101,5 +102,56 @@ func TestProductNames(t *testing.T) {
 		if ps[i].Name != w.name || ps[i].Product.ID != w.product {
 			t.Errorf("%s: got %q/%q, want %q/%q", ps[i].ID, ps[i].Name, ps[i].Product.ID, w.name, w.product)
 		}
+	}
+}
+
+func TestProviderIDs(t *testing.T) {
+	// Each id is a SAML provider, which needs nothing but its metadata URL.
+	parse := func(ids string) ([]AuthProvider, error) {
+		env := map[string]string{"REQUARA_AUTH_PROVIDERS": ids}
+		for _, id := range list(ids) {
+			id = strings.ToLower(id)
+			env[envKey(id, "TYPE")] = "saml"
+			env[envKey(id, "METADATA_URL")] = "https://idp.example.com/metadata"
+		}
+		return parseProviders(envMap(env), nil, nil)
+	}
+
+	for in, want := range map[string]string{
+		"google": "google", "github": "github", "microsoft": "microsoft", "gitlab": "gitlab",
+		"keycloak": "keycloak", "email": "email", "sso": "sso", "corp": "corp",
+		"company-sso": "company-sso", "my_idp": "my_idp", "okta2": "okta2", "2fa": "2fa", "a": "a",
+		"Okta": "okta", "COMPANY-SSO": "company-sso",
+		strings.Repeat("a", 40): strings.Repeat("a", 40),
+	} {
+		ps, err := parse(in)
+		if err != nil || len(ps) != 1 || ps[0].ID != want {
+			t.Errorf("%q: want id %q, got %+v %v", in, want, ps, err)
+		}
+	}
+
+	for _, id := range []string{
+		"my&idp", "a/b", "x?y", "a%20b", "a#b", "a.b", "a:b", "a=b", "a+b", "a\\b", "a\"b", "a'b", "a$b",
+		"a\tb", "a\nb", "-corp", "_corp", "idé", "окта", strings.Repeat("a", 41),
+	} {
+		_, err := parse("google," + id)
+		if err == nil {
+			t.Errorf("%q: expected an error", id)
+			continue
+		}
+		// The message names the id and the rule.
+		if msg := err.Error(); !strings.Contains(msg, strconv.Quote(id)) || !strings.Contains(msg, "lower-case letters, digits, - and _") {
+			t.Errorf("%q: unclear error: %v", id, err)
+		}
+	}
+
+	// Two ids that read the same environment variables.
+	_, err := parse("my-idp,google,my_idp")
+	if err == nil || !strings.Contains(err.Error(), `"my-idp"`) || !strings.Contains(err.Error(), `"my_idp"`) || !strings.Contains(err.Error(), "REQUARA_AUTH_MY_IDP_") {
+		t.Errorf("my-idp and my_idp: want an error naming both and the prefix, got %v", err)
+	}
+	// The same id twice is still just one provider.
+	if ps, err := parse("corp,CORP"); err != nil || len(ps) != 1 {
+		t.Errorf("corp twice: %+v %v", ps, err)
 	}
 }
