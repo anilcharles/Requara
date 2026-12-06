@@ -135,6 +135,8 @@ give the same files.
 
 It runs next to the dev server and leaves its data alone: its own database (`requara_e2e_18080` in the dev Postgres, dropped on stop), its own Keycloak on :18081 (the dev realm plus what CI adds) and its own OpenBao on :18200. The sign-in settings are read from `server/deploy/helm/requara/ci/kind-values.yaml`, so CI and the local run can't drift apart. The scripts delete the workspaces and accounts they create, also when they fail part-way.
 
+The checkout can be anywhere (nothing is mounted into a container). When a start or a script fails, or the server stops on its own, the last line printed says what failed, and the logs are kept in `.dev/e2e-<port>-failed/` until the next start on that port.
+
 ### Desktop sign-in, end to end
 
 `dev/scripts/e2e_desktop_signin.py` runs the whole sign-in of the desktop app: it starts the installed app, plays the browser (Keycloak's login form, then the redirects to the app's `http://127.0.0.1:<port>/callback`), and checks the app ends up signed in. It also sends the app's listener requests that aren't the callback and expects 404 for them. It needs the signed app with its test hooks, and a running server whose first sign-in option is Keycloak: the dev server from "Develop", or the one from `e2e-server.sh`:

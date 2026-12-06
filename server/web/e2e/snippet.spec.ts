@@ -75,24 +75,27 @@ test("a parameter that is in the URL and in Params is in the snippet once", asyn
 
 test("a query API key is in the snippet once, as it is sent", async ({ page, target }) => {
   // #113: the snippet used to add the key after the one already in the query.
+  // The query is not in alphabetical order, so a sorted one would not pass, and the row and the
+  // key have a space and a "!" in them: sent as "+" and "%21", and shown that way (#123).
   await openApp(page);
-  await newRequest(page, { name: "List items", url: `${TARGET}/v1/items?api_key=old&page=1` });
-  await addRow(page, "role", "admin");
+  await newRequest(page, { name: "List items", url: `${TARGET}/v1/items?role=admin&api_key=old&page=1` });
+  await addRow(page, "filter", "new users!");
   await openRequestTab(page, "Auth");
   await page.getByRole("button", { name: /^Inherit/ }).click();
   await page.getByRole("menuitem", { name: "API key", exact: true }).click();
   await page.getByPlaceholder("X-API-Key").fill("api_key");
-  await page.getByPlaceholder("{{api_key}}").fill("new");
+  await page.getByPlaceholder("{{api_key}}").fill("new key!");
   await page.getByRole("tab", { name: "Query", exact: true }).click();
 
   await send(page);
-  expect(target.last.url.search).toBe("?api_key=new&page=1&role=admin");
+  expect(target.last.url.search).toBe("?role=admin&api_key=new+key%21&page=1&filter=new+users%21");
 
   await openSnippet(page);
   const dialog = snippetDialog(page);
   const shown = `${TARGET}/v1/items${target.last.url.search}`;
   const has = async (text: string) => expect.poll(async () => squash(await editorText(dialog))).toContain(squash(text));
-  await expect.poll(() => editorText(dialog)).toBe(`curl -X GET '${shown}'`);
+  // The URL is long enough to wrap in the editor, so it is compared without white space.
+  await expect.poll(async () => squash(await editorText(dialog))).toBe(squash(`curl -X GET '${shown}'`));
   for (const [name, text] of [
     ["JavaScript", `await fetch("${shown}", {`],
     ["Python", `url = "${shown}"`],

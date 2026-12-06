@@ -2,7 +2,9 @@ package runner
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/md5" //nolint:gosec // test server for Digest
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -139,6 +141,94 @@ func TestAWSSigV4KnownVector(t *testing.T) {
 	a := req.Header.Get("Authorization")
 	if !strings.HasPrefix(a, "AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/iam/aws4_request, SignedHeaders=content-type;host;x-amz-content-sha256;x-amz-date, Signature=") {
 		t.Fatalf("authorization: %s", a)
+	}
+}
+
+// The canonical query covers every pair that is sent, read the way the server
+// reads it and encoded the AWS way. Go's URL.Query() drops the first two.
+func TestAWSCanonicalQueryCoversEverySentPair(t *testing.T) {
+	for _, c := range []struct{ name, sent, want string }{
+		{"invalid percent-encoding", "a=%zz&b=1", "a=%25zz&b=1"},
+		{"a lone percent sign at the end", "a=50%&b=%4", "a=50%25&b=%254"},
+		{"semicolon", "a=1;c=2&b=1", "a=1%3Bc%3D2&b=1"},
+		{"semicolon in a name", "a;b=1", "a%3Bb=1"},
+		{"repeated keys, sorted by name then value", "b=2&a=1&b=1&a=%20x&b=10", "a=%20x&a=1&b=1&b=10&b=2"},
+		{"valueless key", "flag&a=1", "a=1&flag="},
+		{"empty value", "a=&b", "a=&b="},
+		{"valid percent-encoding is not encoded twice", "q=a%20b&e=%2f&u=%C3%A9", "e=%2F&q=a%20b&u=%C3%A9"},
+		{"plus is a space, %2B a plus", "q=a+b&p=1%2B1", "p=1%2B1&q=a%20b"},
+		{"unreserved kept, the rest encoded", "k=A-z_0.9~&r=/x:y*,!(')@$", "k=A-z_0.9~&r=%2Fx%3Ay%2A%2C%21%28%27%29%40%24"},
+		{"an equals sign in a value", "a=b=c", "a=b%3Dc"},
+		{"empty pairs are not parameters", "a=1&&b=2&", "a=1&b=2"},
+		{"names compared apart from values", "a-b=1&a=2", "a=2&a-b=1"},
+		{"sorted by encoded name", "b=1&B=2&%7A=3&a%20=4", "B=2&a%20=4&b=1&z=3"},
+		{"no query", "", ""},
+	} {
+		if got := awsCanonicalQuery(c.sent); got != c.want {
+			t.Errorf("%s: %q gives %q, want %q", c.name, c.sent, got, c.want)
+		}
+	}
+}
+
+// awsSignature computes a SigV4 signature on its own, from a canonical query
+// written out by hand, for the headers named in SignedHeaders.
+func awsSignature(method, path, canonicalQuery string, h http.Header, host, signedHeaders, secret, region, service string) string {
+	mac := func(key []byte, s string) []byte {
+		m := hmac.New(sha256.New, key)
+		m.Write([]byte(s))
+		return m.Sum(nil)
+	}
+	sum := func(s string) string { x := sha256.Sum256([]byte(s)); return hex.EncodeToString(x[:]) }
+	canonical := method + "\n" + path + "\n" + canonicalQuery + "\n"
+	for _, n := range strings.Split(signedHeaders, ";") {
+		v := h.Get(n)
+		if n == "host" {
+			v = host
+		}
+		canonical += n + ":" + strings.TrimSpace(v) + "\n"
+	}
+	canonical += "\n" + signedHeaders + "\n" + h.Get("X-Amz-Content-Sha256")
+	date := h.Get("X-Amz-Date")
+	scope := date[:8] + "/" + region + "/" + service + "/aws4_request"
+	key := mac(mac(mac(mac([]byte("AWS4"+secret), date[:8]), region), service), "aws4_request")
+	return hex.EncodeToString(mac(key, "AWS4-HMAC-SHA256\n"+date+"\n"+scope+"\n"+sum(canonical)))
+}
+
+func signedWith(authorization string) (signedHeaders, signature string) {
+	_, rest, _ := strings.Cut(authorization, "SignedHeaders=")
+	signedHeaders, signature, _ = strings.Cut(rest, ", Signature=")
+	return signedHeaders, signature
+}
+
+// The signature is the one for the full canonical query. The expected values
+// were computed with botocore's SigV4Auth (AWS's Python SDK) for the same
+// request; the last one is AWS's documented IAM ListUsers example signed with
+// the headers signAWS signs.
+func TestAWSSigV4SignsTheSentQuery(t *testing.T) {
+	const secret = "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY"
+	for _, c := range []struct{ name, query, canonical, botocore string }{
+		{"invalid percent-encoding", "a=%zz&b=1", "a=%25zz&b=1", "d931acfc54b981ef92ead7b33abcfbab4f364178dd66adcaf56ce7a3e1977de6"},
+		{"semicolon", "a=1;c=2&b=1", "a=1%3Bc%3D2&b=1", "f25dc83ff013251490276ed426ec01268e72cf64431988f8f383cada787911bc"},
+		{"repeated keys", "b=2&a=1&b=1&a=%20x", "a=%20x&a=1&b=1&b=2", "c4b23b2cad8a7f8f8c6f933fe49c19b329e407ce6923315e87ab4b837f9d49cc"},
+		{"valueless key", "flag&a=1", "a=1&flag=", "b4f31939191cf901245b0bd395ec8cf0b8e195854d245e8950d744a88b5e1000"},
+		{"AWS's example", "Action=ListUsers&Version=2010-05-08", "Action=ListUsers&Version=2010-05-08", "acdc3951e016a00f8339576de38186a503d030905fc8fc51393f4abc08932b09"},
+	} {
+		req, _ := http.NewRequest("GET", "https://example.amazonaws.com/", nil)
+		req.URL.RawQuery = c.query
+		signAWS(req, nil, "AKIDEXAMPLE", secret, "", "us-east-1", "service", mustTime("20150830T123600Z"))
+		if req.URL.RawQuery != c.query {
+			t.Errorf("%s: signing changed the query to %q", c.name, req.URL.RawQuery)
+		}
+		signed, got := signedWith(req.Header.Get("Authorization"))
+		if signed != "host;x-amz-content-sha256;x-amz-date" {
+			t.Errorf("%s: signed headers %q", c.name, signed)
+		}
+		if want := awsSignature("GET", "/", c.canonical, req.Header, "example.amazonaws.com", signed, secret, "us-east-1", "service"); got != want {
+			t.Errorf("%s: signature %s, want %s (for %q)", c.name, got, want, c.canonical)
+		}
+		if got != c.botocore {
+			t.Errorf("%s: signature %s, botocore gives %s", c.name, got, c.botocore)
+		}
 	}
 }
 
