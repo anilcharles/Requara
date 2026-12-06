@@ -107,6 +107,32 @@ test("a query API key is in the snippet once, as it is sent", async ({ page, tar
   }
 });
 
+test("a space or a quote typed in the URL's query is in the snippet as it is sent", async ({ page, target }) => {
+  // #178: the snippet used to show the URL's own query as typed although it is sent percent-encoded.
+  // Valid percent-encoding, ":" and "/" are sent as typed, and shown that way.
+  await openApp(page);
+  await newRequest(page, { name: "Search items", url: `${TARGET}/v1/search?q=a b"c<d>'e'é&at=a%20b:c/d#top` });
+  await addRow(page, "role", "site admin");
+
+  await send(page);
+  expect(target.last.url.search).toBe("?q=a%20b%22c%3Cd%3E%27e%27%C3%A9&at=a%20b:c/d&role=site+admin");
+
+  await openSnippet(page);
+  const dialog = snippetDialog(page);
+  const shown = `${TARGET}/v1/search${target.last.url.search}#top`;
+  const has = async (text: string) => expect.poll(async () => squash(await editorText(dialog))).toContain(squash(text));
+  for (const [name, text] of [
+    ["cURL", `curl -X GET '${shown}'`],
+    ["JavaScript", `await fetch("${shown}", {`],
+    ["Python", `url = "${shown}"`],
+    ["Go", `http.NewRequest("GET", "${shown}", body)`],
+    ["HTTPie", `http GET '${shown}'`],
+  ]) {
+    await dialog.getByRole("tab", { name, exact: true }).click();
+    await has(text);
+  }
+});
+
 test("with Encode URL off, the snippet shows the query as written, as it is sent", async ({ page, target }) => {
   // #177: the snippet used to percent-encode the row and the key although they are sent as written.
   await openApp(page);
