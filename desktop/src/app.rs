@@ -3120,7 +3120,11 @@ impl RequaraApp {
         let url_row = h_flex().px(px(28.)).pb(px(18.)).child(field);
 
         // Params · Headers · Auth · Body · Scripts · Settings, as in the web app.
+        // Scrolls sideways when the tabs do not fit, like the web's `.rq-tabs`
+        // (`overflow-x: auto`, scrollbar hidden); tabs keep their size.
         let config_tabs = h_flex()
+            .id("config-tabs")
+            .overflow_x_scroll()
             .gap(px(4.))
             .pb(px(6.))
             .child(Self::tab(
@@ -3415,18 +3419,20 @@ impl RequaraApp {
                     .flex_1()
                     .min_h_0()
                     .items_start()
+                    // The half width sits on an outer box: the scrollbar wrapper keeps the
+                    // width on its content too, so `relative(0.5)` there halved it twice.
                     .child(
-                        v_flex()
-                            .id("config")
-                            .w(relative(0.5))
-                            .h_full()
-                            .flex_none()
-                            .pl(px(28.))
-                            .pr(px(28.))
-                            .pb(px(16.))
-                            .overflow_y_scrollbar()
-                            .child(config_tabs)
-                            .child(panel),
+                        div().w(relative(0.5)).h_full().flex_none().child(
+                            v_flex()
+                                .id("config")
+                                .size_full()
+                                .pl(px(28.))
+                                .pr(px(28.))
+                                .pb(px(16.))
+                                .overflow_y_scrollbar()
+                                .child(config_tabs)
+                                .child(panel),
+                        ),
                     )
                     // The divider stops at the card's bottom padding (reference y 180-867).
                     .child(
