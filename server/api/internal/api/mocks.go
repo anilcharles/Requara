@@ -133,6 +133,24 @@ func (s *Server) updateMock(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// deleteMock removes a mock server; its recorded calls go with it (ON DELETE CASCADE).
+func (s *Server) deleteMock(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	if !requireEdit(w, p) {
+		return
+	}
+	tag, err := s.db.Exec(r.Context(), `DELETE FROM mock_servers WHERE workspace_id=$1 AND id::text=$2`, p.WorkspaceID, chi.URLParam(r, "id"))
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		httpError(w, http.StatusNotFound, "Mock server not found")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 type mockCall struct {
 	ID        int64     `json:"id"`
 	Method    string    `json:"method"`

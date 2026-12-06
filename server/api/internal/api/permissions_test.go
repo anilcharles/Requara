@@ -406,6 +406,8 @@ func TestKeyAllows(t *testing.T) {
 		{"runs:write", "GET", "/api/collections", false},
 		{"metrics:read", "GET", "/api/history", true},
 		{"collections:read", "GET", "/api/mocks/calls", true},
+		{"collections:read", "DELETE", "/api/mocks/1", false},
+		{"collections:write", "DELETE", "/api/mocks/1", true},
 		{"metrics:read", "GET", "/api/environments", false},
 		{"collections:write", "PATCH", "/api/me/preferences", false},
 		{"full access", "PATCH", "/api/me/preferences", true},
