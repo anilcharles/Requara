@@ -5179,6 +5179,12 @@ mod tests {
             // The list starts at its top: the first row is in view, the last is not.
             assert!(first.top() >= panel.top() && first.bottom() <= panel.bottom());
             assert!(last.top() >= panel.bottom(), "{last:?} below {panel:?}");
+            // The rows leave the web's gutter for the scrollbar on the right.
+            assert_eq!(
+                panel.right() - first.right(),
+                gpui::px(4. + super::style::MENU_BAR_GUTTER),
+                "{first:?} in {panel:?}"
+            );
 
             // Scrolling brings the last workspace into view, and it can be chosen.
             cx.simulate_event(gpui::ScrollEvent {
@@ -5222,5 +5228,12 @@ mod tests {
         app.update(&mut cx, |app, _| {
             assert_eq!(app.ws_scroll.max_offset().y, gpui::px(0.));
         });
+        // Nothing to scroll: no scrollbar, so no gutter either; only the panel's padding.
+        assert_eq!(first.left() - panel.left(), gpui::px(4.));
+        assert_eq!(
+            panel.right() - first.right(),
+            gpui::px(4.),
+            "{first:?} in {panel:?}"
+        );
     }
 }

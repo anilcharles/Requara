@@ -608,8 +608,117 @@ pub fn menu(p: &Pal) -> Div {
 /// A dropdown panel that is never taller than `max_h` and scrolls when its
 /// rows need more, like the web's `.rq-menu[role="menu"]`. A short list looks
 /// the same as in [`menu`].
-pub fn menu_scroll(id: impl Into<ElementId>, max_h: Pixels, p: &Pal) -> Stateful<Div> {
-    menu(p).id(id).max_h(max_h).overflow_y_scroll()
+///
+/// A list that scrolls shows the web's thin scrollbar (`scrollbar-width: thin;
+/// scrollbar-color: var(--rq-line2) transparent`) in a gutter on its right; a
+/// list that fits shows none and keeps its full width.
+pub fn menu_scroll(id: impl Into<ElementId>, max_h: Pixels, p: &Pal) -> MenuScroll {
+    MenuScroll {
+        id: id.into(),
+        // The padding moves to the list, so the scrollbar sits at the panel's edge.
+        panel: menu(p).p(px(0.)).max_h(max_h),
+        rows: Vec::new(),
+        handle: None,
+        thumb: p.line2,
+    }
+}
+
+/// The gutter a scrolling menu keeps for its scrollbar, as the web does.
+pub const MENU_BAR_GUTTER: f32 = 11.;
+/// The scrollbar's thumb: this wide, this far from the panel's edge, fully rounded.
+const MENU_BAR_THUMB: f32 = 6.;
+const MENU_BAR_INSET: f32 = 2.;
+
+/// The panel [`menu_scroll`] builds. Rows go in with `.child()`, and the
+/// panel is placed with `.top()`/`.left()`/`.w()`, as with [`menu`].
+#[derive(IntoElement)]
+pub struct MenuScroll {
+    id: ElementId,
+    panel: Div,
+    rows: Vec<AnyElement>,
+    handle: Option<ScrollHandle>,
+    thumb: Hsla,
+}
+
+impl MenuScroll {
+    /// Use the caller's handle, to read or set how far the list is scrolled.
+    pub fn track_scroll(mut self, handle: &ScrollHandle) -> Self {
+        self.handle = Some(handle.clone());
+        self
+    }
+}
+
+impl Styled for MenuScroll {
+    fn style(&mut self) -> &mut StyleRefinement {
+        self.panel.style()
+    }
+}
+
+impl ParentElement for MenuScroll {
+    fn extend(&mut self, elements: impl IntoIterator<Item = AnyElement>) {
+        self.rows.extend(elements)
+    }
+}
+
+impl RenderOnce for MenuScroll {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+
+        let handle = self.handle.unwrap_or_else(|| {
+            window
+                .use_keyed_state(self.id.clone(), cx, |_, _| ScrollHandle::new())
+                .read(cx)
+                .clone()
+        });
+        // Known from the last frame; the canvas below asks for one more frame
+        // when this one turns out different.
+        let scrolls = handle.max_offset().y > px(0.);
+        let thumb = self.thumb;
+        let bar = move |s: gpui_kit::component::scroll::ScrollbarThumbStyle| {
+            s.bg(thumb)
+                .width(px(MENU_BAR_THUMB))
+                .inset(px(MENU_BAR_INSET))
+                .radius(px(MENU_BAR_THUMB / 2.))
+                .min_length(px(24.))
+        };
+        let seen = handle.clone();
+        self.panel
+            .child(
+                gpui_kit::component::v_flex()
+                    .id(self.id)
+                    // A flex item of the panel, so it shrinks to the panel's maximum height.
+                    .flex_1()
+                    .min_h_0()
+                    .p(px(4.))
+                    .when(scrolls, |d| d.pr(px(4. + MENU_BAR_GUTTER)))
+                    .overflow_y_scroll()
+                    .track_scroll(&handle)
+                    .children(self.rows),
+            )
+            .child(
+                canvas(
+                    move |_, window, _| {
+                        if (seen.max_offset().y > px(0.)) != scrolls {
+                            window.request_animation_frame();
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_0(),
+            )
+            // Always there while the list scrolls, in one colour, like the web's.
+            .child(
+                Scrollbar::vertical(&handle)
+                    .mode(ScrollbarMode::Always)
+                    .styles(|s| {
+                        s.track(|t| t.bg(transparent_black()).width(px(MENU_BAR_GUTTER)))
+                            .thumb(bar)
+                            .thumb_hover(bar)
+                            .thumb_active(bar)
+                    }),
+            )
+    }
 }
 
 /// Where an element was drawn in the window in the last frame.
