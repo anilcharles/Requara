@@ -19,7 +19,10 @@ pub const BODY_MODES: [(&str, &str); 5] = [
     ("graphql", "GraphQL"),
 ];
 pub const AUTH_TYPES: [(&str, &str); 9] = [
-    ("inherit", "Inherit from environment ({{secret_key}})"),
+    (
+        "inherit",
+        "Inherit (Bearer {{secret_key}} when the environment has it)",
+    ),
     ("none", "No auth"),
     ("bearer", "Bearer token"),
     ("basic", "Basic auth"),

@@ -572,8 +572,8 @@ impl Editor {
                 a.location.clone()
             },
             auth_token: secret_input("{{secret_key}}", &a.token, s, window, cx),
-            auth_user: text_input("Username", &a.username, s, window, cx),
-            auth_pass: secret_input("Password", &a.password, s, window, cx),
+            auth_user: text_input("", &a.username, s, window, cx),
+            auth_pass: secret_input("", &a.password, s, window, cx),
             auth_key: text_input("X-API-Key", &a.key, s, window, cx),
             auth_value: secret_input("{{api_key}}", &a.value, s, window, cx),
             auth_grant: or(&a.grant_type, "manual"),
