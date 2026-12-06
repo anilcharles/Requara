@@ -469,9 +469,27 @@ fn needs_encoding(c: char) -> bool {
 /// A typed query made safe to send without changing what it says: only the
 /// characters that can't be sent as they are get percent-encoded. Everything
 /// else, valid percent-encoding or not, stays byte for byte.
-fn wire_query(typed: &str) -> String {
+fn wire_query(typed: &str, shown: bool) -> String {
     let mut out = String::with_capacity(typed.len());
-    for c in typed.chars() {
+    let mut i = 0;
+    while i < typed.len() {
+        let rest = &typed[i..];
+        // A `{{ name }}` is kept so it still names the variable: as typed
+        // when shown, and without the spaces around the name when sent (a
+        // space can't go on the request line, and `%20` would hide the name).
+        if let Some(len) = variable_len(rest) {
+            let span = &rest[..len];
+            if shown {
+                out.push_str(span);
+            } else {
+                out.push_str("{{");
+                out.push_str(span[2..len - 2].trim_matches([' ', '\t']));
+                out.push_str("}}");
+            }
+            i += len;
+            continue;
+        }
+        let c = rest.chars().next().unwrap_or_default();
         if needs_encoding(c) {
             for b in c.encode_utf8(&mut [0; 4]).bytes() {
                 out.push_str(&format!("%{b:02X}"));
@@ -479,6 +497,7 @@ fn wire_query(typed: &str) -> String {
         } else {
             out.push(c);
         }
+        i += c.len_utf8();
     }
     out
 }
@@ -542,17 +561,17 @@ fn split_url(url: &str) -> (&str, Option<&str>, Option<&str>) {
 /// With it off nothing is encoded or decoded: the typed query, the rows and the
 /// API key go out as written, and keys and values are compared as written.
 fn send_query(req: &RequestDoc, typed: &str) -> String {
-    query_with(req, typed, query_escape)
+    query_with(req, typed, query_escape, false)
 }
 
 /// `send_query`, with `escape` as the percent-encoding of an added key or
 /// value.
-fn query_with(req: &RequestDoc, typed: &str, escape: fn(&str) -> String) -> String {
+fn query_with(req: &RequestDoc, typed: &str, escape: fn(&str) -> String, shown: bool) -> String {
     let typed_query = split_url(typed).1.unwrap_or_default();
     let encode = encodes_url(req);
     let mut query;
     if encode {
-        query = wire_query(typed_query);
+        query = wire_query(typed_query, shown);
         for p in params_to_add(typed, &req.params) {
             let pair = format!("{}={}", escape(&p.key), escape(&p.value));
             append_query(&mut query, &pair);
@@ -981,7 +1000,7 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
 /// one difference from what is sent is that a `{{name}}` in a Params row or in
 /// the query API key stays as written where the send would percent-encode it.
 pub(crate) fn url_as_shown(req: &RequestDoc) -> String {
-    let mut query = query_with(req, &req.url, query_escape_keeping_variables);
+    let mut query = query_with(req, &req.url, query_escape_keeping_variables, true);
     // A JWT in the query is shown as {{jwt}}, as the web's snippets show it.
     let a = &req.auth;
     if a.kind == "jwt" && a.location == "query" && !a.key.is_empty() {
@@ -1192,6 +1211,70 @@ mod tests {
         })
         .unwrap()
         .to_string()
+    }
+
+    fn shown(url: &str) -> String {
+        url_as_shown(&RequestDoc {
+            url: url.into(),
+            ..RequestDoc::new_local("t")
+        })
+    }
+
+    #[test]
+    fn a_variable_with_spaces_in_the_typed_query_stays_readable() {
+        assert_eq!(
+            shown("https://x.test/a?q={{ token }}"),
+            "https://x.test/a?q={{ token }}"
+        );
+        assert_eq!(
+            send_url(&RequestDoc {
+                url: "https://x.test/a?q={{ token }}".into(),
+                ..RequestDoc::new_local("t")
+            })
+            .unwrap()
+            .query(),
+            Some("q={{token}}")
+        );
+    }
+
+    #[test]
+    fn a_variable_with_spaces_goes_on_the_request_line_still_naming_the_variable() {
+        // The bytes the server receives: the variable without the spaces
+        // around its name, which the server's `{{\s*name\s*}}` still matches.
+        let seen = sent_as(RequestDoc {
+            url: "/a?q={{ token }}&r=x y".into(),
+            ..RequestDoc::new_local("t")
+        });
+        assert_eq!(seen.target, "/a?q={{token}}&r=x%20y");
+    }
+
+    #[test]
+    fn a_variable_without_spaces_in_the_typed_query_is_unchanged() {
+        assert_eq!(
+            shown("https://x.test/a?q={{token}}"),
+            "https://x.test/a?q={{token}}"
+        );
+        assert_eq!(
+            sent("https://x.test/a?q={{token}}", vec![]),
+            "https://x.test/a?q={{token}}"
+        );
+    }
+
+    #[test]
+    fn a_space_next_to_a_variable_is_still_encoded() {
+        assert_eq!(
+            shown("https://x.test/a?q=a {{ token }} b\""),
+            "https://x.test/a?q=a%20{{ token }}%20b%22"
+        );
+        assert_eq!(
+            sent("https://x.test/a?q=a {{ token }} b\"", vec![]),
+            "https://x.test/a?q=a%20{{token}}%20b%22"
+        );
+        // Not a variable: its spaces are encoded.
+        assert_eq!(
+            sent("https://x.test/a?q={{ a b }}", vec![]),
+            "https://x.test/a?q={{%20a%20b%20}}"
+        );
     }
 
     #[test]
