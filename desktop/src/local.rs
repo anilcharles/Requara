@@ -712,7 +712,10 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
         rb = rb.header(&h.key, &h.value);
     }
     match req.auth.kind.as_str() {
-        "bearer" if !req.auth.token.is_empty() => rb = rb.bearer_auth(&req.auth.token),
+        // Like the server's runner (runner.go, `case "bearer"`): an empty
+        // token still sends `Authorization: Bearer `, so the send, the code
+        // snippets and Copy as cURL all show the same header.
+        "bearer" => rb = rb.bearer_auth(&req.auth.token),
         "basic" => rb = rb.basic_auth(&req.auth.username, Some(&req.auth.password)),
         "apikey" if req.auth.location != "query" && !req.auth.key.is_empty() => {
             rb = rb.header(&req.auth.key, &req.auth.value)
@@ -1174,12 +1177,16 @@ mod tests {
             ..post()
         });
         assert_eq!(seen.header("authorization"), Some("Bearer abc.def"));
-        // No token typed yet: no header rather than an empty one.
+        // No token typed yet: the header still goes, as the server sends it
+        // and as the snippets and Copy as cURL show it.
         let seen = sent_as(RequestDoc {
             auth: auth("bearer"),
             ..post()
         });
-        assert!(seen.headers("authorization").is_empty());
+        assert_eq!(
+            seen.header("authorization").map(str::trim_end),
+            Some("Bearer")
+        );
     }
 
     #[test]
@@ -2246,6 +2253,14 @@ mod tests {
                 ..auth("bearer")
             }),
             format!("{CURL_NO_AUTH} \\\n  -H 'Authorization: Bearer {{{{token}}}}'")
+        );
+    }
+
+    #[test]
+    fn copy_as_curl_shows_an_empty_bearer_token_as_sent() {
+        assert_eq!(
+            curl_with(auth("bearer")),
+            format!("{CURL_NO_AUTH} \\\n  -H 'Authorization: Bearer '")
         );
     }
 
