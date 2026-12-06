@@ -487,7 +487,8 @@ a.rq-btn { text-decoration: none; }
 :root[data-theme="light"] .rq-tabwrap--on { background: #ffffff; box-shadow: 0 0 0 1px var(--rq-line2), 0 1px 2px rgba(0, 0, 0, 0.06); }
 
 /* Workspace mark: an accent tile with the initial. */
-.rq-wstile { width: 22px; height: 22px; border-radius: 6px; background: var(--rq-accent); color: var(--rq-on-accent); display: grid; place-items: center; font-size: 12px; font-weight: 700; flex-shrink: 0; }
+/* The Requara icon in the sidebar header, as shipped in public/favicon.svg. */
+.rq-brandicon { width: 22px; height: 22px; display: block; flex-shrink: 0; }
 /* Counts on tabs: small and faint. */
 .rq-count { font-size: 11px; color: var(--rq-text-muted); }
 /* Unchecked rows keep the muted colour; they are not dimmed further. */
