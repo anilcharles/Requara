@@ -69,11 +69,7 @@ func run() error {
 	}
 
 	app := api.New(cfg, pool, baoClient, signin, s3, jobClient)
-	srv := &http.Server{
-		Addr:              cfg.Addr,
-		Handler:           app.Routes(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	srv := app.HTTPServer(cfg.Addr)
 	// Every minute: run the monitors that are due.
 	go every(ctx, time.Minute, app.RunDueMonitors)
 	// Daily: drop audit events past REQUARA_AUDIT_RETENTION_DAYS and expired sign-in state.
