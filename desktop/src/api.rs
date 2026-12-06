@@ -278,10 +278,27 @@ pub struct MockCall {
 pub struct Collection {
     pub id: String,
     pub name: String,
+    /// "collection", "api" or "scratch".
+    #[serde(default)]
+    pub kind: String,
     #[serde(default)]
     pub version: String,
     #[serde(default)]
     pub folders: Vec<Folder>,
+}
+
+/// What `POST /api/collections/import` made: a collection, or one request (cURL).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Imported {
+    #[serde(default)]
+    pub id: Option<String>,
+    #[serde(default)]
+    pub request_id: Option<String>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub requests: Option<i64>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -975,6 +992,29 @@ impl Client {
         self.get("/api/collections")
     }
 
+    /// Imports a Postman collection, a Requara files zip or a cURL command,
+    /// the same call the web's Import dialog makes.
+    pub fn import_collection(&self, body: Value) -> Result<Imported> {
+        self.post("/api/collections/import", body)
+    }
+
+    /// A collection as a Postman v2.1 file, or as a zip of YAML files.
+    pub fn export_collection(&self, id: &str, files: bool) -> Result<Vec<u8>> {
+        let q = if files { "?format=files" } else { "" };
+        let res = self
+            .request_builder(
+                reqwest::Method::GET,
+                &format!("/api/collections/{id}/export{q}"),
+            )
+            .send()
+            .map_err(connect_error)?;
+        if !res.status().is_success() {
+            // Same error reading as the JSON calls.
+            return Self::read::<Value>(res).map(|_| vec![]);
+        }
+        Ok(res.bytes()?.to_vec())
+    }
+
     pub fn request(&self, id: &str) -> Result<RequestDoc> {
         self.get(&format!("/api/requests/{id}"))
     }
@@ -1416,5 +1456,99 @@ mod tests {
         assert_eq!((w[0].id.as_str(), w[0].role.as_str()), ("ws-1", "owner"));
         assert_eq!((w[1].id.as_str(), w[1].name.as_str()), ("", "Old"));
         assert_eq!(c.request("nope").unwrap_err().to_string(), "not found");
+    }
+
+    #[test]
+    fn importing_posts_what_the_web_posts_and_reads_the_result() {
+        let server =
+            TestServer::start(|_| Reply::json(201, r#"{"id":"c9","name":"Orders","requests":3}"#));
+        let c = Client::new(&server.url, Some("tok".into())).unwrap();
+        let body = serde_json::json!({"format": "postman", "data": "{}", "collectionId": null});
+        let done = c.import_collection(body.clone()).unwrap();
+        assert_eq!(done.id.as_deref(), Some("c9"));
+        assert_eq!((done.name.as_str(), done.requests), ("Orders", Some(3)));
+        let seen = server.seen();
+        assert_eq!(
+            (seen.method.as_str(), seen.target.as_str()),
+            ("POST", "/api/collections/import")
+        );
+        assert_eq!(seen.json(), body);
+    }
+
+    #[test]
+    fn a_curl_import_names_the_new_request() {
+        let server =
+            TestServer::start(|_| Reply::json(201, r#"{"requestId":"r7","name":"orders"}"#));
+        let c = Client::new(&server.url, None).unwrap();
+        let done = c
+            .import_collection(
+                serde_json::json!({"format": "curl", "data": "curl https://x.test/orders"}),
+            )
+            .unwrap();
+        assert_eq!(done.request_id.as_deref(), Some("r7"));
+        assert!(done.id.is_none());
+    }
+
+    #[test]
+    fn a_bad_import_shows_the_servers_reason() {
+        let server =
+            TestServer::start(|_| Reply::json(400, r#"{"error":"not a Postman collection"}"#));
+        let c = Client::new(&server.url, None).unwrap();
+        let err = c
+            .import_collection(serde_json::json!({"format": "postman", "data": "nope"}))
+            .unwrap_err();
+        assert_eq!(format!("{err}"), "not a Postman collection");
+    }
+
+    #[test]
+    fn exporting_asks_for_the_format_and_returns_the_file() {
+        let server = TestServer::start(|seen| Reply::text(200, &seen.target));
+        let c = Client::new(&server.url, None).unwrap();
+        assert_eq!(
+            c.export_collection("c1", false).unwrap(),
+            b"/api/collections/c1/export"
+        );
+        assert_eq!(
+            c.export_collection("c1", true).unwrap(),
+            b"/api/collections/c1/export?format=files"
+        );
+        let failing =
+            TestServer::start(|_| Reply::json(404, r#"{"error":"Collection not found"}"#));
+        let c = Client::new(&failing.url, None).unwrap();
+        assert_eq!(
+            format!("{}", c.export_collection("x", false).unwrap_err()),
+            "Collection not found"
+        );
+    }
+
+    #[test]
+    fn import_export_import_round_trips() {
+        // A server that keeps what was imported and exports it back unchanged.
+        let kept = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+        let k = kept.clone();
+        let server = TestServer::start(move |seen| {
+            if seen.method == "POST" {
+                let data = seen.json()["data"].as_str().unwrap_or_default().to_string();
+                *k.lock().unwrap() = data;
+                Reply::json(201, r#"{"id":"c1","name":"Orders","requests":1}"#)
+            } else {
+                Reply::json(200, &k.lock().unwrap())
+            }
+        });
+        let c = Client::new(&server.url, None).unwrap();
+        let postman = r#"{"info":{"name":"Orders","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"item":[{"name":"List","request":{"method":"GET","url":"https://x.test/orders"}}]}"#;
+        c.import_collection(serde_json::json!({"format": "postman", "data": postman}))
+            .unwrap();
+        let exported = String::from_utf8(c.export_collection("c1", false).unwrap()).unwrap();
+        assert_eq!(exported, postman);
+        c.import_collection(serde_json::json!({"format": "postman", "data": exported}))
+            .unwrap();
+        let posts: Vec<_> = server
+            .drain()
+            .into_iter()
+            .filter(|s| s.method == "POST")
+            .collect();
+        assert_eq!(posts.len(), 2);
+        assert_eq!(posts[0].json()["data"], posts[1].json()["data"]);
     }
 }
