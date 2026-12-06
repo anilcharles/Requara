@@ -1888,73 +1888,12 @@ fn dq(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_default()
 }
 
-/// URL with the enabled params, headers (with auth) and the body to send.
-fn parts(r: &RequestDoc) -> (String, Vec<(String, String)>, String) {
-    // The same URL as Copy as cURL: the query that is sent, before the
-    // fragment, following "Encode URL automatically", variables left readable.
-    let url = crate::local::url_as_shown(r);
-    let mut headers: Vec<(String, String)> = r
-        .headers
-        .iter()
-        .filter(|h| h.enabled && !h.key.is_empty())
-        .map(|h| (h.key.clone(), h.value.clone()))
-        .collect();
-    let a = &r.auth;
-    match a.kind.as_str() {
-        "bearer" => headers.push(("Authorization".into(), format!("Bearer {}", a.token))),
-        "basic" => headers.push((
-            "Authorization".into(),
-            format!(
-                "Basic <base64 of {}:{}>",
-                a.username,
-                if a.password.is_empty() { "" } else { "…" }
-            ),
-        )),
-        // A key that goes in the query is already in `url`.
-        "apikey" if !a.key.is_empty() && a.location != "query" => {
-            headers.push((a.key.clone(), a.value.clone()));
-        }
-        _ => {}
-    }
-    let has_ct = headers
-        .iter()
-        .any(|(k, _)| k.eq_ignore_ascii_case("content-type"));
-    let mut body = String::new();
-    if ["json", "raw", "graphql", "form-urlencoded"].contains(&r.body_mode.as_str()) {
-        body = r.body.clone();
-        if !has_ct {
-            match r.body_mode.as_str() {
-                "json" | "graphql" => {
-                    headers.push(("Content-Type".into(), "application/json".into()))
-                }
-                "form-urlencoded" => headers.push((
-                    "Content-Type".into(),
-                    "application/x-www-form-urlencoded".into(),
-                )),
-                _ => {}
-            }
-        }
-    }
-    (url, headers, body)
-}
-
 /// The request as code in `lang`. {{variables}} are left as they are.
 pub(super) fn snippet(r: &RequestDoc, lang: Lang) -> String {
-    let (url, headers, body) = parts(r);
+    let (url, headers, body) = crate::local::code_parts(r);
     let m = r.method.to_uppercase();
     match lang {
-        Lang::Curl => {
-            let mut lines = vec![format!("curl -X {} {}", shell_method(&m), sq(&url))];
-            lines.extend(
-                headers
-                    .iter()
-                    .map(|(k, v)| format!("  -H {}", sq(&format!("{k}: {v}")))),
-            );
-            if !body.is_empty() {
-                lines.push(format!("  --data-raw {}", sq(&body)));
-            }
-            lines.join(" \\\n")
-        }
+        Lang::Curl => crate::local::curl(r),
         Lang::Httpie => {
             let mut lines = vec![format!("http {} {}", shell_method(&m), sq(&url))];
             lines.extend(
@@ -2069,7 +2008,7 @@ pub(super) fn snippet(r: &RequestDoc, lang: Lang) -> String {
 mod tests {
     // Not `super::*`: that brings GPUI's own `test` attribute.
     use super::{Lang, snippet};
-    use crate::local::{Kv, RequestDoc};
+    use crate::local::{Auth, Kv, RequestDoc};
 
     fn doc() -> RequestDoc {
         let mut d = RequestDoc::new_local("Create");
@@ -2328,6 +2267,51 @@ mod tests {
     }
 
     const URL: &str = "{{base_url}}/v2/charges?expand=customer+id";
+
+    #[test]
+    fn copy_as_curl_and_the_curl_snippet_are_the_same_command() {
+        let auths = [
+            Auth {
+                kind: "bearer".into(),
+                token: "{{tok}}".into(),
+                ..Default::default()
+            },
+            Auth {
+                kind: "basic".into(),
+                username: "ann".into(),
+                password: "pw".into(),
+                ..Default::default()
+            },
+            Auth {
+                kind: "apikey".into(),
+                key: "X-Key".into(),
+                value: "k1".into(),
+                location: "header".into(),
+                ..Default::default()
+            },
+            Auth {
+                kind: "apikey".into(),
+                key: "api_key".into(),
+                value: "k2".into(),
+                location: "query".into(),
+                ..Default::default()
+            },
+        ];
+        for auth in auths {
+            let r = RequestDoc {
+                method: "post".into(),
+                url: "https://x.test/v1".into(),
+                body_mode: "json".into(),
+                body: "{\n  \"a\": \"it's\"\n}".into(),
+                auth,
+                ..Default::default()
+            };
+            let snip = snippet(&r, Lang::Curl);
+            assert_eq!(snip, crate::local::curl(&r));
+            assert!(snip.contains("Content-Type: application/json"), "{snip}");
+            assert!(snip.contains("--data-raw"), "{snip}");
+        }
+    }
 
     #[test]
     fn curl_snippet() {
