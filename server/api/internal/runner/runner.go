@@ -395,8 +395,10 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 			if !authInQuery(Substitute(s.Auth.Key, vars), Substitute(s.Auth.Value, vars)) {
 				return res
 			}
-		} else {
-			req.Headers[Substitute(s.Auth.Key, vars)] = Substitute(s.Auth.Value, vars)
+		} else if k := Substitute(s.Auth.Key, vars); k != "" {
+			// No name, no header: net/http would refuse the whole request, and
+			// the code snippet leaves the header out too.
+			req.Headers[k] = Substitute(s.Auth.Value, vars)
 		}
 	case "oauth2":
 		tok, err := r.oauth2Token(ctx, s.Auth, vars)
