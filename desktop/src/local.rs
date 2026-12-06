@@ -623,6 +623,13 @@ fn parse_send_url(text: &str, raw: &str) -> Result<url::Url> {
 }
 
 /// The URL a request is sent to: its own URL with the query from `send_query`.
+/// Whether a typed URL starts with a scheme: `://` counts only before any
+/// `/`, `?` or `#`, so `api.acme.dev/x?next=http://y` has none.
+fn has_scheme(raw: &str) -> bool {
+    raw.split_once("://")
+        .is_some_and(|(scheme, _)| !scheme.is_empty() && !scheme.contains(['/', '?', '#']))
+}
+
 fn send_url(req: &RequestDoc) -> Result<url::Url> {
     let raw = req.url.trim();
     if raw.is_empty() {
@@ -631,7 +638,7 @@ fn send_url(req: &RequestDoc) -> Result<url::Url> {
     if let Some(variable) = variable_in_address(raw) {
         return Err(variable_in_address_error(variable));
     }
-    let raw = if raw.contains("://") {
+    let raw = if has_scheme(raw) {
         raw.to_string()
     } else {
         format!("https://{raw}")
@@ -913,6 +920,27 @@ mod tests {
         })
         .unwrap()
         .to_string()
+    }
+
+    #[test]
+    fn https_is_added_only_when_the_url_has_no_scheme() {
+        assert_eq!(
+            sent("api.acme.dev/users?next=http://x", vec![]),
+            "https://api.acme.dev/users?next=http://x"
+        );
+        assert_eq!(
+            sent("api.acme.dev/a#b://c", vec![]),
+            "https://api.acme.dev/a#b://c"
+        );
+        assert_eq!(
+            sent("api.example.com/x", vec![]),
+            "https://api.example.com/x"
+        );
+        assert_eq!(sent("http://a.test/x", vec![]), "http://a.test/x");
+        assert_eq!(
+            sent("https://a.test/x?u=http://b", vec![]),
+            "https://a.test/x?u=http://b"
+        );
     }
 
     #[test]
