@@ -120,8 +120,11 @@ export type MenuItem =
 // Scroll hint for menus (#100): sets data-fade-top / data-fade-bottom while there are items
 // above / below the visible part; ui.css fades that edge (24 px, 120 ms). A menu that fits shows none.
 function updateFade(el: HTMLElement) {
-  const top = el.scrollTop > 1;
-  const bottom = el.scrollHeight - el.clientHeight - el.scrollTop > 1;
+  // Keyboard focus scrolls an item just into view and leaves the menu's own padding hidden;
+  // only padding left beyond the edge is not "more items", so it doesn't count.
+  const cs = getComputedStyle(el);
+  const top = el.scrollTop > (parseFloat(cs.paddingTop) || 0) + 1;
+  const bottom = el.scrollHeight - el.clientHeight - el.scrollTop > (parseFloat(cs.paddingBottom) || 0) + 1;
   el.toggleAttribute("data-fade-top", top);
   el.toggleAttribute("data-fade-bottom", bottom);
 }
