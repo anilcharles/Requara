@@ -19,8 +19,20 @@ newest_tag() {
     -q "[.[] | select((.isDraft|not) and $filter and (.tagName|test(\"^(server|desktop)-v\")))] | sort_by(.publishedAt) | reverse | .[0].tagName // \"\""
 }
 
+# Prints origin/main, the fallback commit: a release cut before the site existed
+# is built from the site as it is on main, never from the commit this run checked out.
+fallback_commit() {
+  local sha
+  sha="$(git rev-parse --verify -q origin/main^{commit} || true)"
+  if [ -z "$sha" ] || ! git cat-file -e "$sha:site/package.json" 2>/dev/null; then
+    echo "::error::origin/main has no site/ folder to build the fallback tree from" >&2
+    exit 1
+  fi
+  echo "$sha"
+}
+
 # Prints the commit a tree is built from. If that commit has no site/ folder
-# (a release cut before the site existed), falls back to this checkout and says so.
+# (a release cut before the site existed), falls back to origin/main and says so.
 source_commit() {
   local tag="$1" sha=""
   if [ -n "$tag" ]; then
@@ -33,9 +45,9 @@ source_commit() {
       echo "$sha"
       return
     fi
-    echo "::warning::tag $tag ($sha) has no site/ folder; building from this checkout (${GITHUB_SHA:-HEAD}) instead" >&2
+    echo "::warning::tag $tag ($sha) has no site/ folder; building from origin/main instead" >&2
   fi
-  echo "${GITHUB_SHA:-$(git rev-parse HEAD)}"
+  fallback_commit
 }
 
 # build_tree <commit> <base> <name>: builds site/ from that commit under <base>
@@ -50,8 +62,16 @@ build_tree() {
     SITE_BASE="$base" npm run build
   )
   # A tree built under the wrong base would link to the other site: refuse it.
-  if ! grep -q "$base" "$src/site/dist/index.html"; then
+  # Assets always sit under the base, so the base's _astro/ path must be there.
+  # The stable base /Requara/ is a prefix of /Requara/beta/, so for stable the
+  # beta paths must be absent instead of being counted as a match.
+  local index="$src/site/dist/index.html"
+  if ! grep -q "${base}_astro/" "$index"; then
     echo "::error::the $name tree (commit $sha) does not use the base $base; its site/ predates SITE_BASE" >&2
+    exit 1
+  fi
+  if [ "$base" != /Requara/beta/ ] && grep -q '/Requara/beta/' "$index"; then
+    echo "::error::the $name tree (commit $sha) links to the beta site (/Requara/beta/)" >&2
     exit 1
   fi
   mv "$src/site/dist" "$WORK/$name"

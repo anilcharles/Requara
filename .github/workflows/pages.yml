@@ -41,10 +41,10 @@ jobs:
       # so it packs the built trees with the system bsdtar and uploads the same
       # artifact (name github-pages, file artifact.tar) that deploy-pages reads.
       - name: Pack the site for Pages
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: tar --dereference -cf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/pages" .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         with:
           name: github-pages
           path: ${{ runner.temp }}/artifact.tar
@@ -54,7 +54,8 @@ jobs:
   deploy:
     name: Deploy to GitHub Pages
     needs: build
-    if: github.event_name != 'pull_request'
+    # Only main deploys: a workflow_dispatch from another branch must never reach the live site.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: [self-hosted, speklo]
     timeout-minutes: 10
     permissions:
