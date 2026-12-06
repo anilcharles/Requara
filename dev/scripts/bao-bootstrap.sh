@@ -30,7 +30,15 @@ for p in dev/infra/openbao/policies/*.hcl; do bao policy write "$(basename "$p" 
 bao auth list -format=json | grep -q '"approle/"' || bao auth enable approle >/dev/null
 bao write auth/approle/role/requara-backend token_policies=requara-backend token_ttl=1h token_max_ttl=24h secret_id_ttl=0 >/dev/null
 bao read -field=role_id auth/approle/role/requara-backend/role-id > .dev/approle-role-id
-bao write -f -field=secret_id auth/approle/role/requara-backend/secret-id > .dev/approle-secret-id
+# Reuse the stored secret-id while it still logs in; issue a new one only when it fails.
+# With persistent storage (secret_id_ttl=0) a new one per run would pile up forever.
+if [ -s .dev/approle-secret-id ] && bao write -field=token auth/approle/login \
+    role_id="$(cat .dev/approle-role-id)" secret_id="$(cat .dev/approle-secret-id)" >/dev/null 2>&1; then
+  echo "AppRole: reusing .dev/approle-secret-id"
+else
+  (umask 077; bao write -f -field=secret_id auth/approle/role/requara-backend/secret-id > .dev/approle-secret-id)
+  echo "AppRole: issued a new secret-id into .dev/approle-secret-id"
+fi
 
 # --- developers sign in with Keycloak ---
 bao auth list -format=json | grep -q '"oidc/"' || bao auth enable oidc >/dev/null
