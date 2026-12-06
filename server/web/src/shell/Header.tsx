@@ -93,7 +93,7 @@ export function WorkspaceSwitcher() {
           align="start"
           trigger={
             <Button variant="ghost" aria-label="Workspace" style={{ minWidth: 0, flex: 1, justifyContent: "flex-start", fontWeight: 800, fontSize: 14, letterSpacing: "-0.01em", color: "var(--rq-text)", padding: "0 6px" }}>
-              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left" }}>{current?.name ?? "Workspace"}</span>
+              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left", lineHeight: 1.4 }}>{current?.name ?? "Workspace"}</span>
               <ChevronDown style={{ width: 12, height: 12, color: "var(--rq-mute)" }} />
             </Button>
           }
