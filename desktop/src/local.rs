@@ -457,11 +457,44 @@ pub fn curl(req: &RequestDoc) -> String {
     {
         s.push_str(&format!(" \\\n  -H '{}: {}'", h.key, h.value));
     }
+    for (key, value) in auth_headers(&req.auth) {
+        s.push_str(&format!(" \\\n  -H {}", sq(&format!("{key}: {value}"))));
+    }
     if req.body_mode != "none" && !req.body.is_empty() {
         let one_line = req.body.split_whitespace().collect::<Vec<_>>().join(" ");
         s.push_str(&format!(" \\\n  -d '{one_line}'"));
     }
     s
+}
+
+/// The headers the auth adds to a request shown as code, written the way the
+/// web's snippets write them (`parts()` in
+/// server/web/src/components/CodeSnippet.tsx). `{{variables}}` stay as
+/// written. Basic auth names the user and never the password: a copied
+/// command gets pasted into chats and tickets. `none`, `inherit` and an API
+/// key that goes in the query add nothing here.
+pub fn auth_headers(auth: &Auth) -> Vec<(String, String)> {
+    match auth.kind.as_str() {
+        "bearer" => vec![("Authorization".into(), format!("Bearer {}", auth.token))],
+        "basic" => vec![(
+            "Authorization".into(),
+            format!(
+                "Basic <base64 of {}:{}>",
+                auth.username,
+                if auth.password.is_empty() { "" } else { "…" }
+            ),
+        )],
+        "apikey" if auth.location != "query" && !auth.key.is_empty() => {
+            vec![(auth.key.clone(), auth.value.clone())]
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// `s` as one single-quoted shell word: a `'` inside closes the quote, adds
+/// an escaped one and opens it again.
+fn sq(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
 }
 
 #[cfg(test)]
@@ -1147,10 +1180,10 @@ mod tests {
             with_key("https://x.test/items", "query"),
             "curl -X GET 'https://x.test/items?api_key=new'"
         );
-        // In a header, the URL is shown as typed.
+        // In a header, the URL is shown as typed and the key is a header.
         assert_eq!(
             with_key("https://x.test/items?api_key=old", "header"),
-            "curl -X GET 'https://x.test/items?api_key=old'"
+            "curl -X GET 'https://x.test/items?api_key=old' \\\n  -H 'api_key: new'"
         );
     }
 
@@ -1224,6 +1257,110 @@ mod tests {
                 ..with_body("none", "left over")
             }),
             "curl -X POST 'https://x.test'"
+        );
+    }
+
+    fn curl_with(auth: Auth) -> String {
+        curl(&RequestDoc {
+            url: "https://api.example.com/items".into(),
+            headers: vec![kv("Accept", "application/json", true)],
+            auth,
+            ..RequestDoc::new_local("t")
+        })
+    }
+
+    const CURL_NO_AUTH: &str =
+        "curl -X GET 'https://api.example.com/items' \\\n  -H 'Accept: application/json'";
+
+    #[test]
+    fn copy_as_curl_has_the_bearer_token_as_written() {
+        assert_eq!(
+            curl_with(Auth {
+                token: "{{token}}".into(),
+                ..auth("bearer")
+            }),
+            format!("{CURL_NO_AUTH} \\\n  -H 'Authorization: Bearer {{{{token}}}}'")
+        );
+    }
+
+    #[test]
+    fn copy_as_curl_names_the_basic_user_and_never_the_password() {
+        let c = curl_with(Auth {
+            username: "ada".into(),
+            password: "s3cret".into(),
+            ..auth("basic")
+        });
+        assert_eq!(
+            c,
+            format!("{CURL_NO_AUTH} \\\n  -H 'Authorization: Basic <base64 of ada:…>'")
+        );
+        assert!(!c.contains("s3cret"));
+        // Without a password nothing stands in for one.
+        assert_eq!(
+            curl_with(Auth {
+                username: "ada".into(),
+                ..auth("basic")
+            }),
+            format!("{CURL_NO_AUTH} \\\n  -H 'Authorization: Basic <base64 of ada:>'")
+        );
+    }
+
+    #[test]
+    fn copy_as_curl_has_the_header_api_key() {
+        let key = |location: &str| Auth {
+            key: "X-Api-Key".into(),
+            value: "abc".into(),
+            location: location.into(),
+            ..auth("apikey")
+        };
+        let want = format!("{CURL_NO_AUTH} \\\n  -H 'X-Api-Key: abc'");
+        assert_eq!(curl_with(key("header")), want);
+        // "header" is the default place.
+        assert_eq!(curl_with(key("")), want);
+        // A query API key is in the URL, not in a header.
+        assert!(!curl_with(key("query")).contains("-H 'X-Api-Key"));
+        // No key name: nothing to send.
+        assert_eq!(
+            curl_with(Auth {
+                value: "abc".into(),
+                ..auth("apikey")
+            }),
+            CURL_NO_AUTH
+        );
+    }
+
+    #[test]
+    fn copy_as_curl_adds_nothing_for_no_auth_or_inherited_auth() {
+        for kind in ["none", "inherit", ""] {
+            // Whatever is left in the fields of another auth type.
+            let left_over = Auth {
+                token: "t".into(),
+                username: "u".into(),
+                password: "p".into(),
+                key: "K".into(),
+                value: "v".into(),
+                ..auth(kind)
+            };
+            assert_eq!(curl_with(left_over), CURL_NO_AUTH, "auth type {kind:?}");
+        }
+    }
+
+    #[test]
+    fn copy_as_curl_quotes_a_single_quote_in_the_auth() {
+        assert_eq!(
+            curl_with(Auth {
+                token: "it's".into(),
+                ..auth("bearer")
+            }),
+            format!("{CURL_NO_AUTH} \\\n  -H 'Authorization: Bearer it'\\''s'")
+        );
+        assert_eq!(
+            curl_with(Auth {
+                key: "X-Key".into(),
+                value: "a' b".into(),
+                ..auth("apikey")
+            }),
+            format!("{CURL_NO_AUTH} \\\n  -H 'X-Key: a'\\'' b'")
         );
     }
 
