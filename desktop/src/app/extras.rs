@@ -2010,6 +2010,19 @@ mod tests {
     use super::{Lang, snippet};
     use crate::local::{Auth, Kv, RequestDoc};
 
+    #[test]
+    fn empty_bearer_token_gives_no_authorization_line() {
+        let mut d = doc();
+        d.auth.token = String::new();
+        for lang in Lang::ALL {
+            assert!(!snippet(&d, lang).contains("Authorization"));
+        }
+        assert!(!crate::local::curl(&d).contains("Authorization"));
+        d.auth.token = "t".into();
+        assert!(snippet(&d, Lang::Curl).contains("Authorization: Bearer t"));
+        assert!(crate::local::curl(&d).contains("Authorization: Bearer t"));
+    }
+
     fn doc() -> RequestDoc {
         let mut d = RequestDoc::new_local("Create");
         d.method = "POST".into();
