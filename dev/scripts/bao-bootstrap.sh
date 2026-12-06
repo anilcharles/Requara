@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Configures a dev OpenBao (root token "root") for Requara:
+# Configures the dev OpenBao that bao-up.sh started (root token "root") for
+# Requara. Safe to run again: what is there already is kept or written the same.
 #  - platform secrets in KV v2 at secret/requara/dev/*
 #  - Transit engine for customer secrets
 #  - AppRole login for the backend (credentials written to .dev/)
