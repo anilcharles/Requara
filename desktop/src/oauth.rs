@@ -423,10 +423,18 @@ mod tests {
             0,
         )
         .unwrap();
+        // Header and claims as written (key order kept), then the signature jwt.io gives.
+        let (unsigned, sig) = t.rsplit_once('.').unwrap();
         assert_eq!(
-            t,
-            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6IkpvaG4gRG9lIiwiaWF0IjoxNTE2MjM5MDIyfQ.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c"
+            unsigned,
+            format!(
+                "{}.{}",
+                URL_SAFE_NO_PAD.encode(r#"{"alg":"HS256","typ":"JWT"}"#),
+                URL_SAFE_NO_PAD
+                    .encode(r#"{"sub":"1234567890","name":"John Doe","iat":1516239022}"#)
+            )
         );
+        assert_eq!(sig, "SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c");
         // iat is added when missing; an empty payload is fine.
         let t = sign_jwt_at("hs512", "k", "", 42).unwrap();
         let claims = t.split('.').nth(1).unwrap();

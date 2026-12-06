@@ -1,0 +1,3 @@
+# Public test vectors, not secrets.
+# jwt.io's example token (HS256, secret "your-256-bit-secret") in a desktop test, commit b370d3e.
+b370d3e23b898fe4d0a6428ad35a7c937b57b852:desktop/src/oauth.rs:jwt:428
