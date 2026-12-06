@@ -254,21 +254,64 @@ pub struct LocalResponse {
 }
 
 /// The Params rows to add to `url`: enabled, with a key, and not already in the
-/// URL's own query with the same key and value (compared decoded, so `a%20b`
-/// in the URL is the row value `a b`). A key repeated with another value, or
+/// URL's own query with the same key and value (compared decoded, like the
+/// server's `queryDecode`, so `a%20b` in the URL is the row value `a b`, and a
+/// key or value that isn't valid percent-encoding is compared as written). A key repeated with another value, or
 /// repeated only within the rows, is kept as written. Sending and the code
 /// snippets both use this, so a snippet shows what is really sent.
 pub fn params_to_add<'a>(url: &str, params: &'a [Kv]) -> Vec<&'a Kv> {
     let before_fragment = url.split('#').next().unwrap_or_default();
     let query = before_fragment.split_once('?').map_or("", |(_, q)| q);
-    let carried: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
-        .into_owned()
+    let carried: Vec<(Vec<u8>, Vec<u8>)> = query
+        .split('&')
+        .map(|pair| {
+            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+            (query_decode(k), query_decode(v))
+        })
         .collect();
     params
         .iter()
         .filter(|p| p.enabled && !p.key.is_empty())
-        .filter(|p| !carried.iter().any(|(k, v)| *k == p.key && *v == p.value))
+        .filter(|p| {
+            !carried
+                .iter()
+                .any(|(k, v)| k == p.key.as_bytes() && v == p.value.as_bytes())
+        })
         .collect()
+}
+
+/// One key or value of a query, decoded like the server's `queryDecode` (Go's
+/// `url.QueryUnescape`): `+` is a space and `%XX` is that byte. Text that
+/// isn't valid percent-encoding is kept whole, as written.
+fn query_decode(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'%' => {
+                let hex = bytes
+                    .get(i + 1..i + 3)
+                    .and_then(|h| std::str::from_utf8(h).ok())
+                    .filter(|h| h.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .and_then(|h| u8::from_str_radix(h, 16).ok());
+                let Some(b) = hex else {
+                    return bytes.to_vec();
+                };
+                out.push(b);
+                i += 3;
+            }
+            b'+' => {
+                out.push(b' ');
+                i += 1;
+            }
+            b => {
+                out.push(b);
+                i += 1;
+            }
+        }
+    }
+    out
 }
 
 /// Whether the request's "Encode URL automatically" setting is on. It is on
@@ -453,9 +496,7 @@ fn query_with(req: &RequestDoc, typed: &str, escape: fn(&str) -> String) -> Stri
         query = if encode {
             let pair = format!("{}={}", escape(key), escape(value));
             set_query(&query, &pair, |segment| {
-                url::form_urlencoded::parse(segment.as_bytes())
-                    .next()
-                    .is_some_and(|(k, _)| k == key)
+                query_decode(written_key(segment)) == key.as_bytes()
             })
         } else {
             set_query(&query, &format!("{key}={value}"), |segment| {
@@ -487,12 +528,30 @@ fn with_query(typed: &str, query: String) -> String {
     out
 }
 
-/// With "Encode URL automatically" off the URL goes out as written, so one
-/// that can't be sent that way is an error instead of a malformed request.
-fn check_sendable_as_written(base: &str, query: &str) -> Result<()> {
-    let in_base = base.chars().find(|c| *c <= ' ' || *c >= '\u{7f}');
+/// The path of `base` (a URL with a scheme, up to its query) as typed: what
+/// follows the scheme and the address. The URL parser reads `\` as `/` for
+/// the web schemes, so there it ends the address as well.
+fn typed_path(base: &str) -> &str {
+    let Some((scheme, rest)) = base.split_once("://") else {
+        return "";
+    };
+    let backslash_ends = ["http", "https", "ws", "wss", "ftp", "file"]
+        .iter()
+        .any(|s| scheme.eq_ignore_ascii_case(s));
+    let end = rest
+        .find(|c: char| c == '/' || (backslash_ends && c == '\\'))
+        .unwrap_or(rest.len());
+    &rest[end..]
+}
+
+/// With "Encode URL automatically" off the path and the query go out as
+/// written, so one that can't be sent that way is an error instead of a
+/// malformed request. The address isn't checked: a non-ASCII host is sent as
+/// punycode either way.
+fn check_sendable_as_written(path: &str, query: &str) -> Result<()> {
+    let in_path = path.chars().find(|c| needs_encoding(*c));
     let in_query = query.chars().find(|c| needs_encoding(*c) || *c == '#');
-    let Some(c) = in_base.or(in_query) else {
+    let Some(c) = in_path.or(in_query) else {
         return Ok(());
     };
     let what = match c {
@@ -506,8 +565,8 @@ fn check_sendable_as_written(base: &str, query: &str) -> Result<()> {
         .map(|b| format!("%{b:02X}"))
         .collect();
     bail!(
-        "\"Encode URL automatically\" is off, so the URL is sent as written, and it has {what} \
-         in it, which can't be sent. Write it encoded ({encoded}), or turn the setting on in \
+        "\"Encode URL automatically\" is off, so the URL's path and query are sent as \
+         written, and it has {what} in it, which can't be sent. Write it encoded ({encoded}), or turn the setting on in \
          the request's Settings tab."
     );
 }
@@ -583,11 +642,21 @@ fn send_url(req: &RequestDoc) -> Result<url::Url> {
     }
     // Checked on the query itself: a `#` in a row would otherwise cut it short.
     let query = send_query(req, &raw);
-    check_sendable_as_written(split_url(&raw).0, &query)?;
+    let path = typed_path(split_url(&raw).0);
+    check_sendable_as_written(path, &query)?;
     let url = parse_send_url(&text, &raw)?;
+    let typed = if path.is_empty() { "/" } else { path };
+    if url.path() != typed {
+        bail!(
+            "\"Encode URL automatically\" is off, so the URL's path is sent as written, but \
+             {typed} would go out as {}. Write the path the way it is to be sent, or turn the \
+             setting on in the request's Settings tab.",
+            url.path()
+        );
+    }
     if url.query().unwrap_or_default() != query {
         bail!(
-            "\"Encode URL automatically\" is off, so the URL is sent as written, and its query \
+            "\"Encode URL automatically\" is off, so the URL's query is sent as written, and it \
              can't be sent that way. Write it percent-encoded, or turn the setting on in the \
              request's Settings tab."
         );
@@ -1972,6 +2041,62 @@ mod tests {
             .insert("settings".into(), serde_json::json!({ "encodeURL": true }));
         send(&doc).unwrap();
         assert_eq!(server.seen().target, "/s?q=a%20b&r=c+d");
+    }
+
+    #[test]
+    fn with_encode_url_off_a_path_the_parser_would_change_is_an_error() {
+        let server = TestServer::echo();
+        for path in ["/a{b}", "/a\\b", "/a/../b", "/a/./b", "/a^b"] {
+            let e = send(&encode_off(&format!("{}{path}", server.url), vec![]))
+                .unwrap_err()
+                .to_string();
+            assert!(e.contains("path is sent as written"), "{path}: {e}");
+            assert!(e.contains(path), "{path}: {e}");
+        }
+        assert_eq!(server.pending(), 0, "nothing changed is sent");
+        send(&encode_off(&format!("{}/a%7Bb%7D|", server.url), vec![])).unwrap();
+        assert_eq!(server.seen().target, "/a%7Bb%7D|");
+    }
+
+    #[test]
+    fn with_encode_url_off_a_non_ascii_host_is_sent_as_punycode() {
+        let url = send_url(&encode_off("https://b\u{fc}cher.example/s?q=1", vec![])).unwrap();
+        assert_eq!(url.host_str(), Some("xn--bcher-kva.example"));
+        assert_eq!(url.path(), "/s");
+    }
+
+    #[test]
+    fn a_row_is_carried_by_the_url_when_the_server_reads_it_the_same() {
+        let url = "https://x.test/?a=%zz%20b&c=d%20e&f=g+h";
+        let rows = [
+            kv("a", "%zz b", true),
+            kv("a", "%zz%20b", true),
+            kv("c", "d e", true),
+            kv("f", "g h", true),
+        ];
+        let added: Vec<&str> = params_to_add(url, &rows)
+            .iter()
+            .map(|p| p.value.as_str())
+            .collect();
+        assert_eq!(added, ["%zz b"]);
+    }
+
+    #[test]
+    fn the_query_api_key_replaces_a_key_with_invalid_encoding_only_as_written() {
+        let doc = |url: &str| RequestDoc {
+            url: url.into(),
+            auth: query_auth("k%zz", "v"),
+            ..RequestDoc::new_local("t")
+        };
+        // `k%zz` isn't valid percent-encoding, so it is compared as written.
+        assert_eq!(
+            send_query(&doc("https://x.test/?k%zz=1"), "https://x.test/?k%zz=1"),
+            "k%25zz=v"
+        );
+        assert_eq!(
+            send_query(&doc("https://x.test/?k%25zz=1"), "https://x.test/?k%25zz=1"),
+            "k%25zz=v"
+        );
     }
 
     // ----- Copy as cURL -----
