@@ -282,6 +282,8 @@ jobs:
       # a free port just before it starts; playwright.config.ts serves the
       # built UI there with --strictPort and never reuses a server in CI, so a
       # clash still fails loudly and no run can test another run's build.
+      # REQUARA_E2E_PORT is the UI preview only; dev/scripts/e2e-server.sh reads
+      # REQUARA_E2E_SERVER_PORT.
       - name: Pick a free port for this run
         run: |
           port=$(node -e 'const s = require("node:net").createServer(); s.listen(0, "localhost", () => { console.log(s.address().port); s.close(); });')
