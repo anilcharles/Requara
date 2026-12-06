@@ -528,6 +528,31 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any, max int64) (statu
 	return http.StatusBadRequest, "Invalid JSON: " + err.Error()
 }
 
+// trackBody makes r's body remember the error that ended its reading.
+func trackBody(r *http.Request) *bodyReader {
+	b := &bodyReader{r: r.Body}
+	r.Body = struct {
+		io.Reader
+		io.Closer
+	}{b, r.Body}
+	return b
+}
+
+// parseForm parses r's form. It returns 0, or the status and message to
+// answer with: those of bodyReadFailure for a form that did not arrive, and
+// 400 with the parser's message for one that arrived and is not a form.
+func parseForm(r *http.Request) (status int, msg string) {
+	body := trackBody(r)
+	err := r.ParseForm()
+	if err == nil {
+		return 0, ""
+	}
+	if body.err != nil {
+		return bodyReadFailure(r, body.err, "The form is too large")
+	}
+	return http.StatusBadRequest, "Invalid form: " + err.Error()
+}
+
 // bodyReadFailure is the answer to a body that could not be read: tooLarge
 // with 413 when it is over its limit, else a plain message, with err in the
 // log only.

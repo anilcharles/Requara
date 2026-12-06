@@ -274,8 +274,39 @@ func TestStalledBodyIsEnded(t *testing.T) {
 	if took < limit/2 {
 		t.Errorf("closed after %v, before the limit of %v", took, limit)
 	}
-	if !strings.HasPrefix(got, "HTTP/1.1 400") {
-		t.Errorf("answer %.200q, want a 400", got)
+	if !strings.HasPrefix(got, "HTTP/1.1 408") || !strings.HasSuffix(got, "\r\n\r\n"+bodyTooSlow+"\n") {
+		t.Errorf("answer %.300q, want a 408 saying %q", got, bodyTooSlow)
+	}
+	if strings.Contains(got, "127.0.0.1") || strings.Contains(got, "i/o timeout") {
+		t.Errorf("the answer shows the network error: %q", got)
+	}
+}
+
+// A body the connection closes on gets a plain 400; one that arrived and is
+// not JSON keeps the decoder's message.
+func TestBodyThatDoesNotDecode(t *testing.T) {
+	addr := serve(t, nil)
+	conn, err := net.Dial("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	fmt.Fprintf(conn, "POST /send HTTP/1.1\r\nHost: %s\r\nContent-Type: application/json\r\nX-Requara-Agent-Token: %s\r\nContent-Length: 1000\r\n\r\n{\"method\":", addr, pairing)
+	_ = conn.(*net.TCPConn).CloseWrite()
+	got, _ := untilClosed(t, conn, 5*time.Second)
+	if !strings.HasPrefix(got, "HTTP/1.1 400") || !strings.HasSuffix(got, "\r\n\r\n"+bodyCutShort+"\n") {
+		t.Errorf("answer %.300q, want a 400 saying %q", got, bodyCutShort)
+	}
+	if strings.Contains(got, "127.0.0.1") || strings.Contains(got, "EOF") {
+		t.Errorf("the answer shows the read error: %q", got)
+	}
+
+	req := httptest.NewRequest("POST", "/send", strings.NewReader(`{"method": nope}`))
+	req.Header.Set("X-Requara-Agent-Token", pairing)
+	rec := httptest.NewRecorder()
+	handler(pairing).ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest || !strings.HasPrefix(rec.Body.String(), "invalid character") {
+		t.Errorf("not JSON: %d %q, want 400 and the decoder's message", rec.Code, rec.Body)
 	}
 }
 

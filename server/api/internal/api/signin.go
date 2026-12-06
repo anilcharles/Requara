@@ -234,6 +234,12 @@ func (s *Server) samlMetadata(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) samlACS(w http.ResponseWriter, r *http.Request) {
+	// The form is read here, so that one that did not arrive is answered
+	// with a plain message; FinishSAML then finds it parsed.
+	if status, msg := parseForm(r); status != 0 {
+		s.signInFailed(w, r, nil, msg)
+		return
+	}
 	res, err := s.signin.FinishSAML(r, chi.URLParam(r, "id"))
 	if err != nil {
 		slog.Warn("SAML sign-in failed", "provider", chi.URLParam(r, "id"), "err", err)
@@ -351,8 +357,8 @@ func (s *Server) emailVerify(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusForbidden, "Sign-in links must be confirmed on "+s.cfg.FrontendURL)
 		return
 	}
-	if err := r.ParseForm(); err != nil {
-		httpError(w, http.StatusBadRequest, err.Error())
+	if status, msg := parseForm(r); status != 0 {
+		httpError(w, status, msg)
 		return
 	}
 	ctx := r.Context()

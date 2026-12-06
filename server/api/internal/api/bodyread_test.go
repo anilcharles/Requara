@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"regexp"
 	"strconv"
@@ -158,4 +160,81 @@ func TestStalledUploadIsAnswered408(t *testing.T) {
 		t.Errorf("status %d, body %s; want 408 and %q", status, body, bodyTooSlow)
 	}
 	noAddress(t, body)
+}
+
+// stalled sends a request whose headers promise 1000 bytes of body, then
+// only sent, and either stalls or (cut) closes its side of the connection.
+func stalled(t *testing.T, ts *httptest.Server, head, sent string, cut bool) (status int, header http.Header, body string) {
+	t.Helper()
+	conn, err := net.Dial("tcp", ts.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	fmt.Fprintf(conn, "%s\r\nHost: test\r\nContent-Length: 1000\r\n\r\n%s", head, sent)
+	if cut {
+		if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("no answer: %v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header, string(raw)
+}
+
+// The "Continue" form of an email sign-in link, over a real connection.
+func TestEmailVerifyFormThatDoesNotArrive(t *testing.T) {
+	e, _, _ := oneWorkspace(t)
+	ts := e.serve(func(c *http.Server) { c.ReadTimeout = 300 * time.Millisecond })
+	const head = "POST /auth/email/verify HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded"
+
+	status, _, body := stalled(t, ts, head, "token=a", false)
+	tooSlow(t, status, body)
+
+	status, _, body = stalled(t, ts, head, "token=a", true)
+	if want := `{"error":"` + bodyCutShort + `"}`; status != http.StatusBadRequest || strings.TrimSpace(body) != want {
+		t.Errorf("cut short: %d %s, want 400 %s", status, body, want)
+	}
+	noAddress(t, body)
+
+	// A form that arrived and is not one keeps the parser's message.
+	rec := e.call("", "POST", "/auth/email/verify", "token=%zz", asForm)
+	if rec.Code != http.StatusBadRequest || !strings.HasPrefix(errorOf(rec), "Invalid form: ") {
+		t.Errorf("bad form: %d %s", rec.Code, rec.Body)
+	}
+}
+
+// The identity provider's POST: every failure goes to the sign-in page.
+func TestSAMLFormThatDoesNotArrive(t *testing.T) {
+	e, _, _ := oneWorkspace(t)
+	ts := e.serve(func(c *http.Server) { c.ReadTimeout = 300 * time.Millisecond })
+	status, header, _ := stalled(t, ts, "POST /auth/saml/corp/acs HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded", "SAMLResponse=a", false)
+	to, err := url.Parse(header.Get("Location"))
+	if err != nil || status != http.StatusFound || to.Query().Get("error") != bodyTooSlow {
+		t.Errorf("status %d, Location %q; want a redirect to the sign-in page saying %q", status, header.Get("Location"), bodyTooSlow)
+	}
+	noAddress(t, to.RawQuery)
+}
+
+// An upload the connection closes on is not "too large".
+func TestUploadCutShort(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	ts := e.serve(nil)
+	head := "POST /api/apis/import HTTP/1.1\r\nAuthorization: Bearer " + owner + "\r\nContent-Type: multipart/form-data; boundary=xyz"
+	status, _, body := stalled(t, ts, head, "--xyz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.json\"\r\n\r\n{", true)
+	if want := `{"error":"` + bodyCutShort + `"}`; status != http.StatusBadRequest || strings.TrimSpace(body) != want {
+		t.Errorf("status %d, body %s; want 400 %s", status, body, want)
+	}
+	noAddress(t, body)
+
+	// Issue #149's case is left as it was: a whole body that is not a form.
+	rec := e.upload(owner, strings.NewReader("--xyz\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.json\"\r\n\r\n{"), "multipart/form-data; boundary=xyz")
+	if rec.Code != http.StatusBadRequest || errorOf(rec) != importTooLarge {
+		t.Errorf("malformed: %d %s, want 400 %q", rec.Code, rec.Body, importTooLarge)
+	}
 }
