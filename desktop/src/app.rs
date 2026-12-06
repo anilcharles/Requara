@@ -2379,8 +2379,8 @@ impl RequaraApp {
         filter_input = filter_input.prefix(icon(IconName::Funnel, 13., p.mute));
         v_flex()
             .w(px(tokens::size::SIDEBAR))
-            .h_full()
-            .flex_none()
+            .flex_1()
+            .min_h_0()
             // Design: the sidebar pads 10px; nav rows sit 33px apart (7px 8px, 2px gaps).
             .px(px(10.))
             .pb(px(8.))
@@ -4055,7 +4055,9 @@ impl Render for RequaraApp {
                     .child(brand)
                     .child(search_btn),
             )
-            .child(div().flex_1().min_h_0().child(sidebar_body))
+            // A flex column, so the sidebar body is bounded and its tree scrolls
+            // (a block wrapper let `h_full` grow to the tree's height).
+            .child(v_flex().flex_1().min_h_0().child(sidebar_body))
             // The foot: the update row when there is one, then the user row
             // (avatar and the account menu).
             .child(
