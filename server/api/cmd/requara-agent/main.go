@@ -159,13 +159,46 @@ func handler(token string) http.Handler {
 			return
 		}
 		var in sendIn
-		if err := json.NewDecoder(io.LimitReader(r.Body, maxBody*2)).Decode(&in); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
+		body := &bodyReader{r: r.Body}
+		if err := json.NewDecoder(io.LimitReader(body, maxBody*2)).Decode(&in); err != nil {
+			status, msg := http.StatusBadRequest, err.Error()
+			if body.err != nil {
+				// The body did not arrive: a plain answer, and the network
+				// error (which names addresses) in the log only.
+				status, msg = http.StatusBadRequest, bodyCutShort
+				var timeout interface{ Timeout() bool }
+				if errors.Is(body.err, os.ErrDeadlineExceeded) || errors.As(body.err, &timeout) && timeout.Timeout() {
+					status, msg = http.StatusRequestTimeout, bodyTooSlow
+				}
+				log.Printf("request body not read: %v", body.err)
+			}
+			http.Error(w, msg, status)
 			return
 		}
 		_ = json.NewEncoder(w).Encode(send(in))
 	})
 	return mux
+}
+
+// The answers to a body that could not be read, as the server words them.
+const (
+	bodyTooSlow  = "The request took too long to arrive"
+	bodyCutShort = "The request was cut short before all of it arrived"
+)
+
+// bodyReader remembers the error that ended the reading of a body, so a body
+// that did not arrive can be told from one that arrived and is not JSON.
+type bodyReader struct {
+	r   io.Reader
+	err error
+}
+
+func (b *bodyReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err != nil && err != io.EOF {
+		b.err = err
+	}
+	return n, err
 }
 
 // cors lets any page talk to the agent; only paired pages (with the token) can send.

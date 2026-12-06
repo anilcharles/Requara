@@ -1,6 +1,6 @@
 // The code snippet for a request, in each language.
 import type { Page } from "@playwright/test";
-import { addRow, editorText, expect, newRequest, openApp, openRequestTab, send, squash, TARGET, test } from "./support/app";
+import { addRow, editorText, expect, fixture, newRequest, openApp, openImport, openRequestTab, send, squash, TARGET, test, urlBox } from "./support/app";
 
 // Found by role alone, then checked by its title: in Playwright's Firefox, reading the editor's
 // lines through a dialog that is looked up by its name crashes the page.
@@ -168,4 +168,54 @@ test("with Encode URL off, the snippet shows the query as written, as it is sent
     await dialog.getByRole("tab", { name, exact: true }).click();
     await has(text);
   }
+});
+
+test("Copy as cURL copies the cURL snippet: Params, auth and body included", async ({ page }) => {
+  // #192: the menu item built its own command, from the URL box, the headers and the body only.
+  // What the app copies is recorded on its way to the clipboard (reading the clipboard back
+  // needs a permission Firefox doesn't have).
+  await page.addInitScript(() => {
+    const copied: string[] = [];
+    (window as unknown as { copied: string[] }).copied = copied;
+    const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+    navigator.clipboard.writeText = (text: string) => {
+      copied.push(text);
+      return write(text).catch(() => undefined);
+    };
+  });
+  const copied = () => page.evaluate(() => (window as unknown as { copied: string[] }).copied);
+
+  await openApp(page);
+  const importing = await openImport(page);
+  await importing.getByRole("tab", { name: "cURL command" }).click();
+  await importing.getByRole("textbox").fill(fixture("create-user.curl.txt"));
+  await importing.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(importing).toBeHidden();
+  await expect(urlBox(page)).toHaveValue(`${TARGET}/v1/users`);
+  await openRequestTab(page, "Params");
+  await addRow(page, "filter", "a b");
+  await openRequestTab(page, "Auth");
+  // An imported command has no auth of its own.
+  await page.getByRole("button", { name: "No auth", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Bearer token", exact: true }).click();
+  await page.getByPlaceholder("{{token}}").fill("{{token}}");
+
+  await page.getByRole("button", { name: "More request actions" }).click();
+  await page.getByRole("menuitem", { name: "Copy as cURL" }).click();
+  await expect(page.getByText("Copied. Variables are left as {{name}}.")).toBeVisible();
+
+  await openSnippet(page);
+  const dialog = snippetDialog(page);
+  await expect(dialog.getByRole("tab", { name: "cURL", exact: true })).toHaveAttribute("aria-selected", "true");
+  await dialog.getByRole("button", { name: "Copy", exact: true }).click();
+  await expect.poll(async () => (await copied()).length).toBe(2);
+
+  const [fromMenu, fromDialog] = await copied();
+  expect(fromMenu).toBe(fromDialog);
+  expect(squash(fromMenu)).toBe(squash(await editorText(dialog)));
+  expect(fromMenu).toContain(`curl -X POST '${TARGET}/v1/users?notify=true&filter=a+b' \\\n`);
+  expect(fromMenu).toContain("  -H 'X-Trace: e2e-curl' \\\n");
+  expect(fromMenu).toContain("  -H 'Authorization: Bearer {{token}}' \\\n");
+  expect(fromMenu).toContain("  --data-raw '{");
+  expect(fromMenu).toContain("Katherine Johnson");
 });

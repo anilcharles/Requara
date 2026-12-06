@@ -276,11 +276,25 @@ func (s *Server) scimGetUser(w http.ResponseWriter, r *http.Request) {
 
 func readSCIM(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
 	var in map[string]any
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
-		scimError(w, http.StatusBadRequest, "invalidSyntax", "Invalid JSON: "+err.Error())
+	if !decodeSCIM(w, r, &in) {
 		return nil, false
 	}
 	return in, true
+}
+
+// decodeSCIM decodes a SCIM body of at most 1 MB, and answers what does not
+// decode in SCIM's error shape (see decodeBody for the statuses).
+func decodeSCIM(w http.ResponseWriter, r *http.Request, v any) bool {
+	status, msg := decodeBody(w, r, v, 1<<20)
+	switch status {
+	case 0:
+		return true
+	case http.StatusBadRequest:
+		scimError(w, status, "invalidSyntax", msg)
+	default:
+		scimError(w, status, "", msg)
+	}
+	return false
 }
 
 func (s *Server) scimCreateUser(w http.ResponseWriter, r *http.Request) {
@@ -374,8 +388,7 @@ func (s *Server) scimPatchUser(w http.ResponseWriter, r *http.Request) {
 			Value any    `json:"value"`
 		} `json:"Operations"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&in); err != nil {
-		scimError(w, http.StatusBadRequest, "invalidSyntax", "Invalid JSON: "+err.Error())
+	if !decodeSCIM(w, r, &in) {
 		return
 	}
 	u := before

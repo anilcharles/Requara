@@ -60,7 +60,7 @@ func slowCreate(t *testing.T, ts *httptest.Server, token string, length int) net
 
 // endedBy reads the server's answer, then waits for the server to close the
 // connection; it fails if that takes longer than limit.
-func endedBy(t *testing.T, conn net.Conn, limit time.Duration) int {
+func endedBy(t *testing.T, conn net.Conn, limit time.Duration) (status int, body string) {
 	t.Helper()
 	_ = conn.SetReadDeadline(time.Now().Add(limit))
 	br := bufio.NewReader(conn)
@@ -68,12 +68,25 @@ func endedBy(t *testing.T, conn net.Conn, limit time.Duration) int {
 	if err != nil {
 		t.Fatalf("no answer within %s: %v", limit, err)
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
+	raw, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if _, err := br.ReadByte(); err != io.EOF {
 		t.Fatalf("the server kept the connection open (read: %v)", err)
 	}
-	return resp.StatusCode
+	return resp.StatusCode, string(raw)
+}
+
+// tooSlow checks the answer to a body that did not arrive in time: 408, the
+// plain message in httpError's shape, and nothing of the network error.
+func tooSlow(t *testing.T, status int, body string) {
+	t.Helper()
+	if status != http.StatusRequestTimeout {
+		t.Errorf("status %d, want 408; body: %s", status, body)
+	}
+	if want := `{"error":"` + bodyTooSlow + `"}`; strings.TrimSpace(body) != want {
+		t.Errorf("body %s, want %s", body, want)
+	}
+	noAddress(t, body)
 }
 
 func TestBodyThatStallsIsEndedByTheServer(t *testing.T) {
@@ -83,9 +96,8 @@ func TestBodyThatStallsIsEndedByTheServer(t *testing.T) {
 	t.Run("stops after a few bytes", func(t *testing.T) {
 		conn := slowCreate(t, ts, owner, 1000)
 		fmt.Fprint(conn, `{"name":"`) // and then nothing
-		if status := endedBy(t, conn, 5*time.Second); status != http.StatusBadRequest {
-			t.Errorf("status %d, want 400", status)
-		}
+		status, body := endedBy(t, conn, 5*time.Second)
+		tooSlow(t, status, body)
 	})
 	t.Run("trickles a byte at a time", func(t *testing.T) {
 		conn := slowCreate(t, ts, owner, 1000)
@@ -104,14 +116,13 @@ func TestBodyThatStallsIsEndedByTheServer(t *testing.T) {
 				}
 			}
 		}()
-		if status := endedBy(t, conn, 5*time.Second); status != http.StatusBadRequest {
-			t.Errorf("status %d, want 400", status)
-		}
+		status, body := endedBy(t, conn, 5*time.Second)
+		tooSlow(t, status, body)
 	})
 	// Refused before the body is read: the server must not wait for the rest.
 	t.Run("not signed in", func(t *testing.T) {
 		conn := slowCreate(t, ts, "nobody", 1000)
-		if status := endedBy(t, conn, 5*time.Second); status != http.StatusUnauthorized {
+		if status, _ := endedBy(t, conn, 5*time.Second); status != http.StatusUnauthorized {
 			t.Errorf("status %d, want 401", status)
 		}
 	})
@@ -130,7 +141,7 @@ func TestIdleConnectionIsClosed(t *testing.T) {
 	}
 	defer conn.Close()
 	fmt.Fprint(conn, "GET /healthz HTTP/1.1\r\nHost: test\r\n\r\n")
-	if status := endedBy(t, conn, 5*time.Second); status != http.StatusOK {
+	if status, _ := endedBy(t, conn, 5*time.Second); status != http.StatusOK {
 		t.Errorf("status %d, want 200", status)
 	}
 }
