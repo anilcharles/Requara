@@ -88,7 +88,9 @@ spec:
             - name: REQUARA_ADMIN_EMAILS_FILE
               value: /run/secrets/requara/admins
             # Backup before an upgrade migrates the database: file (pg_dump
-            # into the requara-backups volume), database or off.
+            # into the requara-backups volume), database, s3 (set
+            # REQUARA_BACKUP_S3_*; keys in OpenBao secret/requara/prod/backup)
+            # or off.
             - { name: REQUARA_BACKUP_METHOD, value: file }
             - { name: REQUARA_BACKUP_DIR, value: /var/lib/requara/backups }
             - { name: REQUARA_BACKUP_KEEP, value: "5" }

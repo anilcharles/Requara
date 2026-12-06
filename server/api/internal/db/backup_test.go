@@ -231,14 +231,14 @@ func TestFailedFileBackupStopsMigration(t *testing.T) {
 }
 
 func TestBackupOffMigratesWithoutBackup(t *testing.T) {
-	b, err := db.NewBackup(db.BackupOff, "", 5)
+	b, err := db.NewBackup(db.BackupOff, "", 5, db.S3Settings{})
 	if err != nil || b != nil {
 		t.Fatalf("off: %v, %v", b, err)
 	}
-	if _, err := db.NewBackup("s3", "/x", 5); err == nil {
+	if _, err := db.NewBackup("ftp", "/x", 5, db.S3Settings{}); err == nil {
 		t.Error("an unknown method should be refused")
 	}
-	if _, err := db.NewBackup(db.BackupFile, "", 5); err == nil {
+	if _, err := db.NewBackup(db.BackupFile, "", 5, db.S3Settings{}); err == nil {
 		t.Error("file without a directory should be refused")
 	}
 	latest, _ := db.LatestVersion()

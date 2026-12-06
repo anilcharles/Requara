@@ -31,3 +31,17 @@ func TestBackupKeep(t *testing.T) {
 		}
 	}
 }
+
+func TestBackupS3Settings(t *testing.T) {
+	vars := map[string]string{
+		"REQUARA_BACKUP_S3_ENDPOINT": " http://seaweedfs:8333 ", "REQUARA_BACKUP_S3_REGION": "us-east-1",
+		"REQUARA_BACKUP_S3_BUCKET": "backups", "REQUARA_BACKUP_S3_PREFIX": "requara/", "REQUARA_BACKUP_S3_PATH_STYLE": "true",
+	}
+	s := backupS3Settings(func(k string) string { return vars[k] })
+	if s.Endpoint != "http://seaweedfs:8333" || s.Region != "us-east-1" || s.Bucket != "backups" || s.Prefix != "requara/" || !s.PathStyle {
+		t.Errorf("got %+v", s)
+	}
+	if s.AccessKey != "" || s.SecretKey != "" {
+		t.Error("keys must come from OpenBao, not the environment")
+	}
+}

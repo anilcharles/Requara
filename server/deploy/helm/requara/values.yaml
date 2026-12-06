@@ -36,12 +36,21 @@ smtp:
 
 # Backup before an upgrade migrates the database (REQUARA_BACKUP_METHOD):
 # file (pg_dump into a PersistentVolumeClaim), database (a copy on the
-# Postgres server) or off. See server/deploy/README.md.
+# Postgres server), s3 (pg_dump streamed to object storage) or off. See
+# server/deploy/README.md.
 backup:
   method: file
   # File backups to keep (REQUARA_BACKUP_KEEP); older ones are deleted after
   # a new backup succeeds. 0 keeps them all.
   keep: 5
+  # For method s3. The keys are read from OpenBao
+  # secret/requara/prod/backup (access_key, secret_key), not from values.
+  s3:
+    endpoint: ""          # e.g. https://s3.eu-west-1.amazonaws.com
+    region: ""            # empty: the key also needs s3:GetBucketLocation
+    bucket: ""
+    prefix: ""            # e.g. requara/
+    pathStyle: false      # true for SeaweedFS
   persistence:
     size: 5Gi
     storageClass: ""      # default storage class when empty

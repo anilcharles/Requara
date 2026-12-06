@@ -18,6 +18,13 @@ data:
   REQUARA_BACKUP_METHOD: {{ .Values.backup.method | quote }}
   REQUARA_BACKUP_DIR: /var/lib/requara/backups
   REQUARA_BACKUP_KEEP: {{ .Values.backup.keep | quote }}
+  {{- if eq .Values.backup.method "s3" }}
+  REQUARA_BACKUP_S3_ENDPOINT: {{ required "backup.s3.endpoint is required for the s3 backup method" .Values.backup.s3.endpoint | quote }}
+  REQUARA_BACKUP_S3_REGION: {{ .Values.backup.s3.region | quote }}
+  REQUARA_BACKUP_S3_BUCKET: {{ required "backup.s3.bucket is required for the s3 backup method" .Values.backup.s3.bucket | quote }}
+  REQUARA_BACKUP_S3_PREFIX: {{ .Values.backup.s3.prefix | quote }}
+  REQUARA_BACKUP_S3_PATH_STYLE: {{ .Values.backup.s3.pathStyle | quote }}
+  {{- end }}
   {{- range $k, $v := .Values.auth.env }}
   {{ $k }}: {{ $v | quote }}
   {{- end }}
@@ -58,7 +65,7 @@ spec:
       labels: {{- include "requara.selector" . | nindent 8 }}
       annotations:
         # Restart when the settings change.
-        checksum/config: {{ printf "%v%v%v%v%v" .Values.auth .Values.extraEnv .Values.url .Values.admins .Values.backup.method | sha256sum }}
+        checksum/config: {{ printf "%v%v%v%v%v" .Values.auth .Values.extraEnv .Values.url .Values.admins .Values.backup | sha256sum }}
     spec:
       securityContext:
         runAsNonRoot: true
