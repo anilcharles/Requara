@@ -63,13 +63,17 @@ The interface is set in Plus Jakarta Sans, and code (URLs, bodies, JSON) in JetB
 ## Develop
 
 ```sh
-./dev/scripts/dev-up.sh                        # Postgres, Keycloak, OpenBao (dev mode), S3, Mailpit
+./dev/scripts/dev-up.sh                        # Postgres, Keycloak, OpenBao, S3, Mailpit
 (cd server/api && go run ./cmd/requara)         # API on :8080
 (cd server/web && npm install && npm run dev)  # web UI on http://localhost:5173
 (cd desktop && cargo run)                      # desktop app; works locally, or sign in via http://localhost:5173
 ```
 
 Sign in as `alex.chen` / `requara-dev`. Stop everything with `./dev/scripts/dev-down.sh`.
+
+The dev OpenBao keeps its data in `.dev/openbao/` (ignored by Git, with its unseal key next to it), and `dev-up.sh` unseals it. So the keys that encrypt each workspace's environment secrets survive a restart of OpenBao or of the Mac; the root token is still `root`. If an OpenBao from before this is still running in memory, the next `dev-up.sh` moves its keys over and restarts it once; restart the API afterwards.
+
+To reset the dev OpenBao: `./dev/scripts/dev-down.sh && rm -rf .dev/openbao`, then `dev-up.sh` again. Secrets already saved in workspaces can't be decrypted after that (sending says "Couldn't decrypt …"): re-enter them in Environments. The same goes for secrets saved before an earlier in-memory restart.
 
 The web UI's unit tests (Vitest) run with `cd server/web && npm test`.
 

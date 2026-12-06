@@ -1,7 +1,7 @@
 # Local infrastructure for Requara development.
 # Keycloak here is only the local test identity provider: Requara itself works
 # with any OpenID Connect provider (see server/deploy/README.md).
-# OpenBao runs on the host in dev mode (see scripts/dev-up.sh) so it can reach
+# OpenBao runs on the host (see scripts/bao-up.sh) so it can reach
 # Keycloak at the same issuer URL the browser uses (http://localhost:8081).
 name: requara
 
