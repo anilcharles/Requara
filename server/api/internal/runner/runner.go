@@ -396,6 +396,12 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 				return res
 			}
 		} else if k := Substitute(s.Auth.Key, vars); k != "" {
+			// A name still holding {{var}} means the variable isn't set; say
+			// so rather than let net/http reject the header name.
+			if m := varRe.FindStringSubmatch(k); m != nil {
+				res.Error = fmt.Sprintf("variable %q is not set", m[1])
+				return res
+			}
 			// No name, no header: net/http would refuse the whole request, and
 			// the code snippet leaves the header out too.
 			req.Headers[k] = Substitute(s.Auth.Value, vars)
