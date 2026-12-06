@@ -923,7 +923,18 @@ fn run(cmd: &mut Command, what: &str) -> Result<()> {
         .with_context(|| format!("couldn't run {what}"))?;
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr);
-        bail!("{what} failed: {}", err.trim());
+        let err = err.trim();
+        let said = if err.is_empty() {
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        } else {
+            err.to_string()
+        };
+        let said = if said.is_empty() {
+            "no output".into()
+        } else {
+            said
+        };
+        bail!("{what} failed ({}): {said}", out.status);
     }
     Ok(())
 }
@@ -2514,9 +2525,12 @@ mod tests {
             assert!(Path::new(tool).is_file(), "{tool}");
         }
         let dir = scratch("nocodesign");
-        adhoc_app(&dir.join("src/Requara.app"), "9.9.9");
+        // Every case here is refused before the image is opened, so a
+        // placeholder stands in for it: no hdiutil run, which stalls under
+        // load. Installing a real image is covered by
+        // an_adhoc_image_replaces_an_adhoc_install.
         let dmg = dir.join("Requara_9.9.9_aarch64.dmg");
-        disk_image(&dir.join("src"), &dmg);
+        fs::write(&dmg, b"not a disk image").unwrap();
         let target = dir.join("apps/Requara.app");
         adhoc_app(&target, "0.1.0");
         let before = snapshot(&target);
@@ -2541,11 +2555,24 @@ mod tests {
         let e = install_dmg_using(&dmg, &target, "/usr/bin/false").unwrap_err();
         assert!(format!("{e:#}").contains("codesign failed"), "{e:#}");
         assert!(snapshot(&target) == before, "the installed copy changed");
-
-        // With the real one, the same image goes in.
-        install_dmg_using(&dmg, &target, CODESIGN).unwrap();
-        assert!(snapshot(&target) != before);
+        assert!(!dmg.with_extension("mount").exists(), "nothing was mounted");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A failed tool always says why: exit status, and its output or "no output".
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_command_says_why() {
+        let e = run(&mut Command::new("/usr/bin/false"), "the step").unwrap_err();
+        let e = format!("{e:#}");
+        assert!(e.starts_with("the step failed (exit status: 1)"), "{e}");
+        assert!(e.ends_with("no output"), "{e}");
+        let e = run(
+            Command::new("/bin/sh").args(["-c", "echo nope >&2; exit 3"]),
+            "the step",
+        )
+        .unwrap_err();
+        assert!(format!("{e:#}").contains("(exit status: 3): nope"), "{e:#}");
     }
 
     /// Finding 11, macOS: an app in the image that is a link is not followed.
