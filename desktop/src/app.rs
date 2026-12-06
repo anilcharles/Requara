@@ -4036,7 +4036,7 @@ impl Render for RequaraApp {
                 // The "New workspace" dialog; "new-workspace:<name>" types a name,
                 // "new-workspace-error:<name>" also shows the server refusing it.
                 d if d.starts_with("new-workspace") => self.shot_new_workspace(d, window, cx),
-                _ => {}
+                other => self.shot_extra_dialog(other, window, cx),
             }
         }
         // On every frame: the workspaces arrive after the menu has opened.

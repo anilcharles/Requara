@@ -795,7 +795,11 @@ pub fn menu_sep(p: &Pal) -> Div {
 pub fn dialog(width: f32, p: &Pal) -> Div {
     gpui_kit::component::v_flex()
         .w(px(width))
-        .max_h(relative(0.76))
+        // A flex item of its [`dialog_slot`], so it shrinks to the slot's
+        // maximum height; the parts that scroll give way, so the title and
+        // the buttons stay inside the box.
+        .min_h_0()
+        .overflow_hidden()
         .p(px(18.))
         .pt(px(16.))
         .gap(px(12.))
@@ -810,16 +814,29 @@ pub fn dialog(width: f32, p: &Pal) -> Div {
 }
 
 /// The full-window layer a dialog sits on; clicking outside it calls `on_close`.
-pub fn overlay(id: impl Into<ElementId>, top: f32, p: &Pal) -> Stateful<Div> {
+/// Its dialog goes in a [`dialog_slot`].
+pub fn overlay(id: impl Into<ElementId>, p: &Pal) -> Stateful<Div> {
     let _ = p;
     gpui_kit::component::v_flex()
         .id(id)
         .absolute()
         .inset_0()
         .items_center()
-        .pt(px(top))
         .bg(black().opacity(0.55))
         .occlude()
+}
+
+/// What holds a [`dialog`] on its [`overlay`]: `top` pixels down and at
+/// most 76% of the window tall, like the web's `max-height: 76vh`. Its height
+/// is definite, so the dialog's own maximum height resolves against it.
+pub fn dialog_slot(top: f32) -> Div {
+    div()
+        .mt(px(top))
+        .flex()
+        .flex_col()
+        .items_center()
+        .max_h(relative(0.76))
+        .min_h_0()
 }
 
 /// A dialog title row with a close button.
