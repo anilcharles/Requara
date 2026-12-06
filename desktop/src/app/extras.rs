@@ -1874,15 +1874,9 @@ fn dq(s: &str) -> String {
 
 /// URL with the enabled params, headers (with auth) and the body to send.
 fn parts(r: &RequestDoc) -> (String, Vec<(String, String)>, String) {
-    let qs: Vec<String> = crate::local::params_to_add(&r.url, &r.params)
-        .into_iter()
-        .map(|p| format!("{}={}", urlencode(&p.key), urlencode(&p.value)))
-        .collect();
-    let join = |url: &str| if url.contains('?') { '&' } else { '?' };
-    let mut url = r.url.clone();
-    if !qs.is_empty() {
-        url = format!("{url}{}{}", join(&url), qs.join("&"));
-    }
+    // The same URL as Copy as cURL: the query that is sent, before the
+    // fragment, following "Encode URL automatically", variables left readable.
+    let url = crate::local::url_as_shown(r);
     let mut headers: Vec<(String, String)> = r
         .headers
         .iter()
@@ -1900,17 +1894,9 @@ fn parts(r: &RequestDoc) -> (String, Vec<(String, String)>, String) {
                 if a.password.is_empty() { "" } else { "…" }
             ),
         )),
-        "apikey" if !a.key.is_empty() => {
-            if a.location == "query" {
-                url = format!(
-                    "{url}{}{}={}",
-                    join(&url),
-                    urlencode(&a.key),
-                    urlencode(&a.value)
-                );
-            } else {
-                headers.push((a.key.clone(), a.value.clone()));
-            }
+        // A key that goes in the query is already in `url`.
+        "apikey" if !a.key.is_empty() && a.location != "query" => {
+            headers.push((a.key.clone(), a.value.clone()));
         }
         _ => {}
     }
@@ -1934,12 +1920,6 @@ fn parts(r: &RequestDoc) -> (String, Vec<(String, String)>, String) {
         }
     }
     (url, headers, body)
-}
-
-fn urlencode(s: &str) -> String {
-    url::form_urlencoded::byte_serialize(s.as_bytes())
-        .collect::<String>()
-        .replace('+', "%20")
 }
 
 /// The request as code in `lang`. {{variables}} are left as they are.
@@ -2102,7 +2082,7 @@ mod tests {
     fn curl_has_params_auth_and_body_but_not_disabled_headers() {
         let s = snippet(&doc(), Lang::Curl);
         assert!(
-            s.starts_with("curl -X POST '{{base_url}}/v2/charges?expand=customer%20id'"),
+            s.starts_with("curl -X POST '{{base_url}}/v2/charges?expand=customer+id'"),
             "{s}"
         );
         assert!(s.contains("-H 'Authorization: Bearer {{secret_key}}'"));
@@ -2177,6 +2157,135 @@ mod tests {
         );
     }
 
+    /// The URL the cURL snippet shows.
+    fn shown(d: &RequestDoc) -> String {
+        let s = snippet(d, Lang::Curl);
+        let first = s.lines().next().unwrap().trim_end_matches(" \\");
+        first
+            .strip_prefix(&format!("curl -X {} '", d.method.to_uppercase()))
+            .and_then(|u| u.strip_suffix('\''))
+            .unwrap_or_else(|| panic!("{s}"))
+            .to_string()
+    }
+
+    fn row(key: &str, value: &str) -> Kv {
+        Kv {
+            key: key.into(),
+            value: value.into(),
+            enabled: true,
+            ..Default::default()
+        }
+    }
+
+    /// GET `url` with `rows` and, if given, a query API key.
+    fn get(url: &str, rows: Vec<Kv>, key: Option<(&str, &str)>, encode: bool) -> RequestDoc {
+        let mut d = RequestDoc::new_local("t");
+        d.url = url.into();
+        d.params = rows;
+        if let Some((k, v)) = key {
+            d.auth.kind = "apikey".into();
+            d.auth.location = "query".into();
+            d.auth.key = k.into();
+            d.auth.value = v.into();
+        }
+        if !encode {
+            d.extra
+                .insert("settings".into(), serde_json::json!({ "encodeURL": false }));
+        }
+        d
+    }
+
+    /// Issue #112: the query API key is in the query once, before the
+    /// fragment: in place of a typed one, of one from a Params row, or added.
+    #[test]
+    fn the_query_api_key_is_in_the_query_once_before_the_fragment() {
+        let key = Some(("api_key", "new"));
+        for encode in [true, false] {
+            for (url, rows, want) in [
+                // The key is typed in the URL.
+                (
+                    "https://x.test/items?api_key=old&a=1",
+                    vec![],
+                    "https://x.test/items?api_key=new&a=1",
+                ),
+                // The key is a Params row.
+                (
+                    "https://x.test/items",
+                    vec![row("api_key", "old"), row("a", "1")],
+                    "https://x.test/items?api_key=new&a=1",
+                ),
+                // The key is nowhere else.
+                (
+                    "https://x.test/items?a=1",
+                    vec![],
+                    "https://x.test/items?a=1&api_key=new",
+                ),
+                // The URL has a fragment, with and without a query.
+                (
+                    "https://x.test/items?api_key=old#top",
+                    vec![row("q", "1")],
+                    "https://x.test/items?api_key=new&q=1#top",
+                ),
+                (
+                    "https://x.test/items#top",
+                    vec![row("q", "1")],
+                    "https://x.test/items?q=1&api_key=new#top",
+                ),
+            ] {
+                assert_eq!(shown(&get(url, rows, key, encode)), want, "{url} {encode}");
+            }
+        }
+    }
+
+    #[test]
+    fn params_rows_go_before_the_fragment_without_an_api_key() {
+        let d = get("https://x.test/items#top", vec![row("q", "1")], None, true);
+        assert_eq!(shown(&d), "https://x.test/items?q=1#top");
+    }
+
+    /// Issue #112: the snippet follows "Encode URL automatically" like the send.
+    #[test]
+    fn the_query_follows_the_encode_url_setting() {
+        let rows = || vec![row("q", "a b"), row("r", "c%20d")];
+        let on = get("https://x.test/items", rows(), None, true);
+        assert_eq!(shown(&on), "https://x.test/items?q=a+b&r=c%2520d");
+        let off = get("https://x.test/items", rows(), None, false);
+        assert_eq!(shown(&off), "https://x.test/items?q=a b&r=c%20d");
+    }
+
+    /// Issue #112: a `{{name}}` in a row or in the query API key stays readable.
+    #[test]
+    fn variables_in_the_query_stay_readable() {
+        for encode in [true, false] {
+            let d = get(
+                "{{base_url}}/items",
+                vec![row("q", "{{term}}")],
+                Some(("api_key", "{{token}}")),
+                encode,
+            );
+            assert_eq!(shown(&d), "{{base_url}}/items?q={{term}}&api_key={{token}}");
+        }
+    }
+
+    #[test]
+    fn every_language_shows_the_same_url() {
+        let d = get(
+            "https://x.test/items?api_key=old#top",
+            vec![row("q", "a b")],
+            Some(("api_key", "{{token}}")),
+            true,
+        );
+        for l in Lang::ALL {
+            let s = snippet(&d, l);
+            assert!(
+                s.contains("https://x.test/items?api_key={{token}}&q=a+b#top"),
+                "{}: {s}",
+                l.label()
+            );
+            assert!(!s.contains("old"), "{}: {s}", l.label());
+        }
+    }
+
     // ----- one snippet per language, whole -----
 
     /// POST with a param, an enabled and a disabled header, bearer auth and a JSON body.
@@ -2202,7 +2311,7 @@ mod tests {
         d
     }
 
-    const URL: &str = "{{base_url}}/v2/charges?expand=customer%20id";
+    const URL: &str = "{{base_url}}/v2/charges?expand=customer+id";
 
     #[test]
     fn curl_snippet() {
@@ -2381,7 +2490,7 @@ mod tests {
         d.url = "https://x.test/ping?x=1".into();
         assert_eq!(
             headers_of(&d),
-            "curl -X GET 'https://x.test/ping?x=1&X-API-Key=a%20b'"
+            "curl -X GET 'https://x.test/ping?x=1&X-API-Key=a+b'"
         );
         // No key name: nothing is added.
         d.auth.key.clear();
