@@ -11,6 +11,7 @@
 
 use std::io::{Read as _, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -101,21 +102,10 @@ const MAX_ERROR_CHARS: usize = 300;
 /// other line (another method, another path, a target that isn't a path,
 /// missing or extra words) is `Other`.
 fn parse_callback(request_line: &str) -> Callback {
-    let mut words = request_line.split_ascii_whitespace();
-    let (Some("GET"), Some(target), Some("HTTP/1.1" | "HTTP/1.0"), None) =
-        (words.next(), words.next(), words.next(), words.next())
-    else {
+    let Some(query) = callback_query(request_line) else {
         return Callback::Other;
     };
-    let (path, query) = target.split_once('?').unwrap_or((target, ""));
-    if path != "/callback" {
-        return Callback::Other;
-    }
-    let param = |k: &str| {
-        url::form_urlencoded::parse(query.as_bytes())
-            .find(|(name, _)| name == k)
-            .map(|(_, v)| v.into_owned())
-    };
+    let param = |k: &str| query_param(query, k);
     match param("code") {
         Some(code) => Callback::Code(code),
         None => Callback::Failed(match param("error") {
@@ -123,6 +113,64 @@ fn parse_callback(request_line: &str) -> Callback {
             _ => "The server didn't send a sign-in code.".into(),
         }),
     }
+}
+
+/// The query of a `GET /callback` over HTTP/1.x; `None` for any other line.
+fn callback_query(request_line: &str) -> Option<&str> {
+    let mut words = request_line.split_ascii_whitespace();
+    let (Some("GET"), Some(target), Some("HTTP/1.1" | "HTTP/1.0"), None) =
+        (words.next(), words.next(), words.next(), words.next())
+    else {
+        return None;
+    };
+    let (path, query) = target.split_once('?').unwrap_or((target, ""));
+    (path == "/callback").then_some(query)
+}
+
+fn query_param(query: &str, k: &str) -> Option<String> {
+    url::form_urlencoded::parse(query.as_bytes())
+        .find(|(name, _)| name == k)
+        .map(|(_, v)| v.into_owned())
+}
+
+/// An identity provider's redirect after an OAuth 2.0 sign-in (RFC 6749,
+/// section 4.1.2). Only a callback that carries `state` counts: anything on
+/// this computer can call the port, so a request without it is ignored.
+fn parse_provider_callback(request_line: &str, state: &str) -> Callback {
+    let Some(query) = callback_query(request_line) else {
+        return Callback::Other;
+    };
+    let param = |k: &str| query_param(query, k);
+    if param("state").as_deref() != Some(state) {
+        return Callback::Other;
+    }
+    match (param("code"), param("error")) {
+        (Some(code), _) if !code.is_empty() => Callback::Code(code),
+        (_, Some(error)) if !error.trim().is_empty() => {
+            let text = match param("error_description") {
+                Some(d) if !d.trim().is_empty() => format!("{error}: {d}"),
+                _ => error,
+            };
+            Callback::Failed(format!("Sign-in failed: {}", shown_error(&text)))
+        }
+        _ => Callback::Failed("The sign-in page didn't send a code.".into()),
+    }
+}
+
+/// Waits for the identity provider to send the browser back to the local
+/// port with the code for `state`, for at most five minutes.
+pub(crate) fn wait_for_provider_code(
+    listener: &TcpListener,
+    state: &str,
+    cancel: &AtomicBool,
+) -> Result<String> {
+    wait_within(
+        listener,
+        SIGN_IN_TIMEOUT,
+        REQUEST_LINE_TIMEOUT,
+        &|line| parse_provider_callback(line, state),
+        Some(cancel),
+    )
 }
 
 /// The callback's error text as the app shows it: one line, of limited
@@ -155,12 +203,25 @@ fn wait_for_code_within(
     sign_in: Duration,
     request_line: Duration,
 ) -> Result<String> {
+    wait_within(listener, sign_in, request_line, &parse_callback, None)
+}
+
+fn wait_within(
+    listener: &TcpListener,
+    sign_in: Duration,
+    request_line: Duration,
+    parse: &dyn Fn(&str) -> Callback,
+    cancel: Option<&AtomicBool>,
+) -> Result<String> {
     listener.set_nonblocking(true)?;
     let deadline = Instant::now() + sign_in;
     loop {
+        if cancel.is_some_and(|c| c.load(Ordering::Relaxed)) {
+            bail!("Sign-in cancelled");
+        }
         match listener.accept() {
             Ok((stream, _)) => {
-                if let Some(result) = handle(stream, Instant::now() + request_line) {
+                if let Some(result) = handle(stream, Instant::now() + request_line, parse) {
                     return result;
                 }
             }
@@ -179,14 +240,18 @@ fn wait_for_code_within(
 /// code or the error the server sent), `None` for anything else: a favicon,
 /// a connection that sends nothing, closes early or is too slow, a line that
 /// isn't an HTTP request. Those never end the sign-in; it keeps waiting.
-fn handle(mut stream: TcpStream, line_deadline: Instant) -> Option<Result<String>> {
+fn handle(
+    mut stream: TcpStream,
+    line_deadline: Instant,
+    parse: &dyn Fn(&str) -> Callback,
+) -> Option<Result<String>> {
     let Some(line) = read_request_line(&stream, line_deadline) else {
         let _ = respond(&mut stream, "404 Not Found", "Not found");
         return None;
     };
     // The answer page is a courtesy: if the browser already went away, the
     // callback still counts.
-    match parse_callback(&line) {
+    match parse(&line) {
         Callback::Other => {
             let _ = respond(&mut stream, "404 Not Found", "Not found");
             None
@@ -334,6 +399,42 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_provider_callback_counts_only_with_its_state() {
+        let line = |q: &str| format!("GET /callback?{q} HTTP/1.1\r\n");
+        assert_eq!(
+            parse_provider_callback(&line("code=abc&state=s1"), "s1"),
+            Callback::Code("abc".into())
+        );
+        assert_eq!(
+            parse_provider_callback(&line("code=abc&state=other"), "s1"),
+            Callback::Other
+        );
+        assert_eq!(
+            parse_provider_callback(&line("code=abc"), "s1"),
+            Callback::Other
+        );
+        assert_eq!(
+            parse_provider_callback(
+                &line("error=access_denied&error_description=No+thanks&state=s1"),
+                "s1"
+            ),
+            Callback::Failed("Sign-in failed: access_denied: No thanks".into())
+        );
+        assert_eq!(
+            parse_provider_callback("GET /favicon.ico HTTP/1.1", "s1"),
+            Callback::Other
+        );
+    }
+
+    #[test]
+    fn a_cancelled_provider_sign_in_stops_waiting() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let cancel = AtomicBool::new(true);
+        let err = wait_for_provider_code(&listener, "s", &cancel).unwrap_err();
+        assert_eq!(err.to_string(), "Sign-in cancelled");
+    }
 
     #[test]
     fn the_sign_in_url_names_the_provider_port_and_challenge() {

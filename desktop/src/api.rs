@@ -1048,6 +1048,46 @@ impl Client {
         )
     }
 
+    /// OAuth 2.0 authorization code: where the browser signs in. The server
+    /// fills in the auth's {{variables}} (server/api/internal/api/oauth2.go).
+    pub fn oauth2_authorize(
+        &self,
+        auth: &crate::local::Auth,
+        collection_id: &str,
+        environment_id: &str,
+        redirect_uri: &str,
+        state: &str,
+        code_verifier: &str,
+    ) -> Result<String> {
+        #[derive(Deserialize)]
+        struct Url {
+            url: String,
+        }
+        let u: Url = self.post(
+            "/api/oauth2/authorize",
+            json!({ "auth": auth, "collectionId": collection_id, "environmentId": environment_id,
+                    "redirectUri": redirect_uri, "state": state, "codeVerifier": code_verifier }),
+        )?;
+        Ok(u.url)
+    }
+
+    /// OAuth 2.0 authorization code: trades the code for tokens on the server.
+    pub fn oauth2_token(
+        &self,
+        auth: &crate::local::Auth,
+        collection_id: &str,
+        environment_id: &str,
+        redirect_uri: &str,
+        code_verifier: &str,
+        code: &str,
+    ) -> Result<crate::oauth::TokenSet> {
+        self.post(
+            "/api/oauth2/token",
+            json!({ "auth": auth, "collectionId": collection_id, "environmentId": environment_id,
+                    "redirectUri": redirect_uri, "codeVerifier": code_verifier, "code": code }),
+        )
+    }
+
     pub fn environments(&self) -> Result<Environments> {
         self.get("/api/environments")
     }

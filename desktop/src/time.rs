@@ -20,6 +20,17 @@ pub fn clock(iso: &str, seconds: bool) -> String {
         .unwrap_or_default()
 }
 
+/// Unix seconds as a local date and time: "Dec 6, 2026 14:05".
+pub fn local_date_time(unix: i64) -> String {
+    Timestamp::from_second(unix)
+        .map(|t| {
+            t.to_zoned_datetime(TimeZone::system())
+                .strftime("%b %-d, %Y %H:%M")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 /// "Today", "Yesterday" or "Thursday, Nov 26".
 pub fn day_label(iso: &str) -> String {
     let Some(z) = local(iso) else {

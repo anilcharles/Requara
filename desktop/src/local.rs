@@ -18,13 +18,27 @@ pub const BODY_MODES: [(&str, &str); 5] = [
     ("raw", "Raw"),
     ("graphql", "GraphQL"),
 ];
-pub const AUTH_TYPES: [(&str, &str); 5] = [
+pub const AUTH_TYPES: [(&str, &str); 7] = [
     ("inherit", "Inherit from environment ({{secret_key}})"),
     ("none", "No auth"),
     ("bearer", "Bearer token"),
     ("basic", "Basic auth"),
     ("apikey", "API key"),
+    ("oauth2", "OAuth 2.0"),
+    ("jwt", "JWT bearer"),
 ];
+
+/// The OAuth 2.0 grant types, as the web's Auth tab names them.
+pub const GRANT_TYPES: [(&str, &str); 4] = [
+    ("manual", "Paste a token"),
+    ("client_credentials", "Client credentials"),
+    ("password", "Password"),
+    ("authorization_code", "Authorization code"),
+];
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
+}
 
 fn yes() -> bool {
     true
@@ -49,9 +63,13 @@ pub struct Kv {
     pub enabled: bool,
 }
 
+/// A request's auth, with the server's field names (runner.Auth in
+/// server/api/internal/runner/runner.go). Fields of types the desktop doesn't
+/// edit (AWS Signature, Digest) stay in `extra` and are saved back unchanged.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct Auth {
-    /// inherit | none | bearer | basic | apikey
+    /// inherit | none | bearer | basic | apikey | oauth2 | jwt
     #[serde(rename = "type", default)]
     pub kind: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -67,6 +85,48 @@ pub struct Auth {
     /// header | query (for API keys)
     #[serde(rename = "in", default, skip_serializing_if = "String::is_empty")]
     pub location: String,
+
+    /// OAuth 2.0: manual | client_credentials | password | authorization_code
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub grant_type: String,
+    #[serde(rename = "authUrl", default, skip_serializing_if = "String::is_empty")]
+    pub auth_url: String,
+    #[serde(rename = "tokenUrl", default, skip_serializing_if = "String::is_empty")]
+    pub token_url: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client_secret: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub scope: String,
+    /// header (Basic, the default) | body
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub client_auth: String,
+    /// S256 (the default) | plain | off
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub pkce: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub audience: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub refresh_token: String,
+    /// Unix seconds; 0 when unknown.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub expires_at: i64,
+
+    /// JWT bearer: HS256 (the default) | HS384 | HS512
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub algorithm: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub secret: String,
+    /// The claims, as JSON.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub payload: String,
+    /// Bearer when empty.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub header_prefix: String,
+
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 /// A saved request. Fields the desktop app doesn't edit (settings, apiId,
@@ -701,7 +761,38 @@ fn query_api_key(req: &RequestDoc) -> Option<(&str, &str)> {
 /// Sends the request from this machine. `{{variables}}` are sent as written:
 /// environments live on the organization's server.
 pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
-    let url = send_url(req)?;
+    let mut url = send_url(req)?;
+    // OAuth 2.0 and JWT: the token is got (or signed) before the request goes.
+    let a = &req.auth;
+    let mut authorization = None;
+    match a.kind.as_str() {
+        "oauth2" => {
+            let token = crate::oauth::access_token(a)?;
+            if !token.is_empty() {
+                authorization = Some(format!("Bearer {token}"));
+            }
+        }
+        "jwt" => {
+            let token = crate::oauth::sign_jwt(&a.algorithm, &a.secret, &a.payload)?;
+            if a.location == "query" {
+                if !a.key.is_empty() {
+                    let pair = format!("{}={}", query_escape(&a.key), query_escape(&token));
+                    let query = set_query(url.query().unwrap_or(""), &pair, |segment| {
+                        query_decode(written_key(segment)) == a.key.as_bytes()
+                    });
+                    url.set_query(Some(&query));
+                }
+            } else {
+                let prefix = if a.header_prefix.is_empty() {
+                    "Bearer"
+                } else {
+                    a.header_prefix.as_str()
+                };
+                authorization = Some(format!("{prefix} {token}").trim().to_string());
+            }
+        }
+        _ => {}
+    }
 
     let method = reqwest::Method::from_bytes(req.method.as_bytes()).context("unknown method")?;
     // The request's own Settings tab.
@@ -738,6 +829,9 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
             rb = rb.header(&req.auth.key, &req.auth.value)
         }
         _ => {}
+    }
+    if let Some(value) = authorization {
+        rb = rb.header("Authorization", value);
     }
     let has_body = req.body_mode != "none"
         && !req.body.is_empty()
@@ -795,7 +889,13 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
 /// one difference from what is sent is that a `{{name}}` in a Params row or in
 /// the query API key stays as written where the send would percent-encode it.
 pub(crate) fn url_as_shown(req: &RequestDoc) -> String {
-    let query = query_with(req, &req.url, query_escape_keeping_variables);
+    let mut query = query_with(req, &req.url, query_escape_keeping_variables);
+    // A JWT in the query is shown as {{jwt}}, as the web's snippets show it.
+    let a = &req.auth;
+    if a.kind == "jwt" && a.location == "query" && !a.key.is_empty() {
+        let pair = format!("{}={{{{jwt}}}}", query_escape_keeping_variables(&a.key));
+        query = set_query(&query, &pair, |segment| written_key(segment) == a.key);
+    }
     with_query(&req.url, query)
 }
 
@@ -889,6 +989,16 @@ pub fn auth_headers(auth: &Auth) -> Vec<(String, String)> {
         )],
         "apikey" if auth.location != "query" && !auth.key.is_empty() => {
             vec![(auth.key.clone(), auth.value.clone())]
+        }
+        // The token is fetched or signed when sending: the code names it.
+        "oauth2" => vec![("Authorization".into(), "Bearer {{access_token}}".into())],
+        "jwt" if auth.location != "query" => {
+            let prefix = if auth.header_prefix.is_empty() {
+                "Bearer"
+            } else {
+                auth.header_prefix.as_str()
+            };
+            vec![("Authorization".into(), format!("{prefix} {{{{jwt}}}}"))]
         }
         _ => Vec::new(),
     }
@@ -1227,6 +1337,124 @@ mod tests {
             ..post()
         });
         assert!(seen.headers("authorization").is_empty());
+    }
+
+    #[test]
+    fn oauth2_sends_the_pasted_or_fetched_token() {
+        let seen = sent_as(RequestDoc {
+            auth: Auth {
+                grant_type: "manual".into(),
+                token: "pasted".into(),
+                ..auth("oauth2")
+            },
+            ..post()
+        });
+        assert_eq!(seen.header("authorization"), Some("Bearer pasted"));
+
+        let idp = TestServer::start(|_| {
+            Reply::json(200, r#"{"access_token":"fetched","expires_in":600}"#)
+        });
+        let seen = sent_as(RequestDoc {
+            auth: Auth {
+                grant_type: "client_credentials".into(),
+                token_url: format!("{}/token", idp.url),
+                client_id: "local-send".into(),
+                ..auth("oauth2")
+            },
+            ..post()
+        });
+        assert_eq!(seen.header("authorization"), Some("Bearer fetched"));
+        assert_eq!(
+            idp.drain()[0].body,
+            "grant_type=client_credentials&client_id=local-send"
+        );
+
+        // No token yet for the authorization-code grant: the send stops and says why.
+        let err = send(&RequestDoc {
+            url: "http://127.0.0.1:9/x".into(),
+            auth: Auth {
+                grant_type: "authorization_code".into(),
+                ..auth("oauth2")
+            },
+            ..post()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("Get new access token"), "{err}");
+    }
+
+    #[test]
+    fn jwt_bearer_signs_a_token_for_the_header_or_the_query() {
+        let jwt = |location: &str, prefix: &str| Auth {
+            secret: "k".into(),
+            payload: r#"{"sub":"u1"}"#.into(),
+            header_prefix: prefix.into(),
+            key: "token".into(),
+            location: location.into(),
+            ..auth("jwt")
+        };
+        let seen = sent_as(RequestDoc {
+            auth: jwt("", ""),
+            ..post()
+        });
+        let value = seen.header("authorization").unwrap().to_string();
+        let token = value.strip_prefix("Bearer ").expect("Bearer prefix");
+        assert_eq!(token.split('.').count(), 3);
+        let seen = sent_as(RequestDoc {
+            auth: jwt("", "JWT"),
+            ..post()
+        });
+        assert!(seen.header("authorization").unwrap().starts_with("JWT ey"));
+        let seen = sent_as(RequestDoc {
+            auth: jwt("query", ""),
+            params: vec![kv("a", "1", true)],
+            ..post()
+        });
+        assert!(seen.headers("authorization").is_empty());
+        assert!(
+            seen.target.starts_with("/things?a=1&token=ey"),
+            "{}",
+            seen.target
+        );
+        // Code views name the token rather than sign one.
+        let shown = RequestDoc {
+            url: "https://x.test/things?a=1".into(),
+            auth: jwt("query", ""),
+            ..post()
+        };
+        assert_eq!(
+            url_as_shown(&shown),
+            "https://x.test/things?a=1&token={{jwt}}"
+        );
+        assert_eq!(
+            auth_headers(&jwt("", "")),
+            vec![("Authorization".into(), "Bearer {{jwt}}".into())]
+        );
+        assert_eq!(
+            auth_headers(&auth("oauth2")),
+            vec![("Authorization".into(), "Bearer {{access_token}}".into())]
+        );
+        // A payload that isn't JSON stops the send.
+        let err = send(&RequestDoc {
+            url: "http://127.0.0.1:9/x".into(),
+            auth: Auth {
+                payload: "{nope".into(),
+                ..auth("jwt")
+            },
+            ..post()
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("isn't valid JSON"));
+    }
+
+    #[test]
+    fn auth_fields_the_desktop_does_not_edit_are_kept() {
+        let json = r#"{"type":"awsv4","accessKey":"AK","region":"eu-west-1","grantType":"password","expiresAt":17}"#;
+        let a: Auth = serde_json::from_str(json).unwrap();
+        assert_eq!((a.grant_type.as_str(), a.expires_at), ("password", 17));
+        assert_eq!(
+            serde_json::to_value(&a).unwrap(),
+            serde_json::from_str::<serde_json::Value>(json).unwrap()
+        );
     }
 
     #[test]
