@@ -581,7 +581,7 @@ impl RequaraApp {
                 v_flex()
                     .id("hits")
                     .max_h(px(420.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .p(px(8.))
                     .children(list),
             )
@@ -916,7 +916,7 @@ impl RequaraApp {
                 div()
                     .id("people")
                     .max_h(px(320.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(people),
             )
             .child(
@@ -992,7 +992,7 @@ impl RequaraApp {
                     .border_1()
                     .border_color(p.line)
                     .bg(p.canvas)
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .font_family(MONO)
                     .text_size(px(12.5))
                     .child(code),
@@ -1139,7 +1139,7 @@ impl RequaraApp {
         dialog(820., p)
             .child(dialog_title("Cookies", p).child(self.close_button(p, cx)))
             .child(div().text_color(p.dim).child("Cookies that responses set are kept here and sent with later requests to the same site, like a browser."))
-            .child(div().id("cookies").max_h(px(420.)).overflow_y_scroll().child(table))
+            .child(div().id("cookies").max_h(px(420.)).overflow_y_scrollbar().child(table))
             .when(any, |d| {
                 d.child(h_flex().child(
                     btn("cookies-clear", Btn::Secondary, false, p)
@@ -1281,7 +1281,7 @@ impl RequaraApp {
                     .border_1()
                     .border_color(p.line)
                     .bg(p.canvas)
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .font_family(MONO)
                     .text_size(px(12.5))
                     .child(body),
@@ -1621,7 +1621,7 @@ impl RequaraApp {
             .px(px(40.))
             .py(px(28.))
             .gap(px(20.))
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 h_flex()
                     .items_start()
@@ -1866,7 +1866,7 @@ impl RequaraApp {
                 div()
                     .id("runs")
                     .max_h(px(480.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(body),
             )
             .into_any_element()

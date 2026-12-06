@@ -11,6 +11,7 @@
 //! straight from it. Signing in to the organization's Requara server adds the
 //! team's collections, environments, APIs, monitors and mock servers.
 
+use gpui_kit::component::scroll::ScrollableElement as _;
 use std::collections::HashMap;
 
 use gpui_kit::base::input::TextareaState;
@@ -2413,7 +2414,7 @@ impl RequaraApp {
                     .flex_1()
                     .min_h_0()
                     .gap(px(1.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .children(tree),
             )
             .into_any_element()
@@ -3423,7 +3424,7 @@ impl RequaraApp {
                             .pl(px(28.))
                             .pr(px(28.))
                             .pb(px(16.))
-                            .overflow_y_scroll()
+                            .overflow_y_scrollbar()
                             .child(config_tabs)
                             .child(panel),
                     )
@@ -3747,7 +3748,7 @@ impl RequaraApp {
             .size_full()
             .pb(px(16.))
             .gap(px(6.))
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(tabs)
             .children(script_error.map(|s| {
                 div()

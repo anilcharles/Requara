@@ -1253,7 +1253,7 @@ impl RequaraApp {
                     .id("design")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .child(banners)
                     .child(
                         h_flex()
@@ -1691,7 +1691,7 @@ impl RequaraApp {
         div()
             .id("docs")
             .size_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .child(
                 h_flex()
                     .items_start()

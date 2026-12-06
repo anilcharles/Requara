@@ -259,6 +259,13 @@ pub fn apply_brand(cx: &mut App) {
         theme.radius = px(tokens::radius::MD);
         theme.radius_lg = px(tokens::radius::LG);
         theme.shadow = true;
+        // Scrolling panes show their scrollbar while scrolled and fade it out
+        // after, like the web's overlay scrollbars on macOS. A screenshot run
+        // can keep it shown, to capture it in a still image.
+        #[cfg(feature = "screenshot")]
+        if std::env::var("REQUARA_SHOT_SCROLLBARS").as_deref() == Ok("always") {
+            theme.scrollbar_mode = gpui_kit::component::scroll::ScrollbarMode::Always;
+        }
 
         let c = &mut theme.colors;
         c.background = p.canvas;
