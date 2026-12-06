@@ -11,8 +11,11 @@ realm = json.load(open(sys.argv[1]))
 url = sys.argv[2].rstrip("/")
 
 web = next(c for c in realm["clients"] if c["clientId"] == "requara-web")
-web["redirectUris"].append(url + "/auth/callback")
-web["webOrigins"].append(url)
+# dev/scripts/e2e-server.sh passes a web UI's address here, which can be one
+# the development realm already allows (http://localhost:5173 to 5179).
+for key, value in (("redirectUris", url + "/auth/callback"), ("webOrigins", url)):
+    if value not in web[key]:
+        web[key].append(value)
 
 acs = url + "/auth/saml/corp/acs"
 

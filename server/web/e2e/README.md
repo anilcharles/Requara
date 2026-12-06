@@ -54,6 +54,25 @@ copy on other ports, see "A second copy on other ports" in the repo's README. Wi
 `REQUARA_E2E_URL` every test is skipped and says why.
 These tests are not part of the pull-request job.
 
+To leave the dev server and its data alone, run them against the throwaway end-to-end server
+(`dev/scripts/e2e-server.sh`, on top of `dev-up.sh`; its database, Keycloak and OpenBao are
+removed when it stops). `ui` tells it where the UI is, and it sets its frontend URL and its
+Keycloak's redirect to match, so any free port works:
+
+```sh
+# with the UI of this checkout or worktree (from the repo root, then server/web)
+./dev/scripts/e2e-server.sh ui http://localhost:5174
+REQUARA_WEB_PORT=5174 REQUARA_API_URL=http://localhost:18080 npm run dev
+REQUARA_E2E_URL=http://localhost:5174 npm run e2e:stack
+
+# or with the built UI (npm run core && npm run build), served by that server
+./dev/scripts/e2e-server.sh ui built
+REQUARA_E2E_URL=http://localhost:18080 npm run e2e:stack
+```
+
+The script prints these commands with the ports it really uses (`REQUARA_E2E_PORT` moves the
+server; note that `npm run e2e`, set A, reads the same variable for its own port).
+
 Each test creates its own team workspace with a unique name, so runs can repeat against the
 same server; nothing is deleted afterwards. They run one at a time: the server remembers each
 person's current workspace, so two tests signed in as the same person would change it under

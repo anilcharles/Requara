@@ -7,6 +7,20 @@
 #   ./dev/scripts/e2e-server.sh run [n]  start it, run e2e_admin.py, e2e_parity.py
 #                                        and e2e_collections.py n times (default 1)
 #                                        against that one server, then stop it
+#   ./dev/scripts/e2e-server.sh ui <address>   start it for a web UI that runs
+#                                        somewhere else, e.g. the Vite dev server
+#                                        of a git worktree: ui http://localhost:5174
+#   ./dev/scripts/e2e-server.sh ui built       start it serving the built web UI
+#                                        (server/web/dist) at its own address
+#
+# "ui" is for the signed-in browser tests (npm run e2e:stack, see
+# server/web/e2e/README.md) and for looking at a signed-in UI by hand. Sign-in
+# comes back to the UI's address: it is the server's frontend URL and the
+# redirect URI in this server's Keycloak, so any free port works (the dev
+# Keycloak's 5173 to 5179 don't apply here). With an address, the server does
+# not start the UI; the script prints the command that does. The three Python
+# scripts need the server's own address as its frontend URL, so they pass
+# against "ui built" but not against "ui <address>".
 #
 # The dev server (go run ./cmd/requara on :8080) can't serve the scripts: they
 # sign in through the providers "company", "corp" and "email", and need the
@@ -47,11 +61,47 @@ KEPT=$STATE-failed
 VALUES=server/deploy/helm/requara/ci/kind-values.yaml
 COMPOSE=(docker compose -f dev/docker-compose.yml)
 
+usage() {
+  cat >&2 <<EOF
+usage: $0                 start the server and wait
+       $0 run [times]     start it, run the three end-to-end scripts, stop it
+       $0 ui <address>    start it for a web UI at that address, e.g. http://localhost:5174
+       $0 ui built        start it serving the built web UI (server/web/dist)
+EOF
+  exit 2
+}
 mode=${1:-up}
-rounds=${2:-1}
+rounds=1
+# Where the browser app lives: the server itself, unless "ui <address>" names
+# a UI that runs somewhere else.
+FRONTEND=$URL
+STATIC=$PWD/server/web/public
 case $mode in
-  up|run) ;;
-  *) echo "usage: $0 [run [times]]" >&2; exit 2 ;;
+  up) [ $# -le 1 ] || usage ;;
+  run) rounds=${2:-1} ;;
+  ui)
+    ui=${2:-}
+    ui=${ui%/}
+    if [ -z "$ui" ] || [ $# -gt 2 ]; then
+      echo "\"ui\" needs to know which web UI: the address of one that runs elsewhere (ui http://localhost:5174, for the Vite dev server of a worktree), or \"built\" for server/web/dist served by this server" >&2
+      usage
+    elif [ "$ui" = built ]; then
+      STATIC=$PWD/server/web/dist
+      if [ ! -f "$STATIC/index.html" ]; then
+        echo "there is no built web UI in $STATIC: build it first with (cd server/web && npm run core && npm run build)" >&2
+        exit 1
+      fi
+    elif [[ ! $ui =~ ^https?://[A-Za-z0-9.-]+:[0-9]+$ ]]; then
+      echo "\"$2\" is not a web UI address: give it as http://host:port with nothing after the port (ui http://localhost:5174), or \"built\"" >&2
+      usage
+    elif [ "$ui" = "$URL" ]; then
+      echo "$ui is this server's own address (REQUARA_E2E_PORT): to have the server serve the UI itself, use \"ui built\"" >&2
+      exit 2
+    else
+      FRONTEND=$ui
+    fi
+    ;;
+  *) usage ;;
 esac
 
 for port in "$PORT" "$KC_PORT" "$BAO_PORT"; do
@@ -106,7 +156,8 @@ mkdir -p "$STATE/realm"
 
 # --- Keycloak: the dev realm with what this server adds, as in CI ---
 image=$(sed -n 's/^ *image: *\(quay\.io\/keycloak\/keycloak:.*\)$/\1/p' dev/docker-compose.yml)
-python3 server/deploy/helm/requara/ci/e2e-realm.py dev/infra/keycloak/acme-realm.json "$URL" > "$STATE/realm/acme-realm.json"
+# Sign-in comes back to the frontend URL, so that is the address Keycloak allows.
+python3 server/deploy/helm/requara/ci/e2e-realm.py dev/infra/keycloak/acme-realm.json "$FRONTEND" > "$STATE/realm/acme-realm.json"
 docker rm -f "$KC_NAME" >/dev/null 2>&1 || true
 # The realm is copied into the container, not mounted: a mount is empty when
 # the checkout is in a folder Docker doesn't share (colima: outside the home
@@ -159,10 +210,11 @@ EOF
 eval "$settings"
 echo "$ADMINS" | tr ', ' '\n\n' > "$STATE/admins.txt"
 export REQUARA_ADMIN_EMAILS_FILE=$STATE/admins.txt
-export REQUARA_ENV=dev REQUARA_ADDR=127.0.0.1:$PORT REQUARA_FRONTEND_URL=$URL REQUARA_PUBLIC_URL=$URL
+export REQUARA_ENV=dev REQUARA_ADDR=127.0.0.1:$PORT REQUARA_FRONTEND_URL=$FRONTEND REQUARA_PUBLIC_URL=$URL
 # The pages the scripts ask the server for (/oauth2/callback.html) are static
-# files; the unbuilt ones do, so no web build is needed.
-export REQUARA_STATIC_DIR=$PWD/server/web/public
+# files; the unbuilt ones do, so no web build is needed. "ui built" serves the
+# built UI instead, which has those pages too.
+export REQUARA_STATIC_DIR=$STATIC
 
 (cd server/api && go build -o "$STATE/requara" ./cmd/requara && go build -o "$STATE/requara-cli" ./cmd/requara-cli)
 
@@ -227,11 +279,34 @@ cat <<EOF
 
 End-to-end server  $URL  (its log: $STATE/server.log)
 Keycloak           $KC  (realm acme, alex.chen / requara-dev)
+EOF
+if [ "$mode" = ui ]; then
+  if [ "$FRONTEND" = "$URL" ]; then
+    echo "Web UI             $URL  (the built UI in $STATIC)"
+  else
+    cat <<EOF
+Web UI             $FRONTEND  (not started here; sign-in comes back to it)
+
+Start that UI, in the checkout or worktree it comes from:
+  (cd server/web && REQUARA_WEB_PORT=${FRONTEND##*:} REQUARA_API_URL=$URL npm run dev)
+EOF
+  fi
+  cat <<EOF
+
+Run the signed-in browser tests against it, from the same server/web:
+  REQUARA_E2E_URL=$FRONTEND npm run e2e:stack
+EOF
+fi
+if [ "$FRONTEND" = "$URL" ]; then
+  cat <<EOF
 
 Run the scripts against it, in any order, as often as you like:
   REQUARA_E2E_KEYCLOAK=$KC python3 dev/scripts/e2e_admin.py $URL
   python3 dev/scripts/e2e_parity.py $URL
   python3 dev/scripts/e2e_collections.py $URL $STATE/requara-cli
+EOF
+fi
+cat <<EOF
 
 Ctrl-C stops it and removes its database, Keycloak and OpenBao.
 EOF

@@ -106,6 +106,9 @@ range and any free API port, and tell each side about the other:
   `REQUARA_E2E_PORT=18090 ./dev/scripts/e2e-server.sh run` (its Keycloak and OpenBao:
   `REQUARA_E2E_KEYCLOAK_PORT`, `REQUARA_E2E_BAO_PORT`). Each script also takes the server's
   address: `python3 dev/scripts/e2e_parity.py http://localhost:18090`.
+- For the signed-in browser tests against a server that is thrown away afterwards, with a
+  worktree's UI or the built UI, use `./dev/scripts/e2e-server.sh ui …` instead of this recipe:
+  see "End-to-end scripts" below.
 
 ### End-to-end tests and the README screenshots
 
@@ -134,6 +137,22 @@ give the same files.
 ```
 
 It runs next to the dev server and leaves its data alone: its own database (`requara_e2e_18080` in the dev Postgres, dropped on stop), its own Keycloak on :18081 (the dev realm plus what CI adds) and its own OpenBao on :18200. The sign-in settings are read from `server/deploy/helm/requara/ci/kind-values.yaml`, so CI and the local run can't drift apart. The scripts delete the workspaces and accounts they create, also when they fail part-way.
+
+The same server can sit behind a web UI, for the signed-in browser tests (`npm run e2e:stack`) or to look at a signed-in UI without touching the dev data. Say which UI:
+
+```sh
+# a UI that runs elsewhere, such as the Vite dev server of a git worktree (any free port)
+./dev/scripts/e2e-server.sh ui http://localhost:5174
+(cd server/web && REQUARA_WEB_PORT=5174 REQUARA_API_URL=http://localhost:18080 npm run dev)
+(cd server/web && REQUARA_E2E_URL=http://localhost:5174 npm run e2e:stack)
+
+# or the built UI (server/web/dist), served by the server itself
+(cd server/web && npm run core && npm run build)
+./dev/scripts/e2e-server.sh ui built
+(cd server/web && REQUARA_E2E_URL=http://localhost:18080 npm run e2e:stack)
+```
+
+Sign-in comes back to the UI's address: `ui` makes it the server's `REQUARA_FRONTEND_URL` and the redirect its own Keycloak allows, so the port doesn't have to be one of 5173 to 5179. The script prints the commands with its real ports (`REQUARA_E2E_PORT` and the others move them). `ui` without an address, or with something that isn't `http://host:port` or `built`, stops and says what it needs. The three Python scripts pass against `ui built`, not against `ui <address>`: they need the server's own address as its frontend URL. `./dev/scripts/e2e-server-test.sh` checks how the script reads its arguments, without starting anything.
 
 The checkout can be anywhere (nothing is mounted into a container). When a start or a script fails, or the server stops on its own, the last line printed says what failed, and the logs are kept in `.dev/e2e-<port>-failed/` until the next start on that port.
 
