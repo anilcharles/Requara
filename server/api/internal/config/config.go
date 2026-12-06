@@ -53,6 +53,9 @@ type Config struct {
 	// For the s3 method: REQUARA_BACKUP_S3_* plus the keys from OpenBao
 	// secret/requara/<env>/backup.
 	BackupS3 db.S3Settings
+	// For the sftp method: REQUARA_BACKUP_SFTP_* plus private_key and
+	// known_hosts from OpenBao secret/requara/<env>/backup.
+	BackupSFTP db.SFTPSettings
 
 	SessionKey []byte
 
@@ -139,6 +142,18 @@ func Load(ctx context.Context) (*Config, *bao.Client, error) {
 		}
 		c.BackupS3.AccessKey, c.BackupS3.SecretKey = keys["access_key"], keys["secret_key"]
 	}
+	if c.BackupMethod == db.BackupSFTP {
+		s, err := backupSFTPSettings(os.Getenv)
+		if err != nil {
+			return nil, nil, err
+		}
+		keys, err := read("backup")
+		if err != nil {
+			return nil, nil, fmt.Errorf("the sftp backup method reads its key from OpenBao secret/requara/%s/backup: %w", c.Env, err)
+		}
+		s.PrivateKey, s.KnownHosts = keys["private_key"], keys["known_hosts"]
+		c.BackupSFTP = s
+	}
 
 	c.DatabaseURL = pg["url"]
 	c.S3Endpoint, c.S3AccessKey, c.S3SecretKey, c.S3Bucket = s3["endpoint"], s3["access_key"], s3["secret_key"], s3["bucket"]
@@ -203,6 +218,24 @@ func backupKeep(getenv func(string) string) (int, error) {
 		return 0, fmt.Errorf("REQUARA_BACKUP_KEEP %q: use a whole number, 0 to keep every backup", v)
 	}
 	return n, nil
+}
+
+// backupSFTPSettings reads where the sftp backup method copies to. The key
+// and known_hosts are not here: they come from OpenBao.
+func backupSFTPSettings(getenv func(string) string) (db.SFTPSettings, error) {
+	s := db.SFTPSettings{
+		Host: strings.TrimSpace(getenv("REQUARA_BACKUP_SFTP_HOST")),
+		User: strings.TrimSpace(getenv("REQUARA_BACKUP_SFTP_USER")),
+		Dir:  strings.TrimSpace(getenv("REQUARA_BACKUP_SFTP_DIR")),
+	}
+	if p := strings.TrimSpace(getenv("REQUARA_BACKUP_SFTP_PORT")); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 {
+			return s, fmt.Errorf("REQUARA_BACKUP_SFTP_PORT %q is not a port number", p)
+		}
+		s.Port = n
+	}
+	return s, nil
 }
 
 // backupS3Settings reads where the s3 backup method uploads to. The keys

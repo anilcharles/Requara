@@ -32,6 +32,26 @@ func TestBackupKeep(t *testing.T) {
 	}
 }
 
+func TestBackupSFTPSettings(t *testing.T) {
+	vars := map[string]string{
+		"REQUARA_BACKUP_SFTP_HOST": " backup.example.com ", "REQUARA_BACKUP_SFTP_PORT": "2222",
+		"REQUARA_BACKUP_SFTP_USER": "requara", "REQUARA_BACKUP_SFTP_DIR": "/srv/backups",
+	}
+	s, err := backupSFTPSettings(func(k string) string { return vars[k] })
+	if err != nil || s.Host != "backup.example.com" || s.Port != 2222 || s.User != "requara" || s.Dir != "/srv/backups" {
+		t.Errorf("got %+v %v", s, err)
+	}
+	if s.PrivateKey != "" || s.KnownHosts != "" {
+		t.Error("the key must come from OpenBao, not the environment")
+	}
+	for _, p := range []string{"ssh", "0", "70000"} {
+		vars["REQUARA_BACKUP_SFTP_PORT"] = p
+		if _, err := backupSFTPSettings(func(k string) string { return vars[k] }); err == nil {
+			t.Errorf("port %q: want an error", p)
+		}
+	}
+}
+
 func TestBackupS3Settings(t *testing.T) {
 	vars := map[string]string{
 		"REQUARA_BACKUP_S3_ENDPOINT": " http://seaweedfs:8333 ", "REQUARA_BACKUP_S3_REGION": "us-east-1",

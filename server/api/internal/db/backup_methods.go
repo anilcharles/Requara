@@ -38,10 +38,12 @@ const (
 )
 
 // NewBackup returns the backup for method; nil for "off".
-// keep is how many file backups to keep (0 keeps them all); s3 is used by
-// the s3 method.
-func NewBackup(method, dir string, keep int, s3 S3Settings) (Backup, error) {
+// keep is how many file backups to keep (0 keeps them all); s3 and sftp are
+// used by those methods.
+func NewBackup(method, dir string, keep int, s3 S3Settings, sftp SFTPSettings) (Backup, error) {
 	switch method {
+	case BackupSFTP:
+		return newSFTPBackup(sftp)
 	case BackupS3:
 		return newS3Backup(s3)
 	case BackupFile:
@@ -54,7 +56,7 @@ func NewBackup(method, dir string, keep int, s3 S3Settings) (Backup, error) {
 	case BackupOff:
 		return nil, nil
 	}
-	return nil, fmt.Errorf("REQUARA_BACKUP_METHOD %q: use %s, %s, %s or %s", method, BackupFile, BackupDatabase, BackupS3, BackupOff)
+	return nil, fmt.Errorf("REQUARA_BACKUP_METHOD %q: use %s, %s, %s, %s or %s", method, BackupFile, BackupDatabase, BackupS3, BackupSFTP, BackupOff)
 }
 
 // FileBackup writes a pg_dump custom-format archive to Dir. The server

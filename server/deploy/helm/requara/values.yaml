@@ -36,7 +36,8 @@ smtp:
 
 # Backup before an upgrade migrates the database (REQUARA_BACKUP_METHOD):
 # file (pg_dump into a PersistentVolumeClaim), database (a copy on the
-# Postgres server), s3 (pg_dump streamed to object storage) or off. See
+# Postgres server), s3 (pg_dump streamed to object storage), sftp (pg_dump
+# copied to a remote host) or off. See
 # server/deploy/README.md.
 backup:
   method: file
@@ -51,6 +52,13 @@ backup:
     bucket: ""
     prefix: ""            # e.g. requara/
     pathStyle: false      # true for SeaweedFS
+  # For method sftp. The private key and the host's known_hosts line are read
+  # from OpenBao secret/requara/prod/backup (private_key, known_hosts).
+  sftp:
+    host: ""
+    port: 22
+    user: ""
+    dir: ""               # remote directory, must exist; empty: the login directory
   persistence:
     size: 5Gi
     storageClass: ""      # default storage class when empty
