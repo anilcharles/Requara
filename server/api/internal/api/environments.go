@@ -3,13 +3,16 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/anilcharles/requara/server/api/internal/runner"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // ----- environments -----
@@ -310,8 +313,12 @@ func (s *Server) updateEnvironment(w http.ResponseWriter, r *http.Request) {
 	tag, err := s.db.Exec(r.Context(), `
 		UPDATE environments SET name=COALESCE($3, name), color=COALESCE($4, color)
 		WHERE workspace_id=$1 AND id::text=$2 AND NOT is_global`, p.WorkspaceID, chi.URLParam(r, "id"), name, color)
-	if err != nil {
+	if isUniqueViolation(err) {
 		httpError(w, http.StatusConflict, "An environment with that name already exists")
+		return
+	}
+	if err != nil {
+		serverError(w, err)
 		return
 	}
 	if tag.RowsAffected() == 0 {
@@ -321,14 +328,111 @@ func (s *Server) updateEnvironment(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// isUniqueViolation reports whether err is a Postgres unique_violation.
+func isUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+// patchVariables sets and removes single variables in one transaction, so
+// variables it doesn't name (and edits made meanwhile) stay as they are.
+// Body: {"set": {k: v}, "secrets": {k: v}, "remove": [k]}.
+func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	if !requireEdit(w, p) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	ctx := r.Context()
+	if !s.envInWorkspace(ctx, p.WorkspaceID, id) {
+		httpError(w, http.StatusNotFound, "Environment not found")
+		return
+	}
+	var in struct {
+		Set     map[string]string `json:"set"`
+		Secrets map[string]string `json:"secrets"`
+		Remove  []string          `json:"remove"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	type change struct{ key, value, ct, kind string }
+	var changes []change
+	for _, group := range []struct {
+		m    map[string]string
+		kind string
+	}{{in.Set, "default"}, {in.Secrets, "secret"}} {
+		keys := make([]string, 0, len(group.m))
+		for k := range group.m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			key := strings.TrimSpace(k)
+			if key == "" {
+				httpError(w, http.StatusBadRequest, "A variable needs a key")
+				return
+			}
+			c := change{key: key, value: group.m[k], kind: group.kind}
+			if c.kind == "secret" {
+				if c.value != "" {
+					ct, err := s.bao.Encrypt(ctx, transitKey(p.WorkspaceID), c.value)
+					if err != nil {
+						serverError(w, err)
+						return
+					}
+					c.ct = ct
+				}
+				c.value = ""
+			}
+			changes = append(changes, c)
+		}
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	defer tx.Rollback(ctx)
+	// Lock the environment so a full PUT or another patch waits its turn.
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM environments WHERE id::text=$1 FOR UPDATE`, id); err != nil {
+		serverError(w, err)
+		return
+	}
+	if len(in.Remove) > 0 {
+		if _, err := tx.Exec(ctx, `DELETE FROM env_vars WHERE env_id::text=$1 AND key = ANY($2)`, id, in.Remove); err != nil {
+			serverError(w, err)
+			return
+		}
+	}
+	for _, c := range changes {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO env_vars (env_id, key, value, ciphertext, kind, enabled, sort)
+			VALUES ($1::uuid, $2, $3, $4, $5, true,
+			        (SELECT COALESCE(max(sort)+1, 0) FROM env_vars WHERE env_id=$1::uuid))
+			ON CONFLICT (env_id, key) DO UPDATE
+			SET value=EXCLUDED.value, ciphertext=EXCLUDED.ciphertext, kind=EXCLUDED.kind, updated_at=now()`,
+			id, c.key, c.value, c.ct, c.kind); err != nil {
+			serverError(w, err)
+			return
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		serverError(w, err)
+		return
+	}
+	s.listVariables(w, r)
+}
+
 // deleteEnvironment deletes an environment and its variables. Globals stay.
 func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	if !requireEdit(w, p) {
 		return
 	}
+	id := chi.URLParam(r, "id")
 	tag, err := s.db.Exec(r.Context(), `DELETE FROM environments WHERE workspace_id=$1 AND id::text=$2 AND NOT is_global`,
-		p.WorkspaceID, chi.URLParam(r, "id"))
+		p.WorkspaceID, id)
 	if err != nil {
 		serverError(w, err)
 		return
@@ -336,6 +440,13 @@ func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 	if tag.RowsAffected() == 0 {
 		httpError(w, http.StatusNotFound, "Environment not found")
 		return
+	}
+	// Forget preferences that point at the deleted environment.
+	for _, pref := range []string{"activeEnvironmentId", "defaultEnvironmentId"} {
+		if _, err := s.db.Exec(r.Context(), `UPDATE users SET prefs = prefs - $1::text WHERE prefs->>$1 = $2`, pref, id); err != nil {
+			serverError(w, err)
+			return
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

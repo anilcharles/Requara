@@ -81,3 +81,34 @@ func TestMCPServer(t *testing.T) {
 		t.Errorf("unknown method / bad JSON = %v / %v", replies[5], replies[6])
 	}
 }
+
+// set_environment_variables sends one PATCH and never a full-list PUT, so a
+// concurrent edit to other variables can't be lost.
+func TestMCPSetEnvironmentVariablesPatches(t *testing.T) {
+	var methods []string
+	var body map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		methods = append(methods, r.Method)
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`[{"key":"a","kind":"default","enabled":true},{"key":"tok","kind":"secret","enabled":true}]`))
+	}))
+	defer srv.Close()
+	c := &client{base: srv.URL, key: "rk_x", clientName: "mcp", http: srv.Client()}
+	in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"set_environment_variables","arguments":{"id":"e1","set":{"a":1},"secrets":{"tok":"s"},"remove":["old"]}}}`
+	var out strings.Builder
+	if err := serveMCP(c, strings.NewReader(in), &out, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(methods, ",") != "PATCH" {
+		t.Fatalf("methods = %v, want one PATCH", methods)
+	}
+	set, _ := body["set"].(map[string]any)
+	sec, _ := body["secrets"].(map[string]any)
+	rm, _ := body["remove"].([]any)
+	if set["a"] != "1" || sec["tok"] != "s" || len(rm) != 1 || rm[0] != "old" {
+		t.Errorf("body = %v", body)
+	}
+	if !strings.Contains(out.String(), `\"a\"`) && !strings.Contains(out.String(), `"a"`) {
+		t.Errorf("reply = %s", out.String())
+	}
+}

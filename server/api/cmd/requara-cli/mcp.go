@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"io"
 	"net/url"
-	"sort"
 	"strings"
 )
 
@@ -340,54 +339,29 @@ func mcpTools() []mcpTool {
 				if err := need(a, "id"); err != nil {
 					return nil, err
 				}
-				path := "/api/environments/" + esc(str(a, "id")) + "/variables"
-				var vars []variable
-				if err := c.do("GET", path, nil, &vars); err != nil {
-					return nil, err
-				}
-				byKey := map[string]int{}
-				for i := range vars {
-					byKey[vars[i].Key] = i
-					vars[i].Keep = vars[i].Kind == "secret"
-				}
-				put := func(m any, kind string) {
+				// One server-side PATCH: the server merges under a lock, so a
+				// concurrent edit to other variables is never overwritten.
+				strs := func(m any) map[string]string {
+					out := map[string]string{}
 					mm, _ := m.(map[string]any)
-					keys := make([]string, 0, len(mm))
-					for k := range mm {
-						keys = append(keys, k)
+					for k, v := range mm {
+						out[k] = fmt.Sprint(v)
 					}
-					sort.Strings(keys)
-					for _, k := range keys {
-						v := variable{Key: k, Value: fmt.Sprint(mm[k]), Kind: kind, Enabled: true}
-						if i, ok := byKey[k]; ok {
-							v.Enabled = vars[i].Enabled
-							vars[i] = v
-						} else {
-							byKey[k] = len(vars)
-							vars = append(vars, v)
-						}
-					}
+					return out
 				}
-				put(a["set"], "default")
-				put(a["secrets"], "secret")
-				remove := map[string]bool{}
+				remove := []string{}
 				if rm, ok := a["remove"].([]any); ok {
 					for _, k := range rm {
-						remove[fmt.Sprint(k)] = true
+						remove = append(remove, fmt.Sprint(k))
 					}
 				}
-				out := []variable{}
-				for _, v := range vars {
-					if !remove[v.Key] {
-						out = append(out, v)
-					}
-				}
-				var saved any
-				if err := c.do("PUT", path, out, &saved); err != nil {
+				body := map[string]any{"set": strs(a["set"]), "secrets": strs(a["secrets"]), "remove": remove}
+				var saved []variable
+				if err := c.do("PATCH", "/api/environments/"+esc(str(a, "id"))+"/variables", body, &saved); err != nil {
 					return nil, err
 				}
 				names := []string{}
-				for _, v := range out {
+				for _, v := range saved {
 					names = append(names, v.Key)
 				}
 				return map[string]any{"variables": names}, nil

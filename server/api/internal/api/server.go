@@ -195,6 +195,7 @@ func (s *Server) Routes() http.Handler {
 			r.Patch("/environments/{id}", s.updateEnvironment)
 			r.Delete("/environments/{id}", s.deleteEnvironment)
 			r.Put("/environments/{id}/variables", s.saveVariables)
+			r.Patch("/environments/{id}/variables", s.patchVariables)
 
 			r.Get("/history", s.listHistory)
 			r.Get("/history/{id}", s.getHistory)
