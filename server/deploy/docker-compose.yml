@@ -38,6 +38,7 @@ services:
       # server) or off. See README.md, "Backups before upgrades".
       REQUARA_BACKUP_METHOD: ${REQUARA_BACKUP_METHOD:-file}
       REQUARA_BACKUP_DIR: /var/lib/requara/backups
+      REQUARA_BACKUP_KEEP: ${REQUARA_BACKUP_KEEP:-5}
     secrets: [requara_admins]
     volumes:
       - "openbao-creds:/openbao-creds:ro"

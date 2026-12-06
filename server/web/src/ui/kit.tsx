@@ -5,7 +5,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import dayjs, { type Dayjs } from "dayjs";
-import { Check, ChevronDown, Copy, Eye, EyeOff, Inbox, Info, Loader2, Search as SearchIcon, TriangleAlert, X, XCircle, CheckCircle2 } from "lucide-react";
+import { Check, ChevronDown, Copy, Eye, EyeOff, Inbox, Info, Loader2, Plus, Search as SearchIcon, TriangleAlert, X, XCircle, CheckCircle2 } from "lucide-react";
 import type React from "react";
 import {
   Children,
@@ -431,7 +431,7 @@ export function InputNumber({ value, onChange, min, max, step = 1, addonAfter, p
 // ===== Select, Segmented, Radio, Checkbox, Switch =====
 
 type Opt = { value: any; label?: ReactNode; disabled?: boolean };
-export function Select({ value, onChange, options = [], placeholder, disabled, style, size, variant, loading, className, allowClear }: { value?: any; onChange?: (value: any, option?: any) => void; options?: { value: any; label?: ReactNode; disabled?: boolean }[]; placeholder?: ReactNode; disabled?: boolean; style?: CSSProperties; size?: string; variant?: string; loading?: boolean; className?: string; status?: string; allowClear?: boolean; showSearch?: boolean; optionFilterProp?: string }) {
+export function Select({ value, onChange, options = [], placeholder, disabled, style, size, variant, loading, className, allowClear, emptyText = "Nothing to pick", emptyAction }: { emptyText?: ReactNode; emptyAction?: { label: ReactNode; icon?: ReactNode; onClick: () => void }; value?: any; onChange?: (value: any, option?: any) => void; options?: { value: any; label?: ReactNode; disabled?: boolean }[]; placeholder?: ReactNode; disabled?: boolean; style?: CSSProperties; size?: string; variant?: string; loading?: boolean; className?: string; status?: string; allowClear?: boolean; showSearch?: boolean; optionFilterProp?: string }) {
   const opts = options as Opt[];
   const cur = opts.find((o) => o.value === value);
   return (
@@ -448,11 +448,16 @@ export function Select({ value, onChange, options = [], placeholder, disabled, s
           {loading ? <Loader2 size={12} className="rq-spin" /> : <ChevronDown size={12} color="var(--rq-mute)" />}
         </button>
       }
-      items={[
+      items={opts.length === 0 ? [
+        // #145: an empty Select says so instead of opening a blank bar, and offers a way to add one where it fits.
+        { type: "label", key: "__empty", label: emptyText } as MenuItem,
+        ...(emptyAction ? ([{ type: "separator", key: "__es" }, { key: "__empty_action", label: emptyAction.label, icon: emptyAction.icon ?? <Plus size={14} /> }] as MenuItem[]) : []),
+      ] : [
         ...(allowClear && cur ? ([{ key: "__clear", label: <span style={{ color: "var(--rq-mute)" }}>None</span> }, { type: "separator", key: "__s" }] as MenuItem[]) : []),
         ...opts.map((o, i) => ({ key: String(i), label: o.label ?? String(o.value), disabled: o.disabled, end: o.value === value ? <Check size={13} /> : undefined })),
       ]}
       onSelect={(k) => {
+        if (k === "__empty_action") return emptyAction?.onClick();
         if (k === "__clear") return onChange?.(undefined);
         const o = opts[Number(k)];
         onChange?.(o.value, o);

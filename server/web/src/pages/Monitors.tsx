@@ -7,6 +7,7 @@ import { PageHeader } from "../components/bits";
 import { SignInModal } from "../components/SignInOptions";
 import { timeAgo } from "../lib";
 import { useCollections } from "../shell/Layouts";
+import { NewCollectionModal } from "../shell/CollectionActions";
 import { useEnvironments } from "../shell/session";
 
 const INTERVALS = [
@@ -27,6 +28,7 @@ export default function Monitors() {
   const cols = useCollections();
   const envs = useEnvironments();
   const [creating, setCreating] = useState(false);
+  const [newCollection, setNewCollection] = useState(false);
   const [open, setOpen] = useState<Monitor | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [form] = Form.useForm();
@@ -117,13 +119,14 @@ export default function Monitors() {
           },
         ]}
       />
+      <NewCollectionModal open={newCollection} onClose={() => setNewCollection(false)} onCreated={(id) => form.setFieldsValue({ target: id })} />
       <Modal title="New monitor" open={creating} onCancel={() => setCreating(false)} okText="Create" confirmLoading={create.isPending} onOk={() => form.submit()} destroyOnHidden>
         <Form form={form} layout="vertical" initialValues={{ intervalMin: 60 }} onFinish={(v) => create.mutate(v)}>
           <Form.Item name="name" label="Name" rules={[{ required: true }]}>
             <Input placeholder="Checkout API health" />
           </Form.Item>
           <Form.Item name="target" label="Collection" rules={[{ required: true }]}>
-            <Select options={(cols.data ?? []).map((c) => ({ value: c.id, label: c.name }))} />
+            <Select options={(cols.data ?? []).map((c) => ({ value: c.id, label: c.name }))} emptyAction={{ label: "New collection", onClick: () => setNewCollection(true) }} />
           </Form.Item>
           <Form.Item name="environmentId" label="Environment">
             <Select allowClear options={(envs.data?.items ?? []).filter((e) => !e.isGlobal).map((e) => ({ value: e.id, label: e.name }))} />

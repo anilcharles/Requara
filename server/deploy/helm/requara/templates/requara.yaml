@@ -17,6 +17,7 @@ data:
   REQUARA_ADMIN_EMAILS_FILE: /run/secrets/requara/admins
   REQUARA_BACKUP_METHOD: {{ .Values.backup.method | quote }}
   REQUARA_BACKUP_DIR: /var/lib/requara/backups
+  REQUARA_BACKUP_KEEP: {{ .Values.backup.keep | quote }}
   {{- range $k, $v := .Values.auth.env }}
   {{ $k }}: {{ $v | quote }}
   {{- end }}

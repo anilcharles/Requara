@@ -10,7 +10,6 @@ use crate::local::{shell_method, sq};
 #[derive(Clone, Default)]
 pub(super) struct NewWs {
     busy: bool,
-    error: Option<String>,
 }
 
 /// Languages of the Code dialog, as in the web app.
@@ -110,9 +109,12 @@ pub(super) struct Extras {
     /// A short message at the bottom of the window (`.rq-toast`).
     pub toast: Option<String>,
     toast_seq: u64,
+    /// Whether the toast is an error (the web's `message.error`).
+    toast_err: bool,
 
     // Follow-ups of finished calls, done on the next render (which has the window).
     pending_toast: Option<String>,
+    pending_toast_err: bool,
     clear_invite: bool,
     reload_members: bool,
     reload_cookies: bool,
@@ -178,7 +180,9 @@ impl Extras {
             new_ws: None,
             toast: None,
             toast_seq: 0,
+            toast_err: false,
             pending_toast: None,
+            pending_toast_err: false,
             clear_invite: false,
             reload_members: false,
             reload_cookies: false,
@@ -227,7 +231,11 @@ impl RequaraApp {
                 .update(cx, |s, cx| s.set_value("", window, cx));
         }
         if let Some(t) = self.extras.pending_toast.take() {
-            self.toast(t, cx);
+            if std::mem::take(&mut self.extras.pending_toast_err) {
+                self.toast_error(t, cx);
+            } else {
+                self.toast(t, cx);
+            }
         }
         if std::mem::take(&mut self.extras.reload_members) {
             self.load_members(cx);
@@ -248,15 +256,32 @@ impl RequaraApp {
     /// A toast from a finished call; it shows on the next render.
     pub(super) fn set_toast(&mut self, text: impl Into<String>) {
         self.extras.pending_toast = Some(text.into());
+        self.extras.pending_toast_err = false;
+    }
+
+    /// An error toast from a finished call; it shows on the next render.
+    pub(super) fn set_toast_error(&mut self, text: impl Into<String>) {
+        self.extras.pending_toast = Some(text.into());
+        self.extras.pending_toast_err = true;
     }
 
     pub(super) fn toast(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
-        self.extras.toast = Some(text.into());
+        self.show_toast(text.into(), false, 2400, cx);
+    }
+
+    /// As the web's `message.error`: a red mark, shown two seconds longer.
+    pub(super) fn toast_error(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.show_toast(text.into(), true, 4400, cx);
+    }
+
+    fn show_toast(&mut self, text: String, err: bool, ms: u64, cx: &mut Context<Self>) {
+        self.extras.toast = Some(text);
+        self.extras.toast_err = err;
         self.extras.toast_seq += 1;
         let seq = self.extras.toast_seq;
         cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(std::time::Duration::from_millis(2400))
+                .timer(std::time::Duration::from_millis(ms))
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.extras.toast_seq == seq {
@@ -290,7 +315,11 @@ impl RequaraApp {
                         .bg(p.popover)
                         .shadow_lg()
                         .text_size(fs())
-                        .child(icon(IconName::Check, 14., p.ok))
+                        .child(if self.extras.toast_err {
+                            icon(IconName::CircleX, 14., p.err)
+                        } else {
+                            icon(IconName::Check, 14., p.ok)
+                        })
                         .child(text),
                 )
                 .into_any_element(),
@@ -364,7 +393,7 @@ impl RequaraApp {
         // The update note sets the dimming per theme: black at 55% dark, 25% light.
         let light_update = self.dialog == Some(Dialog::Update) && !cx.theme().is_dark();
         Some(
-            overlay("dialog-overlay", top, &p)
+            overlay("dialog-overlay", &p)
                 .when(light_update, |d| d.bg(black().opacity(0.25)))
                 .on_mouse_down(
                     MouseButton::Left,
@@ -396,7 +425,7 @@ impl RequaraApp {
                     let _ = window;
                 }))
                 .child(
-                    div()
+                    dialog_slot(top)
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .child(body),
                 )
@@ -1237,6 +1266,39 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Screenshot runs: the dialogs that need a server, with made-up content.
+    #[cfg(feature = "screenshot")]
+    pub(super) fn shot_extra_dialog(
+        &mut self,
+        d: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match d {
+            "monitor" => self.new_monitor(window, cx),
+            "name-example" => self.extras.naming_example = Some("shot".into()),
+            "example" => self.open_dialog(Dialog::Example("shot".into()), window, cx),
+            "runs" => {
+                let runs = (0..40)
+                    .map(|i| crate::api::MonitorRun {
+                        started_at: format!("2026-12-06T{:02}:00:00Z", i % 24),
+                        duration_ms: 120 + i,
+                        passed: 12,
+                        failed: i % 3,
+                        errors: 0,
+                    })
+                    .collect();
+                self.extras.runs = Some((
+                    "shot".into(),
+                    "Checkout API health".into(),
+                    Load::Ready(runs),
+                ));
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
     fn render_name_example(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
         dialog(420., p)
             .child(dialog_title("Save as example", p).child(self.close_button(p, cx)))
@@ -1288,12 +1350,10 @@ impl RequaraApp {
                 .ws_name
                 .update(cx, |s, cx| s.set_value(name.to_string(), window, cx));
             if kind.ends_with("-error") {
-                self.extras.new_ws = Some(NewWs {
-                    busy: false,
-                    error: Some(format!(
-                        "A workspace called \u{201c}{name}\u{201d} already exists."
-                    )),
-                });
+                self.toast_error(
+                    format!("A workspace called \u{201c}{name}\u{201d} already exists."),
+                    cx,
+                );
             }
         }
     }
@@ -1308,7 +1368,6 @@ impl RequaraApp {
             return;
         }
         f.busy = true;
-        f.error = None;
         self.fetch(
             cx,
             move |c| {
@@ -1327,11 +1386,13 @@ impl RequaraApp {
                     this.extras.reset();
                     this.reload_org = true;
                 }
+                // As the web: the server's message as a toast; the dialog
+                // stays open with the typed name.
                 Err(e) => {
                     if let Some(f) = this.extras.new_ws.as_mut() {
                         f.busy = false;
-                        f.error = Some(e);
                     }
+                    this.set_toast_error(e);
                 }
             },
         );
@@ -1358,13 +1419,9 @@ impl RequaraApp {
                     .child("You'll be its owner and can invite people."),
             )
             .child(
-                v_flex()
+                div()
                     .flex_none()
-                    .gap(px(6.))
-                    .child(Input::new(&self.extras.ws_name).disabled(f.busy))
-                    .when_some(f.error.clone(), |d, e| {
-                        d.child(div().text_size(fs_sm()).text_color(p.err).child(e))
-                    }),
+                    .child(Input::new(&self.extras.ws_name).disabled(f.busy)),
             )
             .child(
                 h_flex()
@@ -1470,7 +1527,7 @@ impl RequaraApp {
         );
     }
 
-    fn new_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn new_monitor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let mut subs = vec![];
         let name = text_input("Checkout API health", "", &mut subs, window, cx);
         let notify = text_input("oncall@acme.com", "", &mut subs, window, cx);
@@ -1877,52 +1934,61 @@ impl RequaraApp {
         dialog(480., p)
             .child(dialog_title("New monitor", p).child(self.close_button(p, cx)))
             .child(
+                // The fields scroll in a short window; the title and buttons stay.
                 v_flex()
-                    .gap(px(6.))
-                    .child(label("Name"))
-                    .child(Input::new(&f.name)),
-            )
-            .child(
-                v_flex()
-                    .gap(px(6.))
-                    .child(label("Collection"))
-                    .child(picker("target", target_name, cols)),
-            )
-            .child(
-                v_flex()
-                    .gap(px(6.))
-                    .child(label("Environment"))
-                    .child(picker("env", env_name, env_opts)),
-            )
-            .child(
-                v_flex().gap(px(6.)).child(label("Run")).child(picker(
-                    "interval",
-                    interval_name,
-                    INTERVALS
-                        .iter()
-                        .map(|(v, l)| (v.to_string(), l.to_string()))
-                        .collect(),
-                )),
-            )
-            .child(
-                v_flex()
-                    .gap(px(6.))
-                    .child(label("Email on failure"))
-                    .child(Input::new(&f.notify))
+                    .id("monitor-fields")
+                    .flex_1()
+                    .min_h_0()
+                    .gap(px(12.))
+                    .overflow_y_scrollbar()
+                    .child(
+                        v_flex()
+                            .gap(px(6.))
+                            .child(label("Name"))
+                            .child(Input::new(&f.name)),
+                    )
+                    .child(
+                        v_flex()
+                            .gap(px(6.))
+                            .child(label("Collection"))
+                            .child(picker("target", target_name, cols)),
+                    )
+                    .child(
+                        v_flex()
+                            .gap(px(6.))
+                            .child(label("Environment"))
+                            .child(picker("env", env_name, env_opts)),
+                    )
+                    .child(
+                        v_flex().gap(px(6.)).child(label("Run")).child(picker(
+                            "interval",
+                            interval_name,
+                            INTERVALS
+                                .iter()
+                                .map(|(v, l)| (v.to_string(), l.to_string()))
+                                .collect(),
+                        )),
+                    )
+                    .child(
+                        v_flex()
+                            .gap(px(6.))
+                            .child(label("Email on failure"))
+                            .child(Input::new(&f.notify))
+                            .child(
+                                div()
+                                    .text_size(fs_sm())
+                                    .text_color(p.mute)
+                                    .child("Comma-separated. Needs email set up on the server."),
+                            ),
+                    )
                     .child(
                         div()
                             .text_size(fs_sm())
                             .text_color(p.mute)
-                            .child("Comma-separated. Needs email set up on the server."),
-                    ),
+                            .child("The monitor runs as you, with your access to this workspace."),
+                    )
+                    .children(f.error.clone().map(|e| div().text_color(p.err).child(e))),
             )
-            .child(
-                div()
-                    .text_size(fs_sm())
-                    .text_color(p.mute)
-                    .child("The monitor runs as you, with your access to this workspace."),
-            )
-            .children(f.error.clone().map(|e| div().text_color(p.err).child(e)))
             .child(
                 h_flex()
                     .justify_end()
