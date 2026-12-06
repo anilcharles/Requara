@@ -886,6 +886,33 @@ func friendlyErr(err error, timeout time.Duration) string {
 	return err.Error()
 }
 
+// FetchError is a failed Fetch. Msg is safe to show the caller: it never
+// names an IP address or a port. Err is the full cause, for the server log.
+type FetchError struct {
+	Msg string
+	Err error
+}
+
+func (e *FetchError) Error() string { return e.Msg }
+func (e *FetchError) Unwrap() error { return e.Err }
+
+// fetchMessage words a transport error without the addresses behind it.
+func fetchMessage(err error, timeout time.Duration) string {
+	var blocked *blockedErr
+	var dnsErr *net.DNSError
+	switch {
+	case errors.As(err, &blocked):
+		return "Blocked: the host is a private or internal address. Requara only calls public hosts."
+	case errors.Is(err, context.DeadlineExceeded):
+		return fmt.Sprintf("Timed out after %s", timeout)
+	case errors.As(err, &dnsErr):
+		return "Could not resolve the host"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "Connection refused"
+	}
+	return "Could not connect to the host"
+}
+
 // --- network guard ---
 
 type blockedErr struct{ ip net.IP }
@@ -1106,7 +1133,7 @@ func (r *Runner) Fetch(ctx context.Context, rawURL string, limit int64) ([]byte,
 	}
 	resp, err := (&http.Client{Transport: r.roundTripper(true)}).Do(req)
 	if err != nil {
-		return nil, errors.New(friendlyErr(err, 20*time.Second))
+		return nil, &FetchError{Msg: fetchMessage(err, 20*time.Second), Err: err}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
@@ -1114,7 +1141,7 @@ func (r *Runner) Fetch(ctx context.Context, rawURL string, limit int64) ([]byte,
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return nil, err
+		return nil, &FetchError{Msg: "the connection broke while reading the file", Err: err}
 	}
 	if int64(len(b)) > limit {
 		return nil, fmt.Errorf("file is larger than %d MB", limit>>20)
