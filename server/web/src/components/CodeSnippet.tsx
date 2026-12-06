@@ -34,8 +34,8 @@ function parts(r: RequestDoc) {
       .map((p) => `${queryEscape(p.key)}=${queryEscape(p.value)}`);
     // The URL's own query is shown as it is sent: only what can't go on the
     // request line is percent-encoded.
-    const typed = queryAt < 0 ? base : base.slice(0, queryAt + 1) + wireQuery(base.slice(queryAt + 1));
-    url = typed + (qs.length ? (queryAt < 0 ? "?" : "&") + qs.join("&") : "");
+    const query = qs.reduce(joinQuery, queryAt < 0 ? "" : wireQuery(base.slice(queryAt + 1)));
+    url = queryAt < 0 ? base + (query ? `?${query}` : "") : base.slice(0, queryAt + 1) + query;
   } else {
     const typed = queryAt < 0 ? "" : base.slice(queryAt + 1);
     const written = typed.split("&");
@@ -43,7 +43,7 @@ function parts(r: RequestDoc) {
     for (const p of rows) {
       const pair = `${p.key}=${p.value}`;
       if (written.some((kv) => kv === pair || (p.value === "" && kv === p.key))) continue;
-      query += (query === "" || query.endsWith("&") ? "" : "&") + pair;
+      query = joinQuery(query, pair);
     }
     url = queryAt < 0 ? base + (query ? `?${query}` : "") : base.slice(0, queryAt + 1) + query;
   }
@@ -147,12 +147,14 @@ function setQuery(url: string, key: string, value: string, encode: boolean): str
       done = true;
     }
   }
-  if (!done) {
-    // After "?" or a trailing "&" no separator is needed.
-    if (out.length && out[out.length - 1] === "") out[out.length - 1] = pair;
-    else out.push(pair);
-  }
-  return url.slice(0, queryAt + 1) + out.join("&");
+  const query = out.join("&");
+  return url.slice(0, queryAt + 1) + (done ? query : joinQuery(query, pair));
+}
+
+// Adds a pair to a query the way the server's appendQuery does: no separator
+// after "?" (an empty query) or after a trailing "&", "&" otherwise.
+function joinQuery(query: string, pair: string): string {
+  return query === "" || query.endsWith("&") ? query + pair : `${query}&${pair}`;
 }
 
 const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;

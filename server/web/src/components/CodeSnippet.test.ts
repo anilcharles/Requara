@@ -485,3 +485,16 @@ describe("query API key with an empty key (#179)", () => {
     expect(snippet(requestDoc({ auth: { type: "apikey", key: "", value: "abc123" } }), "curl")).not.toContain("abc123");
   });
 });
+
+describe("Params rows join the typed query like the server (#181)", () => {
+  const url = (u: string) => requestDoc({ url: u, params: [kv("limit", "20")] });
+  it.each([
+    ["https://x.test/i?", "https://x.test/i?limit=20"],
+    ["https://x.test/i?a=1&", "https://x.test/i?a=1&limit=20"],
+    ["https://x.test/i?a=1", "https://x.test/i?a=1&limit=20"],
+    ["https://x.test/i", "https://x.test/i?limit=20"],
+    ["https://x.test/i?#top", "https://x.test/i?limit=20#top"],
+  ])("%s gets %s in every language", (u, want) => {
+    for (const lang of LANGS) expect(urlIn(snippet(url(u), lang), lang)).toBe(want);
+  });
+});
