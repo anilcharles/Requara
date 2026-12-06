@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/anilcharles/requara/server/api/internal/bao"
+	"github.com/anilcharles/requara/server/api/internal/db"
 )
 
 type Config struct {
@@ -49,6 +50,9 @@ type Config struct {
 	BackupMethod, BackupDir string
 	// REQUARA_BACKUP_KEEP: file backups to keep (default 5; 0 keeps all).
 	BackupKeep int
+	// For the s3 method: REQUARA_BACKUP_S3_* plus the keys from OpenBao
+	// secret/requara/<env>/backup.
+	BackupS3 db.S3Settings
 
 	SessionKey []byte
 
@@ -127,6 +131,15 @@ func Load(ctx context.Context) (*Config, *bao.Client, error) {
 		return nil, nil, err
 	}
 
+	if c.BackupMethod == db.BackupS3 {
+		c.BackupS3 = backupS3Settings(os.Getenv)
+		keys, err := read("backup")
+		if err != nil {
+			return nil, nil, fmt.Errorf("the s3 backup method reads its keys from OpenBao secret/requara/%s/backup: %w", c.Env, err)
+		}
+		c.BackupS3.AccessKey, c.BackupS3.SecretKey = keys["access_key"], keys["secret_key"]
+	}
+
 	c.DatabaseURL = pg["url"]
 	c.S3Endpoint, c.S3AccessKey, c.S3SecretKey, c.S3Bucket = s3["endpoint"], s3["access_key"], s3["secret_key"], s3["bucket"]
 	c.SMTPAddr, c.SMTPFrom = smtp["addr"], smtp["from"]
@@ -190,4 +203,17 @@ func backupKeep(getenv func(string) string) (int, error) {
 		return 0, fmt.Errorf("REQUARA_BACKUP_KEEP %q: use a whole number, 0 to keep every backup", v)
 	}
 	return n, nil
+}
+
+// backupS3Settings reads where the s3 backup method uploads to. The keys
+// are not here: they come from OpenBao.
+func backupS3Settings(getenv func(string) string) db.S3Settings {
+	path, _ := strconv.ParseBool(getenv("REQUARA_BACKUP_S3_PATH_STYLE"))
+	return db.S3Settings{
+		Endpoint:  strings.TrimSpace(getenv("REQUARA_BACKUP_S3_ENDPOINT")),
+		Region:    strings.TrimSpace(getenv("REQUARA_BACKUP_S3_REGION")),
+		Bucket:    strings.TrimSpace(getenv("REQUARA_BACKUP_S3_BUCKET")),
+		Prefix:    strings.TrimSpace(getenv("REQUARA_BACKUP_S3_PREFIX")),
+		PathStyle: path,
+	}
 }

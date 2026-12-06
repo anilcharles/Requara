@@ -159,6 +159,7 @@ with `REQUARA_BACKUP_METHOD`:
 |---|---|---|
 | `file` (default) | `pg_dump` custom-format archive in `REQUARA_BACKUP_DIR` (`/var/lib/requara/backups`, the `backups` volume; a PVC in Helm), named `<db>_backup_v<schema>_<UTC time>.dump` | stop Requara, `pg_restore --clean --if-exists --no-owner -d <database url> <file>`, start the previous image |
 | `database` | a copy on the same Postgres server (`CREATE DATABASE … TEMPLATE`); needs `CREATEDB` and no other server connected | rename the databases (the log gives the SQL) |
+| `s3` | `pg_dump` streamed straight to S3-compatible object storage (AWS S3, MinIO, SeaweedFS, R2), as `<prefix>/<db>_backup_v<schema>_<UTC time>.dump`; nothing is written to disk | stop Requara, download the object, `pg_restore --clean --if-exists --no-owner -d <database url> <file>`, start the previous image |
 | `off` | no backup | — |
 
 The image ships `pg_dump` 17, matching the bundled `postgres:17`; it can't dump a newer server.
@@ -169,8 +170,24 @@ The log line `database backup taken` says where the backup is and how to restore
 are kept up to `REQUARA_BACKUP_KEEP` (default 5) per database: after a new file backup
 succeeds, the oldest beyond that number are deleted, never the one just taken; `0` keeps them
 all. A failed backup deletes nothing. Copies made by the `database` method are never deleted;
-drop old ones yourself. Object storage and remote-host targets
-are planned as further methods.
+drop old ones yourself. `REQUARA_BACKUP_KEEP` does not
+apply to `s3`: Requara only uploads there; expire old objects with a bucket lifecycle rule.
+
+For `s3`, set where the backup goes:
+
+| Variable | Example |
+|---|---|
+| `REQUARA_BACKUP_S3_ENDPOINT` | `https://s3.eu-west-1.amazonaws.com`, `http://seaweedfs:8333` (`http://` turns TLS off) |
+| `REQUARA_BACKUP_S3_REGION` | `eu-west-1` (`auto` for R2) |
+| `REQUARA_BACKUP_S3_BUCKET` | `requara-backups` (must exist) |
+| `REQUARA_BACKUP_S3_PREFIX` | `requara/` (optional) |
+| `REQUARA_BACKUP_S3_PATH_STYLE` | `true` for MinIO and SeaweedFS |
+
+The keys are not environment variables: put them in OpenBao,
+`bao kv put -mount=secret requara/prod/backup access_key=… secret_key=…`. The key needs
+permission to upload (`s3:PutObject`, including multipart uploads) to the bucket. The dump is
+uploaded in 16 MiB parts held in memory. If pg_dump or the upload fails, the unfinished upload
+is aborted and the server stops before migrating.
 
 ## Collections, runner, monitors and the CLI
 
