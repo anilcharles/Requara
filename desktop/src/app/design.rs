@@ -78,6 +78,12 @@ pub(super) struct Design {
 }
 
 impl Design {
+    /// Screenshot mode: open the method picker.
+    #[cfg(feature = "screenshot")]
+    pub(super) fn open_method_menu(&mut self) {
+        self.menu = Some(DesignMenu::Method);
+    }
+
     pub(super) fn new(
         subs: &mut Vec<Subscription>,
         window: &mut Window,
@@ -724,55 +730,57 @@ impl RequaraApp {
         };
 
         // Method + path, summary, description
-        let method_picker =
-            div()
-                .relative()
-                .flex_none()
-                .child(
-                    h_flex()
-                        .id("design-method")
+        let method_picker = div()
+            .relative()
+            .flex_none()
+            .h(px(34.))
+            .child(
+                h_flex()
+                    .id("design-method")
+                    .w(px(120.))
+                    .h(px(34.))
+                    .px_3()
+                    .justify_between()
+                    .rounded_l_md()
+                    .border_1()
+                    .border_color(border)
+                    .font_family(MONO)
+                    .font_weight(FontWeight::BOLD)
+                    .text_sm()
+                    .text_color(method_color(&form.method))
+                    .child(form.method.clone())
+                    .child(div().text_xs().text_color(muted).child("▾"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.design.menu = if this.design.menu == Some(DesignMenu::Method) {
+                            None
+                        } else {
+                            Some(DesignMenu::Method)
+                        };
+                        cx.notify();
+                    })),
+            )
+            .when(d.menu == Some(DesignMenu::Method) && can_edit, |el| {
+                el.child(deferred(
+                    menu(&pal(cx))
+                        .top(px(34. + MENU_GAP))
+                        .left_0()
                         .w(px(120.))
-                        .h(px(34.))
-                        .px_3()
-                        .justify_between()
-                        .rounded_l_md()
-                        .border_1()
-                        .border_color(border)
-                        .font_family(MONO)
-                        .font_weight(FontWeight::BOLD)
-                        .text_sm()
-                        .text_color(method_color(&form.method))
-                        .child(form.method.clone())
-                        .child(div().text_xs().text_color(muted).child("▾"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.design.menu = if this.design.menu == Some(DesignMenu::Method) {
-                                None
-                            } else {
-                                Some(DesignMenu::Method)
-                            };
-                            cx.notify();
+                        .children(DESIGN_METHODS.map(|m| {
+                            menu_item(SharedString::from(format!("dm-{m}")), &pal(cx))
+                                .font_family(MONO)
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(method_color(m))
+                                .child(m)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(f) = this.design.form.as_mut() {
+                                        f.method = m.to_string();
+                                    }
+                                    this.design.menu = None;
+                                    this.design_touched(cx);
+                                }))
                         })),
-                )
-                .when(d.menu == Some(DesignMenu::Method) && can_edit, |el| {
-                    el.child(deferred(
-                        menu(&pal(cx)).top(px(38.)).left_0().w(px(120.)).children(
-                            DESIGN_METHODS.map(|m| {
-                                menu_item(SharedString::from(format!("dm-{m}")), &pal(cx))
-                                    .font_family(MONO)
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(method_color(m))
-                                    .child(m)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if let Some(f) = this.design.form.as_mut() {
-                                            f.method = m.to_string();
-                                        }
-                                        this.design.menu = None;
-                                        this.design_touched(cx);
-                                    }))
-                            }),
-                        ),
-                    ))
-                });
+                ))
+            });
         let endpoint =
             card()
                 .p_6()

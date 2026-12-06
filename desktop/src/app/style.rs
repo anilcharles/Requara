@@ -623,6 +623,9 @@ pub fn menu_scroll(id: impl Into<ElementId>, max_h: Pixels, p: &Pal) -> MenuScro
     }
 }
 
+/// Gap between a trigger and the menu it opens, as the web's `sideOffset={6}`.
+pub const MENU_GAP: f32 = 6.;
+
 /// The gutter a scrolling menu keeps for its scrollbar, as the web does.
 pub const MENU_BAR_GUTTER: f32 = 11.;
 /// The scrollbar's thumb: this wide, this far from the panel's edge, fully rounded.

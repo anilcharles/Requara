@@ -1636,6 +1636,7 @@ impl RequaraApp {
         let ws_menu = div()
             .relative()
             .min_w_0()
+            .h(px(28.))
             .child(mark_spot(&self.ws_spot))
             .child(
                 btn("workspace", Btn::Ghost, false, &p)
@@ -1656,7 +1657,7 @@ impl RequaraApp {
                         .when(on, |d| d.child(icon(IconName::Check, 14., p.mute)))
                 };
                 // Below the button, as on the web; a long list scrolls inside the window.
-                let top = px(32.);
+                let top = px(28. + MENU_GAP);
                 let room = menu_room(&self.ws_spot, top, window_h);
                 let mut m = menu_scroll("ws-menu", room, &p)
                     .track_scroll(&self.ws_scroll)
@@ -1749,6 +1750,8 @@ impl RequaraApp {
             let active = self.active_env.clone();
             div()
                 .relative()
+                .flex_none()
+                .h(px(30.))
                 .child(mark_spot(&self.env_spot))
                 .child(
                     // Design: padding 6px 10px, radius 8, the selected fill with
@@ -1772,7 +1775,7 @@ impl RequaraApp {
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Env, cx))),
                 )
                 .when(self.menu == Some(Menu::Env), |d| {
-                    let top = px(32.);
+                    let top = px(30. + MENU_GAP);
                     let room = menu_room(&self.env_spot, top, window_h);
                     d.child(deferred(
                         menu_scroll("env-menu", room, &p)
@@ -1818,30 +1821,36 @@ impl RequaraApp {
         let current_theme = self.theme;
         let theme_menu = div()
             .relative()
+            .flex_none()
+            .h(px(28.))
             .child(
                 icon_btn("theme", theme_icon, 28., &p)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Theme, cx))),
             )
             .when(self.menu == Some(Menu::Theme), |d| {
                 d.child(deferred(
-                    menu(&p).top(px(32.)).right_0().w(px(190.)).children(
-                        [
-                            (ThemePref::Dark, "Dark", IconName::Moon),
-                            (ThemePref::Light, "Light", IconName::Sun),
-                            (ThemePref::System, "Match system", IconName::Monitor),
-                        ]
-                        .map(|(pref, label, i)| {
-                            menu_item(SharedString::from(format!("theme-{}", pref.key())), &p)
-                                .child(icon(i, 14., p.mute))
-                                .child(div().flex_1().child(label))
-                                .when(pref == current_theme, |d| {
-                                    d.child(icon(IconName::Check, 13., p.mute))
-                                })
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    this.set_theme(pref, window, cx)
-                                }))
-                        }),
-                    ),
+                    menu(&p)
+                        .top(px(28. + MENU_GAP))
+                        .right_0()
+                        .w(px(190.))
+                        .children(
+                            [
+                                (ThemePref::Dark, "Dark", IconName::Moon),
+                                (ThemePref::Light, "Light", IconName::Sun),
+                                (ThemePref::System, "Match system", IconName::Monitor),
+                            ]
+                            .map(|(pref, label, i)| {
+                                menu_item(SharedString::from(format!("theme-{}", pref.key())), &p)
+                                    .child(icon(i, 14., p.mute))
+                                    .child(div().flex_1().child(label))
+                                    .when(pref == current_theme, |d| {
+                                        d.child(icon(IconName::Check, 13., p.mute))
+                                    })
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.set_theme(pref, window, cx)
+                                    }))
+                            }),
+                        ),
                 ))
             });
 
@@ -1865,6 +1874,8 @@ impl RequaraApp {
         // ----- more: Settings for the open request (decision C13) -----
         let more = div()
             .relative()
+            .flex_none()
+            .h(px(28.))
             .child(
                 icon_btn("more", IconName::Ellipsis, 28., &p)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::More, cx))),
@@ -1872,7 +1883,7 @@ impl RequaraApp {
             .when(self.menu == Some(Menu::More), |d| {
                 d.child(deferred(
                     menu(&p)
-                        .top(px(32.))
+                        .top(px(28. + MENU_GAP))
                         .right_0()
                         .w(px(190.))
                         .children(
@@ -1930,6 +1941,8 @@ impl RequaraApp {
         let server = self.client.as_ref().map(|c| c.base().to_string());
         let account = div()
             .relative()
+            .flex_none()
+            .h(px(24.))
             .child(
                 h_flex()
                     .id("avatar")
@@ -1971,7 +1984,7 @@ impl RequaraApp {
                     );
                 // The account row sits at the bottom of the sidebar: open upwards.
                 let mut m = menu(&p)
-                    .bottom(px(30.))
+                    .bottom(px(24. + MENU_GAP))
                     .left_0()
                     .w(px(260.))
                     .child(who)
@@ -3171,6 +3184,7 @@ impl RequaraApp {
                 };
                 let type_picker = div()
                     .relative()
+                    .h(px(34.))
                     .child(
                         h_flex()
                             .id("auth-type")
@@ -3189,8 +3203,11 @@ impl RequaraApp {
                     )
                     .when(self.menu == Some(Menu::AuthType), |d| {
                         d.child(deferred(
-                            menu(&pal(cx)).top(px(38.)).left_0().w(px(520.)).children(
-                                local::AUTH_TYPES.map(|(kind, label)| {
+                            menu(&pal(cx))
+                                .top(px(34. + MENU_GAP))
+                                .left_0()
+                                .w(px(520.))
+                                .children(local::AUTH_TYPES.map(|(kind, label)| {
                                     menu_item(SharedString::from(format!("auth-{kind}")), &pal(cx))
                                         .child(label)
                                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -3200,8 +3217,7 @@ impl RequaraApp {
                                             this.menu = None;
                                             cx.notify();
                                         }))
-                                }),
-                            ),
+                                })),
                         ))
                     });
                 let fields: AnyElement = match e.auth_kind.as_str() {
@@ -3956,6 +3972,8 @@ impl Render for RequaraApp {
                 "theme" => self.menu = Some(Menu::Theme),
                 "account" => self.menu = Some(Menu::Account),
                 "more" => self.menu = Some(Menu::More),
+                "auth-type" => self.menu = Some(Menu::AuthType),
+                "design-method" => self.design.open_method_menu(),
                 _ => {}
             }
         }
