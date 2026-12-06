@@ -310,14 +310,28 @@ jobs:
 
   # The signed-in tests (server/web/e2e/stack) in Chromium and Firefox, against
   # a real server: dev/scripts/e2e-server.sh "ui built" serves the built UI on
-  # its own throwaway database, Keycloak and OpenBao, on top of the dev
-  # Postgres, S3 and Mailpit. Uses Docker, so it runs on requara-2.
+  # its own throwaway database, Keycloak and OpenBao, on top of a Postgres,
+  # S3 and Mailpit of its own (dev/docker-compose.yml under another project
+  # name). Uses Docker, so it runs on requara-2.
   web-e2e-stack:
     name: Web end-to-end, signed in (Playwright)
     timeout-minutes: 30
     needs: [changes, web]
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
     runs-on: [self-hosted, speklo, requara-2] # Docker jobs run here, one at a time
+    # The dev stack runs on this Mac too. CI's Postgres, S3 and Mailpit are
+    # its own compose project on its own ports, and the e2e server, Keycloak
+    # and OpenBao use ports (and so container names) of their own, so a run
+    # never recreates or stops a dev container or a local e2e-server.sh (#312).
+    env:
+      COMPOSE_PROJECT_NAME: requara-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      REQUARA_DEV_PG_PORT: "25433"
+      REQUARA_DEV_S3_PORT: "29000"
+      REQUARA_DEV_SMTP_PORT: "21025"
+      REQUARA_DEV_MAILPIT_PORT: "28025"
+      REQUARA_E2E_SERVER_PORT: "28080"
+      REQUARA_E2E_KEYCLOAK_PORT: "28081"
+      REQUARA_E2E_BAO_PORT: "28200"
     steps:
       - name: Keep the Mac awake during this job
         run: caffeinate -i -t 3600 >/dev/null 2>&1 &
@@ -339,21 +353,26 @@ jobs:
       - name: Build the engine and the UI
         working-directory: server/web
         run: npm run core && npm run build
-      - name: Dev Postgres, S3 and Mailpit
-        run: docker compose -f dev/docker-compose.yml up -d --wait postgres s3 mailpit
+      - name: CI's own Postgres, S3 and Mailpit
+        run: |
+          # Projects a cancelled run left behind (only CI's, by name prefix).
+          for p in $(docker compose ls -a --format json | python3 -c 'import json,sys; print(" ".join(x["Name"] for x in json.load(sys.stdin) if x["Name"].startswith("requara-ci-")))'); do
+            [ "$p" = "$COMPOSE_PROJECT_NAME" ] || docker compose -p "$p" down -v --remove-orphans || true
+          done
+          docker compose -f dev/docker-compose.yml up -d --wait postgres s3 mailpit
       - name: Start the end-to-end server with the built UI
         run: |
           ./dev/scripts/e2e-server.sh ui built > "$RUNNER_TEMP/e2e-server.log" 2>&1 &
           echo "E2E_SERVER_PID=$!" >> "$GITHUB_ENV"
           for _ in $(seq 1 420); do
-            curl -sf http://localhost:18080/healthz >/dev/null && grep -q 'Ctrl-C stops it' "$RUNNER_TEMP/e2e-server.log" && exit 0
+            curl -sf "http://localhost:$REQUARA_E2E_SERVER_PORT/healthz" >/dev/null && grep -q 'Ctrl-C stops it' "$RUNNER_TEMP/e2e-server.log" && exit 0
             kill -0 $! 2>/dev/null || break
             sleep 1
           done
           cat "$RUNNER_TEMP/e2e-server.log"; exit 1
       - name: Signed-in tests (Chromium and Firefox)
         working-directory: server/web
-        run: REQUARA_E2E_URL=http://localhost:18080 npm run e2e:stack
+        run: REQUARA_E2E_URL="http://localhost:$REQUARA_E2E_SERVER_PORT" npm run e2e:stack
       - name: Stop the end-to-end server
         if: always()
         run: |
@@ -361,6 +380,9 @@ jobs:
           kill -TERM "$E2E_SERVER_PID" 2>/dev/null || true  # not INT: a background job ignores SIGINT
           for _ in $(seq 1 60); do kill -0 "$E2E_SERVER_PID" 2>/dev/null || break; sleep 1; done
           cat "$RUNNER_TEMP/e2e-server.log"
+      - name: Remove CI's Postgres, S3 and Mailpit
+        if: always()
+        run: docker compose -f dev/docker-compose.yml down -v --remove-orphans || true
       - name: Keep the report and traces of a failed run
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -369,7 +391,7 @@ jobs:
           path: |
             server/web/playwright-report/
             server/web/test-results/
-            .dev/e2e-18080-failed/
+            .dev/e2e-28080-failed/
           retention-days: 7
 
   # Tests of the dev and desktop shell scripts. They start no server or

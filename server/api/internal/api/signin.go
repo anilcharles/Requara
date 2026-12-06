@@ -95,6 +95,10 @@ func (s *Server) joinDecision(ctx context.Context, q pgx.Tx, subject, email stri
 
 // ----- finishing a sign-in (every provider) -----
 
+// autoJoinRole is the role a new member gets in an "everyone joins"
+// workspace (server/deploy/README.md documents it).
+const autoJoinRole = "viewer"
+
 func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	res, err := s.signin.Finish(w, r)
 	if err != nil {
@@ -152,9 +156,11 @@ func (s *Server) completeSignIn(w http.ResponseWriter, r *http.Request, res *aut
 		serverError(w, err)
 		return
 	}
-	// New people join every workspace marked "everyone joins"; admins
-	// (REQUARA_ADMIN_GROUPS, matched against roles and groups) as owners.
-	role := "editor"
+	// New people join every workspace an admin marked "everyone joins"
+	// (auto_join; off unless an admin turns it on) as viewers; members of
+	// REQUARA_ADMIN_GROUPS (matched against roles and groups) as owners.
+	// Who may sign in at all is joinDecision's call.
+	role := autoJoinRole
 	if auth.Matches(append(slices.Clone(roles), groups...), s.cfg.AdminGroups) {
 		role = "owner"
 	}
