@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"os"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -74,5 +76,55 @@ func TestEveryDoesNotCallBeforeTheFirstInterval(t *testing.T) {
 	<-done
 	if calls.Load() != 0 {
 		t.Errorf("fn ran %d times before the first interval passed", calls.Load())
+	}
+}
+
+// The signals are put on the channel by the test: no real OS signal is sent.
+func TestCancelOnSignalNamesTheSignal(t *testing.T) {
+	for _, tc := range []struct {
+		sig  os.Signal
+		want string
+	}{
+		{os.Interrupt, "interrupt"},
+		{syscall.SIGTERM, "terminated"},
+	} {
+		sigc := make(chan os.Signal, 1)
+		ctx, stop := cancelOnSignal(context.Background(), sigc)
+		if name, ok := caughtSignal(ctx); ok {
+			t.Errorf("%v: caughtSignal = %q before any signal", tc.sig, name)
+		}
+		sigc <- tc.sig
+		select {
+		case <-ctx.Done():
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%v: the context was not cancelled", tc.sig)
+		}
+		if name, ok := caughtSignal(ctx); !ok || name != tc.want {
+			t.Errorf("%v: caughtSignal = %q, %v; want %q, true", tc.sig, name, ok, tc.want)
+		}
+		stop()
+	}
+}
+
+func TestCaughtSignalIsFalseWithoutASignal(t *testing.T) {
+	// Stopped by its own stop function.
+	ctx, stop := cancelOnSignal(context.Background(), make(chan os.Signal))
+	stop()
+	<-ctx.Done()
+	if name, ok := caughtSignal(ctx); ok {
+		t.Errorf("stopped without a signal: caughtSignal = %q, true", name)
+	}
+	// Stopped because its parent was cancelled.
+	parent, cancel := context.WithCancel(context.Background())
+	ctx, stop = cancelOnSignal(parent, make(chan os.Signal))
+	defer stop()
+	cancel()
+	<-ctx.Done()
+	if name, ok := caughtSignal(ctx); ok {
+		t.Errorf("parent cancelled: caughtSignal = %q, true", name)
+	}
+	// A context that is still running.
+	if name, ok := caughtSignal(context.Background()); ok {
+		t.Errorf("running context: caughtSignal = %q, true", name)
 	}
 }
