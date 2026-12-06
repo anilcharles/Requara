@@ -73,6 +73,26 @@ func TestRenewLoopStopsWithItsContext(t *testing.T) {
 	}
 }
 
+// Issue #307: a token OpenBao no longer knows (restart, sleep past the renewal)
+// gave 403 on every Transit call until the backend was restarted.
+func TestTransitSignsInAgainWhenTheTokenIsRefused(t *testing.T) {
+	c, fake := client(t)
+	ctx := context.Background()
+	fake.RevokeTokens()
+	ct, err := c.Encrypt(ctx, "ws-new", "value") // a workspace created after the token went bad
+	if err != nil {
+		t.Fatalf("Encrypt: %v", err)
+	}
+	fake.RevokeTokens()
+	out, ok, err := c.DecryptBatch(ctx, "ws-new", []string{ct})
+	if err != nil || !ok[0] || out[0] != "value" {
+		t.Fatalf("DecryptBatch out=%q ok=%v err=%v", out, ok, err)
+	}
+	if fake.Logins() != 3 {
+		t.Errorf("logins = %d, want 3 (start, then one per refused token)", fake.Logins())
+	}
+}
+
 func TestKV(t *testing.T) {
 	c, fake := client(t)
 	fake.SetSecret("requara/dev/app", map[string]any{"session_key": "abc", "port": 8080})
