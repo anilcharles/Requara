@@ -31,7 +31,10 @@ func main() {
 }
 
 func run() error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	sigc := make(chan os.Signal, 1)
+	signal.Notify(sigc, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigc)
+	ctx, stop := cancelOnSignal(context.Background(), sigc)
 	defer stop()
 
 	cfg, baoClient, err := config.Load(ctx)
@@ -88,11 +91,45 @@ func run() error {
 			return err
 		}
 	case <-ctx.Done():
+		// Without this line a stopped server's log just ends on its last request.
+		if sig, ok := caughtSignal(ctx); ok {
+			slog.Info("requara shutting down", "signal", sig)
+		}
 	}
 	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdown)
 	return jobClient.Stop(shutdown)
+}
+
+// signalCause is why a context from cancelOnSignal was cancelled.
+type signalCause struct{ sig os.Signal }
+
+func (c signalCause) Error() string { return "signal: " + c.sig.String() }
+
+// cancelOnSignal returns a context that is cancelled by the first signal on
+// sigc, and remembers which signal it was (see caughtSignal). Unlike
+// signal.NotifyContext, which forgets it.
+func cancelOnSignal(parent context.Context, sigc <-chan os.Signal) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancelCause(parent)
+	go func() {
+		select {
+		case sig := <-sigc:
+			cancel(signalCause{sig})
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, func() { cancel(nil) }
+}
+
+// caughtSignal names the signal that cancelled ctx ("interrupt",
+// "terminated"); ok is false when ctx was not cancelled by a signal.
+func caughtSignal(ctx context.Context) (name string, ok bool) {
+	var c signalCause
+	if !errors.As(context.Cause(ctx), &c) {
+		return "", false
+	}
+	return c.sig.String(), true
 }
 
 // every calls fn once per interval until ctx is done.
