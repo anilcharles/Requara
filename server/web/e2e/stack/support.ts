@@ -16,7 +16,7 @@ export const test = base.extend<{ server: void }>({
   // Without a server to talk to, every test is skipped and says why.
   server: [
     async ({}, use, testInfo) => {
-      testInfo.skip(!SERVER, "Set B needs a running server: set REQUARA_E2E_URL (for example http://localhost:8080; see e2e/README.md)");
+      testInfo.skip(!SERVER, "Set B needs a running server: set REQUARA_E2E_URL (the address the app is opened at, for example http://localhost:5173; see e2e/README.md)");
       await use();
     },
     { auto: true },

@@ -73,6 +73,36 @@ Sign in as `alex.chen` / `requara-dev`. Stop everything with `./dev/scripts/dev-
 
 The web UI's unit tests (Vitest) run with `cd server/web && npm test`.
 
+### A second copy on other ports
+
+A second server and web UI (from a git worktree, for example) can run next to the first and
+sign in. The dev Keycloak allows the web UI on ports 5173 to 5179; `dev-up.sh` adds them to a
+Keycloak that is already running, and keeps its people and data. Pick a free UI port in that
+range and any free API port, and tell each side about the other:
+
+```sh
+# the server: its own port, and where its UI is (sign-in comes back there)
+(cd server/api && REQUARA_ADDR=:8090 REQUARA_PUBLIC_URL=http://localhost:8090 \
+  REQUARA_FRONTEND_URL=http://localhost:5174 go run ./cmd/requara)
+# the web UI: its own port, and where its server is
+(cd server/web && REQUARA_WEB_PORT=5174 REQUARA_API_URL=http://localhost:8090 npm run dev)
+# the signed-in browser tests (server/web/e2e/README.md), against that UI
+(cd server/web && REQUARA_E2E_URL=http://localhost:5174 npm run e2e:stack)
+```
+
+- `.dev/` (the server's OpenBao credentials) is made by `dev-up.sh` in the checkout it was run
+  from. In another worktree, point the server at them:
+  `BAO_ROLE_ID_FILE=/path/to/checkout/.dev/approle-role-id` and
+  `BAO_SECRET_ID_FILE=/path/to/checkout/.dev/approle-secret-id`.
+- Both copies use the same dev database and the same sign-in session (a browser keeps one
+  cookie per host, whatever the port).
+- A UI port outside 5173 to 5179: `python3 dev/scripts/keycloak-ports.py http://localhost:6001`
+  adds it to the running Keycloak.
+- The script-driven end-to-end run has its own throwaway server; `REQUARA_E2E_PORT` moves it:
+  `REQUARA_E2E_PORT=18090 ./dev/scripts/e2e-server.sh run` (its Keycloak and OpenBao:
+  `REQUARA_E2E_KEYCLOAK_PORT`, `REQUARA_E2E_BAO_PORT`). Each script also takes the server's
+  address: `python3 dev/scripts/e2e_parity.py http://localhost:18090`.
+
 ### End-to-end tests and the README screenshots
 
 The web UI has a Playwright suite in [`server/web/e2e`](server/web/e2e/README.md). From `server/web`:

@@ -51,14 +51,26 @@
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [
-        "http://localhost:5173/auth/callback"
+        "http://localhost:5173/auth/callback",
+        "http://localhost:5174/auth/callback",
+        "http://localhost:5175/auth/callback",
+        "http://localhost:5176/auth/callback",
+        "http://localhost:5177/auth/callback",
+        "http://localhost:5178/auth/callback",
+        "http://localhost:5179/auth/callback"
       ],
       "webOrigins": [
-        "http://localhost:5173"
+        "http://localhost:5173",
+        "http://localhost:5174",
+        "http://localhost:5175",
+        "http://localhost:5176",
+        "http://localhost:5177",
+        "http://localhost:5178",
+        "http://localhost:5179"
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "http://localhost:5173/*"
+        "post.logout.redirect.uris": "http://localhost:5173/*##http://localhost:5174/*##http://localhost:5175/*##http://localhost:5176/*##http://localhost:5177/*##http://localhost:5178/*##http://localhost:5179/*"
       },
       "defaultClientScopes": [
         "openid",
