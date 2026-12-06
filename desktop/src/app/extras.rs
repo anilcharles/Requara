@@ -677,72 +677,81 @@ impl RequaraApp {
                     let key = format!("{}|{}", m.user_id, m.email);
                     let open = self.extras.member_menu.as_deref() == Some(key.as_str());
                     let editable = is_owner && !you;
-                    let control: AnyElement = if editable {
-                        let k2 = key.clone();
-                        div()
-                            .relative()
-                            .child(
-                                btn(
-                                    SharedString::from(format!("role-{key}")),
-                                    Btn::Ghost,
-                                    false,
-                                    p,
+                    let control: AnyElement =
+                        if editable {
+                            let k2 = key.clone();
+                            div()
+                                .relative()
+                                .child(
+                                    btn(
+                                        SharedString::from(format!("role-{key}")),
+                                        Btn::Ghost,
+                                        false,
+                                        p,
+                                    )
+                                    .child(role_label(&m.role))
+                                    .child(icon(IconName::ChevronDown, 12., p.mute))
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.extras.member_menu =
+                                                if this.extras.member_menu.as_deref()
+                                                    == Some(k2.as_str())
+                                                {
+                                                    None
+                                                } else {
+                                                    Some(k2.clone())
+                                                };
+                                            cx.notify();
+                                        },
+                                    )),
                                 )
-                                .child(role_label(&m.role))
-                                .child(icon(IconName::ChevronDown, 12., p.mute))
-                                .on_click(cx.listener(
-                                    move |this, _, _, cx| {
-                                        this.extras.member_menu =
-                                            if this.extras.member_menu.as_deref()
-                                                == Some(k2.as_str())
-                                            {
-                                                None
-                                            } else {
-                                                Some(k2.clone())
-                                            };
-                                        cx.notify();
-                                    },
-                                )),
-                            )
-                            .when(open, |d| {
-                                d.child(deferred(
-                                    menu(p).top(px(32.)).right_0().w(px(160.)).children(
-                                        [
-                                            ("owner", "Owner"),
-                                            ("editor", "Can edit"),
-                                            ("viewer", "Can view"),
-                                            (
-                                                "remove",
-                                                if m.pending { "Cancel invite" } else { "Remove" },
+                                .when(open, |d| {
+                                    d.child(deferred(
+                                        menu(p)
+                                            .top(px(28. + MENU_GAP))
+                                            .right_0()
+                                            .w(px(160.))
+                                            .children(
+                                                [
+                                                    ("owner", "Owner"),
+                                                    ("editor", "Can edit"),
+                                                    ("viewer", "Can view"),
+                                                    (
+                                                        "remove",
+                                                        if m.pending {
+                                                            "Cancel invite"
+                                                        } else {
+                                                            "Remove"
+                                                        },
+                                                    ),
+                                                ]
+                                                .map(|(r, label)| {
+                                                    let m = m.clone();
+                                                    menu_item(
+                                                        SharedString::from(format!(
+                                                            "set-{key}-{r}"
+                                                        )),
+                                                        p,
+                                                    )
+                                                    .when(r == "remove", |d| d.text_color(p.err))
+                                                    .child(div().flex_1().child(label))
+                                                    .when(r == m.role, |d| {
+                                                        d.child(icon(IconName::Check, 13., p.mute))
+                                                    })
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                                        this.change_member(m.clone(), r, cx)
+                                                    }))
+                                                }),
                                             ),
-                                        ]
-                                        .map(
-                                            |(r, label)| {
-                                                let m = m.clone();
-                                                menu_item(
-                                                    SharedString::from(format!("set-{key}-{r}")),
-                                                    p,
-                                                )
-                                                .when(r == "remove", |d| d.text_color(p.err))
-                                                .child(div().flex_1().child(label))
-                                                .when(r == m.role, |d| {
-                                                    d.child(icon(IconName::Check, 13., p.mute))
-                                                })
-                                                .on_click(cx.listener(move |this, _, _, cx| {
-                                                    this.change_member(m.clone(), r, cx)
-                                                }))
-                                            },
-                                        ),
-                                    ),
-                                ))
-                            })
-                            .into_any_element()
-                    } else {
-                        div()
-                            .text_color(p.mute)
-                            .child(role_label(&m.role))
-                            .into_any_element()
-                    };
+                                    ))
+                                })
+                                .into_any_element()
+                        } else {
+                            div()
+                                .text_color(p.mute)
+                                .child(role_label(&m.role))
+                                .into_any_element()
+                        };
                     h_flex()
                         .gap(px(12.))
                         .child(
@@ -842,15 +851,22 @@ impl RequaraApp {
                             )
                             .when(role_menu_open && is_owner, |d| {
                                 d.child(deferred(
-                                    menu(p).top(px(32.)).right_0().w(px(150.)).children(
-                                        [
-                                            ("owner", "Owner"),
-                                            ("editor", "Can edit"),
-                                            ("viewer", "Can view"),
-                                        ]
-                                        .map(
-                                            |(r, label)| {
-                                                menu_item(SharedString::from(format!("inv-{r}")), p)
+                                    menu(p)
+                                        .top(px(28. + MENU_GAP))
+                                        .right_0()
+                                        .w(px(150.))
+                                        .children(
+                                            [
+                                                ("owner", "Owner"),
+                                                ("editor", "Can edit"),
+                                                ("viewer", "Can view"),
+                                            ]
+                                            .map(
+                                                |(r, label)| {
+                                                    menu_item(
+                                                        SharedString::from(format!("inv-{r}")),
+                                                        p,
+                                                    )
                                                     .child(div().flex_1().child(label))
                                                     .when(r == role, |d| {
                                                         d.child(icon(IconName::Check, 13., p.mute))
@@ -860,9 +876,9 @@ impl RequaraApp {
                                                         this.menu = None;
                                                         cx.notify();
                                                     }))
-                                            },
+                                                },
+                                            ),
                                         ),
-                                    ),
                                 ))
                             }),
                     )
@@ -1671,7 +1687,7 @@ impl RequaraApp {
                 .when(open, |d| {
                     d.child(deferred(
                         menu_scroll(SharedString::from(format!("opts-{key}")), px(240.), p)
-                            .top(px(32.))
+                            .top(px(28. + MENU_GAP))
                             .left_0()
                             .w_full()
                             .children(options.into_iter().map(|(v, l)| {
