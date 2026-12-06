@@ -571,7 +571,7 @@ impl Editor {
             } else {
                 a.location.clone()
             },
-            auth_token: secret_input("{{secret_key}}", &a.token, s, window, cx),
+            auth_token: secret_input("{{token}}", &a.token, s, window, cx),
             auth_user: text_input("", &a.username, s, window, cx),
             auth_pass: secret_input("", &a.password, s, window, cx),
             auth_key: text_input("X-API-Key", &a.key, s, window, cx),
@@ -1221,6 +1221,12 @@ impl RequaraApp {
                 Some("settings") => ConfigTab::Settings,
                 _ => e.tab,
             };
+        }
+        // The open request as one in a collection, for the "Inherit from collection" label.
+        if var("REQUARA_SHOT_IN_COLLECTION").is_some()
+            && let Some(e) = self.editors.get_mut(self.active)
+        {
+            e.doc.extra.insert("apiId".into(), "c1".into());
         }
         // An auth type to show on the Auth tab: "oauth2:authorization_code", "jwt", …
         if let Some(kind) = var("REQUARA_SHOT_AUTH")
@@ -3953,10 +3959,13 @@ impl RequaraApp {
             ConfigTab::Params => self.render_kv_table(e, true, cx),
             ConfigTab::Headers => self.render_kv_table(e, false, cx),
             ConfigTab::Auth => {
+                let inherit = e.doc.inherit_label();
+                let label =
+                    move |kind: &str, l: &'static str| if kind == "inherit" { inherit } else { l };
                 let current = local::AUTH_TYPES
                     .iter()
                     .find(|(k, _)| *k == e.auth_kind)
-                    .map_or("No auth", |(_, l)| l);
+                    .map_or("No auth", |(k, l)| label(k, l));
                 let field = Self::auth_text_field;
                 let type_picker = div()
                     .relative()
@@ -3984,9 +3993,9 @@ impl RequaraApp {
                                 .top(px(AUTH_CONTROL_H + MENU_GAP))
                                 .left_0()
                                 .w_full()
-                                .children(local::AUTH_TYPES.map(|(kind, label)| {
+                                .children(local::AUTH_TYPES.map(|(kind, text)| {
                                     menu_item(SharedString::from(format!("auth-{kind}")), &pal(cx))
-                                        .child(label)
+                                        .child(label(kind, text))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             if let Some(e) = this.editors.get_mut(this.active) {
                                                 e.auth_kind = kind.to_string();
@@ -4039,6 +4048,8 @@ impl RequaraApp {
                         .child(Self::auth_field("Username", &e.auth_user))
                         .child(Self::auth_secret_field("Password", &e.auth_pass))
                         .into_any_element(),
+                    // In a collection the web shows no hint: the label says it all.
+                    "inherit" if e.doc.in_collection() => div().into_any_element(),
                     "inherit" => div()
                         .text_sm()
                         .text_color(muted)
