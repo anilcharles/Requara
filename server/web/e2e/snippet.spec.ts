@@ -107,6 +107,36 @@ test("a query API key is in the snippet once, as it is sent", async ({ page, tar
   }
 });
 
+test("a query API key with an empty key is in the snippet as it is sent", async ({ page, target }) => {
+  // #179: the snippet used to leave the key out when its name was empty; it is sent as "=value".
+  await openApp(page);
+  await newRequest(page, { name: "Empty key", url: `${TARGET}/v1/items?page=1` });
+  await openRequestTab(page, "Auth");
+  await page.getByRole("button", { name: /^Inherit/ }).click();
+  await page.getByRole("menuitem", { name: "API key", exact: true }).click();
+  await page.getByPlaceholder("{{api_key}}").fill("abc123");
+  await page.getByRole("tab", { name: "Query", exact: true }).click();
+
+  await send(page);
+  expect(target.last.url.search).toBe("?page=1&=abc123");
+
+  await openSnippet(page);
+  const dialog = snippetDialog(page);
+  const shown = `${TARGET}/v1/items${target.last.url.search}`;
+  const has = async (text: string) => expect.poll(async () => squash(await editorText(dialog))).toContain(squash(text));
+  for (const [name, text] of [
+    ["cURL", `curl -X GET '${shown}'`],
+    ["JavaScript", `await fetch("${shown}", {`],
+    ["Python", `url = "${shown}"`],
+    ["Go", `http.NewRequest("GET", "${shown}", body)`],
+    ["HTTPie", `http GET '${shown}'`],
+  ]) {
+    await dialog.getByRole("tab", { name, exact: true }).click();
+    await has(text);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/179-${name}.png` });
+  }
+});
+
 test("a space or a quote typed in the URL's query is in the snippet as it is sent", async ({ page, target }) => {
   // #178: the snippet used to show the URL's own query as typed although it is sent percent-encoded.
   // Valid percent-encoding, ":" and "/" are sent as typed, and shown that way.
