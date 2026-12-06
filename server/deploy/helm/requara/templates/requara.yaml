@@ -15,12 +15,33 @@ data:
   REQUARA_AUTH_PROVIDERS: {{ required "auth.providers is required" .Values.auth.providers | quote }}
   BAO_ADDR: {{ .Values.openbao.addr | default (printf "http://%s-openbao:8200" $full) | quote }}
   REQUARA_ADMIN_EMAILS_FILE: /run/secrets/requara/admins
+  REQUARA_BACKUP_METHOD: {{ .Values.backup.method | quote }}
+  REQUARA_BACKUP_DIR: /var/lib/requara/backups
   {{- range $k, $v := .Values.auth.env }}
   {{ $k }}: {{ $v | quote }}
   {{- end }}
   {{- range $k, $v := .Values.extraEnv }}
   {{ $k }}: {{ $v | quote }}
   {{- end }}
+{{- if and (eq .Values.backup.method "file") (not .Values.backup.persistence.existingClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $full }}-backups
+  labels: {{- include "requara.labels" . | nindent 4 }}
+  annotations:
+    # Keep the backups when the release is uninstalled.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: {{- toYaml .Values.backup.persistence.accessModes | nindent 4 }}
+  {{- with .Values.backup.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.persistence.size }}
+{{- end }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -36,12 +57,13 @@ spec:
       labels: {{- include "requara.selector" . | nindent 8 }}
       annotations:
         # Restart when the settings change.
-        checksum/config: {{ printf "%v%v%v%v" .Values.auth .Values.extraEnv .Values.url .Values.admins | sha256sum }}
+        checksum/config: {{ printf "%v%v%v%v%v" .Values.auth .Values.extraEnv .Values.url .Values.admins .Values.backup.method | sha256sum }}
     spec:
       securityContext:
         runAsNonRoot: true
-        runAsUser: 65532   # distroless "nonroot"; a name can't be checked
+        runAsUser: 65532   # the image's "nonroot" user; a name can't be checked
         runAsGroup: 65532
+        fsGroup: 65532     # the backup volume is writable by the server
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: requara
@@ -68,6 +90,9 @@ spec:
             # The root filesystem is read-only; request scripts run in a
             # sandbox that needs a scratch folder.
             - { name: tmp, mountPath: /tmp }
+            {{- if eq .Values.backup.method "file" }}
+            - { name: backups, mountPath: /var/lib/requara/backups }
+            {{- end }}
           # OpenBao may still be starting: wait up to ~3 minutes before restarting.
           startupProbe:
             httpGet: { path: /healthz, port: http }
@@ -89,6 +114,11 @@ spec:
             items: [{ key: admins, path: admins }]
         - name: tmp
           emptyDir: { sizeLimit: 256Mi }
+        {{- if eq .Values.backup.method "file" }}
+        - name: backups
+          persistentVolumeClaim:
+            claimName: {{ .Values.backup.persistence.existingClaim | default (printf "%s-backups" $full) }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
       {{- end }}

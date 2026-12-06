@@ -43,7 +43,11 @@ func run() error {
 	}
 	slog.Info("secrets loaded from OpenBao", "env", cfg.Env)
 
-	pool, err := db.Start(ctx, cfg.DatabaseURL)
+	backup, err := db.NewBackup(cfg.BackupMethod, cfg.BackupDir)
+	if err != nil {
+		return err
+	}
+	pool, err := db.Start(ctx, cfg.DatabaseURL, backup)
 	if err != nil {
 		return err
 	}

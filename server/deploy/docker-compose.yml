@@ -33,11 +33,19 @@ services:
       # Instance admins: emails in admins.txt (mounted as a Docker secret),
       # plus any in REQUARA_ADMIN_EMAILS in .env. Nobody becomes admin from the browser.
       REQUARA_ADMIN_EMAILS_FILE: /run/secrets/requara_admins
+      # Backup before an upgrade migrates the database: file (pg_dump into
+      # the backups volume, default), database (a copy on the Postgres
+      # server) or off. See README.md, "Backups before upgrades".
+      REQUARA_BACKUP_METHOD: ${REQUARA_BACKUP_METHOD:-file}
+      REQUARA_BACKUP_DIR: /var/lib/requara/backups
     secrets: [requara_admins]
     volumes:
       - "openbao-creds:/openbao-creds:ro"
       # SAML metadata, certificates and signing keys, if you use files for them.
       - "./saml:/etc/requara/saml:ro"
+      # pg_dump files taken before migrations. Use a host folder instead
+      # (e.g. ./backups) to copy them elsewhere; it must be writable by uid 65532.
+      - "${REQUARA_BACKUP_VOLUME:-backups}:/var/lib/requara/backups"
     depends_on:
       postgres: { condition: service_healthy }
       openbao: { condition: service_healthy }
@@ -99,6 +107,7 @@ secrets:
     file: ${REQUARA_ADMINS_FILE:-./admins.txt}
 
 volumes:
+  backups: {}
   pgdata: {}
   s3data: {}
   openbao-data: {}

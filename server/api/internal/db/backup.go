@@ -2,26 +2,23 @@ package db
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"net/url"
-	"path"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Start backs the database up when its schema is older than this build,
-// then opens the pool and migrates. A failed backup stops here, before any
-// migration, so a self-hoster can always go back to the version they ran.
-func Start(ctx context.Context, dbURL string) (*pgxpool.Pool, error) {
-	if _, err := BackupIfOlder(ctx, dbURL, time.Now()); err != nil {
+// Start backs the database up with backup when its schema is older than
+// this build, then opens the pool and migrates. A failed backup stops here,
+// before any migration, so a self-hoster can always go back to the version
+// they ran. A nil backup takes none.
+func Start(ctx context.Context, dbURL string, backup Backup) (*pgxpool.Pool, error) {
+	if _, err := BackupIfOlder(ctx, dbURL, backup, time.Now()); err != nil {
 		return nil, fmt.Errorf("backup before migration failed, not migrating: %w", err)
 	}
 	pool, err := Open(ctx, dbURL)
@@ -71,16 +68,13 @@ func SchemaVersion(ctx context.Context, conn *pgx.Conn) (version int64, ok bool,
 	return *v, true, nil
 }
 
-// BackupIfOlder copies the database to a new database on the same Postgres
-// server (CREATE DATABASE … TEMPLATE) when its schema is older than this
-// build. It returns the backup's name, or "" when no backup was needed.
-//
-// The copy lives next to the original, in Postgres's own data volume: the
-// server image is distroless (no pg_dump) and has no volume of its own.
-// Postgres only copies a database nobody else is connected to, so this runs
-// before the server opens its pool; another server still connected makes it
-// fail, and then nothing is migrated.
-func BackupIfOlder(ctx context.Context, dbURL string, now time.Time) (string, error) {
+// BackupIfOlder takes a backup with b when the database's schema is older
+// than this build. It returns where the backup went, or "" when none was
+// needed (fresh or current schema, or b is nil).
+func BackupIfOlder(ctx context.Context, dbURL string, b Backup, now time.Time) (string, error) {
+	if b == nil {
+		return "", nil
+	}
 	latest, err := LatestVersion()
 	if err != nil {
 		return "", err
@@ -101,17 +95,13 @@ func BackupIfOlder(ctx context.Context, dbURL string, now time.Time) (string, er
 
 	name := backupName(source, version, now)
 	slog.Info("database schema is older than this version; backing it up before migrating",
-		"database", source, "schema_version", version, "target_version", latest, "backup", name)
-	if err := copyDatabase(ctx, dbURL, source, name); err != nil {
+		"database", source, "schema_version", version, "target_version", latest, "method", b.Method(), "backup", name)
+	where, restore, err := b.Save(ctx, dbURL, source, name)
+	if err != nil {
 		return "", err
 	}
-	slog.Info("database backup taken",
-		"backup", "postgres database "+name+" on the same server",
-		"go_back", fmt.Sprintf("stop the server, then in psql (connected to another database such as postgres): "+
-			"ALTER DATABASE %s RENAME TO %s; ALTER DATABASE %s RENAME TO %s; then start the previous image (e.g. :latest)",
-			pgx.Identifier{source}.Sanitize(), pgx.Identifier{source + "_new"}.Sanitize(),
-			pgx.Identifier{name}.Sanitize(), pgx.Identifier{source}.Sanitize()))
-	return name, nil
+	slog.Info("database backup taken", "method", b.Method(), "backup", where, "go_back", restore)
+	return where, nil
 }
 
 func backupName(source string, version int64, now time.Time) string {
@@ -120,29 +110,4 @@ func backupName(source string, version int64, now time.Time) string {
 		source = source[:max]
 	}
 	return source + suffix
-}
-
-func copyDatabase(ctx context.Context, dbURL, source, target string) error {
-	u, err := url.Parse(dbURL)
-	if err != nil {
-		return err
-	}
-	// Connect to the maintenance database: a database can't be copied while
-	// we are connected to it.
-	u.Path = path.Join("/", "postgres")
-	admin, err := pgx.Connect(ctx, u.String())
-	if err != nil {
-		return fmt.Errorf("connect to the postgres database to take the backup: %w", err)
-	}
-	defer admin.Close(ctx)
-	_, err = admin.Exec(ctx, `CREATE DATABASE `+pgx.Identifier{target}.Sanitize()+
-		` TEMPLATE `+pgx.Identifier{source}.Sanitize())
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "55006" {
-		return fmt.Errorf("copy %s to %s: other sessions are connected to %s (stop other Requara servers first): %w", source, target, source, err)
-	}
-	if err != nil {
-		return fmt.Errorf("copy %s to %s: %w", source, target, err)
-	}
-	return nil
 }

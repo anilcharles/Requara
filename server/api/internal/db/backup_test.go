@@ -3,6 +3,8 @@ package db_test
 import (
 	"context"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -70,10 +72,11 @@ func TestOlderSchemaIsBackedUpBeforeMigrating(t *testing.T) {
 	dbURL := olderDatabase(t, latest-1)
 	now := time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC)
 
-	name, err := db.BackupIfOlder(ctx, dbURL, now)
+	name, err := db.BackupIfOlder(ctx, dbURL, db.DatabaseBackup{}, now)
 	if err != nil {
 		t.Fatalf("BackupIfOlder: %v", err)
 	}
+	name = strings.TrimSuffix(strings.TrimPrefix(name, "postgres database "), " on the same server")
 	if name == "" {
 		t.Fatal("an older schema should be backed up")
 	}
@@ -99,7 +102,7 @@ func TestOlderSchemaIsBackedUpBeforeMigrating(t *testing.T) {
 	_ = c.Close(ctx)
 
 	// Up to date now: a second start takes no backup.
-	pool, err := db.Start(ctx, dbURL)
+	pool, err := db.Start(ctx, dbURL, db.DatabaseBackup{})
 	if err != nil {
 		t.Fatalf("Start: %v", err)
 	}
@@ -107,14 +110,14 @@ func TestOlderSchemaIsBackedUpBeforeMigrating(t *testing.T) {
 	if v, _ := version(t, dbURL); v != latest {
 		t.Errorf("version after Start = %d, want %d", v, latest)
 	}
-	if again, err := db.BackupIfOlder(ctx, dbURL, now.Add(time.Hour)); err != nil || again != "" {
+	if again, err := db.BackupIfOlder(ctx, dbURL, db.DatabaseBackup{}, now.Add(time.Hour)); err != nil || again != "" {
 		t.Errorf("an up-to-date schema took a backup: %q, %v", again, err)
 	}
 }
 
 func TestFreshDatabaseTakesNoBackup(t *testing.T) {
 	dbURL := olderDatabase(t, 0)
-	name, err := db.BackupIfOlder(context.Background(), dbURL, time.Now())
+	name, err := db.BackupIfOlder(context.Background(), dbURL, db.DatabaseBackup{}, time.Now())
 	if err != nil || name != "" {
 		t.Fatalf("fresh database: backup %q, err %v; want none", name, err)
 	}
@@ -132,7 +135,7 @@ func TestFailedBackupStopsMigration(t *testing.T) {
 	if err := other.Ping(ctx); err != nil {
 		t.Fatal(err)
 	}
-	pool, err := db.Start(ctx, dbURL)
+	pool, err := db.Start(ctx, dbURL, db.DatabaseBackup{})
 	if err == nil {
 		pool.Close()
 		t.Fatal("Start should fail when the backup fails")
@@ -150,5 +153,123 @@ func TestBackupNameFitsPostgres(t *testing.T) {
 	name := db.BackupName(strings.Repeat("a", 80), 4, time.Now())
 	if len(name) > 63 || !strings.Contains(name, "_backup_v4_") {
 		t.Errorf("backupName = %q (%d)", name, len(name))
+	}
+}
+
+// fakePgDump writes a pg_dump stand-in that records its arguments and
+// PGPASSWORD into the --file it is given, or fails.
+func fakePgDump(t *testing.T, fail bool) string {
+	t.Helper()
+	script := "#!/bin/sh\nfor a; do case $a in --file=*) f=${a#--file=};; esac; done\n"
+	if fail {
+		script += "echo 'connection refused' >&2; exit 1\n"
+	} else {
+		script += "printf '%s\\n' \"$@\" \"pw=$PGPASSWORD\" > \"$f\"\n"
+	}
+	bin := filepath.Join(t.TempDir(), "pg_dump")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return bin
+}
+
+func TestFileBackupDumpsIntoTheDirectory(t *testing.T) {
+	ctx := context.Background()
+	latest, _ := db.LatestVersion()
+	dbURL := olderDatabase(t, latest-1)
+	dir := filepath.Join(t.TempDir(), "backups")
+	b := db.FileBackup{Dir: dir, PgDump: fakePgDump(t, false)}
+
+	where, err := db.BackupIfOlder(ctx, dbURL, b, time.Date(2026, 12, 6, 10, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("BackupIfOlder: %v", err)
+	}
+	if filepath.Dir(where) != dir || !strings.HasSuffix(where, "_20261206100000.dump") {
+		t.Fatalf("backup file = %q", where)
+	}
+	out, err := os.ReadFile(where)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(out)
+	if !strings.Contains(got, "--format=custom") {
+		t.Errorf("pg_dump args: %s", got)
+	}
+	u, _ := url.Parse(dbURL)
+	if p, ok := u.User.Password(); ok && p != "" {
+		if strings.Contains(got, ":"+p+"@") {
+			t.Error("the password is on pg_dump's command line")
+		}
+		if !strings.Contains(got, "pw="+p) {
+			t.Error("PGPASSWORD not passed to pg_dump")
+		}
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*.partial")); len(left) != 0 {
+		t.Errorf("partial files left: %v", left)
+	}
+}
+
+func TestFailedFileBackupStopsMigration(t *testing.T) {
+	ctx := context.Background()
+	latest, _ := db.LatestVersion()
+	dbURL := olderDatabase(t, latest-1)
+	dir := t.TempDir()
+	pool, err := db.Start(ctx, dbURL, db.FileBackup{Dir: dir, PgDump: fakePgDump(t, true)})
+	if err == nil {
+		pool.Close()
+		t.Fatal("Start should fail when pg_dump fails")
+	}
+	if !strings.Contains(err.Error(), "not migrating") || !strings.Contains(err.Error(), "connection refused") {
+		t.Errorf("error = %v", err)
+	}
+	if v, _ := version(t, dbURL); v != latest-1 {
+		t.Errorf("schema was migrated to %d after a failed backup", v)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("files left after a failed dump: %v", entries)
+	}
+}
+
+func TestBackupOffMigratesWithoutBackup(t *testing.T) {
+	b, err := db.NewBackup(db.BackupOff, "")
+	if err != nil || b != nil {
+		t.Fatalf("off: %v, %v", b, err)
+	}
+	if _, err := db.NewBackup("s3", "/x"); err == nil {
+		t.Error("an unknown method should be refused")
+	}
+	if _, err := db.NewBackup(db.BackupFile, ""); err == nil {
+		t.Error("file without a directory should be refused")
+	}
+	latest, _ := db.LatestVersion()
+	dbURL := olderDatabase(t, latest-1)
+	pool, err := db.Start(context.Background(), dbURL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.Close()
+	if v, _ := version(t, dbURL); v != latest {
+		t.Errorf("version = %d, want %d", v, latest)
+	}
+}
+
+func TestUnwritableBackupDirStopsMigration(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can write anywhere")
+	}
+	ctx := context.Background()
+	latest, _ := db.LatestVersion()
+	dbURL := olderDatabase(t, latest-1)
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	_, err := db.Start(ctx, dbURL, db.FileBackup{Dir: dir, PgDump: fakePgDump(t, false)})
+	if err == nil || !strings.Contains(err.Error(), "not writable") {
+		t.Fatalf("error = %v", err)
+	}
+	if v, _ := version(t, dbURL); v != latest-1 {
+		t.Errorf("schema was migrated to %d", v)
 	}
 }

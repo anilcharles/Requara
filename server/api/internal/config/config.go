@@ -43,6 +43,11 @@ type Config struct {
 
 	AuditRetentionDays int // 0 = keep forever
 
+	// Backup before migrating an older schema: REQUARA_BACKUP_METHOD
+	// (file, database or off; file in prod, off otherwise) and, for file,
+	// REQUARA_BACKUP_DIR.
+	BackupMethod, BackupDir string
+
 	SessionKey []byte
 
 	S3Endpoint, S3AccessKey, S3SecretKey, S3Bucket string
@@ -75,6 +80,7 @@ func Load(ctx context.Context) (*Config, *bao.Client, error) {
 		OrgName:     env("REQUARA_ORG_NAME", "Requara"),
 		StaticDir:   os.Getenv("REQUARA_STATIC_DIR"),
 	}
+	c.BackupMethod, c.BackupDir = backupSettings(os.Getenv, c.Env)
 	// REQUARA_SSO_DOMAINS is the older name.
 	for _, d := range list(env("REQUARA_ALLOWED_DOMAINS", env("REQUARA_SSO_DOMAINS", "*"))) {
 		c.AllowedDomains = append(c.AllowedDomains, strings.ToLower(d))
@@ -145,4 +151,22 @@ func Load(ctx context.Context) (*Config, *bao.Client, error) {
 		}
 	}
 	return c, b, nil
+}
+
+// backupSettings reads REQUARA_BACKUP_METHOD and REQUARA_BACKUP_DIR. A
+// production server dumps to /var/lib/requara/backups by default; a dev
+// server (which may have no pg_dump) takes no backup unless asked.
+func backupSettings(getenv func(string) string, appEnv string) (method, dir string) {
+	method = strings.ToLower(strings.TrimSpace(getenv("REQUARA_BACKUP_METHOD")))
+	if method == "" {
+		method = "off"
+		if appEnv == "prod" {
+			method = "file"
+		}
+	}
+	dir = getenv("REQUARA_BACKUP_DIR")
+	if dir == "" {
+		dir = "/var/lib/requara/backups"
+	}
+	return method, dir
 }
