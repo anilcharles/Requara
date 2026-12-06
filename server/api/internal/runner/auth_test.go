@@ -271,3 +271,24 @@ func TestAuthAfterPreRequestScript(t *testing.T) {
 		t.Fatalf("api key in query: %q", res.Body)
 	}
 }
+
+// A header API key with an empty name (after substitution) sends no header,
+// as the code snippet shows; Go's net/http refuses a header with an empty name.
+func TestAPIKeyHeaderEmptyKey(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for k, v := range r.Header {
+			fmt.Fprintf(w, "%s=%s;", k, v)
+		}
+	}))
+	defer srv.Close()
+	for _, key := range []string{""} {
+		res := send(t, Spec{Method: "GET", URL: srv.URL, Auth: Auth{Type: "apikey", Key: key, Value: "abc123", In: "header"}}, nil)
+		if res.Error != "" || strings.Contains(res.Body, "abc123") {
+			t.Fatalf("key %q: body %q error %q", key, res.Body, res.Error)
+		}
+	}
+	res := send(t, Spec{Method: "GET", URL: srv.URL, Auth: Auth{Type: "apikey", Key: "X-Key", Value: "abc123", In: "header"}}, nil)
+	if !strings.Contains(res.Body, "X-Key=[abc123]") {
+		t.Fatalf("named key: %q %s", res.Body, res.Error)
+	}
+}

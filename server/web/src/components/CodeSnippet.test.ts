@@ -171,6 +171,8 @@ describe("snippet: body, form and auth", () => {
 
   it("an API key goes in a header, or in the query when asked", () => {
     expect(snippet(requestDoc({ auth: { type: "apikey", key: "X-Key", value: "k1" } }), "curl")).toContain("-H 'X-Key: k1'");
+    // An empty header key sends no header (the server skips it too, #224).
+    expect(snippet(requestDoc({ auth: { type: "apikey", key: "", value: "abc123" } }), "curl")).not.toContain("abc123");
     expect(urlIn(snippet(requestDoc({ auth: { type: "apikey", key: "api key", value: "k 1", in: "query" } }), "curl"), "curl")).toBe("https://api.example.com/v1/users?api+key=k+1");
   });
 
