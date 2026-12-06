@@ -107,7 +107,12 @@ jobs:
           tags: |
             type=semver,pattern={{version}},value=${{ needs.release-please.outputs.server_version }}
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release-please.outputs.server_version }}
-            type=raw,value=latest
+            type=raw,value=latest,enable=${{ !contains(needs.release-please.outputs.server_version, '-') }}
+            type=raw,value=beta,enable=${{ contains(needs.release-please.outputs.server_version, '-beta.') }}
+          # Betas (X.Y.Z-beta.N) get only their version and :beta. Stable users
+          # stay put: no :latest, and metadata-action skips {{major}}.{{minor}}
+          # for a pre-release version on its own.
+          flavor: latest=false
           labels: |
             org.opencontainers.image.title=Requara server
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
