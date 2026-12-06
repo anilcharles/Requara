@@ -413,6 +413,15 @@ func TestKeyAllows(t *testing.T) {
 		{"full access", "PATCH", "/api/me/preferences", true},
 		{"full access", "POST", "/api/requests/1/send", true},
 		{"", "GET", "/api/collections", false},
+		{"environments:read", "GET", "/api/environments", true},
+		{"environments:read", "GET", "/api/collections", false},
+		{"environments:read", "PUT", "/api/environments/1/variables", false},
+		{"environments:write", "DELETE", "/api/environments/1", true},
+		{"environments:write", "POST", "/api/requests", false},
+		{"collections:write", "PATCH", "/api/environments/1", true},
+		{"history:read", "GET", "/api/history", true},
+		{"history:read", "DELETE", "/api/history", false},
+		{"collections:read", "DELETE", "/api/history", false},
 	}
 	for _, c := range cases {
 		r, _ := http.NewRequest(c.method, c.path, nil)

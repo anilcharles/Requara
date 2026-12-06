@@ -30,6 +30,9 @@ const usage = `Run Requara collections from the command line and CI.
 Usage:
   requara-cli run <collection> [flags]     run a collection (name or id; "Scratch" for loose requests)
   requara-cli collections [flags]          list the collections you can run
+  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:
+                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY
+                                           (turn on MCP access in Requara Settings first)
 
 Flags:
   --server URL        your Requara server (env REQUARA_URL)
@@ -45,6 +48,7 @@ Flags:
 
 type client struct {
 	base, key, workspace string
+	clientName           string // sent as X-Requara-Client ("mcp")
 	http                 *http.Client
 }
 
@@ -63,6 +67,9 @@ func (c *client) do(method, path string, body any, out any) error {
 	if c.workspace != "" {
 		req.Header.Set("X-Workspace", c.workspace)
 	}
+	if c.clientName != "" {
+		req.Header.Set("X-Requara-Client", c.clientName)
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return err
@@ -76,6 +83,9 @@ func (c *client) do(method, path string, body any, out any) error {
 			e.Error = resp.Status
 		}
 		return fmt.Errorf("%s %s: %s", method, path, e.Error)
+	}
+	if out == nil || len(bytes.TrimSpace(raw)) == 0 {
+		return nil
 	}
 	return json.Unmarshal(raw, out)
 }
@@ -151,6 +161,10 @@ func run(args []string) error {
 		return errors.New("set --server and --key (or REQUARA_URL and REQUARA_API_KEY)")
 	}
 	c := &client{base: strings.TrimRight(*server, "/"), key: *key, workspace: *workspace, http: &http.Client{Timeout: 30 * time.Minute}}
+	if cmd == "mcp" {
+		c.clientName = "mcp"
+		return serveMCP(c, os.Stdin, os.Stdout, "requara-cli")
+	}
 
 	var cols []collection
 	if err := c.do("GET", "/api/collections", nil, &cols); err != nil {
@@ -164,7 +178,7 @@ func run(args []string) error {
 		return nil
 	case "run":
 	default:
-		return fmt.Errorf("unknown command %q (run, collections)", cmd)
+		return fmt.Errorf("unknown command %q (run, collections, mcp)", cmd)
 	}
 	if len(positional) != 1 {
 		return errors.New(`name the collection to run: requara-cli run "Orders API"`)

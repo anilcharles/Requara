@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """End-to-end test of the Postman-style features on a team workspace:
 collections with variables/auth/scripts, Postman import/export, cURL import,
-form-data, examples, cookies, the run endpoint, monitors and requara-cli.
+form-data, examples, cookies, the run endpoint, monitors, requara-cli and its
+MCP server (requara-cli mcp, driven over stdio like Claude Code does).
 Needs a running server (dev/scripts/e2e_admin.py's setup; locally
 dev/scripts/e2e-server.sh starts one) and internet access from it
 (postman-echo.com). The workspace and API key it creates are removed when it
@@ -136,4 +137,105 @@ if CLI:
         bad = subprocess.run([CLI, "run", "Nope"], env=env, capture_output=True, text=True)
         assert bad.returncode == 2 and "no collection" in bad.stderr, bad.stderr
     ok("CLI ran 3 data rows, wrote JUnit, exit code 0; unknown collection exits 2")
+
+    print("requara-cli mcp")
+
+    class MCP:
+        """A minimal MCP client: JSON-RPC over the server's stdin and stdout."""
+        def __init__(self, key):
+            env = {**os.environ, "REQUARA_URL": BACKEND, "REQUARA_API_KEY": key, "REQUARA_WORKSPACE": ws["id"]}
+            self.p = subprocess.Popen([CLI, "mcp"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+            self.n = 0
+        def rpc(self, method, params=None):
+            self.n += 1
+            self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params or {}}) + "\n")
+            self.p.stdin.flush()
+            msg = json.loads(self.p.stdout.readline())
+            assert msg["id"] == self.n and "error" not in msg, msg
+            return msg["result"]
+        def call(self, tool, **args):
+            res = self.rpc("tools/call", {"name": tool, "arguments": args})
+            text = res["content"][0]["text"]
+            return res.get("isError", False), (text if res.get("isError") else json.loads(text))
+        def close(self):
+            self.p.stdin.close()
+            self.p.wait(timeout=10)
+
+    keys = {}
+    for name, scopes in (("mcp-full", ["full access"]), ("mcp-read", ["collections:read", "environments:read", "history:read"])):
+        _, k = b.api("POST", "/api/me/keys", {"name": name, "scopes": scopes}, expect=201)
+        made[:0] = [f"/api/me/keys/{k['apiKey']['id']}"] * 2
+        keys[name] = k["key"]
+    atexit.register(lambda: b.api("PATCH", "/api/me/preferences", {"mcpAccess": False}))
+    _, me = b.api("GET", "/api/me", expect=200)
+    assert me["prefs"].get("mcpAccess") in (None, False), me["prefs"]
+    b.api("PATCH", "/api/me/preferences", {"mcpAccess": False}, expect=200)
+
+    m = MCP(keys["mcp-full"])
+    init = m.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "1"}})
+    assert init["serverInfo"]["name"] == "requara", init
+    m.p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+    names = {t["name"] for t in m.rpc("tools/list")["tools"]}
+    assert {"list_collections", "create_request", "update_request", "send_request", "run_collection",
+            "get_environment", "set_environment_variables", "list_history", "delete_folder"} <= names, names
+    ok(f"initialize and tools/list over stdio: {len(names)} tools")
+
+    err, text = m.call("list_collections")
+    assert err and "MCP access is off" in text, text
+    ok("MCP access off (the default): calls refused with a clear message")
+
+    b.api("PATCH", "/api/me/preferences", {"mcpAccess": True}, expect=200)
+    err, made_req = m.call("create_request", name="From MCP", method="GET", url=f"{ECHO}/get?via=mcp", collectionId=col["id"], folder="MCP")
+    assert not err, made_req
+    _, seen = api("GET", f"/api/requests/{made_req['id']}", expect=200)
+    assert seen["name"] == "From MCP" and seen["folder"] == "MCP", seen
+    ok("MCP access on: create_request made a request the API shows")
+    err, upd = m.call("update_request", id=made_req["id"], changes={"name": "From MCP (renamed)"})
+    assert not err and upd["name"] == "From MCP (renamed)" and upd["url"].endswith("via=mcp"), upd
+    err, sent = m.call("send_request", id=made_req["id"])
+    assert not err and sent["result"]["status"] == 200, sent
+    err, folders = m.call("list_folders", collection=col["id"])
+    assert not err and {"name": "MCP", "requests": 1} in folders, folders
+    err, envd = m.call("create_environment", name="MCP env")
+    assert not err, envd
+    err, _ = m.call("set_environment_variables", id=envd["id"], set={"host": "h"}, secrets={"token": "s3cr3t-mcp"})
+    assert not err
+    err, vars_ = m.call("get_environment", id=envd["id"])
+    assert not err and {v["key"] for v in vars_} == {"host", "token"} and "s3cr3t-mcp" not in json.dumps(vars_), vars_
+    err, _ = m.call("set_environment_variables", id=envd["id"], set={"host": "h2"})
+    _, raw = api("GET", f"/api/environments/{envd['id']}/variables", expect=200)
+    assert any(v["key"] == "token" and v["kind"] == "secret" and v["hasValue"] for v in raw), raw
+    err, hist = m.call("list_history", q="via=mcp")
+    assert not err and len(hist) >= 1, hist
+    err, _ = m.call("rename_folder", collection=col["id"], folder="MCP", name="MCP2")
+    assert not err
+    ok("update, send, folders, environment with a secret (name only, kept on later edits), History")
+
+    rm = MCP(keys["mcp-read"])
+    rm.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "e2e", "version": "1"}})
+    err, _ = rm.call("list_environments")
+    assert not err
+    for tool, args in (("create_request", {"name": "x"}), ("delete_request", {"id": made_req["id"]}),
+                       ("delete_environment", {"id": envd["id"]}), ("create_collection", {"name": "x"})):
+        err, text = rm.call(tool, **args)
+        assert err and "scope" in text, (tool, text)
+    rm.close()
+    ok("read-only key reads, and every write is refused for lack of scope")
+
+    err, _ = m.call("delete_environment", id=envd["id"])
+    assert not err
+    err, _ = m.call("delete_folder", collection=col["id"], folder="MCP2")
+    assert not err
+    api("GET", f"/api/requests/{made_req['id']}", expect=404)
+    _, audit = b.api("GET", "/api/admin/audit?action=mcp.&limit=200", expect=200)
+    events = audit["items"] if isinstance(audit, dict) else audit
+    actions = {e["action"] for e in events if e.get("details", {}).get("client") == "mcp" and e["workspaceId"] == ws["id"]}
+    assert {"mcp.request.create", "mcp.request.update", "mcp.request.delete", "mcp.environment.create", "mcp.environment.delete"} <= actions, actions
+    ok("changes are in the audit log as alex, marked MCP")
+
+    b.api("PATCH", "/api/me/preferences", {"mcpAccess": False}, expect=200)
+    err, text = m.call("list_environments")
+    assert err and "MCP access is off" in text, text
+    m.close()
+    ok("turned off again: refused again")
 print("PASS")

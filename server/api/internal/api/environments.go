@@ -283,3 +283,59 @@ func (s *Server) clearHistory(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
+
+// updateEnvironment renames an environment or changes its colour.
+func (s *Server) updateEnvironment(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	if !requireEdit(w, p) {
+		return
+	}
+	var in struct {
+		Name  *string `json:"name"`
+		Color *string `json:"color"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Name != nil && strings.TrimSpace(*in.Name) == "" {
+		httpError(w, http.StatusBadRequest, "Give the environment a name")
+		return
+	}
+	var name, color *string
+	if in.Name != nil {
+		n := strings.TrimSpace(*in.Name)
+		name = &n
+	}
+	color = in.Color
+	tag, err := s.db.Exec(r.Context(), `
+		UPDATE environments SET name=COALESCE($3, name), color=COALESCE($4, color)
+		WHERE workspace_id=$1 AND id::text=$2 AND NOT is_global`, p.WorkspaceID, chi.URLParam(r, "id"), name, color)
+	if err != nil {
+		httpError(w, http.StatusConflict, "An environment with that name already exists")
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		httpError(w, http.StatusNotFound, "Environment not found")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteEnvironment deletes an environment and its variables. Globals stay.
+func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
+	p := principal(r)
+	if !requireEdit(w, p) {
+		return
+	}
+	tag, err := s.db.Exec(r.Context(), `DELETE FROM environments WHERE workspace_id=$1 AND id::text=$2 AND NOT is_global`,
+		p.WorkspaceID, chi.URLParam(r, "id"))
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		httpError(w, http.StatusNotFound, "Environment not found")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
