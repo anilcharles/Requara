@@ -27,10 +27,24 @@ const (
 )
 
 // runLimit is how long one run of a script may take: always timeLimit in the
-// server. It is a variable only so this package's tests can raise it: a
-// process's first run also compiles the QuickJS module, which on a busy
-// machine alone can take longer than timeLimit.
+// server. It is a variable only so the cold-start test can shorten it.
 var runLimit = timeLimit
+
+var warmOnce sync.Once
+
+// warm compiles the QuickJS module once per process, outside any script's
+// time limit. qjs keeps the compiled module in a global; the first qjs.New
+// compiles it, which on a busy machine alone can take longer than timeLimit.
+// An error is ignored here: the script's own eval reports it.
+func warm() {
+	warmOnce.Do(func() {
+		dir, err := emptyRoot()
+		if err != nil {
+			return
+		}
+		_, _ = eval(context.Background(), dir, "1")
+	})
+}
 
 // Request is what a pre-request script can read and change.
 type Request struct {
@@ -350,9 +364,14 @@ func runOnce(ctx context.Context, script string, in Input) (*Output, error) {
 		"\ntry { (function () {\n" + script + "\n})(); } catch (e) { if (e !== __PENDING) __out.error = String((e && e.message) || e); }\n" +
 		"Object.keys(tests).forEach((k) => __out.tests.push({ name: k, pass: !!tests[k], ms: 0, error: tests[k] ? undefined : \"failed\" }));\nJSON.stringify(__out);"
 
+	dir, err := emptyRoot()
+	if err != nil {
+		return nil, fmt.Errorf("start sandbox: %w", err)
+	}
+	warm()
 	ctx, cancel := context.WithTimeout(ctx, runLimit)
 	defer cancel()
-	result, err := eval(ctx, code)
+	result, err := eval(ctx, dir, code)
 	if err != nil {
 		msg := cleanErr(err)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -372,16 +391,12 @@ func runOnce(ctx context.Context, script string, in Input) (*Output, error) {
 
 // eval runs code in a fresh runtime. The qjs library panics when the deadline
 // closes the module mid-run, so panics are turned into errors here.
-func eval(ctx context.Context, code string) (result string, err error) {
+func eval(ctx context.Context, dir, code string) (result string, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("%v", r)
 		}
 	}()
-	dir, err := emptyRoot()
-	if err != nil {
-		return "", fmt.Errorf("start sandbox: %w", err)
-	}
 	rt, err := qjs.New(qjs.Option{
 		// The runtime mounts CWD as the script's "/": an empty, read-only
 		// directory, never the server's own working directory.

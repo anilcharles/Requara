@@ -3,21 +3,14 @@ package sandbox
 import (
 	"context"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
 )
 
-// Tests whose scripts are meant to finish run with a limit a busy machine
-// can't reach: a process's first run also compiles the QuickJS module, which
-// under load alone took longer than the 2 s that real scripts get. Tests about
-// the limit itself call realLimit.
-func TestMain(m *testing.M) {
-	runLimit = time.Minute
-	os.Exit(m.Run())
-}
-
-// realLimit gives the test's scripts the 2 s limit the server uses.
+// realLimit gives the test's scripts the 2 s limit the server uses (the
+// default; kept so the limit tests say what they rely on).
 func realLimit(t *testing.T) {
 	t.Helper()
 	old := runLimit
@@ -25,7 +18,7 @@ func realLimit(t *testing.T) {
 	t.Cleanup(func() { runLimit = old })
 }
 
-// The server's limit is 2 s; only the tests raise it.
+// The server's limit is 2 s.
 func TestRealLimit(t *testing.T) {
 	realLimit(t)
 	if timeLimit != 2*time.Second || runLimit != timeLimit {
@@ -166,5 +159,31 @@ tests["legacy"] = responseCode.code === 200;
 	pre, _ := Run(context.Background(), `pm.request.headers.add({key: "X-Trace", value: pm.variables.replaceIn("{{base}}/t")});`, Input{Request: in.Request, Env: in.Env})
 	if pre.Request.Headers["X-Trace"] != "https://x.test/t" {
 		t.Errorf("pre-request header: %v", pre.Request.Headers)
+	}
+}
+
+// coldEnv makes the test binary run only coldRun, in a process where no
+// script has run yet, so the QuickJS module is still uncompiled.
+const coldEnv = "REQUARA_SANDBOX_COLD"
+
+// The first script in a process must not pay for compiling QuickJS. The
+// child gets a limit far below a compile (hundreds of ms) but well above a
+// one-line script on a warm module (~10 ms); before the fix it timed out.
+func TestColdStartNotChargedToScript(t *testing.T) {
+	if os.Getenv(coldEnv) == "1" {
+		runLimit = 300 * time.Millisecond
+		out, err := Run(context.Background(), `test("ok", () => {});`, Input{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out.Error != "" || len(out.Tests) != 1 || !out.Tests[0].Pass {
+			t.Fatalf("cold run: error %q, tests %+v", out.Error, out.Tests)
+		}
+		return
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestColdStartNotChargedToScript$", "-test.count=1")
+	cmd.Env = append(os.Environ(), coldEnv+"=1")
+	if b, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("cold process failed: %v\n%s", err, b)
 	}
 }
