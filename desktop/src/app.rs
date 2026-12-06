@@ -235,6 +235,7 @@ enum RespTab {
 enum Menu {
     Method,
     AuthType,
+    GrantType,
     JwtAlgorithm,
     Env,
     Account,
@@ -904,6 +905,9 @@ pub struct RequaraApp {
     /// Where the workspace and environment buttons are, for their menus' height.
     ws_spot: Spot,
     env_spot: Spot,
+    /// Whether the four OAuth grant types fit side by side in the Auth pane,
+    /// as measured in the last frame; when not, they show as a select.
+    grants_fit: std::rc::Rc<std::cell::Cell<bool>>,
     ws_scroll: ScrollHandle,
     #[allow(dead_code)]
     shot_send: Option<String>,
@@ -987,6 +991,7 @@ impl RequaraApp {
             shot_dialog: None,
             ws_spot: Spot::default(),
             env_spot: Spot::default(),
+            grants_fit: Default::default(),
             ws_scroll: ScrollHandle::new(),
             shot_send: None,
             shot_menu_end: false,
@@ -2904,11 +2909,95 @@ impl RequaraApp {
             }))
     }
 
+    /// The width the four grant types need side by side: each label in the
+    /// segment's semibold body text with 10px padding a side, the track's 4px
+    /// gaps, 2px padding and 1px border.
+    fn grant_row_width(window: &Window) -> Pixels {
+        let mut style = window.text_style();
+        style.font_weight = FontWeight::SEMIBOLD;
+        let labels: f32 = local::GRANT_TYPES
+            .iter()
+            .map(|(_, label)| {
+                let run = style.to_run(label.len());
+                let w = window
+                    .text_system()
+                    .shape_line((*label).into(), fs(), &[run], None)
+                    .width;
+                f32::from(w) + f32::from(px(20.))
+            })
+            .sum();
+        gpui_kit::px(labels) + px(3. * 4. + 2. * 2. + 2.)
+    }
+
+    /// An invisible child that records whether the grant row fits its parent.
+    fn measure_grants(fit: &std::rc::Rc<std::cell::Cell<bool>>) -> impl IntoElement + use<> {
+        let fit = fit.clone();
+        canvas(
+            move |bounds, window, _| {
+                let now = Self::grant_row_width(window) <= bounds.size.width;
+                if fit.replace(now) != now {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
+    /// The grant types as a select, like the Type picker above it.
+    fn grant_select(&self, e: &Editor, cx: &Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
+        let current = local::GRANT_TYPES
+            .iter()
+            .find(|(g, _)| *g == e.auth_grant)
+            .map_or("Paste a token", |(_, l)| *l);
+        div()
+            .relative()
+            .h(px(AUTH_CONTROL_H))
+            .child(
+                h_flex()
+                    .id("grant-select")
+                    .debug_selector(|| "grant-select".to_string())
+                    .h(px(AUTH_CONTROL_H))
+                    .px_3()
+                    .justify_between()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(cx.theme().border)
+                    .text_sm()
+                    .bg(pal(cx).field)
+                    .child(current.to_string())
+                    .child(icon(IconName::ChevronDown, 14., muted))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::GrantType, cx))),
+            )
+            .when(self.menu == Some(Menu::GrantType), |d| {
+                d.child(deferred(
+                    menu(&pal(cx))
+                        .top(px(AUTH_CONTROL_H + MENU_GAP))
+                        .left_0()
+                        .w_full()
+                        .children(local::GRANT_TYPES.map(|(grant, label)| {
+                            menu_item(SharedString::from(format!("grant-{grant}")), &pal(cx))
+                                .child(label)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(e) = this.editors.get_mut(this.active) {
+                                        e.auth_grant = grant.to_string();
+                                    }
+                                    this.menu = None;
+                                    cx.notify();
+                                }))
+                        })),
+                ))
+            })
+            .into_any_element()
+    }
+
     /// The OAuth 2.0 fields for the grant chosen, as the web's AuthEditor.
     fn render_oauth2(&self, e: &Editor, cx: &Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
         let field = Self::auth_field;
-        let grants = Self::seg_track(
+        let segmented = Self::seg_track(
             local::GRANT_TYPES
                 .map(|(grant, label)| {
                     Self::track_segment(
@@ -2922,6 +3011,18 @@ impl RequaraApp {
                 .into(),
             cx,
         );
+        // One row when the pane has room for it (the web's look); a select
+        // otherwise, rather than a segmented control wrapped to two rows.
+        let fits = self.grants_fit.get();
+        let grants = div()
+            .relative()
+            .w_full()
+            .child(if fits {
+                div().flex().child(segmented).into_any_element()
+            } else {
+                self.grant_select(e, cx)
+            })
+            .child(Self::measure_grants(&self.grants_fit));
         let client_auth = Self::seg_track(
             vec![
                 Self::track_segment(
@@ -2993,7 +3094,7 @@ impl RequaraApp {
         };
         v_flex()
             .gap(px(AUTH_GAP))
-            .child(Self::auth_label("Grant type").child(div().flex().child(grants)))
+            .child(Self::auth_label("Grant type").child(grants))
             .child(body)
             .into_any_element()
     }
@@ -5578,31 +5679,26 @@ mod tests {
         );
     }
 
-    /// The four grant types show in full, side by side, inside the 560px form
-    /// at the default window size and the 1.3 zoom; the hint is one line.
+    /// The grant types: one row of four, each showing its whole label, when
+    /// the Auth pane has room; a select (never two rows) when it hasn't, as at
+    /// the default 1440x900 window and 1.3 zoom. The hint is one line when wide.
     #[gpui::test]
     fn the_grant_types_fit_the_form_without_overlap(cx: &mut TestAppContext) {
         let (app, mut cx) = open(vec![users()], cx);
-        cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
+        super::style::set_zoom_percent(130);
         app.update(&mut cx, |app, cx| {
-            super::style::set_zoom_percent(130);
             let e = &mut app.editors[0];
             e.tab = super::ConfigTab::Auth;
             e.auth_kind = "oauth2".into();
             e.auth_grant = "authorization_code".into();
             cx.notify();
         });
-        frame(&mut cx);
-        let segs: Vec<_> = crate::local::GRANT_TYPES
+        let ids: Vec<&'static str> = crate::local::GRANT_TYPES
             .iter()
-            .map(|(g, _)| {
-                let id: &'static str = Box::leak(format!("grant-{g}").into_boxed_str());
-                cx.debug_bounds(id)
-                    .unwrap_or_else(|| panic!("{id} is drawn"))
-            })
+            .map(|(g, _)| &*Box::leak(format!("grant-{g}").into_boxed_str()))
             .collect();
-        // Each option shows its whole label: as wide as the label's text at
-        // 13px x 1.3 plus 10px x 1.3 padding a side, measured with the UI font.
+        // The width the one row needs, measured with the UI font: each label
+        // at 13px x 1.3 plus 10px x 1.3 padding a side, with the track's gaps.
         let need: Vec<f32> = cx.update(|window, _| {
             crate::local::GRANT_TYPES
                 .iter()
@@ -5618,33 +5714,58 @@ mod tests {
                 })
                 .collect()
         });
+        let row: f32 = need.iter().sum::<f32>() + (3. * 4. + 2. * 2. + 2.) * 1.3;
+
+        // Default window: the pane is narrower than the row, so a select.
+        cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
+        frame(&mut cx);
+        frame(&mut cx);
+        let pane = cx.debug_bounds("auth-hint").expect("hint is drawn");
+        eprintln!(
+            "pane {:.0}px, grant row needs {row:.0}px",
+            f32::from(pane.size.width)
+        );
+        assert!(f32::from(pane.size.width) < row);
+        assert!(
+            cx.debug_bounds("grant-select").is_some(),
+            "a select when narrow"
+        );
+        for id in &ids {
+            assert!(
+                cx.debug_bounds(id).is_none(),
+                "{id}: no segments when narrow"
+            );
+        }
+
+        // A wide window: the four in one row, in full, inside the pane.
+        cx.simulate_resize(gpui::size(gpui::px(3000.), gpui::px(1400.)));
+        frame(&mut cx);
+        frame(&mut cx);
+        assert!(
+            cx.debug_bounds("grant-select").is_none(),
+            "segments when wide"
+        );
+        let segs: Vec<_> = ids
+            .iter()
+            .map(|id| {
+                cx.debug_bounds(id)
+                    .unwrap_or_else(|| panic!("{id} is drawn"))
+            })
+            .collect();
+        let pane = cx.debug_bounds("auth-hint").expect("hint is drawn");
         for (s, need) in segs.iter().zip(&need) {
             assert!(
                 f32::from(s.size.width) >= need - 0.5,
                 "{s:?} narrower than {need}"
             );
+            assert_eq!(s.top(), segs[0].top(), "one row: {segs:?}");
+            assert!(s.right() <= pane.right(), "{s:?} past the pane {pane:?}");
         }
-        // No two options overlap; a row that runs out of room wraps instead of clipping.
         for w in segs.windows(2) {
-            let same_row = w[0].top() == w[1].top();
-            assert!(!same_row || w[0].right() <= w[1].left(), "overlap: {w:?}");
-            assert!(
-                same_row || w[1].top() >= w[0].bottom(),
-                "rows overlap: {w:?}"
-            );
+            assert!(w[0].right() <= w[1].left(), "overlap: {w:?}");
         }
-        // All inside the 560px form.
-        let form_right = segs[0].left() - gpui::px(3. * 1.3) + gpui::px(560. * 1.3);
-        for s in &segs {
-            assert!(s.right() <= form_right, "{s:?} past {form_right:?}");
-        }
-        // The sum of the four, with the track's gaps and padding, against the form.
-        let total: f32 = need.iter().sum::<f32>() + (3. * 4. + 2. * 3.) * 1.3;
-        eprintln!(
-            "grant types need {total:.0}px of the form's {:.0}px",
-            560. * 1.3
-        );
-        assert!(total <= 560. * 1.3, "the four labels need {total}px");
+        // The hint is one line (13px x 1.3 type is under 30px a line).
+        assert!(f32::from(pane.size.height) < 30., "hint wraps: {pane:?}");
         super::style::set_zoom_percent(100);
     }
 
