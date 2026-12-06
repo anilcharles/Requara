@@ -45,6 +45,8 @@ pub struct Reply {
     pub body: String,
     /// A `Location` header, for redirects.
     pub location: Option<String>,
+    /// A `WWW-Authenticate` header, for auth challenges.
+    pub challenge: Option<String>,
 }
 
 impl Reply {
@@ -61,6 +63,7 @@ impl Reply {
             content_type: "application/json",
             body: body.into(),
             location: None,
+            challenge: None,
         }
     }
 
@@ -70,6 +73,7 @@ impl Reply {
             content_type: "text/plain",
             body: body.into(),
             location: None,
+            challenge: None,
         }
     }
 }
@@ -182,7 +186,10 @@ fn serve(
         if r.status == 204 { 0 } else { r.body.len() },
         r.location
             .map(|l| format!("Location: {l}\r\n"))
-            .unwrap_or_default(),
+            .unwrap_or_default()
+            + &r.challenge
+                .map(|c| format!("WWW-Authenticate: {c}\r\n"))
+                .unwrap_or_default(),
     )?;
     if !no_body {
         stream.write_all(r.body.as_bytes())?;

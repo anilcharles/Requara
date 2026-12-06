@@ -60,7 +60,7 @@ pub fn now() -> i64 {
 // ----- JWT -----
 
 /// HMAC (RFC 2104) over a hash with the given block size in bytes.
-fn hmac<D: Digest>(block: usize, key: &[u8], data: &[u8]) -> Vec<u8> {
+pub(crate) fn hmac<D: Digest>(block: usize, key: &[u8], data: &[u8]) -> Vec<u8> {
     let mut k = if key.len() > block {
         D::digest(key).to_vec()
     } else {

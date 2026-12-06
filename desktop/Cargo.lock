@@ -6152,6 +6152,7 @@ dependencies = [
  "image",
  "jiff",
  "keyring",
+ "md-5",
  "open",
  "rand 0.9.5",
  "reqwest",
