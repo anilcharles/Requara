@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Breadcrumb, Button, Input, InputNumber, Layout, Space, Spin, Switch, theme, Typography } from "../../ui/kit";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { drafts, shownMethod, storeDraft, useDraftVersion } from "./drafts";
 import { api, get, personalActive, post, put, type Field, type OperationDetail, type RequestDoc, type SendResult } from "../../api";
 import { mono } from "../../components/bits";
 import CodeEditor from "../../components/CodeEditor";
@@ -23,26 +24,6 @@ import ResponsePane from "./ResponsePane";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 const TABS_KEY = "requara.openTabs";
-
-// Unsaved edits per request, kept while you switch tabs (the editor remounts per request).
-const drafts = new Map<string, RequestDoc>();
-const draftListeners = new Set<() => void>();
-let draftVersion = 0;
-function storeDraft(id: string, doc: RequestDoc | null) {
-  const had = drafts.has(id);
-  if (doc) drafts.set(id, doc);
-  else drafts.delete(id);
-  if (had !== drafts.has(id)) {
-    draftVersion++;
-    draftListeners.forEach((l) => l());
-  }
-}
-function useDraftVersion() {
-  return useSyncExternalStore(
-    (l) => (draftListeners.add(l), () => void draftListeners.delete(l)),
-    () => draftVersion,
-  );
-}
 
 function useOpenTabs(current?: string) {
   const [tabs, setTabs] = useState<string[]>(() => {
@@ -175,7 +156,7 @@ export default function Requests() {
 function Workspace({ id }: { id: string }) {
   const { modal } = App.useApp();
   const nav = useNavigate();
-  useDraftVersion(); // re-render when a tab gains or loses unsaved changes
+  useDraftVersion(); // re-render when a tab gains or loses unsaved changes, or its method changes
   const cols = useCollections();
   const [tabs, setTabs] = useOpenTabs(id);
   const byId = useMemo(() => {
@@ -211,6 +192,7 @@ function Workspace({ id }: { id: string }) {
           const r = byId.get(t);
           const active = t === id;
           const name = r?.name ?? "Request";
+          const method = shownMethod(t, r?.method ?? "GET");
           const dirtyTab = drafts.has(t);
           const go = (j: number) => {
             nav(`/requests/${visible[j]}`);
@@ -236,7 +218,7 @@ function Workspace({ id }: { id: string }) {
                 }}
                 style={{ maxWidth: 240, overflow: "hidden" }}
               >
-                <span className="rq-mlabel" style={{ color: methodColor[r?.method ?? "GET"] }}>{r?.method === "DELETE" ? "DEL" : (r?.method ?? "GET")}</span>
+                <span className="rq-mlabel" style={{ color: methodColor[method] }}>{method === "DELETE" ? "DEL" : method}</span>
                 <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{name}</span>
               </button>
               {/* The close target sits beside the pill, not inside it. */}

@@ -18,6 +18,8 @@ pub const BODY_MODES: [(&str, &str); 5] = [
     ("raw", "Raw"),
     ("graphql", "GraphQL"),
 ];
+/// The "inherit" label for a request in a collection, as the web has it.
+pub const INHERIT_FROM_COLLECTION: &str = "Inherit from collection";
 pub const AUTH_TYPES: [(&str, &str); 9] = [
     (
         "inherit",
@@ -177,6 +179,26 @@ pub struct RequestDoc {
 }
 
 impl RequestDoc {
+    /// Whether the request belongs to a collection or an API, so "Inherit"
+    /// means the collection's auth, as on the web.
+    pub fn in_collection(&self) -> bool {
+        ["collectionId", "apiId"].iter().any(|k| {
+            self.extra
+                .get(*k)
+                .and_then(|v| v.as_str())
+                .is_some_and(|s| !s.is_empty())
+        })
+    }
+
+    /// The label of the "inherit" auth type for this request (the web's `inheritLabel`).
+    pub fn inherit_label(&self) -> &'static str {
+        if self.in_collection() {
+            INHERIT_FROM_COLLECTION
+        } else {
+            AUTH_TYPES[0].1
+        }
+    }
+
     pub fn new_local(name: &str) -> Self {
         Self {
             id: new_id(),
@@ -701,7 +723,7 @@ fn parse_send_url(text: &str, raw: &str) -> Result<url::Url> {
 
 /// The URL a request is sent to: its own URL with the query from `send_query`.
 /// Whether a typed URL starts with a scheme: `://` counts only before any
-/// `/`, `?` or `#`, so `api.acme.dev/x?next=http://y` has none.
+/// `/`, `?` or `#`, so `api.fieldline.example/x?next=http://y` has none.
 fn has_scheme(raw: &str) -> bool {
     raw.split_once("://")
         .is_some_and(|(scheme, _)| !scheme.is_empty() && !scheme.contains(['/', '?', '#']))
@@ -1197,12 +1219,12 @@ mod tests {
     #[test]
     fn https_is_added_only_when_the_url_has_no_scheme() {
         assert_eq!(
-            sent("api.acme.dev/users?next=http://x", vec![]),
-            "https://api.acme.dev/users?next=http://x"
+            sent("api.fieldline.example/users?next=http://x", vec![]),
+            "https://api.fieldline.example/users?next=http://x"
         );
         assert_eq!(
-            sent("api.acme.dev/a#b://c", vec![]),
-            "https://api.acme.dev/a#b://c"
+            sent("api.fieldline.example/a#b://c", vec![]),
+            "https://api.fieldline.example/a#b://c"
         );
         assert_eq!(
             sent("api.example.com/x", vec![]),
@@ -1229,10 +1251,10 @@ mod tests {
     fn a_param_the_url_already_carries_is_sent_once() {
         assert_eq!(
             sent(
-                "https://api.acme.dev/v1/users?limit=20&role=admin",
+                "https://api.fieldline.example/v1/users?limit=20&role=admin",
                 vec![kv("limit", "20", true), kv("role", "admin", true)]
             ),
-            "https://api.acme.dev/v1/users?limit=20&role=admin"
+            "https://api.fieldline.example/v1/users?limit=20&role=admin"
         );
         // Compared decoded: `a%20b` in the URL is the row value `a b`.
         assert_eq!(
@@ -1775,12 +1797,12 @@ mod tests {
     #[test]
     fn a_content_type_header_of_your_own_replaces_the_default() {
         let seen = sent_as(RequestDoc {
-            headers: vec![kv("content-type", "application/vnd.acme+json", true)],
+            headers: vec![kv("content-type", "application/vnd.fieldline+json", true)],
             ..with_body("json", "{}")
         });
         assert_eq!(
             seen.header("content-type"),
-            Some("application/vnd.acme+json")
+            Some("application/vnd.fieldline+json")
         );
         // A disabled one doesn't count.
         let seen = sent_as(RequestDoc {
@@ -1851,9 +1873,9 @@ mod tests {
             ("{{base_url}}/v1/users", "{{base_url}}"),
             ("  {{base_url}}  ", "{{base_url}}"),
             ("https://{{host}}/v1/users", "{{host}}"),
-            ("{{scheme}}://api.acme.dev/v1/users", "{{scheme}}"),
-            ("https://api.{{region}}.acme.dev/v1", "{{region}}"),
-            ("https://api.acme.dev:{{port}}/v1", "{{port}}"),
+            ("{{scheme}}://api.fieldline.example/v1/users", "{{scheme}}"),
+            ("https://api.{{region}}.fieldline.example/v1", "{{region}}"),
+            ("https://api.fieldline.example:{{port}}/v1", "{{port}}"),
             ("https://me@{{host}}?a={{b}}", "{{host}}"),
             // Only the URL parser finds these in the host.
             ("//{{host}}/x", "{{host}}"),
@@ -1890,8 +1912,8 @@ mod tests {
             .to_string()
         };
         assert_eq!(
-            url("api.acme.dev/{{version}}/users?next={{host}}#{{top}}"),
-            "https://api.acme.dev/%7B%7Bversion%7D%7D/users?next={{host}}#{{top}}"
+            url("api.fieldline.example/{{version}}/users?next={{host}}#{{top}}"),
+            "https://api.fieldline.example/%7B%7Bversion%7D%7D/users?next={{host}}#{{top}}"
         );
         assert_eq!(
             url("http://{{user}}@localhost:3000/x"),
@@ -1899,10 +1921,13 @@ mod tests {
         );
         // A backslash ends the address like a slash does (http and https).
         assert_eq!(
-            url("https://api.acme.dev\\{{x}}"),
-            "https://api.acme.dev/%7B%7Bx%7D%7D"
+            url("https://api.fieldline.example\\{{x}}"),
+            "https://api.fieldline.example/%7B%7Bx%7D%7D"
         );
-        assert_eq!(variable_in_address("https://api.acme.dev\\{{x}}"), None);
+        assert_eq!(
+            variable_in_address("https://api.fieldline.example\\{{x}}"),
+            None
+        );
         // The text check names whole variables only; a half-written one in
         // the host is refused after parsing.
         assert_eq!(variable_in_address("https://a{{b/c}}"), None);
@@ -1918,7 +1943,10 @@ mod tests {
             .unwrap()
             .to_string()
         };
-        assert_eq!(url("api.acme.dev/v1"), "https://api.acme.dev/v1");
+        assert_eq!(
+            url("api.fieldline.example/v1"),
+            "https://api.fieldline.example/v1"
+        );
         assert_eq!(
             url("  http://localhost:3000/x  "),
             "http://localhost:3000/x"
@@ -2932,5 +2960,19 @@ mod tests {
             assert_eq!(store.requests.len(), 1, "{bad:?}");
             assert_eq!(store.requests[0].name, "Example request");
         }
+    }
+
+    #[test]
+    fn inherit_says_collection_for_a_request_in_one_as_on_the_web() {
+        let mut d = RequestDoc::new_local("r");
+        assert_eq!(d.inherit_label(), AUTH_TYPES[0].1);
+        d.extra.insert("collectionId".into(), "".into());
+        assert_eq!(
+            d.inherit_label(),
+            AUTH_TYPES[0].1,
+            "an empty id is no collection"
+        );
+        d.extra.insert("apiId".into(), "a1".into());
+        assert_eq!(d.inherit_label(), "Inherit from collection");
     }
 }

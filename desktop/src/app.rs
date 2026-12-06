@@ -571,7 +571,7 @@ impl Editor {
             } else {
                 a.location.clone()
             },
-            auth_token: secret_input("{{secret_key}}", &a.token, s, window, cx),
+            auth_token: secret_input("{{token}}", &a.token, s, window, cx),
             auth_user: text_input("", &a.username, s, window, cx),
             auth_pass: secret_input("", &a.password, s, window, cx),
             auth_key: text_input("X-API-Key", &a.key, s, window, cx),
@@ -1127,7 +1127,7 @@ impl RequaraApp {
             let api = if d.id == "r6" { "Billing" } else { "Users API" };
             self.pending_open.push((d, api.into(), api.into()));
         }
-        let body = r#"{"data":[{"id":"usr_8f2k","name":"Ada Lovelace","email":"ada@acme.dev","role":"admin","active":true,"created":"2026-11-02T09:14:00Z"},{"id":"usr_3m9q","name":"Grace Hopper","role":"member"}],"next_cursor":"c_20","total":2}"#;
+        let body = r#"{"data":[{"id":"usr_8f2k","name":"Ada Lovelace","email":"ada@fieldline.example","role":"admin","active":true,"created":"2026-11-02T09:14:00Z"},{"id":"usr_3m9q","name":"Grace Hopper","role":"member"}],"next_cursor":"c_20","total":2}"#;
         self.shot_resp = Some(Resp {
             status: 200,
             status_text: "OK".into(),
@@ -1161,6 +1161,12 @@ impl RequaraApp {
     #[cfg(feature = "screenshot")]
     fn shot_apply_editor(&mut self, window: &mut Window) {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        // The open request as one in a collection, for the "Inherit from collection" label.
+        if var("REQUARA_SHOT_IN_COLLECTION").is_some()
+            && let Some(e) = self.editors.get_mut(self.active)
+        {
+            e.doc.extra.insert("apiId".into(), "c1".into());
+        }
         if let Some(e) = self.editors.get_mut(self.active) {
             e.tab = match var("REQUARA_SHOT_TAB").as_deref() {
                 Some("params") => ConfigTab::Params,
@@ -1301,10 +1307,10 @@ impl RequaraApp {
                     name: name.into(),
                 };
                 self.sign_in = SignIn::Choose {
-                    server: "https://requara.acme.com".into(),
-                    org: "Acme".into(),
+                    server: "https://requara.fieldline.example".into(),
+                    org: "Fieldline Logistics".into(),
                     providers: vec![
-                        provider("keycloak", "Acme SSO"),
+                        provider("keycloak", "Fieldline SSO"),
                         provider("google", "Google"),
                         provider("github", "GitHub"),
                     ],
@@ -4003,10 +4009,13 @@ impl RequaraApp {
             ConfigTab::Params => self.render_kv_table(e, true, cx),
             ConfigTab::Headers => self.render_kv_table(e, false, cx),
             ConfigTab::Auth => {
+                let inherit = e.doc.inherit_label();
+                let label =
+                    move |kind: &str, l: &'static str| if kind == "inherit" { inherit } else { l };
                 let current = local::AUTH_TYPES
                     .iter()
                     .find(|(k, _)| *k == e.auth_kind)
-                    .map_or("No auth", |(_, l)| l);
+                    .map_or("No auth", |(k, l)| label(k, l));
                 let field = Self::auth_text_field;
                 let type_picker = div()
                     .relative()
@@ -4034,9 +4043,9 @@ impl RequaraApp {
                                 .top(px(AUTH_CONTROL_H + MENU_GAP))
                                 .left_0()
                                 .w_full()
-                                .children(local::AUTH_TYPES.map(|(kind, label)| {
+                                .children(local::AUTH_TYPES.map(|(kind, text)| {
                                     menu_item(SharedString::from(format!("auth-{kind}")), &pal(cx))
-                                        .child(label)
+                                        .child(label(kind, text))
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             if let Some(e) = this.editors.get_mut(this.active) {
                                                 e.auth_kind = kind.to_string();
@@ -4089,6 +4098,8 @@ impl RequaraApp {
                         .child(Self::auth_field("Username", &e.auth_user))
                         .child(Self::auth_secret_field("Password", &e.auth_pass))
                         .into_any_element(),
+                    // In a collection the web shows no hint: the label says it all.
+                    "inherit" if e.doc.in_collection() => div().into_any_element(),
                     "inherit" => div()
                         .text_sm()
                         .text_color(muted)
@@ -5274,8 +5285,8 @@ mod tests {
         // Signed in: nothing until the server answered for the account.
         assert_eq!(state(true, None, "closed", None), "loading");
         assert_eq!(
-            state(true, Some(Ok("alex@acme.dev")), "closed", None),
-            "signed-in alex@acme.dev"
+            state(true, Some(Ok("alex@fieldline.example")), "closed", None),
+            "signed-in alex@fieldline.example"
         );
         assert_eq!(
             state(true, Some(Err("HTTP 500")), "closed", None),
@@ -5288,7 +5299,7 @@ mod tests {
         );
         // An account from an earlier session doesn't count once signed out.
         assert_eq!(
-            state(false, Some(Ok("alex@acme.dev")), "server", None),
+            state(false, Some(Ok("alex@fieldline.example")), "server", None),
             "server"
         );
     }
@@ -5356,7 +5367,7 @@ mod tests {
 
     fn users() -> RequestDoc {
         RequestDoc {
-            url: "https://api.acme.dev/v1/users".into(),
+            url: "https://api.fieldline.example/v1/users".into(),
             params: vec![kv("limit", "20")],
             headers: vec![kv("Accept", "application/json")],
             ..RequestDoc::new_local("List users")
@@ -5385,7 +5396,7 @@ mod tests {
     fn opening_a_request_gives_it_a_tab_once(cx: &mut TestAppContext) {
         let second = RequestDoc {
             method: "POST".into(),
-            url: "https://api.acme.dev/v1/charges".into(),
+            url: "https://api.fieldline.example/v1/charges".into(),
             body_mode: "json".into(),
             body: "{\"amount\": 4200}".into(),
             ..RequestDoc::new_local("Create charge")
@@ -5432,10 +5443,10 @@ mod tests {
     fn editing_the_url_changes_what_would_be_sent(cx: &mut TestAppContext) {
         let (app, mut cx) = open(vec![users()], cx);
         let url = app.update(&mut cx, |app, _| app.editors[0].url.clone());
-        set(&url, "https://api.acme.dev/v2/people", &mut cx);
+        set(&url, "https://api.fieldline.example/v2/people", &mut cx);
         frame(&mut cx);
         let d = draft(&app, &mut cx);
-        assert_eq!(d.url, "https://api.acme.dev/v2/people");
+        assert_eq!(d.url, "https://api.fieldline.example/v2/people");
         // Only the URL changed.
         assert_eq!(
             d,
@@ -5446,7 +5457,7 @@ mod tests {
         );
         assert!(dirty(&app, &mut cx));
         // Back to what was saved: not an edit any more.
-        set(&url, "https://api.acme.dev/v1/users", &mut cx);
+        set(&url, "https://api.fieldline.example/v1/users", &mut cx);
         assert!(!dirty(&app, &mut cx));
     }
 
@@ -5581,7 +5592,7 @@ mod tests {
         );
         assert_eq!(
             users_saved(&app, &mut cx, 0).url,
-            "https://api.acme.dev/v1/users"
+            "https://api.fieldline.example/v1/users"
         );
     }
 
@@ -5607,7 +5618,7 @@ mod tests {
             (app.editors[0].name.clone(), app.editors[0].url.clone())
         });
         set(&name, "List people", &mut cx);
-        set(&url, "https://api.acme.dev/v2/people", &mut cx);
+        set(&url, "https://api.fieldline.example/v2/people", &mut cx);
         assert!(dirty(&app, &mut cx));
         app.update(&mut cx, |app, cx| app.save_active(cx));
         assert!(!dirty(&app, &mut cx));
@@ -5616,7 +5627,7 @@ mod tests {
         assert_eq!(saved[0], draft(&app, &mut cx));
         assert_eq!(
             (saved[0].name.as_str(), saved[0].url.as_str()),
-            ("List people", "https://api.acme.dev/v2/people")
+            ("List people", "https://api.fieldline.example/v2/people")
         );
     }
 
@@ -5625,12 +5636,12 @@ mod tests {
         let (app, mut cx) = open(vec![users()], cx);
         let id = users_saved(&app, &mut cx, 0).id;
         let url = app.update(&mut cx, |app, _| app.editors[0].url.clone());
-        set(&url, "https://api.acme.dev/v3/users", &mut cx);
+        set(&url, "https://api.fieldline.example/v3/users", &mut cx);
         app.update(&mut cx, |app, cx| app.close_tab(&id, false, cx));
         app.update(&mut cx, |app, _| assert!(app.editors.is_empty()));
         assert_eq!(
             LocalStore::load().requests[0].url,
-            "https://api.acme.dev/v3/users"
+            "https://api.fieldline.example/v3/users"
         );
         frame(&mut cx); // the empty state draws
     }
