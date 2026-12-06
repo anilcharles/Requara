@@ -135,6 +135,8 @@ give the same files.
 
 It runs next to the dev server and leaves its data alone: its own database (`requara_e2e_18080` in the dev Postgres, dropped on stop), its own Keycloak on :18081 (the dev realm plus what CI adds) and its own OpenBao on :18200. The sign-in settings are read from `server/deploy/helm/requara/ci/kind-values.yaml`, so CI and the local run can't drift apart. The scripts delete the workspaces and accounts they create, also when they fail part-way.
 
+The checkout can be anywhere (nothing is mounted into a container). When a start or a script fails, or the server stops on its own, the last line printed says what failed, and the logs are kept in `.dev/e2e-<port>-failed/` until the next start on that port.
+
 ## Releases
 
 [release-please](https://github.com/googleapis/release-please) reads commit messages (the PR title, since PRs are squash-merged) and keeps one release PR open per product:

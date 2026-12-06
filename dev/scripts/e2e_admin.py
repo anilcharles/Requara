@@ -17,7 +17,7 @@ the audit log and CSV export, banner, workspaces and members.
 For a local server with this setup, see dev/scripts/e2e-server.sh. The run
 removes the workspaces, the email account and the keys it creates, also when
 it fails part-way; the people from Keycloak (alex, priya, jonas) stay."""
-import atexit, base64, hashlib, html, http.cookiejar, json, os, re, secrets, sys, time
+import atexit, base64, hashlib, html, http.cookiejar, json, os, re, secrets, sys, time, traceback
 import urllib.error, urllib.parse, urllib.request
 
 BACKEND = sys.argv[1] if len(sys.argv) > 1 else "http://localhost:8080"
@@ -25,6 +25,7 @@ MAILPIT = os.environ.get("REQUARA_E2E_MAILPIT", "http://localhost:8025")
 KEYCLOAK = os.environ.get("REQUARA_E2E_KEYCLOAK", "http://localhost:8081")
 PASSWORD = "requara-dev"
 RUN = secrets.token_hex(3)
+STEP = "start"  # the part of the run a failure is reported under
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -46,6 +47,8 @@ class Browser:
             out = (r.status, dict(r.headers), r.read())
         except urllib.error.HTTPError as e:
             out = (e.code, dict(e.headers), e.read())
+        except OSError as e:  # refused, reset, timed out: nobody answered
+            no_answer(method, url, e)
         for c in self.jar:  # browsers treat localhost as secure; Python's jar doesn't
             c.secure = False
         return out
@@ -71,7 +74,39 @@ class Browser:
 
 
 def fail(msg):
-    sys.exit("FAIL " + msg)
+    sys.exit(f"FAIL in step {STEP!r}: {msg}")
+
+
+def step(name):
+    """Starts a part of the run; a failure says which part it happened in."""
+    global STEP
+    STEP = name
+    print(name)
+
+
+def no_answer(method, url, e):
+    who = next((n for n, base in (("the server", BACKEND), ("Keycloak", KEYCLOAK), ("Mailpit", MAILPIT)) if url.startswith(base)), "it")
+    fail(f"{method} {url}: no answer ({getattr(e, 'reason', e)}); is {who} still running?")
+
+
+def name_the_step(kind, value, tb):
+    """A failed assert or any other error: the traceback, then one line that
+    names the step, so the last line says where the run stopped."""
+    traceback.print_exception(kind, value, tb)
+    line = traceback.extract_tb(tb)[-1].lineno if tb else "?"
+    print(f"FAIL in step {STEP!r} (line {line}): {kind.__name__}: {str(value)[:300]}", file=sys.stderr)
+
+
+sys.excepthook = name_the_step
+
+
+def mailpit(path):
+    try:
+        return json.load(urllib.request.urlopen(MAILPIT + path))
+    except urllib.error.HTTPError as e:
+        fail(f"GET {MAILPIT}{path}: Mailpit answered {e.code}")
+    except OSError as e:
+        no_answer("GET", MAILPIT + path, e)
 
 
 def ok(msg):
@@ -103,31 +138,34 @@ def saml_signin(b, username, query="", keep=None):
 
 
 def mail_ids(to):
-    msgs = json.load(urllib.request.urlopen(f"{MAILPIT}/api/v1/search?query=" + urllib.parse.quote(f"to:{to}")))["messages"] or []
+    msgs = mailpit("/api/v1/search?query=" + urllib.parse.quote(f"to:{to}"))["messages"] or []
     return {m["ID"] for m in msgs}
 
 
 def mail_link(to, seen):
     """A sign-in link Mailpit received for `to` that isn't in `seen`."""
     for _ in range(40):
-        msgs = json.load(urllib.request.urlopen(f"{MAILPIT}/api/v1/search?query=" + urllib.parse.quote(f"to:{to}")))["messages"] or []
+        msgs = mailpit("/api/v1/search?query=" + urllib.parse.quote(f"to:{to}"))["messages"] or []
         for m in msgs:
             if m["ID"] not in seen and "sign-in link" in m["Subject"]:
-                body = json.load(urllib.request.urlopen(f"{MAILPIT}/api/v1/message/{m['ID']}"))["Text"]
+                body = mailpit(f"/api/v1/message/{m['ID']}")["Text"]
                 return re.search(r"token=([0-9a-f]+)", body).group(1)
         time.sleep(0.25)
     return None
 
 
 def mail_count(to):
-    return json.load(urllib.request.urlopen(f"{MAILPIT}/api/v1/search?query=" + urllib.parse.quote(f"to:{to}")))["messages_count"]
+    return mailpit("/api/v1/search?query=" + urllib.parse.quote(f"to:{to}"))["messages_count"]
 
 
 def iso_now():
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
 
 
-def email_signin(b, email, query=""):
+def email_signin(b, email, query="", must=False):
+    """Signs in with an email link. Returns (None, info) when no mail came,
+    which is the right outcome for an address that may not sign in; with
+    `must`, no mail fails the run."""
     st, h, _ = b.raw("GET", f"{BACKEND}/auth/login?provider=email&redirect=/apis{query}")
     assert st == 302 and "/signin/email?flow=" in h["Location"], (st, h)
     flow = urllib.parse.parse_qs(urllib.parse.urlparse(h["Location"]).query)["flow"][0]
@@ -136,6 +174,8 @@ def email_signin(b, email, query=""):
     b.api("POST", "/auth/email/start", {"flow": flow, "email": email}, expect=200)
     token = mail_link(email, seen)
     if token is None:
+        if must:
+            fail(f"no sign-in mail for {email} arrived in Mailpit ({MAILPIT}) within 10 seconds")
         return None, info
     st, got = b.api("GET", f"/auth/email?token={token}", expect=200)
     assert got["email"] == email.lower(), got
@@ -159,7 +199,7 @@ def tidy_up(paths, admin=None):
             st, out = admin.api("DELETE", path)
             if st not in (204, 404):
                 print(f"  left behind: DELETE {path} answered {st} {out[:200]!r}")
-    except Exception as e:
+    except (Exception, SystemExit) as e:  # SystemExit: fail(), for a server that is gone
         print(f"  left behind {paths}: {e!r}")
 
 
@@ -181,14 +221,14 @@ def desktop_exchange(b, location, verifier):
 
 
 # ---------------------------------------------------------------------------
-print("providers")
+step("providers")
 pub = Browser()
 _, prov = pub.api("GET", "/auth/providers", expect=200)
 ids = [p["id"] for p in prov["providers"]]
 assert ids == ["company", "corp", "email"], ids
 ok(f"sign-in options: {[(p['name'], p['type']) for p in prov['providers']]}")
 
-print("admin from the server's list (admins.txt), OIDC")
+step("admin from the server's list (admins.txt), OIDC")
 alex = Browser()
 st, h, _ = oidc_signin(alex, "alex.chen")
 assert st == 302 and h["Location"].endswith("/apis"), (st, h)
@@ -211,7 +251,7 @@ st, _ = alex.api("PATCH", "/api/me/preferences", {"isAdmin": True})
 assert st == 400, st
 ok("no way to grant admin from the browser")
 
-print("SAML (Keycloak)")
+step("SAML (Keycloak)")
 jonas = Browser()
 kept = []
 st, h, body = saml_signin(jonas, "jonas.tan", keep=kept)
@@ -231,7 +271,7 @@ st, h, md = pub.raw("GET", f"{BACKEND}/auth/saml/corp/metadata")
 assert st == 200 and b"AssertionConsumerService" in md and b"/auth/saml/corp/acs" in md, md[:300]
 ok("SP metadata served")
 
-print("SAML from the desktop app")
+step("SAML from the desktop app")
 d = Browser()
 verifier, q = desktop_params()
 st, h, _ = saml_signin(d, "jonas.tan", q)
@@ -240,11 +280,11 @@ st, me = d.api("GET", "/api/me", headers={"Authorization": "Bearer " + token}, e
 assert me["email"] == "jonas@acme.dev", me
 ok("desktop loopback + PKCE works with SAML")
 
-print("email links (Mailpit)")
+step("email links (Mailpit)")
 sam_email = f"sam.{RUN}@acme.dev"
 atexit.register(tidy_up, [user_path(f"email:{sam_email}")])  # the account this run makes
 sam = Browser()
-(res, token), info = email_signin(sam, sam_email)
+(res, token), info = email_signin(sam, sam_email, must=True)
 st, h, _ = res
 assert st == 302 and h["Location"].endswith("/apis"), (st, h)
 _, me = sam.api("GET", "/api/me", expect=200)
@@ -264,16 +304,16 @@ r, _ = email_signin(Browser(), outsider)
 assert r is None and mail_count(outsider) == 0
 ok("no link sent to an address that may not join (same answer either way)")
 
-print("email link from the desktop app")
+step("email link from the desktop app")
 d = Browser()
 verifier, q = desktop_params()
-(res, _), info = email_signin(d, sam_email, q)
+(res, _), info = email_signin(d, sam_email, q, must=True)
 assert info["desktop"] is True
 token = desktop_exchange(d, res[1]["Location"], verifier)
 d.api("GET", "/api/me", headers={"Authorization": "Bearer " + token}, expect=200)
 ok("desktop loopback + PKCE works with email links")
 
-print("admin tokens")
+step("admin tokens")
 _, created = alex.api("POST", "/api/admin/tokens", {"name": f"e2e {RUN}", "expiresInDays": 1}, expect=201)
 tok = {"Authorization": "Bearer " + created["token"]}
 bot = Browser()
@@ -288,7 +328,7 @@ ok("a user's full-access API key can't use the admin API")
 for _ in range(2):  # the first call revokes the key, the second removes it
     priya.api("DELETE", f"/api/me/keys/{keyres['apiKey']['id']}", expect=204)
 
-print("deactivate / reactivate")
+step("deactivate / reactivate")
 _, users = alex.api("GET", "/api/admin/users?q=priya", expect=200)
 pid = users[0]["id"]
 alex.api("POST", f"/api/admin/users/{urllib.parse.quote(pid)}/deactivate", expect=204)
@@ -306,7 +346,7 @@ st, err = alex.api("POST", f"/api/admin/users/{urllib.parse.quote(admins[0]['id'
 assert st == 400 and "REQUARA_ADMIN_EMAILS" in err["error"], (st, err)
 ok("admins can't be deactivated from the console")
 
-print("SCIM")
+step("SCIM")
 ext = f"kim.{RUN}@partner.example"   # outside REQUARA_ALLOWED_DOMAINS
 atexit.register(tidy_up, [user_path(f"email:{ext}")])  # SCIM's delete only deactivates the account
 assert email_signin(Browser(), ext)[0] is None
@@ -316,7 +356,7 @@ st, u = bot.api("POST", "/scim/v2/Users", {"schemas": ["urn:ietf:params:scim:sch
 _, lst = bot.api("GET", "/scim/v2/Users?filter=" + urllib.parse.quote(f'userName eq "{ext}"'), headers=tok, expect=200)
 assert lst["totalResults"] == 1 and lst["Resources"][0]["id"] == u["id"], lst
 kim = Browser()
-(res, _), _ = email_signin(kim, ext)
+(res, _), _ = email_signin(kim, ext, must=True)
 assert res[1]["Location"].endswith("/apis"), res
 kim.api("GET", "/api/me", expect=200)
 ok("SCIM-provisioned outsider can sign in")
@@ -329,7 +369,7 @@ bot.api("DELETE", f"/scim/v2/Users/{u['id']}", headers=tok, expect=204)
 bot.api("GET", f"/scim/v2/Users/{u['id']}", headers=tok, expect=404)
 ok("SCIM delete")
 
-print("workspaces and members")
+step("workspaces and members")
 made = []  # workspaces to remove if the run stops before it deletes them itself
 atexit.register(tidy_up, made)
 _, ws = alex.api("POST", "/api/admin/workspaces", {"name": f"E2E {RUN}", "autoJoin": False, "ownerEmail": "alex@acme.dev"}, expect=201)
@@ -349,7 +389,7 @@ alex.api("DELETE", f"/api/admin/workspaces/{ws['id']}", expect=204)
 alex.api("DELETE", f"/api/admin/workspaces/{own['id']}", expect=204)
 made.clear()
 
-print("banner")
+step("banner")
 _, before = alex.api("GET", "/api/admin/settings", expect=200)
 alex.api("PUT", "/api/admin/settings", {**before, "banner": {"enabled": True, "message": f"Maintenance {RUN}", "level": "warning"}}, expect=200)
 _, inst = jonas.api("GET", "/api/instance", expect=200)
@@ -357,7 +397,7 @@ assert inst["banner"]["message"] == f"Maintenance {RUN}", inst
 alex.api("PUT", "/api/admin/settings", before, expect=200)
 ok("banner shown to everyone, then cleared")
 
-print("audit log")
+step("audit log")
 _, log = alex.api("GET", "/api/admin/audit?limit=200", expect=200)
 actions = {e["action"] for e in log["items"]}
 for want in ["auth.signin", "user.deactivated", "user.reactivated", "admin_token.created", "scim.user_created", "workspace.created", "settings.updated", "auth.email_link"]:
