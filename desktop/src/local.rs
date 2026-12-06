@@ -298,6 +298,47 @@ fn query_escape(text: &str) -> String {
     out
 }
 
+/// The length of the `{{name}}` that `text` starts with, if it starts with one.
+/// A variable is what the server fills in (`varRe` in
+/// server/api/internal/runner/runner.go): `{{`, a name of letters, digits and
+/// `$_.-`, `}}`, with optional spaces or tabs around the name.
+fn variable_len(text: &str) -> Option<usize> {
+    let inner = text.strip_prefix("{{")?;
+    let name = inner.trim_start_matches([' ', '\t']);
+    let name_len = name
+        .bytes()
+        .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'$' | b'_' | b'.' | b'-'))
+        .count();
+    if name_len == 0 {
+        return None;
+    }
+    let rest = name[name_len..].trim_start_matches([' ', '\t']);
+    rest.starts_with("}}").then(|| text.len() - rest.len() + 2)
+}
+
+/// `query_escape` for text that is shown, not sent (Copy as cURL): each
+/// `{{name}}` stays as written, so it can still be read and filled in; the
+/// rest is percent-encoded the same way.
+fn query_escape_keeping_variables(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        let (before, from) = rest.split_at(start);
+        out.push_str(&query_escape(before));
+        // Not a variable: the `{` is encoded and the search goes on after it.
+        let len = variable_len(from);
+        let (kept, after) = from.split_at(len.unwrap_or(1));
+        if len.is_some() {
+            out.push_str(kept);
+        } else {
+            out.push_str(&query_escape(kept));
+        }
+        rest = after;
+    }
+    out.push_str(&query_escape(rest));
+    out
+}
+
 /// The characters of a query that can't go on the request line as they are:
 /// spaces, control characters, anything outside ASCII, and `"`, `<`, `>`, `'`,
 /// which the HTTP client would percent-encode on its own.
@@ -381,13 +422,19 @@ fn split_url(url: &str) -> (&str, Option<&str>, Option<&str>) {
 /// With it off nothing is encoded or decoded: the typed query, the rows and the
 /// API key go out as written, and keys and values are compared as written.
 fn send_query(req: &RequestDoc, typed: &str) -> String {
+    query_with(req, typed, query_escape)
+}
+
+/// `send_query`, with `escape` as the percent-encoding of an added key or
+/// value.
+fn query_with(req: &RequestDoc, typed: &str, escape: fn(&str) -> String) -> String {
     let typed_query = split_url(typed).1.unwrap_or_default();
     let encode = encodes_url(req);
     let mut query;
     if encode {
         query = wire_query(typed_query);
         for p in params_to_add(typed, &req.params) {
-            let pair = format!("{}={}", query_escape(&p.key), query_escape(&p.value));
+            let pair = format!("{}={}", escape(&p.key), escape(&p.value));
             append_query(&mut query, &pair);
         }
     } else {
@@ -404,7 +451,7 @@ fn send_query(req: &RequestDoc, typed: &str) -> String {
     }
     if let Some((key, value)) = query_api_key(req) {
         query = if encode {
-            let pair = format!("{}={}", query_escape(key), query_escape(value));
+            let pair = format!("{}={}", escape(key), escape(value));
             set_query(&query, &pair, |segment| {
                 url::form_urlencoded::parse(segment.as_bytes())
                     .next()
@@ -422,8 +469,12 @@ fn send_query(req: &RequestDoc, typed: &str) -> String {
 /// `typed` with the query that is sent in place of its own. The rest of the
 /// text, `{{variables}}` included, is untouched.
 fn with_send_query(req: &RequestDoc, typed: &str) -> String {
+    with_query(typed, send_query(req, typed))
+}
+
+/// `typed` with `query` in place of its own query.
+fn with_query(typed: &str, query: String) -> String {
     let (base, typed_query, fragment) = split_url(typed);
-    let query = send_query(req, typed);
     let mut out = base.to_string();
     if typed_query.is_some() || !query.is_empty() {
         out.push('?');
@@ -643,10 +694,13 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
     })
 }
 
-/// The request as a cURL command, with the query that is sent (variables are
-/// left as `{{name}}`).
+/// The request as a cURL command, with the query that is sent, except that a
+/// `{{name}}` in a Params row or in the query API key is left as written
+/// where the send would percent-encode it: the command is read and filled in
+/// by a person.
 pub fn curl(req: &RequestDoc) -> String {
-    let url = with_send_query(req, &req.url);
+    let query = query_with(req, &req.url, query_escape_keeping_variables);
+    let url = with_query(&req.url, query);
     let mut s = format!("curl -X {} '{}'", req.method, url);
     for h in req
         .headers
@@ -1444,6 +1498,113 @@ mod tests {
         assert_eq!(
             with_key("https://x.test/items?api_key=old", "header"),
             "curl -X GET 'https://x.test/items?api_key=old' \\\n  -H 'api_key: new'"
+        );
+    }
+
+    /// Issue #115: the copied command is for reading, so a `{{name}}` in the
+    /// query API key or in a Params row is not percent-encoded. The rest is.
+    #[test]
+    fn copy_as_curl_keeps_variables_readable_in_the_query() {
+        let copied = |url: &str, params: Vec<Kv>, auth: Auth| {
+            let c = curl(&RequestDoc {
+                url: url.into(),
+                params,
+                auth,
+                ..RequestDoc::new_local("t")
+            });
+            c.strip_prefix("curl -X GET '")
+                .and_then(|c| c.strip_suffix('\''))
+                .unwrap_or_else(|| panic!("{c}"))
+                .to_string()
+        };
+        let key = |k: &str, v: &str| Auth {
+            key: k.into(),
+            value: v.into(),
+            location: "query".into(),
+            ..auth("apikey")
+        };
+        let none = || auth("none");
+        let on = |k: &str, v: &str| kv(k, v, true);
+        const U: &str = "https://api.example.com/items";
+
+        // The query API key: the whole value, inside a longer value with
+        // characters that need encoding, and in the key.
+        assert_eq!(
+            copied(U, vec![], key("api_key", "{{token}}")),
+            format!("{U}?api_key={{{{token}}}}")
+        );
+        assert_eq!(
+            copied(U, vec![], key("api_key", "a b&{{token}}=c#d")),
+            format!("{U}?api_key=a+b%26{{{{token}}}}%3Dc%23d")
+        );
+        assert_eq!(
+            copied(U, vec![], key("{{key name}}&{{key_name}}", "v")),
+            format!("{U}?%7B%7Bkey+name%7D%7D%26{{{{key_name}}}}=v")
+        );
+        // It still takes the place of a parameter with the same key, once.
+        assert_eq!(
+            copied(
+                &format!("{U}?a=1&api_key=old&api_key=older&q=a%20b#top"),
+                vec![],
+                key("api_key", "{{token}}")
+            ),
+            format!("{U}?a=1&api_key={{{{token}}}}&q=a%20b#top")
+        );
+        assert_eq!(
+            copied(
+                &format!("{U}?{{{{k}}}}=old&b=2"),
+                vec![],
+                key("{{k}}", "{{v}}")
+            ),
+            format!("{U}?{{{{k}}}}={{{{v}}}}&b=2")
+        );
+
+        // A Params row: the whole value, inside a longer value, in the key.
+        assert_eq!(
+            copied(U, vec![on("token", "{{token}}")], none()),
+            format!("{U}?token={{{{token}}}}")
+        );
+        assert_eq!(
+            copied(
+                U,
+                vec![on("q", "a b/{{ term }}&c"), on("{{name}} x", "1")],
+                none()
+            ),
+            format!("{U}?q=a+b%2F{{{{ term }}}}%26c&{{{{name}}}}+x=1")
+        );
+
+        // Only what the server would fill in counts as a variable.
+        for (written, shown) in [
+            ("{{}}", "%7B%7B%7D%7D"),
+            ("{{a b}}", "%7B%7Ba+b%7D%7D"),
+            ("{{a", "%7B%7Ba"),
+            ("{a}", "%7Ba%7D"),
+            ("{{{a}}}", "%7B{{a}}%7D"),
+            ("{{a}}{{$b.c-d}}", "{{a}}{{$b.c-d}}"),
+            ("{{é}}", "%7B%7B%C3%A9%7D%7D"),
+        ] {
+            assert_eq!(query_escape_keeping_variables(written), shown, "{written}");
+        }
+    }
+
+    /// Issue #115 changes the copied text only: what is sent still has the
+    /// variable percent-encoded, like every other added key and value.
+    #[test]
+    fn a_variable_in_an_added_pair_is_still_sent_percent_encoded() {
+        let seen = sent_as(RequestDoc {
+            url: "/items".into(),
+            params: vec![kv("q", "{{term}}", true)],
+            auth: Auth {
+                key: "api_key".into(),
+                value: "{{token}}".into(),
+                location: "query".into(),
+                ..auth("apikey")
+            },
+            ..RequestDoc::new_local("t")
+        });
+        assert_eq!(
+            seen.target,
+            "/items?q=%7B%7Bterm%7D%7D&api_key=%7B%7Btoken%7D%7D"
         );
     }
 
