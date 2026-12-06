@@ -5,7 +5,7 @@ import type { RequestDoc } from "../api";
 import CodeEditor from "./CodeEditor";
 
 // Code for a request in other languages, like Postman's "Code" button.
-// {{variables}} are left as they are.
+// {{variables}} are left as they are, in the query too.
 
 type Lang = "curl" | "fetch" | "python" | "go" | "httpie";
 
@@ -24,7 +24,7 @@ function parts(r: RequestDoc) {
   });
   const qs = r.params
     .filter((p) => p.enabled && p.key && !inUrl.some(([k, v]) => k === p.key && v === p.value))
-    .map((p) => `${encodeURIComponent(p.key)}=${encodeURIComponent(p.value)}`);
+    .map((p) => `${queryEscape(p.key)}=${queryEscape(p.value)}`);
   // The fragment is put back last, so everything added lands in the query.
   let url = base + (qs.length ? (queryAt < 0 ? "?" : "&") + qs.join("&") : "");
   const headers: [string, string][] = r.headers.filter((h) => h.enabled && h.key).map((h) => [h.key, h.value]);
@@ -36,7 +36,12 @@ function parts(r: RequestDoc) {
     else headers.push([a.key, a.value ?? ""]);
   }
   if (a.type === "oauth2") headers.push(["Authorization", "Bearer {{access_token}}"]);
-  if (a.type === "jwt") headers.push(["Authorization", `${a.headerPrefix || "Bearer"} {{jwt}}`]);
+  if (a.type === "jwt") {
+    // In the query the server sets the token under the key, an empty key
+    // included (?={{jwt}}), and uses no prefix.
+    if (a.in === "query") url = setQuery(url, a.key ?? "", "{{jwt}}");
+    else headers.push(["Authorization", `${a.headerPrefix || "Bearer"} {{jwt}}`]);
+  }
   url += fragment;
   const hasCT = headers.some(([k]) => k.toLowerCase() === "content-type");
   let body = "";
@@ -60,12 +65,32 @@ function decodeQuery(s: string): string {
   }
 }
 
+// Percent-encodes a query key or value the way the server does (Go's
+// url.QueryEscape): a space is "+", and only letters, digits and - _ . ~ stay
+// as they are. A {{variable}} is kept readable: the server fills it in first
+// and encodes what it stands for.
+const VARIABLE = /(\{\{\s*[$A-Za-z0-9_.-]+\s*\}\})/;
+// Half of a surrogate pair can't be encoded; the server reads it as U+FFFD.
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+function queryEscape(s: string): string {
+  return s
+    .split(VARIABLE)
+    .map((part, i) =>
+      i % 2
+        ? part
+        : encodeURIComponent(part.replace(LONE_SURROGATE, "\uFFFD"))
+            .replace(/%20/g, "+")
+            .replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`),
+    )
+    .join("");
+}
+
 // Puts key=value in the query of a URL that has no fragment, the way the
-// server adds a query API key: where the query first has that key (compared
+// server adds a query API key or JWT: where the query first has that key (compared
 // decoded; later repeats of it are dropped), or at the end. Every other pair
 // stays as typed, in the same order.
 function setQuery(url: string, key: string, value: string): string {
-  const pair = `${encodeURIComponent(key)}=${encodeURIComponent(value)}`;
+  const pair = `${queryEscape(key)}=${queryEscape(value)}`;
   const queryAt = url.indexOf("?");
   if (queryAt < 0) return `${url}?${pair}`;
   const out: string[] = [];

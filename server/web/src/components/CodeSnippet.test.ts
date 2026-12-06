@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { KV } from "../api";
+import type { Auth, KV } from "../api";
 import { requestDoc } from "../test/helpers";
 
 // Monaco needs a real browser; snippet() itself is plain text.
@@ -171,7 +171,7 @@ describe("snippet: body, form and auth", () => {
 
   it("an API key goes in a header, or in the query when asked", () => {
     expect(snippet(requestDoc({ auth: { type: "apikey", key: "X-Key", value: "k1" } }), "curl")).toContain("-H 'X-Key: k1'");
-    expect(urlIn(snippet(requestDoc({ auth: { type: "apikey", key: "api key", value: "k 1", in: "query" } }), "curl"), "curl")).toBe("https://api.example.com/v1/users?api%20key=k%201");
+    expect(urlIn(snippet(requestDoc({ auth: { type: "apikey", key: "api key", value: "k 1", in: "query" } }), "curl"), "curl")).toBe("https://api.example.com/v1/users?api+key=k+1");
   });
 
   it("OAuth 2.0 and JWT leave a variable for the token", () => {
@@ -185,7 +185,18 @@ describe.each(LANGS)("snippet query (%s)", (lang) => {
   const url = (u: string, params: KV[]) => urlIn(snippet(requestDoc({ url: u, params }), lang), lang);
 
   it("adds enabled rows to a URL without a query, percent-encoded", () => {
-    expect(url("https://x.test/users", [kv("limit", "20"), kv("q", "a b&c")])).toBe("https://x.test/users?limit=20&q=a%20b%26c");
+    expect(url("https://x.test/users", [kv("limit", "20"), kv("q", "a b&c")])).toBe("https://x.test/users?limit=20&q=a+b%26c");
+  });
+
+  it("encodes a row the way the server does (Go's url.QueryEscape)", () => {
+    // What url.QueryEscape gives for the same text; encodeURIComponent leaves !'()* and writes a space as %20.
+    expect(url("https://x.test/users", [kv("a key", "it's (1+1)*2! ~-_. é/?#")])).toBe("https://x.test/users?a+key=it%27s+%281%2B1%29%2A2%21+~-_.+%C3%A9%2F%3F%23");
+  });
+
+  it("leaves a {{variable}} in a row readable and encodes the text around it", () => {
+    expect(url("https://x.test/users", [kv("cursor", "{{next_cursor}}"), kv("{{name}}", "a b{{ $uuid }}c d"), kv("x", "{{not a variable}}")])).toBe(
+      "https://x.test/users?cursor={{next_cursor}}&{{name}}=a+b{{ $uuid }}c+d&x=%7B%7Bnot+a+variable%7D%7D",
+    );
   });
 
   it("appends rows to a query the URL already has", () => {
@@ -264,8 +275,17 @@ describe.each(LANGS)("snippet query API key (%s)", (lang) => {
 
   it("compares the key decoded", () => {
     expect(url("https://x.test/items?api%5Fkey=old&page=1")).toBe("https://x.test/items?api_key=new&page=1");
-    expect(url("https://x.test/items?api+key=old", [], "api key")).toBe("https://x.test/items?api%20key=new");
+    expect(url("https://x.test/items?api+key=old", [], "api key")).toBe("https://x.test/items?api+key=new");
     expect(url("https://x.test/items?api_key2=old")).toBe("https://x.test/items?api_key2=old&api_key=new");
+  });
+
+  it("leaves a {{variable}} in the key or the value readable", () => {
+    expect(url("https://x.test/items?page=1", [], "api_key", "{{api_key}}")).toBe("https://x.test/items?page=1&api_key={{api_key}}");
+    expect(url("https://x.test/items?{{key_name}}=old&page=1", [], "{{key_name}}", "k {{api_key}}!")).toBe("https://x.test/items?{{key_name}}=k+{{api_key}}%21&page=1");
+  });
+
+  it("encodes the key and the value the way the server does", () => {
+    expect(url("https://x.test/items", [], "api key", "it's (new)*!")).toBe("https://x.test/items?api+key=it%27s+%28new%29%2A%21");
   });
 
   it("keeps the fragment at the end", () => {
@@ -277,5 +297,52 @@ describe.each(LANGS)("snippet query API key (%s)", (lang) => {
     const code = snippet(requestDoc({ url: "https://x.test/items?api_key=old", auth: { type: "apikey", key: "api_key", value: "new" } }), lang);
     expect(urlIn(code, lang)).toBe("https://x.test/items?api_key=old");
     expect(code).toMatch(/api_key\W{1,4}new/);
+  });
+});
+
+// A JWT set to go in the query is written there, the way the server sends it (#123): under its
+// key, replacing a parameter with the same key, and with no Authorization header.
+describe.each(LANGS)("snippet JWT in the query (%s)", (lang) => {
+  const code = (u: string, params: KV[] = [], auth: Partial<Auth> = {}) =>
+    snippet(requestDoc({ url: u, params, auth: { type: "jwt", in: "query", key: "token", headerPrefix: "JWT", ...auth } }), lang);
+  const url = (u: string, params: KV[] = [], auth: Partial<Auth> = {}) => urlIn(code(u, params, auth), lang);
+
+  it("is a query parameter named by the key, and no Authorization header", () => {
+    const c = code("https://api.example.com/items");
+    expect(urlIn(c, lang)).toBe("https://api.example.com/items?token={{jwt}}");
+    expect(c).not.toContain("Authorization");
+    // The header prefix is for the header only.
+    expect(c).not.toContain("JWT");
+  });
+
+  it("replaces the key the URL already has, once, and keeps the other pairs in order", () => {
+    expect(url("https://x.test/items?b=2&token=old&a=1%2C2&token=older")).toBe("https://x.test/items?b=2&token={{jwt}}&a=1%2C2");
+  });
+
+  it("replaces the key an enabled Params row has", () => {
+    expect(url("https://x.test/items?page=1", [kv("token", "old"), kv("limit", "20"), kv("token", "off", false)])).toBe("https://x.test/items?page=1&token={{jwt}}&limit=20");
+  });
+
+  it("goes at the end when the key is not there, before a #fragment", () => {
+    expect(url("https://x.test/items?page=1#top", [kv("limit", "20")])).toBe("https://x.test/items?page=1&limit=20&token={{jwt}}#top");
+  });
+
+  it("encodes the key like any other, and leaves a {{variable}} in it readable", () => {
+    expect(url("https://x.test/items", [], { key: "my token" })).toBe("https://x.test/items?my+token={{jwt}}");
+    expect(url("https://x.test/items", [], { key: "{{param}}" })).toBe("https://x.test/items?{{param}}={{jwt}}");
+  });
+
+  it("with an empty key, is sent under an empty name", () => {
+    // What the server does today: runner.Send sets "" = token, so the query is ?=<token>.
+    expect(url("https://x.test/items?page=1", [], { key: "" })).toBe("https://x.test/items?page=1&={{jwt}}");
+    expect(url("https://x.test/items", [], { key: undefined })).toBe("https://x.test/items?={{jwt}}");
+  });
+
+  it("in the header (in unset or \"header\") is an Authorization header and leaves the query alone", () => {
+    for (const where of [undefined, "header"] as const) {
+      const c = code("https://x.test/items?token=old", [], { in: where, headerPrefix: undefined });
+      expect(urlIn(c, lang)).toBe("https://x.test/items?token=old");
+      expect(c).toMatch(/Authorization\W{1,4}Bearer {{jwt}}/);
+    }
   });
 });
