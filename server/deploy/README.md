@@ -244,7 +244,10 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
     requara-cli run "Orders API" --env Staging --data users.csv --reporter junit --out results.xml
   ```
 
-  It exits with 1 when a test fails. Build it with `go build ./cmd/requara-cli` in `server/api`.
+  It exits with 1 when a test fails. Download it from the
+  [latest release](https://github.com/anilcharles/Requara/releases/latest): `requara-cli-darwin-arm64.tar.gz`,
+  `requara-cli-darwin-amd64.tar.gz`, `requara-cli-linux-amd64.tar.gz`, `requara-cli-linux-arm64.tar.gz`, or
+  `requara-cli-windows-amd64.zip`. Check the file against `requara-cli-checksums.txt` on the same release.
 - **requara-agent** lets My workspace (in the browser) send requests without CORS limits, cookie
   restrictions or localhost blocks, like the Postman Agent. Run it on your computer, paste the
   token it prints in Preferences → Local agent. It listens on 127.0.0.1 only, and only paired

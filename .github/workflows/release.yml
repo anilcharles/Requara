@@ -15,6 +15,8 @@ name: Release
 #                    (Go serves API + UI)
 #                    + Helm chart oci://ghcr.io/<owner>/charts/requara
 #                    + requara-selfhost-X.Y.Z.tar.gz (compose bundle) on the Release
+#                    + requara-cli-<os>-<arch>.tar.gz (Windows: .zip) and
+#                      requara-cli-checksums.txt on the Release
 #   desktop-vX.Y.Z → installers for macOS, Windows and Linux on the Release
 #
 # To rebuild and re-attach an existing release (e.g. after a failed build),
@@ -178,6 +180,54 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ needs.release-please.outputs.server_tag }}" server/requara-selfhost-*.tar.gz --clobber
 
+  # ---------- server: requara-cli binaries, built from the same tag ----------
+  # Five platforms, pure Go (CGO off), so one Mac builds them all. The files
+  # have no version in their names, so the docs can link to
+  # .../releases/latest/download/requara-cli-<os>-<arch>.tar.gz (Windows: .zip).
+  server-cli:
+    needs: release-please
+    if: needs.release-please.outputs.server == 'true'
+    runs-on: [self-hosted, speklo]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { ref: "${{ needs.release-please.outputs.server_tag }}" }
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/api/go.mod
+          cache: false # modules and the build cache are already on the runner's disk
+      - name: Build requara-cli for each platform
+        working-directory: server/api
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/cli" stage="$RUNNER_TEMP/cli-stage"
+          rm -rf "$out" "$stage" && mkdir -p "$out" "$stage"
+          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; do
+            os="${target%/*}" arch="${target#*/}" exe="" ext="tar.gz"
+            name="requara-cli-$os-$arch"
+            if [ "$os" = windows ]; then exe=".exe" ext="zip"; fi
+            dir="$stage/$name" && mkdir -p "$dir"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+              go build -trimpath -ldflags "-s -w" -o "$dir/requara-cli$exe" ./cmd/requara-cli
+            if [ "$ext" = zip ]; then
+              (cd "$dir" && zip -q -j "$out/$name.zip" "requara-cli$exe")
+            else
+              tar czf "$out/$name.tar.gz" -C "$dir" "requara-cli$exe"
+            fi
+          done
+          # The binary for this Mac must run; the others can't run here.
+          if [ "$(uname -m)" = arm64 ]; then
+            "$stage/requara-cli-darwin-arm64/requara-cli" --help >/dev/null
+          fi
+          (cd "$out" && shasum -a 256 requara-cli-* > requara-cli-checksums.txt)
+          ls -l "$out"
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.server_tag }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/cli/requara-cli-* --clobber
+
   # ---------- desktop: installers on the release ----------
   desktop:
     needs: release-please
@@ -238,3 +288,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.release-please.outputs.desktop_tag }}
         run: find target/packages -maxdepth 1 -type f -print0 | xargs -0 gh release upload "$TAG" --clobber
+
+  # A new beta changes what the beta website shows. Events made by GITHUB_TOKEN
+  # don't start workflows, so this job dispatches pages.yml itself. Only a push
+  # (a release-please beta) does this; a rebuild by hand doesn't touch the site.
+  pages:
+    needs: release-please
+    if: >-
+      github.event_name == 'push' &&
+      (contains(needs.release-please.outputs.server_tag, '-beta.') || contains(needs.release-please.outputs.desktop_tag, '-beta.'))
+    runs-on: [self-hosted, speklo]
+    permissions:
+      actions: write # gh workflow run pages.yml
+    steps:
+      - name: Rebuild the websites (the beta site shows the new beta)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml -R "$REPO" --ref main

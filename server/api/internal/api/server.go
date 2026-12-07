@@ -245,7 +245,9 @@ type Principal struct {
 	MemberRole  string // owner | editor | viewer
 	SessionHash []byte // set for cookie sessions
 	KeyScopes   []string
+	KeyID       string // the API key that made the call, when one did
 	Client      string // "mcp" when the call comes through requara-cli mcp
+	MonitorID   string // set when a monitor run acts as its creator
 }
 
 type ctxKey struct{}
@@ -304,6 +306,7 @@ func (s *Server) identify(r *http.Request) (*Principal, int, string) {
 		if !keyAllows(p.KeyScopes, r) {
 			return nil, http.StatusForbidden, "This API key doesn't have the scope for this call"
 		}
+		p.KeyID = keyID
 		_, _ = s.db.Exec(ctx, `UPDATE api_keys SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')`, keyID)
 	case hasBearer && strings.HasPrefix(bearer, desktopTokenPrefix):
 		// Desktop app: same sessions table as the browser, but sent as a
@@ -360,9 +363,14 @@ func isMCP(r *http.Request) bool {
 }
 
 // noWorkspaceOK lists the calls that work before someone belongs to a
-// workspace: who am I, and creating or listing workspaces.
+// workspace: who am I, my own preferences, and creating or listing
+// workspaces.
 func noWorkspaceOK(r *http.Request) bool {
-	return r.URL.Path == "/api/me" || r.URL.Path == "/api/workspaces" || r.URL.Path == "/api/instance"
+	switch r.URL.Path {
+	case "/api/me", "/api/me/preferences", "/api/workspaces", "/api/instance":
+		return true
+	}
+	return false
 }
 
 // authenticate lets in people (and their API keys) and picks the workspace

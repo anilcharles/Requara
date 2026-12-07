@@ -45,6 +45,7 @@ func TestAuthorizeURLHasPKCE(t *testing.T) {
 
 func TestAuthorizationCodeExchangeAndRefresh(t *testing.T) {
 	refreshes := 0
+	var gotAuth string // the response echo is masked, so check what the API got
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/token":
@@ -57,17 +58,18 @@ func TestAuthorizationCodeExchangeAndRefresh(t *testing.T) {
 					http.Error(w, `{"error":"invalid_grant","error_description":"bad code"}`, 400)
 					return
 				}
-				fmt.Fprint(w, `{"access_token":"at-1","refresh_token":"rt-1","expires_in":3600,"token_type":"Bearer"}`)
+				fmt.Fprint(w, `{"access_token":"at-one","refresh_token":"rt-1","expires_in":3600,"token_type":"Bearer"}`)
 			case "refresh_token":
 				refreshes++
 				if f.Get("refresh_token") != "rt-1" {
 					http.Error(w, `{"error":"invalid_grant"}`, 400)
 					return
 				}
-				fmt.Fprint(w, `{"access_token":"at-2","expires_in":3600}`)
+				fmt.Fprint(w, `{"access_token":"at-two","expires_in":3600}`)
 			}
 		default:
-			fmt.Fprint(w, r.Header.Get("Authorization"))
+			gotAuth = r.Header.Get("Authorization")
+			fmt.Fprint(w, gotAuth)
 		}
 	}))
 	defer srv.Close()
@@ -78,7 +80,7 @@ func TestAuthorizationCodeExchangeAndRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ts.AccessToken != "at-1" || ts.RefreshToken != "rt-1" || ts.ExpiresAt < time.Now().Unix()+3000 {
+	if ts.AccessToken != "at-one" || ts.RefreshToken != "rt-1" || ts.ExpiresAt < time.Now().Unix()+3000 {
 		t.Fatalf("token set = %+v", ts)
 	}
 	if _, err := r.ExchangeCode(context.Background(), a, nil, "wrong", "v-123", "https://x/cb"); err == nil || !strings.Contains(err.Error(), "bad code") {
@@ -87,13 +89,13 @@ func TestAuthorizationCodeExchangeAndRefresh(t *testing.T) {
 
 	// A fresh token is sent as is.
 	a.Token, a.RefreshToken, a.ExpiresAt = ts.AccessToken, ts.RefreshToken, ts.ExpiresAt
-	if res := send(t, Spec{Method: "GET", URL: srv.URL + "/api", Auth: a}, nil); res.Body != "Bearer at-1" {
+	if res := send(t, Spec{Method: "GET", URL: srv.URL + "/api", Auth: a}, nil); gotAuth != "Bearer at-one" || res.Body != "Bearer ••••••••" {
 		t.Fatalf("got %q %q", res.Body, res.Error)
 	}
 	// An expired one is refreshed, once, then reused.
 	a.ExpiresAt = time.Now().Unix() - 10
 	for i := 0; i < 2; i++ {
-		if res := send(t, Spec{Method: "GET", URL: srv.URL + "/api", Auth: a}, nil); res.Body != "Bearer at-2" {
+		if res := send(t, Spec{Method: "GET", URL: srv.URL + "/api", Auth: a}, nil); gotAuth != "Bearer at-two" || res.Body != "Bearer ••••••••" {
 			t.Fatalf("got %q %q", res.Body, res.Error)
 		}
 	}

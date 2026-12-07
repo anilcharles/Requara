@@ -369,7 +369,11 @@ a { color: var(--rq-var); }
 .rq-switch--sm { width: 26px; height: 16px; }
 .rq-switch--sm span { width: 10px; height: 10px; }
 .rq-switch--sm[aria-checked="true"] span { transform: translateX(10px); }
-.rq-switch:focus-visible { outline: 2px solid var(--rq-accent); outline-offset: 2px; }
+.rq-switch:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
+/* reduced motion: track and knob change at once */
+@media (prefers-reduced-motion: reduce) {
+  .rq-switch, .rq-switch span { transition: none; }
+}
 
 /* alert, tag, badge, skeleton */
 .rq-alert {
