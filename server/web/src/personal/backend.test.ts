@@ -404,3 +404,48 @@ describe("when IndexedDB is not available (private browsing)", () => {
     expect(console.warn).toHaveBeenCalled();
   });
 });
+
+describe("environment variables, PATCH", () => {
+  type Var = { key: string; value: string; kind: string; enabled: boolean; hasValue: boolean };
+  async function env() {
+    const { id } = await call<{ id: string }>("POST", "/api/environments", { name: "Patch" });
+    await call("PUT", `/api/environments/${id}/variables`, [
+      { key: "a", value: "1", kind: "default", enabled: true },
+      { key: "b", value: "2", kind: "default", enabled: false },
+      { key: "s", value: "hidden", kind: "secret", enabled: true },
+    ]);
+    return id;
+  }
+  const list = (id: string) => call<Var[]>("GET", `/api/environments/${id}/variables`);
+  const short = (vs: Var[]) => vs.map((v) => [v.key, v.value, v.kind, v.enabled]);
+
+  it("changes only what it names, in place; new keys go last and start enabled", async () => {
+    const id = await env();
+    await call("PATCH", `/api/environments/${id}/variables`, { set: { b: "two", c: "3" }, script: { a: "x" } });
+    expect(short(await list(id))).toEqual([["a", "x", "script", true], ["b", "two", "default", false], ["s", "", "secret", true], ["c", "3", "default", true]]);
+  });
+
+  it("keeps a stored secret on an empty value and refuses an empty new secret", async () => {
+    const id = await env();
+    await call("PATCH", `/api/environments/${id}/variables`, { secrets: { s: "" } });
+    expect((await list(id)).find((v) => v.key === "s")).toMatchObject({ hasValue: true });
+    await call("PATCH", `/api/environments/${id}/variables`, { secrets: { a: "" } }, 400);
+    await call("PATCH", `/api/environments/${id}/variables`, { set: { a: "1" }, secrets: { a: "x" } }, 400);
+  });
+
+  it("removes, renames (swaps too), and sets enabled, in that order", async () => {
+    const id = await env();
+    await call("PATCH", `/api/environments/${id}/variables`, { remove: ["s"], rename: { a: "b", b: "a" }, set: { a: "new" }, enabled: { a: true, gone: false } });
+    expect(short(await list(id))).toEqual([["b", "1", "default", true], ["a", "new", "default", true]]);
+  });
+
+  it("answers 409 to a rename onto a name that stays, and changes nothing", async () => {
+    const id = await env();
+    const before = await list(id);
+    await call("PATCH", `/api/environments/${id}/variables`, { set: { a: "changed" }, rename: { b: "a" } }, 409);
+    expect(await list(id)).toEqual(before);
+    await call("PATCH", `/api/environments/${id}/variables`, { rename: { a: "c", b: "c" } }, 409);
+    await call("PATCH", `/api/environments/${id}/variables`, { rename: { missing: "z" } });
+    expect(await list(id)).toEqual(before);
+  });
+});
