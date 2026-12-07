@@ -482,7 +482,10 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
       </div>
     );
     panel = (
-      <div style={{ width: 640 }}>
+      // Full width of the pane, up to 640 px, so the switches stay in view when the pane is narrow (#382).
+      // The 4 px on the right is the switch's focus ring (2 px outline + 2 px offset), which the
+      // scrolling pane would otherwise cut off; the rows themselves still end at 640.
+      <div style={{ width: "100%", maxWidth: 640 + 4, paddingRight: 4, boxSizing: "border-box" }}>
         {row("Follow redirects", "Follow 3xx responses automatically", <Switch checked={s.followRedirects !== false} onChange={(v) => set({ settings: { ...s, followRedirects: v } })} />)}
         {row("Verify SSL certificates", "Reject self-signed and expired certificates", <Switch checked={s.verifySSL !== false} onChange={(v) => set({ settings: { ...s, verifySSL: v } })} />)}
         {row("Encode URL automatically", "Percent-encode the query before sending", <Switch checked={s.encodeURL !== false} onChange={(v) => set({ settings: { ...s, encodeURL: v } })} />)}
