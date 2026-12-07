@@ -76,7 +76,7 @@
         <p>The API key needs the <code>collections:read</code> and <code>runs:write</code> scopes. <b>requara-agent</b> lets My workspace in the browser reach localhost and APIs without CORS: run it, then paste its token in Preferences → Local agent.</p>
 
         <h2 id="d-mcp">Use Requara from Claude Code (MCP)</h2>
-        <p><code>requara-cli mcp</code> is a Model Context Protocol server. Add it to Claude Code, or another MCP client, and Claude can read and change your collections, folders, requests and environments, send saved requests, run collections and read History in your team workspace, as you, with an API key you create for it.</p>
+        <p><code>requara-cli mcp</code> is a Model Context Protocol server. Add it to Claude Code, or another MCP client, and Claude can read and change your collections, folders, requests and environments, send saved requests, run collections and read History in your team workspace, as you, with an API key you create for it. Sending and running need a key with <code>runs:write</code> (see Scopes).</p>
         <h3>Set it up</h3>
         <ol><li>Get <code>requara-cli</code>: build it with <code>go build ./cmd/requara-cli</code> in <code>server/api</code> of the <a href="https://github.com/anilcharles/Requara">repository</a>, and put it on your <code>PATH</code>.</li><li>In Requara, open Settings › Preferences and turn on <b>MCP access</b> in the AI assistants card. It is off by default, for each person.</li><li>Under <b>Create an API key for it</b>, pick the scopes, a name and an expiry (90 days unless you change it), then choose Create key.</li><li>Copy the command from <b>Run this in a terminal</b>. Settings fills in your server and the new key; the key is shown only once.</li></ol>
         <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">claude mcp add</span> requara -- <span class="k">requara-cli</span> mcp \</span><span class="l">  --server https://requara.example.com --key rk_live_…</span></pre></div>
@@ -84,13 +84,14 @@
         <h3>Scopes</h3>
         <p>The key's scopes decide what Claude may do. A call outside them is refused by the server.</p>
         <table><thead><tr><th>Scope</th><th>Lets Claude</th></tr></thead><tbody>
-          <tr><td><code>collections:read</code></td><td>List collections, folders and requests, and read a request. Ticked by default.</td></tr>
-          <tr><td><code>collections:write</code></td><td>Create, rename and delete collections, folders and requests. Off by default.</td></tr>
+          <tr><td><code>collections:read</code></td><td>List collections, folders and requests, and read a request. Also lists and reads environments and reads History. Ticked by default.</td></tr>
+          <tr><td><code>collections:write</code></td><td>Create, rename and delete collections, folders and requests. Also creates, changes and deletes environments and sets their variables. Off by default.</td></tr>
           <tr><td><code>environments:read</code></td><td>List and read environments. Ticked by default.</td></tr>
           <tr><td><code>environments:write</code></td><td>Create, change and delete environments and set their variables. Off by default.</td></tr>
           <tr><td><code>history:read</code></td><td>Read History. Ticked by default.</td></tr>
           <tr><td><code>runs:write</code></td><td>Send requests and run collections. Not in the AI assistants card: add it to a key you create under Settings › API keys.</td></tr>
         </tbody></table>
+        <p><code>environments:read</code>, <code>environments:write</code> and <code>history:read</code> only narrow a key that has neither <code>collections:read</code> nor <code>collections:write</code>.</p>
         <h3>Tools</h3>
         <table><thead><tr><th>Area</th><th>Tools</th></tr></thead><tbody>
           <tr><td>Collections</td><td><code>list_collections</code>, <code>create_collection</code>, <code>rename_collection</code>, <code>delete_collection</code></td></tr>
