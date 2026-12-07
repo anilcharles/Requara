@@ -70,6 +70,9 @@ answers)
   ;;
 
 openbao)
+  # The StatefulSet creates the pod a moment after helm returns; deleting it
+  # before it exists fails with NotFound (run 47939510161). Wait for it first.
+  for _ in $(seq 1 60); do k get pod requara-openbao-0 >/dev/null 2>&1 && break; sleep 2; done
   k delete pod requara-openbao-0 --wait=true
   k wait --for=condition=Ready pod/requara-openbao-0 --timeout=180s
   k rollout restart deployment/requara
