@@ -338,12 +338,17 @@ func isUniqueViolation(err error) bool {
 // it doesn't name (and edits made meanwhile) stay as they are. Every field of
 // the body is optional:
 //
-//	{"set": {k: v}, "secrets": {k: v}, "script": {k: v},
+//	{"set": {k: v}, "secrets": {k: v}, "script": {k: v}, "order": [k],
 //	 "remove": [k], "rename": {old: new}, "enabled": {k: bool}}
 //
 // set, secrets and script write a value of kind default, secret and script;
 // a key may appear in only one of them. A new variable is enabled and goes
-// last; an existing one keeps its enabled flag and its place. A secrets
+// last; an existing one keeps its enabled flag and its place. JSON objects
+// carry no order, so order lists the keys of set, secrets and script in the
+// order new ones are appended: {"set": {"x": "1", "base": "2"}, "order":
+// ["x", "base"]} adds x, then base. Keys order doesn't list come after the
+// listed ones, sorted by group (set, secrets, script) and then by key; names
+// in order that the patch doesn't set are ignored. A secrets
 // entry with an empty value keeps an existing secret's ciphertext; for any
 // other key it is a 400 (a secret with nothing in it).
 //
@@ -377,6 +382,7 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 		Remove  []string          `json:"remove"`
 		Rename  map[string]string `json:"rename"`
 		Enabled map[string]bool   `json:"enabled"`
+		Order   []string          `json:"order"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -420,6 +426,22 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 			changes = append(changes, c)
 		}
 	}
+	// New rows go last in the order "order" lists them; the rest follow.
+	rank := map[string]int{}
+	for _, k := range in.Order {
+		if k = strings.TrimSpace(k); k != "" {
+			if _, dup := rank[k]; !dup {
+				rank[k] = len(rank)
+			}
+		}
+	}
+	rankOf := func(key string) int {
+		if r, ok := rank[key]; ok {
+			return r
+		}
+		return len(rank)
+	}
+	sort.SliceStable(changes, func(i, j int) bool { return rankOf(changes[i].key) < rankOf(changes[j].key) })
 	var renames []varRename
 	renamedFrom := map[string]bool{}
 	renamedTo := map[string]string{} // new key -> old key
