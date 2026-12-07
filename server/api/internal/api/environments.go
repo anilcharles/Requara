@@ -334,6 +334,12 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
+// isForeignKeyViolation reports whether err is a Postgres foreign_key_violation.
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
+
 // patchVariables sets and removes single variables in one transaction, so
 // variables it doesn't name (and edits made meanwhile) stay as they are.
 // Body: {"set": {k: v}, "secrets": {k: v}, "remove": [k]}.

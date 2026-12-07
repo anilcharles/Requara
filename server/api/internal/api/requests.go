@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -622,11 +623,8 @@ func (s *Server) sendDoc(ctx context.Context, p *Principal, d *requestDoc, envID
 		if len(res.CollectionChanges) > 0 {
 			if collectionID == "" {
 				envChanges = merged(envChanges, res.CollectionChanges)
-			} else if err := s.applyCollectionVars(ctx, p, collectionID, res.CollectionChanges); err != nil {
-				// One transaction: nothing was stored, so nothing to audit.
+			} else if err := s.storeCollectionVars(ctx, p, collectionID, res.CollectionChanges); err != nil {
 				errs = append(errs, err.Error())
-			} else {
-				s.auditScriptVars(ctx, p, "collection", collectionID, sortedKeys(res.CollectionChanges), nil)
 			}
 		}
 		if len(res.GlobalChanges) > 0 {
@@ -729,6 +727,27 @@ func sortedKeys(m map[string]string) []string {
 	return keys
 }
 
+// storeCollectionVars stores a send's pm.collectionVariables changes and
+// audits them. A collection (or API) deleted while the request ran is not an
+// error: nothing is stored and nothing is audited. On any other error,
+// nothing was stored either (one transaction), so nothing is audited.
+func (s *Server) storeCollectionVars(ctx context.Context, p *Principal, id string, changes map[string]string) error {
+	err := s.applyCollectionVars(ctx, p, id, changes)
+	if errors.Is(err, errCollectionGone) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.auditScriptVars(ctx, p, "collection", id, sortedKeys(changes), nil)
+	return nil
+}
+
+// errCollectionGone is returned by applyCollectionVars when the collection
+// (or API) was deleted before its variables could be stored. Nothing was
+// stored; the send shows no error and writes no audit row.
+var errCollectionGone = errors.New("collection deleted")
+
 // applyCollectionVars stores pm.collectionVariables changes in the
 // collection's (or API's) variables. The variables are one JSON list, so
 // the read, the change and the write happen in one transaction that holds
@@ -736,6 +755,9 @@ func sortedKeys(m map[string]string) []string {
 // the list one after the other, and neither loses the other's keys (#386).
 func (s *Server) applyCollectionVars(ctx context.Context, p *Principal, id string, changes map[string]string) error {
 	c, err := s.loadSettings(ctx, p.WorkspaceID, id)
+	if notFound(err) {
+		return errCollectionGone
+	}
 	if err != nil {
 		return err
 	}
@@ -754,6 +776,9 @@ func (s *Server) applyCollectionVars(ctx context.Context, p *Principal, id strin
 			VALUES ($1, $2::uuid, $3, $4, '[]', $5, $6, $7)
 			ON CONFLICT (api_id) DO NOTHING`,
 			p.WorkspaceID, c.ID, c.Name, c.Description, auth, c.PreScript, c.PostScript); err != nil {
+			if isForeignKeyViolation(err) {
+				return errCollectionGone // the API was deleted meanwhile
+			}
 			return err
 		}
 		where = `workspace_id=$1 AND api_id::text=$2`
@@ -762,6 +787,9 @@ func (s *Server) applyCollectionVars(ctx context.Context, p *Principal, id strin
 	var raw []byte
 	if err := tx.QueryRow(ctx, `SELECT id::text, variables FROM collections WHERE `+where+` FOR UPDATE`, p.WorkspaceID, c.ID).
 		Scan(&rowID, &raw); err != nil {
+		if notFound(err) {
+			return errCollectionGone // deleted after loadSettings
+		}
 		return err
 	}
 	vars := []runner.KV{}
