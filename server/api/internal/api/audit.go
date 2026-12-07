@@ -46,6 +46,16 @@ func (s *Server) audit(ctx context.Context, r *http.Request, p *Principal, e aud
 	if e.Details == nil {
 		e.Details = map[string]any{}
 	}
+	if p != nil && p.KeyID != "" {
+		if _, ok := e.Details["apiKeyId"]; !ok {
+			e.Details["apiKeyId"] = p.KeyID
+		}
+	}
+	if p != nil && p.Client != "" {
+		if _, ok := e.Details["client"]; !ok {
+			e.Details["client"] = p.Client
+		}
+	}
 	details, _ := json.Marshal(e.Details)
 	var ws *string
 	if e.WorkspaceID != "" {
@@ -209,4 +219,12 @@ func (s *Server) Prune(ctx context.Context) {
 	_, _ = s.db.Exec(ctx, `DELETE FROM email_logins WHERE expires_at < now() - interval '1 day'`)
 	_, _ = s.db.Exec(ctx, `DELETE FROM desktop_codes WHERE expires_at < now()`)
 	_, _ = s.db.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now()`)
+}
+
+// auditWrite records a change to workspace content (collections, requests,
+// examples, cookies) made by the caller, whichever client sent it.
+func (s *Server) auditWrite(r *http.Request, p *Principal, action, targetType, targetID, targetLabel string) {
+	s.audit(r.Context(), r, p, auditEntry{
+		Action: action, TargetType: targetType, TargetID: targetID, TargetLabel: targetLabel, WorkspaceID: p.WorkspaceID,
+	})
 }

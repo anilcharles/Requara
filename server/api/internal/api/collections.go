@@ -124,6 +124,7 @@ func (s *Server) putCollectionSettings(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.auditWrite(r, p, "collection.updated", "collection", cur.ID, name)
 	s.getCollectionSettings(w, r)
 }
 
@@ -152,6 +153,7 @@ func (s *Server) createCollection(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.auditWrite(r, p, "collection.created", "collection", id, in.Name)
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "name": in.Name})
 }
 
@@ -180,6 +182,7 @@ func (s *Server) renameCollection(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "Collection not found")
 		return
 	}
+	s.auditWrite(r, p, "collection.renamed", "collection", chi.URLParam(r, "id"), strings.TrimSpace(in.Name))
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -188,9 +191,13 @@ func (s *Server) deleteCollection(w http.ResponseWriter, r *http.Request) {
 	if !requireEdit(w, p) {
 		return
 	}
-	if _, err := s.db.Exec(r.Context(), `DELETE FROM collections WHERE workspace_id=$1 AND id::text=$2 AND api_id IS NULL`, p.WorkspaceID, chi.URLParam(r, "id")); err != nil {
+	tag, err := s.db.Exec(r.Context(), `DELETE FROM collections WHERE workspace_id=$1 AND id::text=$2 AND api_id IS NULL`, p.WorkspaceID, chi.URLParam(r, "id"))
+	if err != nil {
 		serverError(w, err)
 		return
+	}
+	if tag.RowsAffected() > 0 {
+		s.auditWrite(r, p, "collection.deleted", "collection", chi.URLParam(r, "id"), "")
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -245,6 +252,7 @@ func (s *Server) importCollection(w http.ResponseWriter, r *http.Request) {
 			serverError(w, err)
 			return
 		}
+		s.auditWrite(r, p, "request.imported", "request", id, req.Name)
 		writeJSON(w, http.StatusCreated, map[string]any{"requestId": id, "name": req.Name})
 	case "postman", "", "files":
 		var c *core.Collection
@@ -266,6 +274,7 @@ func (s *Server) importCollection(w http.ResponseWriter, r *http.Request) {
 			serverError(w, err)
 			return
 		}
+		s.auditWrite(r, p, "collection.imported", "collection", id, c.Name)
 		writeJSON(w, http.StatusCreated, map[string]any{"id": id, "name": c.Name, "requests": len(c.Requests)})
 	default:
 		httpError(w, http.StatusBadRequest, "format is postman, files or curl")
@@ -448,6 +457,7 @@ func (s *Server) createExample(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "Request not found")
 		return
 	}
+	s.auditWrite(r, p, "example.created", "example", id, in.Name)
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
@@ -456,11 +466,15 @@ func (s *Server) deleteExample(w http.ResponseWriter, r *http.Request) {
 	if !requireEdit(w, p) {
 		return
 	}
-	if _, err := s.db.Exec(r.Context(), `
+	tag, err := s.db.Exec(r.Context(), `
 		DELETE FROM request_examples e USING requests q WHERE q.id = e.request_id AND q.workspace_id=$1 AND e.id::text=$2`,
-		p.WorkspaceID, chi.URLParam(r, "id")); err != nil {
+		p.WorkspaceID, chi.URLParam(r, "id"))
+	if err != nil {
 		serverError(w, err)
 		return
+	}
+	if tag.RowsAffected() > 0 {
+		s.auditWrite(r, p, "example.deleted", "example", chi.URLParam(r, "id"), "")
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -515,6 +529,9 @@ func (s *Server) deleteCookies(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	// Which cookies, never their values.
+	s.audit(r.Context(), r, p, auditEntry{Action: "cookies.deleted", TargetType: "cookie", TargetLabel: q.Get("name"), WorkspaceID: p.WorkspaceID,
+		Details: map[string]any{"domain": q.Get("domain"), "path": q.Get("path"), "name": q.Get("name")}})
 	w.WriteHeader(http.StatusNoContent)
 }
 

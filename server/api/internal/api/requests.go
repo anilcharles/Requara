@@ -359,6 +359,7 @@ func (s *Server) createRequest(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.auditWrite(r, p, "request.created", "request", d.ID, d.Name)
 	writeJSON(w, http.StatusCreated, d)
 }
 
@@ -392,6 +393,7 @@ func (s *Server) updateRequest(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.auditWrite(r, p, "request.updated", "request", d.ID, d.Name)
 	writeJSON(w, http.StatusOK, d)
 }
 
@@ -400,9 +402,13 @@ func (s *Server) deleteRequest(w http.ResponseWriter, r *http.Request) {
 	if !requireEdit(w, p) {
 		return
 	}
-	if _, err := s.db.Exec(r.Context(), `DELETE FROM requests WHERE workspace_id=$1 AND id::text=$2`, p.WorkspaceID, chi.URLParam(r, "id")); err != nil {
+	tag, err := s.db.Exec(r.Context(), `DELETE FROM requests WHERE workspace_id=$1 AND id::text=$2`, p.WorkspaceID, chi.URLParam(r, "id"))
+	if err != nil {
 		serverError(w, err)
 		return
+	}
+	if tag.RowsAffected() > 0 {
+		s.auditWrite(r, p, "request.deleted", "request", chi.URLParam(r, "id"), "")
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -616,6 +622,8 @@ func (s *Server) sendDoc(ctx context.Context, p *Principal, d *requestDoc, envID
 				envChanges = merged(envChanges, res.CollectionChanges)
 			} else if err := s.applyCollectionVars(ctx, p, collectionID, res.CollectionChanges); err != nil {
 				errs = append(errs, err.Error())
+			} else {
+				s.auditScriptVars(ctx, p, "collection", collectionID, res.CollectionChanges)
 			}
 		}
 		if len(res.GlobalChanges) > 0 {
@@ -625,11 +633,15 @@ func (s *Server) sendDoc(ctx context.Context, p *Principal, d *requestDoc, envID
 			}
 			if err != nil {
 				errs = append(errs, err.Error())
+			} else {
+				s.auditScriptVars(ctx, p, "environment", globalID, res.GlobalChanges)
 			}
 		}
 		if len(envChanges) > 0 && envID != "" {
 			if err := s.applyScriptVars(ctx, p, envID, envChanges); err != nil {
 				errs = append(errs, err.Error())
+			} else {
+				s.auditScriptVars(ctx, p, "environment", envID, envChanges)
 			}
 		}
 		if len(errs) > 0 {
@@ -686,6 +698,19 @@ func merged(a, b map[string]string) map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+// auditScriptVars records that a send's scripts changed a collection's or
+// an environment's variables: their names, never their values. Saving the
+// send to History is not audited.
+func (s *Server) auditScriptVars(ctx context.Context, p *Principal, target, id string, changes map[string]string) {
+	names := make([]string, 0, len(changes))
+	for k := range changes {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	s.audit(ctx, nil, p, auditEntry{Action: target + ".variables_set_by_script", TargetType: target, TargetID: id, WorkspaceID: p.WorkspaceID,
+		Details: map[string]any{"variables": names}})
 }
 
 // applyCollectionVars stores pm.collectionVariables changes in the
