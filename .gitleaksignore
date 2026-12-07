@@ -9,3 +9,6 @@ fb81825e79000f6bb10fd2fcb410a9ed3e508880:server/api/internal/api/mcp_test.go:gen
 6cb9f193a0c4caa3e5ade344e784273acc6df82e:.gitleaksignore:generic-api-key:5
 2022992115cfc62b03efe00d0669b5db613059ba:.gitleaksignore:generic-api-key:5
 6eda582b626b2105ba100b0952ed2a199378f9f5:.gitleaksignore:generic-api-key:5
+
+# The #355 squash commit on main carries the same throwaway MCP test value (server/api/internal/api/mcp_test.go).
+10a1713c27c795b7e8d61190413a9e9ee952a27b:server/api/internal/api/mcp_test.go:generic-api-key:65
