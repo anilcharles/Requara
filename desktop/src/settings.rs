@@ -27,9 +27,19 @@ pub struct Settings {
     /// off never downgrades (a beta copy waits for a newer stable release).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub update_betas: bool,
+    /// "Return to stable" finished: the stable version and when its data
+    /// was backed up, for the line in Settings after the restart.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_returned: Option<Returned>,
     /// Keys this build doesn't know (a newer version's): kept when saving.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Returned {
+    pub version: String,
+    pub taken: i64,
 }
 
 /// The folder the app keeps its settings and this computer's requests in.

@@ -9,6 +9,7 @@
 mod api;
 mod app;
 mod auth;
+mod backup;
 mod local;
 mod oauth;
 mod settings;

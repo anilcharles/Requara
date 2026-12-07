@@ -12,6 +12,7 @@ use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::component::Icon;
 
 use super::*;
+use crate::backup;
 use crate::update::{
     self, Block, DownloadError, Installed, Platform, Progress, Release, Span, Version,
 };
@@ -23,10 +24,19 @@ const DAY: i64 = 24 * 60 * 60;
 pub(super) enum Phase {
     Idle,
     Available,
+    /// The local data is being backed up before the first beta.
+    BackingUp,
+    /// The backup failed, so the beta was not installed (the reason).
+    BackupFailed(String),
     Downloading(Arc<Progress>),
-    Installing { bytes: u64 },
+    Installing {
+        bytes: u64,
+    },
     Ready(Installed),
-    Failed { installing: bool, error: String },
+    Failed {
+        installing: bool,
+        error: String,
+    },
 }
 
 /// A check found nothing: an offer that is only offered goes away; a download
@@ -60,6 +70,18 @@ pub(super) enum Act {
     Recheck,
 }
 
+/// "Return to stable" (the Settings dialog it runs in).
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum Back {
+    /// The warning, waiting for the person to confirm. `missing`: there is
+    /// no backup, so the confirm installs stable and keeps the beta data.
+    Confirm { missing: bool },
+    /// 0: downloading, 1: restoring the data, 2: installing and restarting.
+    Running(u8),
+    /// Nothing was changed (the first sentence says what failed).
+    Failed(String),
+}
+
 pub(super) struct Updater {
     release: Option<Release>,
     notes: Vec<Block>,
@@ -78,6 +100,29 @@ pub(super) struct Updater {
     job: u64,
     /// When GitHub was last asked (Unix seconds).
     checked: Option<i64>,
+    /// The pre-beta backup on this computer, if there is one.
+    pub(super) backup: Option<backup::Backup>,
+    /// The backup was taken for the update under way: the dialog says so.
+    backed_up_now: bool,
+    /// The newest stable release, looked up for "Return to stable".
+    pub(super) stable: Option<Release>,
+    /// "Return to stable" in progress, or its warning or failure.
+    pub(super) back: Option<Back>,
+    /// Settings: "Show in Finder" and "Return to stable now…".
+    pub(super) reveal_focus: FocusHandle,
+    pub(super) back_focus: FocusHandle,
+    /// The Return to stable dialog: Cancel (focused first) and the red button.
+    pub(super) back_cancel: FocusHandle,
+    pub(super) back_confirm: FocusHandle,
+    pub(super) back_trap: FocusHandle,
+    /// Move the focus into the Return to stable dialog on the next frame.
+    pub(super) back_focus_due: bool,
+    /// The stable download for Return to stable.
+    pub(super) back_progress: Option<Arc<Progress>>,
+    /// Screenshot mode: the installed version shown in Settings.
+    pub(super) shot_installed: Option<&'static str>,
+    /// "You're back on stable": set on the first start after a return.
+    pub(super) returned: Option<crate::settings::Returned>,
 
     row: FocusHandle,
     trap: FocusHandle,
@@ -114,6 +159,19 @@ impl Updater {
             linux_install: update::LinuxInstall::current(),
             job: 0,
             checked: settings.update_checked,
+            backup: crate::settings::config_dir().and_then(|d| backup::latest(&d)),
+            backed_up_now: false,
+            stable: None,
+            back: None,
+            reveal_focus: stop(cx),
+            back_focus: stop(cx),
+            back_cancel: stop(cx),
+            back_confirm: stop(cx),
+            back_trap: cx.focus_handle(),
+            back_focus_due: false,
+            back_progress: None,
+            returned: take_returned(settings),
+            shot_installed: None,
             row: stop(cx),
             trap: cx.focus_handle(),
             close: stop(cx),
@@ -129,6 +187,16 @@ impl Updater {
             restore: None,
             restore_due: false,
         }
+    }
+
+    /// The installed version (a beta in some screenshots).
+    pub(super) fn installed(&self) -> &'static str {
+        self.shot_installed.unwrap_or(env!("CARGO_PKG_VERSION"))
+    }
+
+    /// Whether this copy replaces itself (Return to stable needs that).
+    pub(super) fn platform_self_updates(&self) -> bool {
+        self.platform.self_updates() || self.platform == Platform::Windows
     }
 
     /// An update the person has not skipped, or one under way.
@@ -312,7 +380,7 @@ fn chip(text: &str, new: bool, dark: bool, p: &Pal) -> Div {
 }
 
 /// The 14px spinner: a `line2` ring with a turning arc in the accent text colour.
-fn spinner(p: &Pal) -> Div {
+pub(super) fn spinner(p: &Pal) -> Div {
     div()
         .relative()
         .flex_none()
@@ -345,7 +413,7 @@ fn spinner(p: &Pal) -> Div {
 /// GPUI clips to a rectangle, never to rounded corners, so nothing here
 /// relies on the track cutting a child to its round ends: each fill is a
 /// pill that stays inside the track.
-fn progress_bar(percent: Option<u32>, still: bool, p: &Pal) -> Div {
+pub(super) fn progress_bar(percent: Option<u32>, still: bool, p: &Pal) -> Div {
     let track = div()
         .relative()
         .h(px(6.))
@@ -379,7 +447,281 @@ fn progress_bar(percent: Option<u32>, still: bool, p: &Pal) -> Div {
     }
 }
 
+/// The "You're back on stable" note, once: when this copy is the version the
+/// return installed. The note is then removed from the settings file.
+fn take_returned(settings: &Settings) -> Option<crate::settings::Returned> {
+    let r = settings.update_returned.clone()?;
+    if !cfg!(test) && !crate::auth::session_only() {
+        Settings::update_or_log(|s| s.update_returned = None);
+    }
+    (r.version == env!("CARGO_PKG_VERSION")).then_some(r)
+}
+
+/// "Couldn't return to stable": what failed, then that nothing changed.
+pub(super) fn back_failed(what: &str, current: &str, kept: bool) -> String {
+    let kept = if kept { " and your backup is kept" } else { "" };
+    format!("{what} failed. Nothing was changed: you're still on {current}{kept}.")
+}
+
 impl RequaraApp {
+    // ----- Return to stable -----
+
+    /// Looks up the newest stable release while a beta is installed, for the
+    /// version Return to stable shows and installs.
+    pub(super) fn find_stable(&mut self, cx: &mut Context<Self>) {
+        if !Version::current().is_pre() || self.updater.stable.is_some() || !checks_for_updates() {
+            return;
+        }
+        let source = update::Source::current();
+        let platform = self.updater.platform;
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move { update::newest_stable(&source, platform) })
+                .await;
+            if let Ok(Some(release)) = found {
+                let _ = this.update(cx, |this, cx| {
+                    this.updater.stable = Some(release);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// The version Return to stable installs: the newest stable release, or
+    /// before that is known the version the backup is from.
+    pub(super) fn stable_version(&self) -> Option<String> {
+        let u = &self.updater;
+        u.stable
+            .as_ref()
+            .map(|r| r.version.to_string())
+            .or_else(|| u.backup.as_ref().map(|b| b.stable.to_string()))
+    }
+
+    /// "Return to stable now…" or "Install … anyway…": the warning first.
+    pub(super) fn back_open(&mut self, missing: bool, cx: &mut Context<Self>) {
+        self.updater.back = Some(Back::Confirm { missing });
+        self.updater.back_focus_due = true;
+        self.dialog = Some(Dialog::Return);
+        cx.notify();
+    }
+
+    /// Moves the focus into the Return to stable dialog when it opens or
+    /// changes state, and back to its button in Settings when it closes.
+    pub(super) fn back_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.updater.back_focus_due) {
+            return;
+        }
+        let u = &self.updater;
+        let target = match (self.dialog.as_ref(), &u.back) {
+            (Some(Dialog::Return), Some(Back::Running(_))) => u.back_trap.clone(),
+            (Some(Dialog::Return), Some(Back::Failed(_))) => u.back_confirm.clone(),
+            (Some(Dialog::Return), _) => u.back_cancel.clone(),
+            (Some(Dialog::Preferences), _) => u.back_focus.clone(),
+            _ => return,
+        };
+        window.focus(&target, cx);
+    }
+
+    /// Cancel or Close: back to Settings. Not while it runs.
+    pub(super) fn back_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let _ = window;
+        self.close_dialog(cx);
+    }
+
+    /// The person confirmed: download the stable release, restore the
+    /// backup, install, turn Beta updates off and restart. Any failure
+    /// before the restart leaves the beta and its data as they were.
+    pub(super) fn back_go(&mut self, cx: &mut Context<Self>) {
+        let missing = match &self.updater.back {
+            Some(Back::Confirm { missing }) => *missing,
+            Some(Back::Failed(_)) => self.updater.backup.is_none(),
+            _ => return,
+        };
+        let current = env!("CARGO_PKG_VERSION");
+        let platform = self.updater.platform;
+        let backup = if missing {
+            None
+        } else {
+            self.updater.backup.clone()
+        };
+        let known = self.updater.stable.clone();
+        let progress = Arc::new(Progress::default());
+        self.updater.back_progress = Some(progress.clone());
+        self.updater.back = Some(Back::Running(0));
+        self.updater.back_focus_due = true;
+        cx.notify();
+        let fail = |this: &mut Self, msg: String, cx: &mut Context<Self>| {
+            this.updater.back = Some(Back::Failed(msg));
+            this.updater.back_focus_due = true;
+            cx.notify();
+        };
+
+        // Redraw the progress while it runs.
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+                let running = this.update(cx, |this, cx| {
+                    let on = matches!(this.updater.back, Some(Back::Running(_)));
+                    if on {
+                        cx.notify();
+                    }
+                    on
+                });
+                if !matches!(running, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+
+        let source = update::Source::current();
+        cx.spawn(async move |this, cx| {
+            // 1. Download the newest stable release.
+            let dl_progress = progress.clone();
+            let downloaded = cx
+                .background_executor()
+                .spawn(async move {
+                    let release = match known {
+                        Some(r) => r,
+                        None => update::newest_stable(&source, platform)
+                            .map_err(|e| format!("{e:#}"))?
+                            .ok_or_else(|| "no stable release".to_string())?,
+                    };
+                    let asset = update::pick_asset(&release, platform)
+                        .cloned()
+                        .ok_or_else(|| "no download for this computer".to_string())?;
+                    dl_progress.total.store(asset.size, Ordering::Relaxed);
+                    let dir = update::download_dir().map_err(|e| format!("{e:#}"))?;
+                    update::clear_downloads(&dir);
+                    let file = update::download(&asset, &dir, &dl_progress, &source).map_err(
+                        |e| match e {
+                            DownloadError::Cancelled => "cancelled".to_string(),
+                            DownloadError::Failed(e) => e,
+                        },
+                    )?;
+                    Ok::<_, String>((release, file))
+                })
+                .await;
+            let Ok(Some((release, file))) = this.update(cx, |this, cx| match downloaded {
+                Ok(got) => {
+                    this.updater.back = Some(Back::Running(1));
+                    cx.notify();
+                    Some(got)
+                }
+                Err(_) => {
+                    let v = this.stable_version().unwrap_or_else(|| "stable".into());
+                    fail(
+                        this,
+                        back_failed(&format!("Downloading {v}"), current, !missing),
+                        cx,
+                    );
+                    None
+                }
+            }) else {
+                return;
+            };
+            let version = release.version.to_string();
+
+            // 2. Restore the backup (the beta data is set aside, not lost yet).
+            let restored = cx
+                .background_executor()
+                .spawn(async move {
+                    match (backup, crate::settings::config_dir()) {
+                        (Some(b), Some(data)) => backup::restore(&data, &b).map(Some),
+                        (Some(_), None) => Err(anyhow::anyhow!("no folder for the app's data")),
+                        (None, _) => Ok(None),
+                    }
+                })
+                .await;
+            let Ok(Some(restored)) = this.update(cx, |this, cx| match restored {
+                Ok(r) => {
+                    this.updater.back = Some(Back::Running(2));
+                    cx.notify();
+                    Some(r)
+                }
+                Err(_) => {
+                    fail(
+                        this,
+                        back_failed("Restoring your data", current, !missing),
+                        cx,
+                    );
+                    None
+                }
+            }) else {
+                return;
+            };
+
+            // 3. Install. If that fails, the beta data comes back.
+            let taken = this
+                .update(cx, |this, _| this.updater.backup.as_ref().map(|b| b.taken))
+                .ok()
+                .flatten();
+            let installed = cx
+                .background_executor()
+                .spawn(async move {
+                    let target = match platform {
+                        Platform::Windows => None,
+                        _ => Some(update::install_target(platform)?),
+                    };
+                    match update::install(platform, &file, target.as_deref()) {
+                        Ok(done) => {
+                            if let Some(r) = restored {
+                                r.commit();
+                            }
+                            // In the restored settings: betas off, and the
+                            // note for the next start.
+                            Settings::update(|s| {
+                                s.update_betas = false;
+                                s.update_returned = taken.map(|taken| crate::settings::Returned {
+                                    version: version.clone(),
+                                    taken,
+                                });
+                            })?;
+                            Ok(done)
+                        }
+                        Err(e) => {
+                            if let Some(r) = restored {
+                                r.undo()?;
+                            }
+                            Err(e)
+                        }
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| match installed {
+                Ok(Installed::Replaced(path)) => {
+                    cx.set_restart_path(path);
+                    cx.restart();
+                }
+                Ok(Installed::RunInstaller(installer)) => {
+                    if update::run_installer(&installer).is_ok() {
+                        cx.quit();
+                    } else {
+                        let v = this.stable_version().unwrap_or_default();
+                        fail(
+                            this,
+                            back_failed(&format!("Installing {v}"), current, !missing),
+                            cx,
+                        );
+                    }
+                }
+                Err(_) => {
+                    let v = this.stable_version().unwrap_or_default();
+                    fail(
+                        this,
+                        back_failed(&format!("Installing {v}"), current, !missing),
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+
     // ----- checking -----
 
     /// Checks at start, then once a day while the app stays open.
@@ -390,6 +732,10 @@ impl RequaraApp {
             .spawn(async move {
                 if let Ok(target) = update::install_target(platform) {
                     update::clean_leftovers(&target);
+                }
+                // Backups of an older stable go once a newer stable runs.
+                if let Some(data) = crate::settings::config_dir() {
+                    backup::prune(&data, &Version::current());
                 }
             })
             .detach();
@@ -513,7 +859,10 @@ impl RequaraApp {
     pub(super) fn update_dialog_locked(&self) -> bool {
         self.dialog == Some(Dialog::Update)
             && self.updater.check.is_none()
-            && matches!(self.updater.phase, Phase::Installing { .. })
+            && matches!(
+                self.updater.phase,
+                Phase::Installing { .. } | Phase::BackingUp
+            )
     }
 
     /// Called when the dialog closes. Closing never stops a download.
@@ -532,7 +881,7 @@ impl RequaraApp {
                     (Some(Check::Checking), _) => &u.close,
                     (Some(_), _) => &u.primary,
                     (None, Phase::Downloading(_)) => &u.secondary,
-                    (None, Phase::Installing { .. }) => &u.trap,
+                    (None, Phase::Installing { .. } | Phase::BackingUp) => &u.trap,
                     (None, _) => &u.primary,
                 };
                 window.focus(target, cx);
@@ -609,6 +958,55 @@ impl RequaraApp {
             };
             return;
         };
+        let current = Version::current();
+        if backup::needed(&current, &release.version) {
+            self.updater.phase = Phase::BackingUp;
+            self.updater.backed_up_now = false;
+            cx.spawn(async move |this, cx| {
+                let made = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let data = crate::settings::config_dir()
+                            .ok_or_else(|| anyhow::anyhow!("no folder for the app's data"))?;
+                        backup::create(&data, &current, now())
+                    })
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.updater.job != job {
+                        return;
+                    }
+                    this.updater.focus_dialog = true;
+                    match made {
+                        Ok(b) => {
+                            this.updater.backup = Some(b);
+                            this.updater.backed_up_now = true;
+                            this.start_download(release, asset, job, cx);
+                        }
+                        // The install does not go on without the backup.
+                        Err(e) => {
+                            this.updater.phase = Phase::BackupFailed(backup::failure_reason(&e));
+                        }
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+            return;
+        }
+        self.start_download(release, asset, job, cx);
+    }
+
+    /// The download and install that [`start_update`] starts, once any
+    /// backup it needs is taken.
+    fn start_download(
+        &mut self,
+        release: Release,
+        asset: update::Asset,
+        job: u64,
+        cx: &mut Context<Self>,
+    ) {
+        let _ = release;
+        let platform = self.updater.platform;
         let progress = Arc::new(Progress::default());
         progress.total.store(asset.size, Ordering::Relaxed);
         self.updater.phase = Phase::Downloading(progress.clone());
@@ -797,6 +1195,22 @@ impl RequaraApp {
                 p.text,
                 format!("Version {version} is installed. Restart to update"),
             ),
+            Phase::BackingUp => (
+                "Backing up",
+                Some(version.clone()),
+                IconName::Download,
+                accent,
+                accent,
+                "Backing up your local data before installing".to_string(),
+            ),
+            Phase::BackupFailed(_) => (
+                "Update failed",
+                None,
+                IconName::CircleAlert,
+                p.err,
+                p.err,
+                "Update failed. Open details".to_string(),
+            ),
             Phase::Failed { .. } => (
                 "Update failed",
                 None,
@@ -806,7 +1220,7 @@ impl RequaraApp {
                 "Update failed. Open details".to_string(),
             ),
         };
-        let failed = matches!(u.phase, Phase::Failed { .. });
+        let failed = matches!(u.phase, Phase::Failed { .. } | Phase::BackupFailed(_));
         let (fill, hover) = if failed {
             (tokens::err_soft(dark), tokens::err_soft(dark))
         } else {
@@ -1247,6 +1661,42 @@ impl RequaraApp {
                 .child(text.to_string())
         };
 
+        let chips = || {
+            h_flex()
+                .gap(px(8.))
+                .flex_wrap()
+                .child(chip(current, false, dark, p))
+                // The mockup's "→": 11.7 from chip gap to chip gap, the
+                // ink 9.5 by 8 with a thin stroke, half a point below the
+                // middle. Drawn, because the fallback font's arrow is
+                // heavier and sits lower.
+                .child(
+                    h_flex().flex_none().w(px(11.7)).pl(px(1.)).child(
+                        svg()
+                            .path("icons/arrow-thin.svg")
+                            .flex_none()
+                            .mt(px(1.))
+                            .w(px(10.))
+                            .h(px(8.))
+                            .text_color(p.mute),
+                    ),
+                )
+                .child(chip(&version, true, dark, p))
+        };
+        // "Backed up your 0.1.5 data…" and where, after the backup this update took.
+        let backed_up = u.backup.as_ref().filter(|_| u.backed_up_now).map(|b| {
+            v_flex()
+                .child(msg_row(
+                    Msg::Ok,
+                    format!(
+                        "Backed up your {} data. Return to stable restores it.",
+                        b.stable
+                    ),
+                    dark,
+                    p,
+                ))
+                .child(self.reveal_box(b, p, cx))
+        });
         let (width, alert, content): (f32, bool, Div) = match (&u.check, &u.phase) {
             (Some(Check::Checking), _) => (
                 440.,
@@ -1345,26 +1795,7 @@ impl RequaraApp {
                     .flatten()
                     .collect::<Vec<_>>()
                     .join(" · ");
-                let versions = h_flex()
-                    .gap(px(8.))
-                    .flex_wrap()
-                    .child(chip(current, false, dark, p))
-                    // The mockup's "→": 11.7 from chip gap to chip gap, the
-                    // ink 9.5 by 8 with a thin stroke, half a point below the
-                    // middle. Drawn, because the fallback font's arrow is
-                    // heavier and sits lower.
-                    .child(
-                        h_flex().flex_none().w(px(11.7)).pl(px(1.)).child(
-                            svg()
-                                .path("icons/arrow-thin.svg")
-                                .flex_none()
-                                .mt(px(1.))
-                                .w(px(10.))
-                                .h(px(8.))
-                                .text_color(p.mute),
-                        ),
-                    )
-                    .child(chip(&version, true, dark, p))
+                let versions = chips()
                     .child(spacer())
                     .child(hint(meta, p).font_features(tabular()));
                 let why = if u.signed_differently {
@@ -1453,6 +1884,73 @@ impl RequaraApp {
                         ),
                 )
             }
+            (None, Phase::BackingUp) => (
+                520.,
+                false,
+                v_flex()
+                    .gap(px(12.))
+                    .child(self.update_title("Update available", None, false, p, cx))
+                    .child(chips())
+                    .child(progress_bar(None, still, p))
+                    .child(
+                        hint("Backing up your local data before installing…", p)
+                            .id("update-backing-up")
+                            .role(Role::Status),
+                    )
+                    .child(footer().child(spacer()).child(self.update_button(
+                        "update-install",
+                        Btn::Primary,
+                        "Update and install",
+                        None,
+                        None,
+                        &u.primary,
+                        p,
+                        window,
+                        cx,
+                    ))),
+            ),
+            (None, Phase::BackupFailed(reason)) => (
+                520.,
+                true,
+                v_flex()
+                    .gap(px(12.))
+                    .child(self.update_title("Update available", None, true, p, cx))
+                    .child(chips())
+                    .child(msg_row(
+                        Msg::Err,
+                        format!(
+                            "Couldn't back up your data ({reason}), so the beta wasn't installed. Free some space and try again."
+                        ),
+                        dark,
+                        p,
+                    ).id("update-backup-failed").role(Role::Alert))
+                    .child(
+                        footer()
+                            .child(spacer())
+                            .child(self.update_button(
+                                "update-later",
+                                Btn::Secondary,
+                                "Later",
+                                None,
+                                Some(Act::Close),
+                                &u.secondary,
+                                p,
+                                window,
+                                cx,
+                            ))
+                            .child(self.update_button(
+                                "update-retry",
+                                Btn::Primary,
+                                "Try again",
+                                None,
+                                Some(Act::Retry),
+                                &u.primary,
+                                p,
+                                window,
+                                cx,
+                            )),
+                    ),
+            ),
             (None, Phase::Downloading(pr)) => {
                 let (done, total) = (
                     pr.done.load(Ordering::Relaxed),
@@ -1471,6 +1969,7 @@ impl RequaraApp {
                             p,
                             cx,
                         ))
+                        .children(backed_up)
                         .child(progress_bar(Some(pc), still, p))
                         .child(
                             h_flex()
@@ -1519,6 +2018,7 @@ impl RequaraApp {
                         p,
                         cx,
                     ))
+                    .children(backed_up)
                     .child(progress_bar(None, still, p))
                     .child(hint(
                         format!(
@@ -1545,6 +2045,7 @@ impl RequaraApp {
                 v_flex()
                     .gap(px(12.))
                     .child(self.update_title("Restart to finish", Some(ok_mark()), true, p, cx))
+                    .children(backed_up)
                     .child(body(
                         format!("Requara {version} is installed. Restart to start using it."),
                         p,
@@ -1654,6 +2155,74 @@ impl RequaraApp {
 
     // ----- screenshots -----
 
+    /// Screenshot mode: Settings on a beta (0.1.6-beta.1) with a backup from
+    /// 0.1.5, and the Return to stable dialog in each state. Nothing is
+    /// written or restored.
+    #[cfg(feature = "screenshot")]
+    pub(super) fn shot_beta_safety(
+        &mut self,
+        d: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let u = &mut self.updater;
+        u.platform = Platform::MacArm;
+        u.stable = Some(Release {
+            version: Version::new(0, 1, 5),
+            tag: "desktop-v0.1.5".into(),
+            published: None,
+            notes: String::new(),
+            assets: vec![],
+        });
+        if d == "preferences-returned" {
+            u.returned = Some(crate::settings::Returned {
+                version: "0.1.5".into(),
+                taken: shot_backup().taken,
+            });
+            u.shot_installed = Some("0.1.5");
+            self.open_dialog(Dialog::Preferences, window, cx);
+            return;
+        }
+        u.shot_installed = Some("0.1.6-beta.1");
+        self.settings.update_betas = true;
+        let missing = d.contains("missing");
+        u.backup = (!missing).then(shot_backup);
+        self.open_dialog(Dialog::Preferences, window, cx);
+        let key = |window: &mut Window, cx: &mut Context<Self>| {
+            if let Ok(k) = Keystroke::parse("f13") {
+                window.dispatch_keystroke(k, cx);
+            }
+        };
+        if d.starts_with("preferences-onbeta") {
+            if d.ends_with("-focus") {
+                window.focus(&self.updater.back_focus.clone(), cx);
+                key(window, cx);
+            }
+            return;
+        }
+        self.back_open(missing, cx);
+        let u = &mut self.updater;
+        match d {
+            "return-running" => {
+                u.back = Some(Back::Running(1));
+            }
+            "return-failed" => {
+                u.back = Some(Back::Failed(back_failed(
+                    "Downloading 0.1.5",
+                    "0.1.6-beta.1",
+                    true,
+                )));
+            }
+            _ => {}
+        }
+        if d.ends_with("-focus") {
+            u.back_focus_due = false;
+            let h = u.back_confirm.clone();
+            window.focus(&h, cx);
+            key(window, cx);
+        }
+    }
+
     /// Screenshot mode: one of the update states with the mockup's sample
     /// data (0.2.0), without asking GitHub.
     #[cfg(feature = "screenshot")]
@@ -1720,10 +2289,46 @@ impl RequaraApp {
             r.assets.clear();
         }
         u.signed_differently = state == "signed";
+        // The first beta: backing up, the backup failed, or taken.
+        if matches!(state, "backingup" | "backupfailed" | "backedup") {
+            if let Some(r) = &mut u.release {
+                r.version = Version::parse("0.1.6-beta.1").unwrap_or(r.version.clone());
+            }
+            u.phase = match state {
+                "backingup" => Phase::BackingUp,
+                "backupfailed" => Phase::BackupFailed("not enough disk space".into()),
+                _ => {
+                    u.backed_up_now = true;
+                    u.backup = Some(shot_backup());
+                    let progress = Progress::default();
+                    progress.total.store(size, Ordering::Relaxed);
+                    progress.done.store(179 * MB / 10, Ordering::Relaxed);
+                    Phase::Downloading(Arc::new(progress))
+                }
+            };
+        }
         if open {
             self.dialog = Some(Dialog::Update);
         }
         self.updater.notes_to_top();
+    }
+}
+
+/// Screenshot mode: the mockup's backup (0.1.5, 6 Dec 2026 14:02, 3.2 MB).
+#[cfg(feature = "screenshot")]
+fn shot_backup() -> backup::Backup {
+    let taken = jiff::civil::date(2026, 12, 6)
+        .at(14, 2, 0, 0)
+        .to_zoned_datetime(jiff::tz::TimeZone::system())
+        .map_or(0, |z| z.timestamp().as_second());
+    backup::Backup {
+        dir: crate::settings::config_dir()
+            .unwrap_or_default()
+            .join(backup::BACKUPS)
+            .join("pre-beta-0.1.5-2026-12-06"),
+        stable: Version::new(0, 1, 5),
+        taken,
+        bytes: 3_355_443,
     }
 }
 
@@ -1821,5 +2426,192 @@ mod offer_tests {
         forget_offer(&mut phase, &mut release);
         assert!(matches!(phase, Phase::Downloading(_)));
         assert!(release.is_some());
+    }
+}
+
+/// The backup before a beta and Return to stable, in the headless test app.
+/// The data folder is the test's temporary one (`settings::config_dir`).
+#[cfg(test)]
+mod beta_safety_tests {
+    use super::super::Dialog;
+    use super::super::tests::{frame, open};
+    use super::{Back, Phase, back_failed};
+    use crate::backup;
+    use crate::update::{Asset, Platform, Release, Version};
+    use gpui_kit::{self as gpui, TestAppContext};
+    use std::fs;
+
+    fn release(v: &str) -> Release {
+        let asset = |suffix: &str| Asset {
+            name: format!("Requara_{v}{suffix}"),
+            // Not a download address: the download fails at once, offline.
+            url: String::new(),
+            size: 10,
+            digest: None,
+        };
+        Release {
+            version: Version::parse(v).unwrap(),
+            tag: format!("desktop-v{v}"),
+            published: None,
+            notes: String::new(),
+            assets: [
+                "_aarch64.dmg",
+                "_x64.dmg",
+                "_x64-setup.exe",
+                "_x86_64.AppImage",
+            ]
+            .iter()
+            .map(|s| asset(s))
+            .collect(),
+        }
+    }
+
+    fn data() -> std::path::PathBuf {
+        crate::settings::config_dir().unwrap()
+    }
+
+    #[test]
+    fn the_failure_line_says_nothing_changed() {
+        assert_eq!(
+            back_failed("Downloading 0.1.5", "0.1.6-beta.1", true),
+            "Downloading 0.1.5 failed. Nothing was changed: you're still on 0.1.6-beta.1 and your backup is kept."
+        );
+        assert_eq!(
+            back_failed("Installing 0.1.5", "0.1.6-beta.1", false),
+            "Installing 0.1.5 failed. Nothing was changed: you're still on 0.1.6-beta.1."
+        );
+    }
+
+    #[gpui::test]
+    fn a_beta_is_not_installed_when_the_backup_fails(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        // A file where the Backups folder goes: the backup can't be written.
+        fs::create_dir_all(data()).unwrap();
+        fs::write(data().join(backup::BACKUPS), "in the way").unwrap();
+        app.update(&mut cx, |app, cx| {
+            app.updater.platform = Platform::MacArm;
+            app.updater.release = Some(release("9.0.0-beta.1"));
+            app.updater.phase = Phase::Available;
+            app.start_update(cx);
+            assert!(matches!(app.updater.phase, Phase::BackingUp));
+        });
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(
+                matches!(app.updater.phase, Phase::BackupFailed(_)),
+                "the install stops at the backup"
+            );
+            assert!(app.updater.backup.is_none());
+        });
+        assert!(!data().join("updates").exists(), "nothing was downloaded");
+    }
+
+    #[gpui::test]
+    fn the_first_beta_is_backed_up_before_it_downloads(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        fs::create_dir_all(data()).unwrap();
+        fs::write(data().join("requests-v2.json"), "stable requests").unwrap();
+        app.update(&mut cx, |app, cx| {
+            app.updater.platform = Platform::MacArm;
+            app.updater.release = Some(release("9.0.0-beta.1"));
+            app.updater.phase = Phase::Available;
+            app.start_update(cx);
+        });
+        frame(&mut cx);
+        let b = backup::latest(&data()).expect("a backup was taken");
+        assert_eq!(b.stable.to_string(), env!("CARGO_PKG_VERSION"));
+        assert_eq!(
+            fs::read_to_string(b.dir.join("requests-v2.json")).unwrap(),
+            "stable requests"
+        );
+        app.update(&mut cx, |app, _| {
+            assert_eq!(app.updater.backup.as_ref(), Some(&b));
+            assert!(app.updater.backed_up_now);
+            // It went on to the download, which fails here (no address).
+            assert!(matches!(
+                app.updater.phase,
+                Phase::Downloading(_)
+                    | Phase::Failed {
+                        installing: false,
+                        ..
+                    }
+            ));
+        });
+    }
+
+    #[gpui::test]
+    fn a_stable_update_takes_no_backup(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, cx| {
+            app.updater.platform = Platform::MacArm;
+            app.updater.release = Some(release("9.0.0"));
+            app.updater.phase = Phase::Available;
+            app.start_update(cx);
+            assert!(!matches!(app.updater.phase, Phase::BackingUp));
+        });
+        frame(&mut cx);
+        assert!(backup::latest(&data()).is_none());
+    }
+
+    /// A data folder with a backup from 0.1.5 and beta changes since.
+    fn beta_data() -> backup::Backup {
+        fs::create_dir_all(data()).unwrap();
+        fs::write(data().join("requests-v2.json"), "stable requests").unwrap();
+        let b = backup::create(&data(), &Version::new(0, 1, 5), 1_765_029_720).unwrap();
+        fs::write(data().join("requests-v2.json"), "beta requests").unwrap();
+        b
+    }
+
+    #[gpui::test]
+    fn cancelling_return_to_stable_changes_nothing(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        let b = beta_data();
+        app.update(&mut cx, |app, cx| {
+            app.updater.backup = Some(b.clone());
+            app.dialog = Some(Dialog::Preferences);
+            app.back_open(false, cx);
+            assert!(app.dialog == Some(Dialog::Return));
+            // Cancel, Esc and a click outside all come here.
+            app.close_dialog(cx);
+            assert!(app.dialog == Some(Dialog::Preferences));
+            assert!(app.updater.back.is_none());
+        });
+        frame(&mut cx);
+        assert_eq!(
+            fs::read_to_string(data().join("requests-v2.json")).unwrap(),
+            "beta requests"
+        );
+        assert_eq!(backup::latest(&data()), Some(b));
+    }
+
+    #[gpui::test]
+    fn a_failed_download_leaves_the_beta_and_its_data(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        let b = beta_data();
+        app.update(&mut cx, |app, cx| {
+            app.updater.platform = Platform::MacArm;
+            app.updater.backup = Some(b.clone());
+            app.updater.stable = Some(release("0.1.5"));
+            app.dialog = Some(Dialog::Preferences);
+            app.back_open(false, cx);
+            app.back_go(cx);
+            assert!(app.updater.back == Some(Back::Running(0)));
+            // It can't be closed while it runs.
+            app.close_dialog(cx);
+            assert!(app.dialog == Some(Dialog::Return));
+        });
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| match &app.updater.back {
+            Some(Back::Failed(msg)) => assert!(
+                msg.starts_with("Downloading 0.1.5 failed. Nothing was changed"),
+                "{msg}"
+            ),
+            _ => panic!("the return failed and says so"),
+        });
+        assert_eq!(
+            fs::read_to_string(data().join("requests-v2.json")).unwrap(),
+            "beta requests"
+        );
+        assert_eq!(backup::latest(&data()), Some(b));
     }
 }

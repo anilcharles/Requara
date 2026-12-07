@@ -263,6 +263,8 @@ enum Dialog {
     Update,
     /// Settings › Preferences (see `preferences.rs`).
     Preferences,
+    /// Settings › Return to stable: the warning and the progress.
+    Return,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -4855,6 +4857,7 @@ impl Render for RequaraApp {
         self.after_transfer(window, cx);
         self.after_import(cx);
         self.update_focus(window, cx);
+        self.back_focus(window, cx);
         #[cfg(feature = "screenshot")]
         if std::mem::take(&mut self.shot_editor) {
             self.shot_apply_editor(window);
@@ -4890,6 +4893,12 @@ impl Render for RequaraApp {
                     if let Ok(k) = Keystroke::parse("f13") {
                         window.dispatch_keystroke(k, cx);
                     }
+                }
+                d if d.starts_with("preferences-onbeta")
+                    || d.starts_with("return-")
+                    || d == "preferences-returned" =>
+                {
+                    self.shot_beta_safety(d, window, cx);
                 }
                 "preferences-beta" => {
                     // In memory only: screenshot mode writes no settings.
@@ -5377,7 +5386,7 @@ mod tests {
     }
 
     /// Starts the app as `main` does, with `saved` as this computer's requests.
-    fn open(
+    pub(super) fn open(
         saved: Vec<RequestDoc>,
         cx: &mut TestAppContext,
     ) -> (Entity<RequaraApp>, VisualTestContext) {
@@ -5400,7 +5409,7 @@ mod tests {
     }
 
     /// Lets finished work land and draws a frame, as the window would.
-    fn frame(cx: &mut VisualTestContext) {
+    pub(super) fn frame(cx: &mut VisualTestContext) {
         cx.run_until_parked();
         cx.update(|window, cx| window.render_frame(cx));
         cx.run_until_parked();

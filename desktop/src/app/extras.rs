@@ -349,7 +349,8 @@ impl RequaraApp {
             | Dialog::Example(_)
             | Dialog::Import
             | Dialog::Update
-            | Dialog::Preferences => {}
+            | Dialog::Return => {}
+            Dialog::Preferences => self.find_stable(cx),
         }
         self.dialog = Some(d);
         cx.notify();
@@ -358,6 +359,16 @@ impl RequaraApp {
     pub(super) fn close_dialog(&mut self, cx: &mut Context<Self>) {
         // An update being installed keeps its dialog until it is done.
         if self.update_dialog_locked() {
+            return;
+        }
+        // Return to stable goes back to Settings, and can't be left while it runs.
+        if self.dialog == Some(Dialog::Return) {
+            if !matches!(self.updater.back, Some(updater::Back::Running(_))) {
+                self.updater.back = None;
+                self.updater.back_focus_due = true;
+                self.dialog = Some(Dialog::Preferences);
+                cx.notify();
+            }
             return;
         }
         if self.dialog == Some(Dialog::Update) {
@@ -393,6 +404,7 @@ impl RequaraApp {
                 Dialog::Import => (90., self.render_import(&p, cx)),
                 Dialog::Update => (120., self.render_update_dialog(&p, window, cx)),
                 Dialog::Preferences => (90., self.render_preferences(&p, cx)),
+                Dialog::Return => (140., self.render_return(&p, window, cx)),
             }
         };
         // The update note sets the dimming per theme: black at 55% dark, 25% light.
