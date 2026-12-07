@@ -47,7 +47,8 @@ func TestOAuth2ClientCredentials(t *testing.T) {
 	spec := Spec{Method: "GET", URL: srv.URL + "/api", Auth: Auth{Type: "oauth2", GrantType: "client_credentials", TokenURL: srv.URL + "/token", ClientID: "cid", ClientSecret: "{{secret}}", Scope: "read"}}
 	for i := 0; i < 2; i++ {
 		res := send(t, spec, map[string]string{"secret": "s3cret"})
-		if res.Error != "" || res.Body != "Bearer tok-123" {
+		// The echoed token is masked like any secret.
+		if res.Error != "" || res.Body != "Bearer ••••••••" {
 			t.Fatalf("got %q %q", res.Body, res.Error)
 		}
 		for _, h := range res.ReqHeaders {
@@ -62,7 +63,9 @@ func TestOAuth2ClientCredentials(t *testing.T) {
 }
 
 func TestJWTAndMultipartAndBinary(t *testing.T) {
+	var gotAuth string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotAuth = r.Header.Get("Authorization")
 		out := map[string]any{"auth": r.Header.Get("Authorization"), "ct": r.Header.Get("Content-Type")}
 		if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
 			_ = r.ParseMultipartForm(1 << 20)
@@ -79,9 +82,11 @@ func TestJWTAndMultipartAndBinary(t *testing.T) {
 	defer srv.Close()
 
 	res := send(t, Spec{Method: "GET", URL: srv.URL, Auth: Auth{Type: "jwt", Secret: "k", Payload: `{"sub":"ana"}`}}, nil)
+	if strings.Contains(res.Body, gotAuth) {
+		t.Fatal("the echoed JWT should be masked")
+	}
 	var got map[string]any
-	_ = json.Unmarshal([]byte(res.Body), &got)
-	tok := strings.TrimPrefix(got["auth"].(string), "Bearer ")
+	tok := strings.TrimPrefix(gotAuth, "Bearer ")
 	parts := strings.Split(tok, ".")
 	claims, _ := base64.RawURLEncoding.DecodeString(parts[1])
 	if len(parts) != 3 || !strings.Contains(string(claims), `"sub":"ana"`) {

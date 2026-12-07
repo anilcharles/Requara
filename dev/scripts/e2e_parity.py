@@ -28,6 +28,7 @@ tidy_up, user_path = ns["tidy_up"], ns["user_path"]
 
 # --- a fake identity provider, echo API and HTTP proxy --------------------
 codes, tokens = {}, {}
+seen_auth = []  # what /me was sent (the response echo is masked)
 
 
 class Fake(http.server.BaseHTTPRequestHandler):
@@ -59,6 +60,7 @@ class Fake(http.server.BaseHTTPRequestHandler):
             return
         if u.path == "/me":
             auth = self.headers.get("Authorization", "")
+            seen_auth.append(auth)
             return self.send(200 if auth.removeprefix("Bearer ") in tokens else 401, {"auth": auth})
         self.send(200, {"path": u.path, "query": q, "rawQuery": u.query, "headers": {k.lower(): v for k, v in self.headers.items()}})
 
@@ -142,8 +144,9 @@ ok("the signed-in token is sent (and redacted in what's stored)")
 api("PUT", f"/api/requests/{r['id']}", {"name": "Me", "method": "GET", "url": "{{fake}}/me", "collectionId": col["id"],
                                         "auth": {**auth, "token": ts["accessToken"], "refreshToken": "rt-1", "expiresAt": int(time.time()) - 60}}, expect=200)
 _, sent = api("POST", f"/api/requests/{r['id']}/send", {}, expect=200)
-assert sent["result"]["status"] == 200 and "refreshed-" in sent["result"]["body"], sent["result"]
-ok("an expired token is refreshed with the refresh token")
+assert sent["result"]["status"] == 200 and seen_auth[-1].startswith("Bearer refreshed-"), (seen_auth, sent["result"])
+assert "refreshed-" not in json.dumps(sent["result"]) and "••••••••" in sent["result"]["body"], sent["result"]
+ok("an expired token is refreshed with the refresh token (and masked where the API echoes it)")
 
 print("proxy")
 _, r = api("POST", "/api/requests", {"name": "Via proxy", "method": "GET", "url": "http://api.not-real.test/orders?x=1", "collectionId": col["id"],

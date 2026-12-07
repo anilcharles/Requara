@@ -105,9 +105,8 @@ func TestMCPNeverSeesASecretValue(t *testing.T) {
 			t.Errorf("%s shows the secret: %s", path, rec.Body.String())
 		}
 	}
-	// Outside MCP nothing changes (that is the owner's call): the web UI's
-	// call still gets the response as the target sent it.
-	if rec := e.call(owner, "GET", "/api/history/"+out.HistoryID, nil); !strings.Contains(rec.Body.String(), secret) {
-		t.Errorf("a web call's History changed: %s", rec.Body.String())
+	// Issue #363: the web UI's History is masked the same way now.
+	if rec := e.call(owner, "GET", "/api/history/"+out.HistoryID, nil); strings.Contains(rec.Body.String(), secret) {
+		t.Errorf("a web call's History shows the secret: %s", rec.Body.String())
 	}
 }
