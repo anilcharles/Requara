@@ -52,7 +52,7 @@ export function McpCard({ prefs }: { prefs: Prefs }) {
             </div>
           )}
         </div>
-        {save.isPending && <div className="rq-spin" role="status" aria-label="Saving" />}
+        {save.isPending && <div className="rq-mcp-spin" role="status" aria-label="Saving" />}
         <Switch checked={save.isPending ? !!save.variables : on} disabled={save.isPending} onChange={(v) => save.mutate(v)} aria-labelledby="mcp-label" />
       </div>
       {on && <McpSetup />}
@@ -65,7 +65,7 @@ function McpSetup() {
   const [scopes, setScopes] = useState(MCP_SCOPES.filter(([, c]) => c).map(([s]) => s));
   const [name, setName] = useState("Claude Code on laptop");
   const [days, setDays] = useState(90);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"" | "ok" | "fail">("");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const create = useMutation({
@@ -76,10 +76,15 @@ function McpSetup() {
   const server = location.origin;
   const key = made?.key ?? "<key>";
   const copy = async () => {
-    await navigator.clipboard.writeText(mcpCommand(server, key)).catch(() => {});
-    setCopied(true);
+    let ok = true;
+    try {
+      await navigator.clipboard.writeText(mcpCommand(server, key));
+    } catch {
+      ok = false;
+    }
+    setCopied(ok ? "ok" : "fail");
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => setCopied(false), 1200);
+    timer.current = setTimeout(() => setCopied(""), 1200);
   };
   return (
     <div className="rq-mcp-setup">
@@ -114,7 +119,7 @@ function McpSetup() {
             </div>
             <div className="rq-mcp-form">
               <Input value={name} onChange={(e) => setName(e.target.value)} aria-label="Key name" style={{ width: 220 }} />
-              <Select value={days} onChange={setDays} options={EXPIRES} style={{ width: 130 }} aria-label="Expires" />
+              <Select value={days} onChange={setDays} options={EXPIRES} aria-label="Expires" />
               <Button type="primary" loading={create.isPending} disabled={!scopes.length} onClick={() => create.mutate()}>
                 Create key
               </Button>
@@ -137,7 +142,7 @@ function McpSetup() {
               claude mcp add requara -- requara-cli mcp --server <b>{server}</b> --key <b>{key}</b>
             </code>
             <Button size="small" onClick={copy}>
-              {copied ? "Copied" : "Copy"}
+              {copied === "ok" ? "Copied" : copied === "fail" ? "Copy failed" : "Copy"}
             </Button>
           </div>
           {made ? (
