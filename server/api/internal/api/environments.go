@@ -348,10 +348,13 @@ func isUniqueViolation(err error) bool {
 // other key it is a 400 (a secret with nothing in it).
 //
 // rename changes a key in place and keeps its value or ciphertext, kind,
-// enabled flag and place. An old key that doesn't exist is skipped (someone
-// may have removed it meanwhile); a new key that already exists is a 409 and
-// nothing in the patch is applied. enabled turns the named variables on or
-// off; keys that don't exist are skipped.
+// enabled flag and place. The renames apply together, so their order
+// doesn't matter: swaps ({a: b, b: a}) and chains ({a: b, b: c}) work. An
+// old key that doesn't exist is skipped (someone may have removed it
+// meanwhile). A new key is a 409, and nothing in the patch is applied, when
+// it names a variable that stays (one not removed or renamed away) or when
+// two renames share it. enabled turns the named variables on or off; keys
+// that don't exist are skipped.
 //
 // The steps run in this order: remove, rename, set/secrets/script, enabled,
 // so one patch can rename a key and then set it under its new name. The
@@ -417,17 +420,29 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 			changes = append(changes, c)
 		}
 	}
-	type rename struct{ from, to string }
-	var renames []rename
+	var renames []varRename
+	renamedFrom := map[string]bool{}
+	renamedTo := map[string]string{} // new key -> old key
 	for _, k := range sortedKeys(in.Rename) {
 		from, to := strings.TrimSpace(k), strings.TrimSpace(in.Rename[k])
 		if from == "" || to == "" {
 			httpError(w, http.StatusBadRequest, "A variable needs a key")
 			return
 		}
-		if from != to {
-			renames = append(renames, rename{from, to})
+		if from == to {
+			continue
 		}
+		if renamedFrom[from] {
+			httpError(w, http.StatusBadRequest, "Variable "+from+" appears twice")
+			return
+		}
+		if other, ok := renamedTo[to]; ok {
+			httpError(w, http.StatusConflict, "Variables "+other+" and "+from+" can't both be renamed to "+to)
+			return
+		}
+		renamedFrom[from] = true
+		renamedTo[to] = from
+		renames = append(renames, varRename{from, to})
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -446,14 +461,12 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for _, rn := range renames {
-		_, err := tx.Exec(ctx, `UPDATE env_vars SET key=$3, updated_at=now() WHERE env_id::text=$1 AND key=$2`, id, rn.from, rn.to)
-		if isUniqueViolation(err) {
-			httpError(w, http.StatusConflict, "A variable named "+rn.to+" already exists")
-			return
-		}
-		if err != nil {
+	if len(renames) > 0 {
+		if status, msg, err := renameVariables(ctx, tx, id, renames); err != nil {
 			serverError(w, err)
+			return
+		} else if status != 0 {
+			httpError(w, status, msg)
 			return
 		}
 	}
@@ -494,6 +507,68 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.listVariables(w, r)
+}
+
+// varRename is one entry of a variables patch's rename map.
+type varRename struct{ from, to string }
+
+// renameVariables applies renames together inside tx, after the patch's
+// removes. It checks every new key first: a 409 (status and message) when a
+// new key names a variable that stays, i.e. one not renamed away. Then it
+// moves each renamed row to a temporary key made from its id and from there
+// to its new key, so swaps and chains don't trip the unique key one row at
+// a time. Old keys that don't exist are skipped.
+func renameVariables(ctx context.Context, tx pgx.Tx, envID string, renames []varRename) (int, string, error) {
+	rows, err := tx.Query(ctx, `SELECT id::text, key FROM env_vars WHERE env_id::text=$1`, envID)
+	if err != nil {
+		return 0, "", err
+	}
+	rowID := map[string]string{} // key -> row id
+	for rows.Next() {
+		var rid, key string
+		if err := rows.Scan(&rid, &key); err != nil {
+			rows.Close()
+			return 0, "", err
+		}
+		rowID[key] = rid
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, "", err
+	}
+	var apply []varRename
+	away := map[string]bool{}
+	for _, rn := range renames {
+		if _, ok := rowID[rn.from]; ok {
+			apply = append(apply, rn)
+			away[rn.from] = true
+		}
+	}
+	for _, rn := range apply {
+		if _, taken := rowID[rn.to]; taken && !away[rn.to] {
+			return http.StatusConflict, "A variable named " + rn.to + " already exists", nil
+		}
+	}
+	if len(apply) == 0 {
+		return 0, "", nil
+	}
+	ids := make([]string, len(apply))
+	for i, rn := range apply {
+		ids[i] = rowID[rn.from]
+	}
+	if _, err := tx.Exec(ctx, `UPDATE env_vars SET key='requara-rename:'||id::text WHERE id::text = ANY($1)`, ids); err != nil {
+		return 0, "", err
+	}
+	for i, rn := range apply {
+		_, err := tx.Exec(ctx, `UPDATE env_vars SET key=$2, updated_at=now() WHERE id::text=$1`, ids[i], rn.to)
+		if isUniqueViolation(err) {
+			return http.StatusConflict, "A variable named " + rn.to + " already exists", nil
+		}
+		if err != nil {
+			return 0, "", err
+		}
+	}
+	return 0, "", nil
 }
 
 // sortedKeys is m's keys in order, so a patch applies the same way each time.

@@ -317,12 +317,24 @@ func TestPatchVariablesRename(t *testing.T) {
 		t.Errorf("token ciphertext %q, want %q", moved, ct)
 	}
 
-	// Renaming onto an existing key is a 409 and nothing in the patch applies.
-	rec := e.call(owner, "PATCH", path, map[string]any{"set": map[string]string{"a": "changed"}, "rename": map[string]string{"bee": "c"}})
+	// Renaming onto an existing key is a 409 and nothing in the patch
+	// applies, not even the remove that runs before the renames.
+	rec := e.call(owner, "PATCH", path, map[string]any{
+		"remove": []string{"a"}, "set": map[string]string{"token": "changed"}, "rename": map[string]string{"bee": "c"},
+	})
 	want(t, rec, http.StatusConflict)
 	vars := patchVars(t, e, owner, path, map[string]any{})
-	if vars["a"].Value != "1" || vars["bee"].Value != "2" || vars["c"].Value != "3" {
+	if vars["a"].Value != "1" || vars["bee"].Value != "2" || vars["c"].Value != "3" || vars["token"].Kind != "secret" {
 		t.Errorf("after the refused rename: %+v", vars)
+	}
+	// A key removed in the same patch is free to rename onto.
+	vars = patchVars(t, e, owner, path, map[string]any{"remove": []string{"c"}, "rename": map[string]string{"bee": "c"}})
+	if _, old := vars["bee"]; old || vars["c"].Value != "2" || len(vars) != 3 {
+		t.Errorf("rename onto a removed key: %+v", vars)
+	}
+	vars = patchVars(t, e, owner, path, map[string]any{"rename": map[string]string{"c": "bee"}})
+	if vars["bee"].Value != "2" {
+		t.Errorf("rename back: %+v", vars)
 	}
 	// Rename then set under the new name, in one patch.
 	vars = patchVars(t, e, owner, path, map[string]any{"rename": map[string]string{"a": "alpha"}, "set": map[string]string{"alpha": "9"}})
@@ -330,6 +342,57 @@ func TestPatchVariablesRename(t *testing.T) {
 		t.Errorf("rename and set: %+v", vars)
 	}
 	want(t, e.call(owner, "PATCH", path, map[string]any{"rename": map[string]string{"alpha": " "}}), http.StatusBadRequest)
+}
+
+func TestPatchVariablesRenameTogether(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	path := "/api/environments/" + id + "/variables"
+	want(t, e.call(owner, "PUT", path, []map[string]any{
+		{"key": "a", "value": "1", "enabled": true},
+		{"key": "b", "value": "2", "enabled": false},
+		{"key": "c", "value": "3", "enabled": true},
+	}), http.StatusOK)
+	order := func(list []patchVar) string {
+		parts := []string{}
+		for _, v := range list {
+			parts = append(parts, v.Key+"="+v.Value)
+		}
+		return strings.Join(parts, ",")
+	}
+	patch := func(rename map[string]string) string {
+		t.Helper()
+		var list []patchVar
+		decode(t, e.call(owner, "PATCH", path, map[string]any{"rename": rename}), http.StatusOK, &list)
+		return order(list)
+	}
+
+	// A swap: each row keeps its place, value and enabled flag.
+	if got := patch(map[string]string{"a": "b", "b": "a"}); got != "b=1,a=2,c=3" {
+		t.Errorf("swap: %s", got)
+	}
+	vars := patchVars(t, e, owner, path, map[string]any{})
+	if !vars["b"].Enabled || vars["a"].Enabled {
+		t.Errorf("swap moved the enabled flags: %+v", vars)
+	}
+	// Chains work whichever way the keys sort.
+	if got := patch(map[string]string{"b": "a", "a": "c", "c": "d"}); got != "a=1,c=2,d=3" {
+		t.Errorf("chain a: %s", got)
+	}
+	if got := patch(map[string]string{"d": "c", "c": "b", "a": "x"}); got != "x=1,b=2,c=3" {
+		t.Errorf("chain d: %s", got)
+	}
+	// Two renames onto one key are a 409 and nothing changes.
+	rec := e.call(owner, "PATCH", path, map[string]any{"rename": map[string]string{"x": "y", "b": "y"}})
+	want(t, rec, http.StatusConflict)
+	if got := patch(map[string]string{}); got != "x=1,b=2,c=3" {
+		t.Errorf("after two renames onto one key: %s", got)
+	}
+	// A chain whose end hits a key that stays is a 409.
+	want(t, e.call(owner, "PATCH", path, map[string]any{"rename": map[string]string{"x": "b", "b": "c"}}), http.StatusConflict)
+	if got := patch(map[string]string{}); got != "x=1,b=2,c=3" {
+		t.Errorf("after the refused chain: %s", got)
+	}
 }
 
 func TestPatchVariablesSecretsAndScript(t *testing.T) {
