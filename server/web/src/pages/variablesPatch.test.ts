@@ -18,18 +18,18 @@ describe("variablesPatch", () => {
   });
 
   it("sends only an edited value, under its kind's group", () => {
-    expect(variablesPatch(base, edit(0, { value: "b.test" }))).toEqual({ set: { host: "b.test" } });
-    expect(variablesPatch(base, edit(2, { value: "8" }))).toEqual({ script: { last_id: "8" } });
+    expect(variablesPatch(base, edit(0, { value: "b.test" }))).toEqual({ set: { host: "b.test" }, order: ["host"] });
+    expect(variablesPatch(base, edit(2, { value: "8" }))).toEqual({ script: { last_id: "8" }, order: ["last_id"] });
   });
 
   it("sends a typed secret, and a variable that becomes a secret", () => {
-    expect(variablesPatch(base, edit(1, { newValue: "s3cret" }))).toEqual({ secrets: { token: "s3cret" } });
-    expect(variablesPatch(base, edit(0, { kind: "secret", value: "", newValue: "a.test", keep: false }))).toEqual({ secrets: { host: "a.test" } });
+    expect(variablesPatch(base, edit(1, { newValue: "s3cret" }))).toEqual({ secrets: { token: "s3cret" }, order: ["token"] });
+    expect(variablesPatch(base, edit(0, { kind: "secret", value: "", newValue: "a.test", keep: false }))).toEqual({ secrets: { host: "a.test" }, order: ["host"] });
   });
 
   it("sends a kind change with the value", () => {
-    expect(variablesPatch(base, edit(0, { kind: "script" }))).toEqual({ script: { host: "a.test" } });
-    expect(variablesPatch(base, edit(1, { kind: "default", value: "plain", keep: false, newValue: undefined }))).toEqual({ set: { token: "plain" } });
+    expect(variablesPatch(base, edit(0, { kind: "script" }))).toEqual({ script: { host: "a.test" }, order: ["host"] });
+    expect(variablesPatch(base, edit(1, { kind: "default", value: "plain", keep: false, newValue: undefined }))).toEqual({ set: { token: "plain" }, order: ["token"] });
   });
 
   it("sends enable and disable on their own", () => {
@@ -39,7 +39,7 @@ describe("variablesPatch", () => {
 
   it("renames by id, keeping the value, and sets under the new name when the value changed too", () => {
     expect(variablesPatch(base, edit(0, { key: "base_url" }))).toEqual({ rename: { host: "base_url" } });
-    expect(variablesPatch(base, edit(0, { key: " base_url ", value: "c.test" }))).toEqual({ rename: { host: "base_url" }, set: { base_url: "c.test" } });
+    expect(variablesPatch(base, edit(0, { key: " base_url ", value: "c.test" }))).toEqual({ rename: { host: "base_url" }, set: { base_url: "c.test" }, order: ["base_url"] });
     expect(variablesPatch(base, edit(1, { key: "api_token" }))).toEqual({ rename: { token: "api_token" } });
   });
 
@@ -57,9 +57,9 @@ describe("variablesPatch", () => {
 
   it("adds new rows, skips new rows without a key, and sends a new row's off switch", () => {
     const r: Row[] = [...rows(), { key: "page", value: "1", kind: "default", enabled: true }, { key: "", value: "x", kind: "default", enabled: true }];
-    expect(variablesPatch(base, r)).toEqual({ set: { page: "1" } });
-    expect(variablesPatch(base, [...rows(), { key: "off", value: "", kind: "default", enabled: false }])).toEqual({ set: { off: "" }, enabled: { off: false } });
-    expect(variablesPatch(base, [...rows(), { key: "pw", value: "", kind: "secret", enabled: true, newValue: "x" }])).toEqual({ secrets: { pw: "x" } });
+    expect(variablesPatch(base, r)).toEqual({ set: { page: "1" }, order: ["page"] });
+    expect(variablesPatch(base, [...rows(), { key: "off", value: "", kind: "default", enabled: false }])).toEqual({ set: { off: "" }, enabled: { off: false }, order: ["off"] });
+    expect(variablesPatch(base, [...rows(), { key: "pw", value: "", kind: "secret", enabled: true, newValue: "x" }])).toEqual({ secrets: { pw: "x" }, order: ["pw"] });
   });
 
   it("refuses two rows with one key", () => {
@@ -70,6 +70,22 @@ describe("variablesPatch", () => {
     const r = rows().slice(0, 2);
     r[0] = { ...r[0], value: "b.test", enabled: false };
     r.push({ key: "new", value: "n", kind: "default", enabled: true });
-    expect(variablesPatch(base, r)).toEqual({ set: { host: "b.test", new: "n" }, remove: ["last_id"], enabled: { host: false } });
+    expect(variablesPatch(base, r)).toEqual({ set: { host: "b.test", new: "n" }, remove: ["last_id"], enabled: { host: false }, order: ["host", "new"] });
+  });
+
+
+  it("lists every key it sets, across set, secrets and script, in table order", () => {
+    const r: Row[] = [
+      { key: "zeta", value: "1", kind: "default", enabled: true },
+      ...edit(0, { value: "b.test" }),
+      { key: "alpha", value: "", kind: "secret", enabled: true, newValue: "s" },
+      { key: "mid", value: "2", kind: "script", enabled: true },
+    ];
+    expect(variablesPatch(base, r).order).toEqual(["zeta", "host", "alpha", "mid"]);
+  });
+
+  it("leaves order out when nothing is set: renames, removes and switches alone", () => {
+    expect(variablesPatch(base, edit(0, { key: "base_url", enabled: false }))).toEqual({ rename: { host: "base_url" }, enabled: { base_url: false } });
+    expect(variablesPatch(base, rows().slice(1)).order).toBeUndefined();
   });
 });

@@ -15,6 +15,9 @@ export type VariablesPatch = {
   remove?: string[];
   rename?: Record<string, string>;
   enabled?: Record<string, boolean>;
+  /** Every key in set, secrets and script, in table order, so the server
+   * appends new variables in the order they were typed. */
+  order?: string[];
 };
 
 const group = { default: "set", secret: "secrets", script: "script" } as const;
@@ -26,7 +29,7 @@ const group = { default: "set", secret: "secrets", script: "script" } as const;
  * Throws when two rows end up with the same key.
  */
 export function variablesPatch(base: Variable[], rows: Row[]): VariablesPatch {
-  const p: Required<VariablesPatch> = { set: {}, secrets: {}, script: {}, remove: [], rename: {}, enabled: {} };
+  const p: Required<VariablesPatch> = { set: {}, secrets: {}, script: {}, remove: [], rename: {}, enabled: {}, order: [] };
   const byId = new Map(base.filter((v) => v.id).map((v) => [v.id!, v]));
   const kept = new Set<string>();
   const keys = new Set<string>();
@@ -52,6 +55,11 @@ export function variablesPatch(base: Variable[], rows: Row[]): VariablesPatch {
     if (old ? old.enabled !== r.enabled : !r.enabled) p.enabled[key] = r.enabled;
   }
   for (const v of base) if (v.id && !kept.has(v.id)) p.remove.push(v.key);
+  // Rows are walked in table order; list the keys being set, as they appear.
+  for (const r of rows) {
+    const key = r.key.trim();
+    if (key in p.set || key in p.secrets || key in p.script) p.order.push(key);
+  }
   const out: VariablesPatch = {};
   for (const k of Object.keys(p) as (keyof VariablesPatch)[]) {
     const v = p[k];
