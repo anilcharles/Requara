@@ -334,9 +334,28 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
-// patchVariables sets and removes single variables in one transaction, so
-// variables it doesn't name (and edits made meanwhile) stay as they are.
-// Body: {"set": {k: v}, "secrets": {k: v}, "remove": [k]}.
+// patchVariables changes single variables in one transaction, so variables
+// it doesn't name (and edits made meanwhile) stay as they are. Every field of
+// the body is optional:
+//
+//	{"set": {k: v}, "secrets": {k: v}, "script": {k: v},
+//	 "remove": [k], "rename": {old: new}, "enabled": {k: bool}}
+//
+// set, secrets and script write a value of kind default, secret and script;
+// a key may appear in only one of them. A new variable is enabled and goes
+// last; an existing one keeps its enabled flag and its place. A secrets
+// entry with an empty value keeps an existing secret's ciphertext; for any
+// other key it is a 400 (a secret with nothing in it).
+//
+// rename changes a key in place and keeps its value or ciphertext, kind,
+// enabled flag and place. An old key that doesn't exist is skipped (someone
+// may have removed it meanwhile); a new key that already exists is a 409 and
+// nothing in the patch is applied. enabled turns the named variables on or
+// off; keys that don't exist are skipped.
+//
+// The steps run in this order: remove, rename, set/secrets/script, enabled,
+// so one patch can rename a key and then set it under its new name. The
+// answer is the full list, as GET returns it.
 func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	if !requireEdit(w, p) {
@@ -351,31 +370,41 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Set     map[string]string `json:"set"`
 		Secrets map[string]string `json:"secrets"`
+		Script  map[string]string `json:"script"`
 		Remove  []string          `json:"remove"`
+		Rename  map[string]string `json:"rename"`
+		Enabled map[string]bool   `json:"enabled"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	type change struct{ key, value, ct, kind string }
+	// keep marks an empty secrets entry: keep the stored ciphertext.
+	type change struct {
+		key, value, ct, kind string
+		keep                 bool
+	}
 	var changes []change
+	seen := map[string]bool{}
 	for _, group := range []struct {
 		m    map[string]string
 		kind string
-	}{{in.Set, "default"}, {in.Secrets, "secret"}} {
-		keys := make([]string, 0, len(group.m))
-		for k := range group.m {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
+	}{{in.Set, "default"}, {in.Secrets, "secret"}, {in.Script, "script"}} {
+		for _, k := range sortedKeys(group.m) {
 			key := strings.TrimSpace(k)
 			if key == "" {
 				httpError(w, http.StatusBadRequest, "A variable needs a key")
 				return
 			}
+			if seen[key] {
+				httpError(w, http.StatusBadRequest, "Variable "+key+" appears twice")
+				return
+			}
+			seen[key] = true
 			c := change{key: key, value: group.m[k], kind: group.kind}
 			if c.kind == "secret" {
-				if c.value != "" {
+				if c.value == "" {
+					c.keep = true
+				} else {
 					ct, err := s.bao.Encrypt(ctx, transitKey(p.WorkspaceID), c.value)
 					if err != nil {
 						serverError(w, err)
@@ -386,6 +415,18 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 				c.value = ""
 			}
 			changes = append(changes, c)
+		}
+	}
+	type rename struct{ from, to string }
+	var renames []rename
+	for _, k := range sortedKeys(in.Rename) {
+		from, to := strings.TrimSpace(k), strings.TrimSpace(in.Rename[k])
+		if from == "" || to == "" {
+			httpError(w, http.StatusBadRequest, "A variable needs a key")
+			return
+		}
+		if from != to {
+			renames = append(renames, rename{from, to})
 		}
 	}
 	tx, err := s.db.Begin(ctx)
@@ -405,7 +446,31 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	for _, rn := range renames {
+		_, err := tx.Exec(ctx, `UPDATE env_vars SET key=$3, updated_at=now() WHERE env_id::text=$1 AND key=$2`, id, rn.from, rn.to)
+		if isUniqueViolation(err) {
+			httpError(w, http.StatusConflict, "A variable named "+rn.to+" already exists")
+			return
+		}
+		if err != nil {
+			serverError(w, err)
+			return
+		}
+	}
 	for _, c := range changes {
+		if c.keep {
+			var kind string
+			err := tx.QueryRow(ctx, `SELECT kind FROM env_vars WHERE env_id::text=$1 AND key=$2`, id, c.key).Scan(&kind)
+			if err != nil && !notFound(err) {
+				serverError(w, err)
+				return
+			}
+			if kind != "secret" {
+				httpError(w, http.StatusBadRequest, "Give the secret "+c.key+" a value")
+				return
+			}
+			continue // an existing secret: its ciphertext stays
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO env_vars (env_id, key, value, ciphertext, kind, enabled, sort)
 			VALUES ($1::uuid, $2, $3, $4, $5, true,
@@ -417,11 +482,28 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	for _, k := range sortedKeys(in.Enabled) {
+		if _, err := tx.Exec(ctx, `UPDATE env_vars SET enabled=$3, updated_at=now() WHERE env_id::text=$1 AND key=$2`,
+			id, strings.TrimSpace(k), in.Enabled[k]); err != nil {
+			serverError(w, err)
+			return
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		serverError(w, err)
 		return
 	}
 	s.listVariables(w, r)
+}
+
+// sortedKeys is m's keys in order, so a patch applies the same way each time.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // deleteEnvironment deletes an environment and its variables. Globals stay.

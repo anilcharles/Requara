@@ -237,6 +237,151 @@ func TestEnvironmentPatchVariables(t *testing.T) {
 	want(t, e.call(owner, "PATCH", "/api/environments/00000000-0000-0000-0000-000000000000/variables", map[string]any{}), http.StatusNotFound)
 }
 
+// patchVar is one variable as PATCH and GET return it.
+type patchVar struct {
+	Key, Value, Kind  string
+	Enabled, HasValue bool
+}
+
+func patchVars(t *testing.T, e *testEnv, token, path string, body map[string]any) map[string]patchVar {
+	t.Helper()
+	var list []patchVar
+	decode(t, e.call(token, "PATCH", path, body), http.StatusOK, &list)
+	out := map[string]patchVar{}
+	for _, v := range list {
+		out[v.Key] = v
+	}
+	return out
+}
+
+func TestPatchVariablesEnabled(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	path := "/api/environments/" + id + "/variables"
+	want(t, e.call(owner, "PUT", path, []map[string]any{
+		{"key": "on", "value": "1", "enabled": true}, {"key": "off", "value": "2", "enabled": false},
+	}), http.StatusOK)
+
+	// A new value keeps the enabled flag either way; a new key is enabled.
+	vars := patchVars(t, e, owner, path, map[string]any{"set": map[string]string{"on": "10", "off": "20", "new": "3"}})
+	if !vars["on"].Enabled || vars["off"].Enabled || !vars["new"].Enabled || vars["off"].Value != "20" {
+		t.Errorf("after set: %+v", vars)
+	}
+	// enabled turns named keys on or off, also a key set in the same patch;
+	// keys it doesn't name, or that don't exist, are left alone.
+	vars = patchVars(t, e, owner, path, map[string]any{
+		"set":     map[string]string{"fresh": "4"},
+		"enabled": map[string]bool{"on": false, "off": true, "fresh": false, "missing": true},
+	})
+	if vars["on"].Enabled || !vars["off"].Enabled || vars["fresh"].Enabled || !vars["new"].Enabled {
+		t.Errorf("after enabled: %+v", vars)
+	}
+	if _, ok := vars["missing"]; ok || len(vars) != 4 {
+		t.Errorf("enabled created a variable: %+v", vars)
+	}
+}
+
+func TestPatchVariablesRename(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	path := "/api/environments/" + id + "/variables"
+	want(t, e.call(owner, "PUT", path, []map[string]any{
+		{"key": "a", "value": "1", "enabled": true},
+		{"key": "b", "value": "2", "enabled": false},
+		{"key": "tok", "value": "sk-1", "kind": "secret", "enabled": true},
+		{"key": "c", "value": "3", "enabled": true},
+	}), http.StatusOK)
+	var ct string
+	e.scan(&ct, `SELECT ciphertext FROM env_vars WHERE env_id::text=$1 AND key='tok'`, id)
+
+	var list []patchVar
+	decode(t, e.call(owner, "PATCH", path, map[string]any{"rename": map[string]string{"b": "bee", "tok": "token", "gone": "x"}}), http.StatusOK, &list)
+	got := []string{}
+	for _, v := range list {
+		got = append(got, v.Key)
+	}
+	// Renamed rows keep their place, value, kind and enabled flag; a
+	// missing old key is skipped.
+	if strings.Join(got, ",") != "a,bee,token,c" {
+		t.Errorf("order after rename: %v", got)
+	}
+	if v := list[1]; v.Value != "2" || v.Enabled || v.Kind != "default" {
+		t.Errorf("bee: %+v", v)
+	}
+	if v := list[2]; v.Kind != "secret" || !v.HasValue {
+		t.Errorf("token: %+v", v)
+	}
+	var moved string
+	e.scan(&moved, `SELECT ciphertext FROM env_vars WHERE env_id::text=$1 AND key='token'`, id)
+	if moved != ct {
+		t.Errorf("token ciphertext %q, want %q", moved, ct)
+	}
+
+	// Renaming onto an existing key is a 409 and nothing in the patch applies.
+	rec := e.call(owner, "PATCH", path, map[string]any{"set": map[string]string{"a": "changed"}, "rename": map[string]string{"bee": "c"}})
+	want(t, rec, http.StatusConflict)
+	vars := patchVars(t, e, owner, path, map[string]any{})
+	if vars["a"].Value != "1" || vars["bee"].Value != "2" || vars["c"].Value != "3" {
+		t.Errorf("after the refused rename: %+v", vars)
+	}
+	// Rename then set under the new name, in one patch.
+	vars = patchVars(t, e, owner, path, map[string]any{"rename": map[string]string{"a": "alpha"}, "set": map[string]string{"alpha": "9"}})
+	if _, old := vars["a"]; old || vars["alpha"].Value != "9" {
+		t.Errorf("rename and set: %+v", vars)
+	}
+	want(t, e.call(owner, "PATCH", path, map[string]any{"rename": map[string]string{"alpha": " "}}), http.StatusBadRequest)
+}
+
+func TestPatchVariablesSecretsAndScript(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	path := "/api/environments/" + id + "/variables"
+	want(t, e.call(owner, "PUT", path, []map[string]any{
+		{"key": "tok", "value": "sk-1", "kind": "secret", "enabled": true},
+		{"key": "plain", "value": "p", "enabled": true},
+	}), http.StatusOK)
+	var ct string
+	e.scan(&ct, `SELECT ciphertext FROM env_vars WHERE env_id::text=$1 AND key='tok'`, id)
+
+	// An empty value for an existing secret keeps it.
+	vars := patchVars(t, e, owner, path, map[string]any{"secrets": map[string]string{"tok": ""}, "enabled": map[string]bool{"tok": false}})
+	var kept string
+	e.scan(&kept, `SELECT ciphertext FROM env_vars WHERE env_id::text=$1 AND key='tok'`, id)
+	if kept != ct || !vars["tok"].HasValue || vars["tok"].Enabled {
+		t.Errorf("keep: ciphertext %q (want %q), %+v", kept, ct, vars["tok"])
+	}
+	// An empty secret for a new key, or for a key that isn't a secret, is a 400.
+	for _, key := range []string{"newsecret", "plain"} {
+		rec := e.call(owner, "PATCH", path, map[string]any{"secrets": map[string]string{key: ""}})
+		want(t, rec, http.StatusBadRequest)
+	}
+	if n := e.count(`SELECT count(*) FROM env_vars WHERE env_id::text=$1 AND (key='newsecret' OR kind='secret' AND ciphertext='')`, id); n != 0 {
+		t.Errorf("%d empty secrets stored", n)
+	}
+
+	// script writes kind script; a key in two groups is a 400.
+	vars = patchVars(t, e, owner, path, map[string]any{"script": map[string]string{"session": "abc", "plain": "q"}})
+	if v := vars["session"]; v.Kind != "script" || v.Value != "abc" || !v.Enabled {
+		t.Errorf("script: %+v", v)
+	}
+	if v := vars["plain"]; v.Kind != "script" || v.Value != "q" {
+		t.Errorf("plain turned script: %+v", v)
+	}
+	rec := e.call(owner, "PATCH", path, map[string]any{"set": map[string]string{"x": "1"}, "script": map[string]string{"x": "2"}})
+	want(t, rec, http.StatusBadRequest)
+	if errorOf(rec) != "Variable x appears twice" {
+		t.Errorf("error = %q", errorOf(rec))
+	}
+}
+
+func TestPatchVariablesNeedsEditRights(t *testing.T) {
+	e, ws, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	viewer := e.user("victor")
+	e.join(ws, "victor", "viewer")
+	want(t, e.call(viewer, "PATCH", "/api/environments/"+id+"/variables", map[string]any{"set": map[string]string{"a": "1"}}), http.StatusForbidden)
+}
+
 func TestDeleteEnvironmentClearsPrefs(t *testing.T) {
 	e, _, owner := oneWorkspace(t)
 	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
