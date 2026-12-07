@@ -302,7 +302,10 @@ impl LocalStore {
         }
     }
 
+    /// Writes nothing while Return to stable runs or the data folder is
+    /// closed ([`crate::writes`]).
     pub fn save(&self) -> Result<()> {
+        crate::writes::check()?;
         let dir = dir().context("no config directory on this system")?;
         fs::create_dir_all(&dir)?;
         fs::write(
