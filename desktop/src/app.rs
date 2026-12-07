@@ -1401,6 +1401,7 @@ impl RequaraApp {
                 name,
                 edit,
                 go: false,
+                waiting_logged: false,
             });
             cx.spawn(async move |this, cx| {
                 cx.background_executor()

@@ -21,6 +21,8 @@ pub(super) struct ShotEnv {
     pub(super) name: String,
     pub(super) edit: Option<(String, String)>,
     pub(super) go: bool,
+    /// "Variables haven't loaded" was printed once already.
+    pub(super) waiting_logged: bool,
 }
 
 /// One editable row of an environment's variables.
@@ -113,6 +115,7 @@ impl Pages {
         self.env_vars = Load::Idle;
         self.env_rows = None;
         self.env_subs.clear();
+        self.env_saving = false;
         self.env_notice = None;
         self.mocks = Load::Idle;
         self.mock_calls = Load::Idle;
@@ -856,13 +859,32 @@ impl RequaraApp {
             return;
         }
         let Some(rows) = &self.pages.env_rows else {
+            if !shot.waiting_logged {
+                eprintln!(
+                    "screenshot: environment {:?}: variables haven't loaded yet, waiting before the edit",
+                    shot.name
+                );
+                if let Some(shot) = &mut self.pages.shot_env {
+                    shot.waiting_logged = true;
+                }
+            }
             return;
         };
-        if let Some((key, value)) = &shot.edit
-            && let Some(row) = rows.iter().find(|r| r.key.read(cx).value() == key.as_str())
-        {
-            let value = value.clone();
-            row.value.update(cx, |s, cx| s.set_value(value, window, cx));
+        if let Some((key, value)) = &shot.edit {
+            match rows.iter().find(|r| r.key.read(cx).value() == key.as_str()) {
+                None => eprintln!(
+                    "screenshot: environment {:?} has no variable {key:?}; nothing edited",
+                    shot.name
+                ),
+                Some(row) if row.value.read(cx).value() == value.as_str() => eprintln!(
+                    "screenshot: {key:?} in {:?} already has that value; nothing to save",
+                    shot.name
+                ),
+                Some(row) => {
+                    let value = value.clone();
+                    row.value.update(cx, |s, cx| s.set_value(value, window, cx));
+                }
+            }
         }
         self.pages.shot_env = None;
         self.save_env(cx);
@@ -906,8 +928,15 @@ impl RequaraApp {
                 return;
             }
         };
+        if self.client.is_none() {
+            // fetch would drop the work: don't leave Save spinning.
+            self.pages.env_notice = Some("Couldn't save: you're signed out.".into());
+            cx.notify();
+            return;
+        }
         self.pages.env_saving = true;
         self.pages.env_notice = None;
+        let saved = id.clone();
         self.fetch(
             cx,
             move |c| {
@@ -923,16 +952,7 @@ impl RequaraApp {
                     }
                 })
             },
-            |this, r| {
-                this.pages.env_saving = false;
-                match r {
-                    Ok(vars) => {
-                        this.pages.env_vars = Load::Ready(vars);
-                        this.pages.env_rows = None; // rebuilt from what the server stored
-                    }
-                    Err(e) => this.pages.env_notice = Some(format!("Couldn't save: {e}")),
-                }
-            },
+            move |this, r| this.env_saved(&saved, r),
         );
         // The counts in the list and the header's environment picker.
         self.fetch(
@@ -945,6 +965,22 @@ impl RequaraApp {
             },
         );
         cx.notify();
+    }
+
+    /// The server's answer to a save of environment `id`. Ignored, apart from
+    /// the spinner, when the person has since opened another environment.
+    fn env_saved(&mut self, id: &str, r: Result<Vec<Variable>, String>) {
+        self.pages.env_saving = false;
+        if self.pages.env_selected.as_deref() != Some(id) {
+            return;
+        }
+        match r {
+            Ok(vars) => {
+                self.pages.env_vars = Load::Ready(vars);
+                self.pages.env_rows = None; // rebuilt from what the server stored
+            }
+            Err(e) => self.pages.env_notice = Some(format!("Couldn't save: {e}")),
+        }
     }
 
     fn create_env(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1523,4 +1559,80 @@ fn page_header(title: &str, subtitle: &str, muted: Hsla) -> Div {
                     .child(subtitle.to_string()),
             ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{frame, open};
+    use super::super::{Load, View};
+    use crate::api::Variable;
+    use gpui_kit::{self as gpui, TestAppContext};
+
+    fn var(id: &str, key: &str, value: &str) -> Variable {
+        Variable {
+            id: Some(id.into()),
+            key: key.into(),
+            value: value.into(),
+            kind: "default".into(),
+            enabled: true,
+            has_value: true,
+        }
+    }
+
+    #[gpui::test]
+    fn signing_out_stops_the_save_spinner(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, cx| {
+            app.pages.env_saving = true;
+            app.signed_out(None, cx);
+            assert!(!app.pages.env_saving);
+        });
+    }
+
+    #[gpui::test]
+    fn a_save_that_cannot_start_does_not_spin(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, cx| {
+            app.view = View::Environments;
+            app.pages.env_selected = Some("e1".into());
+            app.pages.env_vars = Load::Ready(vec![var("v1", "host", "a")]);
+            cx.notify();
+        });
+        frame(&mut cx);
+        // An edit, so there's something to save; signed out, so no client.
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let row = app.pages.env_rows.as_ref().unwrap()[0].value.clone();
+                row.update(cx, |s, cx| s.set_value("b", window, cx));
+                assert!(app.client.is_none());
+                app.save_env(cx);
+                assert!(!app.pages.env_saving);
+                assert!(app.pages.env_notice.is_some());
+            })
+        });
+    }
+
+    #[gpui::test]
+    fn a_save_reply_only_lands_on_the_environment_it_saved(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, _| {
+            let mine = vec![var("v2", "host", "other")];
+            // Saved e1, then opened e2 before the answer came.
+            app.pages.env_selected = Some("e2".into());
+            app.pages.env_vars = Load::Ready(mine.clone());
+            app.pages.env_saving = true;
+            app.env_saved("e1", Ok(vec![var("v1", "host", "saved")]));
+            assert!(!app.pages.env_saving);
+            assert_eq!(app.pages.env_vars.ready(), Some(&mine));
+            app.env_saved("e1", Err("boom".into()));
+            assert_eq!(app.pages.env_notice, None);
+
+            // The answer for the open environment is applied.
+            let saved = vec![var("v2", "host", "saved")];
+            app.env_saved("e2", Ok(saved.clone()));
+            assert_eq!(app.pages.env_vars.ready(), Some(&saved));
+            app.env_saved("e2", Err("boom".into()));
+            assert_eq!(app.pages.env_notice.as_deref(), Some("Couldn't save: boom"));
+        });
+    }
 }
