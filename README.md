@@ -180,6 +180,48 @@ python3 dev/scripts/e2e_desktop_signin.py http://localhost:18080   # the server'
 
 After the first server release, make the `server` GHCR package public (Package settings → Change visibility) so customers can pull it.
 
+## Beta channel
+
+Betas are early builds of the next version. They can have bugs, so stable stays the default for everyone. A beta is versioned `X.Y.Z-beta.N`.
+
+### How betas are published
+
+Each product has its own release PR from release-please, and a beta is a release PR merged like any other (the version comes from `release-as` in `release-please-config.json`). Merging it creates a pre-release tag, `server-vX.Y.Z-beta.N` or `desktop-vX.Y.Z-beta.N`, and the release workflow builds it:
+
+- **Server:** the image `ghcr.io/anilcharles/requara:X.Y.Z-beta.N` and the `beta` tag, which always points at the newest beta. `latest` is not touched.
+- **Desktop:** the installers for macOS, Windows and Linux on that release.
+
+The beta website is rebuilt when a beta is published.
+
+### Opting in
+
+**Desktop.** Settings › Preferences › Updates, switch on **Beta updates**. It is off by default and takes effect at the next update check. Turning it off never downgrades: a beta copy stays until a newer stable release is out.
+
+Before the first beta installs (the first one after a stable version), the app copies your local data into a backup folder in its data folder, and the install stops if the backup fails. Only one backup is kept. Preferences shows when it was taken and how big it is.
+
+**Server.** Pull the beta by setting the image tag in `.env`, then upgrade:
+
+```sh
+# in .env
+REQUARA_VERSION=beta
+
+docker compose pull && docker compose up -d
+```
+
+`REQUARA_VERSION=latest` (the default) stays on stable. A beta that has to migrate the database backs it up first, as described in [`server/deploy/README.md`](server/deploy/README.md#backups-before-upgrades).
+
+### Going back to stable
+
+**Desktop.** Settings › Preferences › Updates › **Return to stable**. It asks you to confirm, then puts back the data from the backup, turns Beta updates off and restarts the app. Requests, collections, environments and history you added or changed since the backup go back to how they were. Anything already synced to your server stays there. The backup folder can be opened in Finder from the same row. If the backup is missing, the row says so: you can still install the stable version, but your beta data may not open in it.
+
+**Server.** Before a migration, the server backs up the database and logs `database backup taken`, with where the backup is and how to restore it. To go from `beta` back to `latest`:
+
+1. Stop Requara (`docker compose stop`).
+2. If the beta migrated the database, restore the backup as described in [`server/deploy/README.md`](server/deploy/README.md#backups-before-upgrades). A stable version can't run against a newer schema.
+3. Set `REQUARA_VERSION=latest` in `.env` (or a stable version, such as `0.8.1`), then `docker compose pull && docker compose up -d`.
+
+**Maintainers only.** `promote-stable.yml` turns a beta into the stable release, and `rollback-stable.yml` points `latest` back at an earlier stable version and marks newer stable releases as pre-releases. Both run in the `production` GitHub environment, so the owner approves each run. Nothing is deleted.
+
 ## The desktop app and the server
 
 The desktop app checks `GET /api/version` before signing in. The server reports its `api` level; the app knows which levels it supports (`desktop/src/api.rs`, `SUPPORTED_API`). Raise `APIVersion` in `server/api/internal/api/version.go` only for changes older apps can't handle, and ship a desktop release that supports it first.
