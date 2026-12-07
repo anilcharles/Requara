@@ -320,18 +320,14 @@ jobs:
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
     runs-on: [self-hosted, speklo, requara-2] # Docker jobs run here, one at a time
     # The dev stack runs on this Mac too. CI's Postgres, S3 and Mailpit are
-    # its own compose project on its own ports, and the e2e server, Keycloak
-    # and OpenBao use ports (and so container names) of their own, so a run
-    # never recreates or stops a dev container or a local e2e-server.sh (#312).
+    # its own compose project, and the e2e server, Keycloak and OpenBao use
+    # ports picked for this run (below), so a run never collides with a run
+    # that was cancelled or runs beside it, never recreates or stops a dev
+    # container or a local e2e-server.sh (#312, #373).
     env:
       COMPOSE_PROJECT_NAME: requara-ci-${{ github.run_id }}-${{ github.run_attempt }}
-      REQUARA_DEV_PG_PORT: "25433"
-      REQUARA_DEV_S3_PORT: "29000"
-      REQUARA_DEV_SMTP_PORT: "21025"
-      REQUARA_DEV_MAILPIT_PORT: "28025"
-      REQUARA_E2E_SERVER_PORT: "28080"
-      REQUARA_E2E_KEYCLOAK_PORT: "28081"
-      REQUARA_E2E_BAO_PORT: "28200"
+      # Marks the Keycloak container this run starts, so the sweep below finds it.
+      REQUARA_E2E_CI: "1"
     steps:
       - name: Keep the Mac awake during this job
         run: caffeinate -i -t 3600 >/dev/null 2>&1 &
@@ -353,6 +349,40 @@ jobs:
       - name: Build the engine and the UI
         working-directory: server/web
         run: npm run core && npm run build
+      # Every port this job uses is picked here, for this run only: a fixed port
+      # stayed taken for 16 minutes after a cancelled run (#373). The ports are
+      # free at the moment of the pick; the server start below checks them again.
+      - name: Pick this run's ports
+        id: ports
+        run: |
+          ports="$(python3 -c 'import socket;s=[socket.socket() for _ in range(7)];[x.bind(("127.0.0.1",0)) for x in s];print(" ".join(str(x.getsockname()[1]) for x in s));[x.close() for x in s]')"
+          read -r pg s3 smtp mailpit server keycloak bao <<< "$ports"
+          {
+            echo "REQUARA_DEV_PG_PORT=$pg"
+            echo "REQUARA_DEV_S3_PORT=$s3"
+            echo "REQUARA_DEV_SMTP_PORT=$smtp"
+            echo "REQUARA_DEV_MAILPIT_PORT=$mailpit"
+            echo "REQUARA_E2E_SERVER_PORT=$server"
+            echo "REQUARA_E2E_KEYCLOAK_PORT=$keycloak"
+            echo "REQUARA_E2E_BAO_PORT=$bao"
+          } >> "$GITHUB_ENV"
+          echo "server=$server" >> "$GITHUB_OUTPUT"
+          echo "ports: server $server, keycloak $keycloak, bao $bao, postgres $pg, s3 $s3, smtp $smtp, mailpit $mailpit"
+      - name: Remove e2e Keycloak containers that dead runs left behind
+        run: |
+          # Only the ones this job labels (dev/scripts/e2e-server.sh, REQUARA_E2E_CI),
+          # older than 60 minutes (the job's limit is 30): a developer's local
+          # e2e-server.sh has no label and is never touched.
+          now="$(date -u +%s)"
+          docker ps -a --filter 'label=requara.ci-e2e=1' --format '{{.Names}}' | while read -r name; do
+            created="$(docker inspect -f '{{.Created}}' "$name" 2>/dev/null | cut -c1-19)"
+            at="$(date -j -u -f '%Y-%m-%dT%H:%M:%S' "$created" +%s 2>/dev/null || date -u -d "${created}Z" +%s 2>/dev/null || true)"
+            case "$at" in ''|*[!0-9]*) echo "skipping $name: cannot read its creation time"; continue ;; esac
+            if [ $((now - at)) -gt 3600 ]; then
+              echo "removing $name, created $created UTC"
+              docker rm -f -v "$name" || true
+            fi
+          done
       - name: CI's own Postgres, S3 and Mailpit
         run: |
           # Projects a cancelled run left behind (only CI's, by name prefix).
@@ -361,6 +391,7 @@ jobs:
           done
           docker compose -f dev/docker-compose.yml up -d --wait postgres s3 mailpit
       - name: Start the end-to-end server with the built UI
+        id: server
         run: |
           ./dev/scripts/e2e-server.sh ui built > "$RUNNER_TEMP/e2e-server.log" 2>&1 &
           echo "E2E_SERVER_PID=$!" >> "$GITHUB_ENV"
@@ -383,6 +414,13 @@ jobs:
       - name: Remove CI's Postgres, S3 and Mailpit
         if: always()
         run: docker compose -f dev/docker-compose.yml down -v --remove-orphans || true
+      # Also after a cancel, when the script's own trap never ran: this run's
+      # Keycloak container, by the port picked for it (the script names it so).
+      - name: Remove this run's Keycloak container
+        if: always()
+        run: |
+          [ -n "${REQUARA_E2E_SERVER_PORT:-}" ] || exit 0
+          docker rm -f -v "requara-e2e-keycloak-$REQUARA_E2E_SERVER_PORT" >/dev/null 2>&1 || true
       - name: Keep the report and traces of a failed run
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -391,7 +429,7 @@ jobs:
           path: |
             server/web/playwright-report/
             server/web/test-results/
-            .dev/e2e-28080-failed/
+            .dev/e2e-${{ steps.ports.outputs.server }}-failed/
           retention-days: 7
 
   # Tests of the dev and desktop shell scripts. They start no server or
