@@ -81,8 +81,8 @@ pub(super) enum Back {
     /// Nothing was changed (the first sentence says what failed).
     Failed(String),
     /// The data folder is closed until Requara quits ([`crate::writes`]):
-    /// the beta data couldn't be put back (it is in `folder`), or another
-    /// copy is returning to stable. Only Quit (and the folder) are offered.
+    /// the beta data couldn't be put back (it is in `folder`). Only Quit
+    /// (and the folder) are offered.
     Stopped {
         title: String,
         msg: String,
@@ -105,11 +105,6 @@ pub(super) fn stopped_back(stop: &crate::writes::Stop) -> Back {
             msg: stranded_at_start(aside),
             folder: Some(aside.clone()),
         },
-        crate::writes::Stop::Busy => Back::Stopped {
-            title: "Returning to stable in another copy".into(),
-            msg: BUSY.into(),
-            folder: None,
-        },
     }
 }
 
@@ -120,9 +115,6 @@ pub(super) fn stranded_at_start(aside: &std::path::Path) -> String {
         backup::display_path(aside)
     )
 }
-
-/// Another copy of Requara is returning to stable.
-pub(super) const BUSY: &str = "Another copy of Requara is returning to stable, so this one saves nothing. Quit it, and open Requara again once the other has restarted.";
 
 pub(super) struct Updater {
     release: Option<Release>,
@@ -646,7 +638,7 @@ fn save_for_return(change: impl FnOnce(&mut Settings)) {
 impl RequaraApp {
     // ----- Return to stable -----
 
-    /// The data folder closed (at start, or another copy started a return):
+    /// The data folder closed (at start, the beta data couldn't be put back):
     /// the dialog says so and holds the window until Requara quits. While
     /// the return runs, the dialog stays in front of everything.
     pub(super) fn hold_for_return(&mut self, cx: &mut Context<Self>) {
@@ -2451,7 +2443,6 @@ impl RequaraApp {
                 let aside = shot_backup().dir.with_file_name(".beta-data-48213");
                 u.back = Some(stopped_back(&crate::writes::Stop::Stranded(aside)));
             }
-            "return-busy" => u.back = Some(stopped_back(&crate::writes::Stop::Busy)),
             "return-failed" => {
                 u.back = Some(Back::Failed(back_failed(
                     "Downloading 0.1.5",
@@ -2962,29 +2953,6 @@ mod beta_safety_tests {
         assert!(Settings::update(|s| s.zoom = Some(80)).is_err());
         assert!(!data().join("requests-v2.json").exists());
         assert!(!crate::writes::returning(), "Quit works");
-        crate::writes::reset();
-    }
-
-    #[gpui::test]
-    fn another_copy_returning_holds_the_window(cx: &mut TestAppContext) {
-        crate::writes::reset();
-        let (app, mut cx) = open(vec![], cx);
-        let other = backup::lock(&data()).unwrap();
-        app.update(&mut cx, |app, _| assert!(app.store.save().is_err()));
-        drop(other);
-        frame(&mut cx);
-        app.update(&mut cx, |app, _| {
-            assert!(app.dialog == Some(Dialog::Return));
-            assert_eq!(
-                app.updater.back,
-                Some(Back::Stopped {
-                    title: "Returning to stable in another copy".into(),
-                    msg: super::BUSY.into(),
-                    folder: None,
-                })
-            );
-            assert!(app.store.save().is_err(), "for good");
-        });
         crate::writes::reset();
     }
 

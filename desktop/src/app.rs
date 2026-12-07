@@ -29,6 +29,7 @@ use crate::local::{self, Auth, Kv, LocalResponse, LocalStore, RequestDoc};
 use crate::oauth;
 use crate::settings::{Settings, normalize_server_url};
 
+pub mod already_open;
 mod console;
 mod design;
 mod extras;

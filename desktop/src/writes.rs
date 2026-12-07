@@ -21,8 +21,6 @@ pub enum Stop {
     /// A return to stable didn't finish and the beta data couldn't be put
     /// back: it is in this folder.
     Stranded(PathBuf),
-    /// Another copy of Requara is returning to stable.
-    Busy,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -41,9 +39,6 @@ mod cell {
     use super::State;
 
     static STATE: Mutex<State> = Mutex::new(State::Open);
-    /// Held while the folder is stopped, so another copy of the app sees a
-    /// return under way and leaves the folder alone.
-    static LOCK: Mutex<Option<crate::backup::Lock>> = Mutex::new(None);
 
     pub fn get() -> State {
         STATE.lock().map(|s| s.clone()).unwrap_or(State::Open)
@@ -51,11 +46,6 @@ mod cell {
     pub fn set(state: State) {
         if let Ok(mut s) = STATE.lock() {
             *s = state;
-        }
-    }
-    pub fn keep(lock: crate::backup::Lock) {
-        if let Ok(mut l) = LOCK.lock() {
-            *l = Some(lock);
         }
     }
 }
@@ -69,7 +59,6 @@ mod cell {
 
     thread_local! {
         static STATE: RefCell<State> = RefCell::default();
-        static LOCK: RefCell<Option<crate::backup::Lock>> = RefCell::default();
     }
 
     pub fn get() -> State {
@@ -77,9 +66,6 @@ mod cell {
     }
     pub fn set(state: State) {
         STATE.with(|s| *s.borrow_mut() = state);
-    }
-    pub fn keep(lock: crate::backup::Lock) {
-        LOCK.with(|l| *l.borrow_mut() = Some(lock));
     }
 }
 
@@ -126,30 +112,18 @@ pub fn end_return() {
 
 /// The folder closes until the app quits.
 pub fn stop(why: Stop) {
-    if let Stop::Stranded(_) = why
-        && let Some(data) = crate::settings::config_dir()
-        && let Ok(lock) = crate::backup::lock(&data)
-    {
-        cell::keep(lock);
-    }
     cell::set(State::Stopped(why));
 }
 
-/// Ok when the app may write its data folder. Another copy returning to
-/// stable stops this one for good: what it holds is the beta data the
-/// return replaces.
+/// Ok when the app may write its data folder. No other copy of Requara
+/// runs at the same time (`backup::claim` in `main`), so only this one's
+/// state counts.
 pub fn check() -> Result<()> {
     match state() {
-        State::Open => {}
+        State::Open => Ok(()),
         State::Returning => bail!("Requara is returning to stable"),
         State::Stopped(Stop::Stranded(_)) => bail!("the beta data isn't back in place"),
-        State::Stopped(Stop::Busy) => bail!("another copy of Requara is returning to stable"),
     }
-    if crate::settings::config_dir().is_some_and(|d| crate::backup::locked_elsewhere(&d)) {
-        stop(Stop::Busy);
-        bail!("another copy of Requara is returning to stable");
-    }
-    Ok(())
 }
 
 /// For the return's own writes (Beta updates off, the note for the next
@@ -194,21 +168,6 @@ mod tests {
         assert!(!begin_return(), "no new return while the data is aside");
         assert!(!returning(), "quitting is allowed");
         assert_eq!(stopped(), Some(Stop::Stranded(PathBuf::from("/x"))));
-        reset();
-    }
-
-    #[test]
-    fn another_copy_returning_stops_writes_for_good() {
-        reset();
-        let data = crate::settings::config_dir().unwrap();
-        let held = crate::backup::lock(&data).unwrap();
-        assert!(check().is_err());
-        drop(held);
-        assert!(
-            check().is_err(),
-            "stays stopped after the other return ends"
-        );
-        assert_eq!(stopped(), Some(Stop::Busy));
         reset();
     }
 }

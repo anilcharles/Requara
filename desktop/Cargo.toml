@@ -27,6 +27,10 @@ url = "2"
 jiff = "1"
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
 
+# Bringing the open copy forward when a second one starts (main.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSRunningApplication"] }
+
 [dev-dependencies]
 # GPUI's headless test app (`#[gpui_kit::test]`, `TestAppContext`) for the view tests.
 gpui-kit = { version = "0.11.0", features = ["test-support"] }

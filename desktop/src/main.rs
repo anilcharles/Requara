@@ -178,16 +178,83 @@ fn recover_return() {
                 );
                 writes::stop(writes::Stop::Stranded(aside));
             }
-            backup::Recovery::Busy => {
-                eprintln!("requara: another copy is returning to stable; this one saves nothing");
-                writes::stop(writes::Stop::Busy);
-            }
         }
     }
 }
 
+/// Whether this is a screenshot run (only builds with the feature have them).
+fn screenshot_run() -> bool {
+    cfg!(feature = "screenshot") && std::env::var_os("REQUARA_SHOT").is_some()
+}
+
+/// One copy of Requara at a time: a second one would read and write the data
+/// folder while the first returns to stable. `Err` when another copy is open
+/// (its process id, when known). A screenshot run shows sample data and
+/// takes no lock, so it never touches the real folder.
+fn claim_instance() -> Result<Option<backup::Instance>, Option<u32>> {
+    if screenshot_run() {
+        return Ok(None);
+    }
+    let Some(data) = settings::config_dir() else {
+        return Ok(None);
+    };
+    // A restart (macOS) or the Windows installer may start this copy while
+    // the old one is still quitting.
+    match backup::claim(&data, std::time::Duration::from_secs(5)) {
+        Ok(backup::Claim::Ours(instance)) => Ok(Some(instance)),
+        Ok(backup::Claim::Taken(pid)) => Err(pid),
+        // The folder can't hold the lock: it can't hold a return's lock
+        // either, so no return can run in any copy.
+        Err(e) => {
+            eprintln!("requara: couldn't take the instance lock ({e:#})");
+            Ok(None)
+        }
+    }
+}
+
+/// macOS: brings the open copy to the front. False when it couldn't.
+#[cfg(target_os = "macos")]
+fn bring_forward(pid: Option<u32>) -> bool {
+    use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+    let Some(pid) = pid.and_then(|p| i32::try_from(p).ok()) else {
+        return false;
+    };
+    NSRunningApplication::runningApplicationWithProcessIdentifier(pid).is_some_and(|app| {
+        app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows)
+    })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn bring_forward(_pid: Option<u32>) -> bool {
+    false
+}
+
+/// Another copy is open: bring it forward (macOS), or say so, and quit.
+fn already_open(pid: Option<u32>) {
+    eprintln!("requara: Requara is already open; quitting this copy");
+    if bring_forward(pid) {
+        return;
+    }
+    gpui_kit::application().with_assets(AppAssets).run(|cx| {
+        gpui_kit::init(cx);
+        app::load_fonts(cx);
+        let pref = app::ThemePref::parse(settings::Settings::load().theme.as_deref());
+        app::apply_theme(pref, None, cx);
+        let _ = app::already_open::open(cx);
+    });
+}
+
 fn main() {
     log_panics();
+    #[cfg(feature = "screenshot")]
+    if std::env::var("REQUARA_SHOT_DIALOG").as_deref() == Ok("already-open") {
+        return shot_already_open();
+    }
+    // Held until the process ends.
+    let _instance = match claim_instance() {
+        Ok(instance) => instance,
+        Err(pid) => return already_open(pid),
+    };
     recover_return();
     gpui_kit::application().with_assets(AppAssets).run(|cx| {
         gpui_kit::init(cx);
@@ -272,5 +339,40 @@ fn main() {
             })
             .detach();
         }
+    });
+}
+
+/// Screenshot run of the "already open" message (REQUARA_SHOT_DIALOG=already-open).
+#[cfg(feature = "screenshot")]
+fn shot_already_open() {
+    gpui_kit::application().with_assets(AppAssets).run(|cx| {
+        gpui_kit::init(cx);
+        app::load_fonts(cx);
+        let pref = app::ThemePref::parse(std::env::var("REQUARA_SHOT_THEME").ok().as_deref());
+        app::apply_theme(pref, None, cx);
+        let Some(handle) = app::already_open::open(cx) else {
+            std::process::exit(1);
+        };
+        let path = std::env::var("REQUARA_SHOT").unwrap_or_default();
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_secs(2))
+                .await;
+            match cx.update_window(handle, |_, window, cx| {
+                let drawn = window.draw(cx);
+                let image = window.render_to_image();
+                drawn.clear(cx);
+                image
+            }) {
+                Ok(Ok(image)) => match image.save(&path) {
+                    Ok(()) => eprintln!("screenshot saved to {path}"),
+                    Err(e) => eprintln!("couldn't save the screenshot: {e}"),
+                },
+                Ok(Err(e)) => eprintln!("couldn't render the window: {e:#}"),
+                Err(e) => eprintln!("the window is gone: {e:#}"),
+            }
+            std::process::exit(0);
+        })
+        .detach();
     });
 }

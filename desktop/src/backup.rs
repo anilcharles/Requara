@@ -262,28 +262,15 @@ pub fn prune(data: &Path, running: &Version) {
     }
 }
 
-/// Held (an OS file lock on `Backups/.return.lock`) while a copy of the app
-/// restores the backup or recovers a cut-off return, so two copies never
-/// move the data at once. The OS lets go when the process ends.
+/// Held (an OS file lock on `Backups/.return.lock`) while the app restores
+/// the backup or recovers a cut-off return. Only one copy of the app runs
+/// ([`claim`]); this is the backstop should two ever share a folder.
 const LOCK: &str = ".return.lock";
 
 #[derive(Debug)]
 pub struct Lock(#[allow(dead_code)] fs::File);
 
-/// Another copy of the app holds the return lock (found with `downcast_ref`).
-#[derive(Debug)]
-pub struct Busy;
-
-impl std::fmt::Display for Busy {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("another copy of Requara is returning to stable")
-    }
-}
-
-impl std::error::Error for Busy {}
-
-/// Takes the return lock. The error is [`Busy`] when another copy of the
-/// app holds it.
+/// Takes the return lock. An error when it is held elsewhere.
 pub fn lock(data: &Path) -> Result<Lock> {
     let root = backups_dir(data);
     fs::create_dir_all(&root).with_context(|| format!("couldn't create {}", root.display()))?;
@@ -293,28 +280,74 @@ pub fn lock(data: &Path) -> Result<Lock> {
         .write(true)
         .open(root.join(LOCK))
         .context("couldn't open the return lock")?;
-    // A copy only looking ([`locked_elsewhere`]) holds it for a moment.
-    for _ in 0..10 {
+    match file.try_lock() {
+        Ok(()) => Ok(Lock(file)),
+        Err(fs::TryLockError::WouldBlock) => {
+            bail!("another copy of Requara is returning to stable")
+        }
+        Err(fs::TryLockError::Error(e)) => Err(e).context("couldn't take the return lock"),
+    }
+}
+
+/// Held by the running copy of Requara from start to exit (an OS file lock
+/// on `Backups/.instance.lock`), so no second copy reads or writes the data
+/// folder while this one returns to stable. It is in `Backups`, which a
+/// restore never moves, and holds the process id, for bringing the open copy
+/// forward.
+const INSTANCE: &str = ".instance.lock";
+
+/// This copy is the only one running while it holds this.
+#[derive(Debug)]
+pub struct Instance(#[allow(dead_code)] fs::File);
+
+#[derive(Debug)]
+pub enum Claim {
+    /// This copy runs; keep it until the process ends.
+    Ours(Instance),
+    /// Another copy is open (its process id, when the file could be read).
+    Taken(Option<u32>),
+}
+
+/// Takes the instance lock, trying for up to `wait` while another copy holds
+/// it: a restart (macOS, the Windows installer) may start the new copy while
+/// the old one is still quitting.
+pub fn claim(data: &Path, wait: std::time::Duration) -> Result<Claim> {
+    let root = backups_dir(data);
+    fs::create_dir_all(&root).with_context(|| format!("couldn't create {}", root.display()))?;
+    let path = root.join(INSTANCE);
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .context("couldn't open the instance lock")?;
+    let until = std::time::Instant::now() + wait;
+    loop {
         match file.try_lock() {
-            Ok(()) => return Ok(Lock(file)),
+            Ok(()) => break,
+            Err(fs::TryLockError::WouldBlock) if std::time::Instant::now() < until => {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
             Err(fs::TryLockError::WouldBlock) => {
-                std::thread::sleep(std::time::Duration::from_millis(20));
+                // Windows locks keep others from reading it: no process id.
+                let pid = fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|s| s.trim().parse().ok());
+                return Ok(Claim::Taken(pid));
             }
             Err(fs::TryLockError::Error(e)) => {
-                return Err(e).context("couldn't take the return lock");
+                return Err(e).context("couldn't take the instance lock");
             }
         }
     }
-    Err(Busy.into())
-}
-
-/// Whether another copy of the app (or another [`Lock`] in this one) holds
-/// the return lock. Writes nothing.
-pub fn locked_elsewhere(data: &Path) -> bool {
-    let Ok(file) = fs::File::open(backups_dir(data).join(LOCK)) else {
-        return false;
-    };
-    matches!(file.try_lock_shared(), Err(fs::TryLockError::WouldBlock))
+    use io::{Seek as _, Write as _};
+    // Only a hint for a second copy: a failure here changes nothing.
+    let _ = file
+        .set_len(0)
+        .and_then(|()| file.rewind())
+        .and_then(|()| write!(file, "{}", std::process::id()));
+    Ok(Claim::Ours(Instance(file)))
 }
 
 /// The beta data set aside by [`restore`] is in `Backups/.beta-data-<pid>`.
@@ -403,13 +436,32 @@ fn drop_aside(aside: &Path) {
 }
 
 /// Moves `aside`'s entries back into `data` and removes `aside`. Deletes
-/// nothing: an entry whose name is taken in `data` is an error, and it stays.
+/// none of the beta data. Where something has taken an entry's name in
+/// `data` since it was set aside, a `.DS_Store` there (Finder's) is dropped;
+/// anything else stays, and the beta entry comes back beside it as
+/// `<name>.beta-<pid>`.
 fn move_back(data: &Path, aside: &Path, mv: &mut Move<'_>) -> Result<()> {
+    let pid = aside
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .trim_start_matches(ASIDE)
+        .to_string();
     for entry in fs::read_dir(aside)? {
         let entry = entry?;
-        let to = data.join(entry.file_name());
+        let name = entry.file_name();
+        let mut to = data.join(&name);
         if fs::symlink_metadata(&to).is_ok() {
-            bail!("{} is in the way", to.display());
+            if name == ".DS_Store" {
+                remove(&to).with_context(|| format!("couldn't remove {}", to.display()))?;
+            } else {
+                to = free_name(data, &name, &pid);
+                eprintln!(
+                    "requara: {} is in the way; the beta copy goes back as {}",
+                    data.join(&name).display(),
+                    to.display()
+                );
+            }
         }
         mv(&entry.path(), &to).with_context(|| format!("couldn't move back {}", to.display()))?;
     }
@@ -417,6 +469,19 @@ fn move_back(data: &Path, aside: &Path, mv: &mut Move<'_>) -> Result<()> {
     fs::remove_dir(aside)?;
     let _ = fs::remove_file(state_path(aside));
     Ok(())
+}
+
+/// `<name>.beta-<pid>` in `data`, or `<name>.beta-<pid>-2` and so on when
+/// that is taken too.
+fn free_name(data: &Path, name: &std::ffi::OsStr, pid: &str) -> PathBuf {
+    let base = format!("{}.beta-{pid}", name.to_string_lossy());
+    let mut to = data.join(&base);
+    let mut n = 2;
+    while fs::symlink_metadata(&to).is_ok() {
+        to = data.join(format!("{base}-{n}"));
+        n += 1;
+    }
+    to
 }
 
 /// Removes what is in `data` now (but `Backups`): the restored, or partly
@@ -538,9 +603,6 @@ pub enum Recovery {
     Dropped(PathBuf),
     /// The beta data couldn't be put back: it is still in this folder.
     Failed(PathBuf, String),
-    /// Another copy of the app holds the return lock: it is returning to
-    /// stable, or its beta data couldn't be put back. Nothing was touched.
-    Busy,
 }
 
 /// At start, before anything reads the data: finishes or undoes a return
@@ -556,16 +618,11 @@ pub fn recover(data: &Path, running: &Version) -> Vec<Recovery> {
     let (found, states) = asides(entries);
     // Nothing to do: write nothing, not even the lock file.
     if found.is_empty() && states.is_empty() {
-        return if locked_elsewhere(data) {
-            vec![Recovery::Busy]
-        } else {
-            vec![]
-        };
+        return vec![];
     }
     // Held until every aside is dealt with.
     let _lock = match lock(data) {
         Ok(l) => l,
-        Err(e) if e.is::<Busy>() => return vec![Recovery::Busy],
         // The lock file can't be made (a read-only folder): nothing can move.
         Err(e) => {
             return found
@@ -574,7 +631,7 @@ pub fn recover(data: &Path, running: &Version) -> Vec<Recovery> {
                 .collect();
         }
     };
-    // Looked at again under the lock: another copy may have finished.
+    // Looked at again under the lock.
     let Ok(entries) = fs::read_dir(backups_dir(data)) else {
         return vec![];
     };
@@ -869,7 +926,7 @@ mod tests {
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|n| !n.starts_with(PREFIX) && n != LOCK)
+            .filter(|n| !n.starts_with(PREFIX) && n != LOCK && n != INSTANCE)
             .collect();
         names.sort();
         names
@@ -913,22 +970,78 @@ mod tests {
     }
 
     #[test]
-    fn a_return_under_way_in_another_copy_is_left_alone() {
+    fn a_second_copy_is_refused_until_the_first_quits() {
+        let d = sample();
+        let wait = std::time::Duration::from_millis(300);
+        let Claim::Ours(first) = claim(d.path(), wait).unwrap() else {
+            panic!("the first copy runs");
+        };
+        let started = std::time::Instant::now();
+        match claim(d.path(), wait).unwrap() {
+            Claim::Taken(pid) => assert_eq!(pid, Some(std::process::id())),
+            Claim::Ours(_) => panic!("a second copy must not run"),
+        }
+        assert!(started.elapsed() >= wait, "it waits before refusing");
+        drop(first);
+        assert!(matches!(claim(d.path(), wait).unwrap(), Claim::Ours(_)));
+        // Not in the data the restore moves.
+        assert!(d.path().join(BACKUPS).join(INSTANCE).is_file());
+        assert!(
+            !data_entries(d.path())
+                .unwrap()
+                .iter()
+                .any(|e| e.ends_with(INSTANCE))
+        );
+    }
+
+    #[test]
+    fn a_return_holds_the_return_lock() {
         let d = sample();
         let b = create(d.path(), &v("0.1.5"), DEC6).unwrap();
         fs::write(d.path().join("requests-v2.json"), "beta requests").unwrap();
-        // Another copy is mid-restore: it holds the lock.
-        let other = restore(d.path(), &b).unwrap();
-        assert!(locked_elsewhere(d.path()));
-        assert_eq!(recover(d.path(), &v("0.1.6-beta.1")), vec![Recovery::Busy]);
-        assert_eq!(read(&d.path().join("requests-v2.json")), "stable requests");
-        assert_eq!(leftovers(d.path()).len(), 2, "its aside is untouched");
-        // A second restore can't start either.
+        let first = restore(d.path(), &b).unwrap();
+        // A second restore can't start while it runs.
         let err = restore(d.path(), &b).unwrap_err();
-        assert!(err.is::<Busy>(), "{err:#}");
-        other.undo().unwrap();
-        assert!(!locked_elsewhere(d.path()));
+        assert!(
+            format!("{err:#}").contains("returning to stable"),
+            "{err:#}"
+        );
+        first.undo().unwrap();
         assert_eq!(read(&d.path().join("requests-v2.json")), "beta requests");
+        assert!(recover(d.path(), &v("0.1.6-beta.1")).is_empty());
+    }
+
+    #[test]
+    fn an_entry_in_the_way_doesnt_block_putting_the_beta_data_back() {
+        let d = sample();
+        create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        // A crash while setting aside; since then Finder wrote a .DS_Store
+        // and something wrote a requests file.
+        let aside = d.path().join(BACKUPS).join(".beta-data-4242");
+        fs::create_dir(&aside).unwrap();
+        fs::write(d.path().join(".DS_Store"), "beta finder").unwrap();
+        fs::rename(d.path().join(".DS_Store"), aside.join(".DS_Store")).unwrap();
+        fs::rename(
+            d.path().join("requests-v2.json"),
+            aside.join("requests-v2.json"),
+        )
+        .unwrap();
+        fs::write(d.path().join(".DS_Store"), "new finder").unwrap();
+        fs::write(d.path().join("requests-v2.json"), "newcomer").unwrap();
+        fs::write(d.path().join("requests-v2.json.beta-4242"), "older").unwrap();
+        let r = recover(d.path(), &v("0.1.6-beta.1"));
+        assert_eq!(r, vec![Recovery::PutBack(aside.clone())]);
+        assert_eq!(read(&d.path().join(".DS_Store")), "beta finder");
+        assert_eq!(read(&d.path().join("requests-v2.json")), "newcomer");
+        assert_eq!(read(&d.path().join("requests-v2.json.beta-4242")), "older");
+        assert_eq!(
+            read(&d.path().join("requests-v2.json.beta-4242-2")),
+            "stable requests",
+            "the beta copy is kept beside it"
+        );
+        assert!(!aside.exists());
+        assert!(leftovers(d.path()).is_empty());
+        // The next start has nothing to do.
         assert!(recover(d.path(), &v("0.1.6-beta.1")).is_empty());
     }
 

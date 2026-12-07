@@ -6153,6 +6153,7 @@ dependencies = [
  "jiff",
  "keyring",
  "md-5",
+ "objc2-app-kit 0.3.2",
  "open",
  "rand 0.9.5",
  "reqwest",
