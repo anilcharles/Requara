@@ -44,6 +44,12 @@ use style::px;
 use style::*;
 pub use style::{ThemePref, apply_theme, load_fonts};
 
+/// The smallest window the app allows (main.rs). Layout tests check the
+/// screens fit it. Note: design/redesign/ux.md asks for 1180 (tokens.rs
+/// `WINDOW_MIN_W`); the app has always allowed 960.
+pub const MIN_WINDOW_W: f32 = 960.;
+pub const MIN_WINDOW_H: f32 = 600.;
+
 actions!(
     requara,
     [
@@ -6455,7 +6461,8 @@ mod tests {
     }
 
     /// At the default window size and at the smallest one the app allows (main.rs).
-    const WINDOW_SIZES: [(f32, f32); 2] = [(1440., 900.), (960., 600.)];
+    const WINDOW_SIZES: [(f32, f32); 2] =
+        [(1440., 900.), (super::MIN_WINDOW_W, super::MIN_WINDOW_H)];
 
     #[gpui::test]
     fn a_long_workspace_menu_stays_in_the_window_and_scrolls_to_every_workspace(
