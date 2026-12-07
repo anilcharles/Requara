@@ -1,8 +1,6 @@
 //! The organization pages, laid out like the web app's: APIs, History,
 //! Environments and Mock servers.
 
-use gpui_kit::component::switch::Switch;
-
 use super::*;
 use crate::api::{ApiList, HistoryItem, Mock, MockCall, Variable, VariableInput};
 use crate::time;
@@ -1212,144 +1210,171 @@ impl RequaraApp {
     }
 
     pub(super) fn render_mocks(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let keys: Vec<String> = match &self.pages.mocks {
+            Load::Ready(ms) => ms.iter().map(|m| format!("mock-{}", m.id)).collect(),
+            _ => vec![],
+        };
+        let handles: HashMap<String, FocusHandle> = keys
+            .into_iter()
+            .map(|k| {
+                let h = self.switch_focus(&k, cx);
+                (k, h)
+            })
+            .collect();
+        let pl = pal(cx);
         let t = cx.theme();
         let (muted, border) = (t.muted_foreground, t.border);
         let p = &self.pages;
 
-        let cards: AnyElement = match &p.mocks {
-            Load::Ready(m) if m.is_empty() => div()
-                .py_10()
-                .text_center()
-                .text_sm()
-                .text_color(muted)
-                .child("No mock servers yet")
-                .into_any_element(),
-            Load::Ready(mocks) => h_flex()
-                .flex_wrap()
-                .items_start()
-                .gap_4()
-                .children(mocks.iter().map(|m| {
-                    let id = m.id.clone();
-                    let faded = if m.enabled { t.foreground } else { muted };
-                    let stat = |label: &'static str, value: String| {
-                        v_flex()
-                            .flex_1()
-                            .child(div().text_xs().text_color(muted).child(label))
-                            .child(
-                                div()
-                                    .text_lg()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(faded)
-                                    .child(value),
-                            )
-                    };
-                    v_flex()
-                        .w(px(360.))
-                        .p_5()
-                        .gap_3p5()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(border)
-                        .child(
-                            h_flex()
-                                .items_start()
-                                .gap_2()
-                                .child(
-                                    v_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(
-                                            div()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .truncate()
-                                                .child(m.name.clone()),
-                                        )
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .text_color(muted)
-                                                .child(format!("{} {}", m.api_name, m.api_version)),
-                                        ),
-                                )
-                                .child(
-                                    Switch::new(SharedString::from(format!("mock-{}", m.id)))
-                                        .checked(m.enabled)
-                                        .on_click(cx.listener(move |this, on: &bool, _, cx| {
-                                            this.toggle_mock(id.clone(), *on, cx)
-                                        })),
-                                ),
-                        )
-                        .child({
-                            let url = m.url.clone();
-                            h_flex()
-                                .px_2p5()
-                                .py_1p5()
-                                .gap_2()
-                                .rounded_md()
-                                .border_1()
-                                .border_color(border)
-                                .bg(t.muted)
+        let cards: AnyElement =
+            match &p.mocks {
+                Load::Ready(m) if m.is_empty() => div()
+                    .py_10()
+                    .text_center()
+                    .text_sm()
+                    .text_color(muted)
+                    .child("No mock servers yet")
+                    .into_any_element(),
+                Load::Ready(mocks) => h_flex()
+                    .flex_wrap()
+                    .items_start()
+                    .gap_4()
+                    .children(mocks.iter().map(|m| {
+                        let id = m.id.clone();
+                        let faded = if m.enabled { t.foreground } else { muted };
+                        let stat = |label: &'static str, value: String| {
+                            v_flex()
+                                .flex_1()
+                                .child(div().text_xs().text_color(muted).child(label))
                                 .child(
                                     div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_xs()
-                                        .font_family(MONO)
+                                        .text_lg()
+                                        .font_weight(FontWeight::SEMIBOLD)
                                         .text_color(faded)
-                                        .child(
-                                            m.url
-                                                .trim_start_matches("https://")
-                                                .trim_start_matches("http://")
-                                                .to_string(),
-                                        ),
+                                        .child(value),
                                 )
-                                .child(
-                                    Button::new(SharedString::from(format!("copy-{}", m.id)))
-                                        .ghost()
-                                        .xsmall()
-                                        .label("Copy")
-                                        .on_click(move |_, _, cx| {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                url.clone(),
-                                            ))
-                                        }),
-                                )
-                        })
-                        .child(
-                            h_flex()
-                                .child(stat("Calls today", m.calls_today.to_string()))
-                                .child(stat(
-                                    "Added latency",
-                                    if m.latency_ms > 0 {
-                                        format!("{} ms", m.latency_ms)
+                        };
+                        v_flex()
+                            .w(px(360.))
+                            .p_5()
+                            .gap_3p5()
+                            .rounded_lg()
+                            .border_1()
+                            .border_color(border)
+                            .child(
+                                h_flex()
+                                    .items_start()
+                                    .gap_2()
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(
+                                                div()
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .truncate()
+                                                    .child(m.name.clone()),
+                                            )
+                                            .child(div().text_sm().text_color(muted).child(
+                                                format!("{} {}", m.api_name, m.api_version),
+                                            )),
+                                    )
+                                    .child({
+                                        let key = format!("mock-{}", m.id);
+                                        let on = m.enabled;
+                                        let id2 = id.clone();
+                                        switch(
+                                            SharedString::from(key.clone()),
+                                            format!("Enable {}", m.name),
+                                            on,
+                                            &handles[&key],
+                                            pl.canvas,
+                                            &pl,
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.toggle_mock(id.clone(), !on, cx)
+                                        }))
+                                        .on_key_down(
+                                            cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                                                if switch_key(e.keystroke.key.as_str()) {
+                                                    cx.stop_propagation();
+                                                    this.toggle_mock(id2.clone(), !on, cx)
+                                                }
+                                            }),
+                                        )
+                                    }),
+                            )
+                            .child({
+                                let url = m.url.clone();
+                                h_flex()
+                                    .px_2p5()
+                                    .py_1p5()
+                                    .gap_2()
+                                    .rounded_md()
+                                    .border_1()
+                                    .border_color(border)
+                                    .bg(t.muted)
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_xs()
+                                            .font_family(MONO)
+                                            .text_color(faded)
+                                            .child(
+                                                m.url
+                                                    .trim_start_matches("https://")
+                                                    .trim_start_matches("http://")
+                                                    .to_string(),
+                                            ),
+                                    )
+                                    .child(
+                                        Button::new(SharedString::from(format!("copy-{}", m.id)))
+                                            .ghost()
+                                            .xsmall()
+                                            .label("Copy")
+                                            .on_click(move |_, _, cx| {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    url.clone(),
+                                                ))
+                                            }),
+                                    )
+                            })
+                            .child(
+                                h_flex()
+                                    .child(stat("Calls today", m.calls_today.to_string()))
+                                    .child(stat(
+                                        "Added latency",
+                                        if m.latency_ms > 0 {
+                                            format!("{} ms", m.latency_ms)
+                                        } else {
+                                            "—".into()
+                                        },
+                                    ))
+                                    .child(stat("Error injection", format!("{}%", m.error_rate))),
+                            )
+                            .child(
+                                h_flex()
+                                    .gap_2()
+                                    .child(dot(
+                                        if m.enabled {
+                                            rgb(0x52C41A).into()
+                                        } else {
+                                            rgb(0xBFBFBF).into()
+                                        },
+                                        6.,
+                                    ))
+                                    .child(div().text_sm().text_color(muted).child(if m.enabled {
+                                        "Running"
                                     } else {
-                                        "—".into()
-                                    },
-                                ))
-                                .child(stat("Error injection", format!("{}%", m.error_rate))),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .child(dot(
-                                    if m.enabled {
-                                        rgb(0x52C41A).into()
-                                    } else {
-                                        rgb(0xBFBFBF).into()
-                                    },
-                                    6.,
-                                ))
-                                .child(div().text_sm().text_color(muted).child(if m.enabled {
-                                    "Running"
-                                } else {
-                                    "Stopped"
-                                })),
-                        )
-                }))
-                .into_any_element(),
-            other => status(other, "Loading mock servers…", muted, t.danger).into_any_element(),
-        };
+                                        "Stopped"
+                                    })),
+                            )
+                    }))
+                    .into_any_element(),
+                other => status(other, "Loading mock servers…", muted, t.danger).into_any_element(),
+            };
 
         let calls: AnyElement = match &p.mock_calls {
             Load::Ready(c) if c.is_empty() => div()

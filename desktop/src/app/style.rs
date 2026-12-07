@@ -984,13 +984,44 @@ pub fn checkbox(id: impl Into<ElementId>, checked: bool, p: &Pal) -> Stateful<Di
 /// says "switch", its `label` and on/off to screen readers. The caller adds
 /// the click and the Space/Enter key (see [`switch_key`]).
 pub fn switch(
-    id: &'static str,
-    label: &'static str,
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
     on: bool,
     handle: &FocusHandle,
     surface: Hsla,
     p: &Pal,
 ) -> Stateful<Div> {
+    switch_sized(id, label, on, handle, surface, p, false)
+}
+
+/// The small [`switch`] (`.rq-switch--sm`): 26×16 with a 10 px knob, for
+/// dense table rows.
+pub fn switch_small(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    handle: &FocusHandle,
+    surface: Hsla,
+    p: &Pal,
+) -> Stateful<Div> {
+    switch_sized(id, label, on, handle, surface, p, true)
+}
+
+fn switch_sized(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    on: bool,
+    handle: &FocusHandle,
+    surface: Hsla,
+    p: &Pal,
+    small: bool,
+) -> Stateful<Div> {
+    // Width, height and knob; the knob travels width - knob - 2 × (border + inset).
+    let (w, h, k) = if small {
+        (26., 16., 10.)
+    } else {
+        (30., 18., 12.)
+    };
     let (border, track, knob) = if on {
         (p.accent, p.accent, gpui_kit::white())
     } else {
@@ -999,9 +1030,9 @@ pub fn switch(
     let el = div()
         .id(id)
         .flex_none()
-        .w(px(30.))
-        .h(px(18.))
-        .rounded(px(9.))
+        .w(px(w))
+        .h(px(h))
+        .rounded(px(h / 2.))
         .border_1()
         .border_color(border)
         .bg(track)
@@ -1015,8 +1046,8 @@ pub fn switch(
                 .absolute()
                 // Inset 2 inside the 1 px border.
                 .top(px(2.))
-                .left(px(if on { 14. } else { 2. }))
-                .size(px(12.))
+                .left(px(if on { w - k - 4. } else { 2. }))
+                .size(px(k))
                 .rounded_full()
                 .bg(knob),
         );

@@ -1639,6 +1639,17 @@ impl RequaraApp {
     }
 
     pub(super) fn render_monitors(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let keys: Vec<String> = match &self.extras.monitors {
+            Load::Ready(ms) => ms.iter().map(|m| format!("en-{}", m.id)).collect(),
+            _ => vec![],
+        };
+        let handles: HashMap<String, FocusHandle> = keys
+            .into_iter()
+            .map(|k| {
+                let h = self.switch_focus(&k, cx);
+                (k, h)
+            })
+            .collect();
         let p = pal(cx);
         let table: AnyElement = match &self.extras.monitors {
             Load::Ready(ms) if ms.is_empty() => v_flex()
@@ -1787,14 +1798,35 @@ impl RequaraApp {
                                             }),
                                         ),
                                     )
-                                    .child(
-                                        Switch::new(SharedString::from(format!("en-{}", m.id)))
-                                            .small()
-                                            .checked(m.enabled)
-                                            .on_click(cx.listener(move |this, _: &bool, _, cx| {
-                                                this.monitor_action(id2.clone(), "toggle", en, cx)
-                                            })),
-                                    )
+                                    .child({
+                                        let key = format!("en-{}", m.id);
+                                        let id4 = id2.clone();
+                                        switch_small(
+                                            SharedString::from(key.clone()),
+                                            format!("Enable {}", m.name),
+                                            en,
+                                            &handles[&key],
+                                            p.canvas,
+                                            &p,
+                                        )
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            cx.stop_propagation();
+                                            this.monitor_action(id2.clone(), "toggle", en, cx)
+                                        }))
+                                        .on_key_down(
+                                            cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                                                if switch_key(e.keystroke.key.as_str()) {
+                                                    cx.stop_propagation();
+                                                    this.monitor_action(
+                                                        id4.clone(),
+                                                        "toggle",
+                                                        en,
+                                                        cx,
+                                                    )
+                                                }
+                                            }),
+                                        )
+                                    })
                                     .child(
                                         btn(
                                             SharedString::from(format!("del-{}", m.id)),
