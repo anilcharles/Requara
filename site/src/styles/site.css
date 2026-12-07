@@ -207,6 +207,7 @@ table.cat{grid-column:1/-1;width:100%;border-collapse:collapse;margin-top:48px;f
 .dmain th{text-align:left;font:600 12px var(--sans);color:var(--mute);padding:0 14px 8px 0;border-bottom:1px solid var(--rule)}
 .dmain td{padding:10px 14px 10px 0;border-bottom:1px solid var(--line);color:var(--dim);vertical-align:top}
 .dmain td:first-child{color:var(--text);font-weight:600;white-space:nowrap}
+.dmain td:first-child code{overflow-wrap:normal}
 .callout{border-left:2px solid var(--accent);background:var(--soft);padding:12px 16px;margin:16px 0 22px;font-size:14px;color:var(--dim)}
 .callout b{color:var(--text)}
 .dside{grid-column:10/13;position:sticky;top:56px;align-self:start}
