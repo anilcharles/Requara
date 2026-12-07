@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
@@ -716,15 +715,6 @@ func (s *Server) auditScriptVars(ctx context.Context, p *Principal, target, id s
 		e.Outcome = "failure"
 	}
 	s.audit(ctx, nil, p, e)
-}
-
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // storeCollectionVars stores a send's pm.collectionVariables changes and

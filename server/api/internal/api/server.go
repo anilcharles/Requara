@@ -363,9 +363,14 @@ func isMCP(r *http.Request) bool {
 }
 
 // noWorkspaceOK lists the calls that work before someone belongs to a
-// workspace: who am I, and creating or listing workspaces.
+// workspace: who am I, my own preferences, and creating or listing
+// workspaces.
 func noWorkspaceOK(r *http.Request) bool {
-	return r.URL.Path == "/api/me" || r.URL.Path == "/api/workspaces" || r.URL.Path == "/api/instance"
+	switch r.URL.Path {
+	case "/api/me", "/api/me/preferences", "/api/workspaces", "/api/instance":
+		return true
+	}
+	return false
 }
 
 // authenticate lets in people (and their API keys) and picks the workspace

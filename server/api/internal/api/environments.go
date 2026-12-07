@@ -340,9 +340,32 @@ func isForeignKeyViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }
 
-// patchVariables sets and removes single variables in one transaction, so
-// variables it doesn't name (and edits made meanwhile) stay as they are.
-// Body: {"set": {k: v}, "secrets": {k: v}, "remove": [k]}.
+// patchVariables changes single variables in one transaction, so variables
+// it doesn't name (and edits made meanwhile) stay as they are. Every field of
+// the body is optional:
+//
+//	{"set": {k: v}, "secrets": {k: v}, "script": {k: v},
+//	 "remove": [k], "rename": {old: new}, "enabled": {k: bool}}
+//
+// set, secrets and script write a value of kind default, secret and script;
+// a key may appear in only one of them. A new variable is enabled and goes
+// last; an existing one keeps its enabled flag and its place. A secrets
+// entry with an empty value keeps an existing secret's ciphertext; for any
+// other key it is a 400 (a secret with nothing in it).
+//
+// rename changes a key in place and keeps its value or ciphertext, kind,
+// enabled flag and place. The renames apply together, so their order
+// doesn't matter: swaps ({a: b, b: a}) and chains ({a: b, b: c}) work. An
+// old key that doesn't exist is skipped (someone may have removed it
+// meanwhile). A new key is a 409, and nothing in the patch is applied, when
+// it names a variable that stays (one not removed or renamed away) or when
+// two renames share it. enabled turns the named variables on or off; keys
+// that don't exist are skipped.
+//
+// The steps run in this order: remove, rename, set/secrets/script, enabled,
+// so one patch can rename a key and then set it under its new name. The
+// answer is the full list, as GET returns it.
+
 func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	if !requireEdit(w, p) {
@@ -357,31 +380,41 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Set     map[string]string `json:"set"`
 		Secrets map[string]string `json:"secrets"`
+		Script  map[string]string `json:"script"`
 		Remove  []string          `json:"remove"`
+		Rename  map[string]string `json:"rename"`
+		Enabled map[string]bool   `json:"enabled"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	type change struct{ key, value, ct, kind string }
+	// keep marks an empty secrets entry: keep the stored ciphertext.
+	type change struct {
+		key, value, ct, kind string
+		keep                 bool
+	}
 	var changes []change
+	seen := map[string]bool{}
 	for _, group := range []struct {
 		m    map[string]string
 		kind string
-	}{{in.Set, "default"}, {in.Secrets, "secret"}} {
-		keys := make([]string, 0, len(group.m))
-		for k := range group.m {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		for _, k := range keys {
+	}{{in.Set, "default"}, {in.Secrets, "secret"}, {in.Script, "script"}} {
+		for _, k := range sortedKeys(group.m) {
 			key := strings.TrimSpace(k)
 			if key == "" {
 				httpError(w, http.StatusBadRequest, "A variable needs a key")
 				return
 			}
+			if seen[key] {
+				httpError(w, http.StatusBadRequest, "Variable "+key+" appears twice")
+				return
+			}
+			seen[key] = true
 			c := change{key: key, value: group.m[k], kind: group.kind}
 			if c.kind == "secret" {
-				if c.value != "" {
+				if c.value == "" {
+					c.keep = true
+				} else {
 					ct, err := s.bao.Encrypt(ctx, transitKey(p.WorkspaceID), c.value)
 					if err != nil {
 						serverError(w, err)
@@ -393,6 +426,30 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 			}
 			changes = append(changes, c)
 		}
+	}
+	var renames []varRename
+	renamedFrom := map[string]bool{}
+	renamedTo := map[string]string{} // new key -> old key
+	for _, k := range sortedKeys(in.Rename) {
+		from, to := strings.TrimSpace(k), strings.TrimSpace(in.Rename[k])
+		if from == "" || to == "" {
+			httpError(w, http.StatusBadRequest, "A variable needs a key")
+			return
+		}
+		if from == to {
+			continue
+		}
+		if renamedFrom[from] {
+			httpError(w, http.StatusBadRequest, "Variable "+from+" appears twice")
+			return
+		}
+		if other, ok := renamedTo[to]; ok {
+			httpError(w, http.StatusConflict, "Variables "+other+" and "+from+" can't both be renamed to "+to)
+			return
+		}
+		renamedFrom[from] = true
+		renamedTo[to] = from
+		renames = append(renames, varRename{from, to})
 	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -411,7 +468,29 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if len(renames) > 0 {
+		if status, msg, err := renameVariables(ctx, tx, id, renames); err != nil {
+			serverError(w, err)
+			return
+		} else if status != 0 {
+			httpError(w, status, msg)
+			return
+		}
+	}
 	for _, c := range changes {
+		if c.keep {
+			var kind string
+			err := tx.QueryRow(ctx, `SELECT kind FROM env_vars WHERE env_id::text=$1 AND key=$2`, id, c.key).Scan(&kind)
+			if err != nil && !notFound(err) {
+				serverError(w, err)
+				return
+			}
+			if kind != "secret" {
+				httpError(w, http.StatusBadRequest, "Give the secret "+c.key+" a value")
+				return
+			}
+			continue // an existing secret: its ciphertext stays
+		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO env_vars (env_id, key, value, ciphertext, kind, enabled, sort)
 			VALUES ($1::uuid, $2, $3, $4, $5, true,
@@ -423,11 +502,90 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	for _, k := range sortedKeys(in.Enabled) {
+		if _, err := tx.Exec(ctx, `UPDATE env_vars SET enabled=$3, updated_at=now() WHERE env_id::text=$1 AND key=$2`,
+			id, strings.TrimSpace(k), in.Enabled[k]); err != nil {
+			serverError(w, err)
+			return
+		}
+	}
 	if err := tx.Commit(ctx); err != nil {
 		serverError(w, err)
 		return
 	}
 	s.listVariables(w, r)
+}
+
+// varRename is one entry of a variables patch's rename map.
+type varRename struct{ from, to string }
+
+// renameVariables applies renames together inside tx, after the patch's
+// removes. It checks every new key first: a 409 (status and message) when a
+// new key names a variable that stays, i.e. one not renamed away. Then it
+// moves each renamed row to a temporary key made from its id and from there
+// to its new key, so swaps and chains don't trip the unique key one row at
+// a time. Old keys that don't exist are skipped.
+func renameVariables(ctx context.Context, tx pgx.Tx, envID string, renames []varRename) (int, string, error) {
+	rows, err := tx.Query(ctx, `SELECT id::text, key FROM env_vars WHERE env_id::text=$1`, envID)
+	if err != nil {
+		return 0, "", err
+	}
+	rowID := map[string]string{} // key -> row id
+	for rows.Next() {
+		var rid, key string
+		if err := rows.Scan(&rid, &key); err != nil {
+			rows.Close()
+			return 0, "", err
+		}
+		rowID[key] = rid
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, "", err
+	}
+	var apply []varRename
+	away := map[string]bool{}
+	for _, rn := range renames {
+		if _, ok := rowID[rn.from]; ok {
+			apply = append(apply, rn)
+			away[rn.from] = true
+		}
+	}
+	for _, rn := range apply {
+		if _, taken := rowID[rn.to]; taken && !away[rn.to] {
+			return http.StatusConflict, "A variable named " + rn.to + " already exists", nil
+		}
+	}
+	if len(apply) == 0 {
+		return 0, "", nil
+	}
+	ids := make([]string, len(apply))
+	for i, rn := range apply {
+		ids[i] = rowID[rn.from]
+	}
+	if _, err := tx.Exec(ctx, `UPDATE env_vars SET key='requara-rename:'||id::text WHERE id::text = ANY($1)`, ids); err != nil {
+		return 0, "", err
+	}
+	for i, rn := range apply {
+		_, err := tx.Exec(ctx, `UPDATE env_vars SET key=$2, updated_at=now() WHERE id::text=$1`, ids[i], rn.to)
+		if isUniqueViolation(err) {
+			return http.StatusConflict, "A variable named " + rn.to + " already exists", nil
+		}
+		if err != nil {
+			return 0, "", err
+		}
+	}
+	return 0, "", nil
+}
+
+// sortedKeys is m's keys in order, so a patch applies the same way each time.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // deleteEnvironment deletes an environment and its variables. Globals stay.
