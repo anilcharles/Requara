@@ -18,6 +18,7 @@ mod sigauth;
 mod testutil;
 mod time;
 mod update;
+mod varpatch;
 mod writes;
 
 use gpui_kit::*;

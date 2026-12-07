@@ -4,8 +4,9 @@
 use gpui_kit::component::switch::Switch;
 
 use super::*;
-use crate::api::{ApiList, HistoryItem, Mock, MockCall, Variable, VariableInput};
+use crate::api::{ApiList, HistoryItem, Mock, MockCall, Variable, is_conflict};
 use crate::time;
+use crate::varpatch::{VarEdit, VariablesPatch, variables_patch};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sort {
@@ -14,15 +15,23 @@ enum Sort {
     Traffic,
 }
 
+/// Screenshot mode: an environment to open and an edit to save in it.
+#[cfg(feature = "screenshot")]
+pub(super) struct ShotEnv {
+    pub(super) name: String,
+    pub(super) edit: Option<(String, String)>,
+    pub(super) go: bool,
+}
+
 /// One editable row of an environment's variables.
 struct VarRow {
+    /// The variable this row was loaded from; none for a row added since.
+    id: Option<String>,
     key: Entity<InputState>,
     value: Entity<InputState>,
     /// default | secret | script
     kind: String,
     enabled: bool,
-    /// A stored secret nobody has retyped: the server keeps its value.
-    keep: bool,
 }
 
 pub(super) struct Pages {
@@ -50,6 +59,11 @@ pub(super) struct Pages {
     env_notice: Option<String>,
     new_env: Entity<InputState>,
     env_subs: Vec<Subscription>,
+    /// Screenshot mode (REQUARA_SHOT_ENV, REQUARA_SHOT_ENV_EDIT): the
+    /// environment to open by name, and a `key=value` edit to make and save
+    /// once `go` is set, as typing in the row and clicking Save would.
+    #[cfg(feature = "screenshot")]
+    pub(super) shot_env: Option<ShotEnv>,
 
     // Mock servers
     pub(super) mocks: Load<Vec<Mock>>,
@@ -81,6 +95,8 @@ impl Pages {
             env_notice: None,
             new_env: text_input("New environment name, e.g. QA", "", subs, window, cx),
             env_subs: vec![],
+            #[cfg(feature = "screenshot")]
+            shot_env: None,
             mocks: Load::Idle,
             mock_calls: Load::Idle,
         }
@@ -131,6 +147,7 @@ fn var_row(
     });
     subs.push(cx.subscribe(&input, |_, _, _: &InputEvent, cx| cx.notify()));
     VarRow {
+        id: v.id.clone(),
         key: text_input("Add variable", &v.key, subs, window, cx),
         value: input,
         kind: if v.kind.is_empty() {
@@ -139,45 +156,26 @@ fn var_row(
             v.kind.clone()
         },
         enabled: v.enabled,
-        keep,
     }
 }
 
-/// What saving would send, and what the server has: equal means no edits.
-fn payload(rows: &[VarRow], cx: &App) -> Vec<VariableInput> {
+/// The rows as they are now, for working out what changed.
+fn edits(rows: &[VarRow], cx: &App) -> Vec<VarEdit> {
     rows.iter()
-        .filter_map(|r| {
-            let key = r.key.read(cx).value().trim().to_string();
-            let typed = r.value.read(cx).value().to_string();
-            (!key.is_empty()).then(|| VariableInput {
-                key,
-                keep: r.kind == "secret" && r.keep && typed.is_empty(),
-                value: typed,
-                kind: r.kind.clone(),
-                enabled: r.enabled,
-            })
+        .map(|r| VarEdit {
+            id: r.id.clone(),
+            key: r.key.read(cx).value().to_string(),
+            value: r.value.read(cx).value().to_string(),
+            kind: r.kind.clone(),
+            enabled: r.enabled,
         })
         .collect()
 }
 
-fn baseline(vars: &[Variable]) -> Vec<VariableInput> {
-    vars.iter()
-        .map(|v| VariableInput {
-            key: v.key.clone(),
-            value: if v.kind == "secret" {
-                String::new()
-            } else {
-                v.value.clone()
-            },
-            kind: if v.kind.is_empty() {
-                "default".into()
-            } else {
-                v.kind.clone()
-            },
-            enabled: v.enabled,
-            keep: v.kind == "secret" && v.has_value,
-        })
-        .collect()
+/// What saving would send: only what differs from `vars`, the list the rows
+/// were loaded from. Two rows with the same name are an error.
+fn patch(vars: &[Variable], rows: &[VarRow], cx: &App) -> Result<VariablesPatch, String> {
+    variables_patch(vars, &edits(rows, cx))
 }
 
 impl RequaraApp {
@@ -239,6 +237,8 @@ impl RequaraApp {
         {
             self.select_env(id, cx);
         }
+        #[cfg(feature = "screenshot")]
+        self.shot_env_step(window, cx);
         let p = &mut self.pages;
         if p.env_rows.is_none()
             && let Load::Ready(vars) = &p.env_vars
@@ -257,6 +257,7 @@ impl RequaraApp {
                 .is_none_or(|r| !r.key.read(cx).value().is_empty())
         {
             let blank = Variable {
+                id: None,
                 key: String::new(),
                 value: String::new(),
                 kind: "default".into(),
@@ -832,6 +833,41 @@ impl RequaraApp {
 
     // ----- Environments -----
 
+    /// Screenshot mode: opens REQUARA_SHOT_ENV and, once told to, types
+    /// REQUARA_SHOT_ENV_EDIT's value into that row and saves.
+    #[cfg(feature = "screenshot")]
+    fn shot_env_step(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(shot) = &self.pages.shot_env else {
+            return;
+        };
+        let Some(id) = self
+            .envs
+            .ready()
+            .and_then(|e| e.items.iter().find(|e| e.name == shot.name))
+            .map(|e| e.id.clone())
+        else {
+            return;
+        };
+        if self.pages.env_selected.as_deref() != Some(id.as_str()) {
+            self.select_env(id, cx);
+            return;
+        }
+        if !shot.go {
+            return;
+        }
+        let Some(rows) = &self.pages.env_rows else {
+            return;
+        };
+        if let Some((key, value)) = &shot.edit
+            && let Some(row) = rows.iter().find(|r| r.key.read(cx).value() == key.as_str())
+        {
+            let value = value.clone();
+            row.value.update(cx, |s, cx| s.set_value(value, window, cx));
+        }
+        self.pages.shot_env = None;
+        self.save_env(cx);
+    }
+
     fn select_env(&mut self, id: String, cx: &mut Context<Self>) {
         self.pages.env_selected = Some(id.clone());
         self.pages.env_vars = Load::Loading;
@@ -854,15 +890,39 @@ impl RequaraApp {
     }
 
     fn save_env(&mut self, cx: &mut Context<Self>) {
-        let (Some(id), Some(rows)) = (self.pages.env_selected.clone(), &self.pages.env_rows) else {
+        let (Some(id), Some(rows), Load::Ready(vars)) = (
+            self.pages.env_selected.clone(),
+            &self.pages.env_rows,
+            &self.pages.env_vars,
+        ) else {
             return;
         };
-        let body = payload(rows, cx);
+        let body = match patch(vars, rows, cx) {
+            Ok(p) if p.is_empty() => return,
+            Ok(p) => p,
+            Err(e) => {
+                self.pages.env_notice = Some(format!("Couldn't save: {e}"));
+                cx.notify();
+                return;
+            }
+        };
         self.pages.env_saving = true;
         self.pages.env_notice = None;
         self.fetch(
             cx,
-            move |c| c.save_variables(&id, &body),
+            move |c| {
+                c.patch_variables(&id, &body).map_err(|e| {
+                    // A rename onto a name someone else has since taken; your
+                    // edits stay on screen. The web's wording.
+                    if is_conflict(&e) {
+                        anyhow::anyhow!(
+                            "{e}. Someone may have added it meanwhile: choose another name and save again."
+                        )
+                    } else {
+                        e
+                    }
+                })
+            },
             |this, r| {
                 this.pages.env_saving = false;
                 match r {
@@ -971,7 +1031,7 @@ impl RequaraApp {
 
         let table: AnyElement = match (&p.env_rows, &p.env_vars, selected) {
             (Some(rows), Load::Ready(vars), Some(env)) => {
-                let dirty = payload(rows, cx) != baseline(vars);
+                let dirty = !matches!(patch(vars, rows, cx), Ok(p) if p.is_empty());
                 let last = rows.len().saturating_sub(1);
                 let head = h_flex()
                     .h(px(40.))
@@ -1073,7 +1133,6 @@ impl RequaraApp {
                                                 _ => "default",
                                             }
                                             .to_string();
-                                            r.keep = false;
                                             let secret = r.kind == "secret";
                                             r.value.update(cx, |s, cx| {
                                                 s.set_masked(secret, window, cx)
