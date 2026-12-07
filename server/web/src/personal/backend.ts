@@ -666,7 +666,8 @@ const routes: Route[] = [
         mocks: mockSpecs(),
         agent: agentSettings(),
       });
-      saveCookies(out.result?.cookies);
+      // The jar keeps the real values; result.cookies has secrets masked.
+      saveCookies(out.jarCookies);
       const res = out.result;
       if (res.error && !res.status && !String(res.url).startsWith(MOCK_BASE) && !agentSettings()) {
         res.error +=
