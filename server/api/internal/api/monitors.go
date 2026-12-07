@@ -193,11 +193,12 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 	if in.Notify != nil {
 		notify = *in.Notify
 	}
+	enabled := in.Enabled == nil || *in.Enabled
 	var id string
 	if err := s.db.QueryRow(r.Context(), `
-		INSERT INTO monitors (workspace_id, name, target, environment_id, interval_min, notify, created_by, next_run_at)
-		VALUES ($1,$2,$3,$4::uuid,$5,$6,$7, now()) RETURNING id::text`,
-		p.WorkspaceID, name, *in.Target, in.EnvironmentID, interval, notify, p.UserID).Scan(&id); err != nil {
+		INSERT INTO monitors (workspace_id, name, target, environment_id, interval_min, notify, created_by, enabled, next_run_at)
+		VALUES ($1,$2,$3,$4::uuid,$5,$6,$7,$8, now()) RETURNING id::text`,
+		p.WorkspaceID, name, *in.Target, in.EnvironmentID, interval, notify, p.UserID, enabled).Scan(&id); err != nil {
 		httpError(w, http.StatusBadRequest, "Couldn't create the monitor: "+err.Error())
 		return
 	}
