@@ -182,8 +182,10 @@ jobs:
 
   # ---------- server: requara-cli binaries, built from the same tag ----------
   # Five platforms, pure Go (CGO off), so one Mac builds them all. The files
-  # have no version in their names, so the docs can link to
-  # .../releases/latest/download/requara-cli-<os>-<arch>.tar.gz (Windows: .zip).
+  # have no version in their names. Don't link them via releases/latest/download:
+  # "latest" is often a desktop release, which has none. The server redirects
+  # /api/downloads/<file> to releases/download/server-v<its version>/<file>
+  # (server/api/internal/api/downloads.go); keep the file names in step with it.
   server-cli:
     needs: release-please
     if: needs.release-please.outputs.server == 'true'
