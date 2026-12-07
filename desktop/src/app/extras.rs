@@ -51,6 +51,29 @@ const INTERVALS: [(i64, &str); 6] = [
     (10080, "Every week"),
 ];
 
+/// Monitors table columns, in the web page's order, with their share of the
+/// width left after the actions column. Every column can shrink to nothing,
+/// so the table never overflows its pane; text truncates with an ellipsis.
+const MONITOR_COLS: [(&str, f32); 5] = [
+    ("Monitor", 2.2),
+    ("Collection", 1.6),
+    ("Schedule", 1.2),
+    ("Last run", 1.7),
+    ("Next run", 1.2),
+];
+
+/// Width of the Run now / switch / Delete column (fits "Running…").
+const MONITOR_ACTIONS_W: f32 = 176.;
+
+/// Applies column `i` of [`MONITOR_COLS`] to a header or row cell.
+fn monitor_col<E: Styled>(e: E, i: usize) -> E {
+    e.flex_basis(px(0.))
+        .flex_grow(MONITOR_COLS[i].1)
+        .flex_shrink_1()
+        .min_w_0()
+        .truncate()
+}
+
 /// Pages of the Search dialog that need no server.
 const PAGES: [(View, &str); 6] = [
     (View::Requests, "Workspace"),
@@ -1675,12 +1698,9 @@ impl RequaraApp {
                 ))
                 .into_any_element(),
             Load::Ready(ms) => {
-                let head = |w: Option<f32>, label: &str| {
-                    div()
-                        .when_some(w, |d, w| d.w(px(w)).flex_none())
-                        .when(w.is_none(), |d| d.flex_1().min_w_0())
-                        .child(label.to_string())
-                };
+                // Header and rows share one column spec, so they line up and
+                // the table always fits its pane (#381).
+                let head = |i: usize| monitor_col(div(), i).child(MONITOR_COLS[i].0);
                 v_flex()
                     .child(
                         h_flex()
@@ -1691,12 +1711,8 @@ impl RequaraApp {
                             .border_color(p.line)
                             .text_size(fs_sm())
                             .text_color(p.mute)
-                            .child(head(None, "Monitor"))
-                            .child(head(Some(180.), "Collection"))
-                            .child(head(Some(140.), "Schedule"))
-                            .child(head(Some(150.), "Last run"))
-                            .child(head(Some(110.), "Next run"))
-                            .child(div().w(px(220.)).flex_none()),
+                            .children((0..MONITOR_COLS.len()).map(head))
+                            .child(div().w(px(MONITOR_ACTIONS_W)).flex_none()),
                     )
                     .children(ms.iter().map(|m| {
                         let failed = m.last_failed.unwrap_or(0) + m.last_errors.unwrap_or(0) > 0;
@@ -1720,35 +1736,26 @@ impl RequaraApp {
                             .hover(|d| d.bg(p.hover.opacity(0.6)))
                             .on_click(cx.listener(move |this, _, _, cx| this.open_runs(&open, cx)))
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
+                                monitor_col(div(), 0)
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(m.name.clone()),
                             )
                             .child(
-                                div()
-                                    .w(px(180.))
-                                    .flex_none()
-                                    .truncate()
+                                monitor_col(div(), 1)
                                     .text_color(p.dim)
                                     .child(m.target_name.clone()),
                             )
+                            .child(monitor_col(div(), 2).text_color(p.dim).child(schedule))
                             .child(
-                                div()
-                                    .w(px(140.))
-                                    .flex_none()
-                                    .text_color(p.dim)
-                                    .child(schedule),
-                            )
-                            .child(
-                                h_flex().w(px(150.)).flex_none().gap(px(6.)).child(
-                                    match &m.last_run_at {
+                                monitor_col(h_flex(), 3)
+                                    .gap(px(6.))
+                                    .child(match &m.last_run_at {
                                         Some(t) => h_flex()
+                                            .min_w_0()
                                             .gap(px(6.))
                                             .child(
                                                 div()
+                                                    .flex_none()
                                                     .px(px(7.))
                                                     .h(px(20.))
                                                     .flex()
@@ -1770,24 +1777,23 @@ impl RequaraApp {
                                             )
                                             .child(
                                                 div()
+                                                    .min_w_0()
+                                                    .truncate()
                                                     .text_size(fs_sm())
                                                     .text_color(p.mute)
                                                     .child(crate::time::ago(t)),
                                             ),
                                         None => h_flex().text_color(p.mute).child("Not yet"),
-                                    },
-                                ),
+                                    }),
                             )
-                            .child(div().w(px(110.)).flex_none().text_color(p.dim).child(
-                                if m.enabled {
-                                    short_time(&m.next_run_at)
-                                } else {
-                                    "Paused".into()
-                                },
-                            ))
+                            .child(monitor_col(div(), 4).text_color(p.dim).child(if m.enabled {
+                                short_time(&m.next_run_at)
+                            } else {
+                                "Paused".into()
+                            }))
                             .child(
                                 h_flex()
-                                    .w(px(220.))
+                                    .w(px(MONITOR_ACTIONS_W))
                                     .flex_none()
                                     .justify_end()
                                     .gap(px(8.))
@@ -2247,8 +2253,38 @@ pub(super) fn snippet(r: &RequestDoc, lang: Lang) -> String {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: that brings GPUI's own `test` attribute.
-    use super::{Lang, snippet};
+    use super::{Lang, MONITOR_ACTIONS_W, MONITOR_COLS, snippet};
     use crate::local::{Auth, Kv, RequestDoc};
+
+    /// #381: same columns, same order as the web Monitors page.
+    #[test]
+    fn monitor_columns_match_the_web_page() {
+        let names: Vec<_> = MONITOR_COLS.iter().map(|c| c.0).collect();
+        assert_eq!(
+            names,
+            ["Monitor", "Collection", "Schedule", "Last run", "Next run"]
+        );
+        // The name gets the largest share, as on the web.
+        assert!(
+            MONITOR_COLS
+                .iter()
+                .all(|c| c.1 > 0. && c.1 <= MONITOR_COLS[0].1)
+        );
+    }
+
+    /// #381: only the actions column has a fixed width, and with the row
+    /// padding and gaps it fits the pane of the smallest window (960 px wide,
+    /// less the sidebar and the page padding), leaving room for the names.
+    #[test]
+    fn monitor_table_fits_the_narrowest_pane() {
+        let pane = 960. - 260. - 2. * 40.;
+        let fixed = MONITOR_ACTIONS_W + 2. * 12. + 12. * MONITOR_COLS.len() as f32;
+        assert!(
+            pane - fixed >= 250.,
+            "only {} px left for the columns",
+            pane - fixed
+        );
+    }
 
     #[test]
     fn empty_bearer_token_gives_no_authorization_line() {
