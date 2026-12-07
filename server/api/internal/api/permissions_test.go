@@ -235,6 +235,66 @@ func TestSomeoneInNoWorkspace(t *testing.T) {
 	}
 }
 
+// Preferences belong to the user, not to a workspace: someone in no
+// workspace can read and save their own, and only their own.
+func TestPreferencesWithoutWorkspace(t *testing.T) {
+	w := newWorld(t)
+	csrf := "X-Requested-With: requara"
+	w.exec(`UPDATE users SET prefs = '{"theme":"light"}' WHERE id = 'olivia'`)
+
+	var saved map[string]any
+	decode(t, w.call(w.nomad, "PATCH", "/api/me/preferences", map[string]any{"theme": "dark", "mcpAccess": true}, csrf), http.StatusOK, &saved)
+	if saved["theme"] != "dark" || saved["mcpAccess"] != true {
+		t.Errorf("PATCH answered %v", saved)
+	}
+	if n := w.count(`SELECT count(*) FROM users WHERE id = 'nomad' AND prefs->>'theme' = 'dark' AND prefs->>'mcpAccess' = 'true'`); n != 1 {
+		t.Error("nomad's preferences weren't stored")
+	}
+	var me struct {
+		Prefs map[string]any
+	}
+	decode(t, w.call(w.nomad, "GET", "/api/me", nil), http.StatusOK, &me)
+	if me.Prefs["theme"] != "dark" {
+		t.Errorf("GET /api/me prefs = %v", me.Prefs)
+	}
+
+	// Unknown keys and bad values are still refused.
+	rec := w.call(w.nomad, "PATCH", "/api/me/preferences", map[string]any{"nope": 1}, csrf)
+	want(t, rec, http.StatusBadRequest)
+	if errorOf(rec) != "Unknown preference nope" {
+		t.Errorf("error = %q", errorOf(rec))
+	}
+	want(t, w.call(w.nomad, "PATCH", "/api/me/preferences", map[string]any{"mcpAccess": "yes"}, csrf), http.StatusBadRequest)
+
+	// Only the caller's own row changes; an id in the query is ignored.
+	want(t, w.call(w.nomad, "PATCH", "/api/me/preferences?id=olivia", map[string]any{"theme": "system"}, csrf), http.StatusOK)
+	if n := w.count(`SELECT count(*) FROM users WHERE id = 'olivia' AND prefs = '{"theme":"light"}'`); n != 1 {
+		t.Error("nomad changed olivia's preferences")
+	}
+
+	// A member's save works as before, with the same answer shape.
+	decode(t, w.call(w.olivia, "PATCH", "/api/me/preferences", map[string]any{"density": "compact"}, csrf), http.StatusOK, &saved)
+	if saved["theme"] != "light" || saved["density"] != "compact" {
+		t.Errorf("olivia's PATCH answered %v", saved)
+	}
+
+	// A full-access API key of someone in no workspace may save too; a
+	// narrower key may not, as for anyone.
+	full, narrow := "rk_test_nomad_full", "rk_test_nomad_narrow"
+	w.exec(`INSERT INTO api_keys (user_id, name, prefix, last4, hash, scopes) VALUES ('nomad', 'f', 'rk_test', 'aaaa', $1, '{"full access"}')`, hashToken(full))
+	w.exec(`INSERT INTO api_keys (user_id, name, prefix, last4, hash, scopes) VALUES ('nomad', 'n', 'rk_test', 'bbbb', $1, '{"collections:write"}')`, hashToken(narrow))
+	want(t, w.call(full, "PATCH", "/api/me/preferences", map[string]any{"theme": "dark"}), http.StatusOK)
+	want(t, w.call(narrow, "PATCH", "/api/me/preferences", map[string]any{"theme": "dark"}), http.StatusForbidden)
+
+	// Workspace-scoped calls stay closed.
+	for _, path := range []string{"/api/members", "/api/collections"} {
+		rec := w.call(w.nomad, "GET", path, nil)
+		if rec.Code != http.StatusForbidden || errorOf(rec) != "You're not a member of any workspace" {
+			t.Errorf("GET %s → %d %q, want 403", path, rec.Code, errorOf(rec))
+		}
+	}
+}
+
 func TestXWorkspaceHeader(t *testing.T) {
 	w := newWorld(t)
 	// edith also joins a third workspace, as a viewer.
