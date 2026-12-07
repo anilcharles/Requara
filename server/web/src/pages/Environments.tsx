@@ -1,8 +1,8 @@
 import { DeleteOutlined, LockOutlined } from "../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Checkbox, Input, Modal, Select, Space, Spin, Tag, theme, Typography } from "../ui/kit";
+import { Alert, App, Button, Card, Checkbox, Empty, Input, Modal, Select, Space, Spin, Tag, theme, Typography } from "../ui/kit";
 import { useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, get, patch, post, type Variable } from "../api";
 import { Dot, mono, PageHeader } from "../components/bits";
 import { useEnvironments, useMe } from "../shell/session";
@@ -20,6 +20,21 @@ export const saveVariables = (envId: string, base: Variable[], rows: Row[]) => {
   if (isEmptyPatch(body)) return get<Variable[]>(`/api/environments/${envId}/variables`);
   return patch<Variable[]>(`/api/environments/${envId}/variables`, body);
 };
+
+// The right pane: a spinner only while the list loads; an id that isn't in the
+// workspace (or no environments at all) says so instead of spinning forever (#413).
+export function EnvironmentPane({ loading, children }: { loading: boolean; children: React.ReactNode }) {
+  if (children) return <>{children}</>;
+  if (loading) return <Spin />;
+  return (
+    <Card>
+      <Empty description="Environment not found" />
+      <div style={{ textAlign: "center", marginTop: -16, paddingBottom: 16 }}>
+        <Link to="/environments">Back to environments</Link>
+      </div>
+    </Card>
+  );
+}
 
 export default function Environments() {
   const { envId } = useParams();
@@ -49,7 +64,7 @@ export default function Environments() {
             </div>
           ))}
         </Card>
-        <div style={{ flex: 1, minWidth: 0 }}>{env ? <Variables key={env.id} envId={env.id} name={env.name} active={env.id === envs.data?.activeId} global={env.isGlobal} /> : <Spin />}</div>
+        <div style={{ flex: 1, minWidth: 0 }}><EnvironmentPane loading={envs.isLoading}>{env && <Variables key={env.id} envId={env.id} name={env.name} active={env.id === envs.data?.activeId} global={env.isGlobal} />}</EnvironmentPane></div>
       </div>
       <NewEnv open={creating} onClose={() => setCreating(false)} onCreated={(id) => nav(`/environments/${id}`)} />
     </div>
