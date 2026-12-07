@@ -720,15 +720,6 @@ func (s *Server) auditScriptVars(ctx context.Context, p *Principal, target, id s
 	s.audit(ctx, nil, p, e)
 }
 
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
-}
-
 // applyCollectionVars stores pm.collectionVariables changes in the
 // collection's (or API's) variables.
 func (s *Server) applyCollectionVars(ctx context.Context, p *Principal, id string, changes map[string]string) error {
