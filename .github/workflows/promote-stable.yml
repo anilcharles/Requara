@@ -13,7 +13,8 @@ name: Promote to stable
 #   2. create the stable releases as DRAFTS (no tag, nothing visible: the
 #      desktop update check skips drafts);
 #   3. build and push the image as X.Y.Z and X.Y (never :latest), the Helm
-#      chart, the self-host bundle and the desktop installers into the drafts;
+#      chart, the self-host bundle, the requara-cli binaries and the desktop
+#      installers into the drafts;
 #   4. last: publish the drafts, mark the server one Latest, move :latest.
 # If step 3 fails, delete the drafts (gh release delete server-vX.Y.Z) and
 # run again; :latest and the Latest release have not moved.
@@ -217,6 +218,51 @@ jobs:
           TAG: server-v${{ needs.check.outputs.stable }}
         run: gh release upload "$TAG" server/requara-selfhost-*.tar.gz --clobber
 
+  # ---------- server: requara-cli binaries into the draft, from the same commit ----------
+  # Same build as release.yml's server-cli job (see there), into the draft.
+  server-cli:
+    needs: check
+    environment: production
+    runs-on: [self-hosted, speklo]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { ref: "${{ needs.check.outputs.sha }}" }
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/api/go.mod
+          cache: false # modules and the build cache are already on the runner's disk
+      - name: Build requara-cli for each platform
+        working-directory: server/api
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/cli" stage="$RUNNER_TEMP/cli-stage"
+          rm -rf "$out" "$stage" && mkdir -p "$out" "$stage"
+          for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64; do
+            os="${target%/*}" arch="${target#*/}" exe="" ext="tar.gz"
+            name="requara-cli-$os-$arch"
+            if [ "$os" = windows ]; then exe=".exe" ext="zip"; fi
+            dir="$stage/$name" && mkdir -p "$dir"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+              go build -trimpath -ldflags "-s -w" -o "$dir/requara-cli$exe" ./cmd/requara-cli
+            if [ "$ext" = zip ]; then
+              (cd "$dir" && zip -q -j "$out/$name.zip" "requara-cli$exe")
+            else
+              tar czf "$out/$name.tar.gz" -C "$dir" "requara-cli$exe"
+            fi
+          done
+          if [ "$(uname -m)" = arm64 ]; then
+            "$stage/requara-cli-darwin-arm64/requara-cli" --help >/dev/null
+          fi
+          (cd "$out" && shasum -a 256 requara-cli-* > requara-cli-checksums.txt)
+          ls -l "$out"
+      - name: Attach to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: server-v${{ needs.check.outputs.stable }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP"/cli/requara-cli-* --clobber
+
   # ---------- desktop: installers into the draft release ----------
   desktop:
     needs: check
@@ -276,11 +322,12 @@ jobs:
 
   # ---------- last: what users see ----------
   publish:
-    needs: [check, server-images, server-chart, server-bundle, desktop]
+    needs: [check, server-images, server-chart, server-bundle, server-cli, desktop]
     # Runs when the desktop was skipped (no desktop beta), never after a failure.
     if: >-
       !cancelled() && needs.check.result == 'success' && needs.server-images.result == 'success' &&
       needs.server-chart.result == 'success' && needs.server-bundle.result == 'success' &&
+      needs.server-cli.result == 'success' &&
       (needs.desktop.result == 'success' || needs.desktop.result == 'skipped')
     runs-on: [self-hosted, speklo]
     environment: production
@@ -310,3 +357,19 @@ jobs:
           gh release edit "server-v$STABLE" -R "$REPO" --draft=false --prerelease=false --latest
           docker buildx imagetools create -t "$image:latest" "$image:$STABLE"
           docker buildx imagetools inspect "$image:latest"
+
+  # Rebuilds the stable website once the new stable is published. Dispatches
+  # pages.yml (GITHUB_TOKEN events don't start workflows). Runs in "production"
+  # like the other jobs, so the owner approves it too.
+  pages:
+    needs: publish
+    runs-on: [self-hosted, speklo]
+    environment: production
+    permissions:
+      actions: write # gh workflow run pages.yml
+    steps:
+      - name: Rebuild the websites (the stable site shows the new version)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml -R "$REPO" --ref main

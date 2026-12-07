@@ -322,6 +322,7 @@ func (s *Server) runMonitor(ctx context.Context, id, ws string) (*runOut, error)
 		if envID != nil {
 			env = *envID
 		}
+		p.MonitorID = id
 		results, runErr = s.runCollection(ctx, p, target, env, nil)
 	}
 	run := &runOut{StartedAt: started, DurationMs: int(time.Since(started).Milliseconds()), Requests: len(results)}
