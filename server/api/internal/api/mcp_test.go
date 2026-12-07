@@ -36,6 +36,10 @@ func TestMCPAccess(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM audit_events WHERE actor_id='edith' AND action='mcp.request.delete' AND target_id=$1`, w.request); n != 1 {
 		t.Errorf("delete audit events = %d, want 1", n)
 	}
+	// The handler's own row is marked MCP as well.
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE actor_id='edith' AND action='request.deleted' AND target_id=$1 AND details->>'client'='mcp'`, w.request); n != 1 {
+		t.Errorf("request.deleted audit events marked mcp = %d, want 1", n)
+	}
 
 	// Off again: refused again.
 	want(t, w.call(w.edith, "PATCH", "/api/me/preferences", map[string]any{"mcpAccess": false}, "X-Requested-With: requara"), http.StatusOK)
