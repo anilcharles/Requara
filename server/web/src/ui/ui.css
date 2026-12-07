@@ -587,7 +587,7 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 .rq-menu[data-fade-top] { --rq-fade-top: 24px; }
 .rq-menu[data-fade-bottom] { --rq-fade-bottom: 24px; }
 @media (prefers-reduced-motion: reduce) { .rq-menu { transition: none; } }
-/* Tab strip overflow (#421, system.md 5.3): fade the side that has tabs beyond the edge. */
+/* Tab strip overflow (#421): fade the side that has tabs beyond the edge. */
 @property --rq-fade-left { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --rq-fade-right { syntax: "<length>"; inherits: false; initial-value: 0px; }
 .rq-tabs {

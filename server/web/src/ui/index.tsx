@@ -4,7 +4,7 @@
 import * as DM from "@radix-ui/react-dropdown-menu";
 import * as TT from "@radix-ui/react-tooltip";
 import { Loader2 } from "lucide-react";
-import { forwardRef, useCallback, useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import "./ui.css";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -53,9 +53,9 @@ export const Kbd = ({ children }: { children: ReactNode }) => <span className="r
 
 export type TabItem<K extends string> = { key: K; label: ReactNode; count?: ReactNode; tone?: "ok" | "err" };
 
-// Tab strip overflow (#421, design/system.md 5.3): the strip scrolls sideways with its scrollbar
-// hidden, so data-fade-left / data-fade-right mark the side with tabs beyond the edge, and
-// ui.css fades it (24 px, as the menus' scroll hint). A strip that fits shows none.
+// Tab strip overflow (#421): the strip scrolls sideways with its scrollbar hidden, so
+// data-fade-left / data-fade-right mark the side with tabs beyond the edge, and ui.css fades it
+// (24 px, as the menus' scroll hint). A strip that fits shows none.
 const EDGE_FADE = 24;
 function updateEdgeFade(el: HTMLElement) {
   const max = el.scrollWidth - el.clientWidth;
@@ -128,7 +128,13 @@ export function Tabs<K extends string>({
 }) {
   const strip = useRef<HTMLDivElement | null>(null);
   const stripRef = useTabStrip(strip);
-  // The selected tab stays in view (design/system.md 5.3), also after a click on a tab half under the fade.
+  // Tabs can grow (a count or a Tests tab appears after Send) while the strip sits scrolled to
+  // its end; neither box the ResizeObserver watches changes size then, so re-check on every
+  // change of the tabs.
+  useLayoutEffect(() => {
+    if (strip.current) updateEdgeFade(strip.current);
+  }, [items]);
+  // The selected tab always shows in full, also after a click on a tab half under the fade.
   useEffect(() => {
     const el = strip.current;
     const tab = el?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
