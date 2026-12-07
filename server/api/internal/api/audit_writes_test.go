@@ -53,3 +53,17 @@ func TestWritesAreAudited(t *testing.T) {
 		t.Errorf("mcp.request.create audit events = %d, want 1", n)
 	}
 }
+
+// A write that changes nothing adds no row.
+func TestFailedWritesAreNotAudited(t *testing.T) {
+	w := newWorld(t)
+	missing := "00000000-0000-0000-0000-000000000000"
+	before := w.count(`SELECT count(*) FROM audit_events`)
+	want(t, w.call(w.edith, "PATCH", "/api/collections/"+missing, map[string]any{"name": "X"}), http.StatusNotFound)
+	want(t, w.call(w.edith, "DELETE", "/api/collections/"+missing, nil), http.StatusNoContent)
+	want(t, w.call(w.edith, "DELETE", "/api/requests/"+missing, nil), http.StatusNoContent)
+	want(t, w.call(w.edith, "DELETE", "/api/examples/"+missing, nil), http.StatusNoContent)
+	if after := w.count(`SELECT count(*) FROM audit_events`); after != before {
+		t.Errorf("writes to missing ids added %d audit rows", after-before)
+	}
+}

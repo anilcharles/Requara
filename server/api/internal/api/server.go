@@ -247,6 +247,7 @@ type Principal struct {
 	KeyScopes   []string
 	KeyID       string // the API key that made the call, when one did
 	Client      string // "mcp" when the call comes through requara-cli mcp
+	MonitorID   string // set when a monitor run acts as its creator
 }
 
 type ctxKey struct{}

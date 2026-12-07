@@ -522,16 +522,23 @@ func (s *Server) listCookies(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteCookies(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	q := r.URL.Query()
-	if _, err := s.db.Exec(r.Context(), `
+	tag, err := s.db.Exec(r.Context(), `
 		DELETE FROM cookies WHERE workspace_id=$1 AND user_id=$2
 		  AND ($3 = '' OR domain = $3) AND ($4 = '' OR path = $4) AND ($5 = '' OR name = $5)`,
-		p.WorkspaceID, p.UserID, q.Get("domain"), q.Get("path"), q.Get("name")); err != nil {
+		p.WorkspaceID, p.UserID, q.Get("domain"), q.Get("path"), q.Get("name"))
+	if err != nil {
 		serverError(w, err)
 		return
 	}
-	// Which cookies, never their values.
-	s.audit(r.Context(), r, p, auditEntry{Action: "cookies.deleted", TargetType: "cookie", TargetLabel: q.Get("name"), WorkspaceID: p.WorkspaceID,
-		Details: map[string]any{"domain": q.Get("domain"), "path": q.Get("path"), "name": q.Get("name")}})
+	if tag.RowsAffected() > 0 {
+		// Which cookies, never their values.
+		details := map[string]any{"domain": q.Get("domain"), "path": q.Get("path"), "name": q.Get("name"), "count": tag.RowsAffected()}
+		if q.Get("domain") == "" && q.Get("path") == "" && q.Get("name") == "" {
+			details["all"] = true
+		}
+		s.audit(r.Context(), r, p, auditEntry{Action: "cookies.deleted", TargetType: "cookie", TargetLabel: q.Get("name"), WorkspaceID: p.WorkspaceID,
+			Details: details})
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

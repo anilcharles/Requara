@@ -56,6 +56,14 @@ func (s *Server) audit(ctx context.Context, r *http.Request, p *Principal, e aud
 			e.Details["client"] = p.Client
 		}
 	}
+	// A monitor run acts as its creator; mark its rows so they don't read
+	// as the creator's own action.
+	if p != nil && p.MonitorID != "" {
+		if _, ok := e.Details["source"]; !ok {
+			e.Details["source"] = "monitor"
+			e.Details["monitorId"] = p.MonitorID
+		}
+	}
 	details, _ := json.Marshal(e.Details)
 	var ws *string
 	if e.WorkspaceID != "" {

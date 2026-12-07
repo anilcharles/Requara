@@ -603,6 +603,8 @@ func (s *Server) sendDoc(ctx context.Context, p *Principal, d *requestDoc, envID
 		Auth: auth, PreScript: joinScripts(inh.pre, d.PreScript), PostScript: joinScripts(inh.post, d.PostScript), Settings: d.Settings,
 		Scopes: rv.scopes, Info: sandbox.Info{RequestName: d.Name, RequestID: d.ID},
 	}, vars, secrets)
+	// The cookie jar is per-user state, like History: cookies a send saves
+	// are not audited. Deleting cookies through the API is.
 	if len(res.Cookies) > 0 && p.UserID != "" {
 		s.saveCookies(ctx, p, res.Cookies)
 	}
@@ -621,27 +623,28 @@ func (s *Server) sendDoc(ctx context.Context, p *Principal, d *requestDoc, envID
 			if collectionID == "" {
 				envChanges = merged(envChanges, res.CollectionChanges)
 			} else if err := s.applyCollectionVars(ctx, p, collectionID, res.CollectionChanges); err != nil {
+				// One UPDATE: nothing was stored, so nothing to audit.
 				errs = append(errs, err.Error())
 			} else {
-				s.auditScriptVars(ctx, p, "collection", collectionID, res.CollectionChanges)
+				s.auditScriptVars(ctx, p, "collection", collectionID, sortedKeys(res.CollectionChanges), nil)
 			}
 		}
 		if len(res.GlobalChanges) > 0 {
 			globalID, err := s.globalsEnv(ctx, p.WorkspaceID, rv.globalID)
 			if err == nil {
-				err = s.applyScriptVars(ctx, p, globalID, res.GlobalChanges)
+				var applied []string
+				applied, err = s.applyScriptVars(ctx, p, globalID, res.GlobalChanges)
+				s.auditScriptVars(ctx, p, "environment", globalID, applied, err)
 			}
 			if err != nil {
 				errs = append(errs, err.Error())
-			} else {
-				s.auditScriptVars(ctx, p, "environment", globalID, res.GlobalChanges)
 			}
 		}
 		if len(envChanges) > 0 && envID != "" {
-			if err := s.applyScriptVars(ctx, p, envID, envChanges); err != nil {
+			applied, err := s.applyScriptVars(ctx, p, envID, envChanges)
+			s.auditScriptVars(ctx, p, "environment", envID, applied, err)
+			if err != nil {
 				errs = append(errs, err.Error())
-			} else {
-				s.auditScriptVars(ctx, p, "environment", envID, envChanges)
 			}
 		}
 		if len(errs) > 0 {
@@ -701,16 +704,29 @@ func merged(a, b map[string]string) map[string]string {
 }
 
 // auditScriptVars records that a send's scripts changed a collection's or
-// an environment's variables: their names, never their values. Saving the
-// send to History is not audited.
-func (s *Server) auditScriptVars(ctx context.Context, p *Principal, target, id string, changes map[string]string) {
-	names := make([]string, 0, len(changes))
-	for k := range changes {
-		names = append(names, k)
+// an environment's variables: the names that were stored, never their
+// values. When saving stopped part-way (err), the row's outcome is failure
+// and it names what was stored before that. Saving the send to History is
+// not audited.
+func (s *Server) auditScriptVars(ctx context.Context, p *Principal, target, id string, names []string, err error) {
+	if len(names) == 0 {
+		return
 	}
-	sort.Strings(names)
-	s.audit(ctx, nil, p, auditEntry{Action: target + ".variables_set_by_script", TargetType: target, TargetID: id, WorkspaceID: p.WorkspaceID,
-		Details: map[string]any{"variables": names}})
+	e := auditEntry{Action: target + ".variables_set_by_script", TargetType: target, TargetID: id, WorkspaceID: p.WorkspaceID,
+		Details: map[string]any{"variables": names}}
+	if err != nil {
+		e.Outcome = "failure"
+	}
+	s.audit(ctx, nil, p, e)
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // applyCollectionVars stores pm.collectionVariables changes in the
@@ -751,13 +767,10 @@ func (s *Server) applyCollectionVars(ctx context.Context, p *Principal, id strin
 }
 
 // applyScriptVars stores variables set by scripts (re-encrypting secrets).
-func (s *Server) applyScriptVars(ctx context.Context, p *Principal, envID string, changes map[string]string) error {
-	keys := make([]string, 0, len(changes))
-	for k := range changes {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
+// It stops at the first error and returns the names stored before it.
+func (s *Server) applyScriptVars(ctx context.Context, p *Principal, envID string, changes map[string]string) ([]string, error) {
+	applied := []string{}
+	for _, k := range sortedKeys(changes) {
 		v := changes[k]
 		var kind string
 		err := s.db.QueryRow(ctx, `SELECT kind FROM env_vars WHERE env_id=$1 AND key=$2`, envID, k).Scan(&kind)
@@ -774,10 +787,11 @@ func (s *Server) applyScriptVars(ctx context.Context, p *Principal, envID string
 			_, err = s.db.Exec(ctx, `UPDATE env_vars SET value=$3, updated_at=now() WHERE env_id=$1 AND key=$2`, envID, k, v)
 		}
 		if err != nil {
-			return err
+			return applied, err
 		}
+		applied = append(applied, k)
 	}
-	return nil
+	return applied, nil
 }
 
 const inlineBodyLimit = 64 << 10
