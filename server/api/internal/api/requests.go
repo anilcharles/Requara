@@ -605,8 +605,9 @@ func (s *Server) sendDoc(ctx context.Context, p *Principal, d *requestDoc, envID
 	}, vars, secrets)
 	// The cookie jar is per-user state, like History: cookies a send saves
 	// are not audited. Deleting cookies through the API is.
-	if len(res.Cookies) > 0 && p.UserID != "" {
-		s.saveCookies(ctx, p, res.Cookies)
+	// The jar keeps the real values; res.Cookies has secrets masked.
+	if len(res.JarCookies) > 0 && p.UserID != "" {
+		s.saveCookies(ctx, p, res.JarCookies)
 	}
 	if p.CanEdit() {
 		// Each scope's changes go where that scope lives. Without a
