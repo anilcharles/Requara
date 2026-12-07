@@ -12,3 +12,7 @@ fb81825e79000f6bb10fd2fcb410a9ed3e508880:server/api/internal/api/mcp_test.go:gen
 
 # The #355 squash commit on main carries the same throwaway MCP test value (server/api/internal/api/mcp_test.go).
 10a1713c27c795b7e8d61190413a9e9ee952a27b:server/api/internal/api/mcp_test.go:generic-api-key:65
+
+# Fake test values, not secrets: the MCP key mock in McpCard.test.tsx and the echoed-secret fixture in echomask_test.go, commits 29b6e4d and 2252b21 (on main).
+29b6e4d9e1d5b2810840ea721fa3a6308ca6a464:server/web/src/pages/settings/McpCard.test.tsx:generic-api-key:51
+2252b21e1332fe2456c2977116e0735ea782b2c5:server/api/internal/api/echomask_test.go:generic-api-key:16
