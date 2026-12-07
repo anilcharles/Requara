@@ -23,9 +23,10 @@ name: CI
 #   requara-1  Desktop: cargo's build folder is in that runner's tool folder,
 #              so the build stays warm only there.
 #   requara-2  Everything that uses Docker (the image build here, the image
-#              build in release.yml). A runner runs one job at a time, so two
-#              Docker jobs never overlap, also across pull requests, and a
-#              waiting one is queued, never cancelled.
+#              build in release.yml), and the browser tests that start a server
+#              on localhost (web-e2e). A runner runs one job at a time, so these
+#              never overlap, also across pull requests, and a waiting one is
+#              queued, never cancelled.
 #   either     Everything else.
 #
 # On pull requests, "Changed folders" lists the changed files and jobs for
@@ -273,7 +274,10 @@ jobs:
     timeout-minutes: 20
     needs: [changes, web]
     if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
-    runs-on: [self-hosted, speklo]
+    # requara-2, with the Docker jobs: this job starts a server on localhost, and
+    # on requara-1 it overlapped web-e2e-stack (Docker, requara-2) and lost
+    # connections to Firefox (#457). One runner for both keeps them apart.
+    runs-on: [self-hosted, speklo, requara-2]
     defaults: { run: { working-directory: server/web } }
     steps:
       - name: Keep the Mac awake during this job
@@ -295,11 +299,11 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TOOL_CACHE/ms-playwright" npx playwright install chromium firefox
       - name: Build the engine (Go as WebAssembly) and the UI
         run: npm run core && npm run build
-      # Both runners are on the same Mac and share localhost, so two of these
-      # jobs (two pull requests) can run at once. Each run asks the system for
-      # a free port just before it starts; playwright.config.ts serves the
-      # built UI there with --strictPort and never reuses a server in CI, so a
-      # clash still fails loudly and no run can test another run's build.
+      # Both runners share localhost, and this job now waits on requara-2 with
+      # the other server jobs. Each run still asks the system for a free port just
+      # before it starts; playwright.config.ts serves the built UI there with
+      # --strictPort and never reuses a server in CI, so a clash fails loudly and
+      # no run can test another run's build.
       # REQUARA_E2E_PORT is the UI preview only; dev/scripts/e2e-server.sh reads
       # REQUARA_E2E_SERVER_PORT.
       - name: Pick a free port for this run
@@ -308,8 +312,27 @@ jobs:
           case "$port" in ''|*[!0-9]*) echo "::error::no free port found (got '$port')"; exit 1 ;; esac
           echo "REQUARA_E2E_PORT=$port" >> "$GITHUB_ENV"
           echo "Web end-to-end tests use http://localhost:$port (runner $RUNNER_NAME)"
-      - run: npm run e2e
-      - name: Keep the report and traces of a failed run
+      # The tests run while the Mac's load and running containers are sampled
+      # every 5 s into e2e-logs/load.log, so a failure shows what else was going
+      # on. The sampler stops when the tests end, whatever the result.
+      - name: Run the tests (load sampled into e2e-logs/load.log)
+        run: |
+          mkdir -p e2e-logs
+          ( while sleep 5; do
+              echo "== $(date -u +%H:%M:%S) $(uptime)"
+              docker ps --format '{{.Names}}  {{.Status}}' 2>/dev/null | head -20
+            done ) > e2e-logs/load.log 2>&1 &
+          sampler=$!
+          status=0
+          npm run e2e || status=$?
+          kill "$sampler" 2>/dev/null || true
+          exit "$status"
+      - name: The end of the server log and the load, if a run failed
+        if: failure()
+        run: |
+          echo "--- e2e-logs/vite-preview.log (last 120 lines)"; tail -n 120 e2e-logs/vite-preview.log || true
+          echo "--- e2e-logs/load.log (last 60 lines)"; tail -n 60 e2e-logs/load.log || true
+      - name: Keep the report, traces, server log and load of a failed run
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -317,6 +340,7 @@ jobs:
           path: |
             server/web/playwright-report/
             server/web/test-results/
+            server/web/e2e-logs/
           retention-days: 7
 
   # The signed-in tests (server/web/e2e/stack) in Chromium and Firefox, against
