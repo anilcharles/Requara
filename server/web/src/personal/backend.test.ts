@@ -364,6 +364,22 @@ describe("sending (the engine is stubbed)", () => {
     ]);
   });
 
+  it("keeps the real cookie value in the jar and answers only the masked one", async () => {
+    const cookie = { domain: "x.test", path: "/", name: "session", secure: true, httpOnly: true };
+    core.mockResolvedValue({
+      result: { ...ok, cookies: [{ ...cookie, value: "••••••••" }] },
+      jarCookies: [{ ...cookie, value: "sk_real" }],
+    });
+    const r = await call("POST", "/api/requests", { url: "https://x.test/users" });
+    const out = await call("POST", `/api/requests/${r.id}/send`, {});
+    expect(out.result.cookies).toEqual([{ ...cookie, value: "••••••••" }]);
+    expect(JSON.stringify(out)).not.toContain("sk_real");
+    expect(await call("GET", "/api/cookies")).toEqual([{ ...cookie, value: "sk_real" }]);
+    // The next send hands the engine the real value from the jar.
+    await call("POST", `/api/requests/${r.id}/send`, {});
+    expect(sent().spec.cookies).toEqual([{ id: "x.test|/|session", ...cookie, value: "sk_real" }]);
+  });
+
   it("explains CORS when the browser couldn't reach the API", async () => {
     core.mockResolvedValue({ result: { status: 0, url: "https://x.test/users", method: "GET", error: "Failed to fetch." } });
     const r = await call("POST", "/api/requests", { url: "https://x.test/users" });

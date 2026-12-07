@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 
 use crate::local::{RequestDoc, null_default};
+use crate::varpatch::VariablesPatch;
 
 /// The server API versions this build understands (`/api/version` → `api`).
 pub const SUPPORTED_API: std::ops::RangeInclusive<u32> = 1..=1;
@@ -241,6 +242,9 @@ pub struct HistoryDetail {
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Variable {
+    /// Matches an edited row back to the variable it was loaded from.
+    #[serde(default)]
+    pub id: Option<String>,
     #[serde(default)]
     pub key: String,
     #[serde(default)]
@@ -253,17 +257,6 @@ pub struct Variable {
     /// A secret that has a stored value (the value itself never leaves the server).
     #[serde(default)]
     pub has_value: bool,
-}
-
-/// One row of `PUT /api/environments/{id}/variables`.
-#[derive(Clone, Debug, serde::Serialize, PartialEq)]
-pub struct VariableInput {
-    pub key: String,
-    pub value: String,
-    pub kind: String,
-    pub enabled: bool,
-    /// Leave a stored secret as it is.
-    pub keep: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -643,6 +636,8 @@ impl Client {
                 .unwrap_or_else(|| format!("{status}"));
             return Err(if status == reqwest::StatusCode::UNAUTHORIZED {
                 anyhow!(Unauthorized(msg))
+            } else if status == reqwest::StatusCode::CONFLICT {
+                anyhow!(Conflict(msg))
             } else {
                 anyhow!(msg)
             });
@@ -967,18 +962,21 @@ impl Client {
         self.get(&format!("/api/environments/{env_id}/variables"))
     }
 
-    pub fn save_variables(&self, env_id: &str, rows: &[VariableInput]) -> Result<Vec<Variable>> {
+    /// Changes only the variables in `patch`; the others stay as the server
+    /// has them, so someone else's edits saved meanwhile aren't overwritten.
+    pub fn patch_variables(&self, env_id: &str, patch: &VariablesPatch) -> Result<Vec<Variable>> {
         self.send_json(
-            reqwest::Method::PUT,
+            reqwest::Method::PATCH,
             &format!("/api/environments/{env_id}/variables"),
-            json!(rows),
+            json!(patch),
         )
     }
 
     pub fn create_environment(&self, name: &str) -> Result<String> {
+        // The accent, the same colour the web gives a new environment.
         let v: Value = self.post(
             "/api/environments",
-            json!({ "name": name, "color": "#1677FF" }),
+            json!({ "name": name, "color": "#3D8BFF" }),
         )?;
         Ok(v.get("id")
             .and_then(|i| i.as_str())
@@ -1124,6 +1122,23 @@ pub fn is_unauthorized(e: &anyhow::Error) -> bool {
     e.downcast_ref::<Unauthorized>().is_some()
 }
 
+/// The server answered 409: what was asked clashes with something that is
+/// there now (e.g. a rename onto a name someone else has since taken).
+#[derive(Debug)]
+pub struct Conflict(pub String);
+
+impl std::fmt::Display for Conflict {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Conflict {}
+
+pub fn is_conflict(e: &anyhow::Error) -> bool {
+    e.downcast_ref::<Conflict>().is_some()
+}
+
 fn connect_error(e: reqwest::Error) -> anyhow::Error {
     if e.is_connect() || e.is_timeout() {
         anyhow!("Can't reach the Requara server ({e}). Check the server address and your network.")
@@ -1251,6 +1266,22 @@ mod tests {
         );
         assert_eq!(seen.header("authorization"), Some("Bearer tok"));
         assert_eq!(seen.json(), json!({ "name": "Platform team" }));
+    }
+
+    #[test]
+    fn a_new_environment_gets_the_accent_colour_like_the_web() {
+        let server = TestServer::start(|_| Reply::json(201, r#"{"id":"env-7"}"#));
+        let c = Client::new(&server.url, Some("tok".into())).unwrap();
+        assert_eq!(c.create_environment("Check colour").unwrap(), "env-7");
+        let seen = server.seen();
+        assert_eq!(
+            (seen.method.as_str(), seen.target.as_str()),
+            ("POST", "/api/environments")
+        );
+        assert_eq!(
+            seen.json(),
+            json!({ "name": "Check colour", "color": "#3D8BFF" })
+        );
     }
 
     #[test]

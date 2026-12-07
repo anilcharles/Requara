@@ -1,8 +1,11 @@
 package api
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +16,7 @@ import (
 	"time"
 
 	"github.com/anilcharles/requara/server/api/internal/runner"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func fullRequest() requestDoc {
@@ -537,5 +541,58 @@ func TestSendQueryParamOnceWhenURLAndParamsBothHaveIt(t *testing.T) {
 	want(t, e.call(owner, "POST", "/api/requests/"+d.ID+"/send", nil), http.StatusOK)
 	if len(tg.urls) != 1 || tg.urls[0] != "/v1/users?limit=20&role=admin" {
 		t.Errorf("the target got %v, want /v1/users?limit=20&role=admin once", tg.urls)
+	}
+}
+
+// A request deleted while its send runs (its collection deleted, say) still
+// gets its response; history keeps the entry with request_id NULL (#403).
+func TestSendWhoseRequestIsDeletedMidSend(t *testing.T) {
+	e, ws, owner := oneWorkspace(t)
+	var id string
+	tg := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Between load and history save: the request row goes away.
+		// Not e.exec: t.Fatal must not run outside the test's goroutine.
+		if _, err := e.db.Exec(context.Background(), `DELETE FROM requests WHERE id::text = $1`, id); err != nil {
+			t.Errorf("deleting the request mid-send: %v", err)
+		}
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	t.Cleanup(tg.Close)
+
+	var env struct{ ID string }
+	decode(t, e.call(owner, "POST", "/api/environments", map[string]any{"name": "Staging"}), http.StatusCreated, &env)
+	var d requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{"name": "Slow", "url": tg.URL + "/slow"}), http.StatusCreated, &d)
+	id = d.ID
+
+	var out sendOut
+	decode(t, e.call(owner, "POST", "/api/requests/"+d.ID+"/send", nil), http.StatusOK, &out)
+	if out.Result.Status != http.StatusOK || out.Result.Body != `{"ok":true}` || out.Environment != "Staging" {
+		t.Fatalf("result: %+v", out)
+	}
+	if n := e.count(`SELECT count(*) FROM requests WHERE id::text = $1`, d.ID); n != 0 {
+		t.Fatal("the request was not deleted during the send")
+	}
+	if n := e.count(`SELECT count(*) FROM history WHERE id::text = $1 AND workspace_id::text = $2 AND request_id IS NULL`, out.HistoryID, ws); n != 1 {
+		t.Errorf("history entry %q with request_id NULL: %d rows, want 1", out.HistoryID, n)
+	}
+}
+
+func TestIsRequestGoneIsOnlyTheRequestForeignKey(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want bool
+	}{
+		{&pgconn.PgError{Code: "23503", ConstraintName: "history_request_id_fkey"}, true},
+		{fmt.Errorf("wrapped: %w", &pgconn.PgError{Code: "23503", ConstraintName: "history_request_id_fkey"}), true},
+		{&pgconn.PgError{Code: "23503", ConstraintName: "history_api_id_fkey"}, false},
+		{&pgconn.PgError{Code: "23503", ConstraintName: "history_user_id_fkey"}, false},
+		{&pgconn.PgError{Code: "23505", ConstraintName: "history_request_id_fkey"}, false},
+		{errors.New("connection refused"), false},
+		{nil, false},
+	} {
+		if got := isRequestGone(c.err); got != c.want {
+			t.Errorf("isRequestGone(%v) = %v, want %v", c.err, got, c.want)
+		}
 	}
 }

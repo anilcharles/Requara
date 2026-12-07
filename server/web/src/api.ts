@@ -69,6 +69,12 @@ async function me(): Promise<unknown> {
       signedIn = false;
       return { ...PERSONAL_ME, workspaceId: PERSONAL_ID, prefs: await loadPrefs() };
     }
+    // The server can't be reached (a network error or a 5xx). My workspace lives in this
+    // browser, so someone who picked it keeps working; a team workspace still needs the server.
+    if (selectedWorkspace() === PERSONAL_ID && !(e instanceof ApiError && e.status < 500)) {
+      signedIn = false;
+      return { ...PERSONAL_ME, workspaceId: PERSONAL_ID, prefs: await loadPrefs() };
+    }
     throw e;
   }
 }

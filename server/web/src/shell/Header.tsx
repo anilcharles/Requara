@@ -1,6 +1,6 @@
 import { Check, ChevronDown, Moon, MoreHorizontal, Plus, Search, Share2, SlidersHorizontal, Sun } from "lucide-react";
 import CookiesModal from "./Cookies";
-import { openSearch, toggleConsole } from "./topbar";
+import { envDotColor, openSearch, toggleConsole } from "./topbar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App, Input, Modal, Typography } from "../ui/kit";
 import { useEffect, useState } from "react";
@@ -225,14 +225,14 @@ export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) 
           align="end"
           trigger={
             <Button className="rq-envbtn" aria-label="Environment">
-              <span className="rq-dot" style={{ width: 7, height: 7, background: activeEnv ? "var(--rq-m-get)" : "var(--rq-mute)" }} />
+              <span className="rq-dot" style={{ width: 7, height: 7, background: envDotColor(activeEnv) }} />
               {activeEnv?.name ?? "No environment"}
               <ChevronDown style={{ width: 12, height: 12, color: "var(--rq-mute)" }} />
             </Button>
           }
           items={[
             { type: "label", key: "l", label: "Environment" },
-            ...envList.map((e) => ({ key: e.id, label: e.name, icon: <span className="rq-dot" style={{ background: e.color || "var(--rq-mute)", margin: "0 3px" }} />, end: e.id === activeEnv?.id ? <Check style={{ width: 13, height: 13 }} /> : undefined })),
+            ...envList.map((e) => ({ key: e.id, label: e.name, icon: <span className="rq-dot" style={{ background: envDotColor(e), margin: "0 3px" }} />, end: e.id === activeEnv?.id ? <Check style={{ width: 13, height: 13 }} /> : undefined })),
             { type: "separator", key: "s" },
             { key: "__manage", label: "Manage environments" },
           ]}
