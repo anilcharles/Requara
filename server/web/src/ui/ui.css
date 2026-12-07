@@ -603,7 +603,7 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 .rq-mcp-st { font-weight: 500; margin-bottom: 6px; }
 .rq-mcp-muted { color: var(--rq-text-muted); font-size: 13px; }
 .rq-mcp-muted code, .rq-mcp-scopes code { font-family: "JetBrains Mono Variable", ui-monospace, Menlo, monospace; font-size: 12px; }
-.rq-mcp-scopes { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 16px; margin: 8px 0 12px; }
+.rq-mcp-scopes { display: grid; grid-template-columns: repeat(2, minmax(170px, 220px)); gap: 6px 16px; margin: 8px 0 12px; }
 .rq-mcp-scopes .rq-checkline { font-size: 13px; }
 .rq-mcp-scopes .rq-check { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--rq-control-line); background-color: transparent; }
 .rq-mcp-scopes .rq-check:checked { border-color: var(--rq-accent); background-color: var(--rq-accent); }

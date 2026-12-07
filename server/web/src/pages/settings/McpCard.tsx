@@ -38,8 +38,8 @@ export function McpCard({ prefs }: { prefs: Prefs }) {
   return (
     <Card
       className="rq-mcp"
-      title={<span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>AI assistants <span className="rq-newtag">New</span></span>}
-      styles={{ body: { padding: 0 } }}
+      title={<span style={{ display: "inline-flex", gap: 8, alignItems: "center", fontSize: 14, fontWeight: 600 }}>AI assistants <span className="rq-newtag">New</span></span>}
+      styles={{ header: { padding: "12px 24px" }, body: { padding: 0 } }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: 24, padding: "14px 24px" }}>
         <div style={{ flex: 1 }}>
