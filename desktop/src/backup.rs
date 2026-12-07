@@ -66,17 +66,23 @@ fn day(taken: i64) -> String {
         .unwrap_or_else(|_| "unknown".into())
 }
 
-/// Copies `from` to `to` (a file, or a folder and all it holds). Symbolic
-/// links are copied as what they point to. Returns the bytes copied.
+/// Copies `from` to `to` (a file, or a folder and all it holds). A symbolic
+/// link is copied as a link (to the same place), never as what it points
+/// to, so a link to a big or outside folder is not pulled into the backup.
+/// Returns the bytes copied.
 fn copy_tree(from: &Path, to: &Path) -> io::Result<u64> {
-    let meta = fs::metadata(from)?;
-    if meta.is_dir() {
+    let meta = fs::symlink_metadata(from)?;
+    if meta.is_symlink() {
+        copy_link(from, to)?;
+        Ok(0)
+    } else if meta.is_dir() {
         fs::create_dir_all(to)?;
         let mut total = 0;
         for entry in fs::read_dir(from)? {
             let entry = entry?;
             total += copy_tree(&entry.path(), &to.join(entry.file_name()))?;
         }
+        sync_dir(to)?;
         Ok(total)
     } else {
         let n = fs::copy(from, to)?;
@@ -84,6 +90,44 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<u64> {
         fs::File::open(to)?.sync_all()?;
         Ok(n)
     }
+}
+
+/// Makes `to` a symbolic link to where the link `from` points.
+#[cfg(unix)]
+fn copy_link(from: &Path, to: &Path) -> io::Result<()> {
+    std::os::unix::fs::symlink(fs::read_link(from)?, to)
+}
+
+/// Windows: a link to a folder and a link to a file are made differently.
+#[cfg(windows)]
+fn copy_link(from: &Path, to: &Path) -> io::Result<()> {
+    let target = fs::read_link(from)?;
+    let resolved = from
+        .parent()
+        .map_or(target.clone(), |dir| dir.join(&target));
+    if resolved.is_dir() {
+        std::os::windows::fs::symlink_dir(&target, to)
+    } else {
+        std::os::windows::fs::symlink_file(&target, to)
+    }
+}
+
+/// Writes the names in folder `dir` to the disk, so a rename or a new
+/// file in it survives a power cut. Windows has no such call for a folder.
+fn sync_dir(dir: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    fs::File::open(dir)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
+}
+
+/// Writes `bytes` to `path` and to the disk.
+fn write_synced(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write as _;
+    let mut f = fs::File::create(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
 }
 
 /// The entries of the data folder that are data (everything but `Backups`).
@@ -131,7 +175,8 @@ pub fn create(data: &Path, stable: &Version, now: i64) -> Result<Backup> {
             taken: now,
             bytes,
         };
-        fs::write(staging.join(META), serde_json::to_vec_pretty(&meta)?)?;
+        write_synced(&staging.join(META), &serde_json::to_vec_pretty(&meta)?)?;
+        sync_dir(&staging)?;
         Ok(bytes)
     })();
     let bytes = match made {
@@ -150,6 +195,11 @@ pub fn create(data: &Path, stable: &Version, now: i64) -> Result<Backup> {
     }
     if let Err(e) = fs::rename(&staging, &dir) {
         let _ = remove(&staging);
+        return Err(e).context("couldn't finish the backup");
+    }
+    // The backup counts once its name is on the disk.
+    if let Err(e) = sync_dir(&root).and_then(|()| sync_dir(&dir)) {
+        let _ = remove(&dir);
         return Err(e).context("couldn't finish the backup");
     }
     for old in all(data) {
@@ -212,8 +262,60 @@ pub fn prune(data: &Path, running: &Version) {
     }
 }
 
+/// The beta data set aside by [`restore`] is in `Backups/.beta-data-<pid>`.
+const ASIDE: &str = ".beta-data-";
+/// Beside the aside folder, `.beta-data-<pid>.state` says how far a restore
+/// got, so a restore cut off by a crash or a quit can be finished or undone
+/// at the next start ([`recover`]):
+/// - no file: the beta data is being moved aside. The data folder holds
+///   only beta data, so putting back moves entries back and deletes nothing.
+/// - [`MOVED`]: all the beta data is aside; the backup is being copied in.
+/// - [`RESTORED`]: the backup is in place; the stable version is installing.
+const STATE: &str = ".state";
+const MOVED: &str = "moved";
+const RESTORED: &str = "restored";
+
+fn state_path(aside: &Path) -> PathBuf {
+    let mut name = aside.file_name().unwrap_or_default().to_os_string();
+    name.push(STATE);
+    aside.with_file_name(name)
+}
+
+/// Records how far the restore got: written whole and to the disk.
+fn set_state(aside: &Path, state: &str) -> io::Result<()> {
+    let path = state_path(aside);
+    let mut tmp = path.clone().into_os_string();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    write_synced(&tmp, state.as_bytes())?;
+    fs::rename(&tmp, &path)?;
+    sync_dir(aside.parent().unwrap_or(aside))
+}
+
+fn read_state(aside: &Path) -> Option<String> {
+    fs::read_to_string(state_path(aside)).ok()
+}
+
+/// The beta data couldn't be put back after a failed return: it is still in
+/// this folder. Found with `downcast_ref` on the error, for the message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Stranded(pub PathBuf);
+
+impl std::fmt::Display for Stranded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the beta data is still in {}", self.0.display())
+    }
+}
+
+/// Where the beta data is, when `e` says it couldn't be put back.
+pub fn stranded(e: &anyhow::Error) -> Option<&Path> {
+    // anyhow looks through every layer of context for it.
+    e.downcast_ref::<Stranded>().map(|s| s.0.as_path())
+}
+
 /// The beta data set aside by [`restore`] until the new version is in place.
 #[must_use = "keep or undo the restore"]
+#[derive(Debug)]
 pub struct Restored {
     data: PathBuf,
     aside: PathBuf,
@@ -222,50 +324,121 @@ pub struct Restored {
 impl Restored {
     /// The return is done: the beta data goes.
     pub fn commit(self) {
-        let _ = remove(&self.aside);
+        drop_aside(&self.aside);
     }
 
-    /// The return failed after the restore: the beta data comes back as it was.
+    /// The return failed after the restore: the beta data comes back as it
+    /// was. On failure the error carries [`Stranded`] with the folder.
     pub fn undo(self) -> Result<()> {
-        put_back(&self.data, &self.aside)
+        put_back(&self.data, &self.aside).context(Stranded(self.aside.clone()))
+    }
+
+    /// The return goes on after this app has quit (the Windows installer):
+    /// the beta data stays aside, and the next start keeps it out (the
+    /// stable version runs) or puts it back (the beta runs again).
+    pub fn leave(self) {}
+}
+
+fn drop_aside(aside: &Path) {
+    if remove(aside).is_ok() {
+        let _ = fs::remove_file(state_path(aside));
     }
 }
 
-/// Removes what is in `data` now (but `Backups`) and moves `aside`'s entries back.
+/// Moves `aside`'s entries back into `data` and removes `aside`. Deletes
+/// nothing: an entry whose name is taken in `data` is an error, and it stays.
+fn move_back(data: &Path, aside: &Path, mv: &mut Move<'_>) -> Result<()> {
+    for entry in fs::read_dir(aside)? {
+        let entry = entry?;
+        let to = data.join(entry.file_name());
+        if fs::symlink_metadata(&to).is_ok() {
+            bail!("{} is in the way", to.display());
+        }
+        mv(&entry.path(), &to).with_context(|| format!("couldn't move back {}", to.display()))?;
+    }
+    sync_dir(data)?;
+    fs::remove_dir(aside)?;
+    let _ = fs::remove_file(state_path(aside));
+    Ok(())
+}
+
+/// Removes what is in `data` now (but `Backups`): the restored, or partly
+/// restored, stable data. Then moves `aside`'s entries back. Only for an
+/// aside folder that holds all the beta data (state [`MOVED`] or later).
 fn put_back(data: &Path, aside: &Path) -> Result<()> {
+    put_back_with(data, aside, &mut |a, b| fs::rename(a, b))
+}
+
+fn put_back_with(data: &Path, aside: &Path, mv: &mut Move<'_>) -> Result<()> {
     for entry in data_entries(data)? {
         remove(&entry).with_context(|| format!("couldn't remove {}", entry.display()))?;
     }
-    for entry in fs::read_dir(aside)? {
-        let entry = entry?;
-        fs::rename(entry.path(), data.join(entry.file_name()))?;
+    sync_dir(data)?;
+    // From here the data folder holds no stable data: if this is cut off,
+    // the next try only moves back.
+    match fs::remove_file(state_path(aside)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+        _ => {}
     }
-    fs::remove_dir(aside)?;
-    Ok(())
+    move_back(data, aside, mv)
 }
+
+/// A rename, or a stand-in for one in the tests.
+type Move<'a> = dyn FnMut(&Path, &Path) -> io::Result<()> + 'a;
 
 /// Puts `backup` back as the data in `data`. The data there now is moved
 /// aside first (a rename, so nothing is copied or lost) and comes back if
 /// anything fails. Keep it with [`Restored::commit`] once the stable version
 /// is installed, or bring it back with [`Restored::undo`].
+///
+/// When the beta data can't be put back after a failure, the error carries
+/// [`Stranded`] with the folder it is in.
 pub fn restore(data: &Path, backup: &Backup) -> Result<Restored> {
+    restore_with(data, backup, &mut |a, b| fs::rename(a, b))
+}
+
+fn restore_with(data: &Path, backup: &Backup, mv: &mut Move<'_>) -> Result<Restored> {
     if !backup.dir.join(META).is_file() {
         bail!("the backup at {} is missing", backup.dir.display());
     }
-    let aside = backups_dir(data).join(format!(".beta-data-{}", std::process::id()));
-    if aside.exists() {
-        remove(&aside)?;
+    let aside = backups_dir(data).join(format!("{ASIDE}{}", std::process::id()));
+    // One left by a run with the same process id is someone's data: it is
+    // put back at start ([`recover`]), never removed here.
+    if fs::symlink_metadata(&aside).is_ok() || fs::symlink_metadata(state_path(&aside)).is_ok() {
+        bail!("{} is in the way", aside.display());
     }
-    fs::create_dir_all(&aside)?;
-    // Move the beta data aside.
-    for entry in data_entries(data)? {
-        let name = entry
-            .file_name()
-            .ok_or_else(|| anyhow!("a nameless entry"))?;
-        if let Err(e) = fs::rename(&entry, aside.join(name)) {
-            let _ = put_back(data, &aside);
-            return Err(e).context("couldn't set the beta data aside");
+    fs::create_dir_all(backups_dir(data))?;
+    fs::create_dir(&aside)?;
+    sync_dir(&backups_dir(data))?;
+    // Move the beta data aside. If one entry can't be moved, the ones moved
+    // so far go back; the rest never left.
+    let undo_moves = |e: anyhow::Error, mv: &mut Move<'_>| -> anyhow::Error {
+        match move_back(data, &aside, mv) {
+            Ok(()) => e.context("couldn't set the beta data aside"),
+            Err(back) => back
+                .context(Stranded(aside.clone()))
+                .context(format!("couldn't set the beta data aside ({e:#})")),
         }
+    };
+    let entries = match data_entries(data) {
+        Ok(entries) => entries,
+        Err(e) => return Err(undo_moves(e.into(), mv)),
+    };
+    for entry in entries {
+        let Some(name) = entry.file_name() else {
+            continue;
+        };
+        if let Err(e) = mv(&entry, &aside.join(name)) {
+            let e = anyhow::Error::from(e).context(format!("couldn't move {}", entry.display()));
+            return Err(undo_moves(e, mv));
+        }
+    }
+    if let Err(e) = sync_dir(data)
+        .and_then(|()| sync_dir(&aside))
+        .and_then(|()| set_state(&aside, MOVED))
+    {
+        let _ = fs::remove_file(state_path(&aside));
+        return Err(undo_moves(e.into(), mv));
     }
     let copied = (|| -> Result<()> {
         for entry in fs::read_dir(&backup.dir)? {
@@ -276,16 +449,88 @@ pub fn restore(data: &Path, backup: &Backup) -> Result<Restored> {
             copy_tree(&entry.path(), &data.join(entry.file_name()))
                 .with_context(|| format!("couldn't restore {}", entry.path().display()))?;
         }
+        sync_dir(data)?;
+        set_state(&aside, RESTORED)?;
         Ok(())
     })();
     if let Err(e) = copied {
-        put_back(data, &aside).context("couldn't put the beta data back")?;
+        if let Err(back) = put_back_with(data, &aside, mv) {
+            return Err(back
+                .context(Stranded(aside.clone()))
+                .context(format!("{e:#}")));
+        }
         return Err(e);
     }
     Ok(Restored {
         data: data.to_path_buf(),
         aside,
     })
+}
+
+/// What [`recover`] found and did.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Recovery {
+    /// A return didn't finish: the beta data is back in place.
+    PutBack(PathBuf),
+    /// A return finished (the stable version runs): its beta data is gone.
+    Dropped(PathBuf),
+    /// The beta data couldn't be put back: it is still in this folder.
+    Failed(PathBuf, String),
+}
+
+/// At start, before anything reads the data: finishes or undoes a return
+/// to stable that a crash, a quit or the Windows installer cut off.
+///
+/// A return that got its backup in place and now runs as a stable version
+/// is done, and the beta data it set aside goes. Anything else (the beta
+/// still runs, or the backup was not fully copied) puts the beta data back.
+pub fn recover(data: &Path, running: &Version) -> Vec<Recovery> {
+    let Ok(entries) = fs::read_dir(backups_dir(data)) else {
+        return vec![];
+    };
+    let mut asides: Vec<PathBuf> = vec![];
+    let mut states: Vec<PathBuf> = vec![];
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !name.starts_with(ASIDE) {
+            continue;
+        }
+        if name.ends_with(STATE) || name.ends_with(".tmp") {
+            states.push(e.path());
+        } else if e.path().is_dir() {
+            asides.push(e.path());
+        }
+    }
+    asides.sort();
+    let mut out = vec![];
+    for aside in asides {
+        let state = read_state(&aside);
+        let done = match state.as_deref() {
+            Some(RESTORED) if !running.is_pre() => {
+                drop_aside(&aside);
+                Ok(false)
+            }
+            Some(MOVED | RESTORED) => put_back(data, &aside).map(|()| true),
+            Some(other) => Err(anyhow!(
+                "it says {other:?}, which this version doesn't know"
+            )),
+            None => move_back(data, &aside, &mut |a, b| fs::rename(a, b)).map(|()| true),
+        };
+        out.push(match done {
+            Ok(true) => Recovery::PutBack(aside),
+            Ok(false) => Recovery::Dropped(aside),
+            Err(e) => Recovery::Failed(aside, format!("{e:#}")),
+        });
+    }
+    // A state file whose folder is gone: the folder was removed already.
+    for state in states {
+        let name = state.file_name().unwrap_or_default().to_string_lossy();
+        let folder = state.with_file_name(name.trim_end_matches(".tmp").trim_end_matches(STATE));
+        if !folder.exists() {
+            let _ = fs::remove_file(&state);
+        }
+    }
+    out
 }
 
 /// The reason in "Couldn't back up your data (…)".
@@ -516,6 +761,243 @@ mod tests {
             read(&d.path().join("settings.json")),
             r#"{"update_betas":true}"#
         );
+    }
+
+    /// The names in `Backups`, but the backups themselves.
+    fn leftovers(d: &Path) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(d.join(BACKUPS))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| !n.starts_with(PREFIX))
+            .collect();
+        names.sort();
+        names
+    }
+
+    #[test]
+    fn a_second_entry_that_cant_be_set_aside_moves_only_the_first_back() {
+        let d = sample();
+        let b = create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        fs::write(d.path().join("requests-v2.json"), "beta requests").unwrap();
+        // The entries go in name order: cache, requests-v2.json, settings.json.
+        let mut n = 0;
+        let res = restore_with(d.path(), &b, &mut |from, to| {
+            n += 1;
+            if n == 2 {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            } else {
+                fs::rename(from, to)
+            }
+        });
+        let err = res.unwrap_err();
+        assert!(stranded(&err).is_none(), "{err:#}");
+        assert!(format!("{err:#}").contains("couldn't set the beta data aside"));
+        // Nothing was lost: the moved entry is back, the others never left.
+        assert_eq!(
+            fs::read(d.path().join("cache").join("a.bin")).unwrap(),
+            [1, 2, 3]
+        );
+        assert_eq!(read(&d.path().join("requests-v2.json")), "beta requests");
+        assert_eq!(
+            read(&d.path().join("settings.json")),
+            r#"{"update_betas":true}"#
+        );
+        assert!(leftovers(d.path()).is_empty(), "{:?}", leftovers(d.path()));
+    }
+
+    #[test]
+    fn beta_data_that_cant_be_moved_back_is_named_and_kept() {
+        let d = sample();
+        let b = create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        // Setting aside works; moving back after a failure doesn't.
+        let mut n = 0;
+        let res = restore_with(d.path(), &b, &mut |from, to| {
+            n += 1;
+            match n {
+                1 => fs::rename(from, to),
+                _ => Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+            }
+        });
+        let err = res.unwrap_err();
+        let aside = stranded(&err)
+            .expect("the error names the folder")
+            .to_path_buf();
+        assert!(aside.starts_with(d.path().join(BACKUPS)));
+        assert_eq!(
+            fs::read(aside.join("cache").join("a.bin")).unwrap(),
+            [1, 2, 3],
+            "the beta data is in the folder named"
+        );
+        // The rest never left.
+        assert!(d.path().join("requests-v2.json").exists());
+        // The next start puts it back.
+        let r = recover(d.path(), &v("0.1.6-beta.1"));
+        assert_eq!(r, vec![Recovery::PutBack(aside)]);
+        assert_eq!(
+            fs::read(d.path().join("cache").join("a.bin")).unwrap(),
+            [1, 2, 3]
+        );
+        assert!(leftovers(d.path()).is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_put_back_after_a_failed_copy_names_the_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = sample();
+        let b = create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        fs::write(d.path().join("requests-v2.json"), "beta requests").unwrap();
+        let bad = b.dir.join("zz-unreadable");
+        fs::write(&bad, "x").unwrap();
+        fs::set_permissions(&bad, fs::Permissions::from_mode(0o000)).unwrap();
+        let mut n = 0;
+        let res = restore_with(d.path(), &b, &mut |from, to| {
+            n += 1;
+            // Three entries go aside; the first one back fails.
+            if n <= 3 {
+                fs::rename(from, to)
+            } else {
+                Err(io::Error::from(io::ErrorKind::PermissionDenied))
+            }
+        });
+        fs::set_permissions(&bad, fs::Permissions::from_mode(0o600)).unwrap();
+        let err = res.unwrap_err();
+        let aside = stranded(&err)
+            .expect("the error names the folder")
+            .to_path_buf();
+        assert!(format!("{err:#}").contains("zz-unreadable"), "{err:#}");
+        assert_eq!(read(&aside.join("requests-v2.json")), "beta requests");
+        let r = recover(d.path(), &v("0.1.6-beta.1"));
+        assert_eq!(r, vec![Recovery::PutBack(aside)]);
+        assert_eq!(read(&d.path().join("requests-v2.json")), "beta requests");
+        assert!(leftovers(d.path()).is_empty());
+    }
+
+    #[test]
+    fn a_restore_left_in_place_is_undone_while_the_beta_runs() {
+        let d = sample();
+        let b = create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        fs::write(d.path().join("requests-v2.json"), "beta requests").unwrap();
+        fs::write(d.path().join("beta-only.json"), "new").unwrap();
+        // The app quit (or the installer didn't run) after the restore.
+        restore(d.path(), &b).unwrap().leave();
+        assert_eq!(read(&d.path().join("requests-v2.json")), "stable requests");
+        let r = recover(d.path(), &v("0.1.6-beta.1"));
+        assert!(matches!(r.as_slice(), [Recovery::PutBack(_)]), "{r:?}");
+        assert_eq!(read(&d.path().join("requests-v2.json")), "beta requests");
+        assert_eq!(read(&d.path().join("beta-only.json")), "new");
+        assert!(leftovers(d.path()).is_empty());
+        assert_eq!(latest(d.path()), Some(b), "the backup is kept");
+    }
+
+    #[test]
+    fn a_restore_left_in_place_is_kept_once_the_stable_version_runs() {
+        let d = sample();
+        let b = create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        fs::write(d.path().join("requests-v2.json"), "beta requests").unwrap();
+        restore(d.path(), &b).unwrap().leave();
+        let r = recover(d.path(), &v("0.1.5"));
+        assert!(matches!(r.as_slice(), [Recovery::Dropped(_)]), "{r:?}");
+        assert_eq!(read(&d.path().join("requests-v2.json")), "stable requests");
+        assert!(leftovers(d.path()).is_empty());
+        // Nothing to do the next time.
+        assert!(recover(d.path(), &v("0.1.5")).is_empty());
+    }
+
+    #[test]
+    fn a_restore_cut_off_while_setting_aside_moves_back_and_deletes_nothing() {
+        let d = sample();
+        create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        // A crash after the first entry went aside: no state file yet.
+        let aside = d.path().join(BACKUPS).join(".beta-data-999999");
+        fs::create_dir(&aside).unwrap();
+        fs::rename(d.path().join("cache"), aside.join("cache")).unwrap();
+        let r = recover(d.path(), &v("0.1.5"));
+        assert_eq!(r, vec![Recovery::PutBack(aside)]);
+        assert_eq!(
+            fs::read(d.path().join("cache").join("a.bin")).unwrap(),
+            [1, 2, 3]
+        );
+        assert_eq!(read(&d.path().join("requests-v2.json")), "stable requests");
+        assert!(leftovers(d.path()).is_empty());
+    }
+
+    #[test]
+    fn a_restore_cut_off_while_copying_puts_the_beta_data_back_on_any_version() {
+        let d = sample();
+        create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        let aside = d.path().join(BACKUPS).join(".beta-data-999999");
+        fs::create_dir(&aside).unwrap();
+        for name in ["cache", "requests-v2.json", "settings.json"] {
+            fs::rename(d.path().join(name), aside.join(name)).unwrap();
+        }
+        set_state(&aside, MOVED).unwrap();
+        // Half the backup was copied in.
+        fs::write(d.path().join("requests-v2.json"), "half").unwrap();
+        let r = recover(d.path(), &v("0.1.5"));
+        assert_eq!(r, vec![Recovery::PutBack(aside)]);
+        assert_eq!(read(&d.path().join("requests-v2.json")), "stable requests");
+        assert!(d.path().join("settings.json").exists());
+        assert!(leftovers(d.path()).is_empty());
+    }
+
+    #[test]
+    fn a_state_file_this_version_doesnt_know_is_left_alone() {
+        let d = sample();
+        create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        let aside = d.path().join(BACKUPS).join(".beta-data-999999");
+        fs::create_dir(&aside).unwrap();
+        fs::write(aside.join("x.json"), "beta").unwrap();
+        set_state(&aside, "later").unwrap();
+        let r = recover(d.path(), &v("0.1.5"));
+        assert!(matches!(r.as_slice(), [Recovery::Failed(..)]), "{r:?}");
+        assert_eq!(read(&aside.join("x.json")), "beta");
+        assert!(d.path().join("requests-v2.json").exists());
+    }
+
+    #[test]
+    fn a_leftover_aside_folder_is_never_overwritten() {
+        let d = sample();
+        let b = create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        let aside = d
+            .path()
+            .join(BACKUPS)
+            .join(format!("{ASIDE}{}", std::process::id()));
+        fs::create_dir(&aside).unwrap();
+        fs::write(aside.join("older-beta.json"), "keep me").unwrap();
+        assert!(restore(d.path(), &b).is_err());
+        assert_eq!(read(&aside.join("older-beta.json")), "keep me");
+        assert!(d.path().join("requests-v2.json").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn symbolic_links_are_backed_up_as_links() {
+        use std::os::unix::fs::symlink;
+        let d = sample();
+        let outside = tempfile::tempdir().unwrap();
+        fs::write(outside.path().join("big.bin"), vec![0u8; 4096]).unwrap();
+        symlink(outside.path(), d.path().join("linked-folder")).unwrap();
+        symlink("requests-v2.json", d.path().join("linked-file")).unwrap();
+        let b = create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        let copied = b.dir.join("linked-folder");
+        assert!(fs::symlink_metadata(&copied).unwrap().is_symlink());
+        assert_eq!(fs::read_link(&copied).unwrap(), outside.path());
+        assert_eq!(
+            fs::read_link(b.dir.join("linked-file")).unwrap(),
+            Path::new("requests-v2.json")
+        );
+        assert_eq!(b.bytes, 15 + 21 + 3, "what a link points to isn't counted");
+        // And restored as links.
+        fs::remove_file(d.path().join("linked-folder")).unwrap();
+        restore(d.path(), &b).unwrap().commit();
+        assert!(
+            fs::symlink_metadata(d.path().join("linked-folder"))
+                .unwrap()
+                .is_symlink()
+        );
+        assert_eq!(fs::read_dir(outside.path()).unwrap().count(), 1);
     }
 
     #[test]

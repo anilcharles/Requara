@@ -172,6 +172,24 @@ fn act_btn(
 }
 
 impl RequaraApp {
+    /// Keyboard focus on "Show in Finder" (`row` 0) or "Return to stable
+    /// now…" (1), by Tab or when the Return dialog closes: the row scrolls
+    /// into view, which a short window (900 px) can leave below the fold.
+    pub(super) fn reveal_pref_row(
+        &mut self,
+        row: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.dialog != Some(Dialog::Preferences) {
+            return;
+        }
+        if let Some(anchor) = self.updater.row_anchors.get(row) {
+            anchor.scroll_to(window, cx);
+            cx.notify();
+        }
+    }
+
     /// The backup's path with "Show in Finder".
     pub(super) fn reveal_box(&self, b: &Backup, p: &Pal, cx: &Context<Self>) -> Div {
         let dir = b.dir.clone();
@@ -583,15 +601,19 @@ impl RequaraApp {
             let stable = self.stable_version();
             let updates = match self.updater.backup.clone() {
                 Some(b) => updates.child(
-                    row(false, p).items_start().child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(2.))
-                            .child(label_owned(format!("Backup from {}", b.stable)))
-                            .child(help(backup_help(&backup::taken_at(b.taken), b.bytes), p))
-                            .child(self.reveal_box(&b, p, cx)),
-                    ),
+                    row(false, p)
+                        .id("pref-backup-row")
+                        .anchor_scroll(Some(self.updater.row_anchors[0].clone()))
+                        .items_start()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap(px(2.))
+                                .child(label_owned(format!("Backup from {}", b.stable)))
+                                .child(help(backup_help(&backup::taken_at(b.taken), b.bytes), p))
+                                .child(self.reveal_box(&b, p, cx)),
+                        ),
                 ),
                 None => updates,
             };
@@ -613,6 +635,8 @@ impl RequaraApp {
             );
             updates.child(
                 row(false, p)
+                    .id("pref-return-row")
+                    .anchor_scroll(Some(self.updater.row_anchors[1].clone()))
                     .when(missing, |d| d.items_start())
                     .child(
                         v_flex()
@@ -679,6 +703,7 @@ impl RequaraApp {
                             .min_w_0()
                             .max_h_full()
                             .overflow_y_scroll()
+                            .track_scroll(&self.updater.prefs_scroll)
                             .gap(px(16.))
                             .child(appearance)
                             .child(updates),

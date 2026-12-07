@@ -999,6 +999,16 @@ impl RequaraApp {
         let extras = extras::Extras::new(&mut subs, window, cx);
         let transfer = transfer::Transfer::new(&mut subs, window, cx);
         let updater = updater::Updater::new(&settings, cx);
+        for (row, handle) in [&updater.reveal_focus, &updater.back_focus]
+            .into_iter()
+            .enumerate()
+        {
+            subs.push(
+                cx.on_focus(handle, window, move |this: &mut Self, window, cx| {
+                    this.reveal_pref_row(row, window, cx)
+                }),
+            );
+        }
         let mut this = Self {
             settings,
             view: View::Requests,

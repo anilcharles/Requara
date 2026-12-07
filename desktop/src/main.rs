@@ -153,8 +153,33 @@ fn log_panics() {
     }));
 }
 
+/// Finishes or undoes a "Return to stable" that was cut off (a crash, a
+/// quit, the Windows installer), before anything reads the app's data.
+fn recover_return() {
+    let Some(data) = settings::config_dir() else {
+        return;
+    };
+    for r in backup::recover(&data, &update::Version::current()) {
+        match r {
+            backup::Recovery::PutBack(aside) => eprintln!(
+                "requara: a return to stable didn't finish; the beta data is back (from {})",
+                aside.display()
+            ),
+            backup::Recovery::Dropped(aside) => eprintln!(
+                "requara: the return to stable finished; removed the beta data in {}",
+                aside.display()
+            ),
+            backup::Recovery::Failed(aside, why) => eprintln!(
+                "requara: a return to stable didn't finish and the beta data couldn't be put back ({why}); it is in {}",
+                aside.display()
+            ),
+        }
+    }
+}
+
 fn main() {
     log_panics();
+    recover_return();
     gpui_kit::application().with_assets(AppAssets).run(|cx| {
         gpui_kit::init(cx);
         app::load_fonts(cx);

@@ -111,6 +111,11 @@ pub(super) struct Updater {
     /// Settings: "Show in Finder" and "Return to stable now…".
     pub(super) reveal_focus: FocusHandle,
     pub(super) back_focus: FocusHandle,
+    /// Settings › Preferences scrolls when the window is short: the Backup
+    /// and Return to stable rows scroll into view when their button gets
+    /// the focus (`row_anchors[0]` and `[1]`).
+    pub(super) prefs_scroll: ScrollHandle,
+    pub(super) row_anchors: [ScrollAnchor; 2],
     /// The Return to stable dialog: Cancel (focused first) and the red button.
     pub(super) back_cancel: FocusHandle,
     pub(super) back_confirm: FocusHandle,
@@ -148,7 +153,11 @@ pub(super) struct Updater {
 impl Updater {
     pub(super) fn new(settings: &Settings, cx: &mut Context<RequaraApp>) -> Self {
         let stop = |cx: &mut Context<RequaraApp>| cx.focus_handle().tab_stop(true);
+        let prefs_scroll = ScrollHandle::new();
+        let anchor = || ScrollAnchor::for_handle(prefs_scroll.clone());
         Self {
+            row_anchors: [anchor(), anchor()],
+            prefs_scroll: prefs_scroll.clone(),
             release: None,
             notes: vec![],
             phase: Phase::Idle,
@@ -463,6 +472,128 @@ pub(super) fn back_failed(what: &str, current: &str, kept: bool) -> String {
     format!("{what} failed. Nothing was changed: you're still on {current}{kept}.")
 }
 
+/// "Couldn't return to stable" when the beta data couldn't be put back: it
+/// names the folder it is in. The next start puts it back ([`backup::recover`]).
+pub(super) fn back_stranded(what: &str, aside: &std::path::Path) -> String {
+    format!(
+        "{what} failed, and your beta data couldn't be put back. It's in {}; Requara puts it back the next time it starts. Your backup is kept.",
+        backup::display_path(aside)
+    )
+}
+
+/// The step of Return to stable that failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum BackStep {
+    Restoring,
+    Installing,
+}
+
+/// How Return to stable failed after the download.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum BackError {
+    /// Nothing was changed.
+    Unchanged(BackStep),
+    /// The beta data couldn't be put back: it is in this folder.
+    Stranded(BackStep, std::path::PathBuf),
+}
+
+fn back_error(step: BackStep, e: &anyhow::Error) -> BackError {
+    match backup::stranded(e) {
+        Some(aside) => BackError::Stranded(step, aside.to_path_buf()),
+        None => BackError::Unchanged(step),
+    }
+}
+
+/// Puts the beta data back after `step` failed.
+fn back_undo(step: BackStep, restored: Option<backup::Restored>) -> BackError {
+    match restored.map(backup::Restored::undo) {
+        Some(Err(e)) => back_error(step, &e),
+        _ => BackError::Unchanged(step),
+    }
+}
+
+/// Return to stable once the stable release is downloaded, step 2: where it
+/// installs (asked first, so a copy that can't be replaced fails before any
+/// data moves), then the backup restored (the beta data set aside).
+pub(super) fn back_restore(
+    platform: Platform,
+    data: Option<std::path::PathBuf>,
+    backup: Option<backup::Backup>,
+    install_target: impl FnOnce(Platform) -> anyhow::Result<std::path::PathBuf>,
+) -> Result<(Option<std::path::PathBuf>, Option<backup::Restored>), BackError> {
+    let target = match platform {
+        Platform::Windows => None,
+        _ => {
+            Some(install_target(platform).map_err(|_| BackError::Unchanged(BackStep::Installing))?)
+        }
+    };
+    let restored = match (backup, data) {
+        (Some(b), Some(data)) => {
+            Some(backup::restore(&data, &b).map_err(|e| back_error(BackStep::Restoring, &e))?)
+        }
+        (Some(_), None) => return Err(BackError::Unchanged(BackStep::Restoring)),
+        (None, _) => None,
+    };
+    Ok((target, restored))
+}
+
+/// Step 3: install, turn Beta updates off (in the restored settings) and,
+/// on Windows, start the installer. Any failure puts the beta data back.
+/// On success the beta data goes, except on Windows: the installer runs
+/// after this app quits, so the next start drops it (the stable version
+/// runs) or puts it back (the installer didn't run).
+pub(super) fn back_install(
+    platform: Platform,
+    file: &std::path::Path,
+    target: Option<std::path::PathBuf>,
+    restored: Option<backup::Restored>,
+    returned: Option<crate::settings::Returned>,
+    install: impl FnOnce(
+        Platform,
+        &std::path::Path,
+        Option<&std::path::Path>,
+    ) -> anyhow::Result<Installed>,
+    run_installer: impl FnOnce(&std::path::Path) -> anyhow::Result<()>,
+) -> Result<Installed, BackError> {
+    let done = match install(platform, file, target.as_deref()) {
+        Ok(done) => done,
+        Err(_) => return Err(back_undo(BackStep::Installing, restored)),
+    };
+    // Betas off and the note for the next start. Not saving them doesn't
+    // undo an install that worked: it is logged.
+    let before = Settings::load();
+    Settings::update_or_log(|s| {
+        s.update_betas = false;
+        s.update_returned = returned;
+    });
+    match done {
+        Installed::Replaced(path) => {
+            if let Some(r) = restored {
+                r.commit();
+            }
+            Ok(Installed::Replaced(path))
+        }
+        Installed::RunInstaller(installer) => match run_installer(&installer) {
+            Ok(()) => {
+                if let Some(r) = restored {
+                    r.leave();
+                }
+                Ok(Installed::RunInstaller(installer))
+            }
+            Err(_) => {
+                if restored.is_none() {
+                    // No restore to undo: the settings go back by hand.
+                    Settings::update_or_log(|s| {
+                        s.update_betas = before.update_betas;
+                        s.update_returned = before.update_returned;
+                    });
+                }
+                Err(back_undo(BackStep::Installing, restored))
+            }
+        },
+    }
+}
+
 impl RequaraApp {
     // ----- Return to stable -----
 
@@ -630,25 +761,34 @@ impl RequaraApp {
             let restored = cx
                 .background_executor()
                 .spawn(async move {
-                    match (backup, crate::settings::config_dir()) {
-                        (Some(b), Some(data)) => backup::restore(&data, &b).map(Some),
-                        (Some(_), None) => Err(anyhow::anyhow!("no folder for the app's data")),
-                        (None, _) => Ok(None),
-                    }
+                    back_restore(
+                        platform,
+                        crate::settings::config_dir(),
+                        backup,
+                        update::install_target,
+                    )
                 })
                 .await;
-            let Ok(Some(restored)) = this.update(cx, |this, cx| match restored {
+            let say = move |this: &mut Self, e: BackError, cx: &mut Context<Self>| {
+                let v = this.stable_version().unwrap_or_default();
+                let what = |step| match step {
+                    BackStep::Restoring => "Restoring your data".to_string(),
+                    BackStep::Installing => format!("Installing {v}"),
+                };
+                let msg = match e {
+                    BackError::Unchanged(step) => back_failed(&what(step), current, !missing),
+                    BackError::Stranded(step, aside) => back_stranded(&what(step), &aside),
+                };
+                fail(this, msg, cx);
+            };
+            let Ok(Some((target, restored))) = this.update(cx, |this, cx| match restored {
                 Ok(r) => {
                     this.updater.back = Some(Back::Running(2));
                     cx.notify();
                     Some(r)
                 }
-                Err(_) => {
-                    fail(
-                        this,
-                        back_failed("Restoring your data", current, !missing),
-                        cx,
-                    );
+                Err(e) => {
+                    say(this, e, cx);
                     None
                 }
             }) else {
@@ -656,40 +796,24 @@ impl RequaraApp {
             };
 
             // 3. Install. If that fails, the beta data comes back.
-            let taken = this
+            let returned = this
                 .update(cx, |this, _| this.updater.backup.as_ref().map(|b| b.taken))
                 .ok()
-                .flatten();
+                .flatten()
+                .filter(|_| !missing)
+                .map(|taken| crate::settings::Returned { version, taken });
             let installed = cx
                 .background_executor()
                 .spawn(async move {
-                    let target = match platform {
-                        Platform::Windows => None,
-                        _ => Some(update::install_target(platform)?),
-                    };
-                    match update::install(platform, &file, target.as_deref()) {
-                        Ok(done) => {
-                            if let Some(r) = restored {
-                                r.commit();
-                            }
-                            // In the restored settings: betas off, and the
-                            // note for the next start.
-                            Settings::update(|s| {
-                                s.update_betas = false;
-                                s.update_returned = taken.map(|taken| crate::settings::Returned {
-                                    version: version.clone(),
-                                    taken,
-                                });
-                            })?;
-                            Ok(done)
-                        }
-                        Err(e) => {
-                            if let Some(r) = restored {
-                                r.undo()?;
-                            }
-                            Err(e)
-                        }
-                    }
+                    back_install(
+                        platform,
+                        &file,
+                        target,
+                        restored,
+                        returned,
+                        update::install,
+                        update::run_installer,
+                    )
                 })
                 .await;
             let _ = this.update(cx, |this, cx| match installed {
@@ -697,26 +821,8 @@ impl RequaraApp {
                     cx.set_restart_path(path);
                     cx.restart();
                 }
-                Ok(Installed::RunInstaller(installer)) => {
-                    if update::run_installer(&installer).is_ok() {
-                        cx.quit();
-                    } else {
-                        let v = this.stable_version().unwrap_or_default();
-                        fail(
-                            this,
-                            back_failed(&format!("Installing {v}"), current, !missing),
-                            cx,
-                        );
-                    }
-                }
-                Err(_) => {
-                    let v = this.stable_version().unwrap_or_default();
-                    fail(
-                        this,
-                        back_failed(&format!("Installing {v}"), current, !missing),
-                        cx,
-                    );
-                }
+                Ok(Installed::RunInstaller(_)) => cx.quit(),
+                Err(e) => say(this, e, cx),
             });
         })
         .detach();
@@ -2198,6 +2304,44 @@ impl RequaraApp {
                 window.focus(&self.updater.back_focus.clone(), cx);
                 key(window, cx);
             }
+            // `-tab1` / `-tab2`: from the Beta updates switch, Tab once
+            // (Show in Finder) or twice (Return to stable now…), as a person
+            // would once the window is drawn.
+            if let Some(n) = d
+                .rsplit_once("-tab")
+                .and_then(|(_, n)| n.parse::<usize>().ok())
+            {
+                let this = cx.entity().downgrade();
+                window.on_next_frame(move |window, _| {
+                    window.on_next_frame(move |window, cx| {
+                        let Ok(switch) = this.update(cx, |app, _| app.updater.beta_switch.clone())
+                        else {
+                            return;
+                        };
+                        window.focus(&switch, cx);
+                        for _ in 0..n {
+                            if let Ok(k) = Keystroke::parse("tab") {
+                                window.dispatch_keystroke(k, cx);
+                            }
+                        }
+                    });
+                });
+            }
+            return;
+        }
+        if d == "return-closed" {
+            // The warning opened from the button, then Cancel: the focus
+            // goes back to the button, which scrolls into view.
+            self.back_open(missing, cx);
+            let this = cx.entity().downgrade();
+            window.on_next_frame(move |window, _| {
+                window.on_next_frame(move |window, cx| {
+                    if let Ok(k) = Keystroke::parse("f13") {
+                        window.dispatch_keystroke(k, cx);
+                    }
+                    let _ = this.update(cx, |app, cx| app.close_dialog(cx));
+                });
+            });
             return;
         }
         self.back_open(missing, cx);
@@ -2435,8 +2579,12 @@ mod offer_tests {
 mod beta_safety_tests {
     use super::super::Dialog;
     use super::super::tests::{frame, open};
-    use super::{Back, Phase, back_failed};
+    use super::{
+        Back, BackError, BackStep, Phase, back_failed, back_install, back_restore, back_stranded,
+    };
     use crate::backup;
+    use crate::settings::Settings;
+    use crate::update::{self, Installed};
     use crate::update::{Asset, Platform, Release, Version};
     use gpui_kit::{self as gpui, TestAppContext};
     use std::fs;
@@ -2613,5 +2761,237 @@ mod beta_safety_tests {
             "beta requests"
         );
         assert_eq!(backup::latest(&data()), Some(b));
+    }
+
+    // ----- Return to stable after the download -----
+
+    fn read(name: &str) -> String {
+        fs::read_to_string(data().join(name)).unwrap()
+    }
+
+    /// The names in `Backups` other than the backup.
+    fn aside_left() -> Vec<String> {
+        fs::read_dir(data().join(backup::BACKUPS))
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .filter(|n| !n.starts_with("pre-beta-"))
+            .collect()
+    }
+
+    /// A beta with Beta updates on, and a backup of 0.1.5 without them.
+    fn on_a_beta() -> backup::Backup {
+        let b = beta_data();
+        Settings::update(|s| s.update_betas = true).unwrap();
+        b
+    }
+
+    fn returned() -> Option<crate::settings::Returned> {
+        Some(crate::settings::Returned {
+            version: "0.1.5".into(),
+            taken: 1_765_029_720,
+        })
+    }
+
+    fn no_install(
+        _: Platform,
+        _: &std::path::Path,
+        _: Option<&std::path::Path>,
+    ) -> anyhow::Result<Installed> {
+        panic!("nothing is installed")
+    }
+
+    fn no_installer(_: &std::path::Path) -> anyhow::Result<()> {
+        panic!("no installer runs")
+    }
+
+    #[test]
+    fn a_copy_that_cant_be_replaced_fails_before_any_data_moves() {
+        let b = on_a_beta();
+        let res = back_restore(Platform::MacArm, Some(data()), Some(b.clone()), |_| {
+            Err(anyhow::anyhow!("not in an app bundle"))
+        });
+        assert_eq!(res.unwrap_err(), BackError::Unchanged(BackStep::Installing));
+        assert_eq!(read("requests-v2.json"), "beta requests");
+        assert!(Settings::load().update_betas);
+        assert!(aside_left().is_empty());
+        assert_eq!(backup::latest(&data()), Some(b));
+    }
+
+    #[test]
+    fn an_install_that_fails_after_the_restore_puts_the_beta_data_back() {
+        let b = on_a_beta();
+        let (target, restored) =
+            back_restore(Platform::MacArm, Some(data()), Some(b.clone()), |_| {
+                Ok("/Applications/Requara.app".into())
+            })
+            .unwrap();
+        assert_eq!(read("requests-v2.json"), "stable requests", "restored");
+        let res = back_install(
+            Platform::MacArm,
+            std::path::Path::new("Requara.dmg"),
+            target,
+            restored,
+            returned(),
+            |_, _, t| {
+                assert_eq!(t, Some(std::path::Path::new("/Applications/Requara.app")));
+                Err(anyhow::anyhow!("the disk image didn't mount"))
+            },
+            no_installer,
+        );
+        assert_eq!(res.unwrap_err(), BackError::Unchanged(BackStep::Installing));
+        assert_eq!(read("requests-v2.json"), "beta requests");
+        let s = Settings::load();
+        assert!(
+            s.update_betas && s.update_returned.is_none(),
+            "the beta's settings"
+        );
+        assert!(aside_left().is_empty());
+        assert_eq!(backup::latest(&data()), Some(b));
+    }
+
+    #[test]
+    fn an_install_that_works_keeps_the_stable_data_and_turns_betas_off() {
+        let b = on_a_beta();
+        let (target, restored) = back_restore(Platform::MacArm, Some(data()), Some(b), |_| {
+            Ok("/Applications/Requara.app".into())
+        })
+        .unwrap();
+        let res = back_install(
+            Platform::MacArm,
+            std::path::Path::new("Requara.dmg"),
+            target,
+            restored,
+            returned(),
+            |_, _, t| Ok(Installed::Replaced(t.unwrap().to_path_buf())),
+            no_installer,
+        );
+        assert_eq!(
+            res.unwrap(),
+            Installed::Replaced("/Applications/Requara.app".into())
+        );
+        assert_eq!(read("requests-v2.json"), "stable requests");
+        let s = Settings::load();
+        assert!(!s.update_betas);
+        assert_eq!(s.update_returned, returned());
+        assert!(aside_left().is_empty(), "the beta data is gone");
+    }
+
+    #[test]
+    fn windows_keeps_the_beta_data_when_the_installer_doesnt_start() {
+        let b = on_a_beta();
+        let (target, restored) = back_restore(Platform::Windows, Some(data()), Some(b), |_| {
+            panic!("Windows has no install location")
+        })
+        .unwrap();
+        assert_eq!(target, None);
+        let res = back_install(
+            Platform::Windows,
+            std::path::Path::new("Requara_0.1.5_x64-setup.exe"),
+            target,
+            restored,
+            returned(),
+            update::install,
+            |_| Err(anyhow::anyhow!("couldn't start the installer")),
+        );
+        assert_eq!(res.unwrap_err(), BackError::Unchanged(BackStep::Installing));
+        assert_eq!(read("requests-v2.json"), "beta requests");
+        assert!(Settings::load().update_betas);
+        assert!(aside_left().is_empty());
+    }
+
+    #[test]
+    fn windows_keeps_the_beta_data_until_the_stable_version_starts() {
+        let b = on_a_beta();
+        let (target, restored) =
+            back_restore(Platform::Windows, Some(data()), Some(b.clone()), |_| {
+                panic!("Windows has no install location")
+            })
+            .unwrap();
+        let res = back_install(
+            Platform::Windows,
+            std::path::Path::new("Requara_0.1.5_x64-setup.exe"),
+            target,
+            restored,
+            returned(),
+            update::install,
+            |_| Ok(()),
+        );
+        assert!(matches!(res, Ok(Installed::RunInstaller(_))));
+        // The installer runs after the app quits: the beta data waits aside.
+        assert_eq!(read("requests-v2.json"), "stable requests");
+        assert_eq!(aside_left().len(), 2, "{:?}", aside_left());
+        // Declined (the beta starts again): the beta data comes back.
+        backup::recover(&data(), &Version::parse("0.1.6-beta.1").unwrap());
+        assert_eq!(read("requests-v2.json"), "beta requests");
+        assert!(Settings::load().update_betas);
+        assert!(aside_left().is_empty());
+        assert_eq!(backup::latest(&data()), Some(b));
+    }
+
+    #[test]
+    fn windows_drops_the_beta_data_once_the_stable_version_starts() {
+        let b = on_a_beta();
+        let (target, restored) =
+            back_restore(Platform::Windows, Some(data()), Some(b), |_| unreachable!()).unwrap();
+        back_install(
+            Platform::Windows,
+            std::path::Path::new("setup.exe"),
+            target,
+            restored,
+            returned(),
+            update::install,
+            |_| Ok(()),
+        )
+        .unwrap();
+        backup::recover(&data(), &Version::new(0, 1, 5));
+        assert_eq!(read("requests-v2.json"), "stable requests");
+        assert!(!Settings::load().update_betas);
+        assert!(aside_left().is_empty());
+    }
+
+    #[test]
+    fn windows_without_a_backup_turns_betas_back_on_when_the_installer_fails() {
+        on_a_beta();
+        let (target, restored) =
+            back_restore(Platform::Windows, Some(data()), None, |_| unreachable!()).unwrap();
+        assert!(restored.is_none());
+        let res = back_install(
+            Platform::Windows,
+            std::path::Path::new("setup.exe"),
+            target,
+            restored,
+            None,
+            update::install,
+            |_| Err(anyhow::anyhow!("declined")),
+        );
+        assert_eq!(res.unwrap_err(), BackError::Unchanged(BackStep::Installing));
+        assert!(Settings::load().update_betas);
+        assert_eq!(read("requests-v2.json"), "beta requests");
+    }
+
+    #[test]
+    fn a_restore_that_fails_says_so_and_installs_nothing() {
+        let b = on_a_beta();
+        fs::remove_dir_all(&b.dir).unwrap();
+        let res = back_restore(Platform::MacArm, Some(data()), Some(b), |_| {
+            Ok("/Applications/Requara.app".into())
+        });
+        assert_eq!(res.unwrap_err(), BackError::Unchanged(BackStep::Restoring));
+        assert_eq!(read("requests-v2.json"), "beta requests");
+        let _ = no_install;
+    }
+
+    #[test]
+    fn the_stranded_line_names_the_folder_and_doesnt_say_nothing_changed() {
+        let msg = back_stranded(
+            "Installing 0.1.5",
+            std::path::Path::new("/data/Requara/Backups/.beta-data-42"),
+        );
+        assert_eq!(
+            msg,
+            "Installing 0.1.5 failed, and your beta data couldn't be put back. It's in /data/Requara/Backups/.beta-data-42; Requara puts it back the next time it starts. Your backup is kept."
+        );
+        assert!(!msg.contains("Nothing was changed"));
     }
 }
