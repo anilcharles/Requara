@@ -239,4 +239,35 @@ describe("api: signed out", () => {
     const { api } = await load();
     await expect(api("/api/me")).rejects.toMatchObject({ status: 503 });
   });
+
+  describe("with My workspace picked (\"Continue without signing in\")", () => {
+    const down = {
+      "a 5xx": () => new Response("", { status: 502, statusText: "Bad Gateway" }),
+      "a network error": () => {
+        throw new TypeError("NetworkError when attempting to fetch resource.");
+      },
+    };
+    for (const [name, answer] of Object.entries(down)) {
+      it(`a server that is down (${name}) opens My workspace`, async () => {
+        const fetchMock = stubFetch({ "GET /api/me": answer });
+        const { api, post, isSignedIn, personalActive, selectWorkspace } = await load();
+        selectWorkspace("personal");
+        await expect(api("/api/me")).resolves.toMatchObject({ id: "personal", workspaceId: "personal", canEdit: true });
+        expect(isSignedIn()).toBe(false);
+        expect(personalActive()).toBe(true);
+        // It keeps working from this browser, without asking the server again.
+        const made = await post<{ id: string }>("/api/requests", { name: "Ping", url: "https://x.test/ping" });
+        await expect(api(`/api/requests/${made.id}`)).resolves.toMatchObject({ name: "Ping" });
+        await expect(api("/api/instance")).resolves.toMatchObject({ org: "" });
+        expect(fetchMock.mock.calls.map(([u]) => String(u))).toEqual(["/api/me"]);
+      });
+    }
+
+    it("a 4xx other than 401 is still an error", async () => {
+      stubFetch({ "GET /api/me": json({ error: "forbidden" }, 403) });
+      const { api, selectWorkspace } = await load();
+      selectWorkspace("personal");
+      await expect(api("/api/me")).rejects.toMatchObject({ status: 403 });
+    });
+  });
 });
