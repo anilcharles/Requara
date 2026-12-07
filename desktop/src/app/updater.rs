@@ -162,6 +162,10 @@ pub(super) struct Updater {
     pub(super) back_progress: Option<Arc<Progress>>,
     /// Screenshot mode: the installed version shown in Settings.
     pub(super) shot_installed: Option<&'static str>,
+    /// Tests: the version this build runs as, so they don't depend on the
+    /// package version (a beta on the release branch).
+    #[cfg(test)]
+    pub(super) test_current: Option<Version>,
     /// "You're back on stable": set on the first start after a return.
     pub(super) returned: Option<crate::settings::Returned>,
 
@@ -217,6 +221,8 @@ impl Updater {
             back_progress: None,
             returned: take_returned(settings),
             shot_installed: None,
+            #[cfg(test)]
+            test_current: None,
             row: stop(cx),
             trap: cx.focus_handle(),
             close: stop(cx),
@@ -237,6 +243,16 @@ impl Updater {
     /// The installed version (a beta in some screenshots).
     pub(super) fn installed(&self) -> &'static str {
         self.shot_installed.unwrap_or(env!("CARGO_PKG_VERSION"))
+    }
+
+    /// The version this build runs as. Tests may set it; the app always
+    /// uses the compiled version.
+    fn current(&self) -> Version {
+        #[cfg(test)]
+        if let Some(v) = &self.test_current {
+            return v.clone();
+        }
+        Version::current()
     }
 
     /// Whether this copy replaces itself (Return to stable needs that).
@@ -1172,7 +1188,7 @@ impl RequaraApp {
             };
             return;
         };
-        let current = Version::current();
+        let current = self.updater.current();
         if backup::needed(&current, &release.version) {
             self.updater.phase = Phase::BackingUp;
             self.updater.backed_up_now = false;
@@ -2754,6 +2770,7 @@ mod beta_safety_tests {
         fs::create_dir_all(data()).unwrap();
         fs::write(data().join(backup::BACKUPS), "in the way").unwrap();
         app.update(&mut cx, |app, cx| {
+            app.updater.test_current = Some(Version::parse("0.1.5").unwrap());
             app.updater.platform = Platform::MacArm;
             app.updater.release = Some(release("9.0.0-beta.1"));
             app.updater.phase = Phase::Available;
@@ -2777,6 +2794,7 @@ mod beta_safety_tests {
         fs::create_dir_all(data()).unwrap();
         fs::write(data().join("requests-v2.json"), "stable requests").unwrap();
         app.update(&mut cx, |app, cx| {
+            app.updater.test_current = Some(Version::parse("0.1.5").unwrap());
             app.updater.platform = Platform::MacArm;
             app.updater.release = Some(release("9.0.0-beta.1"));
             app.updater.phase = Phase::Available;
@@ -2784,7 +2802,7 @@ mod beta_safety_tests {
         });
         frame(&mut cx);
         let b = backup::latest(&data()).expect("a backup was taken");
-        assert_eq!(b.stable.to_string(), env!("CARGO_PKG_VERSION"));
+        assert_eq!(b.stable.to_string(), "0.1.5");
         assert_eq!(
             fs::read_to_string(b.dir.join("requests-v2.json")).unwrap(),
             "stable requests"
