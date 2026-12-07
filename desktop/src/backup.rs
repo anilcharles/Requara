@@ -262,6 +262,61 @@ pub fn prune(data: &Path, running: &Version) {
     }
 }
 
+/// Held (an OS file lock on `Backups/.return.lock`) while a copy of the app
+/// restores the backup or recovers a cut-off return, so two copies never
+/// move the data at once. The OS lets go when the process ends.
+const LOCK: &str = ".return.lock";
+
+#[derive(Debug)]
+pub struct Lock(#[allow(dead_code)] fs::File);
+
+/// Another copy of the app holds the return lock (found with `downcast_ref`).
+#[derive(Debug)]
+pub struct Busy;
+
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("another copy of Requara is returning to stable")
+    }
+}
+
+impl std::error::Error for Busy {}
+
+/// Takes the return lock. The error is [`Busy`] when another copy of the
+/// app holds it.
+pub fn lock(data: &Path) -> Result<Lock> {
+    let root = backups_dir(data);
+    fs::create_dir_all(&root).with_context(|| format!("couldn't create {}", root.display()))?;
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join(LOCK))
+        .context("couldn't open the return lock")?;
+    // A copy only looking ([`locked_elsewhere`]) holds it for a moment.
+    for _ in 0..10 {
+        match file.try_lock() {
+            Ok(()) => return Ok(Lock(file)),
+            Err(fs::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Err(fs::TryLockError::Error(e)) => {
+                return Err(e).context("couldn't take the return lock");
+            }
+        }
+    }
+    Err(Busy.into())
+}
+
+/// Whether another copy of the app (or another [`Lock`] in this one) holds
+/// the return lock. Writes nothing.
+pub fn locked_elsewhere(data: &Path) -> bool {
+    let Ok(file) = fs::File::open(backups_dir(data).join(LOCK)) else {
+        return false;
+    };
+    matches!(file.try_lock_shared(), Err(fs::TryLockError::WouldBlock))
+}
+
 /// The beta data set aside by [`restore`] is in `Backups/.beta-data-<pid>`.
 const ASIDE: &str = ".beta-data-";
 /// Beside the aside folder, `.beta-data-<pid>.state` says how far a restore
@@ -319,6 +374,8 @@ pub fn stranded(e: &anyhow::Error) -> Option<&Path> {
 pub struct Restored {
     data: PathBuf,
     aside: PathBuf,
+    /// Let go once the return is kept, undone or left for the next start.
+    _lock: Lock,
 }
 
 impl Restored {
@@ -370,6 +427,9 @@ fn put_back(data: &Path, aside: &Path) -> Result<()> {
 }
 
 fn put_back_with(data: &Path, aside: &Path, mv: &mut Move<'_>) -> Result<()> {
+    // Undoing starts: a stable start that finds this half done must finish
+    // putting the beta data back, not keep a half-removed restore.
+    set_state(aside, MOVED)?;
     for entry in data_entries(data)? {
         remove(&entry).with_context(|| format!("couldn't remove {}", entry.display()))?;
     }
@@ -401,6 +461,7 @@ fn restore_with(data: &Path, backup: &Backup, mv: &mut Move<'_>) -> Result<Resto
     if !backup.dir.join(META).is_file() {
         bail!("the backup at {} is missing", backup.dir.display());
     }
+    let lock = lock(data)?;
     let aside = backups_dir(data).join(format!("{ASIDE}{}", std::process::id()));
     // One left by a run with the same process id is someone's data: it is
     // put back at start ([`recover`]), never removed here.
@@ -464,6 +525,7 @@ fn restore_with(data: &Path, backup: &Backup, mv: &mut Move<'_>) -> Result<Resto
     Ok(Restored {
         data: data.to_path_buf(),
         aside,
+        _lock: lock,
     })
 }
 
@@ -476,6 +538,9 @@ pub enum Recovery {
     Dropped(PathBuf),
     /// The beta data couldn't be put back: it is still in this folder.
     Failed(PathBuf, String),
+    /// Another copy of the app holds the return lock: it is returning to
+    /// stable, or its beta data couldn't be put back. Nothing was touched.
+    Busy,
 }
 
 /// At start, before anything reads the data: finishes or undoes a return
@@ -488,20 +553,32 @@ pub fn recover(data: &Path, running: &Version) -> Vec<Recovery> {
     let Ok(entries) = fs::read_dir(backups_dir(data)) else {
         return vec![];
     };
-    let mut asides: Vec<PathBuf> = vec![];
-    let mut states: Vec<PathBuf> = vec![];
-    for e in entries.flatten() {
-        let name = e.file_name().to_string_lossy().to_string();
-        if !name.starts_with(ASIDE) {
-            continue;
-        }
-        if name.ends_with(STATE) || name.ends_with(".tmp") {
-            states.push(e.path());
-        } else if e.path().is_dir() {
-            asides.push(e.path());
-        }
+    let (found, states) = asides(entries);
+    // Nothing to do: write nothing, not even the lock file.
+    if found.is_empty() && states.is_empty() {
+        return if locked_elsewhere(data) {
+            vec![Recovery::Busy]
+        } else {
+            vec![]
+        };
     }
-    asides.sort();
+    // Held until every aside is dealt with.
+    let _lock = match lock(data) {
+        Ok(l) => l,
+        Err(e) if e.is::<Busy>() => return vec![Recovery::Busy],
+        // The lock file can't be made (a read-only folder): nothing can move.
+        Err(e) => {
+            return found
+                .into_iter()
+                .map(|a| Recovery::Failed(a, format!("{e:#}")))
+                .collect();
+        }
+    };
+    // Looked at again under the lock: another copy may have finished.
+    let Ok(entries) = fs::read_dir(backups_dir(data)) else {
+        return vec![];
+    };
+    let (asides, states) = asides(entries);
     let mut out = vec![];
     for aside in asides {
         let state = read_state(&aside);
@@ -531,6 +608,25 @@ pub fn recover(data: &Path, running: &Version) -> Vec<Recovery> {
         }
     }
     out
+}
+
+/// The aside folders in `Backups`, and their state files.
+fn asides(entries: fs::ReadDir) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    let mut asides: Vec<PathBuf> = vec![];
+    let mut states: Vec<PathBuf> = vec![];
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        if !name.starts_with(ASIDE) {
+            continue;
+        }
+        if name.ends_with(STATE) || name.ends_with(".tmp") {
+            states.push(e.path());
+        } else if e.path().is_dir() {
+            asides.push(e.path());
+        }
+    }
+    asides.sort();
+    (asides, states)
 }
 
 /// The reason in "Couldn't back up your data (…)".
@@ -701,6 +797,7 @@ mod tests {
             .unwrap()
             .flatten()
             .map(|e| e.file_name())
+            .filter(|n| n != LOCK)
             .collect();
         assert_eq!(
             left,
@@ -727,7 +824,10 @@ mod tests {
             .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
             .collect();
-        assert!(names.iter().all(|n| n.starts_with(PREFIX)), "{names:?}");
+        assert!(
+            names.iter().all(|n| n.starts_with(PREFIX) || n == LOCK),
+            "{names:?}"
+        );
     }
 
     #[test]
@@ -769,10 +869,67 @@ mod tests {
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|n| !n.starts_with(PREFIX))
+            .filter(|n| !n.starts_with(PREFIX) && n != LOCK)
             .collect();
         names.sort();
         names
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_undo_cut_off_halfway_is_finished_even_on_the_stable_version() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = sample();
+        // A folder last in name order, which can't be removed once locked.
+        fs::create_dir(d.path().join("zz-locked")).unwrap();
+        fs::write(d.path().join("zz-locked").join("f"), "stable").unwrap();
+        let b = create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        fs::write(d.path().join("requests-v2.json"), "beta requests").unwrap();
+        let r = restore(d.path(), &b).unwrap();
+        let locked = d.path().join("zz-locked");
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o555)).unwrap();
+        // The install failed; undoing removes the restored entries in name
+        // order and stops at zz-locked: the folder is half removed.
+        let err = r.undo().unwrap_err();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        let aside = stranded(&err).unwrap().to_path_buf();
+        assert!(!d.path().join("requests-v2.json").exists(), "half removed");
+        assert_eq!(read_state(&aside).as_deref(), Some(MOVED));
+        // The stable version starts (the installer ran, say): it must not
+        // keep the half-removed restore and drop the beta data.
+        let r = recover(d.path(), &v("0.1.5"));
+        assert_eq!(r, vec![Recovery::PutBack(aside)]);
+        assert_eq!(read(&d.path().join("requests-v2.json")), "beta requests");
+        assert_eq!(read(&d.path().join("zz-locked").join("f")), "stable");
+        assert!(leftovers(d.path()).is_empty());
+    }
+
+    #[test]
+    fn a_start_with_nothing_to_recover_writes_nothing() {
+        let d = sample();
+        create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        assert!(recover(d.path(), &v("0.1.5")).is_empty());
+        assert!(!d.path().join(BACKUPS).join(LOCK).exists());
+    }
+
+    #[test]
+    fn a_return_under_way_in_another_copy_is_left_alone() {
+        let d = sample();
+        let b = create(d.path(), &v("0.1.5"), DEC6).unwrap();
+        fs::write(d.path().join("requests-v2.json"), "beta requests").unwrap();
+        // Another copy is mid-restore: it holds the lock.
+        let other = restore(d.path(), &b).unwrap();
+        assert!(locked_elsewhere(d.path()));
+        assert_eq!(recover(d.path(), &v("0.1.6-beta.1")), vec![Recovery::Busy]);
+        assert_eq!(read(&d.path().join("requests-v2.json")), "stable requests");
+        assert_eq!(leftovers(d.path()).len(), 2, "its aside is untouched");
+        // A second restore can't start either.
+        let err = restore(d.path(), &b).unwrap_err();
+        assert!(err.is::<Busy>(), "{err:#}");
+        other.undo().unwrap();
+        assert!(!locked_elsewhere(d.path()));
+        assert_eq!(read(&d.path().join("requests-v2.json")), "beta requests");
+        assert!(recover(d.path(), &v("0.1.6-beta.1")).is_empty());
     }
 
     #[test]

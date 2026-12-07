@@ -71,7 +71,7 @@ pub(super) enum Act {
 }
 
 /// "Return to stable" (the Settings dialog it runs in).
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Back {
     /// The warning, waiting for the person to confirm. `missing`: there is
     /// no backup, so the confirm installs stable and keeps the beta data.
@@ -80,7 +80,49 @@ pub(super) enum Back {
     Running(u8),
     /// Nothing was changed (the first sentence says what failed).
     Failed(String),
+    /// The data folder is closed until Requara quits ([`crate::writes`]):
+    /// the beta data couldn't be put back (it is in `folder`), or another
+    /// copy is returning to stable. Only Quit (and the folder) are offered.
+    Stopped {
+        title: String,
+        msg: String,
+        folder: Option<std::path::PathBuf>,
+    },
 }
+
+impl Back {
+    /// Return to stable holds the window: it runs, or the folder is closed.
+    pub(super) fn holds(back: &Option<Back>) -> bool {
+        matches!(back, Some(Back::Running(_) | Back::Stopped { .. }))
+    }
+}
+
+/// What the dialog says when the data folder is closed.
+pub(super) fn stopped_back(stop: &crate::writes::Stop) -> Back {
+    match stop {
+        crate::writes::Stop::Stranded(aside) => Back::Stopped {
+            title: "Couldn't return to stable".into(),
+            msg: stranded_at_start(aside),
+            folder: Some(aside.clone()),
+        },
+        crate::writes::Stop::Busy => Back::Stopped {
+            title: "Returning to stable in another copy".into(),
+            msg: BUSY.into(),
+            folder: None,
+        },
+    }
+}
+
+/// At start: a return didn't finish and the beta data couldn't be put back.
+pub(super) fn stranded_at_start(aside: &std::path::Path) -> String {
+    format!(
+        "A return to stable didn't finish, and your beta data couldn't be put back. It's in {}. Requara saves nothing until it's back, and tries again the next time it starts.",
+        backup::display_path(aside)
+    )
+}
+
+/// Another copy of Requara is returning to stable.
+pub(super) const BUSY: &str = "Another copy of Requara is returning to stable, so this one saves nothing. Quit it, and open Requara again once the other has restarted.";
 
 pub(super) struct Updater {
     release: Option<Release>,
@@ -562,7 +604,7 @@ pub(super) fn back_install(
     // Betas off and the note for the next start. Not saving them doesn't
     // undo an install that worked: it is logged.
     let before = Settings::load();
-    Settings::update_or_log(|s| {
+    save_for_return(|s| {
         s.update_betas = false;
         s.update_returned = returned;
     });
@@ -583,7 +625,7 @@ pub(super) fn back_install(
             Err(_) => {
                 if restored.is_none() {
                     // No restore to undo: the settings go back by hand.
-                    Settings::update_or_log(|s| {
+                    save_for_return(|s| {
                         s.update_betas = before.update_betas;
                         s.update_returned = before.update_returned;
                     });
@@ -594,8 +636,34 @@ pub(super) fn back_install(
     }
 }
 
+/// Return to stable's own settings change; one that fails is logged.
+fn save_for_return(change: impl FnOnce(&mut Settings)) {
+    if let Err(e) = Settings::update_for_return(change) {
+        eprintln!("requara: couldn't save the settings: {e:#}");
+    }
+}
+
 impl RequaraApp {
     // ----- Return to stable -----
+
+    /// The data folder closed (at start, or another copy started a return):
+    /// the dialog says so and holds the window until Requara quits. While
+    /// the return runs, the dialog stays in front of everything.
+    pub(super) fn hold_for_return(&mut self, cx: &mut Context<Self>) {
+        if let Some(stop) = crate::writes::stopped()
+            && !matches!(self.updater.back, Some(Back::Stopped { .. }))
+        {
+            self.updater.back = Some(stopped_back(&stop));
+            self.updater.back_focus_due = true;
+        }
+        if Back::holds(&self.updater.back) && self.dialog != Some(Dialog::Return) {
+            self.menu = None;
+            self.extras.drop_overlays();
+            self.dialog = Some(Dialog::Return);
+            self.updater.back_focus_due = true;
+            cx.notify();
+        }
+    }
 
     /// Looks up the newest stable release while a beta is installed, for the
     /// version Return to stable shows and installs.
@@ -632,6 +700,9 @@ impl RequaraApp {
 
     /// "Return to stable now…" or "Install … anyway…": the warning first.
     pub(super) fn back_open(&mut self, missing: bool, cx: &mut Context<Self>) {
+        if Back::holds(&self.updater.back) {
+            return;
+        }
         self.updater.back = Some(Back::Confirm { missing });
         self.updater.back_focus_due = true;
         self.dialog = Some(Dialog::Return);
@@ -647,7 +718,9 @@ impl RequaraApp {
         let u = &self.updater;
         let target = match (self.dialog.as_ref(), &u.back) {
             (Some(Dialog::Return), Some(Back::Running(_))) => u.back_trap.clone(),
-            (Some(Dialog::Return), Some(Back::Failed(_))) => u.back_confirm.clone(),
+            (Some(Dialog::Return), Some(Back::Failed(_) | Back::Stopped { .. })) => {
+                u.back_confirm.clone()
+            }
             (Some(Dialog::Return), _) => u.back_cancel.clone(),
             (Some(Dialog::Preferences), _) => u.back_focus.clone(),
             _ => return,
@@ -670,6 +743,10 @@ impl RequaraApp {
             Some(Back::Failed(_)) => self.updater.backup.is_none(),
             _ => return,
         };
+        // From here until the restart nothing else writes the data folder.
+        if !crate::writes::begin_return() {
+            return;
+        }
         let current = env!("CARGO_PKG_VERSION");
         let platform = self.updater.platform;
         let backup = if missing {
@@ -683,7 +760,9 @@ impl RequaraApp {
         self.updater.back = Some(Back::Running(0));
         self.updater.back_focus_due = true;
         cx.notify();
+        // The beta data is back as it was: the folder opens again.
         let fail = |this: &mut Self, msg: String, cx: &mut Context<Self>| {
+            crate::writes::end_return();
             this.updater.back = Some(Back::Failed(msg));
             this.updater.back_focus_due = true;
             cx.notify();
@@ -775,11 +854,24 @@ impl RequaraApp {
                     BackStep::Restoring => "Restoring your data".to_string(),
                     BackStep::Installing => format!("Installing {v}"),
                 };
-                let msg = match e {
-                    BackError::Unchanged(step) => back_failed(&what(step), current, !missing),
-                    BackError::Stranded(step, aside) => back_stranded(&what(step), &aside),
-                };
-                fail(this, msg, cx);
+                match e {
+                    BackError::Unchanged(step) => {
+                        fail(this, back_failed(&what(step), current, !missing), cx);
+                    }
+                    // The folder stays closed until the next start puts the
+                    // beta data back.
+                    BackError::Stranded(step, aside) => {
+                        let msg = back_stranded(&what(step), &aside);
+                        crate::writes::stop(crate::writes::Stop::Stranded(aside.clone()));
+                        this.updater.back = Some(Back::Stopped {
+                            title: "Couldn't return to stable".into(),
+                            msg,
+                            folder: Some(aside),
+                        });
+                        this.updater.back_focus_due = true;
+                        cx.notify();
+                    }
+                }
             };
             let Ok(Some((target, restored))) = this.update(cx, |this, cx| match restored {
                 Ok(r) => {
@@ -939,7 +1031,10 @@ impl RequaraApp {
     /// Changes the saved settings without dropping what else is in the file.
     fn save_update_settings(&mut self, change: impl Fn(&mut Settings)) {
         change(&mut self.settings);
-        Settings::update_or_log(|s| change(s));
+        // Not while Return to stable runs or the data folder is closed.
+        if !crate::writes::closed() {
+            Settings::update_or_log(|s| change(s));
+        }
     }
 
     // ----- actions -----
@@ -2350,6 +2445,13 @@ impl RequaraApp {
             "return-running" => {
                 u.back = Some(Back::Running(1));
             }
+            // The data folder closed. Set here only: a screenshot run
+            // never closes (or locks) the real folder.
+            "return-stranded" => {
+                let aside = shot_backup().dir.with_file_name(".beta-data-48213");
+                u.back = Some(stopped_back(&crate::writes::Stop::Stranded(aside)));
+            }
+            "return-busy" => u.back = Some(stopped_back(&crate::writes::Stop::Busy)),
             "return-failed" => {
                 u.back = Some(Back::Failed(back_failed(
                     "Downloading 0.1.5",
@@ -2775,8 +2877,123 @@ mod beta_safety_tests {
             .unwrap()
             .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
-            .filter(|n| !n.starts_with("pre-beta-"))
+            .filter(|n| !n.starts_with("pre-beta-") && n != ".return.lock")
             .collect()
+    }
+
+    #[gpui::test]
+    fn nothing_is_saved_while_returning_to_stable(cx: &mut TestAppContext) {
+        crate::writes::reset();
+        let (app, mut cx) = open(vec![], cx);
+        let b = beta_data();
+        let settings = || fs::read(data().join("settings.json")).ok();
+        let before = settings();
+        frame(&mut cx);
+        let save = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| window.dispatch_action(Box::new(super::super::SaveRequest), cx));
+        };
+        app.update(&mut cx, |app, cx| {
+            app.updater.platform = Platform::MacArm;
+            app.updater.backup = Some(b.clone());
+            app.updater.stable = Some(release("0.1.5"));
+            app.dialog = Some(Dialog::Preferences);
+            app.back_open(false, cx);
+            app.back_go(cx);
+            assert!(app.updater.back == Some(Back::Running(0)));
+        });
+        // ⌘S, the zoom, the theme, the update check's date and any other
+        // save: nothing reaches the data folder.
+        save(&mut cx);
+        cx.update(|_, cx| super::super::set_zoom(150, cx));
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.set_theme(super::super::ThemePref::Light, window, cx);
+                app.save_update_settings(|s| s.update_checked = Some(1));
+                assert!(app.store.save().is_err());
+                // Nothing else opens over it.
+                app.open_dialog(Dialog::Search, window, cx);
+                assert!(app.dialog == Some(Dialog::Return));
+                app.back_open(true, cx);
+                assert!(app.updater.back == Some(Back::Running(0)));
+            })
+        });
+        assert!(Settings::update(|s| s.zoom = Some(80)).is_err());
+        assert!(crate::writes::returning(), "⌘Q and closing the window wait");
+        assert_eq!(read("requests-v2.json"), "beta requests");
+        assert_eq!(settings(), before);
+        // The download fails: the beta data never moved, and saving works again.
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(matches!(app.updater.back, Some(Back::Failed(_))));
+        });
+        assert!(!crate::writes::closed());
+        save(&mut cx);
+        assert_ne!(read("requests-v2.json"), "beta requests", "⌘S saves again");
+    }
+
+    #[gpui::test]
+    fn beta_data_left_aside_holds_the_window_until_quit(cx: &mut TestAppContext) {
+        crate::writes::reset();
+        let (app, mut cx) = open(vec![], cx);
+        let aside = data().join(backup::BACKUPS).join(".beta-data-42");
+        // What `main` does when the start couldn't put the beta data back.
+        crate::writes::stop(crate::writes::Stop::Stranded(aside.clone()));
+        frame(&mut cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                assert!(app.dialog == Some(Dialog::Return));
+                match &app.updater.back {
+                    Some(Back::Stopped { title, msg, folder }) => {
+                        assert_eq!(title, "Couldn't return to stable");
+                        assert_eq!(msg, &super::stranded_at_start(&aside));
+                        assert_eq!(folder.as_deref(), Some(aside.as_path()));
+                    }
+                    _ => panic!("the folder is named"),
+                }
+                // Esc, Cancel, other dialogs: it stays.
+                app.close_dialog(cx);
+                app.open_dialog(Dialog::Search, window, cx);
+                app.back_go(cx);
+                assert!(app.dialog == Some(Dialog::Return));
+                assert!(matches!(app.updater.back, Some(Back::Stopped { .. })));
+                assert!(app.store.save().is_err());
+            })
+        });
+        assert!(Settings::update(|s| s.zoom = Some(80)).is_err());
+        assert!(!data().join("requests-v2.json").exists());
+        assert!(!crate::writes::returning(), "Quit works");
+        crate::writes::reset();
+    }
+
+    #[gpui::test]
+    fn another_copy_returning_holds_the_window(cx: &mut TestAppContext) {
+        crate::writes::reset();
+        let (app, mut cx) = open(vec![], cx);
+        let other = backup::lock(&data()).unwrap();
+        app.update(&mut cx, |app, _| assert!(app.store.save().is_err()));
+        drop(other);
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.dialog == Some(Dialog::Return));
+            assert_eq!(
+                app.updater.back,
+                Some(Back::Stopped {
+                    title: "Returning to stable in another copy".into(),
+                    msg: super::BUSY.into(),
+                    folder: None,
+                })
+            );
+            assert!(app.store.save().is_err(), "for good");
+        });
+        crate::writes::reset();
+    }
+
+    #[test]
+    fn the_new_lines_read_as_approved() {
+        assert_eq!(
+            super::stranded_at_start(std::path::Path::new("/d/Backups/.beta-data-42")),
+            "A return to stable didn't finish, and your beta data couldn't be put back. It's in /d/Backups/.beta-data-42. Requara saves nothing until it's back, and tries again the next time it starts."
+        );
     }
 
     /// A beta with Beta updates on, and a backup of 0.1.5 without them.

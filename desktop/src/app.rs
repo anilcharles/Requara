@@ -82,7 +82,12 @@ mod update_check_tests {
 }
 
 /// Sets the UI zoom (percent), saves it and redraws every window.
+///
+/// Not while Return to stable runs or the data folder is closed.
 pub fn set_zoom(percent: u32, cx: &mut App) {
+    if crate::writes::closed() {
+        return;
+    }
     let v = style::set_zoom_percent(percent);
     Settings::update_or_log(|s| s.zoom = (v != 100).then_some(v));
     style::apply_brand(cx);
@@ -95,7 +100,12 @@ pub fn init_zoom(cx: &mut App) {
     cx.on_action(|_: &ZoomIn, cx| set_zoom(style::zoom_percent() + 10, cx));
     cx.on_action(|_: &ZoomOut, cx| set_zoom(style::zoom_percent().saturating_sub(10), cx));
     cx.on_action(|_: &ZoomReset, cx| set_zoom(100, cx));
-    cx.on_action(|_: &Quit, cx| cx.quit());
+    // Not while Return to stable runs: it restarts the app itself.
+    cx.on_action(|_: &Quit, cx| {
+        if !crate::writes::returning() {
+            cx.quit();
+        }
+    });
     cx.set_menus(vec![
         gpui_kit::Menu {
             name: "Requara".into(),
@@ -1881,6 +1891,9 @@ impl RequaraApp {
     }
 
     fn set_theme(&mut self, pref: ThemePref, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::writes::closed() {
+            return;
+        }
         self.theme = pref;
         self.menu = None;
         let theme = Some(pref.key().to_string());
@@ -4867,6 +4880,7 @@ impl Render for RequaraApp {
         self.after_transfer(window, cx);
         self.after_import(cx);
         self.update_focus(window, cx);
+        self.hold_for_return(cx);
         self.back_focus(window, cx);
         #[cfg(feature = "screenshot")]
         if std::mem::take(&mut self.shot_editor) {
@@ -5069,7 +5083,9 @@ impl Render for RequaraApp {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &SaveRequest, _, cx| {
-                if this.view == View::Requests {
+                // Nothing is saved (or marked saved) while Return to stable
+                // runs or the data folder is closed.
+                if this.view == View::Requests && !crate::writes::closed() {
                     this.save_active(cx);
                 }
             }))

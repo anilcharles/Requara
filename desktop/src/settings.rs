@@ -137,7 +137,19 @@ impl Settings {
     /// A file that is there but can't be read as settings is left exactly as
     /// it is and the change is not saved: a person's settings are never
     /// replaced with defaults.
+    ///
+    /// Nothing is written while Return to stable runs or the data folder is
+    /// closed ([`crate::writes`]).
     pub fn update(change: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
+        crate::writes::check()?;
+        let p = path().ok_or_else(|| anyhow::anyhow!("no config directory on this system"))?;
+        Self::update_at(&p, change)
+    }
+
+    /// Return to stable's own change to the restored settings (Beta updates
+    /// off, the note for the next start): the one write allowed while it runs.
+    pub fn update_for_return(change: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
+        crate::writes::check_for_return()?;
         let p = path().ok_or_else(|| anyhow::anyhow!("no config directory on this system"))?;
         Self::update_at(&p, change)
     }

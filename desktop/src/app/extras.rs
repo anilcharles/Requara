@@ -123,6 +123,14 @@ pub(super) struct Extras {
 }
 
 impl Extras {
+    /// Closes the forms drawn over the dialogs (Return to stable holds the window).
+    pub(super) fn drop_overlays(&mut self) {
+        self.new_ws = None;
+        self.naming_example = None;
+        self.monitor_form = None;
+        self.runs = None;
+    }
+
     pub fn new(
         subs: &mut Vec<Subscription>,
         window: &mut Window,
@@ -329,6 +337,10 @@ impl RequaraApp {
     // ----- dialogs -----
 
     pub(super) fn open_dialog(&mut self, d: Dialog, window: &mut Window, cx: &mut Context<Self>) {
+        // Return to stable holds the window while it runs or the data is aside.
+        if updater::Back::holds(&self.updater.back) {
+            return;
+        }
         self.menu = None;
         match &d {
             Dialog::Search => {
@@ -363,7 +375,7 @@ impl RequaraApp {
         }
         // Return to stable goes back to Settings, and can't be left while it runs.
         if self.dialog == Some(Dialog::Return) {
-            if !matches!(self.updater.back, Some(updater::Back::Running(_))) {
+            if !updater::Back::holds(&self.updater.back) {
                 self.updater.back = None;
                 self.updater.back_focus_due = true;
                 self.dialog = Some(Dialog::Preferences);

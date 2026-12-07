@@ -373,6 +373,37 @@ impl RequaraApp {
                             |this, _, cx| this.back_go(cx),
                         )),
                 ),
+            Some(Back::Stopped { title: t, msg, folder }) => v_flex()
+                .gap(px(10.))
+                .child(title(t))
+                .child(msg_row(Msg::Err, msg, dark, p)
+                        .id("return-error")
+                        .role(Role::Alert))
+                .child(
+                    acts()
+                        .when_some(folder, |row, dir| {
+                            row.child(act_btn(
+                                btn("return-reveal", Btn::Secondary, false, p)
+                                    .rounded(px(8.))
+                                    .aria_label(backup::REVEAL_LABEL)
+                                    .child(backup::REVEAL_LABEL),
+                                &u.back_cancel,
+                                p.canvas,
+                                cx,
+                                move |_, _, _| backup::reveal(&dir),
+                            ))
+                        })
+                        .child(act_btn(
+                            btn("return-quit", Btn::Primary, false, p)
+                                .rounded(px(8.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .child("Quit Requara"),
+                            &u.back_confirm,
+                            p.canvas,
+                            cx,
+                            |_, _, cx| cx.quit(),
+                        )),
+                ),
         };
         let running = matches!(u.back, Some(Back::Running(_)));
         dialog(440., p)
@@ -403,6 +434,9 @@ impl RequaraApp {
     }
 
     fn set_beta_updates(&mut self, on: bool, cx: &mut Context<Self>) {
+        if crate::writes::closed() {
+            return;
+        }
         self.settings.update_betas = on;
         Settings::update_or_log(|s| s.update_betas = on);
         cx.notify();

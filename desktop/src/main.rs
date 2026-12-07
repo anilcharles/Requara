@@ -18,6 +18,7 @@ mod sigauth;
 mod testutil;
 mod time;
 mod update;
+mod writes;
 
 use gpui_kit::*;
 
@@ -169,10 +170,18 @@ fn recover_return() {
                 "requara: the return to stable finished; removed the beta data in {}",
                 aside.display()
             ),
-            backup::Recovery::Failed(aside, why) => eprintln!(
-                "requara: a return to stable didn't finish and the beta data couldn't be put back ({why}); it is in {}",
-                aside.display()
-            ),
+            // The app opens with the folder closed and says where the data is.
+            backup::Recovery::Failed(aside, why) => {
+                eprintln!(
+                    "requara: a return to stable didn't finish and the beta data couldn't be put back ({why}); it is in {}",
+                    aside.display()
+                );
+                writes::stop(writes::Stop::Stranded(aside));
+            }
+            backup::Recovery::Busy => {
+                eprintln!("requara: another copy is returning to stable; this one saves nothing");
+                writes::stop(writes::Stop::Busy);
+            }
         }
     }
 }
@@ -210,6 +219,10 @@ fn main() {
             cx.new(|cx| app::RequaraApp::new(window, cx))
         })
         .expect("failed to open the Requara window");
+        // Closing the window mid-return would cut it off; it restarts the app.
+        let _ = handle.update(cx, |_, window, cx| {
+            window.on_window_should_close(cx, |_, _| !writes::returning());
+        });
         cx.activate(true);
 
         #[cfg(feature = "screenshot")]
