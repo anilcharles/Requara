@@ -23,9 +23,19 @@ export const saveVariables = (envId: string, base: Variable[], rows: Row[]) => {
 
 // The right pane: a spinner only while the list loads; an id that isn't in the
 // workspace (or no environments at all) says so instead of spinning forever (#413).
-export function EnvironmentPane({ loading, children }: { loading: boolean; children: React.ReactNode }) {
+// With no id in the URL and no environments, there is nothing to find: say the list is empty.
+export function EnvironmentPane({ loading, hasId, children }: { loading: boolean; hasId: boolean; children: React.ReactNode }) {
   if (children) return <>{children}</>;
   if (loading) return <Spin />;
+  if (!hasId)
+    return (
+      <Card>
+        <Empty description="No environments yet" />
+        <Typography.Paragraph type="secondary" style={{ textAlign: "center", marginTop: -16, marginBottom: 16 }}>
+          Use New environment to add one.
+        </Typography.Paragraph>
+      </Card>
+    );
   return (
     <Card>
       <Empty description="Environment not found" />
@@ -64,7 +74,7 @@ export default function Environments() {
             </div>
           ))}
         </Card>
-        <div style={{ flex: 1, minWidth: 0 }}><EnvironmentPane loading={envs.isLoading}>{env && <Variables key={env.id} envId={env.id} name={env.name} active={env.id === envs.data?.activeId} global={env.isGlobal} />}</EnvironmentPane></div>
+        <div style={{ flex: 1, minWidth: 0 }}><EnvironmentPane loading={envs.isLoading} hasId={!!envId}>{env && <Variables key={env.id} envId={env.id} name={env.name} active={env.id === envs.data?.activeId} global={env.isGlobal} />}</EnvironmentPane></div>
       </div>
       <NewEnv open={creating} onClose={() => setCreating(false)} onCreated={(id) => nav(`/environments/${id}`)} />
     </div>

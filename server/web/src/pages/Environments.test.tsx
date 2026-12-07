@@ -3,8 +3,8 @@ import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import { EnvironmentPane } from "./Environments";
 
-const pane = (loading: boolean, child?: React.ReactNode) =>
-  render(<MemoryRouter><EnvironmentPane loading={loading}>{child}</EnvironmentPane></MemoryRouter>);
+const pane = (loading: boolean, child?: React.ReactNode, hasId = true) =>
+  render(<MemoryRouter><EnvironmentPane loading={loading} hasId={hasId}>{child}</EnvironmentPane></MemoryRouter>);
 
 describe("environment pane (#413)", () => {
   it("spins only while the list loads", () => {
@@ -19,6 +19,12 @@ describe("environment pane (#413)", () => {
   it("shows the environment when it is found", () => {
     pane(false, <div>vars</div>);
     expect(screen.getByText("vars")).toBeTruthy();
+    expect(screen.queryByText("Environment not found")).toBeNull();
+  });
+  it("says the list is empty when there is no id and no environment", () => {
+    pane(false, undefined, false);
+    expect(screen.getByText("No environments yet")).toBeTruthy();
+    expect(screen.getByText("Use New environment to add one.")).toBeTruthy();
     expect(screen.queryByText("Environment not found")).toBeNull();
   });
 });
