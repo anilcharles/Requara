@@ -355,7 +355,9 @@ jobs:
       - name: Pick this run's ports
         id: ports
         run: |
-          ports="$(python3 -c 'import socket;s=[socket.socket() for _ in range(7)];[x.bind(("127.0.0.1",0)) for x in s];print(" ".join(str(x.getsockname()[1]) for x in s));[x.close() for x in s]')"
+          # 0.0.0.0, the address Docker publishes on: a port free on 127.0.0.1 only
+          # can still be taken for Docker (the race that failed run 47866645295).
+          ports="$(python3 -c 'import socket;s=[socket.socket() for _ in range(7)];[x.bind(("0.0.0.0",0)) for x in s];print(" ".join(str(x.getsockname()[1]) for x in s));[x.close() for x in s]')"
           read -r pg s3 smtp mailpit server keycloak bao <<< "$ports"
           {
             echo "REQUARA_DEV_PG_PORT=$pg"
@@ -389,7 +391,27 @@ jobs:
           for p in $(docker compose ls -a --format json | python3 -c 'import json,sys; print(" ".join(x["Name"] for x in json.load(sys.stdin) if x["Name"].startswith("requara-ci-")))'); do
             [ "$p" = "$COMPOSE_PROJECT_NAME" ] || docker compose -p "$p" down -v --remove-orphans || true
           done
-          docker compose -f dev/docker-compose.yml up -d --wait postgres s3 mailpit
+          # A port can still be taken between the pick above and Docker's bind.
+          # Then the stack is removed and started again on fresh ports (3 tries).
+          # The new ports replace the old ones for the steps after this one.
+          for attempt in 1 2 3; do
+            if docker compose -f dev/docker-compose.yml up -d --wait postgres s3 mailpit; then
+              exit 0
+            fi
+            echo "::warning::attempt $attempt: a port was taken; starting CI's stack on new ports"
+            docker compose -f dev/docker-compose.yml down -v --remove-orphans || true
+            ports="$(python3 -c 'import socket;s=[socket.socket() for _ in range(4)];[x.bind(("0.0.0.0",0)) for x in s];print(" ".join(str(x.getsockname()[1]) for x in s));[x.close() for x in s]')"
+            read -r pg s3 smtp mailpit <<< "$ports"
+            export REQUARA_DEV_PG_PORT="$pg" REQUARA_DEV_S3_PORT="$s3" REQUARA_DEV_SMTP_PORT="$smtp" REQUARA_DEV_MAILPIT_PORT="$mailpit"
+            {
+              echo "REQUARA_DEV_PG_PORT=$pg"
+              echo "REQUARA_DEV_S3_PORT=$s3"
+              echo "REQUARA_DEV_SMTP_PORT=$smtp"
+              echo "REQUARA_DEV_MAILPIT_PORT=$mailpit"
+            } >> "$GITHUB_ENV"
+          done
+          echo "CI's stack did not start after 3 attempts" >&2
+          exit 1
       - name: Start the end-to-end server with the built UI
         id: server
         run: |
