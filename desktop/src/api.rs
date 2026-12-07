@@ -973,9 +973,10 @@ impl Client {
     }
 
     pub fn create_environment(&self, name: &str) -> Result<String> {
+        // The accent, the same colour the web gives a new environment.
         let v: Value = self.post(
             "/api/environments",
-            json!({ "name": name, "color": "#1677FF" }),
+            json!({ "name": name, "color": "#3D8BFF" }),
         )?;
         Ok(v.get("id")
             .and_then(|i| i.as_str())
@@ -1265,6 +1266,22 @@ mod tests {
         );
         assert_eq!(seen.header("authorization"), Some("Bearer tok"));
         assert_eq!(seen.json(), json!({ "name": "Platform team" }));
+    }
+
+    #[test]
+    fn a_new_environment_gets_the_accent_colour_like_the_web() {
+        let server = TestServer::start(|_| Reply::json(201, r#"{"id":"env-7"}"#));
+        let c = Client::new(&server.url, Some("tok".into())).unwrap();
+        assert_eq!(c.create_environment("Check colour").unwrap(), "env-7");
+        let seen = server.seen();
+        assert_eq!(
+            (seen.method.as_str(), seen.target.as_str()),
+            ("POST", "/api/environments")
+        );
+        assert_eq!(
+            seen.json(),
+            json!({ "name": "Check colour", "color": "#3D8BFF" })
+        );
     }
 
     #[test]
