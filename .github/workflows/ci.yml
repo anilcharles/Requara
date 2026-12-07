@@ -134,7 +134,18 @@ jobs:
             mkdir -p "$dir"
             mv "$RUNNER_TEMP/gitleaks" "$dir/gitleaks"
           fi
-          "$dir/gitleaks" git --redact -v
+          # Pull requests scan only their own commits, so a key on another branch
+          # can't block every PR. Pushes scan the history of the pushed commit only.
+          if [ "$EVENT" = pull_request ]; then
+            "$dir/gitleaks" git --redact -v --log-opts="$BASE_SHA..$HEAD_SHA"
+          else
+            # Only this commit's history, not every ref fetched onto the runner.
+            "$dir/gitleaks" git --redact -v --log-opts="$HEAD_SHA"
+          fi
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
   vulnerabilities:
     name: Dependency vulnerabilities
