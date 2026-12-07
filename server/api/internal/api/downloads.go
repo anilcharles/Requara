@@ -27,20 +27,21 @@ var releaseVersion = regexp.MustCompile(`^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$`)
 // server's own version. GitHub's releases/latest can't be used: it points at
 // whichever release is marked Latest, often a desktop one, which has no
 // requara-cli files. Linking the server's own version also gives a CLI that
-// matches the server. A dev build has no release, so it gets the list of
-// server releases instead.
+// matches the server. A dev build has no release: it answers 404 with a short
+// text pointing at the server releases, never a redirect to an HTML page that
+// `curl -fLO` would save as the archive.
 func (s *Server) cliDownload(w http.ResponseWriter, r *http.Request) {
 	file := chi.URLParam(r, "file")
 	if !cliFiles[file] {
 		http.NotFound(w, r)
 		return
 	}
-	http.Redirect(w, r, cliDownloadURL(Version, file), http.StatusFound)
+	if !releaseVersion.MatchString(Version) {
+		http.Error(w, "dev build: download requara-cli from "+serverReleasesURL, http.StatusNotFound)
+		return
+	}
+	http.Redirect(w, r, releasesURL+"/download/server-v"+Version+"/"+file, http.StatusFound)
 }
 
-func cliDownloadURL(version, file string) string {
-	if !releaseVersion.MatchString(version) {
-		return releasesURL + "?q=server-v&expanded=true"
-	}
-	return releasesURL + "/download/server-v" + version + "/" + file
-}
+// serverReleasesURL lists only the server releases, which carry requara-cli.
+const serverReleasesURL = releasesURL + "?q=server-v&expanded=true"
