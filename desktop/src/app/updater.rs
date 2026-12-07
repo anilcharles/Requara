@@ -80,6 +80,8 @@ pub(super) enum Back {
     Running(u8),
     /// Nothing was changed (the first sentence says what failed).
     Failed(String),
+    /// It can't start in this copy ([`crate::writes::Refused`]); only Close.
+    Refused(String),
     /// The data folder is closed until Requara quits ([`crate::writes`]):
     /// the beta data couldn't be put back (it is in `folder`). Only Quit
     /// (and the folder) are offered.
@@ -506,6 +508,14 @@ pub(super) fn back_failed(what: &str, current: &str, kept: bool) -> String {
     format!("{what} failed. Nothing was changed: you're still on {current}{kept}.")
 }
 
+/// "Can't return to stable": this copy runs without the instance lock, so
+/// another copy could be open and save while it returns.
+pub(super) fn back_unguarded(current: &str) -> String {
+    format!(
+        "Requara couldn't make sure no other copy of it is open, and another copy could save over the restored data. Nothing was changed: you're still on {current}. Quit Requara, open it again and try again."
+    )
+}
+
 /// "Couldn't return to stable" when the beta data couldn't be put back: it
 /// names the folder it is in. The next start puts it back ([`backup::recover`]).
 pub(super) fn back_stranded(what: &str, aside: &std::path::Path) -> String {
@@ -695,7 +705,11 @@ impl RequaraApp {
         if Back::holds(&self.updater.back) {
             return;
         }
-        self.updater.back = Some(Back::Confirm { missing });
+        self.updater.back = Some(if crate::writes::unguarded() {
+            Back::Refused(back_unguarded(env!("CARGO_PKG_VERSION")))
+        } else {
+            Back::Confirm { missing }
+        });
         self.updater.back_focus_due = true;
         self.dialog = Some(Dialog::Return);
         cx.notify();
@@ -736,8 +750,15 @@ impl RequaraApp {
             _ => return,
         };
         // From here until the restart nothing else writes the data folder.
-        if !crate::writes::begin_return() {
-            return;
+        match crate::writes::begin_return() {
+            Ok(()) => {}
+            Err(crate::writes::Refused::Unguarded) => {
+                self.updater.back = Some(Back::Refused(back_unguarded(env!("CARGO_PKG_VERSION"))));
+                self.updater.back_focus_due = true;
+                cx.notify();
+                return;
+            }
+            Err(crate::writes::Refused::Stopped) => return,
         }
         let current = env!("CARGO_PKG_VERSION");
         let platform = self.updater.platform;
@@ -2443,6 +2464,9 @@ impl RequaraApp {
                 let aside = shot_backup().dir.with_file_name(".beta-data-48213");
                 u.back = Some(stopped_back(&crate::writes::Stop::Stranded(aside)));
             }
+            "return-refused" => {
+                u.back = Some(Back::Refused(back_unguarded("0.1.6-beta.1")));
+            }
             "return-failed" => {
                 u.back = Some(Back::Failed(back_failed(
                     "Downloading 0.1.5",
@@ -2823,6 +2847,41 @@ mod beta_safety_tests {
             "beta requests"
         );
         assert_eq!(backup::latest(&data()), Some(b));
+    }
+
+    #[gpui::test]
+    fn no_return_without_the_instance_lock(cx: &mut TestAppContext) {
+        crate::writes::reset();
+        let (app, mut cx) = open(vec![], cx);
+        let b = beta_data();
+        // What `main` does when the instance lock couldn't be taken.
+        crate::writes::run_unguarded();
+        app.update(&mut cx, |app, cx| {
+            app.updater.platform = Platform::MacArm;
+            app.updater.backup = Some(b.clone());
+            app.updater.stable = Some(release("0.1.5"));
+            app.dialog = Some(Dialog::Preferences);
+            app.back_open(false, cx);
+            assert!(app.dialog == Some(Dialog::Return));
+            match &app.updater.back {
+                Some(Back::Refused(msg)) => assert!(msg.contains("Nothing was changed"), "{msg}"),
+                other => panic!("the return is refused, not {other:?}"),
+            }
+            // Nothing starts, even from a confirm that was already open.
+            app.updater.back = Some(Back::Confirm { missing: false });
+            app.back_go(cx);
+            assert!(matches!(app.updater.back, Some(Back::Refused(_))));
+            assert!(app.updater.back_progress.is_none());
+            // Close goes back to Settings.
+            app.close_dialog(cx);
+            assert!(app.dialog == Some(Dialog::Preferences));
+        });
+        frame(&mut cx);
+        assert!(!crate::writes::returning() && !crate::writes::closed());
+        assert_eq!(read("requests-v2.json"), "beta requests");
+        assert_eq!(backup::latest(&data()), Some(b));
+        assert!(aside_left().is_empty(), "nothing set aside");
+        crate::writes::reset();
     }
 
     #[gpui::test]

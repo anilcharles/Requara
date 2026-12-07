@@ -373,6 +373,23 @@ impl RequaraApp {
                             |this, _, cx| this.back_go(cx),
                         )),
                 ),
+            Some(Back::Refused(msg)) => v_flex()
+                .gap(px(10.))
+                .child(title("Can't return to stable".into()))
+                .child(msg_row(Msg::Err, msg, dark, p)
+                        .id("return-refused")
+                        .role(Role::Alert))
+                .child(
+                    acts().child(act_btn(
+                        btn("return-close", Btn::Secondary, false, p)
+                            .rounded(px(8.))
+                            .child("Close"),
+                        &u.back_cancel,
+                        p.canvas,
+                        cx,
+                        |this, window, cx| this.back_close(window, cx),
+                    )),
+                ),
             Some(Back::Stopped { title: t, msg, folder }) => v_flex()
                 .gap(px(10.))
                 .child(title(t))

@@ -35,11 +35,19 @@ pub enum State {
 #[cfg(not(test))]
 mod cell {
     use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::State;
 
     static STATE: Mutex<State> = Mutex::new(State::Open);
+    static UNGUARDED: AtomicBool = AtomicBool::new(false);
 
+    pub fn unguarded() -> bool {
+        UNGUARDED.load(Ordering::Relaxed)
+    }
+    pub fn set_unguarded() {
+        UNGUARDED.store(true, Ordering::Relaxed);
+    }
     pub fn get() -> State {
         STATE.lock().map(|s| s.clone()).unwrap_or(State::Open)
     }
@@ -53,12 +61,23 @@ mod cell {
 /// Under `cargo test` one per test thread, like `settings::config_dir`.
 #[cfg(test)]
 mod cell {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     use super::State;
 
     thread_local! {
         static STATE: RefCell<State> = RefCell::default();
+        static UNGUARDED: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub fn unguarded() -> bool {
+        UNGUARDED.with(Cell::get)
+    }
+    pub fn set_unguarded() {
+        UNGUARDED.with(|u| u.set(true));
+    }
+    pub fn clear_unguarded() {
+        UNGUARDED.with(|u| u.set(false));
     }
 
     pub fn get() -> State {
@@ -92,14 +111,39 @@ pub fn stopped() -> Option<Stop> {
     }
 }
 
-/// Return to stable starts. False when the folder is stopped.
-pub fn begin_return() -> bool {
+/// Why Return to stable can't start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refused {
+    /// The data folder is stopped.
+    Stopped,
+    /// This copy runs without the instance lock ([`unguarded`]).
+    Unguarded,
+}
+
+/// `main` couldn't take the instance lock (an IO error, not another copy):
+/// the app runs, but another copy could be open and save while this one
+/// returns to stable, so no return starts.
+pub fn run_unguarded() {
+    cell::set_unguarded();
+}
+
+/// This copy runs without the instance lock.
+pub fn unguarded() -> bool {
+    cell::unguarded()
+}
+
+/// Return to stable starts. Refused when the folder is stopped or this copy
+/// doesn't hold the instance lock.
+pub fn begin_return() -> Result<(), Refused> {
+    if unguarded() {
+        return Err(Refused::Unguarded);
+    }
     match state() {
         State::Open | State::Returning => {
             cell::set(State::Returning);
-            true
+            Ok(())
         }
-        State::Stopped(_) => false,
+        State::Stopped(_) => Err(Refused::Stopped),
     }
 }
 
@@ -138,6 +182,7 @@ pub fn check_for_return() -> Result<()> {
 #[cfg(test)]
 pub fn reset() {
     cell::set(State::Open);
+    cell::clear_unguarded();
 }
 
 #[cfg(test)]
@@ -148,7 +193,7 @@ mod tests {
     fn a_return_closes_the_folder_and_a_failed_one_opens_it() {
         reset();
         assert!(check().is_ok());
-        assert!(begin_return());
+        assert_eq!(begin_return(), Ok(()));
         assert!(check().is_err());
         assert!(check_for_return().is_ok());
         assert!(returning() && closed());
@@ -160,14 +205,30 @@ mod tests {
     #[test]
     fn a_stranded_folder_stays_closed() {
         reset();
-        assert!(begin_return());
+        assert_eq!(begin_return(), Ok(()));
         stop(Stop::Stranded(PathBuf::from("/x")));
         end_return();
         assert!(check().is_err());
         assert!(check_for_return().is_err());
-        assert!(!begin_return(), "no new return while the data is aside");
+        assert_eq!(
+            begin_return(),
+            Err(Refused::Stopped),
+            "no new return while the data is aside"
+        );
         assert!(!returning(), "quitting is allowed");
         assert_eq!(stopped(), Some(Stop::Stranded(PathBuf::from("/x"))));
+        reset();
+    }
+
+    #[test]
+    fn no_return_without_the_instance_lock() {
+        reset();
+        run_unguarded();
+        assert_eq!(begin_return(), Err(Refused::Unguarded));
+        assert!(!returning() && !closed(), "the app still saves");
+        assert!(check().is_ok());
+        reset();
+        assert_eq!(begin_return(), Ok(()));
         reset();
     }
 }

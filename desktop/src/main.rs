@@ -203,24 +203,33 @@ fn claim_instance() -> Result<Option<backup::Instance>, Option<u32>> {
     match backup::claim(&data, std::time::Duration::from_secs(5)) {
         Ok(backup::Claim::Ours(instance)) => Ok(Some(instance)),
         Ok(backup::Claim::Taken(pid)) => Err(pid),
-        // The folder can't hold the lock: it can't hold a return's lock
-        // either, so no return can run in any copy.
+        // The app still opens, but another copy could be open too: Return
+        // to stable refuses to start in this one.
         Err(e) => {
             eprintln!("requara: couldn't take the instance lock ({e:#})");
+            writes::run_unguarded();
             Ok(None)
         }
     }
 }
 
-/// macOS: brings the open copy to the front. False when it couldn't.
+/// macOS: brings the open copy to the front. False when it couldn't, or when
+/// the process isn't Requara (the id in the lock file may be stale and
+/// reused by another app): then the "already open" dialog shows.
 #[cfg(target_os = "macos")]
 fn bring_forward(pid: Option<u32>) -> bool {
     use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
+    use objc2_foundation::NSBundle;
     let Some(pid) = pid.and_then(|p| i32::try_from(p).ok()) else {
         return false;
     };
+    let Some(ours) = NSBundle::mainBundle().bundleIdentifier() else {
+        return false;
+    };
     NSRunningApplication::runningApplicationWithProcessIdentifier(pid).is_some_and(|app| {
-        app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows)
+        app.bundleIdentifier()
+            .is_some_and(|id| id.isEqualToString(&ours))
+            && app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows)
     })
 }
 
