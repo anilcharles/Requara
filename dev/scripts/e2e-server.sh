@@ -169,7 +169,10 @@ docker rm -f "$KC_NAME" >/dev/null 2>&1 || true
 # The realm is copied into the container, not mounted: a mount is empty when
 # the checkout is in a folder Docker doesn't share (colima: outside the home
 # folder), and Keycloak then starts without the realm.
-docker create --name "$KC_NAME" -p "127.0.0.1:$KC_PORT:8080" \
+# CI labels its own container, so the sweep in ci.yml finds a dead run's one
+# and never a developer's (REQUARA_E2E_CI is set by the CI job only).
+ci_label=; [ -n "${REQUARA_E2E_CI:-}" ] && ci_label="--label requara.ci-e2e=1"
+docker create $ci_label --name "$KC_NAME" -p "127.0.0.1:$KC_PORT:8080" \
   -e KC_BOOTSTRAP_ADMIN_USERNAME=admin -e KC_BOOTSTRAP_ADMIN_PASSWORD=admin \
   -e KC_HOSTNAME="$KC" \
   "$image" start-dev --import-realm >/dev/null

@@ -11,6 +11,7 @@ mod app;
 mod auth;
 mod backup;
 mod local;
+mod mask;
 mod oauth;
 mod settings;
 mod sigauth;
@@ -18,6 +19,7 @@ mod sigauth;
 mod testutil;
 mod time;
 mod update;
+mod varpatch;
 mod writes;
 
 use gpui_kit::*;

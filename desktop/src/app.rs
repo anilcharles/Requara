@@ -1387,6 +1387,35 @@ impl RequaraApp {
             Some(_) => self.sign_in = SignIn::Server,
             None => {}
         }
+        // Open an environment by name and, after REQUARA_SHOT_ENV_EDIT_AFTER
+        // seconds, save a "key=value" edit to it.
+        if let Some(name) = var("REQUARA_SHOT_ENV") {
+            let edit = var("REQUARA_SHOT_ENV_EDIT").and_then(|e| {
+                e.split_once('=')
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+            });
+            let after = var("REQUARA_SHOT_ENV_EDIT_AFTER")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            self.pages.shot_env = Some(pages::ShotEnv {
+                name,
+                edit,
+                go: false,
+                waiting_logged: false,
+            });
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(after))
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(s) = &mut this.pages.shot_env {
+                        s.go = true;
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        }
         if var("REQUARA_SHOT_SEND").is_some() {
             match var("REQUARA_SHOT_OPEN") {
                 // Send once the team request has loaded (see render).
