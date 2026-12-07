@@ -387,8 +387,8 @@ a { color: var(--rq-var); }
   font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--rq-dim); background: var(--rq-raise); margin-right: 4px;
 }
 .rq-badge { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--rq-accent); color: var(--rq-on-accent); font-size: 10px; font-weight: 600; }
-.rq-skel { height: 10px; border-radius: 4px; background: var(--rq-raise); animation: rq-pulse 1.2s ease-in-out infinite; }
-@keyframes rq-pulse { 50% { opacity: .55; } }
+/* Skeletons are static in both motion modes (design/interaction.md section 7). */
+.rq-skel { height: 10px; border-radius: 4px; background: var(--rq-raise); }
 
 /* card */
 .rq-card { border: 1px solid var(--rq-line); border-radius: 10px; background: var(--rq-canvas); }
@@ -586,4 +586,19 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 @property --rq-fade-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
 .rq-menu[data-fade-top] { --rq-fade-top: 24px; }
 .rq-menu[data-fade-bottom] { --rq-fade-bottom: 24px; }
-@media (prefers-reduced-motion: reduce) { .rq-menu { transition: none; } }
+
+/* Reduced motion (design/interaction.md section 10, accessibility A-10): keep opacity and
+   colour at their durations; drop translation, scale and loops. This block must stay after
+   the base rules. Overlays swap only the keyframes, so duration and easing are unchanged. */
+@media (prefers-reduced-motion: reduce) {
+  .rq-menu,
+  .rq-dialog,
+  .rq-drawer,
+  .rq-toast { animation-name: rq-fade; }
+  /* The spinner stops; the elapsed text beside it carries the state. */
+  .rq-spin { animation: none; }
+  /* The scroll-hint edge fade; [role="menu"] is listed for its higher specificity. */
+  .rq-menu,
+  .rq-menu[role="menu"] { transition: none; }
+  html { scroll-behavior: auto; }
+}
