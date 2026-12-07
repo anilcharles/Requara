@@ -513,7 +513,7 @@ export const Checkbox = Object.assign(CheckboxBase, {
   ),
 });
 
-export function Switch({ checked, onChange, disabled, size, ...rest }: { checked?: boolean; onChange?: (checked: boolean) => void; disabled?: boolean; size?: string; "aria-label"?: string }) {
+export function Switch({ checked, onChange, disabled, size, ...rest }: { checked?: boolean; onChange?: (checked: boolean) => void; disabled?: boolean; size?: string; "aria-label"?: string; "aria-labelledby"?: string }) {
   return (
     <button
       type="button"
@@ -523,6 +523,7 @@ export function Switch({ checked, onChange, disabled, size, ...rest }: { checked
       className={cx("rq-switch", size === "small" && "rq-switch--sm")}
       onClick={() => onChange?.(!checked)}
       aria-label={rest["aria-label"]}
+      aria-labelledby={rest["aria-labelledby"]}
     >
       <span />
     </button>
@@ -650,10 +651,10 @@ export function Statistic({ title, value, suffix, valueStyle, loading }: { [k: s
 
 // ===== Surfaces: Card, Descriptions, Avatar, Tooltip, Breadcrumb =====
 
-export function Card({ title, extra, size, style, styles, children, onClick, hoverable, loading, type }: { [k: string]: any }) {
+export function Card({ title, extra, size, style, styles, children, onClick, hoverable, loading, type, className }: { [k: string]: any }) {
   const pad = size === "small" ? 14 : 20;
   return (
-    <section className={cx("rq-card", (hoverable || onClick) && "rq-card--hover", type === "inner" && "rq-card--inner")} style={style} onClick={onClick}>
+    <section className={cx("rq-card", (hoverable || onClick) && "rq-card--hover", type === "inner" && "rq-card--inner", className)} style={style} onClick={onClick}>
       {(title || extra) && (
         <header style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 44, padding: `0 ${pad}px`, borderBottom: "1px solid var(--rq-line)", ...styles?.header }}>
           <div style={{ flex: 1, fontWeight: 500, minWidth: 0 }}>{title}</div>

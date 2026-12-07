@@ -1,0 +1,160 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import dayjs from "dayjs";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { patch, post, type ApiKey, type Me, type Prefs } from "../../api";
+import { Button, Card, Checkbox, Input, Select, Switch } from "../../ui/kit";
+
+// Settings › Preferences › AI assistants (design/proposals/2026-12-06-settings-mcp-beta.md).
+export const MCP_SCOPES: [string, boolean][] = [
+  ["collections:read", true],
+  ["collections:write", false],
+  ["environments:read", true],
+  ["environments:write", false],
+  ["history:read", true],
+];
+const EXPIRES = [
+  { value: 90, label: "In 90 days" },
+  { value: 30, label: "In 30 days" },
+  { value: 365, label: "In 1 year" },
+];
+const CLI_DOCS = "https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#collections-runner-monitors-and-the-cli";
+
+export function mcpCommand(server: string, key: string) {
+  return `claude mcp add requara -- requara-cli mcp --server ${server} --key ${key}`;
+}
+
+export function McpCard({ prefs }: { prefs: Prefs }) {
+  const qc = useQueryClient();
+  const on = !!prefs.mcpAccess;
+  const [wasOn, setWasOn] = useState(false);
+  const save = useMutation({
+    mutationFn: (mcpAccess: boolean) => patch<Prefs>("/api/me/preferences", { mcpAccess }),
+    onSuccess: (saved, mcpAccess) => {
+      qc.setQueryData<Me>(["me"], (m) => (m ? { ...m, prefs: { ...m.prefs, ...saved, mcpAccess } } : m));
+      if (!mcpAccess) setWasOn(true);
+    },
+  });
+  return (
+    <Card
+      className="rq-mcp"
+      title={<span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>AI assistants <span className="rq-newtag">New</span></span>}
+      styles={{ body: { padding: 0 } }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: 24, padding: "14px 24px" }}>
+        <div style={{ flex: 1 }}>
+          <div style={{ fontWeight: 500 }} id="mcp-label">MCP access</div>
+          <div className="rq-mcp-muted">Let Claude Code and other MCP clients read and change your collections, environments and history with an API key.</div>
+          {save.isError && <div className="rq-mcp-err" role="alert">Couldn't save. Check your connection and try again.</div>}
+          {!on && wasOn && (
+            <div className="rq-mcp-muted" style={{ marginTop: 4 }}>
+              Keys you made still work until revoked. <Link to="/settings/keys" className="rq-mcp-link">Manage in API keys</Link>
+            </div>
+          )}
+        </div>
+        {save.isPending && <div className="rq-spin" role="status" aria-label="Saving" />}
+        <Switch checked={save.isPending ? !!save.variables : on} disabled={save.isPending} onChange={(v) => save.mutate(v)} aria-labelledby="mcp-label" />
+      </div>
+      {on && <McpSetup />}
+    </Card>
+  );
+}
+
+function McpSetup() {
+  const qc = useQueryClient();
+  const [scopes, setScopes] = useState(MCP_SCOPES.filter(([, c]) => c).map(([s]) => s));
+  const [name, setName] = useState("Claude Code on laptop");
+  const [days, setDays] = useState(90);
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const create = useMutation({
+    mutationFn: () => post<{ key: string; apiKey: ApiKey }>("/api/me/keys", { name: name.trim() || "Claude Code on laptop", scopes, expiresInDays: days }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["keys"] }),
+  });
+  const made = create.data;
+  const server = location.origin;
+  const key = made?.key ?? "<key>";
+  const copy = async () => {
+    await navigator.clipboard.writeText(mcpCommand(server, key)).catch(() => {});
+    setCopied(true);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setCopied(false), 1200);
+  };
+  return (
+    <div className="rq-mcp-setup">
+      {made ? (
+        <div className="rq-mcp-step">
+          <div className="rq-mcp-num rq-mcp-num--done" aria-hidden>✓</div>
+          <div>
+            <div className="rq-mcp-st">Key created: {made.apiKey.name}</div>
+            <div className="rq-mcp-muted">
+              {made.apiKey.scopes.map((s, i) => (
+                <span key={s}>{i > 0 && " · "}<code>{s}</code></span>
+              ))}
+              {" · "}
+              {made.apiKey.expiresAt ? `expires in ${Math.round(dayjs(made.apiKey.expiresAt).diff(dayjs(), "day", true))} days` : "never expires"}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="rq-mcp-step">
+          <div className="rq-mcp-num">1</div>
+          <div>
+            <div className="rq-mcp-st">Create an API key for it</div>
+            <div className="rq-mcp-muted">Pick what the assistant may do.</div>
+            <div className="rq-mcp-scopes" role="group" aria-label="Scopes">
+              <Checkbox.Group value={scopes} onChange={setScopes} style={{ display: "contents" }}>
+                {MCP_SCOPES.map(([s]) => (
+                  <Checkbox key={s} value={s}>
+                    <code>{s}</code>
+                  </Checkbox>
+                ))}
+              </Checkbox.Group>
+            </div>
+            <div className="rq-mcp-form">
+              <Input value={name} onChange={(e) => setName(e.target.value)} aria-label="Key name" style={{ width: 220 }} />
+              <Select value={days} onChange={setDays} options={EXPIRES} style={{ width: 130 }} aria-label="Expires" />
+              <Button type="primary" loading={create.isPending} disabled={!scopes.length} onClick={() => create.mutate()}>
+                Create key
+              </Button>
+            </div>
+            {create.isError && (
+              <div className="rq-mcp-msg rq-mcp-msg--err" role="alert">
+                <b aria-hidden>×</b>
+                <span>Couldn't create the key. You may not have permission to create API keys; ask your admin.</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+      <div className="rq-mcp-step">
+        <div className="rq-mcp-num">2</div>
+        <div>
+          <div className="rq-mcp-st">Run this in a terminal</div>
+          <div className="rq-mcp-cmd">
+            <code>
+              claude mcp add requara -- requara-cli mcp --server <b>{server}</b> --key <b>{key}</b>
+            </code>
+            <Button size="small" onClick={copy}>
+              {copied ? "Copied" : "Copy"}
+            </Button>
+          </div>
+          {made ? (
+            <div className="rq-mcp-msg rq-mcp-msg--warn">
+              <b aria-hidden>!</b>
+              <span>Copy it now. The key won't be shown again; if you lose it, create a new one.</span>
+            </div>
+          ) : (
+            <div className="rq-mcp-muted" style={{ marginTop: 6 }}>
+              Needs requara-cli.{" "}
+              <a href={CLI_DOCS} target="_blank" rel="noreferrer">
+                Install it
+              </a>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

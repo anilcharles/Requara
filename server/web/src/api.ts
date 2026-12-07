@@ -182,6 +182,7 @@ export type Prefs = {
   notifyPublished?: boolean;
   notifyMockStopped?: boolean;
   weeklyDigest?: boolean;
+  mcpAccess?: boolean;
   workspaceId?: string;
 };
 
