@@ -13,6 +13,14 @@ const changed = (rows: Row[], vars: Variable[]) =>
   JSON.stringify(rows.map(({ id: _id, hasValue: _h, ...r }) => r)) !==
   JSON.stringify(vars.map((v) => ({ key: v.key, value: v.value, kind: v.kind, enabled: v.enabled, keep: v.kind === "secret" && v.hasValue })));
 
+// Sends only what differs from base. With nothing to send it re-reads the list rather than
+// returning base, so the caller never writes a stale list into the query cache.
+export const saveVariables = (envId: string, base: Variable[], rows: Row[]) => {
+  const body = variablesPatch(base, rows);
+  if (isEmptyPatch(body)) return get<Variable[]>(`/api/environments/${envId}/variables`);
+  return patch<Variable[]>(`/api/environments/${envId}/variables`, body);
+};
+
 export default function Environments() {
   const { envId } = useParams();
   const { token } = theme.useToken();
@@ -66,12 +74,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
     if (vars.data && (rows === null || !changed(rows, base.current))) load(vars.data);
   }, [vars.data]);
   const save = useMutation({
-    mutationFn: async () => {
-      const body = variablesPatch(base.current, rows!);
-      // Nothing changed: nothing to send.
-      if (isEmptyPatch(body)) return base.current;
-      return patch<Variable[]>(`/api/environments/${envId}/variables`, body);
-    },
+    mutationFn: () => saveVariables(envId, base.current, rows!),
     onSuccess: (v) => {
       load(v);
       qc.setQueryData(["variables", envId], v);
