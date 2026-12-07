@@ -11,6 +11,7 @@ mod app;
 mod auth;
 mod backup;
 mod local;
+mod mask;
 mod oauth;
 mod settings;
 mod sigauth;
