@@ -19,4 +19,5 @@ server/web/public/core/wasm_exec.js
 
 # Playwright end-to-end tests (server/web/e2e): results, traces and the HTML report
 server/web/test-results/
+server/web/e2e-logs/
 server/web/playwright-report/
