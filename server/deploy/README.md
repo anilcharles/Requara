@@ -244,7 +244,25 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
     requara-cli run "Orders API" --env Staging --data users.csv --reporter junit --out results.xml
   ```
 
-  It exits with 1 when a test fails. Build it with `go build ./cmd/requara-cli` in `server/api`.
+  It exits with 1 when a test fails. Download it from your own server, which sends you to the
+  file on its own [server release](https://github.com/anilcharles/Requara/releases?q=server-v&expanded=true),
+  so the CLI matches the server:
+
+  ```sh
+  curl -fLO https://requara.acme.com/api/downloads/requara-cli-linux-amd64.tar.gz
+  ```
+
+  The files are `requara-cli-darwin-arm64.tar.gz`, `requara-cli-darwin-amd64.tar.gz`,
+  `requara-cli-linux-amd64.tar.gz`, `requara-cli-linux-arm64.tar.gz` and `requara-cli-windows-amd64.zip`;
+  check the file against `requara-cli-checksums.txt` (same path), which also covers
+  `requara-selfhost-X.Y.Z.tar.gz`. To check only the files you downloaded:
+
+  ```sh
+  shasum -a 256 -c --ignore-missing requara-cli-checksums.txt
+  ```
+
+  Server releases after 0.1.5 carry them.
+  GitHub's `releases/latest` link doesn't work for these: it points at the newest desktop release.
 - **requara-agent** lets My workspace (in the browser) send requests without CORS limits, cookie
   restrictions or localhost blocks, like the Postman Agent. Run it on your computer, paste the
   token it prints in Preferences → Local agent. It listens on 127.0.0.1 only, and only paired

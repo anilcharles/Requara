@@ -31,14 +31,22 @@ function start(): Worker {
 }
 
 /** Calls an engine operation; see cmd/requara-wasm for the list. */
-export function core<T = unknown>(op: string, input: unknown): Promise<T> {
+export function core<T = unknown>(op: string, input: unknown, signal?: AbortSignal): Promise<T> {
   const w = start();
   const id = nextId++;
   return new Promise<T>((resolve, reject) => {
+    if (signal?.aborted) return reject(abortError());
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
+    // The worker can't be interrupted mid-call; dropping the pending entry
+    // means its answer is ignored when it comes.
+    signal?.addEventListener("abort", () => {
+      if (pending.delete(id)) reject(abortError());
+    }, { once: true });
     w.postMessage({ id, op, input });
   });
 }
+
+const abortError = () => new DOMException("The send was cancelled", "AbortError");
 
 /** Starts loading the engine in the background (first use is then quick). */
 export const warmCore = () => void start();

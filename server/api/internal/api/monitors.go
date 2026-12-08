@@ -201,6 +201,7 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "Couldn't create the monitor: "+err.Error())
 		return
 	}
+	s.auditWrite(r, p, "monitor.created", "monitor", id, name)
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
@@ -230,6 +231,11 @@ func (s *Server) updateMonitor(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "Monitor not found")
 		return
 	}
+	label := ""
+	if in.Name != nil {
+		label = *in.Name
+	}
+	s.auditWrite(r, p, "monitor.updated", "monitor", chi.URLParam(r, "id"), label)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -238,9 +244,13 @@ func (s *Server) deleteMonitor(w http.ResponseWriter, r *http.Request) {
 	if !requireEdit(w, p) {
 		return
 	}
-	if _, err := s.db.Exec(r.Context(), `DELETE FROM monitors WHERE workspace_id=$1 AND id::text=$2`, p.WorkspaceID, chi.URLParam(r, "id")); err != nil {
+	tag, err := s.db.Exec(r.Context(), `DELETE FROM monitors WHERE workspace_id=$1 AND id::text=$2`, p.WorkspaceID, chi.URLParam(r, "id"))
+	if err != nil {
 		serverError(w, err)
 		return
+	}
+	if tag.RowsAffected() > 0 {
+		s.auditWrite(r, p, "monitor.deleted", "monitor", chi.URLParam(r, "id"), "")
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -284,6 +294,10 @@ func (s *Server) runMonitorNow(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	// Audited: a manual run writes a run record and sends the collection's
+	// requests as the monitor's creator, so the caller who started it is
+	// recorded. Scheduled runs (RunDueMonitors) are not caller writes.
+	s.auditWrite(r, p, "monitor.run", "monitor", chi.URLParam(r, "id"), "")
 	writeJSON(w, http.StatusOK, run)
 }
 
@@ -322,6 +336,7 @@ func (s *Server) runMonitor(ctx context.Context, id, ws string) (*runOut, error)
 		if envID != nil {
 			env = *envID
 		}
+		p.MonitorID = id
 		results, runErr = s.runCollection(ctx, p, target, env, nil)
 	}
 	run := &runOut{StartedAt: started, DurationMs: int(time.Since(started).Milliseconds()), Requests: len(results)}

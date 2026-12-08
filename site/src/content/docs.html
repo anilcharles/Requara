@@ -45,7 +45,7 @@
         <p>An environment is a named set of variables, such as <code>Staging</code> and <code>Production</code>. Pick the active one in the top bar; <code>{{name}}</code> anywhere in a request (URL, params, headers, body, auth) resolves from it when you send. Switch the environment and the same request runs against another server.</p>
         <table><thead><tr><th>Kind</th><th>Use</th></tr></thead><tbody>
           <tr><td>Default</td><td>Plain values such as <code>base_url</code>.</td></tr>
-          <tr><td>Secret</td><td>Tokens and passwords. Stored encrypted in OpenBao on a team server, and never shown again after saving.</td></tr>
+          <tr><td>Secret</td><td>Tokens and passwords. Stored encrypted in OpenBao on a team server, and never shown again after saving. Where a response sends one back, it shows as <code>••••••••</code> in the response and in History.</td></tr>
           <tr><td>Script</td><td>Set by pre-request or test scripts, e.g. <code>pm.environment.set("token", …)</code>.</td></tr>
         </tbody></table>
         <p>Variables are looked up in order: data file (Runner), environment, collection, then the Global environment. Each scope is saved where it lives.</p>

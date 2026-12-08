@@ -614,6 +614,35 @@ pub fn btn(id: impl Into<ElementId>, kind: Btn, large: bool, p: &Pal) -> Statefu
         })
 }
 
+/// `top` at `alpha` over `under`, as one solid colour. A disabled control is
+/// painted with this instead of `.opacity()`: GPUI fades the label a second
+/// time, on top of the faded fill.
+pub fn faded(top: Hsla, alpha: f32, under: Hsla) -> Hsla {
+    let (t, u) = (Rgba::from(top), Rgba::from(under));
+    let mix = |t: f32, u: f32| t * alpha + u * (1. - alpha);
+    Rgba {
+        r: mix(t.r, u.r),
+        g: mix(t.g, u.g),
+        b: mix(t.b, u.b),
+        a: 1.,
+    }
+    .into()
+}
+
+/// A disabled control's strength (the proposal's "Disabled: opacity 0.45").
+pub const DISABLED: f32 = 0.45;
+
+/// A disabled [`Btn::Primary`] on `under`: the whole button faded as one layer,
+/// like the web's `.rq-btn:disabled`, so the label is faded once, not twice.
+/// It no longer reacts to hover.
+pub fn primary_disabled(b: Stateful<Div>, under: Hsla, p: &Pal) -> Stateful<Div> {
+    let fill = faded(p.accent, DISABLED, under);
+    b.bg(fill)
+        .text_color(faded(p.on_accent, DISABLED, under))
+        .hover(move |d| d.bg(fill))
+        .cursor_default()
+}
+
 /// A square icon-only ghost button.
 pub fn icon_btn(id: impl Into<ElementId>, name: IconName, size: f32, p: &Pal) -> Stateful<Div> {
     let (hover, text) = (p.hover, p.text);
@@ -1040,4 +1069,123 @@ pub fn focus_ring(el: Stateful<Div>, handle: &FocusHandle, surface: Hsla) -> Sta
     };
     el.track_focus(handle)
         .focus_visible(move |s| s.shadow(vec![shadow(focus, 4.), shadow(surface, 2.)]))
+}
+
+/// The destructive confirm button's fill (#DC2626) and its hover (#B91C1C),
+/// with white 13/600 text (4.8:1). A value of its own: the kit has no
+/// destructive primary (design/proposals/2026-12-07-beta-safety.md).
+pub const DANGER_FILL: u32 = 0xDC2626;
+pub const DANGER_HOVER: u32 = 0xB91C1C;
+
+/// The solid red confirm button ("Return to stable").
+pub fn danger_btn(id: impl Into<ElementId>) -> Stateful<Div> {
+    let hover: Hsla = rgb(DANGER_HOVER).into();
+    h_flex()
+        .id(id)
+        .flex_none()
+        .justify_center()
+        .h(px(28.))
+        .px(px(11.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(rgb(DANGER_FILL))
+        .bg(rgb(DANGER_FILL))
+        .text_size(fs())
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(white())
+        .cursor_pointer()
+        .hover(move |d| d.bg(hover).border_color(hover))
+}
+
+/// A kit button outlined in `--rq-err` ("Return to stable now…").
+pub fn danger_outline_btn(id: impl Into<ElementId>, dark: bool, p: &Pal) -> Stateful<Div> {
+    let tint = p.err.opacity(if dark { 0.12 } else { 0.08 });
+    h_flex()
+        .id(id)
+        .flex_none()
+        .justify_center()
+        .h(px(28.))
+        .px(px(11.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(p.err)
+        .text_size(fs())
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(p.err)
+        .cursor_pointer()
+        .hover(move |d| d.bg(tint))
+}
+
+/// Which note a [`msg_row`] is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Msg {
+    Ok,
+    Warn,
+    Err,
+}
+
+/// The settings note row (`.msg`): a mark in the kind's colour and the text,
+/// on the kind's tint (12% dark, 8% light), radius 8, padding 8/12, 13 px.
+pub fn msg_row(kind: Msg, text: impl IntoElement, dark: bool, p: &Pal) -> Div {
+    let (color, mark) = match kind {
+        Msg::Ok => (p.ok, "✓"),
+        Msg::Warn => (p.warn, "!"),
+        Msg::Err => (p.err, "!"),
+    };
+    h_flex()
+        .w_full()
+        .items_start()
+        .gap(px(8.))
+        .px(px(12.))
+        .py(px(8.))
+        .rounded(px(8.))
+        .bg(color.opacity(if dark { 0.12 } else { 0.08 }))
+        .text_size(fs())
+        .text_color(p.text)
+        .child(
+            div()
+                .flex_none()
+                .font_weight(FontWeight::BOLD)
+                .text_color(color)
+                .child(mark),
+        )
+        .child(div().flex_1().min_w_0().child(text))
+}
+
+/// The path box: the path in JetBrains Mono 12/18 `--rq-dim`, wrapping, on
+/// `--rq-canvas` with a 1 px `--rq-line2` edge, a small button on the right.
+pub fn path_box(path: impl Into<SharedString>, button: impl IntoElement, p: &Pal) -> Div {
+    h_flex()
+        .w_full()
+        .items_start()
+        .gap(px(8.))
+        .mt(px(6.))
+        .pl(px(10.))
+        .pr(px(6.))
+        .py(px(6.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(p.line2)
+        .bg(p.canvas)
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .pt(px(3.))
+                .font_family(MONO)
+                .text_size(px(12.))
+                .line_height(px(18.))
+                .text_color(p.dim)
+                .child(path.into()),
+        )
+        .child(button)
+}
+
+/// The kit's small (24 px) button.
+pub fn small_btn(id: impl Into<ElementId>, p: &Pal) -> Stateful<Div> {
+    btn(id, Btn::Secondary, false, p)
+        .h(px(24.))
+        .px(px(8.))
+        .rounded(px(6.))
+        .text_size(px(12.))
 }

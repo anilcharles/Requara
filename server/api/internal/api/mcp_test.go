@@ -36,6 +36,10 @@ func TestMCPAccess(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM audit_events WHERE actor_id='edith' AND action='mcp.request.delete' AND target_id=$1`, w.request); n != 1 {
 		t.Errorf("delete audit events = %d, want 1", n)
 	}
+	// The handler's own row is marked MCP as well.
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE actor_id='edith' AND action='request.deleted' AND target_id=$1 AND details->>'client'='mcp'`, w.request); n != 1 {
+		t.Errorf("request.deleted audit events marked mcp = %d, want 1", n)
+	}
 
 	// Off again: refused again.
 	want(t, w.call(w.edith, "PATCH", "/api/me/preferences", map[string]any{"mcpAccess": false}, "X-Requested-With: requara"), http.StatusOK)
@@ -105,9 +109,8 @@ func TestMCPNeverSeesASecretValue(t *testing.T) {
 			t.Errorf("%s shows the secret: %s", path, rec.Body.String())
 		}
 	}
-	// Outside MCP nothing changes (that is the owner's call): the web UI's
-	// call still gets the response as the target sent it.
-	if rec := e.call(owner, "GET", "/api/history/"+out.HistoryID, nil); !strings.Contains(rec.Body.String(), secret) {
-		t.Errorf("a web call's History changed: %s", rec.Body.String())
+	// Issue #363: the web UI's History is masked the same way now.
+	if rec := e.call(owner, "GET", "/api/history/"+out.HistoryID, nil); strings.Contains(rec.Body.String(), secret) {
+		t.Errorf("a web call's History shows the secret: %s", rec.Body.String())
 	}
 }

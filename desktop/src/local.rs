@@ -302,7 +302,10 @@ impl LocalStore {
         }
     }
 
+    /// Writes nothing while Return to stable runs or the data folder is
+    /// closed ([`crate::writes`]).
     pub fn save(&self) -> Result<()> {
+        crate::writes::check()?;
         let dir = dir().context("no config directory on this system")?;
         fs::create_dir_all(&dir)?;
         fs::write(
@@ -818,7 +821,36 @@ fn query_api_key(req: &RequestDoc) -> Option<(&str, &str)> {
 
 /// Sends the request from this machine. `{{variables}}` are sent as written:
 /// environments live on the organization's server.
+///
+/// As on the server, a secret the auth makes or holds (the OAuth 2.0 token,
+/// the signed JWT, the AWS secret key, the Digest password) is masked where
+/// the endpoint echoes it back: the response headers, the body and the error.
+/// The request that goes out carries the real values.
 pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
+    let mut secrets = Vec::new();
+    let result = send_unmasked(req, &mut secrets);
+    let mask = crate::mask::response_masker(&secrets);
+    match result {
+        Ok(mut res) => {
+            for (_, value) in &mut res.headers {
+                *value = mask(value);
+            }
+            res.body = mask(&res.body);
+            Ok(res)
+        }
+        // Each cause is masked and the chain rebuilt, so `{err}` stays the
+        // short message and `{err:#}` the full one.
+        Err(err) => {
+            let mut causes = err.chain().map(|e| mask(&e.to_string())).rev();
+            let root = anyhow::anyhow!(causes.next().unwrap_or_default());
+            Err(causes.fold(root, |err, cause| err.context(cause)))
+        }
+    }
+}
+
+/// `send` before masking; `secrets` gets each secret value the send used, as
+/// `secretValues` grows in the server's runner.
+fn send_unmasked(req: &RequestDoc, secrets: &mut Vec<String>) -> Result<LocalResponse> {
     let mut url = send_url(req)?;
     // OAuth 2.0 and JWT: the token is got (or signed) before the request goes.
     let a = &req.auth;
@@ -826,12 +858,14 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
     match a.kind.as_str() {
         "oauth2" => {
             let token = crate::oauth::access_token(a)?;
+            secrets.push(token.clone());
             if !token.is_empty() {
                 authorization = Some(format!("Bearer {token}"));
             }
         }
         "jwt" => {
             let token = crate::oauth::sign_jwt(&a.algorithm, &a.secret, &a.payload)?;
+            secrets.push(token.clone());
             if a.location == "query" {
                 if !a.key.is_empty() {
                     let pair = format!("{}={}", query_escape(&a.key), query_escape(&token));
@@ -849,6 +883,7 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
                 authorization = Some(format!("{prefix} {token}").trim().to_string());
             }
         }
+        "awsv4" | "digest" => secrets.extend([a.secret_key.clone(), a.password.clone()]),
         _ => {}
     }
 
@@ -1757,6 +1792,89 @@ mod tests {
         })
         .unwrap_err();
         assert!(err.to_string().contains("isn't valid JSON"));
+    }
+
+    /// As TestSendMasksSecretsEchoedInTheResponse in
+    /// server/api/internal/runner/runner_test.go: a token the auth made (signed
+    /// JWT, fetched OAuth 2.0 token) and the endpoint echoes back is masked in
+    /// the response headers and body, while the request carries the real one.
+    #[test]
+    fn a_token_echoed_back_is_masked_in_the_response() {
+        let echo = || {
+            TestServer::start(|seen| {
+                let a = seen.header("authorization").unwrap_or("").to_string();
+                let token = a.rsplit(' ').next().unwrap_or("").to_string();
+                Reply {
+                    challenge: Some(a),
+                    ..Reply::json(200, &format!(r#"{{"auth":"{token}","q":"?t={token}"}}"#))
+                }
+            })
+        };
+        let server = echo();
+        let res = send(&RequestDoc {
+            url: format!("{}/things", server.url),
+            auth: Auth {
+                secret: "k".into(),
+                payload: r#"{"sub":"u1"}"#.into(),
+                ..auth("jwt")
+            },
+            ..post()
+        })
+        .unwrap();
+        let sent = server.seen().header("authorization").unwrap().to_string();
+        let token = sent.strip_prefix("Bearer ").unwrap();
+        assert_eq!(token.split('.').count(), 3, "the real token goes out");
+        let shown = format!("{:?} {}", res.headers, res.body);
+        assert!(!shown.contains(token), "token echoed: {shown}");
+        assert!(res.body.contains(r#""auth": "••••••••""#), "{}", res.body);
+        let header = res.headers.iter().find(|(k, _)| k == "www-authenticate");
+        assert_eq!(header.unwrap().1, "Bearer ••••••••");
+
+        let idp = TestServer::start(|_| {
+            Reply::json(
+                200,
+                r#"{"access_token":"fetched-token-1","expires_in":600}"#,
+            )
+        });
+        let server = echo();
+        let res = send(&RequestDoc {
+            url: format!("{}/things", server.url),
+            auth: Auth {
+                grant_type: "client_credentials".into(),
+                token_url: format!("{}/token", idp.url),
+                client_id: "mask".into(),
+                ..auth("oauth2")
+            },
+            ..post()
+        })
+        .unwrap();
+        assert_eq!(
+            server.seen().header("authorization"),
+            Some("Bearer fetched-token-1")
+        );
+        assert!(!res.body.contains("fetched-token-1"), "{}", res.body);
+        assert!(res.body.contains(r#""auth": "••••••••""#), "{}", res.body);
+    }
+
+    /// A send that fails names the URL, which can carry a JWT in the query:
+    /// the error masks it, as the server masks its error.
+    #[test]
+    fn a_token_in_an_error_is_masked() {
+        let err = send(&RequestDoc {
+            url: "http://127.0.0.1:9/x".into(),
+            auth: Auth {
+                secret: "k".into(),
+                payload: r#"{"sub":"u1"}"#.into(),
+                key: "token".into(),
+                location: "query".into(),
+                ..auth("jwt")
+            },
+            ..post()
+        })
+        .unwrap_err();
+        let text = format!("{err:#}");
+        assert!(text.contains("token=••••••••"), "{text}");
+        assert!(!text.contains("token=ey"), "{text}");
     }
 
     #[test]
