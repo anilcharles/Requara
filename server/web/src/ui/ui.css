@@ -26,7 +26,8 @@
   flex-shrink: 0;
 }
 .rq-btn svg { width: 15px; height: 15px; stroke-width: 1.7; }
-.rq-btn:focus-visible, .rq-tab:focus-visible, .rq-input:focus-visible, .rq-row:focus-visible {
+.rq-btn:focus-visible, .rq-tab:focus-visible, .rq-input:focus-visible, .rq-row:focus-visible,
+.rq-clear:focus-visible, .rq-copy:focus-visible {
   outline: 2px solid var(--rq-focus);
   outline-offset: 2px;
 }
