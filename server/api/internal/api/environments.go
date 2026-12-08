@@ -80,6 +80,7 @@ func (s *Server) createEnvironment(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusConflict, "An environment with that name already exists")
 		return
 	}
+	s.auditWrite(r, p, "environment.created", "environment", id, in.Name)
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
@@ -159,6 +160,16 @@ func (s *Server) saveVariables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, `SELECT key FROM env_vars WHERE env_id::text=$1 ORDER BY sort`, id)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	before, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM env_vars WHERE env_id::text=$1`, id); err != nil {
 		serverError(w, err)
 		return
@@ -199,6 +210,14 @@ func (s *Server) saveVariables(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	// Names only: values (secrets above all) never go into the audit log.
+	var removed []string
+	for _, k := range before {
+		if !seen[k] {
+			removed = append(removed, k)
+		}
+	}
+	s.auditVariables(r, p, id, sortedKeys(seen), removed, nil)
 	s.listVariables(w, r)
 }
 
@@ -325,7 +344,30 @@ func (s *Server) updateEnvironment(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "Environment not found")
 		return
 	}
+	label := ""
+	if name != nil {
+		label = *name
+	}
+	s.auditWrite(r, p, "environment.updated", "environment", chi.URLParam(r, "id"), label)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// auditVariables records which variables of an environment changed, by
+// name only: values, secret or not, never reach the audit log.
+func (s *Server) auditVariables(r *http.Request, p *Principal, envID string, changed, removed []string, renamed map[string]string) {
+	d := map[string]any{}
+	if len(changed) > 0 {
+		d["changed"] = changed
+	}
+	if len(removed) > 0 {
+		d["removed"] = removed
+	}
+	if len(renamed) > 0 {
+		d["renamed"] = renamed
+	}
+	s.audit(r.Context(), r, p, auditEntry{
+		Action: "environment.variables_changed", TargetType: "environment", TargetID: envID, WorkspaceID: p.WorkspaceID, Details: d,
+	})
 }
 
 // isUniqueViolation reports whether err is a Postgres unique_violation.
@@ -528,6 +570,22 @@ func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	changed := map[string]bool{}
+	for _, c := range changes {
+		changed[c.key] = true
+	}
+	for _, k := range sortedKeys(in.Enabled) {
+		changed[strings.TrimSpace(k)] = true
+	}
+	var removed []string
+	for _, k := range in.Remove {
+		removed = append(removed, k)
+	}
+	renamed := map[string]string{}
+	for _, rn := range renames {
+		renamed[rn.from] = rn.to
+	}
+	s.auditVariables(r, p, id, sortedKeys(changed), removed, renamed)
 	s.listVariables(w, r)
 }
 
@@ -620,6 +678,7 @@ func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "Environment not found")
 		return
 	}
+	s.auditWrite(r, p, "environment.deleted", "environment", id, "")
 	// Forget preferences that point at the deleted environment.
 	for _, pref := range []string{"activeEnvironmentId", "defaultEnvironmentId"} {
 		if _, err := s.db.Exec(r.Context(), `UPDATE users SET prefs = prefs - $1::text WHERE prefs->>$1 = $2`, pref, id); err != nil {
