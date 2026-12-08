@@ -1182,9 +1182,17 @@ impl RequaraApp {
             self.pending_open.push((d, api.into(), api.into()));
         }
         let body = r#"{"data":[{"id":"usr_8f2k","name":"Ada Lovelace","email":"ada@fieldline.example","role":"admin","active":true,"created":"2026-11-02T09:14:00Z"},{"id":"usr_3m9q","name":"Grace Hopper","role":"member"}],"next_cursor":"c_20","total":2}"#;
+        // REQUARA_SHOT_STATUS="404 Not Found" shows another status in the meta.
+        let (status, status_text) = std::env::var("REQUARA_SHOT_STATUS")
+            .ok()
+            .and_then(|v| {
+                let (code, text) = v.split_once(' ').unwrap_or((v.as_str(), ""));
+                Some((code.parse().ok()?, text.to_string()))
+            })
+            .unwrap_or((200, "OK".to_string()));
         self.shot_resp = Some(Resp {
-            status: 200,
-            status_text: "OK".into(),
+            status,
+            status_text,
             duration_ms: 142,
             size_bytes: 2458,
             headers: (0..12)
@@ -1354,7 +1362,10 @@ impl RequaraApp {
         if var("REQUARA_SHOT_PUBLISH").is_some() {
             self.design.shot_publish();
         }
-        if var("REQUARA_SHOT_CONSOLE").is_some() {
+        if let Some(c) = var("REQUARA_SHOT_CONSOLE") {
+            if c == "seed" {
+                self.console.shot_seed();
+            }
             self.console.toggle();
         }
         match var("REQUARA_SHOT_SIGNIN").as_deref() {
@@ -5264,29 +5275,9 @@ fn error_box(title: &str, detail: &str, danger: Hsla) -> Div {
         .child(div().text_sm().child(detail.to_string()))
 }
 
+/// The status as a dot and coloured text, like the web's `StatusTag`.
 fn status_tag(status: i64, text: &str) -> impl IntoElement {
-    let color: Hsla = match status {
-        0 => rgb(tok().err),
-        s if s < 300 => rgb(tok().ok),
-        s if s < 400 => rgb(tok().dim),
-        s if s < 500 => rgb(tok().warn),
-        _ => rgb(tok().err),
-    }
-    .into();
-    div()
-        .px_2()
-        .rounded_sm()
-        .border_1()
-        .border_color(color.opacity(0.4))
-        .bg(color.opacity(0.1))
-        .text_color(color)
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .child(if status == 0 {
-            "Error".to_string()
-        } else {
-            format!("{status} {text}").trim().to_string()
-        })
+    status_label(status, text, &Pal::current())
 }
 
 fn phase_color(name: &str) -> Hsla {

@@ -136,6 +136,64 @@ impl Console {
         }
     }
 
+    /// Screenshot mode: a 200, a 404 and a 500 with a script log, a script
+    /// error (warn row) and a failed test (error row), to check the status display.
+    #[cfg(feature = "screenshot")]
+    pub(super) fn shot_seed(&mut self) {
+        let sent = |status: i64, text: &str, ms: i64| Sent {
+            status,
+            status_text: text.into(),
+            duration_ms: ms,
+            size_bytes: 412,
+            headers: vec![],
+            body: String::new(),
+            error: None,
+            tests: vec![],
+            timeline: vec![],
+            logs: vec![],
+            script_error: None,
+        };
+        let mut failing = sent(500, "Internal Server Error", 212);
+        failing.logs = vec!["token refreshed".into()];
+        failing.script_error = Some("pm.environment is deprecated, use rq.env".into());
+        failing.tests = vec![api::TestResult {
+            name: "status is 200".into(),
+            pass: false,
+            error: Some("expected 500 to equal 200".into()),
+            ms: 0.4,
+        }];
+        for (i, (method, url, s)) in [
+            (
+                "GET",
+                "https://api.fieldline.example/v2/shipments",
+                sent(200, "OK", 84),
+            ),
+            (
+                "GET",
+                "https://api.fieldline.example/v2/does-not-exist",
+                sent(404, "Not Found", 37),
+            ),
+            ("POST", "https://api.fieldline.example/v2/rates", failing),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            self.entries.push(Entry {
+                id: self.next_id,
+                at: format!("14:03:2{i}.118"),
+                name: String::new(),
+                env: String::new(),
+                method: method.into(),
+                url: url.into(),
+                request_headers: vec![],
+                request_body: String::new(),
+                sent: Some(s),
+                error: None,
+            });
+            self.next_id += 1;
+        }
+    }
+
     fn problems(&self) -> usize {
         self.entries.iter().filter(|e| e.has_problem()).count()
     }
@@ -371,9 +429,9 @@ impl RequaraApp {
                     Kind::Log => (t.foreground, transparent_black()),
                     Kind::Warn => (
                         rgb(tok().warn).into(),
-                        Hsla::from(rgb(tok().warn)).opacity(0.1),
+                        Hsla::from(rgb(tok().warn)).opacity(TONE_BG),
                     ),
-                    Kind::Error => (danger, danger.opacity(0.1)),
+                    Kind::Error => (danger, danger.opacity(TONE_BG)),
                 };
                 rows.push(
                     h_flex()
