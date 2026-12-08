@@ -19,18 +19,28 @@ export const isSignedIn = () => signedIn === true;
 /** /api/me last failed because the server couldn't be reached, and My workspace took over. */
 let offline = false;
 export const serverOffline = () => offline;
-/** Asks /api/me again after an outage; true once the server answers and the person is signed in. */
-export async function retryServer(): Promise<boolean> {
-  if (!offline) return false;
-  try {
-    await serverApi("/api/me");
-    signedIn = true;
-    offline = false;
-    return true;
-  } catch (e) {
-    if (e instanceof ApiError && e.status === 401) offline = false; // back, but signed out
-    return false;
-  }
+/** The /api/me retry in flight, so overlapping calls share it instead of asking twice. */
+let retrying: Promise<boolean> | undefined;
+/**
+ * Asks /api/me again after an outage; true once the server answers and the person is signed in.
+ * Any answer below 500 means the server is back (offline clears); only a 5xx or a network error keeps it.
+ */
+export function retryServer(): Promise<boolean> {
+  if (!offline) return Promise.resolve(false);
+  retrying ??= (async () => {
+    try {
+      await serverApi("/api/me");
+      signedIn = true;
+      offline = false;
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status < 500) offline = false; // back, but not signed in
+      return false;
+    } finally {
+      retrying = undefined;
+    }
+  })();
+  return retrying;
 }
 export const selectedWorkspace = () => localStorage.getItem(WORKSPACE_KEY) ?? "";
 /** The personal workspace is active: signed out, or picked in the switcher. */

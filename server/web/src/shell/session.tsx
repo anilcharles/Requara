@@ -45,15 +45,22 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
 
   // After an outage in My workspace, ask the server again every 10 s (and when the
   // browser comes back online) until it answers, then reload the signed-in data.
+  // Once it answers, signed in or not, stop asking.
   useEffect(() => {
     if (!serverOffline()) return;
-    const tryAgain = () => void retryServer().then((back) => { if (back) void qc.invalidateQueries(); });
-    const id = setInterval(tryAgain, 10_000);
-    window.addEventListener("online", tryAgain);
-    return () => {
+    const stop = () => {
       clearInterval(id);
       window.removeEventListener("online", tryAgain);
     };
+    const tryAgain = () =>
+      void retryServer().then((back) => {
+        if (serverOffline()) return;
+        stop();
+        if (back) void qc.invalidateQueries();
+      });
+    const id = setInterval(tryAgain, 10_000);
+    window.addEventListener("online", tryAgain);
+    return stop;
   }, [me.data, qc]);
 
   const systemDark = useSystemDark();
