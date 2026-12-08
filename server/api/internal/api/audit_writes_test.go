@@ -89,7 +89,14 @@ func TestMoreWritesAreAudited(t *testing.T) {
 	want(t, w.call(token, "PATCH", "/api/environments/"+env.ID+"/variables", map[string]any{
 		"secrets": map[string]string{"API_TOKEN": secret + "2"}, "set": map[string]string{"HOST": plain}, "remove": []string{"OLD"},
 	}), http.StatusOK)
+	want(t, w.call(token, "PATCH", "/api/environments/"+env.ID+"/variables", map[string]any{
+		"rename": map[string]string{"HOST": "BASE_HOST"},
+	}), http.StatusOK)
 	want(t, w.call(token, "PATCH", "/api/environments/"+env.ID, map[string]any{"name": "Audited 2"}), http.StatusNoContent)
+
+	var imported struct{ ID string }
+	body, ct := importForm(t, "file", []byte(`{"openapi":"3.0.0","info":{"title":"Imported pets","version":"1.0.0"},"paths":{"/pets":{"get":{"responses":{"200":{"description":"ok"}}}}}}`))
+	decode(t, w.upload(token, body, ct), http.StatusCreated, &imported)
 
 	decode(t, w.call(token, "POST", "/api/apis", map[string]any{"name": "Pets", "startFrom": "template"}), http.StatusCreated, &api)
 	var ops []struct{ Key string }
@@ -117,9 +124,9 @@ func TestMoreWritesAreAudited(t *testing.T) {
 		action, target string
 		n              int
 	}{
-		{"environment.created", env.ID, 1}, {"environment.variables_changed", env.ID, 2},
+		{"environment.created", env.ID, 1}, {"environment.variables_changed", env.ID, 3},
 		{"environment.updated", env.ID, 1}, {"environment.deleted", env.ID, 1},
-		{"api.created", api.ID, 1}, {"api.operation_updated", api.ID, 1}, {"api.discarded", api.ID, 1},
+		{"api.created", api.ID, 1}, {"api.imported", imported.ID, 1}, {"api.operation_updated", api.ID, 1}, {"api.discarded", api.ID, 1},
 		{"mock.created", mock.ID, 1}, {"mock.updated", mock.ID, 1}, {"mock.deleted", mock.ID, 1},
 		{"monitor.created", mon.ID, 1}, {"monitor.updated", mon.ID, 1}, {"monitor.run", mon.ID, 1}, {"monitor.deleted", mon.ID, 1},
 	} {
@@ -136,6 +143,10 @@ func TestMoreWritesAreAudited(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM audit_events WHERE action='environment.variables_changed' AND target_id=$1
 		AND details->'changed' = '["API_TOKEN","HOST"]' AND details->'removed' = '["OLD"]'`, env.ID); n != 1 {
 		t.Errorf("PATCH variables audit rows naming the keys = %d, want 1", n)
+	}
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE action='environment.variables_changed' AND target_id=$1
+		AND details->'renamed' = '{"HOST":"BASE_HOST"}'`, env.ID); n != 1 {
+		t.Errorf("PATCH variables audit rows naming the rename = %d, want 1", n)
 	}
 	if n := w.count(`SELECT count(*) FROM audit_events WHERE (SELECT a::text FROM audit_events a WHERE a.id = audit_events.id) LIKE '%never-logged%'`); n != 0 {
 		t.Errorf("%d audit rows hold a variable value", n)

@@ -146,10 +146,6 @@ func (s *Server) saveVariables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	existing := map[string]string{} // secret key -> ciphertext
-	var before []string
-	if rows, err := s.db.Query(ctx, `SELECT key FROM env_vars WHERE env_id::text=$1`, id); err == nil {
-		before, _ = pgx.CollectRows(rows, pgx.RowTo[string])
-	}
 	if rows, err := s.db.Query(ctx, `SELECT key, ciphertext FROM env_vars WHERE env_id::text=$1 AND kind='secret'`, id); err == nil {
 		for rows.Next() {
 			var k, c string
@@ -164,6 +160,16 @@ func (s *Server) saveVariables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(ctx)
+	rows, err := tx.Query(ctx, `SELECT key FROM env_vars WHERE env_id::text=$1 ORDER BY sort`, id)
+	if err != nil {
+		serverError(w, err)
+		return
+	}
+	before, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM env_vars WHERE env_id::text=$1`, id); err != nil {
 		serverError(w, err)
 		return
@@ -650,6 +656,7 @@ func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "Environment not found")
 		return
 	}
+	s.auditWrite(r, p, "environment.deleted", "environment", id, "")
 	// Forget preferences that point at the deleted environment.
 	for _, pref := range []string{"activeEnvironmentId", "defaultEnvironmentId"} {
 		if _, err := s.db.Exec(r.Context(), `UPDATE users SET prefs = prefs - $1::text WHERE prefs->>$1 = $2`, pref, id); err != nil {
@@ -657,6 +664,5 @@ func (s *Server) deleteEnvironment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	s.auditWrite(r, p, "environment.deleted", "environment", id, "")
 	w.WriteHeader(http.StatusNoContent)
 }
