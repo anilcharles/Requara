@@ -227,11 +227,14 @@ if CLI:
     err, _ = m.call("delete_folder", collection=col["id"], folder="MCP2")
     assert not err
     api("GET", f"/api/requests/{made_req['id']}", expect=404)
-    _, audit = b.api("GET", "/api/admin/audit?action=mcp.&limit=200", expect=200)
+    _, audit = b.api("GET", "/api/admin/audit?limit=500", expect=200)
     events = audit["items"] if isinstance(audit, dict) else audit
     actions = {e["action"] for e in events if e.get("details", {}).get("client") == "mcp" and e["workspaceId"] == ws["id"]}
-    assert {"mcp.request.create", "mcp.request.update", "mcp.request.delete", "mcp.environment.create", "mcp.environment.delete"} <= actions, actions
-    ok("changes are in the audit log as alex, marked MCP")
+    assert {"request.created", "request.updated", "request.deleted", "environment.created", "environment.deleted"} <= actions, actions
+    _, old = b.api("GET", "/api/admin/audit?action=mcp.&limit=500", expect=200)
+    old = old["items"] if isinstance(old, dict) else old
+    assert not [e for e in old if e["workspaceId"] == ws["id"]], old  # no mcp.* rows any more
+    ok("changes are in the audit log as alex, one general row each, marked MCP")
 
     b.api("PATCH", "/api/me/preferences", {"mcpAccess": False}, expect=200)
     err, text = m.call("list_environments")

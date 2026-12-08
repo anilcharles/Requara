@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -27,8 +28,19 @@ type auditEntry struct {
 	Details     map[string]any
 }
 
+// auditedKey marks, in an MCP call's context, that the handler wrote an
+// audit row (see auditMCP).
+type auditedKey struct{}
+
 // audit records an event. It never fails the request: a write error is logged.
 func (s *Server) audit(ctx context.Context, r *http.Request, p *Principal, e auditEntry) {
+	if done, ok := ctx.Value(auditedKey{}).(*atomic.Bool); ok {
+		done.Store(true)
+	} else if r != nil {
+		if done, ok := r.Context().Value(auditedKey{}).(*atomic.Bool); ok {
+			done.Store(true)
+		}
+	}
 	if e.Outcome == "" {
 		e.Outcome = "success"
 	}

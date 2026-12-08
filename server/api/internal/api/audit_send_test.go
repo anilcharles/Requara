@@ -7,7 +7,7 @@ import (
 
 // A send whose scripts change variables is audited with the names only;
 // saving it to History is not. Through MCP, a send with no handler row
-// still gets its mcp.* row.
+// gets one request.sent row.
 func TestSendVariableWritesAreAudited(t *testing.T) {
 	e, _, owner := oneWorkspace(t)
 	tg := newTarget(t)
@@ -49,8 +49,18 @@ func TestSendVariableWritesAreAudited(t *testing.T) {
 	e.exec(`INSERT INTO api_keys (user_id, name, prefix, last4, hash, scopes) VALUES ('olivia', 'mcp', 'rk_test', 'xxxx', $1, '{"full access"}')`, hashToken(token))
 	e.exec(`UPDATE users SET prefs = prefs || '{"mcpAccess": true}' WHERE id = 'olivia'`)
 	want(t, e.call(token, "POST", "/api/requests/"+plain.ID+"/send", nil, "X-Requara-Client: mcp"), http.StatusOK)
-	if n := e.count(`SELECT count(*) FROM audit_events WHERE action='mcp.request.send' AND target_id=$1`, plain.ID); n != 1 {
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action='request.sent' AND target_id=$1 AND details->>'client'='mcp'`, plain.ID); n != 1 {
 		t.Errorf("mcp send audit rows = %d, want 1", n)
+	}
+
+	// MCP: a send whose scripts change variables has its handler rows only.
+	before = e.count(`SELECT count(*) FROM audit_events`)
+	want(t, e.call(token, "POST", "/api/requests/"+d.ID+"/send", map[string]any{"environmentId": env.ID}, "X-Requara-Client: mcp"), http.StatusOK)
+	if n := e.count(`SELECT count(*) FROM audit_events`); n != before+2 {
+		t.Errorf("the MCP send added %d audit rows, want 2", n-before)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action LIKE 'mcp.%'`); n != 0 {
+		t.Errorf("mcp.* audit rows = %d, want 0", n)
 	}
 }
 

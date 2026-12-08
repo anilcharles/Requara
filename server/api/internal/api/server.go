@@ -15,6 +15,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/anilcharles/requara/server/api/internal/auth"
@@ -426,11 +427,19 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 	})
 }
 
-// auditMCP runs a change made through MCP and records it in the audit log
-// as the key's user, marked as coming through MCP.
+// auditMCP runs a change made through MCP. The handler's own audit row
+// (request.updated, environment.created, …) is the record, marked with
+// client=mcp. When the handler wrote none (a plain send, a collection run,
+// or a write that failed), one row with the general action name is written
+// here instead, so every MCP call leaves exactly one row of its own.
 func (s *Server) auditMCP(w http.ResponseWriter, r *http.Request, p *Principal, next http.Handler) {
+	audited := new(atomic.Bool)
+	r = r.WithContext(context.WithValue(r.Context(), auditedKey{}, audited))
 	ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 	next.ServeHTTP(ww, r)
+	if audited.Load() {
+		return
+	}
 	status := ww.Status()
 	if status == 0 {
 		status = http.StatusOK
@@ -440,16 +449,20 @@ func (s *Server) auditMCP(w http.ResponseWriter, r *http.Request, p *Principal, 
 	if len(parts) > 1 {
 		id = parts[1]
 	}
-	verb := map[string]string{http.MethodPost: "create", http.MethodPut: "update", http.MethodPatch: "update", http.MethodDelete: "delete"}[r.Method]
+	verb := map[string]string{http.MethodPost: "created", http.MethodPut: "updated", http.MethodPatch: "updated", http.MethodDelete: "deleted"}[r.Method]
 	if last := parts[len(parts)-1]; len(parts) > 2 && (last == "send" || last == "run") {
-		verb = last
+		verb = map[string]string{"send": "sent", "run": "run"}[last]
 	}
 	outcome := "success"
 	if status >= 400 {
 		outcome = "failure"
+	} else if verb != "sent" && verb != "run" {
+		// A write that succeeded but changed nothing (deleting a missing
+		// id) is not audited, as for any other client.
+		return
 	}
 	s.audit(r.Context(), r, p, auditEntry{
-		Action: "mcp." + target + "." + verb, Outcome: outcome,
+		Action: target + "." + verb, Outcome: outcome,
 		TargetType: target, TargetID: id, WorkspaceID: p.WorkspaceID,
 		Details: map[string]any{"client": "mcp", "method": r.Method, "path": r.URL.Path, "status": status},
 	})
