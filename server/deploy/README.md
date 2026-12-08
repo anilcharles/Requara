@@ -254,7 +254,14 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
 
   The files are `requara-cli-darwin-arm64.tar.gz`, `requara-cli-darwin-amd64.tar.gz`,
   `requara-cli-linux-amd64.tar.gz`, `requara-cli-linux-arm64.tar.gz` and `requara-cli-windows-amd64.zip`;
-  check the file against `requara-cli-checksums.txt` (same path). Server releases after 0.1.5 carry them.
+  check the file against `requara-cli-checksums.txt` (same path), which also covers
+  `requara-selfhost-X.Y.Z.tar.gz`. To check only the files you downloaded:
+
+  ```sh
+  shasum -a 256 -c --ignore-missing requara-cli-checksums.txt
+  ```
+
+  Server releases after 0.1.5 carry them.
   GitHub's `releases/latest` link doesn't work for these: it points at the newest desktop release.
 - **requara-agent** lets My workspace (in the browser) send requests without CORS limits, cookie
   restrictions or localhost blocks, like the Postman Agent. Run it on your computer, paste the
