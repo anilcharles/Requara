@@ -263,6 +263,33 @@ describe("api: signed out", () => {
       });
     }
 
+    it("comes back signed in once /api/me answers again, without a reload", async () => {
+      let up = false;
+      stubFetch({ "GET /api/me": () => (up ? signedInMe() : new Response("", { status: 503, statusText: "Service Unavailable" })) });
+      const { api, isSignedIn, retryServer, serverOffline, selectWorkspace } = await load();
+      selectWorkspace("personal");
+      await api("/api/me");
+      expect(isSignedIn()).toBe(false);
+      expect(serverOffline()).toBe(true);
+      await expect(retryServer()).resolves.toBe(false); // still down
+      up = true;
+      await expect(retryServer()).resolves.toBe(true);
+      expect(isSignedIn()).toBe(true);
+      expect(serverOffline()).toBe(false);
+      await expect(api("/api/me")).resolves.toMatchObject({ workspaceId: "personal" });
+    });
+
+    it("a server back but signed out (401) stays signed out", async () => {
+      let up = false;
+      stubFetch({ "GET /api/me": () => (up ? json({ error: "unauthorized" }, 401) : new Response("", { status: 503 })) });
+      const { api, isSignedIn, retryServer, selectWorkspace } = await load();
+      selectWorkspace("personal");
+      await api("/api/me");
+      up = true;
+      await expect(retryServer()).resolves.toBe(false);
+      expect(isSignedIn()).toBe(false);
+    });
+
     it("a 4xx other than 401 is still an error", async () => {
       stubFetch({ "GET /api/me": json({ error: "forbidden" }, 403) });
       const { api, selectWorkspace } = await load();

@@ -16,6 +16,22 @@ const WORKSPACE_KEY = "requara.workspace";
 /** Whether someone is signed in to the organization (known after /api/me). */
 let signedIn: boolean | undefined;
 export const isSignedIn = () => signedIn === true;
+/** /api/me last failed because the server couldn't be reached, and My workspace took over. */
+let offline = false;
+export const serverOffline = () => offline;
+/** Asks /api/me again after an outage; true once the server answers and the person is signed in. */
+export async function retryServer(): Promise<boolean> {
+  if (!offline) return false;
+  try {
+    await serverApi("/api/me");
+    signedIn = true;
+    offline = false;
+    return true;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) offline = false; // back, but signed out
+    return false;
+  }
+}
 export const selectedWorkspace = () => localStorage.getItem(WORKSPACE_KEY) ?? "";
 /** The personal workspace is active: signed out, or picked in the switcher. */
 export const personalActive = () => signedIn === false || selectedWorkspace() === PERSONAL_ID;
@@ -57,6 +73,7 @@ async function me(): Promise<unknown> {
   try {
     const m = await serverApi<Record<string, unknown>>("/api/me");
     signedIn = true;
+    offline = false;
     if (selectedWorkspace() === PERSONAL_ID || !m.workspaceId) {
       if (!m.workspaceId) selectWorkspace(PERSONAL_ID);
       // Keep the person's own settings; the environment is the personal one.
@@ -73,6 +90,7 @@ async function me(): Promise<unknown> {
     // browser, so someone who picked it keeps working; a team workspace still needs the server.
     if (selectedWorkspace() === PERSONAL_ID && !(e instanceof ApiError && e.status < 500)) {
       signedIn = false;
+      offline = true;
       return { ...PERSONAL_ME, workspaceId: PERSONAL_ID, prefs: await loadPrefs() };
     }
     throw e;

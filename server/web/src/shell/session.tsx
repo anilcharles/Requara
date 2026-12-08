@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { App as AntApp } from "../ui/kit";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { get, patch, personalActive, type Environment, type Me, type Prefs } from "../api";
+import { get, patch, personalActive, retryServer, serverOffline, type Environment, type Me, type Prefs } from "../api";
 import { warmCore } from "../personal/core";
 
 type PrefsCtx = { prefs: Prefs; isDark: boolean; setPrefs: (p: Partial<Prefs>) => void };
@@ -42,6 +42,19 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     // The personal workspace's engine downloads once; start it early.
     if (personalActive()) (window.requestIdleCallback ?? setTimeout)(() => warmCore());
   }, [me.data?.workspaceId]);
+
+  // After an outage in My workspace, ask the server again every 10 s (and when the
+  // browser comes back online) until it answers, then reload the signed-in data.
+  useEffect(() => {
+    if (!serverOffline()) return;
+    const tryAgain = () => void retryServer().then((back) => { if (back) void qc.invalidateQueries(); });
+    const id = setInterval(tryAgain, 10_000);
+    window.addEventListener("online", tryAgain);
+    return () => {
+      clearInterval(id);
+      window.removeEventListener("online", tryAgain);
+    };
+  }, [me.data, qc]);
 
   const systemDark = useSystemDark();
   const prefs = me.data?.prefs ?? {};
