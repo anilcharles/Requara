@@ -23,6 +23,24 @@ const note: CSSProperties = { padding: "10px 0", fontSize: 12, color: "var(--rq-
 /** A quiet message in the middle of the pane. */
 const Quiet = ({ children }: { children: ReactNode }) => <div style={{ padding: "48px 0", textAlign: "center", color: "var(--rq-mute)" }}>{children}</div>;
 
+/** The in-flight meta text: "Sending…", plus the elapsed time from 1 s on ("Sending… 3.2 s"). */
+export function sendingText(elapsedMs: number): string {
+  return elapsedMs < 1000 ? "Sending…" : `Sending… ${(Math.floor(elapsedMs / 100) / 10).toFixed(1)} s`;
+}
+
+/** Milliseconds since `active` turned true, ticking every 100 ms; 0 and no timer while inactive. */
+function useElapsed(active: boolean): number {
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    setElapsed(0);
+    if (!active) return;
+    const start = Date.now();
+    const id = setInterval(() => setElapsed(Date.now() - start), 100);
+    return () => clearInterval(id);
+  }, [active]);
+  return elapsed;
+}
+
 /** Saves the response body as a file. */
 function downloadText(text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
@@ -51,11 +69,12 @@ export default function ResponsePane({ result: raw, sending, onCancel, showTests
   const body = useMemo(() => (result ? prettyBody(result.body) : null), [result]);
   const tests = result?.tests ?? [];
   const passed = tests.filter((t) => t.pass).length;
+  const elapsed = useElapsed(sending);
 
   const meta = sending ? (
     <>
-      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--rq-dim)" }}>
-        <Loader2 className="rq-spin" size={14} /> Sending…
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--rq-dim)", fontVariantNumeric: "tabular-nums" }}>
+        <Loader2 className="rq-spin" size={14} aria-hidden /> {sendingText(elapsed)}
       </span>
       <Button size="sm" onClick={onCancel}>
         Cancel

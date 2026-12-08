@@ -9,3 +9,6 @@ export const toggleConsole = () => window.dispatchEvent(new Event("requara:conso
 
 /** Opens search: the same ⌘K the header listens for. */
 export const openSearch = () => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true }));
+
+/** The colour of an environment's dot: its own colour, or muted when none is selected or it has no colour. */
+export const envDotColor = (env?: { color?: string | null } | null) => env?.color || "var(--rq-mute)";

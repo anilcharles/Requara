@@ -13,6 +13,7 @@ import (
 	"github.com/anilcharles/requara/server/api/internal/sandbox"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type requestDoc struct {
@@ -605,8 +606,9 @@ func (s *Server) sendDoc(ctx context.Context, p *Principal, d *requestDoc, envID
 	}, vars, secrets)
 	// The cookie jar is per-user state, like History: cookies a send saves
 	// are not audited. Deleting cookies through the API is.
-	if len(res.Cookies) > 0 && p.UserID != "" {
-		s.saveCookies(ctx, p, res.Cookies)
+	// The jar keeps the real values; res.Cookies has secrets masked.
+	if len(res.JarCookies) > 0 && p.UserID != "" {
+		s.saveCookies(ctx, p, res.JarCookies)
 	}
 	if p.CanEdit() {
 		// Each scope's changes go where that scope lives. Without a
@@ -832,6 +834,14 @@ func (s *Server) applyScriptVars(ctx context.Context, p *Principal, envID string
 
 const inlineBodyLimit = 64 << 10
 
+// isRequestGone reports whether err is the foreign key violation a history
+// insert gets when its request no longer exists. Other errors, other
+// foreign keys included, are not this.
+func isRequestGone(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503" && pgErr.ConstraintName == "history_request_id_fkey"
+}
+
 func (s *Server) saveHistory(ctx context.Context, p *Principal, d *requestDoc, envName string, res *runner.Result) (string, error) {
 	if !s.settings(ctx).HistoryEnabled {
 		return "", nil // an admin turned request history off
@@ -848,13 +858,23 @@ func (s *Server) saveHistory(ctx context.Context, p *Principal, d *requestDoc, e
 	if len(body) > inlineBodyLimit {
 		inline = ""
 	}
-	var id string
-	err := s.db.QueryRow(ctx, `
-		INSERT INTO history (workspace_id, user_id, request_id, api_id, method, url, status, duration_ms, size_bytes, env_name, error,
-		                     req_headers, res_headers, res_body, timeline, tests)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
-		p.WorkspaceID, p.UserID, d.ID, d.APIID, res.Method, res.URL, res.Status, res.DurationMs, res.SizeBytes, envName, res.Error,
-		reqHeaders, resHeaders, inline, timeline, tests).Scan(&id)
+	insert := func(requestID any) (string, error) {
+		var id string
+		err := s.db.QueryRow(ctx, `
+			INSERT INTO history (workspace_id, user_id, request_id, api_id, method, url, status, duration_ms, size_bytes, env_name, error,
+			                     req_headers, res_headers, res_body, timeline, tests)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+			p.WorkspaceID, p.UserID, requestID, d.APIID, res.Method, res.URL, res.Status, res.DurationMs, res.SizeBytes, envName, res.Error,
+			reqHeaders, resHeaders, inline, timeline, tests).Scan(&id)
+		return id, err
+	}
+	id, err := insert(d.ID)
+	if isRequestGone(err) {
+		// The request (or its collection) was deleted while the send ran.
+		// Keep the entry as if it had been deleted afterwards: ON DELETE SET
+		// NULL would have left request_id NULL then, too.
+		id, err = insert(nil)
+	}
 	if err != nil {
 		return "", err
 	}
