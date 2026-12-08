@@ -263,6 +263,32 @@ jobs:
           TAG: server-v${{ needs.check.outputs.stable }}
         run: gh release upload "$TAG" "$RUNNER_TEMP"/cli/requara-cli-* --clobber
 
+  # ---------- server: one checksum file for every server asset ----------
+  # Runs after the bundle and the CLI are on the release and hashes the
+  # uploaded files themselves, so the hashes are the ones users download.
+  # Replaces the CLI-only requara-cli-checksums.txt written by server-cli.
+  server-checksums:
+    needs: [check, server-bundle, server-cli]
+    runs-on: [self-hosted, speklo]
+    environment: production
+    permissions:
+      contents: write
+    steps:
+      - name: Hash the released files and attach the checksum file
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: server-v${{ needs.check.outputs.stable }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/checksums" && rm -rf "$dir" && mkdir -p "$dir"
+          gh release download "$TAG" -R "$GITHUB_REPOSITORY" --dir "$dir" \
+            --pattern 'requara-cli-*.tar.gz' --pattern 'requara-cli-*.zip' --pattern 'requara-selfhost-*.tar.gz'
+          cd "$dir"
+          ls requara-selfhost-*.tar.gz >/dev/null
+          shasum -a 256 requara-cli-*.tar.gz requara-cli-*.zip requara-selfhost-*.tar.gz > requara-cli-checksums.txt
+          shasum -a 256 -c requara-cli-checksums.txt
+          gh release upload "$TAG" -R "$GITHUB_REPOSITORY" requara-cli-checksums.txt --clobber
+
   # ---------- desktop: installers into the draft release ----------
   desktop:
     needs: check
