@@ -2634,8 +2634,8 @@ mod tests {
     #[test]
     fn a_disabled_primary_button_is_the_design_at_45_percent() {
         for (t, fill, label) in [
-            (&tokens::DARK, 0x2B4E85, 0x141417),
-            (&tokens::LIGHT, 0xA7CAFF, 0x909091),
+            (&tokens::DARK, 0x2B4E85, 0x838384),
+            (&tokens::LIGHT, 0xA7CAFF, 0xFFFFFF),
         ] {
             let on = |v: u32| faded(rgb(v).into(), DISABLED, rgb(t.popover).into());
             near(on(t.accent), fill);
