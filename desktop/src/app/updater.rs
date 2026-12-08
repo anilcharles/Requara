@@ -385,24 +385,6 @@ fn tabular() -> FontFeatures {
     FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
 }
 
-/// `top` at `alpha` over `under`, as one solid colour. A disabled control is
-/// painted with this instead of `.opacity()`: GPUI fades the label a second
-/// time, on top of the faded fill.
-fn faded(top: Hsla, alpha: f32, under: Hsla) -> Hsla {
-    let (t, u) = (Rgba::from(top), Rgba::from(under));
-    let mix = |t: f32, u: f32| t * alpha + u * (1. - alpha);
-    Rgba {
-        r: mix(t.r, u.r),
-        g: mix(t.g, u.g),
-        b: mix(t.b, u.b),
-        a: 1.,
-    }
-    .into()
-}
-
-/// A disabled control's strength (the proposal's "Disabled: opacity 0.45").
-const DISABLED: f32 = 0.45;
-
 fn body(text: impl Into<SharedString>, p: &Pal) -> Div {
     div()
         .text_size(fs())
@@ -2630,7 +2612,7 @@ mod tests {
     }
 
     /// The disabled "Restart now": the whole button at 45% on the dialog, the
-    /// label faded once (the mockup's measured colours, dark and light).
+    /// label faded once (the owner's decision: the web's colours, dark and light).
     #[test]
     fn a_disabled_primary_button_is_the_design_at_45_percent() {
         for (t, fill, label) in [
