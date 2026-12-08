@@ -703,12 +703,13 @@ pub const MENU_GAP: f32 = 6.;
 /// Width of the sidebar's "…" and "+" menus, so every one is the same.
 pub const SIDE_MENU_W: f32 = 240.;
 
-/// A sidebar "…" or "+" menu under a trigger `trigger_h` tall: right edge on
-/// the trigger's right edge, opening down and into the sidebar.
+/// A sidebar "…" or "+" menu under a trigger `trigger_h` tall: left edge on
+/// the trigger's left edge, opening down and right (the sidebar is narrower
+/// than the menu), as the signed-in collection menu always has.
 pub fn side_menu(trigger_h: f32, p: &Pal) -> Div {
     menu(p)
         .top(px(trigger_h + MENU_GAP))
-        .right_0()
+        .left_0()
         .w(px(SIDE_MENU_W))
 }
 
