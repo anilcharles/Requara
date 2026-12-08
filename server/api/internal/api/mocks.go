@@ -97,6 +97,7 @@ func (s *Server) createMock(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
+	s.auditWrite(r, p, "mock.created", "mock", id, in.Name)
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "url": s.cfg.PublicURL + "/mock/" + slug})
 }
 
@@ -130,6 +131,11 @@ func (s *Server) updateMock(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "Mock server not found")
 		return
 	}
+	label := ""
+	if in.Name != nil {
+		label = *in.Name
+	}
+	s.auditWrite(r, p, "mock.updated", "mock", chi.URLParam(r, "id"), label)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -148,6 +154,7 @@ func (s *Server) deleteMock(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusNotFound, "Mock server not found")
 		return
 	}
+	s.auditWrite(r, p, "mock.deleted", "mock", chi.URLParam(r, "id"), "")
 	w.WriteHeader(http.StatusNoContent)
 }
 

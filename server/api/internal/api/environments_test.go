@@ -437,6 +437,48 @@ func TestPatchVariablesSecretsAndScript(t *testing.T) {
 	}
 }
 
+func TestPatchVariablesOrder(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	path := "/api/environments/" + id + "/variables"
+	keys := func(body map[string]any) string {
+		t.Helper()
+		var list []patchVar
+		decode(t, e.call(owner, "PATCH", path, body), http.StatusOK, &list)
+		got := []string{}
+		for _, v := range list {
+			got = append(got, v.Key)
+		}
+		return strings.Join(got, ",")
+	}
+
+	// New keys go last in the order "order" lists them, across set,
+	// secrets and script.
+	got := keys(map[string]any{
+		"set":     map[string]string{"x": "1", "y": "2", "path": "/v1"},
+		"script":  map[string]string{"base": "b"},
+		"secrets": map[string]string{"tok": "sk-1"},
+		"order":   []string{"x", "y", "tok", "base", "path"},
+	})
+	if got != "x,y,tok,base,path" {
+		t.Errorf("new keys: %s, want x,y,tok,base,path", got)
+	}
+	// Existing keys keep their place whatever "order" says; keys not in
+	// "order" follow the listed ones; names "order" lists that the patch
+	// doesn't set are ignored.
+	got = keys(map[string]any{
+		"set":   map[string]string{"x": "10", "b2": "1", "a2": "1", "c2": "1"},
+		"order": []string{"c2", "x", "gone", " c2 "},
+	})
+	if got != "x,y,tok,base,path,c2,a2,b2" {
+		t.Errorf("mixed: %s, want x,y,tok,base,path,c2,a2,b2", got)
+	}
+	// Without "order" new keys still go last, sorted (the old behaviour).
+	if got = keys(map[string]any{"set": map[string]string{"zz": "1", "aa": "1"}}); got != "x,y,tok,base,path,c2,a2,b2,aa,zz" {
+		t.Errorf("no order: %s", got)
+	}
+}
+
 func TestPatchVariablesNeedsEditRights(t *testing.T) {
 	e, ws, owner := oneWorkspace(t)
 	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})

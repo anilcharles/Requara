@@ -387,7 +387,7 @@ function toRequestDoc(r: RequestRow) {
 
 // ----- the router -----
 
-type Ctx = { method: string; path: string; query: URLSearchParams; body: any };
+type Ctx = { method: string; path: string; query: URLSearchParams; body: any; signal?: AbortSignal };
 type Route = [method: string, pattern: RegExp, handler: (c: Ctx, ...params: string[]) => any | Promise<any>];
 
 const routes: Route[] = [
@@ -665,8 +665,9 @@ const routes: Route[] = [
         secrets,
         mocks: mockSpecs(),
         agent: agentSettings(),
-      });
-      saveCookies(out.result?.cookies);
+      }, c.signal);
+      // The jar keeps the real values; result.cookies has secrets masked.
+      saveCookies(out.jarCookies);
       const res = out.result;
       if (res.error && !res.status && !String(res.url).startsWith(MOCK_BASE) && !agentSettings()) {
         res.error +=
@@ -1081,7 +1082,7 @@ const routes: Route[] = [
 ];
 
 /** Answers a /api call for the personal workspace. */
-export async function handle(method: string, path: string, body: unknown): Promise<{ status: number; data: unknown }> {
+export async function handle(method: string, path: string, body: unknown, signal?: AbortSignal): Promise<{ status: number; data: unknown }> {
   await init();
   const url = new URL(path, location.origin);
   for (const [m, re, fn] of routes) {
@@ -1089,9 +1090,11 @@ export async function handle(method: string, path: string, body: unknown): Promi
     const match = re.exec(url.pathname);
     if (!match) continue;
     try {
-      const data = await fn({ method, path: url.pathname, query: url.searchParams, body }, ...match.slice(1).map(decodeURIComponent));
+      const data = await fn({ method, path: url.pathname, query: url.searchParams, body, signal }, ...match.slice(1).map(decodeURIComponent));
       return { status: data === undefined ? 204 : method === "POST" && /\/(apis|requests|environments|mocks|apis\/import)$/.test(url.pathname) ? 201 : 200, data };
     } catch (e) {
+      // A cancelled send rejects like a cancelled fetch does.
+      if ((e as Error)?.name === "AbortError") throw e;
       if (e instanceof LocalError || e instanceof CoreError) return { status: e.status, data: { error: e.message } };
       console.error(e);
       return { status: 500, data: { error: (e as Error).message || "Something went wrong" } };

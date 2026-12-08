@@ -11,7 +11,7 @@ const { core, CoreError } = vi.hoisted(() => ({
   },
 }));
 vi.mock("./core", () => ({
-  core: (op: string, input: unknown) => core(op, input),
+  core: (op: string, input: unknown, signal?: AbortSignal) => core(op, input, signal),
   CoreError,
   warmCore: () => {},
   MOCK_BASE: "https://mock.requara.local",
@@ -352,6 +352,23 @@ describe("sending (the engine is stubbed)", () => {
     expect(await call("GET", "/api/history")).toEqual([]);
   });
 
+  it("stops a send when its signal is aborted: no result, no history entry", async () => {
+    // The engine answers late, as a slow endpoint would, unless the send is cancelled.
+    core.mockImplementation((_op: string, _input: unknown, signal?: AbortSignal) =>
+      new Promise((resolve, reject) => {
+        const t = setTimeout(() => resolve({ result: { ...ok } }), 200);
+        signal?.addEventListener("abort", () => { clearTimeout(t); reject(new DOMException("cancelled", "AbortError")); });
+      }),
+    );
+    const r = await call("POST", "/api/requests", { url: "https://x.test/slow" });
+    const ctl = new AbortController();
+    const sending = backend.handle("POST", `/api/requests/${r.id}/send`, {}, ctl.signal);
+    setTimeout(() => ctl.abort(), 20);
+    await expect(sending).rejects.toMatchObject({ name: "AbortError" });
+    await new Promise((res) => setTimeout(res, 250));
+    expect(await call("GET", "/api/history")).toEqual([]);
+  });
+
   it("stores variables a script set in the environment that was used", async () => {
     core.mockResolvedValue({ result: { ...ok }, envChanges: { next_cursor: "abc", base_url: "https://changed.test" } });
     const r = await call("POST", "/api/requests", { url: "https://x.test/users" });
@@ -362,6 +379,22 @@ describe("sending (the engine is stubbed)", () => {
       ["base_url", "https://changed.test", "default"],
       ["next_cursor", "abc", "script"],
     ]);
+  });
+
+  it("keeps the real cookie value in the jar and answers only the masked one", async () => {
+    const cookie = { domain: "x.test", path: "/", name: "session", secure: true, httpOnly: true };
+    core.mockResolvedValue({
+      result: { ...ok, cookies: [{ ...cookie, value: "••••••••" }] },
+      jarCookies: [{ ...cookie, value: "sk_real" }],
+    });
+    const r = await call("POST", "/api/requests", { url: "https://x.test/users" });
+    const out = await call("POST", `/api/requests/${r.id}/send`, {});
+    expect(out.result.cookies).toEqual([{ ...cookie, value: "••••••••" }]);
+    expect(JSON.stringify(out)).not.toContain("sk_real");
+    expect(await call("GET", "/api/cookies")).toEqual([{ ...cookie, value: "sk_real" }]);
+    // The next send hands the engine the real value from the jar.
+    await call("POST", `/api/requests/${r.id}/send`, {});
+    expect(sent().spec.cookies).toEqual([{ id: "x.test|/|session", ...cookie, value: "sk_real" }]);
   });
 
   it("explains CORS when the browser couldn't reach the API", async () => {
