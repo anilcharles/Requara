@@ -802,7 +802,7 @@ export function Drawer({ open, title, onClose, width = 480, children, loading, e
               </button>
             </Dialog.Close>
           </div>
-          {/* minHeight 0 lets a flex body (styles.body) give its child the drawer's full height. */}
+          {/* styles.body is merged over the default body style, so a page can make the body a flex column (History). */}
           <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 20, ...styles?.body }}>{loading ? <Skeleton paragraph={{ rows: 6 }} /> : children}</div>
         </Dialog.Content>
       </Dialog.Portal>
