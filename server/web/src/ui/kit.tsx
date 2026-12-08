@@ -795,7 +795,7 @@ export function Drawer({ open, title, onClose, width = 480, children, loading, e
         {/* Focus goes to the panel itself on open, not to Close: Firefox would show Close's
             :focus-visible ring on a mouse-opened drawer. Tab still reaches Close with its ring. */}
         <Dialog.Content
-          className="rq-drawer"
+          className={cx("rq-drawer", classNames?.root)}
           style={{ width: `min(${px(width)}, 100vw)` }}
           aria-describedby={undefined}
           onOpenAutoFocus={(e) => {

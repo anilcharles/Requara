@@ -35,6 +35,24 @@ describe("Drawer body styles", () => {
     expect(screen.getByTestId("content").parentElement?.className).toBe("rq-surface");
   });
 
+  it("puts classNames.root on the drawer panel next to rq-drawer", () => {
+    render(
+      <Drawer open title="Request" onClose={() => {}} classNames={{ root: "rq-surface" }}>
+        <div>body</div>
+      </Drawer>,
+    );
+    expect(screen.getByRole("dialog").className).toBe("rq-drawer rq-surface");
+  });
+
+  it("leaves the panel as rq-drawer alone without classNames.root", () => {
+    render(
+      <Drawer open title="Request" onClose={() => {}}>
+        <div>body</div>
+      </Drawer>,
+    );
+    expect(screen.getByRole("dialog").className).toBe("rq-drawer");
+  });
+
   it("focuses the drawer panel on open, not the Close button", () => {
     render(
       <Drawer open title="Request" onClose={() => {}}>
