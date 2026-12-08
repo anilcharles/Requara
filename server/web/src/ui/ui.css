@@ -537,7 +537,8 @@ aside .rq-row { font-size: 13.5px; }
    the same width and place, with less padding so its label fits. */
 .rq-send-slot { position: relative; display: flex; flex-shrink: 0; align-items: center; }
 .rq-field .rq-send.rq-send--cancel { position: absolute; inset: 0; width: 100%; padding: 0 8px; justify-content: center; font-weight: 500; background: transparent; color: var(--rq-text); }
-.rq-field .rq-send.rq-send--cancel svg { width: 14px; height: 14px; }
+/* The 14 px leading-icon slot stays (empty until the spinner fills it at 150 ms), so the label doesn't move. */
+.rq-field .rq-send.rq-send--cancel svg, .rq-send-icon { width: 14px; height: 14px; flex-shrink: 0; }
 .rq-field .rq-send.rq-send--cancel:hover { background: var(--rq-hover); }
 /* Sub-tabs on the canvas: 5px 10px pills; the count right after the label, 11.5 px, faint. */
 .rq-canvas .rq-tabs .rq-tab { height: 26px; padding: 0 10px; font-size: 13px; gap: 3px; }

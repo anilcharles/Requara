@@ -91,8 +91,13 @@ export default function ResponsePane({ result: raw, sending, showTests }: { resu
   // Nothing in the pane changes for the first 150 ms of a send; Cancel (in the Send slot) is the
   // only sign of it. A response that comes back sooner replaces the pane in one step.
   const progress = useShownAfter(sending);
-  // A previous response stays in view, dimmed, while the next one is on its way.
+  // A previous response stays in view, dimmed, while the next one is on its way: its body and the
+  // tab counts (its data), not the tab labels or the meta. The dim fades in over --rq-dur-1; the
+  // response then replaces it in one step, no fade.
   const dimmed = progress && !!result;
+  const dim: CSSProperties = { opacity: dimmed ? 0.4 : 1, transition: dimmed ? "opacity var(--rq-dur-1)" : "none" };
+  // Tabs hide an empty count (undefined or 0), so only a real one is wrapped.
+  const count = (c: ReactNode) => (c === undefined || c === null || c === 0 ? c : <span data-testid="response-count" style={dim}>{c}</span>);
 
   const meta = progress ? (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--rq-dim)", fontVariantNumeric: "tabular-nums" }}>
@@ -235,11 +240,11 @@ export default function ResponsePane({ result: raw, sending, showTests }: { resu
           onChange={setTab}
           items={[
             { key: "body", label: "Body" },
-            ...(events.length ? [{ key: "events", label: "Events", count: events.length }] : []),
-            { key: "headers", label: "Headers", count: result?.headers.length },
-            { key: "cookies", label: "Cookies", count: result?.cookies?.length },
+            ...(events.length ? [{ key: "events", label: "Events", count: count(events.length) }] : []),
+            { key: "headers", label: "Headers", count: count(result?.headers.length) },
+            { key: "cookies", label: "Cookies", count: count(result?.cookies?.length) },
             // Tests appear only when the request has test results (C12).
-            ...(showTests ? [{ key: "tests", label: "Tests", count: tests.length ? `${passed}/${tests.length}` : undefined, tone: passed === tests.length ? ("ok" as const) : ("err" as const) }] : []),
+            ...(showTests ? [{ key: "tests", label: "Tests", count: tests.length ? count(`${passed}/${tests.length}`) : undefined, tone: passed === tests.length ? ("ok" as const) : ("err" as const) }] : []),
             { key: "timeline", label: "Timeline" },
           ]}
         />
@@ -248,11 +253,7 @@ export default function ResponsePane({ result: raw, sending, showTests }: { resu
       {result?.scriptError && !progress && (
         <div style={{ borderLeft: "2px solid var(--rq-warn)", padding: "2px 0 2px 10px", marginBottom: 12, color: "var(--rq-dim)", fontSize: 12.5 }}>{result.scriptError}</div>
       )}
-      {/* The dim fades in over --rq-dur-1; the response then replaces it in one step, no fade. */}
-      <div
-        data-testid="response-content"
-        style={{ flex: 1, minHeight: 0, overflow: tab === "body" ? "hidden" : "auto", opacity: dimmed ? 0.4 : 1, transition: dimmed ? "opacity var(--rq-dur-1)" : "none" }}
-      >
+      <div data-testid="response-content" style={{ flex: 1, minHeight: 0, overflow: tab === "body" ? "hidden" : "auto", ...dim }}>
         {content}
       </div>
     </div>

@@ -154,6 +154,9 @@ describe("request editor: Send", () => {
       // 0 ms: the slot holds Cancel, enabled and with no spinner; Send is gone from view.
       expect(cancel().hasAttribute("disabled")).toBe(false);
       expect(cancel().closest(".rq-send-slot")).toBeTruthy();
+      // No X: the leading-icon slot is kept empty, so the label doesn't move when the spinner fills it.
+      expect(cancel().querySelector("svg")).toBeNull();
+      expect(cancel().querySelector(".rq-send-icon")).toBeTruthy();
       expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
       expect(progressShown()).toEqual(none);
       await tick(149);
@@ -235,7 +238,12 @@ describe("request editor: Send", () => {
       fireEvent.click(sendButton());
       expect(await responsePane().findByText("200 OK")).toBeTruthy();
       const content = () => responsePane().getByTestId("response-content");
+      // The tab counts are the previous response's data too; the labels and the meta are not.
+      const headersCount = () => responsePane().getByTestId("response-count");
+      const headersTab = () => responsePane().getByRole("tab", { name: /Headers/ });
       expect(content().style.opacity).toBe("1");
+      expect(headersCount().textContent).toBe("1");
+      expect(headersCount().style.opacity).toBe("1");
 
       let finish!: (v: unknown) => void;
       core.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
@@ -247,6 +255,10 @@ describe("request editor: Send", () => {
       await tick(50);
       expect(content().style.opacity).toBe("0.4");
       expect(content().style.transition).toBe("opacity var(--rq-dur-1)");
+      expect(headersCount().style.opacity).toBe("0.4");
+      expect(headersCount().style.transition).toBe("opacity var(--rq-dur-1)");
+      expect(headersTab().style.opacity).toBe("");
+      expect(headersTab().hasAttribute("disabled")).toBe(false);
       expect(responsePane().getByText("Sending…")).toBeTruthy();
       expect(responsePane().queryByTestId("response-skeleton")).toBeNull();
       expect(responsePane().getByTestId("code-editor")).toBeTruthy();
@@ -257,6 +269,8 @@ describe("request editor: Send", () => {
       expect(responsePane().getByText("201 Created")).toBeTruthy();
       expect(content().style.opacity).toBe("1");
       expect(content().style.transition).toBe("none");
+      expect(headersCount().style.opacity).toBe("1");
+      expect(headersCount().style.transition).toBe("none");
     });
   });
 

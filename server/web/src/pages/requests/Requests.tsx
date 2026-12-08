@@ -697,7 +697,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
               variant="secondary"
               className="rq-send rq-send--cancel"
               onClick={() => abort.current?.abort()}
-              icon={sendProgress ? <Loader2 className="rq-spin" aria-hidden /> : <X aria-hidden />}
+              icon={sendProgress ? <Loader2 className="rq-spin" aria-hidden /> : <span className="rq-send-icon" aria-hidden />}
               aria-hidden={!sending || undefined}
               tabIndex={sending ? undefined : -1}
               style={sending ? undefined : { visibility: "hidden" }}
