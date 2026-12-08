@@ -28,17 +28,21 @@ func TestMCPAccess(t *testing.T) {
 	// On: the same calls work, and a change is audited as edith, marked MCP.
 	want(t, w.call(w.edith, "PATCH", "/api/me/preferences", map[string]any{"mcpAccess": true}, "X-Requested-With: requara"), http.StatusOK)
 	want(t, w.call(token, "GET", "/api/collections", nil, mcp), http.StatusOK)
-	want(t, w.call(token, "POST", "/api/requests", map[string]any{"name": "via mcp", "collectionId": w.collection}, mcp), http.StatusCreated)
+	var made requestDoc
+	decode(t, w.call(token, "POST", "/api/requests", map[string]any{"name": "via mcp", "collectionId": w.collection}, mcp), http.StatusCreated, &made)
 	want(t, w.call(token, "DELETE", "/api/requests/"+w.request, nil, mcp), http.StatusNoContent)
-	if n := w.count(`SELECT count(*) FROM audit_events WHERE actor_id='edith' AND action='mcp.request.create' AND details->>'client'='mcp'`); n != 1 {
+	// One row per change: the handler's own, marked MCP; no mcp.* rows.
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE actor_id='edith' AND action='request.created' AND target_id=$1 AND details->>'client'='mcp'`, made.ID); n != 1 {
 		t.Errorf("create audit events = %d, want 1", n)
 	}
-	if n := w.count(`SELECT count(*) FROM audit_events WHERE actor_id='edith' AND action='mcp.request.delete' AND target_id=$1`, w.request); n != 1 {
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE actor_id='edith' AND action='request.deleted' AND target_id=$1 AND details->>'client'='mcp'`, w.request); n != 1 {
 		t.Errorf("delete audit events = %d, want 1", n)
 	}
-	// The handler's own row is marked MCP as well.
-	if n := w.count(`SELECT count(*) FROM audit_events WHERE actor_id='edith' AND action='request.deleted' AND target_id=$1 AND details->>'client'='mcp'`, w.request); n != 1 {
-		t.Errorf("request.deleted audit events marked mcp = %d, want 1", n)
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE target_id IN ($1, $2) AND details->>'client'='mcp'`, made.ID, w.request); n != 2 {
+		t.Errorf("audit events for the two MCP changes = %d, want 2", n)
+	}
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE action LIKE 'mcp.%'`); n != 0 {
+		t.Errorf("mcp.* audit events = %d, want 0", n)
 	}
 
 	// Off again: refused again.

@@ -1,6 +1,7 @@
 // Command requara-cli runs Requara collections from the command line and CI,
 // like Newman or the Postman CLI. It runs them on your organization's
-// Requara server with an API key (scopes collections:read and runs:write).
+// Requara server with an API key (scopes collections:read and runs:write,
+// and environments:read for --env).
 //
 //	requara-cli run "Orders API" --env Staging --data users.csv --reporter junit --out results.xml
 //
@@ -36,7 +37,7 @@ Usage:
 
 Flags:
   --server URL        your Requara server (env REQUARA_URL)
-  --key KEY           an API key with collections:read and runs:write (env REQUARA_API_KEY)
+  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)
   --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)
   --env NAME          environment name or id
   --data FILE         CSV or JSON file: one iteration per row, columns become variables

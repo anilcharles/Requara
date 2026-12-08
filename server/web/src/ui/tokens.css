@@ -39,6 +39,10 @@
   --rq-ok: #4ade80;
   --rq-warn: #e5a54b;
   --rq-err: #f87171;
+  /* soft status tints (row and tag backgrounds) */
+  --rq-accent-tag: rgba(61, 139, 255, 0.14);
+  --rq-warn-soft: rgba(229, 165, 75, 0.12);
+  --rq-err-soft: rgba(248, 113, 113, 0.12);
   /* methods (PUT and HEAD/OPTIONS are neutral) */
   --rq-m-get: #4ade80;
   --rq-m-post: #f5b451;
@@ -92,6 +96,9 @@
   --rq-ok: #15803d;
   --rq-warn: #92400e;
   --rq-err: #b91c1c;
+  --rq-accent-tag: rgba(29, 78, 216, 0.1);
+  --rq-warn-soft: rgba(146, 64, 14, 0.08);
+  --rq-err-soft: rgba(185, 28, 28, 0.08);
   --rq-m-get: #15803d;
   --rq-m-post: #b45309;
   --rq-m-patch: #0e7490;
@@ -116,4 +123,10 @@
   --rq-var: var(--rq-accent-text);
   --rq-accent-soft: rgba(61, 139, 255, 0.14);
   --rq-accent-hover-soft: var(--rq-accent-hover);
+}
+
+/* Motion (design/system.md, motion tokens). Theme-independent. */
+:root {
+  --rq-dur-1: 100ms; /* hover, press, colour, row background, menu exit */
+  --rq-spin-period: 800ms; /* spinner only, linear infinite */
 }

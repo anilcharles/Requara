@@ -513,7 +513,7 @@ export const Checkbox = Object.assign(CheckboxBase, {
   ),
 });
 
-export function Switch({ checked, onChange, disabled, size, ...rest }: { checked?: boolean; onChange?: (checked: boolean) => void; disabled?: boolean; size?: string; "aria-label"?: string }) {
+export function Switch({ checked, onChange, disabled, size, ...rest }: { checked?: boolean; onChange?: (checked: boolean) => void; disabled?: boolean; size?: string; "aria-label"?: string; "aria-labelledby"?: string }) {
   return (
     <button
       type="button"
@@ -523,6 +523,7 @@ export function Switch({ checked, onChange, disabled, size, ...rest }: { checked
       className={cx("rq-switch", size === "small" && "rq-switch--sm")}
       onClick={() => onChange?.(!checked)}
       aria-label={rest["aria-label"]}
+      aria-labelledby={rest["aria-labelledby"]}
     >
       <span />
     </button>
@@ -650,10 +651,10 @@ export function Statistic({ title, value, suffix, valueStyle, loading }: { [k: s
 
 // ===== Surfaces: Card, Descriptions, Avatar, Tooltip, Breadcrumb =====
 
-export function Card({ title, extra, size, style, styles, children, onClick, hoverable, loading, type }: { [k: string]: any }) {
+export function Card({ title, extra, size, style, styles, children, onClick, hoverable, loading, type, className }: { [k: string]: any }) {
   const pad = size === "small" ? 14 : 20;
   return (
-    <section className={cx("rq-card", (hoverable || onClick) && "rq-card--hover", type === "inner" && "rq-card--inner")} style={style} onClick={onClick}>
+    <section className={cx("rq-card", (hoverable || onClick) && "rq-card--hover", type === "inner" && "rq-card--inner", className)} style={style} onClick={onClick}>
       {(title || extra) && (
         <header style={{ display: "flex", alignItems: "center", gap: 12, minHeight: 44, padding: `0 ${pad}px`, borderBottom: "1px solid var(--rq-line)", ...styles?.header }}>
           <div style={{ flex: 1, fontWeight: 500, minWidth: 0 }}>{title}</div>
@@ -787,12 +788,22 @@ export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText =
     </Dialog.Root>
   );
 }
-export function Drawer({ open, title, onClose, width = 480, children, loading, extra }: { [k: string]: any }) {
+export function Drawer({ open, title, onClose, width = 480, children, loading, extra, styles, classNames }: { [k: string]: any }) {
   return (
     <Dialog.Root open={!!open} onOpenChange={(o) => !o && onClose?.()}>
       <Dialog.Portal>
         <Dialog.Overlay className="rq-overlay" />
-        <Dialog.Content className="rq-drawer" style={{ width: `min(${px(width)}, 100vw)` }} aria-describedby={undefined}>
+        {/* Focus goes to the panel itself on open, not to Close: Firefox would show Close's
+            :focus-visible ring on a mouse-opened drawer. Tab still reaches Close with its ring. */}
+        <Dialog.Content
+          className={cx("rq-drawer", classNames?.root)}
+          style={{ width: `min(${px(width)}, 100vw)` }}
+          aria-describedby={undefined}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).focus();
+          }}
+        >
           <div style={{ display: "flex", alignItems: "center", gap: 12, height: 52, padding: "0 20px", borderBottom: "1px solid var(--rq-line)", flexShrink: 0 }}>
             <Dialog.Title style={{ flex: 1, margin: 0, fontSize: 15, fontWeight: 600 }}>{title ?? ""}</Dialog.Title>
             {extra}
@@ -802,7 +813,8 @@ export function Drawer({ open, title, onClose, width = 480, children, loading, e
               </button>
             </Dialog.Close>
           </div>
-          <div style={{ flex: 1, overflow: "auto", padding: 20 }}>{loading ? <Skeleton paragraph={{ rows: 6 }} /> : children}</div>
+          {/* styles.body is merged over the default body style, so a page can make the body a flex column (History). */}
+          <div className={classNames?.body} style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 20, ...styles?.body }}>{loading ? <Skeleton paragraph={{ rows: 6 }} /> : children}</div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -926,6 +938,8 @@ export const DatePicker = {
 export type ColumnType<T> = { title?: ReactNode; dataIndex?: string | string[]; key?: string; width?: number | string; render?: (v: any, r: T, i: number) => ReactNode | { children: ReactNode; props: { colSpan?: number } }; align?: "left" | "right" | "center"; onCell?: (r: T) => any; ellipsis?: boolean };
 export type ColumnsType<T> = ColumnType<T>[];
 type TableProps<T> = { columns?: ColumnsType<T>; dataSource?: readonly T[] | T[]; rowKey?: string | ((r: T) => string); loading?: boolean; locale?: { emptyText?: ReactNode }; onRow?: (r: T) => any; pagination?: false | { pageSize?: number; hideOnSinglePage?: boolean }; size?: string; showHeader?: boolean; /** Opt-in fixed layout: columns keep their set widths whatever the data. */ fixed?: boolean; expandable?: { expandedRowRender: (r: T) => ReactNode; rowExpandable?: (r: T) => boolean }; style?: CSSProperties };
+// size: "md" is the spec table (design/system.md 5.5: 32 px header and rows). "small" is 36 px rows;
+// anything else, including Ant's old "middle", keeps the 44 px rows.
 export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", loading, locale, onRow, pagination, size, showHeader = true, fixed, expandable, style }: TableProps<T>) {
   const cols = columns;
   const pageSize = pagination === false ? Infinity : (pagination?.pageSize ?? 10);
@@ -942,7 +956,7 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
   const hide = pagination !== false && pagination?.hideOnSinglePage && pages <= 1;
   return (
     <div style={{ overflowX: "auto", ...style }}>
-      <table className={cx("rq-table", size === "small" && "rq-table--sm")} style={fixed ? { tableLayout: "fixed" } : undefined}>
+      <table className={cx("rq-table", size === "small" && "rq-table--sm", size === "md" && "rq-table--md")} style={fixed ? { tableLayout: "fixed" } : undefined}>
         {showHeader && (
           <thead>
             <tr>

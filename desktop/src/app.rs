@@ -102,7 +102,11 @@ pub fn set_zoom(percent: u32, cx: &mut App) {
 
 /// Zoom shortcuts and the menu bar (App and View menus). Call once at start.
 pub fn init_zoom(cx: &mut App) {
-    style::set_zoom_percent(Settings::load().zoom.unwrap_or(100));
+    // Screenshot runs ignore the saved zoom, so captures are at the design's
+    // sizes (REQUARA_SHOT_ZOOM sets another zoom for one run).
+    let shot = cfg!(feature = "screenshot") && std::env::var_os("REQUARA_SHOT").is_some();
+    let saved = if shot { None } else { Settings::load().zoom };
+    style::set_zoom_percent(saved.unwrap_or(100));
     cx.on_action(|_: &ZoomIn, cx| set_zoom(style::zoom_percent() + 10, cx));
     cx.on_action(|_: &ZoomOut, cx| set_zoom(style::zoom_percent().saturating_sub(10), cx));
     cx.on_action(|_: &ZoomReset, cx| set_zoom(100, cx));
@@ -1182,9 +1186,17 @@ impl RequaraApp {
             self.pending_open.push((d, api.into(), api.into()));
         }
         let body = r#"{"data":[{"id":"usr_8f2k","name":"Ada Lovelace","email":"ada@fieldline.example","role":"admin","active":true,"created":"2026-11-02T09:14:00Z"},{"id":"usr_3m9q","name":"Grace Hopper","role":"member"}],"next_cursor":"c_20","total":2}"#;
+        // REQUARA_SHOT_STATUS="404 Not Found" shows another status in the meta.
+        let (status, status_text) = std::env::var("REQUARA_SHOT_STATUS")
+            .ok()
+            .and_then(|v| {
+                let (code, text) = v.split_once(' ').unwrap_or((v.as_str(), ""));
+                Some((code.parse().ok()?, text.to_string()))
+            })
+            .unwrap_or((200, "OK".to_string()));
         self.shot_resp = Some(Resp {
-            status: 200,
-            status_text: "OK".into(),
+            status,
+            status_text,
             duration_ms: 142,
             size_bytes: 2458,
             headers: (0..12)
@@ -1354,7 +1366,10 @@ impl RequaraApp {
         if var("REQUARA_SHOT_PUBLISH").is_some() {
             self.design.shot_publish();
         }
-        if var("REQUARA_SHOT_CONSOLE").is_some() {
+        if let Some(c) = var("REQUARA_SHOT_CONSOLE") {
+            if c == "seed" {
+                self.console.shot_seed();
+            }
             self.console.toggle();
         }
         match var("REQUARA_SHOT_SIGNIN").as_deref() {
@@ -4624,7 +4639,7 @@ impl RequaraApp {
                 .child(div().text_sm().text_color(muted).child(format!("{passed} passed · {} failed", total_tests - passed)))
                 .child(v_flex().rounded_lg().border_1().border_color(border).children(r.tests.iter().enumerate().map(
                     |(i, test)| {
-                        let color: Hsla = if test.pass { rgb(0x389E0D).into() } else { danger };
+                        let color: Hsla = if test.pass { rgb(tok().ok).into() } else { danger };
                         h_flex()
                             .min_h(px(44.))
                             .px_4()
@@ -5264,29 +5279,9 @@ fn error_box(title: &str, detail: &str, danger: Hsla) -> Div {
         .child(div().text_sm().child(detail.to_string()))
 }
 
+/// The status as a dot and coloured text, like the web's `StatusTag`.
 fn status_tag(status: i64, text: &str) -> impl IntoElement {
-    let color: Hsla = match status {
-        0 => rgb(tok().err),
-        s if s < 300 => rgb(tok().ok),
-        s if s < 400 => rgb(tok().dim),
-        s if s < 500 => rgb(tok().warn),
-        _ => rgb(tok().err),
-    }
-    .into();
-    div()
-        .px_2()
-        .rounded_sm()
-        .border_1()
-        .border_color(color.opacity(0.4))
-        .bg(color.opacity(0.1))
-        .text_color(color)
-        .text_xs()
-        .font_weight(FontWeight::MEDIUM)
-        .child(if status == 0 {
-            "Error".to_string()
-        } else {
-            format!("{status} {text}").trim().to_string()
-        })
+    status_label(status, text, &Pal::current())
 }
 
 fn phase_color(name: &str) -> Hsla {

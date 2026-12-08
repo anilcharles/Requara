@@ -44,7 +44,7 @@
 .rq-btn--sm { height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
 .rq-btn .rq-kbd-inline { font-size: 11px; font-weight: 400; color: var(--rq-mute); }
 .rq-btn--primary .rq-kbd-inline { color: var(--rq-on-accent); opacity: 0.7; }
-.rq-spin { animation: rq-spin 0.8s linear infinite; }
+.rq-spin { animation: rq-spin var(--rq-spin-period) linear infinite; }
 @keyframes rq-spin { to { transform: rotate(360deg); } }
 
 .rq-kbd {
@@ -80,10 +80,10 @@
   transition: background 0.1s, color 0.1s;
 }
 .rq-tab:hover { background: var(--rq-state-hover); color: var(--rq-text); }
-.rq-canvas .rq-tab:hover { background: var(--rq-hover); }
+:is(.rq-canvas, .rq-surface) .rq-tab:hover { background: var(--rq-hover); }
 /* Selected pill: fill, weight 600 and a 1 px ring; never colour alone (O4). */
 .rq-tab[aria-selected="true"] { background: var(--rq-sel-chrome); color: var(--rq-text); font-weight: 600; box-shadow: none; }
-.rq-canvas .rq-tab[aria-selected="true"] { background: var(--rq-sel-surf); }
+:is(.rq-canvas, .rq-surface) .rq-tab[aria-selected="true"] { background: var(--rq-sel-surf); }
 .rq-tabs--sm .rq-tab { height: 28px; padding: 0 10px; }
 .rq-count { font-size: 11px; color: var(--rq-mute); }
 .rq-count--ok { color: var(--rq-ok); }
@@ -124,7 +124,9 @@
   overflow: hidden;
   transition: border-color 0.12s;
 }
-.rq-field:focus-within { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
+/* The ring shows only for focus the browser marks visible (keyboard, or typing in the URL), not
+   after a mouse click on Send or the method menu. */
+.rq-field:has(:focus-visible) { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
 .rq-field .rq-input { height: 100%; border: 0; background: transparent; padding: 0 12px; font-size: 13px; }
 .rq-method {
   display: inline-flex;
@@ -277,6 +279,9 @@
   color: var(--rq-mute);
   font-size: 12px;
 }
+/* A canvas surface outside the canvas (the History drawer): the canvas colour and its
+   sub-tab styling, so the response pane looks as on the request page. */
+.rq-surface { background: var(--rq-canvas); }
 .rq-canvas {
   flex: 1;
   min-width: 0;
@@ -301,6 +306,7 @@ a { color: var(--rq-var); }
   border: 0; border-radius: 5px; background: transparent; color: var(--rq-mute); cursor: pointer; vertical-align: middle; flex-shrink: 0;
 }
 .rq-copy:hover, .rq-clear:hover { background: var(--rq-hover); color: var(--rq-text); }
+.rq-copy:focus-visible, .rq-clear:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
 
 /* inputs with prefix/suffix */
 .rq-affix {
@@ -414,6 +420,8 @@ a { color: var(--rq-var); }
   animation: rq-slide .18s ease-out;
 }
 @keyframes rq-slide { from { transform: translateX(24px); opacity: 0; } }
+/* A drawer that holds a canvas surface (History) is one colour, header included, in both themes. */
+.rq-drawer.rq-surface { background: var(--rq-canvas); }
 
 /* toasts */
 .rq-toasts { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 1300; pointer-events: none; }
@@ -438,6 +446,9 @@ a { color: var(--rq-var); }
 .rq-table th { height: 34px; padding: 0 12px; text-align: left; font-weight: 400; font-size: 12px; color: var(--rq-mute); border-bottom: 1px solid var(--rq-line); white-space: nowrap; }
 .rq-table td { height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--rq-line); vertical-align: middle; }
 .rq-table--sm td { height: 36px; padding: 4px 12px; }
+/* md (design/system.md 5.5): 32 px header in `label` (12/16, 500) and 32 px data rows, cells 0 12. */
+.rq-table--md th { height: 32px; font-weight: 500; line-height: 16px; }
+.rq-table--md td { height: 32px; padding: 0 12px; }
 .rq-tr-click { cursor: pointer; }
 .rq-tr-click:hover td, .rq-table tbody tr:hover td { background: color-mix(in srgb, var(--rq-hover) 60%, transparent); }
 .rq-tr-expanded td { background: var(--rq-raise); }
@@ -530,10 +541,18 @@ aside .rq-row { font-size: 13.5px; }
 .rq-urlbar-divider { background: var(--rq-d-line); }
 .rq-urlbar .rq-url-mirror, .rq-urlbar .rq-url-input { font-size: 13.5px; }
 .rq-field .rq-send { height: 32px; margin: 0; padding: 0 17px; border-radius: 8px; gap: 8px; font-weight: 700; background: var(--rq-accent); }
+/* While a request is in flight the Send slot holds Cancel (design/interaction.md section 6): the
+   secondary look, not the accent fill. Send sets the slot's width (91 px); Cancel lies over it at
+   the same width and place, with less padding so its label fits. */
+.rq-send-slot { position: relative; display: flex; flex-shrink: 0; align-items: center; }
+.rq-field .rq-send.rq-send--cancel { position: absolute; inset: 0; width: 100%; padding: 0 8px; justify-content: center; font-weight: 500; background: transparent; color: var(--rq-text); }
+/* The 14 px leading-icon slot stays (empty until the spinner fills it at 150 ms), so the label doesn't move. */
+.rq-field .rq-send.rq-send--cancel svg, .rq-send-icon { width: 14px; height: 14px; flex-shrink: 0; }
+.rq-field .rq-send.rq-send--cancel:hover { background: var(--rq-hover); }
 /* Sub-tabs on the canvas: 5px 10px pills; the count right after the label, 11.5 px, faint. */
-.rq-canvas .rq-tabs .rq-tab { height: 26px; padding: 0 10px; font-size: 13px; gap: 3px; }
-.rq-canvas .rq-tabs .rq-tab[aria-selected="true"] { font-weight: 700; }
-.rq-canvas .rq-count { font-size: 11.5px; color: var(--rq-text-muted); }
+:is(.rq-canvas, .rq-surface) .rq-tabs .rq-tab { height: 26px; padding: 0 10px; font-size: 13px; gap: 3px; }
+:is(.rq-canvas, .rq-surface) .rq-tabs .rq-tab[aria-selected="true"] { font-weight: 700; }
+:is(.rq-canvas, .rq-surface) .rq-count { font-size: 11.5px; color: var(--rq-text-muted); }
 .rq-resp-head .rq-tab { padding: 0 10px; }
 /* The response tabs sit on the same line as the request tabs (top of the row, not centred
    on the 28px meta), and the JSON starts 20px below the row, as in the design picture. */
@@ -570,7 +589,7 @@ aside .rq-row { font-size: 13.5px; }
 .rq-envbtn.rq-btn { height: 30px; padding: 0 10px; gap: 7px; border: 0; border-radius: 8px; background: var(--rq-sel-chrome); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); color: var(--rq-text); font-size: 12.5px; font-weight: 700; }
 :root[data-theme="light"] .rq-envbtn.rq-btn { background: #ffffff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.08); }
 /* Canvas sub-tab rows are as tall as their pills. */
-.rq-canvas .rq-tabs { min-height: 26px; }
+:is(.rq-canvas, .rq-surface) .rq-tabs { min-height: 26px; }
 .rq-canvas .rq-kv th { padding: 16px 0 7px; line-height: 15px; }
 /* The canvas text is 500, mono included (the design's root weight). */
 .rq-urlbar .rq-url-mirror, .rq-urlbar .rq-url-input, .rq-canvas .rq-kv .rq-input--bare { font-weight: 500; }
@@ -590,6 +609,39 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 .rq-menu[data-fade-top] { --rq-fade-top: 24px; }
 .rq-menu[data-fade-bottom] { --rq-fade-bottom: 24px; }
 @media (prefers-reduced-motion: reduce) { .rq-menu { transition: none; } }
+
+/* Settings › AI assistants: MCP access setup (design/proposals/2026-12-06-settings-mcp-beta.md) */
+.rq-newtag { font-size: 11px; font-weight: 600; line-height: 16px; padding: 1px 6px; border-radius: 4px; background: var(--rq-accent-tag); color: var(--rq-accent-text); }
+.rq-mcp-spin { width: 14px; height: 14px; box-sizing: border-box; border: 2px solid var(--rq-line2); border-top-color: var(--rq-accent); border-radius: 50%; animation: rq-spin .8s linear infinite; flex: none; }
+@media (prefers-reduced-motion: reduce) { .rq-mcp-spin { animation: none; } }
+.rq-mcp-setup { padding: 16px 24px 20px; border-top: 1px solid var(--rq-line); background: var(--rq-raise); border-radius: 0 0 10px 10px; }
+.rq-mcp-step { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; margin-bottom: 16px; }
+.rq-mcp-step:last-child { margin-bottom: 0; }
+.rq-mcp-num { width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--rq-line2); display: grid; place-items: center; font-size: 12px; font-weight: 600; color: var(--rq-dim); }
+.rq-mcp-num--done { background: var(--rq-accent-tag); border-color: transparent; color: var(--rq-accent-text); }
+.rq-mcp-st { font-weight: 500; margin-bottom: 6px; }
+.rq-mcp-muted { color: var(--rq-text-muted); font-size: 13px; }
+.rq-mcp-muted code, .rq-mcp-scopes code { font-family: "JetBrains Mono Variable", ui-monospace, Menlo, monospace; font-size: 12px; }
+.rq-mcp-scopes { display: grid; grid-template-columns: repeat(2, minmax(170px, 220px)); gap: 6px 16px; margin: 8px 0 12px; }
+.rq-mcp-scopes .rq-checkline { font-size: 13px; }
+.rq-mcp-scopes .rq-check { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--rq-control-line); background-color: transparent; }
+.rq-mcp-scopes .rq-check:checked { border-color: var(--rq-accent); background-color: var(--rq-accent); }
+.rq-mcp-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rq-mcp-form .rq-affix, .rq-mcp-form .rq-select { height: 28px; border: 1px solid var(--rq-control-line); border-radius: 6px; background: var(--rq-field); padding: 0 8px; }
+.rq-mcp-form .rq-select { min-width: 0; width: auto; }
+.rq-mcp-form .rq-affix:focus-within, .rq-mcp-form .rq-select:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
+.rq-mcp-cmd { display: flex; align-items: flex-start; gap: 8px; background: var(--rq-canvas); border: 1px solid var(--rq-line2); border-radius: 8px; padding: 8px 8px 8px 12px; }
+.rq-mcp-cmd code { flex: 1; min-width: 0; font-family: "JetBrains Mono Variable", ui-monospace, Menlo, monospace; font-size: 12.5px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--rq-dim); }
+.rq-mcp-cmd code b { font-weight: 400; color: var(--rq-accent-text); }
+.rq-mcp-msg { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-top: 10px; color: var(--rq-text); }
+.rq-mcp-msg b { flex: none; }
+.rq-mcp-msg--warn { background: var(--rq-warn-soft); }
+.rq-mcp-msg--warn b { color: var(--rq-warn); }
+.rq-mcp-msg--err { background: var(--rq-err-soft); }
+.rq-mcp-msg--err b { color: var(--rq-err); }
+.rq-mcp-err { color: var(--rq-err); font-size: 13px; margin-top: 4px; }
+.rq-mcp a, .rq-mcp-link { color: var(--rq-accent-text); }
+.rq-mcp a:focus-visible, .rq-mcp-link:focus-visible, .rq-mcp .rq-check:focus-visible, .rq-mcp .rq-switch:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
 /* Tab strip overflow (#421): fade the side that has tabs beyond the edge. */
 @property --rq-fade-left { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --rq-fade-right { syntax: "<length>"; inherits: false; initial-value: 0px; }

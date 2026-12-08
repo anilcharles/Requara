@@ -9,6 +9,7 @@ import { mono, PageHeader } from "../components/bits";
 import { timeAgo } from "../lib";
 import { initials } from "../shell/Header";
 import { useMe, usePrefs } from "../shell/session";
+import { McpCard } from "./settings/McpCard";
 
 const SECTIONS = [
   { key: "profile", label: "Profile", icon: <UserOutlined /> },
@@ -204,6 +205,7 @@ function Preferences() {
             <Switch checked={!!prefs.weeklyDigest} onChange={(v) => setPrefs({ weeklyDigest: v })} />
           </Row>
         </Card>
+        <McpCard prefs={prefs} />
       </Space>
     </>
   );

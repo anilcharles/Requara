@@ -9,7 +9,7 @@ dev/scripts/e2e-server.sh starts one) and internet access from it
 ends, also when it fails part-way.
 
     python3 dev/scripts/e2e_collections.py [http://localhost:8080] [path/to/requara-cli]"""
-import atexit, base64, json, os, subprocess, sys, tempfile, time
+import atexit, base64, collections, json, os, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(__file__))
 src = open(os.path.join(os.path.dirname(__file__), "e2e_admin.py")).read().split("# ---------------------------------------------------------------------------")[0]
 ns = {"__file__": __file__}
@@ -120,6 +120,25 @@ _, mons = api("GET", "/api/monitors", expect=200)
 assert len(runs) == 1 and mons[0]["lastPassed"] == mrun["passed"], (runs, mons)
 ok(f"monitor ran: {mrun['passed']} passed, {mrun['failed']} failed, {mrun['errors']} errors")
 
+print("API key scopes are independent")
+kb = Browser()  # no session cookie: the key alone decides
+_, envx = api("POST", "/api/environments", {"name": "Scopes e2e"}, expect=201)
+for name, scopes in (("only-collections-read", ["collections:read"]), ("only-collections-write", ["collections:write"]),
+                     ("only-env-read", ["environments:read"]), ("only-env-write", ["environments:write"]),
+                     ("only-history-read", ["history:read"])):
+    _, k = b.api("POST", "/api/me/keys", {"name": name, "scopes": scopes}, expect=201)
+    made[:0] = [f"/api/me/keys/{k['apiKey']['id']}"] * 2
+    kh = {"X-Workspace": ws["id"], "Authorization": "Bearer " + k["key"]}
+    for m, path, body, needs, good in (
+        ("GET", "/api/environments", None, "environments:read", 200),
+        ("GET", f"/api/environments/{envx['id']}/variables", None, "environments:read", 200),
+        ("POST", "/api/environments", {"name": f"By {name}"}, "environments:write", 201),
+        ("PUT", f"/api/environments/{envx['id']}/variables", [{"key": "k", "value": "v", "enabled": True}], "environments:write", 200),
+        ("GET", "/api/history", None, "history:read", 200),
+    ):
+        kb.api(m, path, body, headers=kh, expect=good if scopes == [needs] else 403)
+ok("each of collections:*, environments:* and history:read reaches only its own calls (403 otherwise)")
+
 if CLI:
     print("requara-cli")
     _, key = b.api("POST", "/api/me/keys", {"name": "ci", "scopes": ["collections:read", "runs:write"]}, expect=201)
@@ -227,11 +246,23 @@ if CLI:
     err, _ = m.call("delete_folder", collection=col["id"], folder="MCP2")
     assert not err
     api("GET", f"/api/requests/{made_req['id']}", expect=404)
-    _, audit = b.api("GET", "/api/admin/audit?action=mcp.&limit=200", expect=200)
+    _, audit = b.api("GET", "/api/admin/audit?actor=alex&limit=500", expect=200)
     events = audit["items"] if isinstance(audit, dict) else audit
-    actions = {e["action"] for e in events if e.get("details", {}).get("client") == "mcp" and e["workspaceId"] == ws["id"]}
-    assert {"mcp.request.create", "mcp.request.update", "mcp.request.delete", "mcp.environment.create", "mcp.environment.delete"} <= actions, actions
-    ok("changes are in the audit log as alex, marked MCP")
+    counts = collections.Counter((e["action"], e["targetId"]) for e in events
+                                 if e.get("details", {}).get("client") == "mcp" and e["workspaceId"] == ws["id"]
+                                 and e["targetId"] in (made_req["id"], envd["id"]))
+    # One row per call: update_request and rename_folder each update the
+    # request, and set_environment_variables ran twice.
+    assert counts == {
+        ("request.created", made_req["id"]): 1, ("request.updated", made_req["id"]): 2,
+        ("request.sent", made_req["id"]): 1, ("request.deleted", made_req["id"]): 1,
+        ("environment.created", envd["id"]): 1, ("environment.variables_changed", envd["id"]): 2,
+        ("environment.deleted", envd["id"]): 1,
+    }, counts
+    _, old = b.api("GET", "/api/admin/audit?action=mcp.&limit=500", expect=200)
+    old = old["items"] if isinstance(old, dict) else old
+    assert not [e for e in old if e["workspaceId"] == ws["id"]], old  # no mcp.* rows any more
+    ok("changes are in the audit log as alex, one general row each, marked MCP")
 
     b.api("PATCH", "/api/me/preferences", {"mcpAccess": False}, expect=200)
     err, text = m.call("list_environments")

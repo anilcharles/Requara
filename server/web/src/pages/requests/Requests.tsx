@@ -16,11 +16,11 @@ import { methodColor } from "../../lib";
 import { useCollections } from "../../shell/Layouts";
 import { useEnvironments, useMe, usePrefs } from "../../shell/session";
 import { Button as UIButton, IconButton, Menu, Tabs, TextInput } from "../../ui";
-import { Check, ChevronDown, Code2, MoreHorizontal, Plus, Send, X } from "lucide-react";
+import { Check, ChevronDown, Code2, Loader2, MoreHorizontal, Plus, Send, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useTopbarSlot } from "../../shell/topbar";
 import { logSend } from "../../shell/consoleStore";
-import ResponsePane from "./ResponsePane";
+import ResponsePane, { useShownAfter } from "./ResponsePane";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 const TABS_KEY = "requara.openTabs";
@@ -281,6 +281,15 @@ function NewRequestButton() {
   return <IconButton label="New request" icon={<Plus />} loading={create.isPending} onClick={() => create.mutate()} />;
 }
 
+/** True when `el` has focus the browser shows a ring for (keyboard, not a mouse click). */
+function focusVisible(el: Element): boolean {
+  try {
+    return el.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
+
 function Editor({ id, where }: { id: string; where?: { api: string; folder: string } }) {
   const { token } = theme.useToken();
   const { message } = App.useApp();
@@ -361,6 +370,20 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
       setSending(false);
     }
   }, [draft, sending, id, envs.data?.activeId, qc, message]);
+  // The Send slot (design/interaction.md section 6): Cancel replaces Send at once, with no
+  // spinner; the spinner joins it only after 150 ms, so a quick response doesn't flash one.
+  const sendProgress = useShownAfter(sending);
+  const sendBtn = useRef<HTMLButtonElement>(null);
+  const cancelBtn = useRef<HTMLButtonElement>(null);
+  // Focus follows the swap, so a keyboard user who pressed Send lands on Cancel and back. A mouse
+  // click on Send leaves focus where it is: moving it would light the URL bar's focus ring.
+  useEffect(() => {
+    const [from, to] = sending ? [sendBtn, cancelBtn] : [cancelBtn, sendBtn];
+    const el = from.current;
+    if (!el || document.activeElement !== el) return;
+    if (sending && !focusVisible(el)) return;
+    to.current?.focus();
+  }, [sending]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -656,9 +679,32 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           />
           <span className="rq-urlbar-divider" aria-hidden />
           <UrlInput value={draft.url} onChange={(url) => set({ url })} onEnter={send} />
-          <UIButton variant="primary" className="rq-send" loading={sending} onClick={send} icon={<Send />}>
-            Send
-          </UIButton>
+          <span className="rq-send-slot">
+            <UIButton
+              ref={sendBtn}
+              variant="primary"
+              className="rq-send"
+              onClick={send}
+              icon={<Send />}
+              aria-hidden={sending || undefined}
+              tabIndex={sending ? -1 : undefined}
+              style={sending ? { visibility: "hidden" } : undefined}
+            >
+              Send
+            </UIButton>
+            <UIButton
+              ref={cancelBtn}
+              variant="secondary"
+              className="rq-send rq-send--cancel"
+              onClick={() => abort.current?.abort()}
+              icon={sendProgress ? <Loader2 className="rq-spin" aria-hidden /> : <span className="rq-send-icon" aria-hidden />}
+              aria-hidden={!sending || undefined}
+              tabIndex={sending ? undefined : -1}
+              style={sending ? undefined : { visibility: "hidden" }}
+            >
+              Cancel
+            </UIButton>
+          </span>
         </div>
       </div>
       {/* Editor and response side by side; the divider stops at the card's 22 px bottom padding. */}
@@ -684,7 +730,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           <div style={{ width: 1, background: "var(--rq-line)" }} />
         </div>
         <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-          <ResponsePane showTests={!!draft.postScript?.trim()} result={result} sending={sending} onCancel={() => abort.current?.abort()} onSaveExample={readOnly ? undefined : (r) => saveExample(r)} />
+          <ResponsePane showTests={!!draft.postScript?.trim()} result={result} sending={sending} onSaveExample={readOnly ? undefined : (r) => saveExample(r)} />
         </div>
       </div>
     </div>

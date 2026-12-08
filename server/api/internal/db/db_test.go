@@ -2,6 +2,7 @@ package db_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/anilcharles/requara/server/api/internal/db"
@@ -100,5 +101,74 @@ func TestOpenFailsWhenPostgresIsNotThere(t *testing.T) {
 func TestOpenRejectsABadURL(t *testing.T) {
 	if _, err := db.Open(context.Background(), "postgres://%zz"); err == nil {
 		t.Fatal("Open should fail on a URL it can't parse")
+	}
+}
+
+// TestMigrateKeepsExistingKeyAccess runs migration 00006 on keys stored
+// before it: keys with collections:* get the environment and History scopes
+// that collections:* used to imply, and nothing else changes.
+func TestMigrateKeepsExistingKeyAccess(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	if err := db.MigrateTo(ctx, pool, 5); err != nil {
+		t.Fatalf("migrate to 5: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, username, email, name) VALUES ('u', 'u', 'u@example.test', 'U')`); err != nil {
+		t.Fatal(err)
+	}
+	before := map[string][]string{
+		"read":       {"collections:read"},
+		"write":      {"collections:write"},
+		"both":       {"collections:read", "collections:write", "runs:write"},
+		"has-some":   {"collections:read", "history:read"},
+		"env-only":   {"environments:read"},
+		"runs":       {"runs:write"},
+		"metrics":    {"metrics:read"},
+		"full":       {"full access"},
+		"revoked":    {"collections:read"},
+		"empty-ish":  {"history:read"},
+		"write-envw": {"collections:write", "environments:write"},
+	}
+	for name, scopes := range before {
+		if _, err := pool.Exec(ctx, `INSERT INTO api_keys (user_id, name, prefix, last4, hash, scopes) VALUES ('u', $1, 'rk_test', 'xxxx', convert_to($1, 'UTF8'), $2)`, name, scopes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `UPDATE api_keys SET revoked_at = now() WHERE name = 'revoked'`); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+	wantAfter := map[string][]string{
+		"read":       {"collections:read", "environments:read", "history:read"},
+		"write":      {"collections:write", "environments:write"},
+		"both":       {"collections:read", "collections:write", "environments:read", "environments:write", "history:read", "runs:write"},
+		"has-some":   {"collections:read", "environments:read", "history:read"},
+		"env-only":   {"environments:read"},
+		"runs":       {"runs:write"},
+		"metrics":    {"metrics:read"},
+		"full":       {"full access"},
+		"revoked":    {"collections:read", "environments:read", "history:read"},
+		"empty-ish":  {"history:read"},
+		"write-envw": {"collections:write", "environments:write"},
+	}
+	for name, want := range wantAfter {
+		var got []string
+		if err := pool.QueryRow(ctx, `SELECT ARRAY(SELECT unnest(scopes) ORDER BY 1) FROM api_keys WHERE name = $1`, name).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("key %s: scopes %v, want %v", name, got, want)
+		}
+	}
+	// Running it again changes nothing (goose records it as applied).
+	if err := db.Migrate(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM api_keys WHERE name = 'both' AND cardinality(scopes) = 6`).Scan(&n); err != nil || n != 1 {
+		t.Errorf("after a second Migrate: %d, %v", n, err)
 	}
 }
