@@ -937,10 +937,10 @@ export const DatePicker = {
 
 export type ColumnType<T> = { title?: ReactNode; dataIndex?: string | string[]; key?: string; width?: number | string; render?: (v: any, r: T, i: number) => ReactNode | { children: ReactNode; props: { colSpan?: number } }; align?: "left" | "right" | "center"; onCell?: (r: T) => any; ellipsis?: boolean };
 export type ColumnsType<T> = ColumnType<T>[];
-type TableProps<T> = { columns?: ColumnsType<T>; dataSource?: readonly T[] | T[]; rowKey?: string | ((r: T) => string); loading?: boolean; locale?: { emptyText?: ReactNode }; onRow?: (r: T) => any; pagination?: false | { pageSize?: number; hideOnSinglePage?: boolean }; size?: string; showHeader?: boolean; expandable?: { expandedRowRender: (r: T) => ReactNode; rowExpandable?: (r: T) => boolean }; style?: CSSProperties };
+type TableProps<T> = { columns?: ColumnsType<T>; dataSource?: readonly T[] | T[]; rowKey?: string | ((r: T) => string); loading?: boolean; locale?: { emptyText?: ReactNode }; onRow?: (r: T) => any; pagination?: false | { pageSize?: number; hideOnSinglePage?: boolean }; size?: string; showHeader?: boolean; /** Opt-in fixed layout: columns keep their set widths whatever the data. */ fixed?: boolean; expandable?: { expandedRowRender: (r: T) => ReactNode; rowExpandable?: (r: T) => boolean }; style?: CSSProperties };
 // size: "md" is the spec table (design/system.md 5.5: 32 px header and rows). "small" is 36 px rows;
 // anything else, including Ant's old "middle", keeps the 44 px rows.
-export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", loading, locale, onRow, pagination, size, showHeader = true, expandable, style }: TableProps<T>) {
+export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", loading, locale, onRow, pagination, size, showHeader = true, fixed, expandable, style }: TableProps<T>) {
   const cols = columns;
   const pageSize = pagination === false ? Infinity : (pagination?.pageSize ?? 10);
   const [page, setPage] = useState(1);
@@ -956,13 +956,13 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
   const hide = pagination !== false && pagination?.hideOnSinglePage && pages <= 1;
   return (
     <div style={{ overflowX: "auto", ...style }}>
-      <table className={cx("rq-table", size === "small" && "rq-table--sm", size === "md" && "rq-table--md")}>
+      <table className={cx("rq-table", size === "small" && "rq-table--sm", size === "md" && "rq-table--md")} style={fixed ? { tableLayout: "fixed" } : undefined}>
         {showHeader && (
           <thead>
             <tr>
               {expandable && <th style={{ width: 28 }} />}
               {cols.map((c, i) => (
-                <th key={c.key ?? i} style={{ width: c.width, minWidth: c.width ?? 220, textAlign: c.align }}>
+                <th key={c.key ?? i} style={{ width: c.width, minWidth: fixed ? undefined : (c.width ?? 220), textAlign: c.align }}>
                   {c.title}
                 </th>
               ))}
