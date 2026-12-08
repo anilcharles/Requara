@@ -192,7 +192,9 @@ To keep your data:
    done
    ```
 
-3. Put the new bundle's files in place, then keep using the old volumes by adding a
+3. Replace only `docker-compose.yml` and the `openbao/` folder with the new bundle's copies.
+   Keep your `.env`, `admins.txt` and `saml/` (the bundle ships `admins.txt` as an empty
+   template and would overwrite your admins). Then keep using the old volumes by adding a
    `docker-compose.override.yml` next to `docker-compose.yml` (Compose reads it automatically):
 
    ```yaml
