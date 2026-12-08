@@ -73,7 +73,7 @@
         <h2 id="d-runner">Runner, monitors and CLI</h2>
         <ul><li><b>Collection Runner</b> sends a collection in order, for any number of iterations, with CSV or JSON data files whose columns become variables.</li><li><b>Monitors</b> run a collection on the server on a schedule (every 5 minutes to every week) and email you when a test fails. Needs SMTP.</li><li><b>requara-cli</b> runs collections in CI, like Newman, and exits with 1 when a test fails.</li></ul>
         <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l">REQUARA_URL=https://requara.example.com REQUARA_API_KEY=rk_live_… \</span><span class="l">  <span class="k">requara-cli</span> run <span class="s">"Users API"</span> --env Staging --data users.csv \</span><span class="l">  --reporter junit --out results.xml</span></pre></div>
-        <p>The API key needs the <code>collections:read</code> and <code>runs:write</code> scopes. <b>requara-agent</b> lets My workspace in the browser reach localhost and APIs without CORS: run it, then paste its token in Preferences → Local agent.</p>
+        <p>The API key needs the <code>collections:read</code> and <code>runs:write</code> scopes, and <code>environments:read</code> for <code>--env</code>. <b>requara-agent</b> lets My workspace in the browser reach localhost and APIs without CORS: run it, then paste its token in Preferences → Local agent.</p>
 
         <h2 id="d-mcp">Use Requara from Claude Code (MCP)</h2>
         <p><code>requara-cli mcp</code> is a Model Context Protocol server. Add it to Claude Code, or another MCP client, and Claude can read and change your collections, folders, requests and environments, send saved requests, run collections and read History in your team workspace, as you, with an API key you create for it. Sending and running need a key with <code>runs:write</code> (see Scopes).</p>
@@ -84,14 +84,14 @@
         <h3>Scopes</h3>
         <p>The key's scopes decide what Claude may do. A call outside them is refused by the server.</p>
         <table><thead><tr><th>Scope</th><th>Lets Claude</th></tr></thead><tbody>
-          <tr><td><code>collections:read</code></td><td>List collections, folders and requests, and read a request. Also lists and reads environments and reads History. Ticked by default.</td></tr>
-          <tr><td><code>collections:write</code></td><td>Create, rename and delete collections, folders and requests. Also creates, changes and deletes environments and sets their variables. Off by default.</td></tr>
+          <tr><td><code>collections:read</code></td><td>List collections, folders and requests, and read a request. Ticked by default.</td></tr>
+          <tr><td><code>collections:write</code></td><td>Create, rename and delete collections, folders and requests. Off by default.</td></tr>
           <tr><td><code>environments:read</code></td><td>List and read environments. Ticked by default.</td></tr>
           <tr><td><code>environments:write</code></td><td>Create, change and delete environments and set their variables. Off by default.</td></tr>
           <tr><td><code>history:read</code></td><td>Read History. Ticked by default.</td></tr>
           <tr><td><code>runs:write</code></td><td>Send requests and run collections. Not in the AI assistants card: add it to a key you create under Settings › API keys.</td></tr>
         </tbody></table>
-        <p><code>environments:read</code>, <code>environments:write</code> and <code>history:read</code> only narrow a key that has neither <code>collections:read</code> nor <code>collections:write</code>.</p>
+        <p>Each scope stands on its own: <code>collections:read</code> and <code>collections:write</code> don't reach environments, and <code>collections:read</code> doesn't read History. Clearing History is the one exception: it needs <code>collections:write</code>. Keys created before this change were given the matching environment and History scopes, so they kept their access.</p>
         <h3>Tools</h3>
         <table><thead><tr><th>Area</th><th>Tools</th></tr></thead><tbody>
           <tr><td>Collections</td><td><code>list_collections</code>, <code>create_collection</code>, <code>rename_collection</code>, <code>delete_collection</code></td></tr>

@@ -120,6 +120,25 @@ _, mons = api("GET", "/api/monitors", expect=200)
 assert len(runs) == 1 and mons[0]["lastPassed"] == mrun["passed"], (runs, mons)
 ok(f"monitor ran: {mrun['passed']} passed, {mrun['failed']} failed, {mrun['errors']} errors")
 
+print("API key scopes are independent")
+kb = Browser()  # no session cookie: the key alone decides
+_, envx = api("POST", "/api/environments", {"name": "Scopes e2e"}, expect=201)
+for name, scopes in (("only-collections-read", ["collections:read"]), ("only-collections-write", ["collections:write"]),
+                     ("only-env-read", ["environments:read"]), ("only-env-write", ["environments:write"]),
+                     ("only-history-read", ["history:read"])):
+    _, k = b.api("POST", "/api/me/keys", {"name": name, "scopes": scopes}, expect=201)
+    made[:0] = [f"/api/me/keys/{k['apiKey']['id']}"] * 2
+    kh = {"X-Workspace": ws["id"], "Authorization": "Bearer " + k["key"]}
+    for m, path, body, needs, good in (
+        ("GET", "/api/environments", None, "environments:read", 200),
+        ("GET", f"/api/environments/{envx['id']}/variables", None, "environments:read", 200),
+        ("POST", "/api/environments", {"name": f"By {name}"}, "environments:write", 201),
+        ("PUT", f"/api/environments/{envx['id']}/variables", [{"key": "k", "value": "v", "enabled": True}], "environments:write", 200),
+        ("GET", "/api/history", None, "history:read", 200),
+    ):
+        kb.api(m, path, body, headers=kh, expect=good if scopes == [needs] else 403)
+ok("each of collections:*, environments:* and history:read reaches only its own calls (403 otherwise)")
+
 if CLI:
     print("requara-cli")
     _, key = b.api("POST", "/api/me/keys", {"name": "ci", "scopes": ["collections:read", "runs:write"]}, expect=201)
