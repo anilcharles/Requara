@@ -186,7 +186,7 @@ Betas are early builds of the next version. They can have bugs, so stable stays 
 
 ### How betas are published
 
-Each product has its own release PR from release-please, and a beta is a release PR merged like any other (the version comes from `release-as` in `release-please-config.json`). Merging it creates a pre-release tag, `server-vX.Y.Z-beta.N` or `desktop-vX.Y.Z-beta.N`, and the release workflow builds it:
+Each product has its own release PR from release-please, and a beta is a release PR merged like any other. With `"prerelease": true` and `"versioning": "prerelease"` in `release-please-config.json`, each release PR bumps the beta number (`X.Y.Z-beta.N` to `X.Y.Z-beta.N+1`). Merging it creates a pre-release tag, `server-vX.Y.Z-beta.N` or `desktop-vX.Y.Z-beta.N`, and the release workflow builds it:
 
 - **Server:** the image `ghcr.io/anilcharles/requara:X.Y.Z-beta.N` and the `beta` tag, which always points at the newest beta. `latest` is not touched.
 - **Desktop:** the installers for macOS, Windows and Linux on that release.
