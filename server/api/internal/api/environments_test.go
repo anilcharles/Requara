@@ -496,3 +496,61 @@ func TestDeleteEnvironmentClearsPrefs(t *testing.T) {
 		t.Error("the deleted environment's prefs were not cleared, or other prefs were lost")
 	}
 }
+
+// Issue #507: clearing your own history writes one history.cleared audit row
+// with the workspace, the number of entries deleted and the caller's client.
+func TestClearHistoryIsAudited(t *testing.T) {
+	e, ws, owner := oneWorkspace(t)
+	addHistory := func(n int) {
+		for range n {
+			e.exec(`INSERT INTO history (workspace_id, user_id, method, url) VALUES ($1, 'olivia', 'GET', 'https://example.test/')`, ws)
+		}
+	}
+	// Someone else's entry stays and is not counted.
+	e.user("noah")
+	e.join(ws, "noah", "editor")
+	e.exec(`INSERT INTO history (workspace_id, user_id, method, url) VALUES ($1, 'noah', 'GET', 'https://example.test/')`, ws)
+
+	cleared := func(client string, entries int) int {
+		return e.count(`SELECT count(*) FROM audit_events WHERE action = 'history.cleared' AND actor_kind = 'user' AND actor_id = 'olivia'
+			AND workspace_id::text = $1 AND details->>'client' = $2 AND (details->>'entries')::int = $3`, ws, client, entries)
+	}
+
+	// Desktop session token, two entries.
+	addHistory(2)
+	want(t, e.call(owner, "DELETE", "/api/history", nil), http.StatusNoContent)
+	if n := cleared("desktop", 2); n != 1 {
+		t.Errorf("%d desktop history.cleared rows with entries=2, want 1", n)
+	}
+	if n := e.count(`SELECT count(*) FROM history WHERE workspace_id::text = $1`, ws); n != 1 {
+		t.Errorf("%d history rows left, want noah's 1", n)
+	}
+
+	// Nothing left to clear still writes a row, with entries=0.
+	want(t, e.call(owner, "DELETE", "/api/history", nil), http.StatusNoContent)
+	if n := cleared("desktop", 0); n != 1 {
+		t.Errorf("%d desktop history.cleared rows with entries=0, want 1", n)
+	}
+
+	// Browser cookie.
+	e.exec(`INSERT INTO sessions (id_hash, user_id, id_token, expires_at) VALUES ($1, 'olivia', '', now() + interval '1 hour')`, hashToken("browser-cookie"))
+	addHistory(1)
+	want(t, e.call("", "DELETE", "/api/history", nil, "Cookie: "+sessionCookie+"=browser-cookie", "X-Requested-With: requara"), http.StatusNoContent)
+	if n := cleared("web", 1); n != 1 {
+		t.Errorf("%d web history.cleared rows, want 1", n)
+	}
+
+	// requara-cli mcp with an API key.
+	key := "rk_test_clear_history"
+	e.exec(`INSERT INTO api_keys (user_id, name, prefix, last4, hash, scopes) VALUES ('olivia', 'mcp', 'rk_test', 'xxxx', $1, '{"full access"}')`, hashToken(key))
+	e.exec(`UPDATE users SET prefs = prefs || '{"mcpAccess": true}' WHERE id = 'olivia'`)
+	addHistory(3)
+	want(t, e.call(key, "DELETE", "/api/history", nil, "X-Requara-Client: mcp"), http.StatusNoContent)
+	if n := cleared("mcp", 3); n != 1 {
+		t.Errorf("%d mcp history.cleared rows, want 1", n)
+	}
+
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'history.cleared'`); n != 4 {
+		t.Errorf("%d history.cleared rows in all, want 4", n)
+	}
+}

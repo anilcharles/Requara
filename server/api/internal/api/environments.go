@@ -297,13 +297,36 @@ func (s *Server) clearHistory(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	objects, _ := pgx.CollectRows(rows, pgx.RowTo[string])
+	objects, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		serverError(w, err)
+		return
+	}
 	for _, o := range objects {
 		if o != "" {
 			_ = s.s3.Delete(r.Context(), o)
 		}
 	}
+	s.audit(r.Context(), r, p, auditEntry{Action: "history.cleared", WorkspaceID: p.WorkspaceID,
+		Details: map[string]any{"client": callerClient(r, p), "entries": len(objects)}})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// callerClient names how the caller authenticated, for audit rows: mcp
+// (requara-cli mcp), desktop (an sd_ session token), web (the session
+// cookie) or api (an API key used directly).
+func callerClient(r *http.Request, p *Principal) string {
+	bearer, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	switch {
+	case p.Client != "":
+		return p.Client
+	case strings.HasPrefix(bearer, desktopTokenPrefix):
+		return "desktop"
+	case p.SessionHash != nil:
+		return "web"
+	default:
+		return "api"
+	}
 }
 
 // updateEnvironment renames an environment or changes its colour.
