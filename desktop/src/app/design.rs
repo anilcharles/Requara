@@ -578,7 +578,7 @@ impl RequaraApp {
         let state_tag = if pending > 0 {
             tag("Unpublished changes".into(), rgb(tok().warn).into())
         } else if !version.is_empty() {
-            tag(format!("Published {version}"), rgb(0x389E0D).into())
+            tag(format!("Published {version}"), rgb(tok().ok).into())
         } else {
             tag("Draft".into(), muted)
         };
@@ -882,7 +882,7 @@ impl RequaraApp {
                                 ),
                         )
                         .when(f.is_new, |el| {
-                            el.child(tag("New".into(), rgb(0x389E0D).into()))
+                            el.child(tag("New".into(), rgb(tok().ok).into()))
                         }),
                 )
                 .child(
@@ -1085,9 +1085,9 @@ impl RequaraApp {
                         .take(6)
                         .map(|w| {
                             let color: Hsla = match w.severity.as_str() {
-                                "error" => rgb(0xFF4D4F).into(),
+                                "error" => rgb(tok().err).into(),
                                 "warn" => rgb(tok().warn).into(),
-                                _ => rgb(0xBFBFBF).into(),
+                                _ => rgb(tok().text_muted).into(),
                             };
                             h_flex()
                                 .items_start()
@@ -1134,7 +1134,7 @@ impl RequaraApp {
                 .child(card_title("Style guide".into()).child(if count > 0 {
                     tag(format!("{count} warnings"), rgb(tok().warn).into())
                 } else {
-                    tag("Passing".into(), rgb(0x389E0D).into())
+                    tag("Passing".into(), rgb(tok().ok).into())
                 }))
                 .child(
                     v_flex()
@@ -1172,7 +1172,7 @@ impl RequaraApp {
                     })
                     .children(c.changes.iter().map(|ch| {
                         let (glyph, color): (&str, Hsla) = match ch.kind.as_str() {
-                            "added" => ("+", rgb(0x389E0D).into()),
+                            "added" => ("+", rgb(tok().ok).into()),
                             "removed" => ("−", danger),
                             _ => ("~", rgb(0xD46B08).into()),
                         };
@@ -1336,7 +1336,7 @@ impl RequaraApp {
                                     .text_color(if c.breaking {
                                         danger
                                     } else {
-                                        rgb(0x389E0D).into()
+                                        rgb(tok().ok).into()
                                     })
                                     .child(if c.kind == "added" { "+" } else { "~" }),
                             )
@@ -1713,11 +1713,11 @@ impl RequaraApp {
 /// "201" in green, "402" in amber, "500" in red.
 fn status_code_tag(status: &str) -> impl IntoElement {
     let color: Hsla = if status.starts_with('2') {
-        rgb(0x389E0D)
+        rgb(tok().ok)
     } else if status.starts_with('4') {
         rgb(tok().warn)
     } else {
-        rgb(0xCF1322)
+        rgb(tok().err)
     }
     .into();
     div()

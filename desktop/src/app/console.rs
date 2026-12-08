@@ -256,7 +256,7 @@ impl RequaraApp {
                             div()
                                 .px_1p5()
                                 .rounded_full()
-                                .bg(rgb(0xFF4D4F))
+                                .bg(rgb(tok().err))
                                 .text_color(white())
                                 .text_size(px(10.))
                                 .child(unseen.to_string()),
@@ -675,7 +675,7 @@ impl RequaraApp {
                     .unwrap_or_default();
                 div()
                     .text_color(if test.pass {
-                        Hsla::from(rgb(0x389E0D))
+                        Hsla::from(rgb(tok().ok))
                     } else {
                         danger
                     })

@@ -4624,7 +4624,7 @@ impl RequaraApp {
                 .child(div().text_sm().text_color(muted).child(format!("{passed} passed · {} failed", total_tests - passed)))
                 .child(v_flex().rounded_lg().border_1().border_color(border).children(r.tests.iter().enumerate().map(
                     |(i, test)| {
-                        let color: Hsla = if test.pass { rgb(0x389E0D).into() } else { danger };
+                        let color: Hsla = if test.pass { rgb(tok().ok).into() } else { danger };
                         h_flex()
                             .min_h(px(44.))
                             .px_4()
