@@ -450,6 +450,42 @@ func TestAPIKeyScopes(t *testing.T) {
 	want(t, w.call(read, "GET", "/api/requests/"+w.request, nil), http.StatusUnauthorized)
 }
 
+// TestAPIKeyScopesAreIndependent sends the environment and History calls with
+// a key for each scope on its own: only the scope the call needs lets it in.
+func TestAPIKeyScopesAreIndependent(t *testing.T) {
+	w := newWorld(t)
+	type call struct {
+		method, path string
+		body         any
+		needs        string
+		ok           int
+	}
+	vars := []map[string]any{{"key": "acme_var", "value": "acme-value", "enabled": true}}
+	calls := func(scope string) []call {
+		return []call{
+			{"GET", "/api/environments", nil, "environments:read", http.StatusOK},
+			{"GET", "/api/environments/" + w.environment + "/variables", nil, "environments:read", http.StatusOK},
+			{"POST", "/api/environments", map[string]any{"name": "By " + scope}, "environments:write", http.StatusCreated},
+			{"PUT", "/api/environments/" + w.environment + "/variables", vars, "environments:write", http.StatusOK},
+			{"GET", "/api/history", nil, "history:read", http.StatusOK},
+		}
+	}
+	for _, scope := range []string{"collections:read", "collections:write", "environments:read", "environments:write", "history:read"} {
+		token := "rk_test_" + strings.ReplaceAll(scope, ":", "_")
+		w.exec(`INSERT INTO api_keys (user_id, name, prefix, last4, hash, scopes) VALUES ('edith', $1, 'rk_test', 'xxxx', $2, $3)`,
+			scope, hashToken(token), []string{scope})
+		for _, c := range calls(scope) {
+			status := http.StatusForbidden
+			if c.needs == scope {
+				status = c.ok
+			}
+			if rec := w.call(token, c.method, c.path, c.body); rec.Code != status {
+				t.Errorf("key with only %s: %s %s = %d, want %d (%s)", scope, c.method, c.path, rec.Code, status, rec.Body.String())
+			}
+		}
+	}
+}
+
 func TestKeyAllows(t *testing.T) {
 	cases := []struct {
 		scope        string
@@ -478,10 +514,23 @@ func TestKeyAllows(t *testing.T) {
 		{"environments:read", "PUT", "/api/environments/1/variables", false},
 		{"environments:write", "DELETE", "/api/environments/1", true},
 		{"environments:write", "POST", "/api/requests", false},
-		{"collections:write", "PATCH", "/api/environments/1", true},
+		{"environments:write", "PATCH", "/api/environments/1/variables", true},
+		{"environments:write", "GET", "/api/environments", false},
 		{"history:read", "GET", "/api/history", true},
+		{"history:read", "GET", "/api/history/1", true},
+		{"history:read", "GET", "/api/environments", false},
 		{"history:read", "DELETE", "/api/history", false},
 		{"collections:read", "DELETE", "/api/history", false},
+		// Each scope stands on its own (#394): collections:* reaches neither
+		// environments nor History.
+		{"collections:read", "GET", "/api/environments", false},
+		{"collections:read", "GET", "/api/environments/1/variables", false},
+		{"collections:read", "GET", "/api/history", false},
+		{"collections:read", "GET", "/api/history/1", false},
+		{"collections:write", "POST", "/api/environments", false},
+		{"collections:write", "PATCH", "/api/environments/1", false},
+		{"collections:write", "PUT", "/api/environments/1/variables", false},
+		{"collections:write", "DELETE", "/api/environments/1", false},
 	}
 	for _, c := range cases {
 		r, _ := http.NewRequest(c.method, c.path, nil)

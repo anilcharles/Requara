@@ -477,9 +477,12 @@ func (s *Server) adminOnly(next http.Handler) http.Handler {
 	})
 }
 
-// keyAllows maps API-key scopes to calls: reads need collections:read,
-// sending needs runs:write, other writes need collections:write.
-// environments:read/write and history:read narrow a key to those areas.
+// keyAllows maps API-key scopes to calls: sending needs runs:write,
+// environments need environments:read or environments:write, reading History
+// needs history:read (or metrics:read), and other reads and writes need
+// collections:read or collections:write. Each scope stands on its own:
+// collections:* gives no access to environments or History (#394; migration
+// 00006 gave existing keys the matching scopes).
 func keyAllows(scopes []string, r *http.Request) bool {
 	if slices.Contains(scopes, "full access") {
 		return true
@@ -491,13 +494,13 @@ func keyAllows(scopes []string, r *http.Request) bool {
 	case strings.HasSuffix(path, "/send") || (strings.HasPrefix(path, "/api/collections/") && strings.HasSuffix(path, "/run")):
 		return slices.Contains(scopes, "runs:write")
 	case strings.HasPrefix(path, "/api/history") && r.Method == http.MethodGet:
-		return slices.Contains(scopes, "history:read") || slices.Contains(scopes, "metrics:read") || slices.Contains(scopes, "collections:read")
+		return slices.Contains(scopes, "history:read") || slices.Contains(scopes, "metrics:read")
 	case strings.HasPrefix(path, "/api/mocks/calls"):
 		return slices.Contains(scopes, "metrics:read") || slices.Contains(scopes, "collections:read")
 	case strings.HasPrefix(path, "/api/environments") && r.Method == http.MethodGet:
-		return slices.Contains(scopes, "environments:read") || slices.Contains(scopes, "collections:read")
+		return slices.Contains(scopes, "environments:read")
 	case strings.HasPrefix(path, "/api/environments"):
-		return slices.Contains(scopes, "environments:write") || slices.Contains(scopes, "collections:write")
+		return slices.Contains(scopes, "environments:write")
 	case r.Method == http.MethodGet:
 		return slices.Contains(scopes, "collections:read")
 	default:
