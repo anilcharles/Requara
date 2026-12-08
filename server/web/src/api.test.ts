@@ -239,4 +239,79 @@ describe("api: signed out", () => {
     const { api } = await load();
     await expect(api("/api/me")).rejects.toMatchObject({ status: 503 });
   });
+
+  describe("with My workspace picked (\"Continue without signing in\")", () => {
+    const down = {
+      "a 5xx": () => new Response("", { status: 502, statusText: "Bad Gateway" }),
+      "a network error": () => {
+        throw new TypeError("NetworkError when attempting to fetch resource.");
+      },
+    };
+    for (const [name, answer] of Object.entries(down)) {
+      it(`a server that is down (${name}) opens My workspace`, async () => {
+        const fetchMock = stubFetch({ "GET /api/me": answer });
+        const { api, post, isSignedIn, personalActive, selectWorkspace } = await load();
+        selectWorkspace("personal");
+        await expect(api("/api/me")).resolves.toMatchObject({ id: "personal", workspaceId: "personal", canEdit: true });
+        expect(isSignedIn()).toBe(false);
+        expect(personalActive()).toBe(true);
+        // It keeps working from this browser, without asking the server again.
+        const made = await post<{ id: string }>("/api/requests", { name: "Ping", url: "https://x.test/ping" });
+        await expect(api(`/api/requests/${made.id}`)).resolves.toMatchObject({ name: "Ping" });
+        await expect(api("/api/instance")).resolves.toMatchObject({ org: "" });
+        expect(fetchMock.mock.calls.map(([u]) => String(u))).toEqual(["/api/me"]);
+      });
+    }
+
+    it("comes back signed in once /api/me answers again, without a reload", async () => {
+      let up = false;
+      stubFetch({ "GET /api/me": () => (up ? signedInMe() : new Response("", { status: 503, statusText: "Service Unavailable" })) });
+      const { api, isSignedIn, retryServer, serverOffline, selectWorkspace } = await load();
+      selectWorkspace("personal");
+      await api("/api/me");
+      expect(isSignedIn()).toBe(false);
+      expect(serverOffline()).toBe(true);
+      await expect(retryServer()).resolves.toBe(false); // still down
+      up = true;
+      await expect(retryServer()).resolves.toBe(true);
+      expect(isSignedIn()).toBe(true);
+      expect(serverOffline()).toBe(false);
+      await expect(api("/api/me")).resolves.toMatchObject({ workspaceId: "personal" });
+    });
+
+    for (const status of [401, 403]) {
+      it(`a server back but not signed in (${status}) stays signed out and is no longer offline`, async () => {
+        let up = false;
+        stubFetch({ "GET /api/me": () => (up ? json({ error: "no" }, status) : new Response("", { status: 503 })) });
+        const { api, isSignedIn, retryServer, serverOffline, selectWorkspace } = await load();
+        selectWorkspace("personal");
+        await api("/api/me");
+        expect(serverOffline()).toBe(true);
+        up = true;
+        await expect(retryServer()).resolves.toBe(false);
+        expect(isSignedIn()).toBe(false);
+        expect(serverOffline()).toBe(false);
+        await expect(retryServer()).resolves.toBe(false); // not asked again
+      });
+    }
+
+    it("overlapping retries share one /api/me call", async () => {
+      let up = false;
+      const fetchMock = stubFetch({ "GET /api/me": () => (up ? signedInMe() : new Response("", { status: 503 })) });
+      const { api, retryServer, selectWorkspace } = await load();
+      selectWorkspace("personal");
+      await api("/api/me");
+      up = true;
+      const [a, b] = [retryServer(), retryServer()];
+      await expect(Promise.all([a, b])).resolves.toEqual([true, true]);
+      expect(callsTo(fetchMock, "/api/me")).toHaveLength(2); // the first load and one retry
+    });
+
+    it("a 4xx other than 401 is still an error", async () => {
+      stubFetch({ "GET /api/me": json({ error: "forbidden" }, 403) });
+      const { api, selectWorkspace } = await load();
+      selectWorkspace("personal");
+      await expect(api("/api/me")).rejects.toMatchObject({ status: 403 });
+    });
+  });
 });

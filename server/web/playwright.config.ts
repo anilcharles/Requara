@@ -73,7 +73,9 @@ export default defineConfig({
     : {
         // The built UI (npm run build, with the engine from npm run core). --strictPort: if the
         // port is taken, fail; never move to another port or test someone else's server.
-        command: `npx vite preview --port ${port} --strictPort`,
+        // Its output goes to e2e-logs/vite-preview.log (uploaded with the report on failure),
+        // so a server that dies or resets connections leaves its own trace in CI.
+        command: `mkdir -p e2e-logs && npx vite preview --port ${port} --strictPort > e2e-logs/vite-preview.log 2>&1`,
         url: local,
         reuseExistingServer: !process.env.CI,
         timeout: 60_000,

@@ -1,0 +1,119 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { callsTo, signedInMe, stubFetch } from "../test/helpers";
+
+vi.mock("../personal/core", () => ({
+  core: vi.fn(async (op: string) => {
+    throw new Error(`engine call not expected here: ${op}`);
+  }),
+  CoreError: class CoreError extends Error {},
+  warmCore: () => {},
+  MOCK_BASE: "https://mock.requara.local",
+}));
+
+// api.ts remembers whether the server was offline, so each test loads it (and session.tsx) fresh.
+async function load() {
+  vi.resetModules();
+  const api = await import("../api");
+  const session = await import("./session");
+  return { ...api, ...session };
+}
+
+const down = () => new Response("", { status: 503, statusText: "Service Unavailable" });
+/** Lets pending work (fetch, IndexedDB, retry, invalidate) settle; only the interval is faked. */
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+/** Moves the faked 10 s interval on, then lets what it started settle. */
+const tick = async (ms: number) => {
+  await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  await settle();
+};
+const online = async () => {
+  act(() => { window.dispatchEvent(new Event("online")); });
+  await settle();
+};
+
+describe("PrefsProvider: back from an outage in My workspace", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  async function start(answer: () => Response) {
+    const fetchMock = stubFetch({ "GET /api/me": answer });
+    const m = await load();
+    m.selectWorkspace("personal");
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
+    // The provider reads /api/me through api(); the outage is seen on the first load.
+    await m.api("/api/me");
+    expect(m.serverOffline()).toBe(true);
+    const view = render(
+      <QueryClientProvider client={qc}>
+        <m.PrefsProvider>
+          <span>app</span>
+        </m.PrefsProvider>
+      </QueryClientProvider>,
+    );
+    await settle();
+    const meCalls = () => callsTo(fetchMock, "/api/me").length;
+    return { ...m, view, invalidate, meCalls };
+  }
+
+  it("asks /api/me every 10 s while down, then invalidates once it answers and stops", async () => {
+    let up = false;
+    const t = await start(() => (up ? signedInMe() : down()));
+    const before = t.meCalls();
+    await tick(9_999);
+    expect(t.meCalls()).toBe(before);
+    await tick(1);
+    expect(t.meCalls()).toBe(before + 1); // still down
+    expect(t.invalidate).not.toHaveBeenCalled();
+    up = true;
+    await tick(10_000);
+    expect(t.serverOffline()).toBe(false);
+    expect(t.isSignedIn()).toBe(true);
+    expect(t.invalidate).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+    const after = t.meCalls(); // includes the refetch the invalidation caused
+    await tick(60_000);
+    expect(t.meCalls()).toBe(after);
+  });
+
+  it("asks again at once when the browser comes back online", async () => {
+    let up = false;
+    const t = await start(() => (up ? signedInMe() : down()));
+    up = true;
+    const before = t.meCalls();
+    await online(); // no timer moved
+    expect(t.meCalls()).toBeGreaterThan(before);
+    expect(t.serverOffline()).toBe(false);
+    expect(t.invalidate).toHaveBeenCalled();
+  });
+
+  it("stops asking once the server answers signed out", async () => {
+    let status = 503;
+    const t = await start(() => (status === 503 ? down() : new Response("{}", { status })));
+    status = 401;
+    await tick(10_000);
+    expect(t.serverOffline()).toBe(false);
+    expect(t.invalidate).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0); // the interval is cleared
+    const after = t.meCalls();
+    await online();
+    await tick(60_000);
+    expect(t.meCalls()).toBe(after);
+  });
+
+  it("stops the timer and the online listener on unmount", async () => {
+    const t = await start(down);
+    expect(vi.getTimerCount()).toBe(1);
+    t.view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    const before = t.meCalls();
+    await online();
+    await tick(60_000);
+    expect(t.meCalls()).toBe(before);
+  });
+});

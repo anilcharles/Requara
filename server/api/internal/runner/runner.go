@@ -165,10 +165,13 @@ type Result struct {
 	Error       string               `json:"error,omitempty"`
 	URL         string               `json:"url"` // secrets redacted
 	Method      string               `json:"method"`
-	Cookies     []Cookie             `json:"cookies,omitempty"`     // Set-Cookie the response sent
-	Events      []SSEEvent           `json:"events,omitempty"`      // text/event-stream responses
-	StreamEnded string               `json:"streamEnded,omitempty"` // closed | timeout | limit
-	EnvChanges  map[string]string    `json:"-"`                     // variables scripts set; caller persists them
+	Cookies     []Cookie             `json:"cookies,omitempty"` // Set-Cookie the response sent, secrets masked
+	// JarCookies are the same cookies with their real values, for the
+	// cookie jar: it sends them again. Never shown or stored elsewhere.
+	JarCookies  []Cookie          `json:"-"`
+	Events      []SSEEvent        `json:"events,omitempty"`      // text/event-stream responses
+	StreamEnded string            `json:"streamEnded,omitempty"` // closed | timeout | limit
+	EnvChanges  map[string]string `json:"-"`                     // variables scripts set; caller persists them
 	// With Spec.Scopes: what pm.globals and pm.collectionVariables set
 	// (EnvChanges is then pm.environment's only).
 	GlobalChanges     map[string]string `json:"-"`
@@ -873,10 +876,18 @@ func setQuery(raw, pair string, hasKey func(writtenKey string) bool) string {
 }
 
 // maskResponse replaces secrets in what the response sent back: headers,
-// body, stream events, script logs, test results and errors. res.Cookies
-// keeps the real values, since they go to the user's cookie jar and are sent
-// again. SizeBytes stays the size the endpoint sent.
+// cookies, body, stream events, script logs, test results and errors. The
+// real cookies move to res.JarCookies, since the user's cookie jar keeps
+// them and sends them again. SizeBytes stays the size the endpoint sent.
 func maskResponse(res *Result, mask func(string) string) {
+	res.JarCookies = res.Cookies
+	if res.Cookies != nil {
+		res.Cookies = make([]Cookie, len(res.JarCookies))
+		for i, c := range res.JarCookies {
+			c.Value = mask(c.Value)
+			res.Cookies[i] = c
+		}
+	}
 	for i := range res.ResHeaders {
 		res.ResHeaders[i].Value = mask(res.ResHeaders[i].Value)
 	}
