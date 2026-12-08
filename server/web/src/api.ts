@@ -119,7 +119,7 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   }
   if (personalActive() && path === "/api/me/preferences" && method === "PATCH") return (await preferences(init.json as Record<string, unknown>)) as T;
   if (personalActive() && path.startsWith("/api/") && !serverOnly(path) && !(signedIn && path === "/api/workspaces")) {
-    const { status, data } = await handle(method, path, init.json ?? init.body);
+    const { status, data } = await handle(method, path, init.json ?? init.body, init.signal ?? undefined);
     if (status >= 400) throw new ApiError(status, (data as { error?: string })?.error ?? "Something went wrong");
     return data as T;
   }
