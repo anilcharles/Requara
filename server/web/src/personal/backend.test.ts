@@ -11,7 +11,7 @@ const { core, CoreError } = vi.hoisted(() => ({
   },
 }));
 vi.mock("./core", () => ({
-  core: (op: string, input: unknown) => core(op, input),
+  core: (op: string, input: unknown, signal?: AbortSignal) => core(op, input, signal),
   CoreError,
   warmCore: () => {},
   MOCK_BASE: "https://mock.requara.local",
@@ -349,6 +349,23 @@ describe("sending (the engine is stubbed)", () => {
     expect((await call<unknown[]>("GET", "/api/history?status=5xx")).length).toBe(1);
     expect(await call("GET", `/api/history/${first.historyId}`)).toMatchObject({ requestId: r.id, result: ok });
     await call("DELETE", "/api/history", undefined, 204);
+    expect(await call("GET", "/api/history")).toEqual([]);
+  });
+
+  it("stops a send when its signal is aborted: no result, no history entry", async () => {
+    // The engine answers late, as a slow endpoint would, unless the send is cancelled.
+    core.mockImplementation((_op: string, _input: unknown, signal?: AbortSignal) =>
+      new Promise((resolve, reject) => {
+        const t = setTimeout(() => resolve({ result: { ...ok } }), 200);
+        signal?.addEventListener("abort", () => { clearTimeout(t); reject(new DOMException("cancelled", "AbortError")); });
+      }),
+    );
+    const r = await call("POST", "/api/requests", { url: "https://x.test/slow" });
+    const ctl = new AbortController();
+    const sending = backend.handle("POST", `/api/requests/${r.id}/send`, {}, ctl.signal);
+    setTimeout(() => ctl.abort(), 20);
+    await expect(sending).rejects.toMatchObject({ name: "AbortError" });
+    await new Promise((res) => setTimeout(res, 250));
     expect(await call("GET", "/api/history")).toEqual([]);
   });
 
