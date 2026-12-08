@@ -365,6 +365,12 @@ pub fn check(
     platform: Platform,
     betas: bool,
 ) -> Result<Option<Release>> {
+    let (body, now) = release_list(source)?;
+    offer(&body, platform, now, &current, betas)
+}
+
+/// The release list from `source`, and the time now (Unix seconds).
+fn release_list(source: &Source) -> Result<(String, i64)> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
@@ -374,7 +380,14 @@ pub fn check(
         .send()?
         .error_for_status()?
         .text()?;
-    offer(&body, platform, now, &current, betas)
+    Ok((body, now))
+}
+
+/// "Return to stable": the newest stable release for `platform`, even when
+/// it is older than this copy (a beta).
+pub fn newest_stable(source: &Source, platform: Platform) -> Result<Option<Release>> {
+    let (body, now) = release_list(source)?;
+    newest_release_with(&body, platform, now, false)
 }
 
 /// What [`check`] offers from the release list `json`: the newest release
@@ -605,10 +618,19 @@ pub fn verify_digest(expected: Option<&str>, actual_hex: &str) -> Result<()> {
 }
 
 /// Where downloads are kept until they are installed.
+#[cfg(not(test))]
 pub fn download_dir() -> Result<PathBuf> {
     Ok(dirs::cache_dir()
         .ok_or_else(|| anyhow!("no cache directory on this system"))?
         .join("Requara")
+        .join("updates"))
+}
+
+/// Under `cargo test`, inside the test's temporary folder, never the real cache.
+#[cfg(test)]
+pub fn download_dir() -> Result<PathBuf> {
+    Ok(crate::settings::config_dir()
+        .ok_or_else(|| anyhow!("no test folder"))?
         .join("updates"))
 }
 

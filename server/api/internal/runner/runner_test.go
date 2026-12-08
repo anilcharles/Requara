@@ -442,3 +442,91 @@ func TestEncodeURLOnEncodesQuotesAndControlCharacters(t *testing.T) {
 		t.Errorf("%d requests went out for an invalid URL, want none", sent)
 	}
 }
+
+func TestSendMasksSecretsEchoedInTheResponse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Echo", r.Header.Get("X-Key"))
+		_, _ = w.Write([]byte(`{"key":"` + r.Header.Get("X-Key") + `"}`))
+	}))
+	defer srv.Close()
+	const sec = "echo-me-supersecret"
+	res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(), Spec{
+		Method:     "get",
+		URL:        srv.URL,
+		Headers:    []KV{{Key: "X-Key", Value: "{{k}}", Enabled: true}},
+		PostScript: `test("real body", () => expect(res.json.key).toBe("` + sec + `")); console.log(res.json.key);`,
+	}, map[string]string{"k": sec}, []string{sec})
+	if res.Error != "" || len(res.Tests) != 1 || !res.Tests[0].Pass {
+		t.Fatalf("err=%q tests=%+v", res.Error, res.Tests)
+	}
+	b, _ := json.Marshal(res)
+	if strings.Contains(string(b), sec) {
+		t.Fatalf("secret echoed in result: %s", b)
+	}
+	if !strings.Contains(res.Body, "••••••••") {
+		t.Fatalf("body not masked: %q", res.Body)
+	}
+}
+
+// Issue #404: a secret echoed in a Set-Cookie is masked in the Cookies list
+// shown to the user, as in the Headers; JarCookies keeps the real value, so
+// the jar sends it again.
+func TestSendMasksSecretsEchoedInCookies(t *testing.T) {
+	const sec = "cookie-secret-value-1"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if v := r.URL.Query().Get("set"); v != "" {
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: v, Path: "/"})
+		}
+		_, _ = w.Write([]byte(r.Header.Get("Cookie")))
+	}))
+	defer srv.Close()
+	run := &Runner{AllowPrivateNetwork: true}
+	res := run.Send(context.Background(), Spec{
+		Method:     "GET",
+		URL:        srv.URL + "/?set={{k}}",
+		PostScript: `test("real cookie", () => expect(res.headers["set-cookie"]).toContain("` + sec + `"));`,
+	}, map[string]string{"k": sec}, []string{sec})
+	if res.Error != "" || len(res.Tests) != 1 || !res.Tests[0].Pass {
+		t.Fatalf("err=%q tests=%+v", res.Error, res.Tests)
+	}
+	if len(res.Cookies) != 1 || res.Cookies[0].Value != "••••••••" {
+		t.Fatalf("cookies shown: %+v", res.Cookies)
+	}
+	if b, _ := json.Marshal(res); strings.Contains(string(b), sec) {
+		t.Fatalf("secret in result: %s", b)
+	}
+	if len(res.JarCookies) != 1 || res.JarCookies[0].Value != sec || res.JarCookies[0].Name != "session" {
+		t.Fatalf("jar cookies: %+v", res.JarCookies)
+	}
+	// The next send, with the jar, sends the real cookie.
+	res = run.Send(context.Background(), Spec{Method: "GET", URL: srv.URL + "/x", Cookies: res.JarCookies}, nil, nil)
+	if res.Body != "session="+sec {
+		t.Fatalf("cookie sent: %q %s", res.Body, res.Error)
+	}
+}
+
+// A response is the endpoint's content, not the user's: masking must not
+// corrupt it where a secret only looks like part of it.
+func TestResponseMaskerLeavesLegitimateContentAlone(t *testing.T) {
+	const m = "••••••••"
+	mask := responseMasker([]string{"123456", "admin1", "true", "", "a/b+c\"d<e>"})
+	for _, c := range []struct{ in, want string }{
+		{`{"n":1234567,"id":"x123456"}`, `{"n":1234567,"id":"x123456"}`}, // part of a longer token
+		{`{"n":123456}`, `{"n":` + m + `}`},                              // the whole token
+		{`administrator admin1`, `administrator ` + m},
+		{`{"ok":true}`, `{"ok":true}`}, // shorter than minEchoSecret: never masked
+		{`Bearer admin1.`, `Bearer ` + m + `.`},
+		{`{"k":"a/b+c\"d<e>"}`, `{"k":"` + m + `"}`},   // JSON-escaped
+		{`{"k":"a\/b+c\"d<e>"}`, `{"k":"` + m + `"}`},  // PHP-style \/ (no other escapes needed)
+		{`?q=a%2Fb%2Bc%22d%3Ce%3E`, `?q=` + m},         // URL-encoded
+		{"\x89PNG\x00\x01\xff", "\x89PNG\x00\x01\xff"}, // binary without the secret
+	} {
+		if got := mask(c.in); got != c.want {
+			t.Errorf("mask(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	big := strings.Repeat("x", maxBody-7) + " 123456"
+	if got := mask(big); !strings.HasSuffix(got, m) || len(got) != maxBody-6+len(m) {
+		t.Errorf("a 10 MB body: len %d", len(got))
+	}
+}

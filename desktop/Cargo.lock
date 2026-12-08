@@ -6143,7 +6143,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "requara-desktop"
-version = "0.1.5"
+version = "0.1.6-beta.1"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -6153,6 +6153,8 @@ dependencies = [
  "jiff",
  "keyring",
  "md-5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
  "open",
  "rand 0.9.5",
  "reqwest",

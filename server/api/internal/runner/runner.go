@@ -9,6 +9,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -164,10 +165,13 @@ type Result struct {
 	Error       string               `json:"error,omitempty"`
 	URL         string               `json:"url"` // secrets redacted
 	Method      string               `json:"method"`
-	Cookies     []Cookie             `json:"cookies,omitempty"`     // Set-Cookie the response sent
-	Events      []SSEEvent           `json:"events,omitempty"`      // text/event-stream responses
-	StreamEnded string               `json:"streamEnded,omitempty"` // closed | timeout | limit
-	EnvChanges  map[string]string    `json:"-"`                     // variables scripts set; caller persists them
+	Cookies     []Cookie             `json:"cookies,omitempty"` // Set-Cookie the response sent, secrets masked
+	// JarCookies are the same cookies with their real values, for the
+	// cookie jar: it sends them again. Never shown or stored elsewhere.
+	JarCookies  []Cookie          `json:"-"`
+	Events      []SSEEvent        `json:"events,omitempty"`      // text/event-stream responses
+	StreamEnded string            `json:"streamEnded,omitempty"` // closed | timeout | limit
+	EnvChanges  map[string]string `json:"-"`                     // variables scripts set; caller persists them
 	// With Spec.Scopes: what pm.globals and pm.collectionVariables set
 	// (EnvChanges is then pm.environment's only).
 	GlobalChanges     map[string]string `json:"-"`
@@ -213,6 +217,10 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 	// Lists are never nil, so a request that fails early still answers [] for them.
 	res := &Result{Method: strings.ToUpper(s.Method), ReqHeaders: []KV{}, ResHeaders: []KV{}, Timeline: []Phase{}, Tests: []sandbox.TestResult{}, Logs: []string{}}
 	redact := redactor(secretValues)
+	// A secret the endpoint echoes back is masked too, for every caller and
+	// before anything is stored; scripts still see the real response. The
+	// closure reads secretValues at the end, so tokens the auth step adds count.
+	defer func() { maskResponse(res, responseMasker(secretValues)) }()
 
 	// 1. The request as written: like Postman, the pre-request script sees
 	// {{variables}} unfilled, and what it sets is used to fill them.
@@ -865,6 +873,117 @@ func setQuery(raw, pair string, hasKey func(writtenKey string) bool) string {
 		return raw
 	}
 	return appendQuery(raw, pair)
+}
+
+// maskResponse replaces secrets in what the response sent back: headers,
+// cookies, body, stream events, script logs, test results and errors. The
+// real cookies move to res.JarCookies, since the user's cookie jar keeps
+// them and sends them again. SizeBytes stays the size the endpoint sent.
+func maskResponse(res *Result, mask func(string) string) {
+	res.JarCookies = res.Cookies
+	if res.Cookies != nil {
+		res.Cookies = make([]Cookie, len(res.JarCookies))
+		for i, c := range res.JarCookies {
+			c.Value = mask(c.Value)
+			res.Cookies[i] = c
+		}
+	}
+	for i := range res.ResHeaders {
+		res.ResHeaders[i].Value = mask(res.ResHeaders[i].Value)
+	}
+	res.Body = mask(res.Body)
+	for i := range res.Events {
+		res.Events[i].Data = mask(res.Events[i].Data)
+	}
+	for i := range res.Logs {
+		res.Logs[i] = mask(res.Logs[i])
+	}
+	for i := range res.Tests {
+		res.Tests[i].Name = mask(res.Tests[i].Name)
+		res.Tests[i].Error = mask(res.Tests[i].Error)
+	}
+	res.Error = mask(res.Error)
+	res.ScriptError = mask(res.ScriptError)
+}
+
+// minEchoSecret is the shortest secret masked in a response. Shorter values
+// (a PIN, "true", "1234") match too much legitimate content.
+const minEchoSecret = 6
+
+// responseMasker masks secrets in content the endpoint wrote, which, unlike
+// the request, the user didn't write: so it only masks a whole token (a
+// secret "12345" leaves "123456" and "a12345" alone) and skips short secrets.
+// It also masks the forms an echo commonly takes: JSON-escaped and
+// URL-encoded.
+func responseMasker(secrets []string) func(string) string {
+	seen := map[string]bool{}
+	var list []string
+	add := func(v string) {
+		if len(v) >= minEchoSecret && !seen[v] {
+			seen[v] = true
+			list = append(list, v)
+		}
+	}
+	for _, sec := range secrets {
+		if len(sec) < minEchoSecret {
+			continue
+		}
+		add(sec)
+		add(url.QueryEscape(sec))
+		add(url.PathEscape(sec))
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(sec)
+		plain := strings.TrimSuffix(strings.TrimSuffix(b.String(), "\n"), "\"")[1:]
+		add(plain)
+		add(strings.ReplaceAll(plain, "/", `\/`)) // JSON from PHP and others
+		if j, err := json.Marshal(sec); err == nil {
+			add(string(j[1 : len(j)-1]))
+		}
+	}
+	sort.Slice(list, func(i, j int) bool { return len(list[i]) > len(list[j]) })
+	return func(s string) string {
+		for _, sec := range list {
+			s = replaceToken(s, sec, "••••••••")
+		}
+		return s
+	}
+}
+
+// replaceToken replaces each occurrence of tok in s that isn't part of a
+// longer word: where tok starts (ends) with a letter, digit or _, the byte
+// before (after) it must not be one.
+func replaceToken(s, tok, with string) string {
+	if !strings.Contains(s, tok) {
+		return s
+	}
+	headWord, tailWord := isWordByte(tok[0]), isWordByte(tok[len(tok)-1])
+	var b strings.Builder
+	last := 0
+	for i := 0; ; {
+		k := strings.Index(s[i:], tok)
+		if k < 0 {
+			break
+		}
+		at, end := i+k, i+k+len(tok)
+		if (headWord && at > 0 && isWordByte(s[at-1])) || (tailWord && end < len(s) && isWordByte(s[end])) {
+			i = at + 1
+			continue
+		}
+		b.WriteString(s[last:at])
+		b.WriteString(with)
+		last, i = end, end
+	}
+	if last == 0 {
+		return s
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
+func isWordByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 func redactor(secrets []string) func(string) string {

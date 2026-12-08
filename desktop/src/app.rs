@@ -28,6 +28,7 @@ use crate::local::{self, Auth, Kv, LocalResponse, LocalStore, RequestDoc};
 use crate::oauth;
 use crate::settings::{Settings, normalize_server_url};
 
+pub mod already_open;
 mod console;
 mod design;
 mod extras;
@@ -41,6 +42,12 @@ mod updater;
 use style::px;
 use style::*;
 pub use style::{ThemePref, apply_theme, load_fonts};
+
+/// The smallest window the app allows (main.rs). Layout tests check the
+/// screens fit it. Note: design/redesign/ux.md asks for 1180 (tokens.rs
+/// `WINDOW_MIN_W`); the app has always allowed 960.
+pub const MIN_WINDOW_W: f32 = 960.;
+pub const MIN_WINDOW_H: f32 = 600.;
 
 actions!(
     requara,
@@ -81,7 +88,12 @@ mod update_check_tests {
 }
 
 /// Sets the UI zoom (percent), saves it and redraws every window.
+///
+/// Not while Return to stable runs or the data folder is closed.
 pub fn set_zoom(percent: u32, cx: &mut App) {
+    if crate::writes::closed() {
+        return;
+    }
     let v = style::set_zoom_percent(percent);
     Settings::update_or_log(|s| s.zoom = (v != 100).then_some(v));
     style::apply_brand(cx);
@@ -94,7 +106,12 @@ pub fn init_zoom(cx: &mut App) {
     cx.on_action(|_: &ZoomIn, cx| set_zoom(style::zoom_percent() + 10, cx));
     cx.on_action(|_: &ZoomOut, cx| set_zoom(style::zoom_percent().saturating_sub(10), cx));
     cx.on_action(|_: &ZoomReset, cx| set_zoom(100, cx));
-    cx.on_action(|_: &Quit, cx| cx.quit());
+    // Not while Return to stable runs: it restarts the app itself.
+    cx.on_action(|_: &Quit, cx| {
+        if !crate::writes::returning() {
+            cx.quit();
+        }
+    });
     cx.set_menus(vec![
         gpui_kit::Menu {
             name: "Requara".into(),
@@ -262,6 +279,8 @@ enum Dialog {
     Update,
     /// Settings › Preferences (see `preferences.rs`).
     Preferences,
+    /// Settings › Return to stable: the warning and the progress.
+    Return,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1007,6 +1026,16 @@ impl RequaraApp {
         let extras = extras::Extras::new(&mut subs, window, cx);
         let transfer = transfer::Transfer::new(&mut subs, window, cx);
         let updater = updater::Updater::new(&settings, cx);
+        for (row, handle) in [&updater.reveal_focus, &updater.back_focus]
+            .into_iter()
+            .enumerate()
+        {
+            subs.push(
+                cx.on_focus(handle, window, move |this: &mut Self, window, cx| {
+                    this.reveal_pref_row(row, window, cx)
+                }),
+            );
+        }
         let mut this = Self {
             settings,
             view: View::Requests,
@@ -1374,6 +1403,35 @@ impl RequaraApp {
             }
             Some(_) => self.sign_in = SignIn::Server,
             None => {}
+        }
+        // Open an environment by name and, after REQUARA_SHOT_ENV_EDIT_AFTER
+        // seconds, save a "key=value" edit to it.
+        if let Some(name) = var("REQUARA_SHOT_ENV") {
+            let edit = var("REQUARA_SHOT_ENV_EDIT").and_then(|e| {
+                e.split_once('=')
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+            });
+            let after = var("REQUARA_SHOT_ENV_EDIT_AFTER")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            self.pages.shot_env = Some(pages::ShotEnv {
+                name,
+                edit,
+                go: false,
+                waiting_logged: false,
+            });
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(after))
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(s) = &mut this.pages.shot_env {
+                        s.go = true;
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
         }
         if var("REQUARA_SHOT_SEND").is_some() {
             match var("REQUARA_SHOT_OPEN") {
@@ -1880,6 +1938,9 @@ impl RequaraApp {
     }
 
     fn set_theme(&mut self, pref: ThemePref, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::writes::closed() {
+            return;
+        }
         self.theme = pref;
         self.menu = None;
         let theme = Some(pref.key().to_string());
@@ -4676,7 +4737,7 @@ impl RequaraApp {
                 div()
                     .p_3()
                     .rounded_md()
-                    .bg(rgb(0xFAAD14).opacity(0.12))
+                    .bg(rgb(tok().warn).opacity(0.12))
                     .text_sm()
                     .child(s)
             }))
@@ -4880,6 +4941,8 @@ impl Render for RequaraApp {
         self.after_transfer(window, cx);
         self.after_import(cx);
         self.update_focus(window, cx);
+        self.hold_for_return(cx);
+        self.back_focus(window, cx);
         #[cfg(feature = "screenshot")]
         if std::mem::take(&mut self.shot_editor) {
             self.shot_apply_editor(window);
@@ -4915,6 +4978,12 @@ impl Render for RequaraApp {
                     if let Ok(k) = Keystroke::parse("f13") {
                         window.dispatch_keystroke(k, cx);
                     }
+                }
+                d if d.starts_with("preferences-onbeta")
+                    || d.starts_with("return-")
+                    || d == "preferences-returned" =>
+                {
+                    self.shot_beta_safety(d, window, cx);
                 }
                 "preferences-beta" => {
                     // In memory only: screenshot mode writes no settings.
@@ -5075,7 +5144,9 @@ impl Render for RequaraApp {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &SaveRequest, _, cx| {
-                if this.view == View::Requests {
+                // Nothing is saved (or marked saved) while Return to stable
+                // runs or the data folder is closed.
+                if this.view == View::Requests && !crate::writes::closed() {
                     this.save_active(cx);
                 }
             }))
@@ -5402,7 +5473,7 @@ mod tests {
     }
 
     /// Starts the app as `main` does, with `saved` as this computer's requests.
-    fn open(
+    pub(super) fn open(
         saved: Vec<RequestDoc>,
         cx: &mut TestAppContext,
     ) -> (Entity<RequaraApp>, VisualTestContext) {
@@ -5425,7 +5496,7 @@ mod tests {
     }
 
     /// Lets finished work land and draws a frame, as the window would.
-    fn frame(cx: &mut VisualTestContext) {
+    pub(super) fn frame(cx: &mut VisualTestContext) {
         cx.run_until_parked();
         cx.update(|window, cx| window.render_frame(cx));
         cx.run_until_parked();
@@ -6415,7 +6486,8 @@ mod tests {
     }
 
     /// At the default window size and at the smallest one the app allows (main.rs).
-    const WINDOW_SIZES: [(f32, f32); 2] = [(1440., 900.), (960., 600.)];
+    const WINDOW_SIZES: [(f32, f32); 2] =
+        [(1440., 900.), (super::MIN_WINDOW_W, super::MIN_WINDOW_H)];
 
     #[gpui::test]
     fn a_long_workspace_menu_stays_in_the_window_and_scrolls_to_every_workspace(

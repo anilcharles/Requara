@@ -1,6 +1,6 @@
 [package]
 name = "requara-desktop"
-version = "0.1.5"
+version = "0.1.6-beta.1"
 edition = "2024"
 description = "Requara desktop: the enterprise client for Requara servers, built with GPUI"
 publish = false
@@ -26,6 +26,12 @@ base64 = "0.22"
 url = "2"
 jiff = "1"
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }
+
+# Bringing the open copy forward when a second one starts (main.rs).
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "NSRunningApplication"] }
+# Only a process with this app's bundle id is brought forward.
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSString"] }
 
 [dev-dependencies]
 # GPUI's headless test app (`#[gpui_kit::test]`, `TestAppContext`) for the view tests.

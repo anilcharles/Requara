@@ -68,7 +68,7 @@ pub const DARK: Tokens = Tokens {
     accent: hex(0x3D8BFF),
     accent_hover: hex(0x5AA0FF),
     accent_press: hex(0x3580E6),
-    on_accent: hex(0x0B0B0C),
+    on_accent: hex(0xFFFFFF),
     accent_text: hex(0x8DB8FF),
     focus: hex(0x3D8BFF),
     ok: hex(0x4ADE80),
@@ -103,10 +103,10 @@ pub const LIGHT: Tokens = Tokens {
     accent: hex(0x3D8BFF),
     accent_hover: hex(0x5AA0FF),
     accent_press: hex(0x3580E6),
-    on_accent: hex(0x0B0B0C),
+    on_accent: hex(0xFFFFFF),
     accent_text: hex(0x1D4ED8),
     focus: hex(0x1D4ED8),
-    ok: hex(0x166534),
+    ok: hex(0x15803D),
     warn: hex(0x92400E),
     err: hex(0xB91C1C),
     m_get: hex(0x15803D),
@@ -140,13 +140,12 @@ pub fn state_hover(dark: bool) -> Hsla {
 }
 
 /// Text of a success tag (the web's `<Tag color="success">`, `--rq-ok` in
-/// `tokens.css`). In light the web uses #15803D, not this file's `ok`
-/// (#166534), so the tag has its own value until the two are reconciled.
+/// `tokens.css`).
 pub fn tag_ok(dark: bool) -> Hsla {
     if dark {
         rgb(DARK.ok).into()
     } else {
-        rgb(0x15803D).into()
+        rgb(LIGHT.ok).into()
     }
 }
 

@@ -198,6 +198,7 @@ func (s *Server) createAPI(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.auditWrite(r, p, "api.created", "api", id, in.Name)
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
@@ -352,6 +353,7 @@ func (s *Server) importAPI(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.auditWrite(r, p, "api.imported", "api", id, name)
 	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "name": name, "operations": len(spec.Operations(doc))})
 }
 
@@ -415,6 +417,8 @@ func (s *Server) updateOperation(w http.ResponseWriter, r *http.Request) {
 	if newKey != in.Key {
 		_, _ = s.db.Exec(r.Context(), `UPDATE requests SET operation_key=$3, method=$4 WHERE api_id=$1 AND operation_key=$2`, a.ID, in.Key, newKey, newMethod)
 	}
+	s.audit(r.Context(), r, p, auditEntry{Action: "api.operation_updated", TargetType: "api", TargetID: a.ID, TargetLabel: a.Name,
+		WorkspaceID: a.WorkspaceID, Details: map[string]any{"operation": newKey}})
 	writeJSON(w, http.StatusOK, map[string]string{"key": newKey})
 }
 
@@ -548,6 +552,7 @@ func (s *Server) discardAPI(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusBadRequest, "Nothing published yet, so there's nothing to go back to")
 		return
 	}
+	s.auditWrite(r, p, "api.discarded", "api", a.ID, a.Name)
 	w.WriteHeader(http.StatusNoContent)
 }
 

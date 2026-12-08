@@ -5,9 +5,11 @@ name: Roll back stable
 #
 #   - ghcr.io/<owner>/<repo>:latest is pointed at the image X.Y.Z;
 #   - server-vX.Y.Z becomes the Latest release;
-#   - desktop: the update check offers the newest desktop release that is not a
-#     pre-release, so newer stable desktop releases are marked pre-release
-#     (kept, not deleted; mark them stable again to undo).
+#   - the update check (desktop) and the stable website offer the newest stable
+#     release that is not a pre-release, so newer stable server and desktop
+#     releases are marked pre-release (kept, not deleted; mark them stable again
+#     to undo);
+#   - the stable website is rebuilt by pages.yml (dispatched below).
 # Nothing is deleted. Runs in the "production" environment: the owner approves.
 on:
   workflow_dispatch:
@@ -60,7 +62,7 @@ jobs:
           docker buildx imagetools create -t "$image:latest" "$image:$VERSION"
           docker buildx imagetools inspect "$image:latest"
           gh release edit "server-v$VERSION" -R "$REPO" --latest
-      - name: Hide newer stable desktop releases from the update check
+      - name: Hide newer stable releases from the update check and the stable website
         env:
           VERSION: ${{ inputs.version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -68,12 +70,28 @@ jobs:
         run: |
           set -euo pipefail
           gh release list -R "$REPO" --limit 100 --exclude-drafts --exclude-pre-releases --json tagName -q '.[].tagName' \
-            | { grep -E '^desktop-v[0-9]+\.[0-9]+\.[0-9]+$' || true; } \
+            | { grep -E '^(server|desktop)-v[0-9]+\.[0-9]+\.[0-9]+$' || true; } \
             | while read -r tag; do
-                v="${tag#desktop-v}"
+                v="${tag#*-v}"
                 newest=$(printf '%s\n%s\n' "$v" "$VERSION" | sort -V | tail -1)
                 if [ "$v" != "$VERSION" ] && [ "$newest" = "$v" ]; then
                   echo "Marking $tag pre-release"
                   gh release edit "$tag" -R "$REPO" --prerelease --latest=false
                 fi
               done
+
+  # Rebuilds the stable website so /Requara/ shows the version rolled back to.
+  # Dispatches pages.yml (GITHUB_TOKEN events don't start workflows). Runs in
+  # "production" like the rollback itself.
+  pages:
+    needs: rollback
+    runs-on: [self-hosted, speklo]
+    environment: production
+    permissions:
+      actions: write # gh workflow run pages.yml
+    steps:
+      - name: Rebuild the websites (the stable site shows the rolled-back version)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml -R "$REPO" --ref main

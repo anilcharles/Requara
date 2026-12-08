@@ -16,7 +16,9 @@ const mcpMask = "••••••••"
 // writeJSONFor writes v like writeJSON, but for a call through MCP it first
 // replaces every secret value of the workspace, wherever it appears: request
 // and response headers, bodies, logs, cookies, errors. What is stored and what
-// the web UI gets are unchanged. If the secrets can't be read, the MCP caller
+// the web UI gets are not touched here; the runner already masks the secrets
+// a send used, for every client (issue #363). MCP additionally masks every
+// secret of the workspace, including ones the send didn't use. If the secrets can't be read, the MCP caller
 // gets an error rather than an unredacted answer.
 func (s *Server) writeJSONFor(w http.ResponseWriter, r *http.Request, p *Principal, status int, v any) {
 	if p.Client != "mcp" {
