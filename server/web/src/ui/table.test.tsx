@@ -1,0 +1,31 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { Table } from "./kit";
+import css from "./ui.css?raw";
+
+// jsdom has no layout: these guard the class and the rule the 32 px rows depend on. The heights
+// are measured in a browser (#465).
+function rule(selector: string) {
+  const at = css.indexOf(`${selector} {`);
+  return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+}
+
+const columns = [{ title: "URL", dataIndex: "url" }];
+const rows = [{ key: "1", url: "https://example.test" }];
+
+describe("Table sizes", () => {
+  it('size "md" is the spec table: 32 px header and rows', () => {
+    const { container } = render(<Table columns={columns} dataSource={rows} size="md" />);
+    expect(container.querySelector("table")!.classList.contains("rq-table--md")).toBe(true);
+    expect(screen.getByRole("columnheader", { name: "URL" })).toBeTruthy();
+    expect(rule(".rq-table--md th")).toContain("height: 32px");
+    expect(rule(".rq-table--md th")).toContain("font-weight: 500");
+    expect(rule(".rq-table--md td")).toContain("height: 32px");
+    expect(rule(".rq-table--md td")).toContain("padding: 0 12px");
+  });
+
+  it('Ant\'s old size "middle" keeps the default rows', () => {
+    const { container } = render(<Table columns={columns} dataSource={rows} size="middle" />);
+    expect(container.querySelector("table")!.className).toBe("rq-table");
+  });
+});
