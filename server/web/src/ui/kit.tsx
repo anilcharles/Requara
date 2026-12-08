@@ -787,7 +787,7 @@ export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText =
     </Dialog.Root>
   );
 }
-export function Drawer({ open, title, onClose, width = 480, children, loading, extra }: { [k: string]: any }) {
+export function Drawer({ open, title, onClose, width = 480, children, loading, extra, styles }: { [k: string]: any }) {
   return (
     <Dialog.Root open={!!open} onOpenChange={(o) => !o && onClose?.()}>
       <Dialog.Portal>
@@ -802,7 +802,8 @@ export function Drawer({ open, title, onClose, width = 480, children, loading, e
               </button>
             </Dialog.Close>
           </div>
-          <div style={{ flex: 1, overflow: "auto", padding: 20 }}>{loading ? <Skeleton paragraph={{ rows: 6 }} /> : children}</div>
+          {/* minHeight 0 lets a flex body (styles.body) give its child the drawer's full height. */}
+          <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 20, ...styles?.body }}>{loading ? <Skeleton paragraph={{ rows: 6 }} /> : children}</div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

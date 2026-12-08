@@ -300,6 +300,7 @@ a { color: var(--rq-var); }
   border: 0; border-radius: 5px; background: transparent; color: var(--rq-mute); cursor: pointer; vertical-align: middle; flex-shrink: 0;
 }
 .rq-copy:hover, .rq-clear:hover { background: var(--rq-hover); color: var(--rq-text); }
+.rq-copy:focus-visible, .rq-clear:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
 
 /* inputs with prefix/suffix */
 .rq-affix {
