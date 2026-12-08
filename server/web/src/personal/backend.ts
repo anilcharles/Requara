@@ -891,6 +891,67 @@ const routes: Route[] = [
       return listVariables(id);
     },
   ],
+  // Changes single variables, as the server's PATCH does (its comment in
+  // server/api/internal/api/environments.go has the rules): remove, then
+  // rename, then set/secrets/script, then enabled.
+  [
+    "PATCH",
+    /^\/api\/environments\/([^/]+)\/variables$/,
+    (c, id) => {
+      if (!db.get("environments", id)) fail(404, "Environment not found");
+      const b = c.body ?? {};
+      const changes: { key: string; value: string; kind: VarRow["kind"] }[] = [];
+      const seen = new Set<string>();
+      for (const [field, kind] of [["set", "default"], ["secrets", "secret"], ["script", "script"]] as const) {
+        for (const [k, v] of Object.entries((b[field] ?? {}) as Record<string, string>)) {
+          const key = k.trim();
+          if (!key) fail(400, "A variable needs a key");
+          if (seen.has(key)) fail(400, `Variable ${key} appears twice`);
+          seen.add(key);
+          changes.push({ key, value: String(v ?? ""), kind });
+        }
+      }
+      const renames: [string, string][] = [];
+      const from = new Set<string>();
+      const to = new Map<string, string>();
+      for (const [k, v] of Object.entries((b.rename ?? {}) as Record<string, string>)) {
+        const a = k.trim(),
+          z = String(v ?? "").trim();
+        if (!a || !z) fail(400, "A variable needs a key");
+        if (a === z) continue;
+        if (from.has(a)) fail(400, `Variable ${a} appears twice`);
+        if (to.has(z)) fail(409, `Variables ${to.get(z)} and ${a} can't both be renamed to ${z}`);
+        from.add(a);
+        to.set(z, a);
+        renames.push([a, z]);
+      }
+      const remove = new Set(((b.remove ?? []) as unknown[]).map(String));
+      const vars = new Map(db.all<VarRow>("variables").filter((v) => v.envId === id && !remove.has(v.key)).map((v) => [v.key, v]));
+      // Everything is checked before anything is written, so a 400 or 409 changes nothing.
+      const apply = renames.filter(([a]) => vars.has(a));
+      const away = new Set(apply.map(([a]) => a));
+      for (const [, z] of apply) if (vars.has(z) && !away.has(z)) fail(409, `A variable named ${z} already exists`);
+      const after = new Map(vars);
+      for (const [a] of apply) after.delete(a);
+      for (const [a, z] of apply) after.set(z, { ...vars.get(a)!, key: z });
+      for (const ch of changes) if (ch.kind === "secret" && !ch.value && after.get(ch.key)?.kind !== "secret") fail(400, `Give the secret ${ch.key} a value`);
+      let sort = Math.max(-1, ...[...after.values()].map((v) => v.sort));
+      for (const ch of changes) {
+        if (ch.kind === "secret" && !ch.value) continue; // an existing secret stays
+        const cur = after.get(ch.key);
+        after.set(ch.key, cur ? { ...cur, value: ch.value, kind: ch.kind } : { id: newId(), envId: id, key: ch.key, value: ch.value, kind: ch.kind, enabled: true, sort: ++sort });
+      }
+      for (const [k, on] of Object.entries((b.enabled ?? {}) as Record<string, boolean>)) {
+        const cur = after.get(k.trim());
+        if (cur) after.set(cur.key, { ...cur, enabled: !!on });
+      }
+      db.all<VarRow>("variables")
+        .filter((v) => v.envId === id)
+        .forEach((v) => db.del("variables", v.id));
+      after.forEach((v) => db.put("variables", v));
+      return listVariables(id);
+    },
+  ],
 
   // --- history ---
   [

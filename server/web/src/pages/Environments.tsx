@@ -3,16 +3,23 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Input, Modal, Select, Space, Spin, Tag, theme, Typography } from "../ui/kit";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { get, post, put, type Variable } from "../api";
+import { ApiError, get, patch, post, type Variable } from "../api";
 import { Dot, mono, PageHeader } from "../components/bits";
 import { useEnvironments, useMe } from "../shell/session";
-
-type Row = Variable & { keep?: boolean; newValue?: string };
+import { isEmptyPatch, type Row, variablesPatch } from "./variablesPatch";
 
 const toRows = (vars: Variable[]): Row[] => vars.map((v) => ({ ...v, keep: v.kind === "secret" && v.hasValue }));
-const changed = (rows: Row[], vars: Variable[] | undefined) =>
+const changed = (rows: Row[], vars: Variable[]) =>
   JSON.stringify(rows.map(({ id: _id, hasValue: _h, ...r }) => r)) !==
-  JSON.stringify((vars ?? []).map((v) => ({ key: v.key, value: v.value, kind: v.kind, enabled: v.enabled, keep: v.kind === "secret" && v.hasValue })));
+  JSON.stringify(vars.map((v) => ({ key: v.key, value: v.value, kind: v.kind, enabled: v.enabled, keep: v.kind === "secret" && v.hasValue })));
+
+// Sends only what differs from base. With nothing to send it re-reads the list rather than
+// returning base, so the caller never writes a stale list into the query cache.
+export const saveVariables = (envId: string, base: Variable[], rows: Row[]) => {
+  const body = variablesPatch(base, rows);
+  if (isEmptyPatch(body)) return get<Variable[]>(`/api/environments/${envId}/variables`);
+  return patch<Variable[]>(`/api/environments/${envId}/variables`, body);
+};
 
 export default function Environments() {
   const { envId } = useParams();
@@ -56,31 +63,30 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
   const me = useMe();
   const vars = useQuery({ queryKey: ["variables", envId], queryFn: () => get<Variable[]>(`/api/environments/${envId}/variables`) });
   const [rows, setRows] = useState<Row[] | null>(null);
+  // The list the rows were loaded from: saving sends only what differs from it.
+  const base = useRef<Variable[]>([]);
+  const load = (v: Variable[]) => {
+    base.current = v;
+    setRows(toRows(v));
+  };
   // Refetches (e.g. a script set a variable during Send) refresh the table only if you have no unsaved edits.
-  const lastServer = useRef<Variable[] | undefined>(undefined);
   useEffect(() => {
-    if (!vars.data) return;
-    const prev = lastServer.current;
-    setRows((cur) => (cur === null || !changed(cur, prev) ? toRows(vars.data!) : cur));
-    lastServer.current = vars.data;
+    if (vars.data && (rows === null || !changed(rows, base.current))) load(vars.data);
   }, [vars.data]);
   const save = useMutation({
-    mutationFn: () =>
-      put<Variable[]>(
-        `/api/environments/${envId}/variables`,
-        rows!.filter((r) => r.key.trim()).map((r) => ({ key: r.key, value: r.kind === "secret" ? (r.newValue ?? "") : r.value, kind: r.kind, enabled: r.enabled, keep: r.kind === "secret" && r.keep && !r.newValue })),
-      ),
+    mutationFn: () => saveVariables(envId, base.current, rows!),
     onSuccess: (v) => {
-      setRows(toRows(v));
+      load(v);
       qc.setQueryData(["variables", envId], v);
       qc.invalidateQueries({ queryKey: ["environments"] });
       message.success("Variables saved");
     },
-    onError: (e: Error) => message.error(e.message),
+    // A 409 is a rename onto a name someone else has since taken; your edits stay on screen.
+    onError: (e: Error) => message.error(e instanceof ApiError && e.status === 409 ? `${e.message}. Someone may have added it meanwhile: choose another name and save again.` : e.message),
   });
   if (!rows) return <Spin />;
   const canEdit = !!me.data?.canEdit;
-  const dirty = changed(rows, vars.data);
+  const dirty = changed(rows, base.current);
   const set = (i: number, p: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const all = [...rows, { key: "", value: "", kind: "default", enabled: true } as Row];
   const grid = "44px 200px 1fr 140px 40px";
