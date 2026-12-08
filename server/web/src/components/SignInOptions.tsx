@@ -1,5 +1,5 @@
 import { Alert, Button, Modal, Skeleton, Typography } from "../ui/kit";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type Provider = { id: string; name: string; type: string; product?: string; productName?: string };
 export type Providers = { org: string; providers: Provider[] };
@@ -66,8 +66,13 @@ function via(p: Provider): string {
 }
 
 /** One button per sign-in option the backend has configured. */
-export default function SignInOptions({ redirect, error: initialError = "" }: { redirect: string; error?: string }) {
+export default function SignInOptions({ redirect, error: initialError = "", autoFocus = false }: { redirect: string; error?: string; autoFocus?: boolean }) {
   const { data, error } = useProviders();
+  const list = useRef<HTMLDivElement>(null);
+  // In the dialog, start on the first option as soon as it exists (never on the close button).
+  useEffect(() => {
+    if (autoFocus && data?.providers.length) list.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [autoFocus, data]);
   const [shown, setShown] = useState(initialError);
   const [going, setGoing] = useState("");
   const go = (p: Provider) => {
@@ -78,7 +83,7 @@ export default function SignInOptions({ redirect, error: initialError = "" }: { 
     <>
       {(shown || error) && <Alert type="error" showIcon message={shown || error} closable onClose={() => setShown("")} style={{ marginBottom: 16 }} />}
       {!data && !error && <Skeleton active paragraph={{ rows: 2 }} title={false} />}
-      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <div ref={list} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {data?.providers.map((p) => (
           <Button key={p.id} size="large" block icon={<ProviderMark p={p} />} loading={going === p.id} disabled={!!going && going !== p.id} onClick={() => go(p)} style={{ height: via(p) ? 52 : undefined }}>
             <span style={{ display: "inline-flex", flexDirection: "column", alignItems: "flex-start", lineHeight: 1.2 }}>
@@ -102,9 +107,16 @@ export default function SignInOptions({ redirect, error: initialError = "" }: { 
 export function SignInModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { data } = useProviders();
   return (
-    <Modal open={open} onCancel={onClose} footer={null} width={420} title={data?.org ? `Sign in to ${data.org}` : "Sign in to your organization"} destroyOnHidden>
+    <Modal open={open} onCancel={onClose} footer={null} width={420} title={data?.org ? `Sign in to ${data.org}` : "Sign in to your organization"}
+      destroyOnHidden
+      // Keep focus in the dialog itself until the first option is there; SignInOptions moves it there.
+      onOpenAutoFocus={(e) => {
+        e.preventDefault();
+        (e.currentTarget as HTMLElement | null)?.focus();
+      }}
+    >
       <div style={{ paddingTop: 8 }}>
-        <SignInOptions redirect={location.pathname + location.search} />
+        <SignInOptions redirect={location.pathname + location.search} autoFocus />
       </div>
     </Modal>
   );

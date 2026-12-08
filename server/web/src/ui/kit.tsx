@@ -743,7 +743,7 @@ export function Tabs({ items = [], activeKey, defaultActiveKey, onChange, size, 
 
 // ===== Overlays: Modal, Drawer, Popconfirm =====
 
-export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText = "Cancel", okButtonProps, cancelButtonProps, confirmLoading, width = 520, footer, children, afterOpenChange, styles, closable = true, style }: { open?: boolean; title?: ReactNode; onCancel?: () => void; onOk?: () => unknown; okText?: ReactNode; cancelText?: ReactNode; okButtonProps?: { disabled?: boolean; danger?: boolean; loading?: boolean }; confirmLoading?: boolean; width?: number | string; footer?: ReactNode; children?: ReactNode; afterOpenChange?: (open: boolean) => void; styles?: { body?: CSSProperties; content?: CSSProperties }; closable?: boolean; style?: CSSProperties; destroyOnHidden?: boolean; centered?: boolean; maskClosable?: boolean; cancelButtonProps?: { style?: CSSProperties } }) {
+export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText = "Cancel", okButtonProps, cancelButtonProps, confirmLoading, width = 520, footer, children, afterOpenChange, styles, closable = true, style, onOpenAutoFocus }: { onOpenAutoFocus?: (e: Event) => void; open?: boolean; title?: ReactNode; onCancel?: () => void; onOk?: () => unknown; okText?: ReactNode; cancelText?: ReactNode; okButtonProps?: { disabled?: boolean; danger?: boolean; loading?: boolean }; confirmLoading?: boolean; width?: number | string; footer?: ReactNode; children?: ReactNode; afterOpenChange?: (open: boolean) => void; styles?: { body?: CSSProperties; content?: CSSProperties }; closable?: boolean; style?: CSSProperties; destroyOnHidden?: boolean; centered?: boolean; maskClosable?: boolean; cancelButtonProps?: { style?: CSSProperties } }) {
   useEffect(() => {
     afterOpenChange?.(!!open);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -752,7 +752,7 @@ export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText =
     <Dialog.Root open={!!open} onOpenChange={(o) => !o && onCancel?.()}>
       <Dialog.Portal>
         <Dialog.Overlay className="rq-overlay" />
-        <Dialog.Content className="rq-dialog" style={{ width: `min(${px(width)}, calc(100vw - 32px))`, ...(style?.top !== undefined ? { top: px(style.top as any) } : {}), ...styles?.content }} aria-describedby={undefined}>
+        <Dialog.Content className="rq-dialog" style={{ width: `min(${px(width)}, calc(100vw - 32px))`, ...(style?.top !== undefined ? { top: px(style.top as any) } : {}), ...styles?.content }} aria-describedby={undefined} onOpenAutoFocus={onOpenAutoFocus}>
           {title || closable ? (
             <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
               <Dialog.Title style={{ flex: 1, margin: 0, fontSize: 15, fontWeight: 600 }}>{title ?? ""}</Dialog.Title>
