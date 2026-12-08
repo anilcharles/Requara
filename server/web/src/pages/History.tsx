@@ -59,8 +59,9 @@ export default function History() {
           </Button>
         }
       />
-      <Space style={{ marginBottom: 16 }} wrap>
-        <Input prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />} placeholder="Filter by URL or status" allowClear style={{ width: 320 }} value={q} onChange={(e) => setQ(e.target.value)} />
+      {/* One row down to 1024 px: the search gives up width (320 down to 200) before anything wraps. */}
+      <Space style={{ display: "flex", marginBottom: 16 }} wrap>
+        <Input prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />} placeholder="Filter by URL or status" allowClear style={{ flex: "1 1 200px", minWidth: 200, maxWidth: 320 }} value={q} onChange={(e) => setQ(e.target.value)} />
         <Select value={method} onChange={setMethod} style={{ width: 140 }} options={[{ value: "", label: "All methods" }, ...["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].map((m) => ({ value: m, label: m }))]} />
         <Select value={status} onChange={setStatus} style={{ width: 140 }} options={[{ value: "", label: "All statuses" }, { value: "2xx", label: "2xx" }, { value: "3xx", label: "3xx" }, { value: "4xx", label: "4xx" }, { value: "5xx", label: "5xx" }, { value: "error", label: "Failed to send" }]} />
         <Select value={env} onChange={setEnv} style={{ width: 160 }} options={[{ value: "", label: "All environments" }, ...(envs.data?.items.filter((e) => !e.isGlobal).map((e) => ({ value: e.name, label: e.name })) ?? [])]} />
@@ -70,21 +71,23 @@ export default function History() {
         loading={list.isLoading}
         dataSource={rows}
         pagination={false}
-        showHeader={false}
+        size="md"
         locale={{ emptyText: "Nothing sent yet. Requests you send show up here." }}
         onRow={(r) => (r.header ? {} : { onClick: () => setOpen(r.id), style: { cursor: "pointer" } })}
         columns={[
           {
+            title: "Time",
             render: (_, r) =>
               r.header ? { children: <Typography.Text strong style={{ fontSize: 13 }}>{r.header}</Typography.Text>, props: { colSpan: 6 } } : <Typography.Text type="secondary" style={{ fontVariantNumeric: "tabular-nums" }}>{dayjs(r.createdAt).format("HH:mm")}</Typography.Text>,
             width: 72,
             onCell: (r) => (r.header ? { colSpan: 6, style: { background: token.colorFillQuaternary } } : {}),
           },
-          { width: 72, render: (_, r) => <Method method={r.method} width="auto" />, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
-          { render: (_, r) => <span style={{ ...mono, fontSize: 13, wordBreak: "break-all" }}>{r.url}</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
-          { width: 110, render: (_, r) => (r.status ? <StatusTag status={r.status} /> : <Typography.Text type="danger" style={{ fontSize: 13 }}>{r.error.slice(0, 40)}</Typography.Text>), onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
-          { width: 90, align: "right", render: (_, r) => <span style={{ fontVariantNumeric: "tabular-nums" }}>{r.durationMs} ms</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
-          { width: 120, align: "right", render: (_, r) => <Typography.Text type="secondary">{r.envName}</Typography.Text>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          { title: "Method", width: 72, render: (_, r) => <Method method={r.method} width="auto" />, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          // code-sm (12 / 16), one line: a long URL ends in an ellipsis and shows whole on hover.
+          { title: "URL", ellipsis: true, render: (_, r) => <span title={r.url} style={{ ...mono, fontSize: 12, lineHeight: "16px" }}>{r.url}</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          { title: "Status", width: 110, ellipsis: true, render: (_, r) => (r.status ? <StatusTag status={r.status} /> : <Typography.Text type="danger" style={{ fontSize: 13 }} title={r.error}>{r.error.slice(0, 40)}</Typography.Text>), onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          { title: "Duration", width: 90, align: "right", render: (_, r) => <span style={{ fontVariantNumeric: "tabular-nums" }}>{r.durationMs} ms</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          { title: "Environment", width: 120, align: "right", render: (_, r) => <Typography.Text type="secondary">{r.envName}</Typography.Text>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
         ]}
       />
       <Drawer
