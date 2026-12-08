@@ -596,6 +596,39 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 .rq-menu[data-fade-top] { --rq-fade-top: 24px; }
 .rq-menu[data-fade-bottom] { --rq-fade-bottom: 24px; }
 @media (prefers-reduced-motion: reduce) { .rq-menu { transition: none; } }
+
+/* Settings › AI assistants: MCP access setup (design/proposals/2026-12-06-settings-mcp-beta.md) */
+.rq-newtag { font-size: 11px; font-weight: 600; line-height: 16px; padding: 1px 6px; border-radius: 4px; background: var(--rq-accent-tag); color: var(--rq-accent-text); }
+.rq-mcp-spin { width: 14px; height: 14px; box-sizing: border-box; border: 2px solid var(--rq-line2); border-top-color: var(--rq-accent); border-radius: 50%; animation: rq-spin .8s linear infinite; flex: none; }
+@media (prefers-reduced-motion: reduce) { .rq-mcp-spin { animation: none; } }
+.rq-mcp-setup { padding: 16px 24px 20px; border-top: 1px solid var(--rq-line); background: var(--rq-raise); border-radius: 0 0 10px 10px; }
+.rq-mcp-step { display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 10px; margin-bottom: 16px; }
+.rq-mcp-step:last-child { margin-bottom: 0; }
+.rq-mcp-num { width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 1px solid var(--rq-line2); display: grid; place-items: center; font-size: 12px; font-weight: 600; color: var(--rq-dim); }
+.rq-mcp-num--done { background: var(--rq-accent-tag); border-color: transparent; color: var(--rq-accent-text); }
+.rq-mcp-st { font-weight: 500; margin-bottom: 6px; }
+.rq-mcp-muted { color: var(--rq-text-muted); font-size: 13px; }
+.rq-mcp-muted code, .rq-mcp-scopes code { font-family: "JetBrains Mono Variable", ui-monospace, Menlo, monospace; font-size: 12px; }
+.rq-mcp-scopes { display: grid; grid-template-columns: repeat(2, minmax(170px, 220px)); gap: 6px 16px; margin: 8px 0 12px; }
+.rq-mcp-scopes .rq-checkline { font-size: 13px; }
+.rq-mcp-scopes .rq-check { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--rq-control-line); background-color: transparent; }
+.rq-mcp-scopes .rq-check:checked { border-color: var(--rq-accent); background-color: var(--rq-accent); }
+.rq-mcp-form { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.rq-mcp-form .rq-affix, .rq-mcp-form .rq-select { height: 28px; border: 1px solid var(--rq-control-line); border-radius: 6px; background: var(--rq-field); padding: 0 8px; }
+.rq-mcp-form .rq-select { min-width: 0; width: auto; }
+.rq-mcp-form .rq-affix:focus-within, .rq-mcp-form .rq-select:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
+.rq-mcp-cmd { display: flex; align-items: flex-start; gap: 8px; background: var(--rq-canvas); border: 1px solid var(--rq-line2); border-radius: 8px; padding: 8px 8px 8px 12px; }
+.rq-mcp-cmd code { flex: 1; min-width: 0; font-family: "JetBrains Mono Variable", ui-monospace, Menlo, monospace; font-size: 12.5px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--rq-dim); }
+.rq-mcp-cmd code b { font-weight: 400; color: var(--rq-accent-text); }
+.rq-mcp-msg { display: flex; gap: 8px; align-items: flex-start; padding: 8px 12px; border-radius: 8px; font-size: 13px; margin-top: 10px; color: var(--rq-text); }
+.rq-mcp-msg b { flex: none; }
+.rq-mcp-msg--warn { background: var(--rq-warn-soft); }
+.rq-mcp-msg--warn b { color: var(--rq-warn); }
+.rq-mcp-msg--err { background: var(--rq-err-soft); }
+.rq-mcp-msg--err b { color: var(--rq-err); }
+.rq-mcp-err { color: var(--rq-err); font-size: 13px; margin-top: 4px; }
+.rq-mcp a, .rq-mcp-link { color: var(--rq-accent-text); }
+.rq-mcp a:focus-visible, .rq-mcp-link:focus-visible, .rq-mcp .rq-check:focus-visible, .rq-mcp .rq-switch:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
 /* Tab strip overflow (#421): fade the side that has tabs beyond the edge. */
 @property --rq-fade-left { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --rq-fade-right { syntax: "<length>"; inherits: false; initial-value: 0px; }
