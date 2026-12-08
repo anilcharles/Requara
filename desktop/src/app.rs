@@ -3939,8 +3939,18 @@ impl RequaraApp {
         // Where it lives, then its name as a title · Examples · Code · Save
         let place = if is_local {
             // As the tree: a request outside any folder sits right under its collection.
+            // The tree shows a "Requests" level for them only when the
+            // collection also has folders.
             let (api, folder) = self.ws.path_of(&e.id);
-            if folder.is_empty() {
+            let has_folders = self
+                .ws
+                .collections
+                .iter()
+                .find(|c| c.requests.iter().any(|r| r.id == e.id))
+                .is_some_and(|c| !c.folders.is_empty());
+            if folder.is_empty() && has_folders {
+                format!("{api}  /  Requests")
+            } else if folder.is_empty() {
                 api
             } else {
                 format!("{api}  /  {folder}")
