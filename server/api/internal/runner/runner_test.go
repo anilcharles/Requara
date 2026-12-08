@@ -470,6 +470,43 @@ func TestSendMasksSecretsEchoedInTheResponse(t *testing.T) {
 	}
 }
 
+// Issue #404: a secret echoed in a Set-Cookie is masked in the Cookies list
+// shown to the user, as in the Headers; JarCookies keeps the real value, so
+// the jar sends it again.
+func TestSendMasksSecretsEchoedInCookies(t *testing.T) {
+	const sec = "cookie-secret-value-1"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if v := r.URL.Query().Get("set"); v != "" {
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: v, Path: "/"})
+		}
+		_, _ = w.Write([]byte(r.Header.Get("Cookie")))
+	}))
+	defer srv.Close()
+	run := &Runner{AllowPrivateNetwork: true}
+	res := run.Send(context.Background(), Spec{
+		Method:     "GET",
+		URL:        srv.URL + "/?set={{k}}",
+		PostScript: `test("real cookie", () => expect(res.headers["set-cookie"]).toContain("` + sec + `"));`,
+	}, map[string]string{"k": sec}, []string{sec})
+	if res.Error != "" || len(res.Tests) != 1 || !res.Tests[0].Pass {
+		t.Fatalf("err=%q tests=%+v", res.Error, res.Tests)
+	}
+	if len(res.Cookies) != 1 || res.Cookies[0].Value != "••••••••" {
+		t.Fatalf("cookies shown: %+v", res.Cookies)
+	}
+	if b, _ := json.Marshal(res); strings.Contains(string(b), sec) {
+		t.Fatalf("secret in result: %s", b)
+	}
+	if len(res.JarCookies) != 1 || res.JarCookies[0].Value != sec || res.JarCookies[0].Name != "session" {
+		t.Fatalf("jar cookies: %+v", res.JarCookies)
+	}
+	// The next send, with the jar, sends the real cookie.
+	res = run.Send(context.Background(), Spec{Method: "GET", URL: srv.URL + "/x", Cookies: res.JarCookies}, nil, nil)
+	if res.Body != "session="+sec {
+		t.Fatalf("cookie sent: %q %s", res.Body, res.Error)
+	}
+}
+
 // A response is the endpoint's content, not the user's: masking must not
 // corrupt it where a secret only looks like part of it.
 func TestResponseMaskerLeavesLegitimateContentAlone(t *testing.T) {

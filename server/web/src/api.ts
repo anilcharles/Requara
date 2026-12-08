@@ -16,6 +16,32 @@ const WORKSPACE_KEY = "requara.workspace";
 /** Whether someone is signed in to the organization (known after /api/me). */
 let signedIn: boolean | undefined;
 export const isSignedIn = () => signedIn === true;
+/** /api/me last failed because the server couldn't be reached, and My workspace took over. */
+let offline = false;
+export const serverOffline = () => offline;
+/** The /api/me retry in flight, so overlapping calls share it instead of asking twice. */
+let retrying: Promise<boolean> | undefined;
+/**
+ * Asks /api/me again after an outage; true once the server answers and the person is signed in.
+ * Any answer below 500 means the server is back (offline clears); only a 5xx or a network error keeps it.
+ */
+export function retryServer(): Promise<boolean> {
+  if (!offline) return Promise.resolve(false);
+  retrying ??= (async () => {
+    try {
+      await serverApi("/api/me");
+      signedIn = true;
+      offline = false;
+      return true;
+    } catch (e) {
+      if (e instanceof ApiError && e.status < 500) offline = false; // back, but not signed in
+      return false;
+    } finally {
+      retrying = undefined;
+    }
+  })();
+  return retrying;
+}
 export const selectedWorkspace = () => localStorage.getItem(WORKSPACE_KEY) ?? "";
 /** The personal workspace is active: signed out, or picked in the switcher. */
 export const personalActive = () => signedIn === false || selectedWorkspace() === PERSONAL_ID;
@@ -57,6 +83,7 @@ async function me(): Promise<unknown> {
   try {
     const m = await serverApi<Record<string, unknown>>("/api/me");
     signedIn = true;
+    offline = false;
     if (selectedWorkspace() === PERSONAL_ID || !m.workspaceId) {
       if (!m.workspaceId) selectWorkspace(PERSONAL_ID);
       // Keep the person's own settings; the environment is the personal one.
@@ -67,6 +94,13 @@ async function me(): Promise<unknown> {
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
       signedIn = false;
+      return { ...PERSONAL_ME, workspaceId: PERSONAL_ID, prefs: await loadPrefs() };
+    }
+    // The server can't be reached (a network error or a 5xx). My workspace lives in this
+    // browser, so someone who picked it keeps working; a team workspace still needs the server.
+    if (selectedWorkspace() === PERSONAL_ID && !(e instanceof ApiError && e.status < 500)) {
+      signedIn = false;
+      offline = true;
       return { ...PERSONAL_ME, workspaceId: PERSONAL_ID, prefs: await loadPrefs() };
     }
     throw e;
@@ -113,7 +147,7 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   }
   if (personalActive() && path === "/api/me/preferences" && method === "PATCH") return (await preferences(init.json as Record<string, unknown>)) as T;
   if (personalActive() && path.startsWith("/api/") && !serverOnly(path) && !(signedIn && path === "/api/workspaces")) {
-    const { status, data } = await handle(method, path, init.json ?? init.body);
+    const { status, data } = await handle(method, path, init.json ?? init.body, init.signal ?? undefined);
     if (status >= 400) throw new ApiError(status, (data as { error?: string })?.error ?? "Something went wrong");
     return data as T;
   }
