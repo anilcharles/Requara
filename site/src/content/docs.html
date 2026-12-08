@@ -8,6 +8,8 @@
           <a href="#d-intro" aria-current="true">Introduction</a><a href="#d-install">Install</a><a href="#d-first">First request</a>
           <h5>API client</h5>
           <a href="#d-env">Environments and variables</a><a href="#d-auth">Auth</a><a href="#d-coll">Collections and scripts</a><a href="#d-import">Import and export</a><a href="#d-runner">Runner, monitors and CLI</a>
+          <h5>AI assistants</h5>
+          <a href="#d-mcp">Claude Code (MCP)</a>
           <h5>Desktop app</h5>
           <a href="#d-desktop">Install and connect</a>
           <h5>Self-hosting</h5>
@@ -72,6 +74,37 @@
         <ul><li><b>Collection Runner</b> sends a collection in order, for any number of iterations, with CSV or JSON data files whose columns become variables.</li><li><b>Monitors</b> run a collection on the server on a schedule (every 5 minutes to every week) and email you when a test fails. Needs SMTP.</li><li><b>requara-cli</b> runs collections in CI, like Newman, and exits with 1 when a test fails.</li></ul>
         <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l">REQUARA_URL=https://requara.example.com REQUARA_API_KEY=rk_live_… \</span><span class="l">  <span class="k">requara-cli</span> run <span class="s">"Users API"</span> --env Staging --data users.csv \</span><span class="l">  --reporter junit --out results.xml</span></pre></div>
         <p>The API key needs the <code>collections:read</code> and <code>runs:write</code> scopes. <b>requara-agent</b> lets My workspace in the browser reach localhost and APIs without CORS: run it, then paste its token in Preferences → Local agent.</p>
+
+        <h2 id="d-mcp">Use Requara from Claude Code (MCP)</h2>
+        <p><code>requara-cli mcp</code> is a Model Context Protocol server. Add it to Claude Code, or another MCP client, and Claude can read and change your collections, folders, requests and environments, send saved requests, run collections and read History in your team workspace, as you, with an API key you create for it. Sending and running need a key with <code>runs:write</code> (see Scopes).</p>
+        <h3>Set it up</h3>
+        <ol><li>Get <code>requara-cli</code>: build it with <code>go build ./cmd/requara-cli</code> in <code>server/api</code> of the <a href="https://github.com/anilcharles/Requara">repository</a>, and put it on your <code>PATH</code>.</li><li>In Requara, open Settings › Preferences and turn on <b>MCP access</b> in the AI assistants card. It is off by default, for each person.</li><li>Under <b>Create an API key for it</b>, pick the scopes, a name and an expiry (90 days unless you change it), then choose Create key.</li><li>Copy the command from <b>Run this in a terminal</b>. Settings fills in your server and the new key; the key is shown only once.</li></ol>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">claude mcp add</span> requara -- <span class="k">requara-cli</span> mcp \</span><span class="l">  --server https://requara.example.com --key rk_live_…</span></pre></div>
+        <p>Add <code>--workspace &lt;id&gt;</code> to use another workspace than your current one. <code>--server</code> and <code>--key</code> can also come from <code>REQUARA_URL</code> and <code>REQUARA_API_KEY</code>.</p>
+        <h3>Scopes</h3>
+        <p>The key's scopes decide what Claude may do. A call outside them is refused by the server.</p>
+        <table><thead><tr><th>Scope</th><th>Lets Claude</th></tr></thead><tbody>
+          <tr><td><code>collections:read</code></td><td>List collections, folders and requests, and read a request. Also lists and reads environments and reads History. Ticked by default.</td></tr>
+          <tr><td><code>collections:write</code></td><td>Create, rename and delete collections, folders and requests. Also creates, changes and deletes environments and sets their variables. Off by default.</td></tr>
+          <tr><td><code>environments:read</code></td><td>List and read environments. Ticked by default.</td></tr>
+          <tr><td><code>environments:write</code></td><td>Create, change and delete environments and set their variables. Off by default.</td></tr>
+          <tr><td><code>history:read</code></td><td>Read History. Ticked by default.</td></tr>
+          <tr><td><code>runs:write</code></td><td>Send requests and run collections. Not in the AI assistants card: add it to a key you create under Settings › API keys.</td></tr>
+        </tbody></table>
+        <p><code>environments:read</code>, <code>environments:write</code> and <code>history:read</code> only narrow a key that has neither <code>collections:read</code> nor <code>collections:write</code>.</p>
+        <h3>Tools</h3>
+        <table><thead><tr><th>Area</th><th>Tools</th></tr></thead><tbody>
+          <tr><td>Collections</td><td><code>list_collections</code>, <code>create_collection</code>, <code>rename_collection</code>, <code>delete_collection</code></td></tr>
+          <tr><td>Folders</td><td><code>list_folders</code>, <code>rename_folder</code>, <code>delete_folder</code></td></tr>
+          <tr><td>Requests</td><td><code>get_request</code>, <code>create_request</code>, <code>update_request</code>, <code>delete_request</code></td></tr>
+          <tr><td>Send and run</td><td><code>send_request</code>, <code>run_collection</code></td></tr>
+          <tr><td>Environments</td><td><code>list_environments</code>, <code>get_environment</code>, <code>create_environment</code>, <code>update_environment</code>, <code>delete_environment</code>, <code>set_environment_variables</code></td></tr>
+          <tr><td>History</td><td><code>list_history</code> (the latest 200), <code>get_history</code></td></tr>
+        </tbody></table>
+        <h3>Security</h3>
+        <ul><li>While MCP access is off, the server refuses every call that comes through <code>requara-cli mcp</code>, whatever the key's scopes.</li><li>Every change Claude makes is recorded in the audit log as you, marked MCP.</li><li>Secret variables are shown by name only, never their value. In sent requests, responses and History, every secret value of the workspace is replaced by <code>••••••••</code> (secrets shorter than 4 characters are not masked).</li><li>Turning MCP access off doesn't revoke keys: they keep working for other uses until you revoke them in Settings › API keys.</li></ul>
+        <h3>Not covered</h3>
+        <ul><li><b>My workspace</b> (the web app without signing in): its data stays in your browser, so there is no server for Claude to reach.</li><li>The <b>desktop app used alone</b> (local mode): its data stays on your computer. Connect the app to your server to share the team workspaces Claude works in.</li></ul>
 
         <h2 id="d-desktop">Desktop app: install and connect</h2>
         <p>The desktop app is a full API client without a server; your work stays on your computer. To collaborate, connect it to your team's server:</p>
