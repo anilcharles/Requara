@@ -36,7 +36,7 @@ a:hover{text-decoration-color:currentColor}
 
 /* type */
 .kicker{font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
-.display{font-family:var(--display);font-weight:600;letter-spacing:-.035em;line-height:1.04}
+.display{font-family:var(--display);font-weight:600;letter-spacing:-.025em;line-height:1.04}
 .lead{font-size:18px;line-height:1.55;color:var(--dim)}
 
 /* buttons: ink, not accent */
@@ -240,7 +240,7 @@ table.cat{grid-column:1/-1;width:100%;border-collapse:collapse;margin-top:48px;f
 .sheet{position:fixed;inset:0;z-index:30;background:var(--frame);padding:10px 20px;display:flex;flex-direction:column}
 .sheet .mbtn{display:block;align-self:flex-end}
 .sheet nav{margin-top:24px;border-top:1px solid var(--rule)}
-.sheet a{display:block;padding:18px 0;border-bottom:1px solid var(--line);font:400 24px var(--display);color:var(--text);text-decoration:none}
+.sheet a{display:block;padding:18px 0;border-bottom:1px solid var(--line);font:500 24px/1.2 var(--sans);letter-spacing:-.01em;color:var(--text);text-decoration:none}
 @media (max-width:720px){
   .g{padding:0 20px;grid-template-columns:minmax(0,1fr)}
   .g>*{grid-column:1/-1!important;grid-row:auto!important}
@@ -250,6 +250,7 @@ table.cat{grid-column:1/-1;width:100%;border-collapse:collapse;margin-top:48px;f
   .vh{padding:40px 0 64px}.vh .hc,.vh .stage{grid-column:1/-1}.vh .stage{margin:40px -60px 0 0}
   .win{transform:rotateY(-8deg) rotateX(3deg)}.win .bar{height:24px}.win .bar span{display:none}
   .vh h1{font-size:40px}.vh p{font-size:16px}
+  .display{letter-spacing:-.02em}
   .lead{font-size:16px}
   .anat{padding:56px 0 64px}.anat .txt h2{font-size:34px}
   .spec li code{white-space:normal;overflow-wrap:anywhere}
