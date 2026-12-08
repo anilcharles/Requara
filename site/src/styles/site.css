@@ -8,8 +8,7 @@
   --text:#0b0b0e;--dim:#2e2e35;--mute:#5a5a63;--accent:#3d8bff;--atext:#1d4ed8;--focus:#1d4ed8;--ok:#15803d;--err:#b91c1c;
   --soft:rgba(61,139,255,.10);color-scheme:light}
 :root{--ease:cubic-bezier(.2,.8,.2,1);--t-fast:150ms;--t:240ms;--t-slow:600ms;
-  --sans:"Plus Jakarta Sans",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;--display:"Newsreader",Georgia,serif}
-[data-face="sans"]{--display:"Plus Jakarta Sans",system-ui,sans-serif}
+  --sans:"Plus Jakarta Sans",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;--display:var(--sans)}
 *{box-sizing:border-box;margin:0;padding:0}
 body{background:var(--frame);color:var(--text);font:400 15px/1.6 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:clip;transition:background-color var(--t) var(--ease),color var(--t) var(--ease)}
 html.theming *{transition:background-color var(--t) var(--ease),border-color var(--t) var(--ease),color var(--t) var(--ease)!important}
@@ -37,8 +36,7 @@ a:hover{text-decoration-color:currentColor}
 
 /* type */
 .kicker{font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
-.display{font-family:var(--display);font-weight:400;letter-spacing:-.02em;line-height:1.04}
-[data-face="sans"] .display{font-weight:600;letter-spacing:-.035em}
+.display{font-family:var(--display);font-weight:600;letter-spacing:-.035em;line-height:1.04}
 .lead{font-size:18px;line-height:1.55;color:var(--dim)}
 
 /* buttons: ink, not accent */
@@ -158,8 +156,7 @@ figcaption b{font-weight:500;color:var(--text);white-space:nowrap}
 .picked{grid-column:1/-1;margin-top:48px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:24px;align-items:center;padding:28px 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule)}
 .picked .k{grid-column:1/3}
 .picked .p{grid-column:3/8}
-.picked .p strong{display:block;font-family:var(--display);font-weight:400;font-size:30px;letter-spacing:-.01em;line-height:1.1}
-[data-face="sans"] .picked .p strong{font-weight:600;font-size:26px}
+.picked .p strong{display:block;font-family:var(--display);font-weight:600;font-size:26px;letter-spacing:-.01em;line-height:1.1}
 .picked .p span{font:400 12px var(--mono);color:var(--mute)}
 .picked .act{grid-column:8/13;justify-self:end}
 table.cat{grid-column:1/-1;width:100%;border-collapse:collapse;margin-top:48px;font-size:14px}
