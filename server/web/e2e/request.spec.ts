@@ -1,5 +1,5 @@
 // A request from start to finish: create it, send it, read the response, save it.
-import { addRow, editorText, expect, nameBox, newRequest, openApp, openRequestTab, openResponseTab, responsePane, save, savedChip, send, TARGET, test, treeRequest, urlBox } from "./support/app";
+import { addRow, editorText, expect, nameBox, newRequest, openApp, openRequestTab, openResponseTab, pickMethod, responsePane, save, savedChip, send, TARGET, test, treeRequest, urlBox } from "./support/app";
 
 test("create a request, send it and see the response's status, body and headers", async ({ page, target }) => {
   target.respond("GET", "/v1/users", { headers: { "x-ratelimit-remaining": "59" }, json: { data: [{ id: "usr_8f2k", name: "Ada Lovelace" }], total: 1 } });
@@ -86,15 +86,13 @@ test("an unsaved method change shows in the tab and the sidebar at once, and bac
   await expect(row.locator(".rq-mlabel")).toHaveText("POST");
 
   // Back to the saved method: no unsaved change, GET everywhere.
-  await page.getByRole("button", { name: "Method POST" }).click();
-  await page.getByRole("menuitem", { name: "GET", exact: true }).click();
+  await pickMethod(page, "GET");
   await urlBox(page).fill("");
   await expect(tab.locator(".rq-mlabel")).toHaveText("GET");
   await expect(row.locator(".rq-mlabel")).toHaveText("GET");
 
   // Saved as DELETE, it stays DEL after the draft is gone.
-  await page.getByRole("button", { name: "Method GET" }).click();
-  await page.getByRole("menuitem", { name: "DELETE", exact: true }).click();
+  await pickMethod(page, "DELETE");
   await expect(row.locator(".rq-mlabel")).toHaveText("DEL");
   await save(page);
   await expect(savedChip(page)).toHaveText("Saved");

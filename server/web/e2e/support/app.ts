@@ -111,11 +111,21 @@ export async function newRequest(page: Page, r: { name: string; method?: string;
   await expect(page).not.toHaveURL(before);
   await expect(nameBox(page)).toHaveValue("Untitled request");
   await nameBox(page).fill(r.name);
-  if (r.method && r.method !== "GET") {
-    await page.getByRole("button", { name: /^Method / }).click();
-    await page.getByRole("menuitem", { name: r.method, exact: true }).click();
-  }
+  if (r.method && r.method !== "GET") await pickMethod(page, r.method);
   await urlBox(page).fill(r.url);
+}
+
+/**
+ * Picks a method from the method menu and waits until the menu has finished closing: it is gone
+ * and focus is back on the method button. Radix keeps a closing menu mounted for a moment and
+ * moves focus back to its trigger after that, so a step that starts sooner (opening the menu
+ * again, on a busy CI machine) can land while the old menu is still closing and be lost (#408).
+ */
+export async function pickMethod(page: Page, method: string) {
+  await page.getByRole("button", { name: /^Method / }).click();
+  await page.getByRole("menuitem", { name: method, exact: true }).click();
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: `Method ${method}`, exact: true })).toBeFocused();
 }
 
 export async function openRequestTab(page: Page, name: "Params" | "Headers" | "Body" | "Auth" | "Scripts") {

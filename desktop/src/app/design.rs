@@ -576,7 +576,7 @@ impl RequaraApp {
                 .child(text)
         };
         let state_tag = if pending > 0 {
-            tag("Unpublished changes".into(), rgb(0xD48806).into())
+            tag("Unpublished changes".into(), rgb(tok().warn).into())
         } else if !version.is_empty() {
             tag(format!("Published {version}"), rgb(0x389E0D).into())
         } else {
@@ -697,7 +697,7 @@ impl RequaraApp {
                         }))),
                 )
             })
-            .children(d.just_published.clone().map(|v| banner(format!("{api_name} {v} is live. Docs are updated and subscribers were emailed."), rgb(0x52C41A).into())))
+            .children(d.just_published.clone().map(|v| banner(format!("{api_name} {v} is live. Docs are updated and subscribers were emailed."), rgb(tok().ok).into())))
             .children(match &d.save {
                 SaveState::Failed(e) => Some(banner(e.clone(), danger)),
                 _ => None,
@@ -848,7 +848,7 @@ impl RequaraApp {
             let type_color: Hsla = if f.kind == "object" {
                 rgb(tok().accent_text).into()
             } else {
-                rgb(0x4096FF).into()
+                rgb(tok().accent_hover).into()
             };
             h_flex()
                 .px_4()
@@ -857,7 +857,7 @@ impl RequaraApp {
                 .border_b_1()
                 .border_color(border)
                 .when(f.is_new, |el| {
-                    el.bg(Hsla::from(rgb(0x52C41A)).opacity(0.08))
+                    el.bg(Hsla::from(rgb(tok().ok)).opacity(0.08))
                 })
                 .child(
                     h_flex()
@@ -1086,7 +1086,7 @@ impl RequaraApp {
                         .map(|w| {
                             let color: Hsla = match w.severity.as_str() {
                                 "error" => rgb(0xFF4D4F).into(),
-                                "warn" => rgb(0xFAAD14).into(),
+                                "warn" => rgb(tok().warn).into(),
                                 _ => rgb(0xBFBFBF).into(),
                             };
                             h_flex()
@@ -1132,7 +1132,7 @@ impl RequaraApp {
             };
             card()
                 .child(card_title("Style guide".into()).child(if count > 0 {
-                    tag(format!("{count} warnings"), rgb(0xD48806).into())
+                    tag(format!("{count} warnings"), rgb(tok().warn).into())
                 } else {
                     tag("Passing".into(), rgb(0x389E0D).into())
                 }))
@@ -1215,7 +1215,7 @@ impl RequaraApp {
                         } else {
                             (
                                 "Non-breaking. Safe to ship as a minor version.".into(),
-                                rgb(0x52C41A).into(),
+                                rgb(tok().ok).into(),
                             )
                         };
                         el.child(
@@ -1534,7 +1534,7 @@ impl RequaraApp {
                         .mb_5()
                         .p_3()
                         .rounded_md()
-                        .bg(rgb(0xFAAD14).opacity(0.12))
+                        .bg(rgb(tok().warn).opacity(0.12))
                         .text_sm()
                         .child("Preview of unpublished changes. Readers see the last published version."),
                 )
@@ -1637,8 +1637,12 @@ impl RequaraApp {
                             div()
                                 .id(SharedString::from(format!("{title}-{tab}")))
                                 .text_sm()
-                                .text_color(if on { rgb(0x4096FF) } else { rgb(0x8C8C8C) })
-                                .hover(|el| el.text_color(rgb(0x4096FF)))
+                                .text_color(if on {
+                                    rgb(tok().accent_hover)
+                                } else {
+                                    rgb(tok().text_muted)
+                                })
+                                .hover(|el| el.text_color(rgb(tok().accent_hover)))
                                 .child(tab)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if is_lang {
@@ -1711,7 +1715,7 @@ fn status_code_tag(status: &str) -> impl IntoElement {
     let color: Hsla = if status.starts_with('2') {
         rgb(0x389E0D)
     } else if status.starts_with('4') {
-        rgb(0xD48806)
+        rgb(tok().warn)
     } else {
         rgb(0xCF1322)
     }
