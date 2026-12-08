@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -25,10 +26,27 @@ type auditEntry struct {
 	TargetLabel string
 	WorkspaceID string
 	Details     map[string]any
+	// sideRecord marks a row written along the way (a script's variable
+	// changes during a send or run) that doesn't stand for the call itself:
+	// it doesn't stop auditMCP writing the call's own row.
+	sideRecord bool
 }
+
+// auditedKey marks, in an MCP call's context, that the handler wrote the
+// call's own audit row (see auditMCP).
+type auditedKey struct{}
 
 // audit records an event. It never fails the request: a write error is logged.
 func (s *Server) audit(ctx context.Context, r *http.Request, p *Principal, e auditEntry) {
+	if !e.sideRecord {
+		if done, ok := ctx.Value(auditedKey{}).(*atomic.Bool); ok {
+			done.Store(true)
+		} else if r != nil {
+			if done, ok := r.Context().Value(auditedKey{}).(*atomic.Bool); ok {
+				done.Store(true)
+			}
+		}
+	}
 	if e.Outcome == "" {
 		e.Outcome = "success"
 	}

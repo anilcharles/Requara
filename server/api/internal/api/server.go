@@ -15,6 +15,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/anilcharles/requara/server/api/internal/auth"
@@ -426,33 +427,82 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 	})
 }
 
-// auditMCP runs a change made through MCP and records it in the audit log
-// as the key's user, marked as coming through MCP.
+// auditMCP runs a change made through MCP. The handler's own audit row
+// (request.updated, environment.created, monitor.run, …) is the record,
+// marked with client=mcp. When the handler wrote none, this writes one row
+// with the general action name instead: always for a send or a collection
+// run (whose only handler rows, if any, are the variables its scripts set),
+// and for any write that failed. A write that succeeded without a row of
+// its own (deleting a missing id, changing preferences) adds none, as for
+// any other client.
 func (s *Server) auditMCP(w http.ResponseWriter, r *http.Request, p *Principal, next http.Handler) {
+	audited := new(atomic.Bool)
+	r = r.WithContext(context.WithValue(r.Context(), auditedKey{}, audited))
 	ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 	next.ServeHTTP(ww, r)
+	if audited.Load() {
+		return
+	}
 	status := ww.Status()
 	if status == 0 {
 		status = http.StatusOK
 	}
-	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/api/"), "/"), "/")
-	target, id := strings.TrimSuffix(parts[0], "s"), ""
-	if len(parts) > 1 {
-		id = parts[1]
-	}
-	verb := map[string]string{http.MethodPost: "create", http.MethodPut: "update", http.MethodPatch: "update", http.MethodDelete: "delete"}[r.Method]
-	if last := parts[len(parts)-1]; len(parts) > 2 && (last == "send" || last == "run") {
-		verb = last
-	}
+	action, targetType, id, call := mcpAction(r.Method, r.URL.Path, p)
 	outcome := "success"
 	if status >= 400 {
 		outcome = "failure"
+	} else if !call {
+		return
 	}
 	s.audit(r.Context(), r, p, auditEntry{
-		Action: "mcp." + target + "." + verb, Outcome: outcome,
-		TargetType: target, TargetID: id, WorkspaceID: p.WorkspaceID,
+		Action: action, Outcome: outcome,
+		TargetType: targetType, TargetID: id, WorkspaceID: p.WorkspaceID,
 		Details: map[string]any{"client": "mcp", "method": r.Method, "path": r.URL.Path, "status": status},
 	})
+}
+
+// mcpAction names the audit row for an MCP call to path, with the names the
+// handlers use (request.sent, collection.imported,
+// environment.variables_changed, …). call is true for a send or a run, which
+// is audited even when it succeeds without a handler row.
+func mcpAction(method, path string, p *Principal) (action, targetType, id string, call bool) {
+	parts := strings.Split(strings.Trim(strings.TrimPrefix(path, "/api/"), "/"), "/")
+	if parts[0] == "me" {
+		// /me/preferences, /me/keys/{id}, /me/sessions/{id}: the person's own
+		// account.
+		what := "preferences"
+		if len(parts) > 1 {
+			what = parts[1]
+		}
+		return "account." + what + "_changed", "user", p.UserID, false
+	}
+	targetType = strings.TrimSuffix(parts[0], "s")
+	verb := map[string]string{http.MethodPost: "created", http.MethodPut: "updated", http.MethodPatch: "updated", http.MethodDelete: "deleted"}[method]
+	if len(parts) == 2 && parts[1] == "import" {
+		return targetType + ".imported", targetType, "", false
+	}
+	if len(parts) > 1 {
+		id = parts[1]
+	}
+	if len(parts) > 2 {
+		switch parts[2] {
+		case "send":
+			return targetType + ".sent", targetType, id, true
+		case "run":
+			return targetType + ".run", targetType, id, true
+		case "variables":
+			return targetType + ".variables_changed", targetType, id, false
+		case "examples":
+			return "example.created", "example", "", false
+		case "publish":
+			return targetType + ".published", targetType, id, false
+		case "discard":
+			return targetType + ".discarded", targetType, id, false
+		case "operation":
+			return targetType + ".operation_updated", targetType, id, false
+		}
+	}
+	return targetType + "." + verb, targetType, id, false
 }
 
 // adminOnly lets in instance admins (named in REQUARA_ADMIN_EMAILS) with

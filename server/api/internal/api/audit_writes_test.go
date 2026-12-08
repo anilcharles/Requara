@@ -49,8 +49,34 @@ func TestWritesAreAudited(t *testing.T) {
 	if n := w.count(`SELECT count(*) FROM audit_events WHERE action='request.created' AND target_id=$1 AND details->>'client'='mcp' AND details->>'apiKeyId'=$2`, d.ID, keyID); n != 1 {
 		t.Errorf("mcp request.created audit events = %d, want 1", n)
 	}
-	if n := w.count(`SELECT count(*) FROM audit_events WHERE action='mcp.request.create' AND details->>'client'='mcp'`); n != 1 {
-		t.Errorf("mcp.request.create audit events = %d, want 1", n)
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE target_id=$1`, d.ID); n != 1 {
+		t.Errorf("audit events for one MCP create = %d, want 1", n)
+	}
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE action LIKE 'mcp.%'`); n != 0 {
+		t.Errorf("mcp.* audit events = %d, want 0", n)
+	}
+
+	// MCP update and delete: one general row each.
+	want(t, w.call(token, "PATCH", "/api/collections/"+w.collection, map[string]any{"name": "Via MCP"}, "X-Requara-Client: mcp"), http.StatusNoContent)
+	want(t, w.call(token, "DELETE", "/api/requests/"+d.ID, nil, "X-Requara-Client: mcp"), http.StatusNoContent)
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE target_id=$1 AND details->>'client'='mcp'`, w.collection); n != 1 {
+		t.Errorf("audit events for one MCP rename = %d, want 1", n)
+	}
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE target_id=$1`, d.ID); n != 2 {
+		t.Errorf("audit events for the MCP request after create and delete = %d, want 2", n)
+	}
+
+	// An MCP delete that changes nothing adds no row, as for any client.
+	before = w.count(`SELECT count(*) FROM audit_events`)
+	want(t, w.call(token, "DELETE", "/api/requests/00000000-0000-0000-0000-000000000000", nil, "X-Requara-Client: mcp"), http.StatusNoContent)
+	if after := w.count(`SELECT count(*) FROM audit_events`); after != before {
+		t.Errorf("an MCP no-op delete added %d audit rows", after-before)
+	}
+
+	// An MCP write that fails gets one general row with outcome failure.
+	want(t, w.call(token, "PATCH", "/api/collections/00000000-0000-0000-0000-000000000000", map[string]any{"name": "X"}, "X-Requara-Client: mcp"), http.StatusNotFound)
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE action='collection.updated' AND outcome='failure' AND target_id='00000000-0000-0000-0000-000000000000' AND details->>'client'='mcp'`); n != 1 {
+		t.Errorf("failed MCP write audit rows = %d, want 1", n)
 	}
 }
 

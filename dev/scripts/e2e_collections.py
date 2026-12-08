@@ -9,7 +9,7 @@ dev/scripts/e2e-server.sh starts one) and internet access from it
 ends, also when it fails part-way.
 
     python3 dev/scripts/e2e_collections.py [http://localhost:8080] [path/to/requara-cli]"""
-import atexit, base64, json, os, subprocess, sys, tempfile, time
+import atexit, base64, collections, json, os, subprocess, sys, tempfile, time
 sys.path.insert(0, os.path.dirname(__file__))
 src = open(os.path.join(os.path.dirname(__file__), "e2e_admin.py")).read().split("# ---------------------------------------------------------------------------")[0]
 ns = {"__file__": __file__}
@@ -227,11 +227,23 @@ if CLI:
     err, _ = m.call("delete_folder", collection=col["id"], folder="MCP2")
     assert not err
     api("GET", f"/api/requests/{made_req['id']}", expect=404)
-    _, audit = b.api("GET", "/api/admin/audit?action=mcp.&limit=200", expect=200)
+    _, audit = b.api("GET", "/api/admin/audit?actor=alex&limit=500", expect=200)
     events = audit["items"] if isinstance(audit, dict) else audit
-    actions = {e["action"] for e in events if e.get("details", {}).get("client") == "mcp" and e["workspaceId"] == ws["id"]}
-    assert {"mcp.request.create", "mcp.request.update", "mcp.request.delete", "mcp.environment.create", "mcp.environment.delete"} <= actions, actions
-    ok("changes are in the audit log as alex, marked MCP")
+    counts = collections.Counter((e["action"], e["targetId"]) for e in events
+                                 if e.get("details", {}).get("client") == "mcp" and e["workspaceId"] == ws["id"]
+                                 and e["targetId"] in (made_req["id"], envd["id"]))
+    # One row per call: update_request and rename_folder each update the
+    # request, and set_environment_variables ran twice.
+    assert counts == {
+        ("request.created", made_req["id"]): 1, ("request.updated", made_req["id"]): 2,
+        ("request.sent", made_req["id"]): 1, ("request.deleted", made_req["id"]): 1,
+        ("environment.created", envd["id"]): 1, ("environment.variables_changed", envd["id"]): 2,
+        ("environment.deleted", envd["id"]): 1,
+    }, counts
+    _, old = b.api("GET", "/api/admin/audit?action=mcp.&limit=500", expect=200)
+    old = old["items"] if isinstance(old, dict) else old
+    assert not [e for e in old if e["workspaceId"] == ws["id"]], old  # no mcp.* rows any more
+    ok("changes are in the audit log as alex, one general row each, marked MCP")
 
     b.api("PATCH", "/api/me/preferences", {"mcpAccess": False}, expect=200)
     err, text = m.call("list_environments")
