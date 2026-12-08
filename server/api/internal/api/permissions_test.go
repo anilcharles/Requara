@@ -486,6 +486,32 @@ func TestAPIKeyScopesAreIndependent(t *testing.T) {
 	}
 }
 
+// TestCreateKeyWithEachScope creates a key through the API with each scope on
+// its own, and checks the environment and History keys work for a call their
+// scope covers.
+func TestCreateKeyWithEachScope(t *testing.T) {
+	w := newWorld(t)
+	session := w.edith // a session token: keys are made from a signed-in session
+	newKey := func(scope string) string {
+		t.Helper()
+		var out struct {
+			Key    string
+			APIKey struct{ Scopes []string }
+		}
+		decode(t, w.call(session, "POST", "/api/me/keys", map[string]any{"name": "key " + scope, "scopes": []string{scope}}), http.StatusCreated, &out)
+		same(t, scope+" scopes", out.APIKey.Scopes, []string{scope})
+		return out.Key
+	}
+	for _, scope := range validScopes {
+		newKey(scope)
+	}
+	want(t, w.call(newKey("environments:read"), "GET", "/api/environments", nil), http.StatusOK)
+	want(t, w.call(newKey("environments:write"), "PATCH", "/api/environments/"+w.environment, map[string]any{"name": "Renamed by key"}), http.StatusNoContent)
+	want(t, w.call(newKey("history:read"), "GET", "/api/history", nil), http.StatusOK)
+
+	want(t, w.call(session, "POST", "/api/me/keys", map[string]any{"name": "bad", "scopes": []string{"environments:delete"}}), http.StatusBadRequest)
+}
+
 func TestKeyAllows(t *testing.T) {
 	cases := []struct {
 		scope        string

@@ -481,8 +481,9 @@ func (s *Server) adminOnly(next http.Handler) http.Handler {
 // environments need environments:read or environments:write, reading History
 // needs history:read (or metrics:read), and other reads and writes need
 // collections:read or collections:write. Each scope stands on its own:
-// collections:* gives no access to environments or History (#394; migration
-// 00006 gave existing keys the matching scopes).
+// collections:* gives no access to environments or to reading History;
+// clearing History (DELETE /api/history) falls through to collections:write
+// (#394; migration 00006 gave existing keys the matching scopes).
 func keyAllows(scopes []string, r *http.Request) bool {
 	if slices.Contains(scopes, "full access") {
 		return true

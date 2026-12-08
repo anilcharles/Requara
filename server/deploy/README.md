@@ -237,7 +237,7 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
 - **Monitors** run a collection on the server on a schedule (every 5 minutes to every week) and
   email the addresses you give when a test fails or a request errors (needs SMTP).
 - **requara-cli** runs collections in CI, like Newman: create an API key with
-  `collections:read` and `runs:write`, then
+  `collections:read`, `runs:write` and, to use `--env`, `environments:read`, then
 
   ```sh
   REQUARA_URL=https://requara.acme.com REQUARA_API_KEY=rk_live_… \
