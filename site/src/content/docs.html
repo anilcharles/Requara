@@ -144,6 +144,7 @@
         <div class="callout"><b>Keep openbao-keys safe.</b> Losing it makes the encrypted environment secrets unreadable.</div>
         <div class="code"><div class="code-h"><span>upgrade</span><button class="copy">Copy</button></div><pre><span class="l"><span class="c"># set REQUARA_VERSION in .env to the new release</span></span><span class="l"><span class="k">docker compose</span> pull &amp;&amp; <span class="k">docker compose</span> up -d</span></pre></div>
         <p>Database migrations run when the API starts.</p>
+        <div class="callout"><b>Upgrading from a bundle with the project name <code>requara</code>?</b> The bundle now uses its own Compose project, <code>requara-selfhost</code>, so a plain upgrade starts an empty install. Follow the <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#upgrading-from-a-bundle-with-the-project-name-requara">upgrade steps in server/deploy/README.md</a> to keep your data.</div>
       </article>
       <div class="dside">
         <div class="note"><b>One workspace</b>The desktop app and the web share team workspaces when the app is connected to your server.</div>
