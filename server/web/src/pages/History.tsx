@@ -94,7 +94,7 @@ export default function History() {
         extra={detail.data?.requestId && <Button onClick={() => nav(`/requests/${detail.data!.requestId}`)}>Open request</Button>}
         styles={{ body: { padding: 0, display: "flex", flexDirection: "column" } }}
       >
-        {detail.isLoading ? <Spin style={{ margin: 40 }} /> : detail.data && <div style={{ flex: 1, minHeight: 0 }}><ResponsePane result={detail.data.result} sending={false} onCancel={() => {}} /></div>}
+        {detail.isLoading ? <Spin style={{ margin: 40 }} /> : detail.data && <div style={{ flex: 1, minHeight: 0 }}><ResponsePane result={detail.data.result} sending={false} /></div>}
       </Drawer>
     </div>
   );

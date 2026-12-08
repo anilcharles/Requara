@@ -28,14 +28,17 @@ describe("ResponsePane while sending", () => {
 
   const pane = (sending: boolean, result: typeof ok | null = null) => (
     <Tooltip.Provider>
-      <ResponsePane result={result as never} sending={sending} onCancel={() => {}} />
+      <ResponsePane result={result as never} sending={sending} />
     </Tooltip.Provider>
   );
 
   it("ticks the elapsed time every 100 ms and stops when the response arrives", () => {
     const { rerender } = render(pane(true));
+    // Nothing shows for the first 150 ms (design/interaction.md section 6).
+    expect(screen.queryByText(/Sending…/)).toBeNull();
+    act(() => vi.advanceTimersByTime(150));
     expect(screen.getByText("Sending…")).toBeTruthy();
-    act(() => vi.advanceTimersByTime(1000));
+    act(() => vi.advanceTimersByTime(850));
     expect(screen.getByText("Sending… 1.0 s")).toBeTruthy();
     act(() => vi.advanceTimersByTime(2200));
     expect(screen.getByText("Sending… 3.2 s")).toBeTruthy();
@@ -52,7 +55,10 @@ describe("ResponsePane while sending", () => {
     act(() => vi.advanceTimersByTime(2000));
     rerender(pane(false));
     rerender(pane(true));
+    expect(screen.queryByText(/Sending…/)).toBeNull();
+    act(() => vi.advanceTimersByTime(150));
     expect(screen.getByText("Sending…")).toBeTruthy();
+    // Only the elapsed-time tick is left; the 150 ms wait has fired.
     expect(vi.getTimerCount()).toBe(1);
     unmount();
     expect(vi.getTimerCount()).toBe(0);

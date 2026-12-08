@@ -117,3 +117,9 @@
   --rq-accent-soft: rgba(61, 139, 255, 0.14);
   --rq-accent-hover-soft: var(--rq-accent-hover);
 }
+
+/* Motion (design/system.md, motion tokens). Theme-independent. */
+:root {
+  --rq-dur-1: 100ms; /* hover, press, colour, row background, menu exit */
+  --rq-spin-period: 800ms; /* spinner only, linear infinite */
+}

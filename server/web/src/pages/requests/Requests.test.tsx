@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { signedOutMe, stubFetch } from "../../test/helpers";
 
 // The request editor's send flow, signed out: the page, api.ts and the
@@ -123,20 +123,107 @@ describe("request editor: Send", () => {
     expect(sentToEngine()[0].spec.url).toBe("https://x.test/ping");
   });
 
-  it("shows Sending… with a Cancel button while it waits, and sends only once", async () => {
-    let finish!: (v: unknown) => void;
-    core.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
-    await open({ name: "Slow", url: "https://x.test/slow" });
-    fireEvent.click(sendButton());
-    expect(await responsePane().findByText("Sending…")).toBeTruthy();
-    expect(responsePane().getByRole("button", { name: "Cancel" })).toBeTruthy();
-    const busy = document.querySelector<HTMLButtonElement>("button.rq-send")!;
-    expect(busy.disabled).toBe(true);
-    fireEvent.click(busy);
-    fireEvent.keyDown(screen.getByLabelText("Request URL"), { key: "Enter" });
-    finish({ result: ok });
-    expect(await responsePane().findByText("200 OK")).toBeTruthy();
-    expect(sentToEngine()).toHaveLength(1);
+  describe("while a request is in flight (design/interaction.md section 6)", () => {
+    // Timers are faked only once the page is open: IndexedDB and the page's first load run on
+    // real ones. setImmediate stays real for fake-indexeddb.
+    const fakeTimers = () => vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    afterEach(() => vi.useRealTimers());
+    /** Moves the clock on and lets the promises it settles run. */
+    const tick = async (ms: number) => {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    };
+    const progressShown = () => ({
+      sending: !!responsePane().queryByText(/Sending…/),
+      skeleton: !!responsePane().queryByTestId("response-skeleton"),
+      spinner: !!document.querySelector(".rq-spin"),
+    });
+    const none = { sending: false, skeleton: false, spinner: false };
+    const cancel = () => screen.getByRole("button", { name: "Cancel" });
+
+    it("turns Send into Cancel at once, shows progress only after 150 ms, and sends only once", async () => {
+      let finish!: (v: unknown) => void;
+      core.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+      const { url } = await open({ name: "Slow", url: "https://x.test/slow" });
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+      fakeTimers();
+      fireEvent.click(sendButton());
+      await tick(0);
+
+      // 0 ms: the slot holds Cancel, enabled and with no spinner; Send is gone from view.
+      expect(cancel().hasAttribute("disabled")).toBe(false);
+      expect(cancel().closest(".rq-send-slot")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+      expect(progressShown()).toEqual(none);
+      await tick(149);
+      expect(progressShown()).toEqual(none);
+      expect(responsePane().getByText(/Send the request to see the response/)).toBeTruthy();
+
+      // 150 ms: the spinner in Cancel and in the meta line, "Sending…", and the six bars.
+      await tick(1);
+      expect(responsePane().getByText("Sending…")).toBeTruthy();
+      expect(cancel().querySelector(".rq-spin")).toBeTruthy();
+      expect(responsePane().getByTestId("response-skeleton").children).toHaveLength(6);
+      expect(responsePane().queryByRole("button", { name: "Cancel" })).toBeNull();
+
+      // No second send: not from the hidden Send, Enter or Cmd+Enter.
+      fireEvent.click(document.querySelector<HTMLButtonElement>("button.rq-send:not(.rq-send--cancel)")!);
+      fireEvent.keyDown(url, { key: "Enter" });
+      fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+      finish({ result: ok });
+      await tick(0);
+      expect(responsePane().getByText("200 OK")).toBeTruthy();
+      expect(progressShown()).toEqual(none);
+      expect(sendButton().hasAttribute("disabled")).toBe(false);
+      expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+      expect(sentToEngine()).toHaveLength(1);
+    });
+
+    it("shows a response that comes back within 150 ms with no spinner or skeleton at any point", async () => {
+      core.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ result: ok }), 100)));
+      await open({ name: "Quick", url: "https://x.test/quick" });
+      fakeTimers();
+      fireEvent.click(sendButton());
+      for (let t = 0; t < 100; t += 10) {
+        await tick(10);
+        expect(progressShown()).toEqual(none);
+      }
+      expect(responsePane().getByText("200 OK")).toBeTruthy();
+      await tick(500);
+      expect(progressShown()).toEqual(none);
+      expect(responsePane().getByText("200 OK")).toBeTruthy();
+    });
+
+    it("keeps the previous response, dimmed to 0.4 after 150 ms, until the next one replaces it", async () => {
+      core.mockResolvedValueOnce({ result: ok });
+      await open({ name: "Again", url: "https://x.test/again" });
+      fireEvent.click(sendButton());
+      expect(await responsePane().findByText("200 OK")).toBeTruthy();
+      const content = () => responsePane().getByTestId("response-content");
+      expect(content().style.opacity).toBe("1");
+
+      let finish!: (v: unknown) => void;
+      core.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+      fakeTimers();
+      fireEvent.click(sendButton());
+      await tick(100);
+      expect(content().style.opacity).toBe("1");
+      expect(responsePane().getByText("200 OK")).toBeTruthy();
+      await tick(50);
+      expect(content().style.opacity).toBe("0.4");
+      expect(content().style.transition).toBe("opacity var(--rq-dur-1)");
+      expect(responsePane().getByText("Sending…")).toBeTruthy();
+      expect(responsePane().queryByTestId("response-skeleton")).toBeNull();
+      expect(responsePane().getByTestId("code-editor")).toBeTruthy();
+
+      // The new response replaces it in one step: no fade back.
+      finish({ result: { ...ok, status: 201, statusText: "Created" } });
+      await tick(0);
+      expect(responsePane().getByText("201 Created")).toBeTruthy();
+      expect(content().style.opacity).toBe("1");
+      expect(content().style.transition).toBe("none");
+    });
   });
 
   it("shows the response's headers on the Headers tab", async () => {

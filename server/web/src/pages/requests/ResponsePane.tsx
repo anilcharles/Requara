@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from
 import type { SendResult } from "../../api";
 import CodeEditor from "../../components/CodeEditor";
 import { bytes, prettyBody } from "../../lib";
-import { Button, IconButton, Status, Tabs } from "../../ui";
+import { IconButton, Status, Tabs } from "../../ui";
 
 const phaseColors: Record<string, string> = {
   "Socket wait": "var(--rq-text-muted)",
@@ -41,6 +41,22 @@ function useElapsed(active: boolean): number {
   return elapsed;
 }
 
+/** How long a request runs before any progress shows (design/interaction.md section 6), so a
+ *  quick response never flashes a spinner, skeleton or dim. */
+export const PROGRESS_DELAY_MS = 150;
+
+/** True once `active` has stayed true for `ms`; false again (and no timer) as soon as it turns off. */
+export function useShownAfter(active: boolean, ms = PROGRESS_DELAY_MS): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    setShown(false);
+    if (!active) return;
+    const id = setTimeout(() => setShown(true), ms);
+    return () => clearTimeout(id);
+  }, [active, ms]);
+  return shown;
+}
+
 /** Saves the response body as a file. */
 function downloadText(text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
@@ -51,7 +67,7 @@ function downloadText(text: string) {
   URL.revokeObjectURL(url);
 }
 
-export default function ResponsePane({ result: raw, sending, onCancel, showTests }: { result: SendResult | null; sending: boolean; onCancel: () => void; onSaveExample?: (r: SendResult) => void; showTests?: boolean }) {
+export default function ResponsePane({ result: raw, sending, showTests }: { result: SendResult | null; sending: boolean; onSaveExample?: (r: SendResult) => void; showTests?: boolean }) {
   // A request that didn't complete (bad URL, unreachable host, CORS) has no
   // response headers or timeline; older servers and history send null for them.
   const result = useMemo(
@@ -70,16 +86,16 @@ export default function ResponsePane({ result: raw, sending, onCancel, showTests
   const tests = result?.tests ?? [];
   const passed = tests.filter((t) => t.pass).length;
   const elapsed = useElapsed(sending);
+  // Nothing in the pane changes for the first 150 ms of a send; Cancel (in the Send slot) is the
+  // only sign of it. A response that comes back sooner replaces the pane in one step.
+  const progress = useShownAfter(sending);
+  // A previous response stays in view, dimmed, while the next one is on its way.
+  const dimmed = progress && !!result;
 
-  const meta = sending ? (
-    <>
-      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--rq-dim)", fontVariantNumeric: "tabular-nums" }}>
-        <Loader2 className="rq-spin" size={14} aria-hidden /> {sendingText(elapsed)}
-      </span>
-      <Button size="sm" onClick={onCancel}>
-        Cancel
-      </Button>
-    </>
+  const meta = progress ? (
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--rq-dim)", fontVariantNumeric: "tabular-nums" }}>
+      <Loader2 className="rq-spin" size={14} aria-hidden /> {sendingText(elapsed)}
+    </span>
   ) : result ? (
     <>
       <Status status={result.status} text={result.statusText} />
@@ -91,9 +107,9 @@ export default function ResponsePane({ result: raw, sending, onCancel, showTests
   ) : null;
 
   let content: ReactNode;
-  if (sending) {
+  if (progress && !result) {
     content = (
-      <div style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 6 }}>
+      <div data-testid="response-skeleton" aria-hidden style={{ display: "flex", flexDirection: "column", gap: 10, paddingTop: 6 }}>
         {[38, 62, 54, 46, 58, 30].map((w, i) => (
           <div key={i} style={{ height: 10, width: `${w}%`, borderRadius: 4, background: "var(--rq-raise)" }} />
         ))}
@@ -227,10 +243,16 @@ export default function ResponsePane({ result: raw, sending, onCancel, showTests
         />
         <div className="rq-resp-meta">{meta}</div>
       </div>
-      {result?.scriptError && !sending && (
+      {result?.scriptError && !progress && (
         <div style={{ borderLeft: "2px solid var(--rq-warn)", padding: "2px 0 2px 10px", marginBottom: 12, color: "var(--rq-dim)", fontSize: 12.5 }}>{result.scriptError}</div>
       )}
-      <div style={{ flex: 1, minHeight: 0, overflow: tab === "body" ? "hidden" : "auto" }}>{content}</div>
+      {/* The dim fades in over --rq-dur-1; the response then replaces it in one step, no fade. */}
+      <div
+        data-testid="response-content"
+        style={{ flex: 1, minHeight: 0, overflow: tab === "body" ? "hidden" : "auto", opacity: dimmed ? 0.4 : 1, transition: dimmed ? "opacity var(--rq-dur-1)" : "none" }}
+      >
+        {content}
+      </div>
     </div>
   );
 }
