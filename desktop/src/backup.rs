@@ -268,7 +268,17 @@ pub fn prune(data: &Path, running: &Version) {
 const LOCK: &str = ".return.lock";
 
 #[derive(Debug)]
-pub struct Lock(#[allow(dead_code)] fs::File);
+pub struct Lock(fs::File);
+
+/// Unlocks before the file closes. Closing alone is not enough: the lock
+/// belongs to the open file, and a process this one starts at that moment
+/// (an update step, say) holds a copy of it until the new program runs, so
+/// the lock would stay taken for that while. Unlocking frees it at once.
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
 
 /// Takes the return lock. An error when it is held elsewhere.
 pub fn lock(data: &Path) -> Result<Lock> {
@@ -298,7 +308,14 @@ const INSTANCE: &str = ".instance.lock";
 
 /// This copy is the only one running while it holds this.
 #[derive(Debug)]
-pub struct Instance(#[allow(dead_code)] fs::File);
+pub struct Instance(fs::File);
+
+/// Unlocks before the file closes, as [`Lock`] does.
+impl Drop for Instance {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
 
 #[derive(Debug)]
 pub enum Claim {
@@ -1009,6 +1026,30 @@ mod tests {
         first.undo().unwrap();
         assert_eq!(read(&d.path().join("requests-v2.json")), "beta requests");
         assert!(recover(d.path(), &v("0.1.6-beta.1")).is_empty());
+    }
+
+    /// A process started while the lock is held keeps a copy of the lock's
+    /// file until its program runs (#452). Letting go must free the lock
+    /// even then; a cloned handle stands in for that copy.
+    #[test]
+    fn a_lock_let_go_is_free_while_a_copy_of_its_file_is_open() {
+        let d = tempfile::tempdir().unwrap();
+        let held = lock(d.path()).unwrap();
+        let copy = held.0.try_clone().unwrap();
+        drop(held);
+        lock(d.path()).expect("the return lock is free again");
+        drop(copy);
+
+        let Claim::Ours(held) = claim(d.path(), std::time::Duration::ZERO).unwrap() else {
+            panic!("the first claim is ours");
+        };
+        let copy = held.0.try_clone().unwrap();
+        drop(held);
+        assert!(matches!(
+            claim(d.path(), std::time::Duration::ZERO).unwrap(),
+            Claim::Ours(_)
+        ));
+        drop(copy);
     }
 
     #[test]

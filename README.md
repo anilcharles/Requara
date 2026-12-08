@@ -69,6 +69,8 @@ The interface is set in Plus Jakarta Sans, and code (URLs, bodies, JSON) in JetB
 (cd desktop && cargo run)                      # desktop app; works locally, or sign in via http://localhost:5173
 ```
 
+The first `npm run dev` also builds the browser engine (`npm run core`, Go to WebAssembly) that My workspace sends through; it is skipped once `server/web/public/core/` has it. Rebuild it with `npm run core` after changing the Go engine.
+
 Sign in as `alex.chen` / `requara-dev`. Stop everything with `./dev/scripts/dev-down.sh`.
 
 The dev OpenBao keeps its data in `.dev/openbao/` (ignored by Git, with its unseal key next to it), and `dev-up.sh` unseals it. So the keys that encrypt each workspace's environment secrets survive a restart of OpenBao or of the Mac; the root token is still `root`. If an OpenBao from before this is still running in memory, the next `dev-up.sh` moves its keys over and restarts it once; restart the API afterwards.

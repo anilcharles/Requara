@@ -83,12 +83,14 @@ export default function Monitors() {
         dataSource={monitors.data ?? []}
         locale={{ emptyText: <Empty description="No monitors yet" /> }}
         onRow={(m) => ({ onClick: () => setOpen(m), style: { cursor: "pointer" } })}
+        // width "auto": the kit Table gives every column a 220 px minimum, and six of them don't
+        // fit the pane (#443); here the columns size to their content so the actions stay in view.
         columns={[
-          { title: "Monitor", render: (_, m) => <span style={{ fontWeight: 500 }}>{m.name}</span> },
-          { title: "Collection", dataIndex: "targetName" },
-          { title: "Schedule", dataIndex: "intervalMin", render: (v: number) => INTERVALS.find((i) => i.value === v)?.label ?? `Every ${v} min` },
+          { title: "Monitor", width: "auto", render: (_, m) => <span style={{ fontWeight: 500 }}>{m.name}</span> },
+          { title: "Collection", width: "auto", dataIndex: "targetName" },
+          { title: "Schedule", width: "auto", dataIndex: "intervalMin", render: (v: number) => INTERVALS.find((i) => i.value === v)?.label ?? `Every ${v} min` },
           {
-            title: "Last run",
+            title: "Last run", width: "auto",
             render: (_, m) =>
               m.lastRunAt ? (
                 <Space size={6}>
@@ -99,9 +101,10 @@ export default function Monitors() {
                 <Typography.Text type="secondary">Not yet</Typography.Text>
               ),
           },
-          { title: "Next run", render: (_, m) => (m.enabled ? dayjs(m.nextRunAt).format("MMM D, HH:mm") : "Paused") },
+          { title: "Next run", width: "auto", render: (_, m) => (m.enabled ? dayjs(m.nextRunAt).format("MMM D, HH:mm") : "Paused") },
           {
             title: "",
+            width: "auto",
             align: "right",
             render: (_, m) => (
               <Space onClick={(e) => e.stopPropagation()}>

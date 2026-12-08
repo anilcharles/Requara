@@ -369,7 +369,10 @@ impl RequaraApp {
                 }
                 let (color, bg): (Hsla, Hsla) = match kind {
                     Kind::Log => (t.foreground, transparent_black()),
-                    Kind::Warn => (rgb(0xD48806).into(), Hsla::from(rgb(0xFAAD14)).opacity(0.1)),
+                    Kind::Warn => (
+                        rgb(tok().warn).into(),
+                        Hsla::from(rgb(tok().warn)).opacity(0.1),
+                    ),
                     Kind::Error => (danger, danger.opacity(0.1)),
                 };
                 rows.push(
