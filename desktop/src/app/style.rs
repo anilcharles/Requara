@@ -700,6 +700,18 @@ pub fn menu_scroll(id: impl Into<ElementId>, max_h: Pixels, p: &Pal) -> MenuScro
 /// Gap between a trigger and the menu it opens, as the web's `sideOffset={6}`.
 pub const MENU_GAP: f32 = 6.;
 
+/// Width of the sidebar's "…" and "+" menus, so every one is the same.
+pub const SIDE_MENU_W: f32 = 240.;
+
+/// A sidebar "…" or "+" menu under a trigger `trigger_h` tall: right edge on
+/// the trigger's right edge, opening down and into the sidebar.
+pub fn side_menu(trigger_h: f32, p: &Pal) -> Div {
+    menu(p)
+        .top(px(trigger_h + MENU_GAP))
+        .right_0()
+        .w(px(SIDE_MENU_W))
+}
+
 /// The gutter a scrolling menu keeps for its scrollbar, as the web does.
 pub const MENU_BAR_GUTTER: f32 = 11.;
 /// The scrollbar's thumb: this wide, this far from the panel's edge, fully rounded.

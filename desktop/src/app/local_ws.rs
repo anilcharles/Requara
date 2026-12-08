@@ -270,6 +270,7 @@ impl RequaraApp {
                     )
                     .child(
                         btn("local-name-save", Btn::Primary, false, p)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(target.action())
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.submit_local_name(window, cx)
@@ -460,10 +461,7 @@ impl RequaraApp {
             )
             .when(open, |d| {
                 d.child(deferred(
-                    menu(p)
-                        .top(px(26.))
-                        .right_0()
-                        .w(px(200.))
+                    side_menu(22., p)
                         .font_weight(FontWeight::NORMAL)
                         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                             this.local.menu = None;

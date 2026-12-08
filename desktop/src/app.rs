@@ -2820,10 +2820,7 @@ impl RequaraApp {
                             ))
                             .when(new_open, |d| {
                                 d.child(deferred(
-                                    menu(&p)
-                                        .top(px(28.))
-                                        .left_0()
-                                        .w(px(260.))
+                                    side_menu(24., &p)
                                         .child(
                                             menu_item("new-local", &p)
                                                 .child("New request")
