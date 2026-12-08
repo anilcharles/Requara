@@ -8,6 +8,7 @@ import { del, get, type HistoryItem, type SendResult } from "../api";
 import { Method, mono, PageHeader, StatusTag } from "../components/bits";
 import { useEnvironments } from "../shell/session";
 import ResponsePane from "./requests/ResponsePane";
+import { methodColor, shortMethod } from "../lib";
 
 function dayLabel(d: string) {
   const x = dayjs(d);
@@ -90,9 +91,10 @@ export default function History() {
         open={!!open}
         onClose={() => setOpen(null)}
         width={720}
-        title={detail.data ? <span><Method method={detail.data.result.method} width="auto" /> <span style={{ ...mono, fontSize: 13 }}>{detail.data.result.url}</span></span> : "Request"}
+        title={detail.data ? <span><span className="rq-mlabel" style={{ color: methodColor[detail.data.result.method] ?? "var(--rq-dim)" }}>{shortMethod(detail.data.result.method)}</span> <span style={{ ...mono, fontSize: 13.5, fontWeight: 400 }}>{detail.data.result.url}</span></span> : "Request"}
         extra={detail.data?.requestId && <Button onClick={() => nav(`/requests/${detail.data!.requestId}`)}>Open request</Button>}
-        styles={{ body: { padding: 0, display: "flex", flexDirection: "column" } }}
+        classNames={{ root: "rq-surface" }}
+        styles={{ body: { display: "flex", flexDirection: "column" } }}
       >
         {detail.isLoading ? <Spin style={{ margin: 40 }} /> : detail.data && <div style={{ flex: 1, minHeight: 0 }}><ResponsePane result={detail.data.result} sending={false} onCancel={() => {}} /></div>}
       </Drawer>
