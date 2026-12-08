@@ -180,6 +180,40 @@ describe("request editor: Send", () => {
       expect(sentToEngine()).toHaveLength(1);
     });
 
+    it("moves focus to Cancel and back only when Send had keyboard focus", async () => {
+      const slow = () => {
+        let finish!: (v: unknown) => void;
+        core.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+        return (v: unknown) => finish(v);
+      };
+      await open({ name: "Focus", url: "https://x.test/focus" });
+      fakeTimers();
+
+      // Keyboard: jsdom counts any focus as visible, as a browser does after Tab.
+      let finish = slow();
+      sendButton().focus();
+      fireEvent.click(sendButton());
+      await tick(0);
+      expect(document.activeElement).toBe(cancel());
+      finish({ result: ok });
+      await tick(0);
+      expect(document.activeElement).toBe(sendButton());
+
+      // Mouse: the browser doesn't mark the clicked Send as focus-visible, so focus stays put.
+      const matches = Element.prototype.matches;
+      const spy = vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, sel: string) {
+        return sel === ":focus-visible" ? false : matches.call(this, sel);
+      });
+      finish = slow();
+      sendButton().focus();
+      fireEvent.click(sendButton());
+      await tick(0);
+      expect(document.activeElement).not.toBe(cancel());
+      finish({ result: ok });
+      await tick(0);
+      spy.mockRestore();
+    });
+
     it("shows a response that comes back within 150 ms with no spinner or skeleton at any point", async () => {
       core.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ result: ok }), 100)));
       await open({ name: "Quick", url: "https://x.test/quick" });

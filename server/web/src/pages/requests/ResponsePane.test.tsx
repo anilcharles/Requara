@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ResponsePane, { sendingText } from "./ResponsePane";
+import ResponsePane, { sendingText, useShownAfter } from "./ResponsePane";
 
 vi.mock("../../components/CodeEditor", () => ({
   default: ({ value }: { value: string }) => <pre data-testid="code-editor">{value}</pre>,
@@ -19,6 +19,28 @@ describe("sendingText", () => {
     expect(sendingText(1000)).toBe("Sending… 1.0 s");
     expect(sendingText(3249)).toBe("Sending… 3.2 s");
     expect(sendingText(12_050)).toBe("Sending… 12.0 s");
+  });
+});
+
+describe("useShownAfter", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("is false on every render once active turns off, including the first one", () => {
+    const seen: [boolean, boolean][] = [];
+    const Probe = ({ active }: { active: boolean }) => {
+      seen.push([active, useShownAfter(active)]);
+      return null;
+    };
+    const { rerender } = render(<Probe active />);
+    act(() => vi.advanceTimersByTime(150));
+    expect(seen.at(-1)).toEqual([true, true]);
+    const from = seen.length;
+    rerender(<Probe active={false} />);
+    act(() => vi.advanceTimersByTime(0));
+    const after = seen.slice(from);
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.every(([, shown]) => !shown)).toBe(true);
   });
 });
 

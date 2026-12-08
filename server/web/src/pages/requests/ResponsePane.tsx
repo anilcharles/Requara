@@ -54,7 +54,9 @@ export function useShownAfter(active: boolean, ms = PROGRESS_DELAY_MS): boolean 
     const id = setTimeout(() => setShown(true), ms);
     return () => clearTimeout(id);
   }, [active, ms]);
-  return shown;
+  // The effect resets `shown` only after the render in which `active` turns off, so gate it here
+  // too: that render must not paint the response under "Sending…" or dimmed.
+  return active && shown;
 }
 
 /** Saves the response body as a file. */

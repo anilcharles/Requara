@@ -124,7 +124,9 @@
   overflow: hidden;
   transition: border-color 0.12s;
 }
-.rq-field:focus-within { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
+/* The ring shows only for focus the browser marks visible (keyboard, or typing in the URL), not
+   after a mouse click on Send or the method menu. */
+.rq-field:has(:focus-visible) { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
 .rq-field .rq-input { height: 100%; border: 0; background: transparent; padding: 0 12px; font-size: 13px; }
 .rq-method {
   display: inline-flex;
@@ -531,11 +533,11 @@ aside .rq-row { font-size: 13.5px; }
 .rq-urlbar .rq-url-mirror, .rq-urlbar .rq-url-input { font-size: 13.5px; }
 .rq-field .rq-send { height: 32px; margin: 0; padding: 0 17px; border-radius: 8px; gap: 8px; font-weight: 700; background: var(--rq-accent); }
 /* While a request is in flight the Send slot holds Cancel (design/interaction.md section 6): the
-   secondary look, not the accent fill. Both buttons sit in one grid cell, so the slot keeps the
-   wider one's width and nothing beside it moves. */
-.rq-send-slot { display: grid; flex-shrink: 0; align-items: center; }
-.rq-send-slot > .rq-btn { grid-area: 1 / 1; justify-content: center; }
-.rq-field .rq-send.rq-send--cancel { background: transparent; color: var(--rq-text); }
+   secondary look, not the accent fill. Send sets the slot's width (91 px); Cancel lies over it at
+   the same width and place, with less padding so its label fits. */
+.rq-send-slot { position: relative; display: flex; flex-shrink: 0; align-items: center; }
+.rq-field .rq-send.rq-send--cancel { position: absolute; inset: 0; width: 100%; padding: 0 8px; justify-content: center; font-weight: 500; background: transparent; color: var(--rq-text); }
+.rq-field .rq-send.rq-send--cancel svg { width: 14px; height: 14px; }
 .rq-field .rq-send.rq-send--cancel:hover { background: var(--rq-hover); }
 /* Sub-tabs on the canvas: 5px 10px pills; the count right after the label, 11.5 px, faint. */
 .rq-canvas .rq-tabs .rq-tab { height: 26px; padding: 0 10px; font-size: 13px; gap: 3px; }

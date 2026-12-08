@@ -281,6 +281,15 @@ function NewRequestButton() {
   return <IconButton label="New request" icon={<Plus />} loading={create.isPending} onClick={() => create.mutate()} />;
 }
 
+/** True when `el` has focus the browser shows a ring for (keyboard, not a mouse click). */
+function focusVisible(el: Element): boolean {
+  try {
+    return el.matches(":focus-visible");
+  } catch {
+    return false;
+  }
+}
+
 function Editor({ id, where }: { id: string; where?: { api: string; folder: string } }) {
   const { token } = theme.useToken();
   const { message } = App.useApp();
@@ -366,10 +375,14 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   const sendProgress = useShownAfter(sending);
   const sendBtn = useRef<HTMLButtonElement>(null);
   const cancelBtn = useRef<HTMLButtonElement>(null);
-  // Focus follows the swap, so a keyboard user who pressed Send lands on Cancel and back.
+  // Focus follows the swap, so a keyboard user who pressed Send lands on Cancel and back. A mouse
+  // click on Send leaves focus where it is: moving it would light the URL bar's focus ring.
   useEffect(() => {
     const [from, to] = sending ? [sendBtn, cancelBtn] : [cancelBtn, sendBtn];
-    if (from.current && document.activeElement === from.current) to.current?.focus();
+    const el = from.current;
+    if (!el || document.activeElement !== el) return;
+    if (sending && !focusVisible(el)) return;
+    to.current?.focus();
   }, [sending]);
 
   useEffect(() => {
