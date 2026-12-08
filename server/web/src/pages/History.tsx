@@ -96,7 +96,7 @@ export default function History() {
         classNames={{ root: "rq-surface" }}
         styles={{ body: { display: "flex", flexDirection: "column" } }}
       >
-        {detail.isLoading ? <Spin style={{ margin: 40 }} /> : detail.data && <div style={{ flex: 1, minHeight: 0 }}><ResponsePane result={detail.data.result} sending={false} onCancel={() => {}} /></div>}
+        {detail.isLoading ? <Spin style={{ margin: 40 }} /> : detail.data && <div style={{ flex: 1, minHeight: 0 }}><ResponsePane result={detail.data.result} sending={false} /></div>}
       </Drawer>
     </div>
   );

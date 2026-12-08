@@ -44,7 +44,7 @@
 .rq-btn--sm { height: 24px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
 .rq-btn .rq-kbd-inline { font-size: 11px; font-weight: 400; color: var(--rq-mute); }
 .rq-btn--primary .rq-kbd-inline { color: var(--rq-on-accent); opacity: 0.7; }
-.rq-spin { animation: rq-spin 0.8s linear infinite; }
+.rq-spin { animation: rq-spin var(--rq-spin-period) linear infinite; }
 @keyframes rq-spin { to { transform: rotate(360deg); } }
 
 .rq-kbd {
@@ -124,7 +124,9 @@
   overflow: hidden;
   transition: border-color 0.12s;
 }
-.rq-field:focus-within { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
+/* The ring shows only for focus the browser marks visible (keyboard, or typing in the URL), not
+   after a mouse click on Send or the method menu. */
+.rq-field:has(:focus-visible) { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
 .rq-field .rq-input { height: 100%; border: 0; background: transparent; padding: 0 12px; font-size: 13px; }
 .rq-method {
   display: inline-flex;
@@ -536,6 +538,14 @@ aside .rq-row { font-size: 13.5px; }
 .rq-urlbar-divider { background: var(--rq-d-line); }
 .rq-urlbar .rq-url-mirror, .rq-urlbar .rq-url-input { font-size: 13.5px; }
 .rq-field .rq-send { height: 32px; margin: 0; padding: 0 17px; border-radius: 8px; gap: 8px; font-weight: 700; background: var(--rq-accent); }
+/* While a request is in flight the Send slot holds Cancel (design/interaction.md section 6): the
+   secondary look, not the accent fill. Send sets the slot's width (91 px); Cancel lies over it at
+   the same width and place, with less padding so its label fits. */
+.rq-send-slot { position: relative; display: flex; flex-shrink: 0; align-items: center; }
+.rq-field .rq-send.rq-send--cancel { position: absolute; inset: 0; width: 100%; padding: 0 8px; justify-content: center; font-weight: 500; background: transparent; color: var(--rq-text); }
+/* The 14 px leading-icon slot stays (empty until the spinner fills it at 150 ms), so the label doesn't move. */
+.rq-field .rq-send.rq-send--cancel svg, .rq-send-icon { width: 14px; height: 14px; flex-shrink: 0; }
+.rq-field .rq-send.rq-send--cancel:hover { background: var(--rq-hover); }
 /* Sub-tabs on the canvas: 5px 10px pills; the count right after the label, 11.5 px, faint. */
 :is(.rq-canvas, .rq-surface) .rq-tabs .rq-tab { height: 26px; padding: 0 10px; font-size: 13px; gap: 3px; }
 :is(.rq-canvas, .rq-surface) .rq-tabs .rq-tab[aria-selected="true"] { font-weight: 700; }
