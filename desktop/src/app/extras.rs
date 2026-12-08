@@ -305,6 +305,11 @@ impl RequaraApp {
         self.show_toast(text.into(), true, 4400, cx);
     }
 
+    /// An error that names a file: shown long enough to read the path.
+    pub(super) fn toast_error_long(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.show_toast(text.into(), true, 12000, cx);
+    }
+
     fn show_toast(&mut self, text: String, err: bool, ms: u64, cx: &mut Context<Self>) {
         self.extras.toast = Some(text);
         self.extras.toast_err = err;

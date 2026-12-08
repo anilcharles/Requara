@@ -40,6 +40,16 @@ pub struct Workspace {
     pub environments: Vec<LocalEnvironment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_environment: Option<String>,
+    /// Set when the old `requests-v2.json` couldn't be moved in: the path of
+    /// that file, kept as it is. Each start tries the move again until it works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub migration_failed: Option<String>,
+    /// The saved file couldn't be read or kept aside: nothing is saved.
+    #[serde(skip)]
+    pub read_only: bool,
+    /// What the app should tell the user once it starts, if anything.
+    #[serde(skip)]
+    pub notice: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -129,37 +139,148 @@ impl Workspace {
     pub fn load_from(dir: &Path) -> Self {
         match fs::read(dir.join(FILE)) {
             Ok(bytes) => match serde_json::from_slice::<Workspace>(&bytes) {
-                Ok(ws) => return ws,
+                Ok(ws) if ws.migration_failed.is_some() => Self::retry_migration(dir, ws),
+                Ok(ws) => ws,
                 Err(e) => {
-                    // Keep the broken file for whoever looks into it; start from
-                    // the old requests, and don't overwrite it until a change.
                     eprintln!("requara: can't read {FILE}: {e}");
-                    let _ = fs::copy(dir.join(FILE), dir.join(format!("{FILE}.broken")));
+                    Self::keep_broken(dir)
                 }
             },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => eprintln!("requara: can't read {FILE}: {e}"),
-        }
-        match Self::migrate(dir) {
-            Ok(ws) => ws,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => match Self::migrate(dir) {
+                Ok(ws) => ws,
+                Err(e) => {
+                    eprintln!("requara: couldn't move the saved requests into {FILE}: {e:#}");
+                    Self::failed_migration(dir)
+                }
+            },
             Err(e) => {
-                eprintln!("requara: couldn't move the saved requests into {FILE}: {e:#}");
-                Self::fresh()
+                // Can't even read it: don't touch it, don't save over it.
+                eprintln!("requara: can't read {FILE}: {e}");
+                let mut ws = Self::fresh();
+                ws.read_only = true;
+                ws.notice = Some(format!(
+                    "Couldn't read your saved workspace ({}). Changes won't be saved until the app restarts.",
+                    dir.join(FILE).display()
+                ));
+                ws
             }
         }
+    }
+
+    /// `workspace-v1.json` doesn't parse: copy it to a new name that is never
+    /// reused, then start empty. If the copy fails, start read-only so the
+    /// broken file is never saved over.
+    fn keep_broken(dir: &Path) -> Self {
+        let mut ws = Self::fresh();
+        match Self::copy_aside(dir) {
+            Ok(kept) => {
+                ws.notice = Some(format!(
+                    "Your saved workspace couldn't be read. It was kept as {}; starting empty.",
+                    kept.display()
+                ));
+            }
+            Err(e) => {
+                eprintln!("requara: couldn't keep a copy of {FILE}: {e:#}");
+                ws.read_only = true;
+                ws.notice = Some(format!(
+                    "Your saved workspace ({}) couldn't be read or copied. Changes won't be saved, so it isn't overwritten.",
+                    dir.join(FILE).display()
+                ));
+            }
+        }
+        ws
+    }
+
+    /// Copies the broken file to `workspace-v1.broken-<seconds>[-n].json`,
+    /// creating the copy new so an existing one is never overwritten.
+    fn copy_aside(dir: &Path) -> Result<std::path::PathBuf> {
+        crate::writes::check()?;
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let mut src = fs::File::open(dir.join(FILE)).context("opening the broken file")?;
+        for n in 0..1000 {
+            let name = if n == 0 {
+                format!("workspace-v1.broken-{secs}.json")
+            } else {
+                format!("workspace-v1.broken-{secs}-{n}.json")
+            };
+            let path = dir.join(name);
+            let mut dst = match fs::File::create_new(&path) {
+                Ok(f) => f,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+                Err(e) => return Err(e).context("creating the copy"),
+            };
+            let copied = std::io::copy(&mut src, &mut dst).and_then(|_| dst.sync_all());
+            if let Err(e) = copied {
+                let _ = fs::remove_file(&path);
+                return Err(e).context("writing the copy");
+            }
+            return Ok(path);
+        }
+        bail!("no free name for the copy")
+    }
+
+    /// The move from `requests-v2.json` failed: start with "My requests",
+    /// marked so the next start tries again. The old file is left alone.
+    fn failed_migration(dir: &Path) -> Self {
+        let mut ws = Self::fresh();
+        let old = dir.join(OLD_FILE);
+        ws.migration_failed = Some(old.display().to_string());
+        ws.notice = Some(Self::migration_notice(&old));
+        ws
+    }
+
+    fn migration_notice(old: &Path) -> String {
+        format!(
+            "Your earlier requests couldn't be read. The file is kept at {}; the app tries again at each start.",
+            old.display()
+        )
+    }
+
+    /// A workspace saved after a failed move: try the move again, and on
+    /// success add the old requests as "My requests" and clear the mark.
+    fn retry_migration(dir: &Path, mut ws: Self) -> Self {
+        match Self::read_old(dir) {
+            Ok(requests) => {
+                let id = ws.create_collection(MY_REQUESTS);
+                if let Some(c) = ws.collection_mut(&id) {
+                    c.requests = requests;
+                }
+                ws.migration_failed = None;
+                let saved = crate::writes::check().and_then(|_| ws.save_to(dir));
+                if let Err(e) = saved {
+                    // Not saved: leave the mark on disk; this start shows them.
+                    eprintln!("requara: couldn't save {FILE}: {e:#}");
+                }
+                ws
+            }
+            Err(e) => {
+                eprintln!("requara: still can't move the saved requests: {e:#}");
+                ws.notice = Some(Self::migration_notice(&dir.join(OLD_FILE)));
+                ws
+            }
+        }
+    }
+
+    /// The requests of `requests-v2.json`, after a `.bak` copy of it.
+    fn read_old(dir: &Path) -> Result<Vec<RequestDoc>> {
+        let old = dir.join(OLD_FILE);
+        let bytes = fs::read(&old).context("reading requests-v2.json")?;
+        let store: LocalStore =
+            serde_json::from_slice(&bytes).context("requests-v2.json is not readable")?;
+        crate::writes::check()?;
+        fs::copy(&old, dir.join(OLD_BACKUP)).context("writing requests-v2.json.bak")?;
+        Ok(store.requests)
     }
 
     /// The one-time move from `requests-v2.json`: a `.bak` copy first, then
     /// every request into "My requests" with the same id and contents. The
     /// old file is left as it is. Nothing is written on failure.
     fn migrate(dir: &Path) -> Result<Self> {
-        let old = dir.join(OLD_FILE);
-        let requests = if old.exists() {
-            let bytes = fs::read(&old).context("reading requests-v2.json")?;
-            let store: LocalStore =
-                serde_json::from_slice(&bytes).context("requests-v2.json is not readable")?;
-            fs::copy(&old, dir.join(OLD_BACKUP)).context("writing requests-v2.json.bak")?;
-            store.requests
+        let requests = if dir.join(OLD_FILE).exists() {
+            Self::read_old(dir)?
         } else {
             // The first file format, or nothing at all.
             let store = LocalStore::load_legacy(dir);
@@ -173,12 +294,16 @@ impl Workspace {
         if let Some(c) = ws.collection_mut(&id) {
             c.requests = requests;
         }
+        crate::writes::check()?;
         ws.save_to(dir)?;
         Ok(ws)
     }
 
     /// Writes nothing while Return to stable runs or the data folder is closed.
     pub fn save(&self) -> Result<()> {
+        if self.read_only {
+            bail!("the saved workspace couldn't be read, so it isn't saved over");
+        }
         crate::writes::check()?;
         let dir = crate::settings::config_dir().context("no config directory on this system")?;
         self.save_to(&dir)
@@ -789,6 +914,100 @@ mod tests {
         // It tries again next time, in case the file is fixed.
         fs::write(d.join(OLD_FILE), OLD).unwrap();
         assert_eq!(Workspace::load().requests().count(), 2);
+    }
+
+    fn broken_copies(d: &Path) -> Vec<std::path::PathBuf> {
+        let mut v: Vec<_> = fs::read_dir(d)
+            .unwrap()
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("workspace-v1.broken-"))
+            })
+            .collect();
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn a_broken_workspace_is_copied_aside_and_never_migrated_over() {
+        let d = dir();
+        let bad = b"{\"version\": 1, \"collections\": [";
+        fs::write(d.join(FILE), bad).unwrap();
+        fs::write(d.join(OLD_FILE), OLD).unwrap();
+        let ws = Workspace::load();
+        assert!(!ws.read_only);
+        let copies = broken_copies(&d);
+        assert_eq!(copies.len(), 1);
+        assert_eq!(fs::read(&copies[0]).unwrap(), bad);
+        let notice = ws.notice.clone().unwrap();
+        assert!(notice.contains(&copies[0].display().to_string()));
+        // Not migrated, and the broken file itself is not written.
+        assert_eq!(fs::read(d.join(FILE)).unwrap(), bad);
+        assert!(!d.join(OLD_BACKUP).exists());
+        assert_eq!(ws.requests().count(), 1, "only the example");
+    }
+
+    #[test]
+    fn an_existing_broken_copy_is_never_overwritten() {
+        let d = dir();
+        let bad = b"not json";
+        fs::write(d.join(FILE), bad).unwrap();
+        let _ = Workspace::load();
+        let first = broken_copies(&d);
+        assert_eq!(first.len(), 1);
+        fs::write(&first[0], b"earlier copy").unwrap();
+        // Same second, same base name: a second start makes another copy.
+        let _ = Workspace::load();
+        let all = broken_copies(&d);
+        assert_eq!(all.len(), 2);
+        assert_eq!(fs::read(&first[0]).unwrap(), b"earlier copy");
+        let other = all.iter().find(|p| **p != first[0]).unwrap();
+        assert_eq!(fs::read(other).unwrap(), bad);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_broken_workspace_that_cant_be_copied_starts_read_only() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let d = dir();
+        let bad = b"not json";
+        fs::write(d.join(FILE), bad).unwrap();
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o555)).unwrap();
+        let ws = Workspace::load();
+        fs::set_permissions(&d, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(ws.read_only);
+        assert!(ws.notice.is_some());
+        assert!(broken_copies(&d).is_empty());
+        let mut ws = ws;
+        assert!(ws.change(|w| Ok(w.create_collection("X"))).is_err());
+        assert_eq!(fs::read(d.join(FILE)).unwrap(), bad);
+    }
+
+    #[test]
+    fn a_failed_migration_is_marked_and_retried_after_a_save() {
+        let d = dir();
+        let bad = b"{\"requests\": [{\"id\"";
+        fs::write(d.join(OLD_FILE), bad).unwrap();
+        let mut ws = Workspace::load();
+        assert!(ws.notice.is_some());
+        assert!(ws.migration_failed.is_some());
+        // An edit saves the workspace, with the mark.
+        ws.change(|w| Ok(w.create_collection("Mine"))).unwrap();
+        let again = Workspace::load();
+        assert!(again.migration_failed.is_some(), "still marked");
+        assert!(again.notice.is_some());
+        assert_eq!(fs::read(d.join(OLD_FILE)).unwrap(), bad);
+        // Once the old file reads, its requests come in and the mark goes.
+        fs::write(d.join(OLD_FILE), OLD).unwrap();
+        let fixed = Workspace::load();
+        assert!(fixed.migration_failed.is_none());
+        assert!(fixed.request("local-aa").is_some());
+        assert!(fixed.collections.iter().any(|c| c.name == "Mine"));
+        let reread = Workspace::load();
+        assert!(reread.migration_failed.is_none());
+        assert_eq!(reread, fixed);
     }
 
     #[test]

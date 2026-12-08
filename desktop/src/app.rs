@@ -1104,6 +1104,9 @@ impl RequaraApp {
         if checks_for_updates() {
             this.start_update_checks(cx);
         }
+        if let Some(n) = this.ws.notice.take() {
+            this.toast_error_long(n, cx);
+        }
         this
     }
 
