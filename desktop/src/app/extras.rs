@@ -412,6 +412,7 @@ impl RequaraApp {
         self.dialog = None;
         self.extras.naming_example = None;
         self.extras.new_ws = None;
+        self.local.naming = None;
         cx.notify();
     }
 
@@ -421,7 +422,9 @@ impl RequaraApp {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let p = pal(cx);
-        let (top, body): (f32, AnyElement) = if self.extras.new_ws.is_some() {
+        let (top, body): (f32, AnyElement) = if self.local.naming.is_some() {
+            (140., self.render_local_name(&p, cx))
+        } else if self.extras.new_ws.is_some() {
             (140., self.render_new_workspace(&p, cx))
         } else if self.extras.naming_example.is_some() {
             (140., self.render_name_example(&p, cx))
@@ -516,9 +519,8 @@ impl RequaraApp {
             .collect();
         // Requests on this computer.
         items.extend(
-            self.store
-                .requests
-                .iter()
+            self.ws
+                .requests()
                 .filter(|r| !q.is_empty() && r.name.to_lowercase().contains(&q))
                 .map(|r| {
                     (

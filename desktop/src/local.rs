@@ -3,7 +3,6 @@
 //! from it. Nothing in the local half talks to a Requara server.
 
 use std::fs;
-use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
@@ -230,10 +229,6 @@ pub struct LocalStore {
     pub requests: Vec<RequestDoc>,
 }
 
-fn dir() -> Option<PathBuf> {
-    crate::settings::config_dir()
-}
-
 /// The first desktop builds kept headers as one text block.
 #[derive(Deserialize)]
 struct LegacyStore {
@@ -252,81 +247,40 @@ struct LegacyRequest {
 }
 
 impl LocalStore {
-    /// Loads the saved requests, or starts with one example.
-    pub fn load() -> Self {
-        let Some(dir) = dir() else {
-            return Self::example();
-        };
-        if let Some(s) = fs::read(dir.join("requests-v2.json"))
-            .ok()
-            .and_then(|b| serde_json::from_slice::<LocalStore>(&b).ok())
-        {
-            return s;
-        }
-        // Carry over requests from the earlier file format.
-        if let Some(old) = fs::read(dir.join("requests.json"))
+    /// The requests of the first file format (`requests.json`, headers as
+    /// one text block), or none.
+    pub fn load_legacy(dir: &std::path::Path) -> Self {
+        let requests = fs::read(dir.join("requests.json"))
             .ok()
             .and_then(|b| serde_json::from_slice::<LegacyStore>(&b).ok())
-        {
-            let requests = old
-                .requests
-                .into_iter()
-                .map(|r| RequestDoc {
-                    method: r.method,
-                    url: r.url,
-                    headers: parse_header_lines(&r.headers),
-                    body_mode: if r.body.is_empty() {
-                        "none".into()
-                    } else {
-                        "raw".into()
-                    },
-                    body: r.body,
-                    ..RequestDoc::new_local(&r.name)
-                })
-                .collect::<Vec<_>>();
-            if !requests.is_empty() {
-                let s = LocalStore { requests };
-                let _ = s.save();
-                return s;
-            }
-        }
-        Self::example()
+            .map(|old| {
+                old.requests
+                    .into_iter()
+                    .map(|r| RequestDoc {
+                        method: r.method,
+                        url: r.url,
+                        headers: parse_header_lines(&r.headers),
+                        body_mode: if r.body.is_empty() {
+                            "none".into()
+                        } else {
+                            "raw".into()
+                        },
+                        body: r.body,
+                        ..RequestDoc::new_local(&r.name)
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        LocalStore { requests }
     }
 
-    fn example() -> Self {
+    pub fn example() -> Self {
         LocalStore {
             requests: vec![RequestDoc {
                 url: "https://api.github.com/zen".into(),
                 ..RequestDoc::new_local("Example request")
             }],
         }
-    }
-
-    /// Writes nothing while Return to stable runs or the data folder is
-    /// closed ([`crate::writes`]).
-    pub fn save(&self) -> Result<()> {
-        crate::writes::check()?;
-        let dir = dir().context("no config directory on this system")?;
-        fs::create_dir_all(&dir)?;
-        fs::write(
-            dir.join("requests-v2.json"),
-            serde_json::to_vec_pretty(self)?,
-        )?;
-        Ok(())
-    }
-
-    /// Adds the request, or replaces the one with the same id.
-    pub fn put(&mut self, doc: RequestDoc) {
-        match self.requests.iter_mut().find(|r| r.id == doc.id) {
-            Some(r) => *r = doc,
-            None => self.requests.push(doc),
-        }
-        let _ = self.save();
-    }
-
-    pub fn remove(&mut self, id: &str) {
-        self.requests.retain(|r| r.id != id);
-        let _ = self.save();
     }
 }
 
@@ -819,8 +773,9 @@ fn query_api_key(req: &RequestDoc) -> Option<(&str, &str)> {
         .then_some((a.key.as_str(), a.value.as_str()))
 }
 
-/// Sends the request from this machine. `{{variables}}` are sent as written:
-/// environments live on the organization's server.
+/// Sends the request from this machine, as it is: the caller fills
+/// `{{variables}}` from the local environment first
+/// ([`crate::workspace::fill_request`]); any left are sent as written.
 ///
 /// As on the server, a secret the auth makes or holds (the OAuth 2.0 token,
 /// the signed JWT, the AWS secret key, the Digest password) is masked where
@@ -3068,99 +3023,6 @@ mod tests {
         );
         assert!(a.id.starts_with("local-") && a.id.len() == 22, "{}", a.id);
         assert_ne!(a.id, b.id);
-    }
-
-    #[test]
-    fn with_nothing_saved_the_store_starts_with_the_example() {
-        let store = LocalStore::load();
-        assert_eq!(store.requests.len(), 1);
-        assert_eq!(store.requests[0].name, "Example request");
-        // Loading doesn't write.
-        assert!(!dir().unwrap().join("requests-v2.json").exists());
-    }
-
-    #[test]
-    fn saved_requests_load_back_the_same() {
-        let mut store = LocalStore { requests: vec![] };
-        let mut doc = RequestDoc {
-            params: vec![kv("limit", "20", true), kv("off", "x", false)],
-            headers: vec![kv("X-A", "1", true)],
-            auth: Auth {
-                key: "api_key".into(),
-                value: "abc".into(),
-                location: "query".into(),
-                ..auth("apikey")
-            },
-            ..with_body("json", "{\"a\":1}")
-        };
-        doc.extra
-            .insert("settings".into(), serde_json::json!({ "timeoutMs": 500 }));
-        store.put(doc.clone());
-        store.put(RequestDoc::new_local("Second"));
-        assert_eq!(LocalStore::load().requests[0], doc);
-        assert_eq!(LocalStore::load().requests.len(), 2);
-
-        // Same id: replaced in place, not added.
-        doc.name = "Renamed".into();
-        store.put(doc.clone());
-        let back = LocalStore::load();
-        assert_eq!(back.requests.len(), 2);
-        assert_eq!(back.requests[0].name, "Renamed");
-
-        store.remove(&doc.id);
-        let back = LocalStore::load();
-        assert_eq!(back.requests.len(), 1);
-        assert_eq!(back.requests[0].name, "Second");
-    }
-
-    #[test]
-    fn requests_from_the_first_file_format_are_carried_over() {
-        let dir = dir().unwrap();
-        fs::write(
-            dir.join("requests.json"),
-            r##"{"requests":[
-                {"name":"Old one","method":"POST","url":"https://x.test",
-                 "headers":"Accept: application/json\n# a comment: skipped\nnot a header\nX-Url: http://a.test:80\n",
-                 "body":"hi"},
-                {"name":"No body","method":"GET","url":"https://y.test"}]}"##,
-        )
-        .unwrap();
-        let store = LocalStore::load();
-        assert_eq!(store.requests.len(), 2);
-        let old = &store.requests[0];
-        assert_eq!(
-            (old.name.as_str(), old.method.as_str()),
-            ("Old one", "POST")
-        );
-        assert_eq!(
-            old.headers,
-            [
-                kv("Accept", "application/json", true),
-                kv("X-Url", "http://a.test:80", true)
-            ]
-        );
-        assert_eq!((old.body_mode.as_str(), old.body.as_str()), ("raw", "hi"));
-        assert_eq!(store.requests[1].body_mode, "none");
-        // Written in the new format, so the next start reads that.
-        assert!(dir.join("requests-v2.json").is_file());
-        assert_eq!(LocalStore::load().requests[0].id, old.id);
-    }
-
-    #[test]
-    fn a_corrupt_requests_file_gives_the_example_without_panicking() {
-        let dir = dir().unwrap();
-        for bad in [
-            &b"{\"requests\": [{\"id\""[..],
-            b"",
-            b"null",
-            &[0xff, 0x00][..],
-        ] {
-            fs::write(dir.join("requests-v2.json"), bad).unwrap();
-            fs::write(dir.join("requests.json"), bad).unwrap();
-            let store = LocalStore::load();
-            assert_eq!(store.requests.len(), 1, "{bad:?}");
-            assert_eq!(store.requests[0].name, "Example request");
-        }
     }
 
     #[test]

@@ -1,0 +1,944 @@
+//! The workspace kept on this computer, for use without signing in:
+//! collections (with folders and requests), environments and their
+//! variables, and the selected environment. Kept in `workspace-v1.json` in
+//! the config folder, next to the older `requests-v2.json`.
+//!
+//! It answers with the same types the organization server does
+//! ([`api::Collection`], [`api::Environments`], [`api::Variable`]), so the
+//! screens show it the same way signed in or out.
+
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write as _;
+use std::path::Path;
+
+use anyhow::{Context as _, Result, bail};
+use serde::{Deserialize, Serialize};
+
+use crate::api;
+use crate::local::{LocalStore, RequestDoc};
+use crate::varpatch::VariablesPatch;
+
+pub const FILE: &str = "workspace-v1.json";
+const OLD_FILE: &str = "requests-v2.json";
+const OLD_BACKUP: &str = "requests-v2.json.bak";
+/// The collection old requests move into, and the one a fresh install has.
+pub const MY_REQUESTS: &str = "My requests";
+/// `kind` of a local collection, as [`api::Collection::kind`] has it.
+pub const LOCAL_KIND: &str = "local";
+const VERSION: u32 = 1;
+/// The accent, the colour the web gives a new environment.
+const ENV_COLOR: &str = "#3D8BFF";
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Workspace {
+    pub version: u32,
+    #[serde(default)]
+    pub collections: Vec<LocalCollection>,
+    #[serde(default)]
+    pub environments: Vec<LocalEnvironment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_environment: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct LocalCollection {
+    pub id: String,
+    pub name: String,
+    /// Requests at the top of the collection, outside any folder.
+    #[serde(default)]
+    pub requests: Vec<RequestDoc>,
+    #[serde(default)]
+    pub folders: Vec<LocalFolder>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct LocalFolder {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub requests: Vec<RequestDoc>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct LocalEnvironment {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub variables: Vec<LocalVariable>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct LocalVariable {
+    pub key: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default = "yes")]
+    pub enabled: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn new_id(prefix: &str) -> String {
+    use rand::RngCore as _;
+    let mut b = [0u8; 8];
+    rand::rng().fill_bytes(&mut b);
+    format!(
+        "{prefix}-{}",
+        b.iter().map(|x| format!("{x:02x}")).collect::<String>()
+    )
+}
+
+/// Where a new request goes: a collection, and optionally one of its folders.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Place {
+    pub collection: String,
+    pub folder: Option<String>,
+}
+
+impl Workspace {
+    fn empty() -> Self {
+        Workspace {
+            version: VERSION,
+            ..Default::default()
+        }
+    }
+
+    /// A fresh install: "My requests" with the example request in it.
+    pub fn fresh() -> Self {
+        let mut ws = Self::empty();
+        let id = ws.create_collection(MY_REQUESTS);
+        if let Some(c) = ws.collection_mut(&id) {
+            c.requests = LocalStore::example().requests;
+        }
+        ws
+    }
+
+    /// Loads `workspace-v1.json`. Without one, moves the requests of
+    /// `requests-v2.json` (or the first file format) into "My requests" once.
+    pub fn load() -> Self {
+        let Some(dir) = crate::settings::config_dir() else {
+            return Self::fresh();
+        };
+        Self::load_from(&dir)
+    }
+
+    pub fn load_from(dir: &Path) -> Self {
+        match fs::read(dir.join(FILE)) {
+            Ok(bytes) => match serde_json::from_slice::<Workspace>(&bytes) {
+                Ok(ws) => return ws,
+                Err(e) => {
+                    // Keep the broken file for whoever looks into it; start from
+                    // the old requests, and don't overwrite it until a change.
+                    eprintln!("requara: can't read {FILE}: {e}");
+                    let _ = fs::copy(dir.join(FILE), dir.join(format!("{FILE}.broken")));
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => eprintln!("requara: can't read {FILE}: {e}"),
+        }
+        match Self::migrate(dir) {
+            Ok(ws) => ws,
+            Err(e) => {
+                eprintln!("requara: couldn't move the saved requests into {FILE}: {e:#}");
+                Self::fresh()
+            }
+        }
+    }
+
+    /// The one-time move from `requests-v2.json`: a `.bak` copy first, then
+    /// every request into "My requests" with the same id and contents. The
+    /// old file is left as it is. Nothing is written on failure.
+    fn migrate(dir: &Path) -> Result<Self> {
+        let old = dir.join(OLD_FILE);
+        let requests = if old.exists() {
+            let bytes = fs::read(&old).context("reading requests-v2.json")?;
+            let store: LocalStore =
+                serde_json::from_slice(&bytes).context("requests-v2.json is not readable")?;
+            fs::copy(&old, dir.join(OLD_BACKUP)).context("writing requests-v2.json.bak")?;
+            store.requests
+        } else {
+            // The first file format, or nothing at all.
+            let store = LocalStore::load_legacy(dir);
+            if store.requests.is_empty() {
+                return Ok(Self::fresh());
+            }
+            store.requests
+        };
+        let mut ws = Self::empty();
+        let id = ws.create_collection(MY_REQUESTS);
+        if let Some(c) = ws.collection_mut(&id) {
+            c.requests = requests;
+        }
+        ws.save_to(dir)?;
+        Ok(ws)
+    }
+
+    /// Writes nothing while Return to stable runs or the data folder is closed.
+    pub fn save(&self) -> Result<()> {
+        crate::writes::check()?;
+        let dir = crate::settings::config_dir().context("no config directory on this system")?;
+        self.save_to(&dir)
+    }
+
+    /// Atomic: a temporary file in the same folder, renamed over the real one.
+    pub fn save_to(&self, dir: &Path) -> Result<()> {
+        fs::create_dir_all(dir)?;
+        let bytes = serde_json::to_vec_pretty(self)?;
+        let tmp = dir.join(format!(".{FILE}.{}", new_id("tmp")));
+        let written = (|| -> Result<()> {
+            let mut f = fs::File::create_new(&tmp)?;
+            f.write_all(&bytes)?;
+            f.sync_all()?;
+            fs::rename(&tmp, dir.join(FILE))?;
+            Ok(())
+        })();
+        if written.is_err() {
+            let _ = fs::remove_file(&tmp);
+        }
+        written
+    }
+
+    fn saved(&self) -> Result<()> {
+        if let Err(e) = self.save() {
+            eprintln!("requara: couldn't save {FILE}: {e:#}");
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    // ----- collections and folders -----
+
+    fn collection_mut(&mut self, id: &str) -> Option<&mut LocalCollection> {
+        self.collections.iter_mut().find(|c| c.id == id)
+    }
+
+    pub fn create_collection(&mut self, name: &str) -> String {
+        let id = new_id("lc");
+        self.collections.push(LocalCollection {
+            id: id.clone(),
+            name: name.trim().to_string(),
+            ..Default::default()
+        });
+        id
+    }
+
+    pub fn rename_collection(&mut self, id: &str, name: &str) -> Result<()> {
+        let c = self.collection_mut(id).context("no such collection")?;
+        c.name = name.trim().to_string();
+        Ok(())
+    }
+
+    pub fn delete_collection(&mut self, id: &str) {
+        self.collections.retain(|c| c.id != id);
+    }
+
+    pub fn create_folder(&mut self, collection: &str, name: &str) -> Result<String> {
+        let c = self
+            .collection_mut(collection)
+            .context("no such collection")?;
+        let id = new_id("lf");
+        c.folders.push(LocalFolder {
+            id: id.clone(),
+            name: name.trim().to_string(),
+            requests: vec![],
+        });
+        Ok(id)
+    }
+
+    fn folder_mut(&mut self, id: &str) -> Option<&mut LocalFolder> {
+        self.collections
+            .iter_mut()
+            .flat_map(|c| c.folders.iter_mut())
+            .find(|f| f.id == id)
+    }
+
+    pub fn rename_folder(&mut self, id: &str, name: &str) -> Result<()> {
+        let f = self.folder_mut(id).context("no such folder")?;
+        f.name = name.trim().to_string();
+        Ok(())
+    }
+
+    pub fn delete_folder(&mut self, id: &str) {
+        for c in &mut self.collections {
+            c.folders.retain(|f| f.id != id);
+        }
+    }
+
+    // ----- requests -----
+
+    fn lists_mut(&mut self) -> impl Iterator<Item = &mut Vec<RequestDoc>> {
+        self.collections.iter_mut().flat_map(|c| {
+            std::iter::once(&mut c.requests).chain(c.folders.iter_mut().map(|f| &mut f.requests))
+        })
+    }
+
+    pub fn requests(&self) -> impl Iterator<Item = &RequestDoc> {
+        self.collections.iter().flat_map(|c| {
+            c.requests
+                .iter()
+                .chain(c.folders.iter().flat_map(|f| f.requests.iter()))
+        })
+    }
+
+    pub fn request(&self, id: &str) -> Option<&RequestDoc> {
+        self.requests().find(|r| r.id == id)
+    }
+
+    /// The collection and folder names a request sits in, for the tab's path.
+    pub fn path_of(&self, id: &str) -> (String, String) {
+        for c in &self.collections {
+            if c.requests.iter().any(|r| r.id == id) {
+                return (c.name.clone(), String::new());
+            }
+            for f in &c.folders {
+                if f.requests.iter().any(|r| r.id == id) {
+                    return (c.name.clone(), f.name.clone());
+                }
+            }
+        }
+        (MY_REQUESTS.into(), String::new())
+    }
+
+    /// The first collection, made if there is none: where new requests go
+    /// when no place is given.
+    pub fn default_place(&mut self) -> Place {
+        if self.collections.is_empty() {
+            self.create_collection(MY_REQUESTS);
+        }
+        Place {
+            collection: self.collections[0].id.clone(),
+            folder: None,
+        }
+    }
+
+    pub fn add_request(&mut self, place: &Place, doc: RequestDoc) -> Result<()> {
+        let c = self
+            .collection_mut(&place.collection)
+            .context("no such collection")?;
+        let list = match &place.folder {
+            None => &mut c.requests,
+            Some(f) => {
+                &mut c
+                    .folders
+                    .iter_mut()
+                    .find(|x| &x.id == f)
+                    .context("no such folder")?
+                    .requests
+            }
+        };
+        list.push(doc);
+        Ok(())
+    }
+
+    /// Replaces the request with the same id where it is, or adds it to the
+    /// first collection.
+    pub fn put_request(&mut self, doc: RequestDoc) {
+        for list in self.lists_mut() {
+            if let Some(r) = list.iter_mut().find(|r| r.id == doc.id) {
+                *r = doc;
+                return;
+            }
+        }
+        let place = self.default_place();
+        let _ = self.add_request(&place, doc);
+    }
+
+    pub fn rename_request(&mut self, id: &str, name: &str) -> Result<()> {
+        for list in self.lists_mut() {
+            if let Some(r) = list.iter_mut().find(|r| r.id == id) {
+                r.name = name.trim().to_string();
+                return Ok(());
+            }
+        }
+        bail!("no such request")
+    }
+
+    pub fn delete_request(&mut self, id: &str) {
+        for list in self.lists_mut() {
+            list.retain(|r| r.id != id);
+        }
+    }
+
+    /// The collections as the organization server lists them; the requests
+    /// at the top of a collection are its unnamed folder.
+    pub fn api_collections(&self) -> Vec<api::Collection> {
+        let saved = |rs: &[RequestDoc]| {
+            rs.iter()
+                .map(|r| api::SavedRequest {
+                    id: r.id.clone(),
+                    name: r.name.clone(),
+                    method: r.method.clone(),
+                    operation_key: String::new(),
+                })
+                .collect()
+        };
+        self.collections
+            .iter()
+            .map(|c| {
+                let mut folders = vec![];
+                if !c.requests.is_empty() || c.folders.is_empty() {
+                    folders.push(api::Folder {
+                        id: String::new(),
+                        name: String::new(),
+                        requests: saved(&c.requests),
+                    });
+                }
+                folders.extend(c.folders.iter().map(|f| api::Folder {
+                    id: f.id.clone(),
+                    name: f.name.clone(),
+                    requests: saved(&f.requests),
+                }));
+                api::Collection {
+                    id: c.id.clone(),
+                    name: c.name.clone(),
+                    kind: LOCAL_KIND.into(),
+                    version: String::new(),
+                    folders,
+                }
+            })
+            .collect()
+    }
+
+    // ----- environments -----
+
+    fn env_mut(&mut self, id: &str) -> Option<&mut LocalEnvironment> {
+        self.environments.iter_mut().find(|e| e.id == id)
+    }
+
+    pub fn api_environments(&self) -> api::Environments {
+        api::Environments {
+            items: self
+                .environments
+                .iter()
+                .map(|e| api::Environment {
+                    id: e.id.clone(),
+                    name: e.name.clone(),
+                    count: e.variables.len() as i64,
+                    color: ENV_COLOR.into(),
+                    is_global: false,
+                })
+                .collect(),
+            active_id: self.selected_environment.clone().unwrap_or_default(),
+        }
+    }
+
+    pub fn create_environment(&mut self, name: &str) -> String {
+        let id = new_id("le");
+        self.environments.push(LocalEnvironment {
+            id: id.clone(),
+            name: name.trim().to_string(),
+            variables: vec![],
+        });
+        id
+    }
+
+    pub fn rename_environment(&mut self, id: &str, name: &str) -> Result<()> {
+        let e = self.env_mut(id).context("no such environment")?;
+        e.name = name.trim().to_string();
+        Ok(())
+    }
+
+    pub fn delete_environment(&mut self, id: &str) {
+        self.environments.retain(|e| e.id != id);
+        if self.selected_environment.as_deref() == Some(id) {
+            self.selected_environment = None;
+        }
+    }
+
+    pub fn select_environment(&mut self, id: Option<String>) {
+        self.selected_environment = id.filter(|id| self.environments.iter().any(|e| &e.id == id));
+    }
+
+    /// The variables as the server lists them; a variable's id is its key.
+    pub fn variables(&self, env: &str) -> Result<Vec<api::Variable>> {
+        let e = self
+            .environments
+            .iter()
+            .find(|e| e.id == env)
+            .context("no such environment")?;
+        Ok(e.variables
+            .iter()
+            .map(|v| api::Variable {
+                id: Some(v.key.clone()),
+                key: v.key.clone(),
+                value: v.value.clone(),
+                kind: "default".into(),
+                enabled: v.enabled,
+                has_value: false,
+            })
+            .collect())
+    }
+
+    /// Applies an edit of the Environments table, as the server's PATCH does.
+    pub fn patch_variables(&mut self, env: &str, p: &VariablesPatch) -> Result<Vec<api::Variable>> {
+        let e = self.env_mut(env).context("no such environment")?;
+        let vars = &mut e.variables;
+        vars.retain(|v| !p.remove.contains(&v.key));
+        for (from, to) in &p.rename {
+            if from != to && vars.iter().any(|v| &v.key == to) {
+                bail!("a variable called {to} already exists");
+            }
+        }
+        for (from, to) in &p.rename {
+            if let Some(v) = vars.iter_mut().find(|v| &v.key == from) {
+                v.key = to.clone();
+            }
+        }
+        // Secret and script values are kept as plain values on this computer.
+        let values = p.set.iter().chain(&p.secrets).chain(&p.script);
+        let values: HashMap<&String, &String> = values.collect();
+        let mut keys: Vec<&String> = p.order.iter().collect();
+        keys.extend(values.keys().filter(|k| !p.order.contains(k)));
+        for k in keys {
+            let Some(value) = values.get(k) else { continue };
+            match vars.iter_mut().find(|v| &v.key == k) {
+                Some(v) => v.value = (*value).clone(),
+                None => vars.push(LocalVariable {
+                    key: k.clone(),
+                    value: (*value).clone(),
+                    enabled: true,
+                }),
+            }
+        }
+        for (k, on) in &p.enabled {
+            if let Some(v) = vars.iter_mut().find(|v| &v.key == k) {
+                v.enabled = *on;
+            }
+        }
+        self.variables(env)
+    }
+
+    /// The selected environment's enabled variables, for a local send.
+    pub fn active_values(&self) -> HashMap<String, String> {
+        self.selected_environment
+            .as_deref()
+            .and_then(|id| self.environments.iter().find(|e| e.id == id))
+            .map(|e| {
+                e.variables
+                    .iter()
+                    .filter(|v| v.enabled && !v.key.is_empty())
+                    .map(|v| (v.key.clone(), v.value.clone()))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Runs `change`, then saves. The caller shows the error, if any.
+    pub fn change<T>(&mut self, change: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let v = change(self)?;
+        self.saved()?;
+        Ok(v)
+    }
+}
+
+/// `{{name}}` replaced by its value; names not in `vars` stay as written.
+pub fn fill(text: &str, vars: &HashMap<String, String>) -> String {
+    if vars.is_empty() || !text.contains("{{") {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        match after.find("}}") {
+            Some(end) => {
+                let name = after[..end].trim();
+                match vars.get(name) {
+                    Some(v) => out.push_str(v),
+                    None => out.push_str(&rest[start..start + 2 + end + 2]),
+                }
+                rest = &after[end + 2..];
+            }
+            None => {
+                out.push_str(&rest[start..]);
+                rest = "";
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The request with `{{variables}}` filled in the URL, params, headers,
+/// auth and body. Nothing changes without variables.
+pub fn fill_request(doc: &RequestDoc, vars: &HashMap<String, String>) -> RequestDoc {
+    let mut d = doc.clone();
+    if vars.is_empty() {
+        return d;
+    }
+    let f = |s: &str| fill(s, vars);
+    d.url = f(&d.url);
+    d.body = f(&d.body);
+    for kv in d.params.iter_mut().chain(d.headers.iter_mut()) {
+        kv.key = f(&kv.key);
+        kv.value = f(&kv.value);
+    }
+    // Every text field of the auth, whatever its type.
+    if let Ok(mut v) = serde_json::to_value(&d.auth) {
+        fill_json(&mut v, vars);
+        if let Ok(a) = serde_json::from_value(v) {
+            d.auth = a;
+        }
+    }
+    d
+}
+
+fn fill_json(v: &mut serde_json::Value, vars: &HashMap<String, String>) {
+    match v {
+        serde_json::Value::String(s) => *s = fill(s, vars),
+        serde_json::Value::Array(a) => a.iter_mut().for_each(|x| fill_json(x, vars)),
+        serde_json::Value::Object(o) => o.values_mut().for_each(|x| fill_json(x, vars)),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::local::{Auth, Kv};
+
+    fn dir() -> std::path::PathBuf {
+        crate::settings::config_dir().unwrap()
+    }
+
+    fn doc(id: &str, name: &str) -> RequestDoc {
+        RequestDoc {
+            id: id.into(),
+            name: name.into(),
+            method: "GET".into(),
+            url: format!("https://x.test/{id}"),
+            ..Default::default()
+        }
+    }
+
+    fn vars(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    // ----- store -----
+
+    #[test]
+    fn create_rename_and_delete_each_kind() {
+        let mut ws = Workspace::empty();
+        let c = ws.create_collection(" Users ");
+        let f = ws.create_folder(&c, "Admin").unwrap();
+        ws.add_request(
+            &Place {
+                collection: c.clone(),
+                folder: None,
+            },
+            doc("r1", "List"),
+        )
+        .unwrap();
+        ws.add_request(
+            &Place {
+                collection: c.clone(),
+                folder: Some(f.clone()),
+            },
+            doc("r2", "Ban"),
+        )
+        .unwrap();
+        let e = ws.create_environment("Staging");
+        assert_eq!(ws.collections[0].name, "Users");
+        assert_eq!(ws.path_of("r2"), ("Users".into(), "Admin".into()));
+
+        ws.rename_collection(&c, "People").unwrap();
+        ws.rename_folder(&f, "Admins").unwrap();
+        ws.rename_request("r2", "Block").unwrap();
+        ws.rename_environment(&e, "Prod").unwrap();
+        assert_eq!(ws.collections[0].name, "People");
+        assert_eq!(ws.collections[0].folders[0].name, "Admins");
+        assert_eq!(ws.request("r2").unwrap().name, "Block");
+        assert_eq!(ws.environments[0].name, "Prod");
+        assert!(ws.rename_folder("nope", "x").is_err());
+
+        ws.delete_request("r1");
+        assert!(ws.request("r1").is_none());
+        ws.delete_folder(&f);
+        assert!(ws.request("r2").is_none());
+        ws.select_environment(Some(e.clone()));
+        ws.delete_environment(&e);
+        assert!(ws.environments.is_empty() && ws.selected_environment.is_none());
+        ws.delete_collection(&c);
+        assert!(ws.collections.is_empty());
+    }
+
+    #[test]
+    fn put_replaces_in_place_or_adds_to_the_first_collection() {
+        let mut ws = Workspace::empty();
+        ws.put_request(doc("r1", "One"));
+        assert_eq!(ws.collections[0].name, MY_REQUESTS);
+        let c = ws.collections[0].id.clone();
+        let f = ws.create_folder(&c, "F").unwrap();
+        ws.add_request(
+            &Place {
+                collection: c,
+                folder: Some(f),
+            },
+            doc("r2", "Two"),
+        )
+        .unwrap();
+        ws.put_request(doc("r2", "Two again"));
+        assert_eq!(ws.collections[0].folders[0].requests[0].name, "Two again");
+        assert_eq!(ws.requests().count(), 2);
+    }
+
+    #[test]
+    fn save_and_load_round_trip() {
+        let mut ws = Workspace::fresh();
+        let c = ws.collections[0].id.clone();
+        ws.create_folder(&c, "Folder").unwrap();
+        let e = ws.create_environment("Local");
+        ws.environments[0].variables.push(LocalVariable {
+            key: "base_url".into(),
+            value: "http://127.0.0.1".into(),
+            enabled: false,
+        });
+        ws.select_environment(Some(e));
+        ws.save().unwrap();
+        assert_eq!(Workspace::load(), ws);
+    }
+
+    #[test]
+    fn saving_writes_through_a_temporary_file_and_leaves_none_behind() {
+        let d = dir();
+        let ws = Workspace::fresh();
+        ws.save_to(&d).unwrap();
+        let names: Vec<_> = fs::read_dir(&d)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        assert_eq!(names, [FILE]);
+    }
+
+    #[test]
+    fn a_failed_save_leaves_the_old_file_whole() {
+        let d = dir();
+        let ws = Workspace::fresh();
+        ws.save_to(&d).unwrap();
+        let before = fs::read(d.join(FILE)).unwrap();
+        // A folder that can't be written: the save fails before the rename.
+        let mut perms = fs::metadata(&d).unwrap().permissions();
+        use std::os::unix::fs::PermissionsExt as _;
+        perms.set_mode(0o500);
+        fs::set_permissions(&d, perms.clone()).unwrap();
+        let mut other = ws.clone();
+        other.create_collection("More");
+        let r = other.save_to(&d);
+        perms.set_mode(0o700);
+        fs::set_permissions(&d, perms).unwrap();
+        assert!(r.is_err());
+        assert_eq!(fs::read(d.join(FILE)).unwrap(), before);
+        assert_eq!(
+            fs::read_dir(&d).unwrap().count(),
+            1,
+            "no temporary file left"
+        );
+    }
+
+    // ----- migration -----
+
+    const OLD: &str = r#"{"requests":[
+        {"id":"local-aa","name":"One","method":"GET","url":"https://a.test","futureField":1},
+        {"id":"local-bb","name":"Two","method":"POST","url":"https://b.test","body":"x"}]}"#;
+
+    #[test]
+    fn old_requests_move_into_my_requests_once() {
+        let d = dir();
+        fs::write(d.join(OLD_FILE), OLD).unwrap();
+        let ws = Workspace::load();
+        assert_eq!(ws.collections.len(), 1);
+        assert_eq!(ws.collections[0].name, MY_REQUESTS);
+        let old: LocalStore = serde_json::from_str(OLD).unwrap();
+        assert_eq!(
+            ws.collections[0].requests, old.requests,
+            "same ids and contents"
+        );
+        assert_eq!(fs::read_to_string(d.join(OLD_FILE)).unwrap(), OLD);
+        assert_eq!(fs::read_to_string(d.join(OLD_BACKUP)).unwrap(), OLD);
+        assert!(d.join(FILE).is_file());
+
+        // A second start reads the workspace and doesn't migrate again.
+        let mut ws = ws;
+        ws.delete_request("local-aa");
+        ws.save().unwrap();
+        fs::remove_file(d.join(OLD_BACKUP)).unwrap();
+        let again = Workspace::load();
+        assert_eq!(again.requests().count(), 1);
+        assert!(!d.join(OLD_BACKUP).exists());
+        assert_eq!(fs::read_to_string(d.join(OLD_FILE)).unwrap(), OLD);
+    }
+
+    #[test]
+    fn a_broken_old_file_is_kept_and_nothing_partial_is_written() {
+        let d = dir();
+        let bad = b"{\"requests\": [{\"id\"";
+        fs::write(d.join(OLD_FILE), bad).unwrap();
+        let ws = Workspace::load();
+        assert_eq!(ws.collections[0].name, MY_REQUESTS);
+        assert_eq!(fs::read(d.join(OLD_FILE)).unwrap(), bad);
+        assert!(!d.join(FILE).exists());
+        // It tries again next time, in case the file is fixed.
+        fs::write(d.join(OLD_FILE), OLD).unwrap();
+        assert_eq!(Workspace::load().requests().count(), 2);
+    }
+
+    #[test]
+    fn a_fresh_install_has_an_empty_my_requests_with_the_example() {
+        let ws = Workspace::load();
+        assert_eq!(ws.collections.len(), 1);
+        assert_eq!(ws.collections[0].name, MY_REQUESTS);
+        assert!(ws.collections[0].folders.is_empty());
+        let names: Vec<_> = ws.requests().map(|r| r.name.as_str()).collect();
+        assert_eq!(names, ["Example request"]);
+        assert!(!dir().join(FILE).exists(), "nothing to write yet");
+    }
+
+    #[test]
+    fn the_first_file_format_is_carried_over_too() {
+        fs::write(
+            dir().join("requests.json"),
+            r#"{"requests":[{"name":"Old","method":"POST","url":"https://x.test"}]}"#,
+        )
+        .unwrap();
+        let ws = Workspace::load();
+        assert_eq!(ws.requests().next().unwrap().name, "Old");
+    }
+
+    // ----- environments and variables -----
+
+    #[test]
+    fn the_variables_table_edits_apply_locally() {
+        let mut ws = Workspace::empty();
+        let e = ws.create_environment("Dev");
+        let mut p = VariablesPatch::default();
+        p.set.insert("base_url".into(), "http://a".into());
+        p.set.insert("token".into(), "t".into());
+        p.order = vec!["base_url".into(), "token".into()];
+        ws.patch_variables(&e, &p).unwrap();
+        let mut p = VariablesPatch::default();
+        p.rename.insert("token".into(), "key".into());
+        p.enabled.insert("key".into(), false);
+        p.set.insert("base_url".into(), "http://b".into());
+        let vars = ws.patch_variables(&e, &p).unwrap();
+        assert_eq!(
+            vars.iter()
+                .map(|v| (v.key.as_str(), v.value.as_str(), v.enabled))
+                .collect::<Vec<_>>(),
+            [("base_url", "http://b", true), ("key", "t", false)]
+        );
+        let mut p = VariablesPatch::default();
+        p.remove.push("key".into());
+        assert_eq!(ws.patch_variables(&e, &p).unwrap().len(), 1);
+        assert_eq!(ws.api_environments().items[0].count, 1);
+    }
+
+    #[test]
+    fn variables_fill_url_params_headers_auth_and_body() {
+        let v = vars(&[("base_url", "https://api.test"), ("t", "secret")]);
+        let d = RequestDoc {
+            url: "{{base_url}}/users?x={{nope}}".into(),
+            params: vec![Kv {
+                key: "q".into(),
+                value: "{{t}}".into(),
+                enabled: true,
+                ..Default::default()
+            }],
+            headers: vec![Kv {
+                key: "X-{{t}}".into(),
+                value: "{{ t }}".into(),
+                enabled: true,
+                ..Default::default()
+            }],
+            auth: Auth {
+                kind: "bearer".into(),
+                token: "{{t}}".into(),
+                ..Default::default()
+            },
+            body: r#"{"a":"{{t}}","b":"{{missing}}"}"#.into(),
+            ..doc("r", "r")
+        };
+        let f = fill_request(&d, &v);
+        assert_eq!(f.url, "https://api.test/users?x={{nope}}");
+        assert_eq!(f.params[0].value, "secret");
+        assert_eq!(
+            (f.headers[0].key.as_str(), f.headers[0].value.as_str()),
+            ("X-secret", "secret")
+        );
+        assert_eq!(f.auth.token, "secret");
+        assert_eq!(f.body, r#"{"a":"secret","b":"{{missing}}"}"#);
+        assert_eq!(
+            fill_request(&d, &HashMap::new()),
+            d,
+            "no environment: no change"
+        );
+        assert_eq!(fill("{{unclosed", &v), "{{unclosed");
+    }
+
+    #[test]
+    fn only_the_selected_environments_enabled_variables_count() {
+        let mut ws = Workspace::empty();
+        let e = ws.create_environment("Dev");
+        ws.environments[0].variables = vec![
+            LocalVariable {
+                key: "on".into(),
+                value: "1".into(),
+                enabled: true,
+            },
+            LocalVariable {
+                key: "off".into(),
+                value: "2".into(),
+                enabled: false,
+            },
+        ];
+        assert!(ws.active_values().is_empty(), "none selected");
+        ws.select_environment(Some(e));
+        assert_eq!(ws.active_values(), vars(&[("on", "1")]));
+        ws.select_environment(Some("gone".into()));
+        assert!(ws.selected_environment.is_none());
+    }
+
+    #[test]
+    fn a_local_send_goes_out_with_the_environments_values() {
+        let server = crate::testutil::TestServer::echo();
+        let v = vars(&[("base_url", &server.url), ("t", "tok")]);
+        let d = RequestDoc {
+            method: "POST".into(),
+            url: "{{base_url}}/things".into(),
+            params: vec![Kv {
+                key: "q".into(),
+                value: "{{t}}".into(),
+                enabled: true,
+                ..Default::default()
+            }],
+            headers: vec![Kv {
+                key: "X-Undefined".into(),
+                value: "{{nope}}".into(),
+                enabled: true,
+                ..Default::default()
+            }],
+            auth: Auth {
+                kind: "bearer".into(),
+                token: "{{t}}".into(),
+                ..Default::default()
+            },
+            body_mode: "raw".into(),
+            body: "{{t}}".into(),
+            ..doc("r", "r")
+        };
+        crate::local::send(&fill_request(&d, &v)).unwrap();
+        let seen = server.seen();
+        assert_eq!(seen.target, "/things?q=tok");
+        assert_eq!(seen.header("authorization"), Some("Bearer tok"));
+        assert_eq!(seen.header("x-undefined"), Some("{{nope}}"));
+        assert_eq!(seen.body, "tok");
+    }
+}

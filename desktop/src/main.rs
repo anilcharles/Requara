@@ -20,6 +20,7 @@ mod testutil;
 mod time;
 mod update;
 mod varpatch;
+mod workspace;
 mod writes;
 
 use gpui_kit::*;

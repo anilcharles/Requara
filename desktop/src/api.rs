@@ -303,6 +303,9 @@ pub struct Imported {
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Folder {
+    /// Set for folders on this computer ([`crate::workspace`]); the server sends none.
+    #[serde(default)]
+    pub id: String,
     pub name: String,
     #[serde(default)]
     pub requests: Vec<SavedRequest>,

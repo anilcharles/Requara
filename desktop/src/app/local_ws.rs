@@ -1,0 +1,457 @@
+//! The workspace on this computer (`crate::workspace`), as the screens use it
+//! signed out: the sidebar shows its collections, the Environments page and
+//! the environment picker its environments. Signed in, the organization's
+//! server fills the same screens and none of this runs.
+//!
+//! Also the actions the server's data has no desktop entry for: new, rename
+//! and delete for local collections, folders, requests and environments.
+
+use super::*;
+use crate::workspace::Place;
+
+/// What the name dialog names.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum NameTarget {
+    NewCollection,
+    NewFolder(String),
+    RenameCollection(String),
+    RenameFolder(String),
+    RenameRequest(String),
+    RenameEnvironment(String),
+}
+
+impl NameTarget {
+    fn title(&self) -> &'static str {
+        match self {
+            NameTarget::NewCollection => "New collection",
+            NameTarget::NewFolder(_) => "New folder",
+            NameTarget::RenameCollection(_) => "Rename collection",
+            NameTarget::RenameFolder(_) => "Rename folder",
+            NameTarget::RenameRequest(_) => "Rename request",
+            NameTarget::RenameEnvironment(_) => "Rename environment",
+        }
+    }
+
+    fn action(&self) -> &'static str {
+        match self {
+            NameTarget::NewCollection | NameTarget::NewFolder(_) => "Create",
+            _ => "Rename",
+        }
+    }
+}
+
+pub(super) struct LocalUi {
+    /// The name dialog, while it's open.
+    pub naming: Option<NameTarget>,
+    name: Entity<InputState>,
+    /// The open "…" menu of a local folder ("f-<id>") or request ("r-<id>").
+    menu: Option<String>,
+}
+
+impl LocalUi {
+    pub fn new(
+        subs: &mut Vec<Subscription>,
+        window: &mut Window,
+        cx: &mut Context<RequaraApp>,
+    ) -> Self {
+        let name = text_input("Name", "", subs, window, cx);
+        subs.push(
+            cx.subscribe_in(&name, window, |this, _, e: &InputEvent, window, cx| {
+                if matches!(e, InputEvent::PressEnter { .. }) {
+                    this.submit_local_name(window, cx);
+                }
+            }),
+        );
+        LocalUi {
+            naming: None,
+            name,
+            menu: None,
+        }
+    }
+}
+
+impl RequaraApp {
+    /// Signed out, the screens show the workspace on this computer.
+    pub(super) fn refresh_local(&mut self) {
+        if self.client.is_some() {
+            return;
+        }
+        self.collections = Load::Ready(self.ws.api_collections());
+        self.envs = Load::Ready(self.ws.api_environments());
+        self.active_env = self.ws.selected_environment.clone();
+    }
+
+    /// Changes the local workspace and saves it; a failed save is shown.
+    pub(super) fn ws_edit<T>(
+        &mut self,
+        cx: &mut Context<Self>,
+        change: impl FnOnce(&mut LocalWorkspace) -> anyhow::Result<T>,
+    ) -> Option<T> {
+        let r = self.ws.change(change);
+        self.refresh_local();
+        cx.notify();
+        match r {
+            Ok(v) => Some(v),
+            Err(e) => {
+                self.toast_error(format!("Couldn't save on this computer: {e:#}"), cx);
+                None
+            }
+        }
+    }
+
+    /// The collection and folder a local request's tab shows.
+    pub(super) fn local_path(&self, id: &str) -> (String, String) {
+        let (c, f) = self.ws.path_of(id);
+        (c, if f.is_empty() { "Requests".into() } else { f })
+    }
+
+    /// The environment picker: signed out, the choice is kept on this computer.
+    pub(super) fn choose_env(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.menu = None;
+        if self.client.is_none() {
+            self.ws_edit(cx, |w| {
+                w.select_environment(id);
+                Ok(())
+            });
+        } else {
+            self.active_env = id;
+        }
+        cx.notify();
+    }
+
+    // ----- the name dialog -----
+
+    pub(super) fn ask_local_name(
+        &mut self,
+        target: NameTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let current = match &target {
+            NameTarget::RenameCollection(id) => self
+                .ws
+                .collections
+                .iter()
+                .find(|c| &c.id == id)
+                .map(|c| c.name.clone()),
+            NameTarget::RenameFolder(id) => self
+                .ws
+                .collections
+                .iter()
+                .flat_map(|c| &c.folders)
+                .find(|f| &f.id == id)
+                .map(|f| f.name.clone()),
+            NameTarget::RenameRequest(id) => self.ws.request(id).map(|r| r.name.clone()),
+            NameTarget::RenameEnvironment(id) => self
+                .ws
+                .environments
+                .iter()
+                .find(|e| &e.id == id)
+                .map(|e| e.name.clone()),
+            _ => None,
+        };
+        self.menu = None;
+        self.transfer.menu = None;
+        self.local.menu = None;
+        self.local.name.update(cx, |s, cx| {
+            s.set_value(current.unwrap_or_default(), window, cx);
+            s.focus(window, cx);
+        });
+        self.local.naming = Some(target);
+        cx.notify();
+    }
+
+    fn submit_local_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.local.name.read(cx).value().trim().to_string();
+        let Some(target) = self.local.naming.clone() else {
+            return;
+        };
+        if name.is_empty() {
+            return;
+        }
+        self.local.naming = None;
+        let n = name.clone();
+        match target {
+            NameTarget::NewCollection => {
+                self.ws_edit(cx, |w| Ok(w.create_collection(&n)));
+            }
+            NameTarget::NewFolder(c) => {
+                self.ws_edit(cx, |w| w.create_folder(&c, &n));
+            }
+            NameTarget::RenameCollection(id) => {
+                self.ws_edit(cx, |w| w.rename_collection(&id, &n));
+            }
+            NameTarget::RenameFolder(id) => {
+                self.ws_edit(cx, |w| w.rename_folder(&id, &n));
+            }
+            NameTarget::RenameEnvironment(id) => {
+                self.ws_edit(cx, |w| w.rename_environment(&id, &n));
+            }
+            NameTarget::RenameRequest(id) => {
+                let i = id.clone();
+                self.ws_edit(cx, |w| w.rename_request(&i, &n));
+                // An open tab takes the new name too.
+                if let Some(e) = self
+                    .editors
+                    .iter()
+                    .find(|e| e.origin == Origin::Local && e.id == id)
+                {
+                    e.name.update(cx, |s, cx| s.set_value(name, window, cx));
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    pub(super) fn render_local_name(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let Some(target) = self.local.naming.clone() else {
+            return div().into_any_element();
+        };
+        dialog(420., p)
+            .child(dialog_title(target.title(), p).child(self.close_button(p, cx)))
+            .child(Input::new(&self.local.name))
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        btn("local-name-cancel", Btn::Secondary, false, p)
+                            .child("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+                    )
+                    .child(
+                        btn("local-name-save", Btn::Primary, false, p)
+                            .child(target.action())
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.submit_local_name(window, cx)
+                            })),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    // ----- deleting -----
+
+    /// Tabs of local requests that are gone close, unsaved edits and all.
+    fn close_missing_tabs(&mut self, cx: &mut Context<Self>) {
+        let gone: Vec<String> = self
+            .editors
+            .iter()
+            .filter(|e| e.origin == Origin::Local && self.ws.request(&e.id).is_none())
+            .map(|e| e.id.clone())
+            .collect();
+        for id in gone {
+            self.close_tab(&id, true, cx);
+        }
+    }
+
+    fn delete_local_thing(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut LocalWorkspace)) {
+        self.transfer.menu = None;
+        self.local.menu = None;
+        self.ws_edit(cx, |w| {
+            f(w);
+            Ok(())
+        });
+        self.close_missing_tabs(cx);
+    }
+
+    // ----- menus -----
+
+    /// The collection menu's entries for a collection on this computer.
+    pub(super) fn local_collection_items(
+        &self,
+        c: &Collection,
+        p: &Pal,
+        cx: &Context<Self>,
+    ) -> Vec<AnyElement> {
+        let id = c.id.clone();
+        let item = |key: &str, label: &'static str| {
+            menu_item(SharedString::from(format!("cm-{key}-{id}")), p).child(label)
+        };
+        let (a, b, r, d) = (id.clone(), id.clone(), id.clone(), id.clone());
+        vec![
+            item("new-request", "New request")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.transfer.menu = None;
+                    this.view = View::Requests;
+                    let place = Place {
+                        collection: a.clone(),
+                        folder: None,
+                    };
+                    this.new_local_in(Some(place), window, cx)
+                }))
+                .into_any_element(),
+            item("new-folder", "New folder")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.ask_local_name(NameTarget::NewFolder(b.clone()), window, cx)
+                }))
+                .into_any_element(),
+            menu_sep(p).into_any_element(),
+            item("rename", "Rename…")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.ask_local_name(NameTarget::RenameCollection(r.clone()), window, cx)
+                }))
+                .into_any_element(),
+            item("delete", "Delete")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    let id = d.clone();
+                    this.delete_local_thing(cx, move |w| w.delete_collection(&id))
+                }))
+                .into_any_element(),
+        ]
+    }
+
+    /// The "…" button and menu on a local folder row.
+    pub(super) fn local_folder_menu(
+        &self,
+        collection: &str,
+        folder: &str,
+        p: &Pal,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let key = format!("f-{folder}");
+        let (c, f) = (collection.to_string(), folder.to_string());
+        let (r, d) = (f.clone(), f.clone());
+        let items = vec![
+            menu_item(SharedString::from(format!("fm-new-{f}")), p)
+                .child("New request")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.local.menu = None;
+                    this.view = View::Requests;
+                    let place = Place {
+                        collection: c.clone(),
+                        folder: Some(f.clone()),
+                    };
+                    this.new_local_in(Some(place), window, cx)
+                }))
+                .into_any_element(),
+            menu_sep(p).into_any_element(),
+            menu_item(SharedString::from(format!("fm-rename-{r}")), p)
+                .child("Rename…")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.ask_local_name(NameTarget::RenameFolder(r.clone()), window, cx)
+                }))
+                .into_any_element(),
+            menu_item(SharedString::from(format!("fm-delete-{d}")), p)
+                .child("Delete")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    let id = d.clone();
+                    this.delete_local_thing(cx, move |w| w.delete_folder(&id))
+                }))
+                .into_any_element(),
+        ];
+        self.row_menu(key, format!("fg-{folder}"), items, p, cx)
+    }
+
+    /// The "…" button and menu on a local request row.
+    pub(super) fn local_request_menu(&self, id: &str, p: &Pal, cx: &Context<Self>) -> AnyElement {
+        let (r, d) = (id.to_string(), id.to_string());
+        let items = vec![
+            menu_item(SharedString::from(format!("rm-rename-{id}")), p)
+                .child("Rename…")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.ask_local_name(NameTarget::RenameRequest(r.clone()), window, cx)
+                }))
+                .into_any_element(),
+            menu_item(SharedString::from(format!("rm-delete-{id}")), p)
+                .child("Delete")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    let id = d.clone();
+                    this.delete_local_thing(cx, move |w| w.delete_request(&id))
+                }))
+                .into_any_element(),
+        ];
+        self.row_menu(format!("r-{id}"), format!("rg-{id}"), items, p, cx)
+    }
+
+    /// A "…" button shown on hover of `group`, as the collection rows have.
+    fn row_menu(
+        &self,
+        key: String,
+        group: String,
+        items: Vec<AnyElement>,
+        p: &Pal,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let open = self.local.menu.as_deref() == Some(key.as_str());
+        let k = key.clone();
+        div()
+            .relative()
+            .flex_none()
+            .child(
+                icon_btn(
+                    SharedString::from(format!("lm-{key}")),
+                    IconName::Ellipsis,
+                    22.,
+                    p,
+                )
+                .when(!open, |d| {
+                    d.invisible()
+                        .group_hover(SharedString::from(group), |d| d.visible())
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.menu = None;
+                        this.transfer.menu = None;
+                        this.local.menu = (!open).then(|| k.clone());
+                        cx.notify();
+                    }),
+                ),
+            )
+            .when(open, |d| {
+                d.child(deferred(
+                    menu(p)
+                        .top(px(26.))
+                        .right_0()
+                        .w(px(200.))
+                        .font_weight(FontWeight::NORMAL)
+                        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                            this.local.menu = None;
+                            cx.notify();
+                        }))
+                        .children(items),
+                ))
+            })
+            .into_any_element()
+    }
+
+    /// Rename and Delete beside an environment's Save, signed out.
+    pub(super) fn local_env_actions(&self, id: &str, cx: &Context<Self>) -> AnyElement {
+        let p = pal(cx);
+        let (r, d) = (id.to_string(), id.to_string());
+        h_flex()
+            .gap(px(8.))
+            .child(
+                btn("env-rename", Btn::Secondary, false, &p)
+                    .child("Rename")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.ask_local_name(NameTarget::RenameEnvironment(r.clone()), window, cx)
+                    })),
+            )
+            .child(
+                btn("env-delete", Btn::Secondary, false, &p)
+                    .child("Delete")
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        let id = d.clone();
+                        this.ws_edit(cx, |w| {
+                            w.delete_environment(&id);
+                            Ok(())
+                        });
+                        this.pages.forget_env();
+                        this.load_page(View::Environments, cx);
+                    })),
+            )
+            .into_any_element()
+    }
+}

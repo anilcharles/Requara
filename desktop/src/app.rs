@@ -24,14 +24,16 @@ use gpui_kit::*;
 
 use crate::api::{self, Client, Collection, Environments, Me, Provider, SendResult, Workspace};
 use crate::auth;
-use crate::local::{self, Auth, Kv, LocalResponse, LocalStore, RequestDoc};
+use crate::local::{self, Auth, Kv, LocalResponse, RequestDoc};
 use crate::oauth;
 use crate::settings::{Settings, normalize_server_url};
+use crate::workspace::{self, Workspace as LocalWorkspace};
 
 pub mod already_open;
 mod console;
 mod design;
 mod extras;
+mod local_ws;
 mod pages;
 mod preferences;
 mod style;
@@ -917,7 +919,9 @@ pub struct RequaraApp {
     switch_focus: HashMap<String, FocusHandle>,
 
     // ----- requests -----
-    store: LocalStore,
+    /// Collections, environments and requests kept on this computer.
+    ws: LocalWorkspace,
+    local: local_ws::LocalUi,
     editors: Vec<Editor>,
     active: usize,
     /// Team requests fetched and waiting for the next render to get their inputs.
@@ -999,8 +1003,9 @@ impl RequaraApp {
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = Settings::load();
-        let store = LocalStore::load();
+        let ws = LocalWorkspace::load();
         let mut subs = vec![];
+        let local = local_ws::LocalUi::new(&mut subs, window, cx);
         let filter = text_input("Filter", "", &mut subs, window, cx);
         let server_input = text_input(
             "requara.your-company.com",
@@ -1047,7 +1052,8 @@ impl RequaraApp {
             dialog: None,
             theme,
             switch_focus: HashMap::new(),
-            store,
+            ws,
+            local,
             editors: vec![],
             active: 0,
             pending_open: vec![],
@@ -1086,16 +1092,12 @@ impl RequaraApp {
             shot_ref: false,
             _subs: subs,
         };
-        if let Some(first) = this.store.requests.first().cloned() {
-            this.editors.push(Editor::new(
-                Origin::Local,
-                first,
-                "My requests".into(),
-                "Scratch".into(),
-                window,
-                cx,
-            ));
+        if let Some(first) = this.ws.requests().next().cloned() {
+            let (api, folder) = this.local_path(&first.id);
+            this.editors
+                .push(Editor::new(Origin::Local, first, api, folder, window, cx));
         }
+        this.refresh_local();
         if this.client.is_some() {
             this.load_organization(cx);
         }
@@ -1477,16 +1479,11 @@ impl RequaraApp {
 
     fn open_local(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         if !self.activate(id)
-            && let Some(doc) = self.store.requests.iter().find(|r| r.id == id).cloned()
+            && let Some(doc) = self.ws.request(id).cloned()
         {
-            self.editors.push(Editor::new(
-                Origin::Local,
-                doc,
-                "My requests".into(),
-                "Scratch".into(),
-                window,
-                cx,
-            ));
+            let (api, folder) = self.local_path(id);
+            self.editors
+                .push(Editor::new(Origin::Local, doc, api, folder, window, cx));
             self.active = self.editors.len() - 1;
             self.view = View::Requests;
         }
@@ -1494,9 +1491,20 @@ impl RequaraApp {
     }
 
     fn new_local(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_local_in(None, window, cx);
+    }
+
+    /// A new request in `place` (the first collection when `None`), opened.
+    fn new_local_in(
+        &mut self,
+        place: Option<workspace::Place>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let doc = RequestDoc::new_local("Untitled request");
         let id = doc.id.clone();
-        self.store.put(doc);
+        let place = place.unwrap_or_else(|| self.ws.default_place());
+        self.ws_edit(cx, move |w| w.add_request(&place, doc));
         self.open_local(&id, window, cx);
         if let Some(e) = self.editor() {
             let url = e.url.clone();
@@ -1534,7 +1542,10 @@ impl RequaraApp {
         match e.origin {
             Origin::Local => {
                 e.saved(doc.clone());
-                self.store.put(doc);
+                self.ws_edit(cx, |w| {
+                    w.put_request(doc);
+                    Ok(())
+                });
             }
             Origin::Team => {
                 e.saving = true;
@@ -1574,10 +1585,16 @@ impl RequaraApp {
         self.menu = None;
         match e.origin {
             Origin::Local => {
+                // Signed out, `{{variables}}` come from the local environment.
+                let vars = if self.client.is_none() {
+                    self.ws.active_values()
+                } else {
+                    Default::default()
+                };
                 cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_executor()
-                        .spawn(async move { local::send(&doc) })
+                        .spawn(async move { local::send(&workspace::fill_request(&doc, &vars)) })
                         .await;
                     let _ = this.update(cx, |this, cx| {
                         if let Some(e) = this.editors.iter_mut().find(|e| e.id == id) {
@@ -1627,7 +1644,10 @@ impl RequaraApp {
                 // Local requests are saved rather than lost.
                 Origin::Local => {
                     let doc = self.editors[i].to_doc(cx);
-                    self.store.put(doc);
+                    self.ws_edit(cx, |w| {
+                        w.put_request(doc);
+                        Ok(())
+                    });
                 }
                 Origin::Team => {
                     self.confirm_close = Some(id.to_string());
@@ -1650,7 +1670,11 @@ impl RequaraApp {
             return;
         }
         let id = e.id.clone();
-        self.store.remove(&id);
+        let gone = id.clone();
+        self.ws_edit(cx, move |w| {
+            w.delete_request(&gone);
+            Ok(())
+        });
         self.menu = None;
         self.close_tab(&id, true, cx);
     }
@@ -1687,6 +1711,10 @@ impl RequaraApp {
     }
 
     fn reload_collections(&mut self, cx: &mut Context<Self>) {
+        if self.client.is_none() {
+            self.refresh_local();
+            return;
+        }
         self.fetch(
             cx,
             |c| c.collections(),
@@ -1868,6 +1896,7 @@ impl RequaraApp {
         self.envs = Load::Idle;
         self.active_env = None;
         self.collections = Load::Idle;
+        self.refresh_local();
         self.pages.reset();
         self.design.reset();
         self.extras.reset();
@@ -2153,11 +2182,23 @@ impl RequaraApp {
                                     .child(div().flex_1().child(e.name.clone()))
                                     .when(on, |d| d.child(icon(IconName::Check, 13., p.mute)))
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.active_env = Some(id.clone());
-                                        this.menu = None;
-                                        cx.notify();
+                                        this.choose_env(Some(id.clone()), cx)
                                     }))
                             }))
+                            // On this computer, sending with no environment is a choice too.
+                            .when(!signed_in, |m| {
+                                m.child(
+                                    menu_item("env-none", &p)
+                                        .child(div().mx(px(3.)).child(dot(p.mute, 7.)))
+                                        .child(div().flex_1().child("No environment"))
+                                        .when(active.is_none(), |d| {
+                                            d.child(icon(IconName::Check, 13., p.mute))
+                                        })
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.choose_env(None, cx)),
+                                        ),
+                                )
+                            })
                             .child(menu_sep(&p))
                             .child(
                                 menu_item("env-manage", &p)
@@ -2534,7 +2575,8 @@ impl RequaraApp {
 
         // Requests on this computer: always there, no account needed.
         let local_open = self.is_open("local", true, filtering);
-        if !self.shot_ref {
+        // Signed out, these requests are in the collections below.
+        if !self.shot_ref && self.client.is_some() {
             tree.push(
                 folder_row("c-local".into(), 0.)
                     .child(chevron(local_open))
@@ -2551,12 +2593,7 @@ impl RequaraApp {
                     .into_any_element(),
             );
             if local_open {
-                for r in self
-                    .store
-                    .requests
-                    .iter()
-                    .filter(|r| matches(&r.name, &r.method))
-                {
+                for r in self.ws.requests().filter(|r| matches(&r.name, &r.method)) {
                     let id = r.id.clone();
                     let active = selected.as_deref() == Some(r.id.as_str());
                     tree.push(
@@ -2581,12 +2618,22 @@ impl RequaraApp {
                     let folders: Vec<_> = c
                         .folders
                         .iter()
-                        .map(|f| (f, f.requests.iter().filter(|r| matches(&r.name, &r.method)).collect::<Vec<_>>()))
+                        .map(|f| {
+                            (
+                                f,
+                                f.requests
+                                    .iter()
+                                    .filter(|r| matches(&r.name, &r.method))
+                                    .collect::<Vec<_>>(),
+                            )
+                        })
                         .filter(|(_, rs)| !filtering || !rs.is_empty())
                         .collect();
                     if filtering && folders.is_empty() && !c.name.to_lowercase().contains(&filter) {
                         continue;
                     }
+                    let local = c.kind == workspace::LOCAL_KIND;
+                    let origin = if local { Origin::Local } else { Origin::Team };
                     let ck = format!("c{}", c.id);
                     let c_open = self.is_open(&ck, ci == 0 || self.shot_ref, filtering);
                     tree.push(
@@ -2595,7 +2642,13 @@ impl RequaraApp {
                             .child(chevron(c_open))
                             .child(icon(IconName::Folder, 15., p.accent))
                             .child(div().flex_1().truncate().child(c.name.clone()))
-                            .child(div().text_size(fs_xs()).text_color(p.mute).font_family(MONO).child(c.version.clone()))
+                            .child(
+                                div()
+                                    .text_size(fs_xs())
+                                    .text_color(p.mute)
+                                    .font_family(MONO)
+                                    .child(c.version.clone()),
+                            )
                             .child(self.collection_menu(c, &p, cx))
                             .on_click(Self::toggle(ck.clone(), c_open, cx))
                             .into_any_element(),
@@ -2608,15 +2661,28 @@ impl RequaraApp {
                     for (fi, (f, requests)) in folders.iter().enumerate() {
                         let fk = format!("{ck}/{}", f.name);
                         let f_open = flat || self.is_open(&fk, ci == 0 && fi == 0, filtering);
-                        let folder_name = if f.name.is_empty() { "Requests".to_string() } else { f.name.clone() };
+                        let folder_name = if f.name.is_empty() {
+                            "Requests".to_string()
+                        } else {
+                            f.name.clone()
+                        };
                         if !flat {
                             tree.push(
                                 folder_row(SharedString::from(fk.clone()), 1.)
+                                    .group(SharedString::from(format!("fg-{}", f.id)))
                                     .child(chevron(f_open))
                                     .child(icon(IconName::Folder, 15., p.accent))
                                     .child(div().flex_1().truncate().child(folder_name.clone()))
                                     .when(!f_open, |d| {
-                                        d.child(div().text_size(px(11.5)).text_color(p.mute).child(f.requests.len().to_string()))
+                                        d.child(
+                                            div()
+                                                .text_size(px(11.5))
+                                                .text_color(p.mute)
+                                                .child(f.requests.len().to_string()),
+                                        )
+                                    })
+                                    .when(local && !f.id.is_empty(), |d| {
+                                        d.child(self.local_folder_menu(&c.id, &f.id, &p, cx))
                                     })
                                     .on_click(Self::toggle(fk, f_open, cx))
                                     .into_any_element(),
@@ -2626,29 +2692,44 @@ impl RequaraApp {
                             continue;
                         }
                         for r in requests {
-                            let (id, api, folder) = (r.id.clone(), c.name.clone(), folder_name.clone());
+                            let (id, api, folder) =
+                                (r.id.clone(), c.name.clone(), folder_name.clone());
                             let (api_id, op_key) = (c.id.clone(), r.operation_key.clone());
                             // In Design and Docs the tree picks an endpoint; elsewhere a request.
                             let active = if in_design {
                                 !r.operation_key.is_empty()
                                     && self.design.api_id.as_deref() == Some(c.id.as_str())
-                                    && self.design.op_key.as_deref() == Some(r.operation_key.as_str())
+                                    && self.design.op_key.as_deref()
+                                        == Some(r.operation_key.as_str())
                             } else {
                                 selected.as_deref() == Some(r.id.as_str())
                             };
                             tree.push(
-                                tree_row(SharedString::from(format!("r-{}", r.id)), if flat { 0. } else { 1. }, active)
-                                    .child(method_badge(self.tree_method(Origin::Team, &r.id, &r.method), 40.))
-                                    .child(div().flex_1().truncate().child(r.name.clone()))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        if matches!(this.view, View::Design | View::Docs) && !op_key.is_empty() {
-                                            this.open_design(api_id.clone(), Some(op_key.clone()), cx)
-                                        } else {
-                                            this.view = View::Requests;
-                                            this.open_team(id.clone(), api.clone(), folder.clone(), cx)
-                                        }
-                                    }))
-                                    .into_any_element(),
+                                tree_row(
+                                    SharedString::from(format!("r-{}", r.id)),
+                                    if flat { 0. } else { 1. },
+                                    active,
+                                )
+                                .group(SharedString::from(format!("rg-{}", r.id)))
+                                .child(method_badge(
+                                    self.tree_method(origin, &r.id, &r.method),
+                                    40.,
+                                ))
+                                .child(div().flex_1().truncate().child(r.name.clone()))
+                                .when(local, |d| d.child(self.local_request_menu(&r.id, &p, cx)))
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    if local {
+                                        this.open_local(&id, window, cx)
+                                    } else if matches!(this.view, View::Design | View::Docs)
+                                        && !op_key.is_empty()
+                                    {
+                                        this.open_design(api_id.clone(), Some(op_key.clone()), cx)
+                                    } else {
+                                        this.view = View::Requests;
+                                        this.open_team(id.clone(), api.clone(), folder.clone(), cx)
+                                    }
+                                }))
+                                .into_any_element(),
                             );
                         }
                     }
@@ -2660,7 +2741,12 @@ impl RequaraApp {
                     .gap(px(6.))
                     .px(px(10.))
                     .py(px(6.))
-                    .child(div().text_size(fs_sm()).text_color(p.dim).child("Can't reach the server for collections."))
+                    .child(
+                        div()
+                            .text_size(fs_sm())
+                            .text_color(p.dim)
+                            .child("Can't reach the server for collections."),
+                    )
                     .child(
                         btn("tree-retry", Btn::Secondary, false, &p)
                             .child("Retry")
@@ -2671,7 +2757,10 @@ impl RequaraApp {
                     )
                     .into_any_element(),
             ),
-            Load::Idle => tree.push(
+            Load::Idle => {}
+        }
+        if self.client.is_none() && !self.shot_ref {
+            tree.push(
                 v_flex()
                     .mt(px(10.))
                     .mx(px(2.))
@@ -2692,7 +2781,7 @@ impl RequaraApp {
                             .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx))),
                     )
                     .into_any_element(),
-            ),
+            );
         }
 
         let new_open = self.menu == Some(Menu::NewItem) && self.dialog.is_none();
@@ -2740,7 +2829,22 @@ impl RequaraApp {
                                                     this.new_local(window, cx)
                                                 })),
                                         )
-                                        // Imports go to the server: requests on this computer have no collections.
+                                        .when(self.client.is_none(), |m| {
+                                            m.child(
+                                                menu_item("new-collection", &p)
+                                                    .child("New collection")
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.ask_local_name(
+                                                                local_ws::NameTarget::NewCollection,
+                                                                window,
+                                                                cx,
+                                                            )
+                                                        },
+                                                    )),
+                                            )
+                                        })
+                                        // Imports go to the server.
                                         .when(signed_in, |m| {
                                             m.child(menu_sep(&p)).child(
                                                 menu_item("new-import", &p)
@@ -3830,7 +3934,8 @@ impl RequaraApp {
 
         // Where it lives, then its name as a title · Examples · Code · Save
         let place = if is_local {
-            "My requests  /  Scratch".to_string()
+            let (api, folder) = self.local_path(&e.id);
+            format!("{api}  /  {folder}")
         } else {
             let folder = if e.folder.is_empty() {
                 "Scratch".to_string()
@@ -5065,10 +5170,11 @@ impl Render for RequaraApp {
         let signed_in = self.client.is_some();
         let page: AnyElement = match self.view {
             View::Requests => self.render_requests(cx),
+            // Environments work on this computer too.
+            View::Environments => self.render_environments(cx),
             _ if !signed_in => self.render_needs_sign_in(cx),
             View::Apis => self.render_apis(cx),
             View::History => self.render_history(cx),
-            View::Environments => self.render_environments(cx),
             View::Mocks => self.render_mocks(cx),
             View::Monitors => self.render_monitors(cx),
             View::Design => self.render_design(cx),
@@ -5450,8 +5556,9 @@ mod tests {
         );
     }
     use crate::api::Client;
-    use crate::local::{Auth, Kv, LocalStore, RequestDoc};
+    use crate::local::{Auth, Kv, RequestDoc};
     use crate::testutil::{Reply, TestServer};
+    use crate::workspace::Workspace as LocalWorkspace;
     use gpui_kit::component::input::InputState;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{
@@ -5473,7 +5580,11 @@ mod tests {
         cx: &mut TestAppContext,
     ) -> (Entity<RequaraApp>, VisualTestContext) {
         if !saved.is_empty() {
-            LocalStore { requests: saved }.save().unwrap();
+            let mut ws = LocalWorkspace::default();
+            for doc in saved {
+                ws.put_request(doc);
+            }
+            ws.save().unwrap();
         }
         let (window, app) = cx.update(|cx| {
             gpui_kit::init(cx);
@@ -5488,6 +5599,11 @@ mod tests {
         let mut cx = VisualTestContext::from_window(window, cx);
         frame(&mut cx);
         (app, cx)
+    }
+
+    /// The requests saved on this computer, in order.
+    fn saved_requests() -> Vec<RequestDoc> {
+        LocalWorkspace::load().requests().cloned().collect()
     }
 
     /// Lets finished work land and draws a frame, as the window would.
@@ -5572,7 +5688,7 @@ mod tests {
     }
 
     fn users_saved(app: &Entity<RequaraApp>, cx: &mut VisualTestContext, i: usize) -> RequestDoc {
-        app.update(cx, |app, _| app.store.requests[i].clone())
+        app.update(cx, |app, _| app.ws.requests().nth(i).unwrap().clone())
     }
 
     #[gpui::test]
@@ -5732,14 +5848,54 @@ mod tests {
         });
         // Sending doesn't save: the tab still has unsaved edits and the file is as it was.
         assert!(dirty(&app, &mut cx));
-        assert_eq!(
-            LocalStore::load().requests[0],
-            users_saved(&app, &mut cx, 0)
-        );
+        assert_eq!(saved_requests()[0], users_saved(&app, &mut cx, 0));
         assert_eq!(
             users_saved(&app, &mut cx, 0).url,
             "https://api.fieldline.example/v1/users"
         );
+    }
+
+    #[gpui::test]
+    fn signed_out_the_screens_show_the_local_workspace_and_sends_fill_variables(
+        cx: &mut TestAppContext,
+    ) {
+        let server = TestServer::echo();
+        let mut ws = LocalWorkspace::default();
+        ws.put_request(RequestDoc {
+            url: "{{base_url}}/v1/{{who}}".into(),
+            ..users()
+        });
+        let c = ws.collections[0].id.clone();
+        ws.create_folder(&c, "Admin").unwrap();
+        let env = ws.create_environment("Local");
+        ws.environments[0].variables = vec![
+            crate::workspace::LocalVariable {
+                key: "base_url".into(),
+                value: server.url.clone(),
+                enabled: true,
+            },
+            crate::workspace::LocalVariable {
+                key: "who".into(),
+                value: "nobody".into(),
+                enabled: false,
+            },
+        ];
+        ws.save().unwrap();
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, cx| {
+            assert!(app.client.is_none());
+            let cols = app.collections.ready().expect("local collections");
+            assert_eq!(cols[0].name, "My requests");
+            assert_eq!(cols[0].folders[1].name, "Admin");
+            assert_eq!(app.envs.ready().unwrap().items[0].name, "Local");
+            assert_eq!(app.active_env, None);
+            app.choose_env(Some(env.clone()), cx);
+            app.send_active(cx);
+        });
+        frame(&mut cx);
+        // The picked environment is kept; a disabled variable stays as written.
+        assert_eq!(LocalWorkspace::load().selected_environment, Some(env));
+        assert_eq!(server.seen().target, "/v1/%7B%7Bwho%7D%7D?limit=20");
     }
 
     #[gpui::test]
@@ -5768,7 +5924,7 @@ mod tests {
         assert!(dirty(&app, &mut cx));
         app.update(&mut cx, |app, cx| app.save_active(cx));
         assert!(!dirty(&app, &mut cx));
-        let saved = LocalStore::load().requests;
+        let saved = saved_requests();
         assert_eq!(saved.len(), 1);
         assert_eq!(saved[0], draft(&app, &mut cx));
         assert_eq!(
@@ -5786,7 +5942,7 @@ mod tests {
         app.update(&mut cx, |app, cx| app.close_tab(&id, false, cx));
         app.update(&mut cx, |app, _| assert!(app.editors.is_empty()));
         assert_eq!(
-            LocalStore::load().requests[0].url,
+            saved_requests()[0].url,
             "https://api.fieldline.example/v3/users"
         );
         frame(&mut cx); // the empty state draws
@@ -5806,13 +5962,13 @@ mod tests {
             ("Untitled request", "GET", "")
         );
         assert!(!dirty(&app, &mut cx));
-        assert_eq!(LocalStore::load().requests.len(), 2);
+        assert_eq!(saved_requests().len(), 2);
 
         app.update(&mut cx, |app, cx| app.delete_local(cx));
         app.update(&mut cx, |app, _| {
             assert_eq!((app.editors.len(), app.active), (1, 0));
         });
-        let left = LocalStore::load().requests;
+        let left = saved_requests();
         assert_eq!(left.len(), 1);
         assert_eq!(left[0].name, "List users");
     }
@@ -6168,7 +6324,7 @@ mod tests {
         app.update(&mut cx, |app, cx| app.save_active(cx));
         assert!(!dirty(&app, &mut cx));
         assert_eq!(
-            LocalStore::load().requests[0].extra["settings"],
+            saved_requests()[0].extra["settings"],
             serde_json::json!({ "timeoutMs": 5000 })
         );
 
@@ -6177,7 +6333,7 @@ mod tests {
         assert!(dirty(&app, &mut cx));
         app.update(&mut cx, |app, cx| app.save_active(cx));
         assert!(!dirty(&app, &mut cx));
-        let saved = LocalStore::load().requests;
+        let saved = saved_requests();
         assert_eq!(
             saved[0].extra["settings"],
             serde_json::json!({ "timeoutMs": 0 })
@@ -6194,11 +6350,7 @@ mod tests {
         set(&name, "List people", &mut cx);
         set(&timeout, "", &mut cx);
         app.update(&mut cx, |app, cx| app.save_active(cx));
-        assert!(
-            !LocalStore::load().requests[0]
-                .extra
-                .contains_key("settings")
-        );
+        assert!(!saved_requests()[0].extra.contains_key("settings"));
     }
 
     // ----- a request of the organization, through a server in the test process -----
@@ -6382,7 +6534,7 @@ mod tests {
         assert_eq!(put.json()["name"], "List all users");
         assert!(!dirty(&app, &mut cx));
         // Nothing of the organization's is written to this computer.
-        assert_eq!(LocalStore::load().requests.len(), 1);
+        assert_eq!(saved_requests().len(), 1);
 
         // A timeout typed and saved in this tab, then cleared, is saved as 0.
         let timeout = app.update(&mut cx, |app, _| {
