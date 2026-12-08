@@ -102,7 +102,11 @@ pub fn set_zoom(percent: u32, cx: &mut App) {
 
 /// Zoom shortcuts and the menu bar (App and View menus). Call once at start.
 pub fn init_zoom(cx: &mut App) {
-    style::set_zoom_percent(Settings::load().zoom.unwrap_or(100));
+    // Screenshot runs ignore the saved zoom, so captures are at the design's
+    // sizes (REQUARA_SHOT_ZOOM sets another zoom for one run).
+    let shot = cfg!(feature = "screenshot") && std::env::var_os("REQUARA_SHOT").is_some();
+    let saved = if shot { None } else { Settings::load().zoom };
+    style::set_zoom_percent(saved.unwrap_or(100));
     cx.on_action(|_: &ZoomIn, cx| set_zoom(style::zoom_percent() + 10, cx));
     cx.on_action(|_: &ZoomOut, cx| set_zoom(style::zoom_percent().saturating_sub(10), cx));
     cx.on_action(|_: &ZoomReset, cx| set_zoom(100, cx));

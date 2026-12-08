@@ -959,7 +959,8 @@ pub fn method_label(method: &str, size: f32) -> Div {
         .child(short_method(method).to_string())
 }
 
-/// The colour of a response status, per the design rule (decision.md §6):
+/// The colour of a response status, per the design rule (design/redesign/decision.md,
+/// §8.6 "Status tones" and §11 item 9):
 /// 2xx ok, 3xx dim, every 4xx (404 included) warn, 5xx and "no response" (0)
 /// err.
 pub fn status_color(status: i64, p: &Pal) -> Hsla {
