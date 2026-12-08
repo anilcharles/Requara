@@ -244,15 +244,28 @@ impl Workspace {
     fn retry_migration(dir: &Path, mut ws: Self) -> Self {
         match Self::read_old(dir) {
             Ok(requests) => {
-                let id = ws.create_collection(MY_REQUESTS);
+                // Into the "My requests" the failed start made, or a new one.
+                let id = match ws.collections.iter().find(|c| c.name == MY_REQUESTS) {
+                    Some(c) => c.id.clone(),
+                    None => ws.create_collection(MY_REQUESTS),
+                };
                 if let Some(c) = ws.collection_mut(&id) {
-                    c.requests = requests;
+                    for r in requests {
+                        if !c.requests.iter().any(|x| x.id == r.id) {
+                            c.requests.push(r);
+                        }
+                    }
                 }
                 ws.migration_failed = None;
                 let saved = crate::writes::check().and_then(|_| ws.save_to(dir));
                 if let Err(e) = saved {
-                    // Not saved: leave the mark on disk; this start shows them.
+                    // Not saved: the mark stays on disk, so the next start
+                    // tries again; this start shows the requests.
                     eprintln!("requara: couldn't save {FILE}: {e:#}");
+                    ws.notice = Some(format!(
+                        "Your earlier requests were read but couldn't be saved into {}: {e:#}",
+                        dir.join(FILE).display()
+                    ));
                 }
                 ws
             }
@@ -995,6 +1008,8 @@ mod tests {
         assert!(ws.migration_failed.is_some());
         // An edit saves the workspace, with the mark.
         ws.change(|w| Ok(w.create_collection("Mine"))).unwrap();
+        ws.put_request(doc("mine-1", "Made after the failure"));
+        ws.save().unwrap();
         let again = Workspace::load();
         assert!(again.migration_failed.is_some(), "still marked");
         assert!(again.notice.is_some());
@@ -1005,6 +1020,16 @@ mod tests {
         assert!(fixed.migration_failed.is_none());
         assert!(fixed.request("local-aa").is_some());
         assert!(fixed.collections.iter().any(|c| c.name == "Mine"));
+        let mine: Vec<_> = fixed
+            .collections
+            .iter()
+            .filter(|c| c.name == MY_REQUESTS)
+            .collect();
+        assert_eq!(mine.len(), 1, "exactly one My requests");
+        let ids: Vec<_> = mine[0].requests.iter().map(|r| r.id.as_str()).collect();
+        for id in ["mine-1", "local-aa", "local-bb"] {
+            assert!(ids.contains(&id), "{id} in My requests: {ids:?}");
+        }
         let reread = Workspace::load();
         assert!(reread.migration_failed.is_none());
         assert_eq!(reread, fixed);
