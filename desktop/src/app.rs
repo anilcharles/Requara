@@ -18,7 +18,6 @@ use gpui_kit::base::input::TextareaState;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea};
-use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -909,6 +908,9 @@ pub struct RequaraApp {
     menu: Option<Menu>,
     dialog: Option<Dialog>,
     theme: ThemePref,
+    /// Focus handles for the shared switches, by key, so each keeps its
+    /// Tab stop and focus ring across frames.
+    switch_focus: HashMap<String, FocusHandle>,
 
     // ----- requests -----
     store: LocalStore,
@@ -975,6 +977,14 @@ pub struct RequaraApp {
 }
 
 impl RequaraApp {
+    /// The Tab-stop handle of the shared switch called `key`, made on first use.
+    fn switch_focus(&mut self, key: &str, cx: &mut Context<Self>) -> FocusHandle {
+        self.switch_focus
+            .entry(key.to_string())
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+
     /// The method the tree shows for a request: the open tab's draft, like the web, else the saved one.
     fn tree_method<'a>(&'a self, origin: Origin, id: &str, saved: &'a str) -> &'a str {
         self.editors
@@ -1032,6 +1042,7 @@ impl RequaraApp {
             menu: None,
             dialog: None,
             theme,
+            switch_focus: HashMap::new(),
             store,
             editors: vec![],
             active: 0,
@@ -3782,6 +3793,11 @@ impl RequaraApp {
     }
 
     fn render_editor(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let handles: HashMap<&'static str, FocusHandle> =
+            ["followRedirects", "verifySSL", "encodeURL"]
+                .into_iter()
+                .map(|k| (k, self.switch_focus(k, cx)))
+                .collect();
         let Some(e) = self.editor() else {
             return div().into_any_element();
         };
@@ -4310,33 +4326,42 @@ impl RequaraApp {
                         )
                         .child(control)
                 };
-                let switch = |key: &'static str| {
-                    Switch::new(key)
-                        .checked(on(key))
-                        .on_click(cx.listener(move |this, v: &bool, _, cx| {
-                            if let Some(e) = this.editors.get_mut(this.active) {
-                                e.settings.insert(key.into(), (*v).into());
+                let switch = |key: &'static str, label: &'static str| {
+                    let v = on(key);
+                    let flip = move |this: &mut Self, cx: &mut Context<Self>| {
+                        if let Some(e) = this.editors.get_mut(this.active) {
+                            e.settings.insert(key.into(), (!v).into());
+                        }
+                        cx.notify();
+                    };
+                    let handle = &handles[key];
+                    style::switch(key, label, v, handle, p.canvas, &p)
+                        .on_click(cx.listener(move |this, _, _, cx| flip(this, cx)))
+                        .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                            if style::switch_key(e.keystroke.key.as_str()) {
+                                cx.stop_propagation();
+                                flip(this, cx);
                             }
-                            cx.notify();
                         }))
                         .into_any_element()
                 };
                 v_flex()
-                    .w(px(640.))
+                    .w_full()
+                    .max_w(px(640.))
                     .child(row(
                         "Follow redirects",
                         "Follow 3xx responses automatically",
-                        switch("followRedirects"),
+                        switch("followRedirects", "Follow redirects"),
                     ))
                     .child(row(
                         "Verify SSL certificates",
                         "Reject self-signed and expired certificates",
-                        switch("verifySSL"),
+                        switch("verifySSL", "Verify SSL certificates"),
                     ))
                     .child(row(
                         "Encode URL automatically",
                         "Percent-encode the query before sending",
-                        switch("encodeURL"),
+                        switch("encodeURL", "Encode URL automatically"),
                     ))
                     .child(row(
                         "Request timeout",

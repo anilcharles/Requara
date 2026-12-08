@@ -2255,16 +2255,21 @@ mod tests {
         assert!(began.elapsed() < Duration::from_secs(10));
 
         // Cancelled while nothing arrives, long before the time runs out.
+        // The cancel waits until the first half has been read, so it lands
+        // while the download is waiting for data however busy the machine is.
         let progress = std::sync::Arc::new(Progress::default());
         let flag = progress.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(600));
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while flag.done.load(Ordering::Relaxed) < 200_000 && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(5));
+            }
             flag.cancel.store(true, Ordering::Relaxed);
         });
         let began = Instant::now();
         let r = download_with(asset, &dir, &progress, &source, Duration::from_secs(60));
         assert!(matches!(r, Err(DownloadError::Cancelled)), "{r:?}");
-        assert!(began.elapsed() < Duration::from_secs(10));
+        assert!(began.elapsed() < Duration::from_secs(20));
         assert_eq!(
             progress.done.load(Ordering::Relaxed),
             200_000,

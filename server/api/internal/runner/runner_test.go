@@ -2,10 +2,12 @@ package runner
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 )
@@ -529,4 +531,79 @@ func TestResponseMaskerLeavesLegitimateContentAlone(t *testing.T) {
 	if got := mask(big); !strings.HasSuffix(got, m) || len(got) != maxBody-6+len(m) {
 		t.Errorf("a 10 MB body: len %d", len(got))
 	}
+}
+
+// A Basic credential holding a secret goes out base64-encoded; an endpoint
+// that echoes the Authorization header must not hand it back decodable
+// (issue #405).
+func TestSendMasksEchoedBasicAuthCredential(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Get("Authorization")
+		w.Header().Set("X-Echo", got)
+		w.Header().Set("X-Echo-Query", url.QueryEscape(got))
+		b, _ := json.Marshal(map[string]string{"auth": got, "who": "alice", "cred": strings.TrimPrefix(got, "Basic ")})
+		_, _ = w.Write(b)
+	}))
+	defer srv.Close()
+	const pass = "s3cret-pass"
+	b64 := base64.StdEncoding.EncodeToString([]byte("alice:" + pass))
+	res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(), Spec{
+		Method:     "get",
+		URL:        srv.URL,
+		Auth:       Auth{Type: "basic", Username: "alice", Password: "{{p}}"},
+		PostScript: `test("real", () => expect(res.json.auth).toBe("Basic ` + b64 + `"));`,
+	}, map[string]string{"p": pass}, []string{pass})
+	if got != "Basic "+b64 {
+		t.Fatalf("sent Authorization %q, want the real credential", got)
+	}
+	if res.Error != "" || len(res.Tests) != 1 || !res.Tests[0].Pass {
+		t.Fatalf("err=%q tests=%+v", res.Error, res.Tests)
+	}
+	j, _ := json.Marshal(res)
+	for _, leak := range []string{b64, url.QueryEscape(b64), strings.ReplaceAll(b64, "/", `\/`), pass} {
+		if strings.Contains(string(j), leak) {
+			t.Fatalf("credential %q left in result: %s", leak, j)
+		}
+	}
+	const m = "••••••••"
+	if want := `{"auth":"` + m + `","cred":"` + m + `","who":"alice"}`; res.Body != want {
+		t.Errorf("body = %s, want %s", res.Body, want)
+	}
+	if v, _ := lookupKV(res.ReqHeaders, "Authorization"); v != m {
+		t.Errorf("request view Authorization = %q, want %q", v, m)
+	}
+	if v, _ := lookupKV(res.ResHeaders, "X-Echo"); v != m {
+		t.Errorf("echoed header = %q, want %q", v, m)
+	}
+}
+
+// With no secret in the credential there is nothing to hide: the username
+// and the base64 stay as they are.
+func TestSendLeavesNonSecretBasicAuthAlone(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(r.Header.Get("Authorization") + " alice"))
+	}))
+	defer srv.Close()
+	b64 := base64.StdEncoding.EncodeToString([]byte("alice:plain-pass"))
+	res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(), Spec{
+		Method: "get",
+		URL:    srv.URL,
+		Auth:   Auth{Type: "basic", Username: "alice", Password: "plain-pass"},
+	}, map[string]string{"other": "unrelated-secret"}, []string{"unrelated-secret"})
+	if want := "Basic " + b64 + " alice"; res.Body != want {
+		t.Errorf("body = %q, want %q", res.Body, want)
+	}
+	if v, _ := lookupKV(res.ReqHeaders, "Authorization"); v != "Basic "+b64 {
+		t.Errorf("request view Authorization = %q", v)
+	}
+}
+
+func lookupKV(kvs []KV, key string) (string, bool) {
+	for _, kv := range kvs {
+		if strings.EqualFold(kv.Key, key) {
+			return kv.Value, true
+		}
+	}
+	return "", false
 }

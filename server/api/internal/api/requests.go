@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"sort"
 	"strings"
 	"time"
 
@@ -625,11 +624,8 @@ func (s *Server) sendDoc(ctx context.Context, p *Principal, d *requestDoc, envID
 		if len(res.CollectionChanges) > 0 {
 			if collectionID == "" {
 				envChanges = merged(envChanges, res.CollectionChanges)
-			} else if err := s.applyCollectionVars(ctx, p, collectionID, res.CollectionChanges); err != nil {
-				// One UPDATE: nothing was stored, so nothing to audit.
+			} else if err := s.storeCollectionVars(ctx, p, collectionID, res.CollectionChanges); err != nil {
 				errs = append(errs, err.Error())
-			} else {
-				s.auditScriptVars(ctx, p, "collection", collectionID, sortedKeys(res.CollectionChanges), nil)
 			}
 		}
 		if len(res.GlobalChanges) > 0 {
@@ -723,41 +719,89 @@ func (s *Server) auditScriptVars(ctx context.Context, p *Principal, target, id s
 	s.audit(ctx, nil, p, e)
 }
 
-// applyCollectionVars stores pm.collectionVariables changes in the
-// collection's (or API's) variables.
-func (s *Server) applyCollectionVars(ctx context.Context, p *Principal, id string, changes map[string]string) error {
-	c, err := s.loadSettings(ctx, p.WorkspaceID, id)
+// storeCollectionVars stores a send's pm.collectionVariables changes and
+// audits them. A collection (or API) deleted while the request ran is not an
+// error: nothing is stored and nothing is audited. On any other error,
+// nothing was stored either (one transaction), so nothing is audited.
+func (s *Server) storeCollectionVars(ctx context.Context, p *Principal, id string, changes map[string]string) error {
+	err := s.applyCollectionVars(ctx, p, id, changes)
+	if errors.Is(err, errCollectionGone) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	keys := make([]string, 0, len(changes))
-	for k := range changes {
-		keys = append(keys, k)
+	s.auditScriptVars(ctx, p, "collection", id, sortedKeys(changes), nil)
+	return nil
+}
+
+// errCollectionGone is returned by applyCollectionVars when the collection
+// (or API) was deleted before its variables could be stored. Nothing was
+// stored; the send shows no error and writes no audit row.
+var errCollectionGone = errors.New("collection deleted")
+
+// applyCollectionVars stores pm.collectionVariables changes in the
+// collection's (or API's) variables. The variables are one JSON list, so
+// the read, the change and the write happen in one transaction that holds
+// the row (SELECT ... FOR UPDATE): two sends at the same time then change
+// the list one after the other, and neither loses the other's keys (#386).
+func (s *Server) applyCollectionVars(ctx context.Context, p *Principal, id string, changes map[string]string) error {
+	c, err := s.loadSettings(ctx, p.WorkspaceID, id)
+	if notFound(err) {
+		return errCollectionGone
 	}
-	sort.Strings(keys)
-	for _, k := range keys {
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	where := `workspace_id=$1 AND id::text=$2`
+	if c.Kind == "api" {
+		// An API's settings row may not exist yet. Make it first, so there
+		// is a row to lock; a send making it at the same time waits here.
+		auth, _ := json.Marshal(c.Auth)
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO collections (workspace_id, api_id, name, description, variables, auth, pre_script, post_script)
+			VALUES ($1, $2::uuid, $3, $4, '[]', $5, $6, $7)
+			ON CONFLICT (api_id) DO NOTHING`,
+			p.WorkspaceID, c.ID, c.Name, c.Description, auth, c.PreScript, c.PostScript); err != nil {
+			if isForeignKeyViolation(err) {
+				return errCollectionGone // the API was deleted meanwhile
+			}
+			return err
+		}
+		where = `workspace_id=$1 AND api_id::text=$2`
+	}
+	var rowID string
+	var raw []byte
+	if err := tx.QueryRow(ctx, `SELECT id::text, variables FROM collections WHERE `+where+` FOR UPDATE`, p.WorkspaceID, c.ID).
+		Scan(&rowID, &raw); err != nil {
+		if notFound(err) {
+			return errCollectionGone // deleted after loadSettings
+		}
+		return err
+	}
+	vars := []runner.KV{}
+	_ = json.Unmarshal(raw, &vars)
+	for _, k := range sortedKeys(changes) {
 		found := false
-		for i := range c.Variables {
-			if c.Variables[i].Key == k {
-				c.Variables[i].Value, found = changes[k], true
+		for i := range vars {
+			if vars[i].Key == k {
+				vars[i].Value, found = changes[k], true
 			}
 		}
 		if !found {
-			c.Variables = append(c.Variables, runner.KV{Key: k, Value: changes[k], Enabled: true})
+			vars = append(vars, runner.KV{Key: k, Value: changes[k], Enabled: true})
 		}
 	}
-	vars, _ := json.Marshal(c.Variables)
-	auth, _ := json.Marshal(c.Auth)
-	if c.Kind == "api" {
-		_, err = s.db.Exec(ctx, `
-			INSERT INTO collections (workspace_id, api_id, name, description, variables, auth, pre_script, post_script)
-			VALUES ($1, $2::uuid, $3, $4, $5, $6, $7, $8)
-			ON CONFLICT (api_id) DO UPDATE SET variables=$5, updated_at=now()`,
-			p.WorkspaceID, c.ID, c.Name, c.Description, vars, auth, c.PreScript, c.PostScript)
-	} else {
-		_, err = s.db.Exec(ctx, `UPDATE collections SET variables=$3, updated_at=now() WHERE workspace_id=$1 AND id::text=$2`, p.WorkspaceID, c.ID, vars)
+	out, _ := json.Marshal(vars)
+	if _, err := tx.Exec(ctx, `UPDATE collections SET variables=$2, updated_at=now() WHERE id=$1::uuid`, rowID, out); err != nil {
+		return err
 	}
-	return err
+	return tx.Commit(ctx)
 }
 
 // applyScriptVars stores variables set by scripts (re-encrypting secrets).

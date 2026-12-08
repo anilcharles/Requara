@@ -26,7 +26,8 @@
   flex-shrink: 0;
 }
 .rq-btn svg { width: 15px; height: 15px; stroke-width: 1.7; }
-.rq-btn:focus-visible, .rq-tab:focus-visible, .rq-input:focus-visible, .rq-row:focus-visible {
+.rq-btn:focus-visible, .rq-tab:focus-visible, .rq-input:focus-visible, .rq-row:focus-visible,
+.rq-clear:focus-visible, .rq-copy:focus-visible {
   outline: 2px solid var(--rq-focus);
   outline-offset: 2px;
 }
@@ -622,6 +623,19 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 .rq-mcp-err { color: var(--rq-err); font-size: 13px; margin-top: 4px; }
 .rq-mcp a, .rq-mcp-link { color: var(--rq-accent-text); }
 .rq-mcp a:focus-visible, .rq-mcp-link:focus-visible, .rq-mcp .rq-check:focus-visible, .rq-mcp .rq-switch:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
+/* Tab strip overflow (#421): fade the side that has tabs beyond the edge. */
+@property --rq-fade-left { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --rq-fade-right { syntax: "<length>"; inherits: false; initial-value: 0px; }
+.rq-tabs {
+  --rq-fade-left: 0px;
+  --rq-fade-right: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--rq-fade-left), #000 calc(100% - var(--rq-fade-right)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--rq-fade-left), #000 calc(100% - var(--rq-fade-right)), transparent 100%);
+  transition: --rq-fade-left 0.12s ease-out, --rq-fade-right 0.12s ease-out;
+}
+.rq-tabs[data-fade-left] { --rq-fade-left: 24px; }
+.rq-tabs[data-fade-right] { --rq-fade-right: 24px; }
+@media (prefers-reduced-motion: reduce) { .rq-tabs { transition: none; } }
 
 /* Reduced motion (design/interaction.md section 10, accessibility A-10): keep opacity and
    colour at their durations; drop translation, scale and loops. This block must stay after

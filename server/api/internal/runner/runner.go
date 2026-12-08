@@ -399,8 +399,15 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 			req.Headers["Authorization"] = "Bearer " + tok
 		}
 	case "basic":
-		cred := Substitute(s.Auth.Username, vars) + ":" + Substitute(s.Auth.Password, vars)
-		req.Headers["Authorization"] = "Basic " + base64.StdEncoding.EncodeToString([]byte(cred))
+		user, pass := Substitute(s.Auth.Username, vars), Substitute(s.Auth.Password, vars)
+		b64 := base64.StdEncoding.EncodeToString([]byte(user + ":" + pass))
+		req.Headers["Authorization"] = "Basic " + b64
+		// The base64 hides the secret from plain-value masking, so when the
+		// username or password holds one, the encoded credential is a secret
+		// too (issue #405). It is masked whole, never the username alone.
+		if hide := redactor(secretValues); hide(user) != user || hide(pass) != pass {
+			secretValues = append(secretValues, b64, "Basic "+b64)
+		}
 	case "apikey":
 		if s.Auth.In == "query" {
 			if !authInQuery(Substitute(s.Auth.Key, vars), Substitute(s.Auth.Value, vars)) {

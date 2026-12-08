@@ -88,9 +88,24 @@
     </div>
   </section>
 
+  <section class="sec" id="mcp">
+    <div class="g">
+      <div class="num rv"><b>§ 4</b>Claude Code</div>
+      <h2 class="display rv">Let Claude Code work in your workspace.</h2>
+      <div class="body rv"><p>Turn on MCP access in Settings and add Requara to Claude Code with one command. Claude can then read and change your collections, environments and history with the API key you create for it. To send saved requests and run collections, use a key with <code>runs:write</code> from Settings › API keys.</p>
+        <p style="margin-top:12px"><a href="%BASE%docs/#d-mcp">Use Requara from Claude Code</a></p></div>
+      <dl class="side rv"><dt>Turn on</dt><dd>Settings › Preferences › AI assistants</dd><dt>Key scopes</dt><dd>Read by default. Writes only when you tick them.</dd><dt>Secrets</dt><dd>By name only, never their value</dd></dl>
+      <div class="rv" style="grid-column:3/13;margin-top:40px">
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div>
+<pre><span class="l"><span class="k">claude mcp add</span> requara -- <span class="k">requara-cli</span> mcp \</span><span class="l">  --server https://requara.example.com --key rk_live_…</span></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="close">
     <div class="g">
-      <div class="rv" style="grid-column:1/3;font:400 12px var(--mono);color:var(--mute);padding-top:14px"><b style="display:block;font-weight:500;color:var(--text)">§ 4</b>Begin</div>
+      <div class="rv" style="grid-column:1/3;font:400 12px var(--mono);color:var(--mute);padding-top:14px"><b style="display:block;font-weight:500;color:var(--text)">§ 5</b>Begin</div>
       <h2 class="display rv">Send the first request.</h2>
       <div class="acts rv"><a class="btn btn-ink" href="%BASE%download/">Download <span class="arr">→</span></a><a class="btn" href="%BASE%docs/">Read the docs</a></div>
     </div>
