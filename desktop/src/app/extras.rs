@@ -720,7 +720,18 @@ impl RequaraApp {
         );
     }
 
+    /// Whether the signed-in person owns the current workspace, the only
+    /// role the server lets invite people.
+    fn is_owner(&self) -> bool {
+        is_owner_role(self.me.ready().map(|(m, _)| m.member_role.as_str()))
+    }
+
     fn invite(&mut self, cx: &mut Context<Self>) {
+        // #493: the Invite button and Enter in the email field both land here,
+        // so non-owners are stopped before any request goes out.
+        if !self.is_owner() {
+            return;
+        }
         let email = self.extras.invite_email.read(cx).value().trim().to_string();
         if email.is_empty() {
             return;
@@ -755,7 +766,7 @@ impl RequaraApp {
 
     fn render_share(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
         let me = self.me.ready().map(|(m, _)| m.clone());
-        let is_owner = me.as_ref().is_some_and(|m| m.member_role == "owner");
+        let is_owner = self.is_owner();
         let my_email = me.as_ref().map(|m| m.email.clone()).unwrap_or_default();
         let ws_name = self.current_workspace().map(|w| w.name.clone());
         let role = self.extras.invite_role;
@@ -2280,14 +2291,31 @@ pub(super) fn snippet(r: &RequestDoc, lang: Lang) -> String {
     }
 }
 
+/// `role` is the signed-in person's role in the current workspace, if known.
+fn is_owner_role(role: Option<&str>) -> bool {
+    role == Some("owner")
+}
+
 #[cfg(test)]
 mod tests {
     // Not `super::*`: that brings GPUI's own `test` attribute.
     use super::{
-        Lang, MONITOR_ACTIONS_W, MONITOR_CELL_PAD, MONITOR_COLS, MONITORS_PAGE_PAD, snippet,
+        Lang, MONITOR_ACTIONS_W, MONITOR_CELL_PAD, MONITOR_COLS, MONITORS_PAGE_PAD, is_owner_role,
+        snippet,
     };
     use crate::app::{MIN_WINDOW_W, tokens};
     use crate::local::{Auth, Kv, RequestDoc};
+
+    /// #493: only owners may invite; editors, viewers and a not-yet-loaded
+    /// profile may not, so `invite()` sends nothing for them.
+    #[test]
+    fn only_owners_may_invite() {
+        assert!(is_owner_role(Some("owner")));
+        assert!(!is_owner_role(Some("editor")));
+        assert!(!is_owner_role(Some("viewer")));
+        assert!(!is_owner_role(Some("")));
+        assert!(!is_owner_role(None));
+    }
 
     /// #381: same columns, same order as the web Monitors page.
     #[test]
