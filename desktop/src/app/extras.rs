@@ -991,7 +991,7 @@ impl RequaraApp {
                     )
                     .child(
                         btn("invite", Btn::Primary, false, p)
-                            .when(!is_owner, |d| d.opacity(0.45))
+                            .when(!is_owner, |d| primary_disabled(d, p.popover, p))
                             .child("Invite")
                             .on_click(cx.listener(|this, _, _, cx| this.invite(cx))),
                     ),
@@ -1491,7 +1491,7 @@ impl RequaraApp {
                     )
                     .child(
                         btn("ws-create", Btn::Primary, false, p)
-                            .when(off, |d| d.opacity(0.45))
+                            .when(off, |d| primary_disabled(d, p.popover, p))
                             .child(if f.busy { "Creating…" } else { "Create" })
                             .on_click(cx.listener(|this, _, _, cx| this.create_workspace(cx))),
                     ),

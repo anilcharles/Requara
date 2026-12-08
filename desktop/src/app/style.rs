@@ -614,6 +614,35 @@ pub fn btn(id: impl Into<ElementId>, kind: Btn, large: bool, p: &Pal) -> Statefu
         })
 }
 
+/// `top` at `alpha` over `under`, as one solid colour. A disabled control is
+/// painted with this instead of `.opacity()`: GPUI fades the label a second
+/// time, on top of the faded fill.
+pub fn faded(top: Hsla, alpha: f32, under: Hsla) -> Hsla {
+    let (t, u) = (Rgba::from(top), Rgba::from(under));
+    let mix = |t: f32, u: f32| t * alpha + u * (1. - alpha);
+    Rgba {
+        r: mix(t.r, u.r),
+        g: mix(t.g, u.g),
+        b: mix(t.b, u.b),
+        a: 1.,
+    }
+    .into()
+}
+
+/// A disabled control's strength (the proposal's "Disabled: opacity 0.45").
+pub const DISABLED: f32 = 0.45;
+
+/// A disabled [`Btn::Primary`] on `under`: the whole button faded as one layer,
+/// like the web's `.rq-btn:disabled`, so the label is faded once, not twice.
+/// It no longer reacts to hover.
+pub fn primary_disabled(b: Stateful<Div>, under: Hsla, p: &Pal) -> Stateful<Div> {
+    let fill = faded(p.accent, DISABLED, under);
+    b.bg(fill)
+        .text_color(faded(p.on_accent, DISABLED, under))
+        .hover(move |d| d.bg(fill))
+        .cursor_default()
+}
+
 /// A square icon-only ghost button.
 pub fn icon_btn(id: impl Into<ElementId>, name: IconName, size: f32, p: &Pal) -> Stateful<Div> {
     let (hover, text) = (p.hover, p.text);
