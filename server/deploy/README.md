@@ -164,6 +164,56 @@ docker compose pull && docker compose up -d
 
 Database migrations run when the API starts.
 
+### Upgrading from a bundle with the project name `requara`
+
+Bundles up to 0.1.6-beta.1 have `name: requara` at the top of `docker-compose.yml`, the same
+Compose project name as Requara's development stack. Now the project is `requara-selfhost`, so
+its containers and volumes are new (`requara-selfhost_pgdata`, `requara-selfhost_s3data`, …).
+**Your existing data is not moved:** a plain `docker compose up -d` with the new file starts an
+empty install, and the old volumes
+(`requara_pgdata`, `requara_s3data`, `requara_openbao-data`, `requara_openbao-keys`,
+`requara_openbao-creds`, `requara_backups`) stay untouched on disk.
+
+To keep your data:
+
+1. In the install folder, with the **old** `docker-compose.yml` still in place, stop the stack
+   and keep its volumes (no `-v`):
+
+   ```sh
+   docker compose down
+   ```
+
+2. Back up every volume (run in the install folder; writes `*.tgz` files there):
+
+   ```sh
+   for v in pgdata s3data openbao-data openbao-keys openbao-creds backups; do
+     docker run --rm -v "requara_$v:/v:ro" -v "$PWD:/b" debian:bookworm-slim \
+       tar czf "/b/requara_$v.tgz" -C /v .
+   done
+   ```
+
+3. Put the new bundle's files in place, then keep using the old volumes by adding a
+   `docker-compose.override.yml` next to `docker-compose.yml` (Compose reads it automatically):
+
+   ```yaml
+   volumes:
+     pgdata:        { external: true, name: requara_pgdata }
+     s3data:        { external: true, name: requara_s3data }
+     openbao-data:  { external: true, name: requara_openbao-data }
+     openbao-keys:  { external: true, name: requara_openbao-keys }
+     openbao-creds: { external: true, name: requara_openbao-creds }
+     backups:       { external: true, name: requara_backups }
+   ```
+
+   Leave out any line whose volume doesn't exist (`docker volume ls`), for example `backups`
+   if you set `REQUARA_BACKUP_VOLUME` to a host folder.
+
+4. `docker compose pull && docker compose up -d`, then sign in and check your workspaces.
+
+Keep the override file for later upgrades. If you develop Requara on the same machine, its dev
+stack also uses the project `requara` and the volumes `requara_pgdata` and `requara_s3data`:
+don't run both against the same volumes.
+
 ### Backups before upgrades
 
 When the new version has to migrate an older database, it backs the database up first. If the

@@ -9,7 +9,10 @@
 # Register Requara with each sign-in provider first (see README.md), then
 # open REQUARA_URL and sign in.
 # Upgrade: change REQUARA_VERSION in .env, then `docker compose pull && docker compose up -d`.
-name: requara
+# The project is "requara-selfhost" (older bundles used "requara", the same as
+# the dev stack): upgrading from one needs the steps in README.md, "Upgrading
+# from a bundle with the project name requara", or the old data is not used.
+name: requara-selfhost
 
 services:
   # The Requara server: one Go program serving the web UI, the API, sign-in
