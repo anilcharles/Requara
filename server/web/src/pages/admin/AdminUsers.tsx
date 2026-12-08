@@ -292,9 +292,11 @@ function UserDrawer({ id, onClose }: { id: string | null; onClose: () => void })
             dataSource={detail.data?.sessions}
             locale={{ emptyText: "No active sessions" }}
             columns={[
-              { title: "Device", dataIndex: "device" },
-              { title: "IP", dataIndex: "ip" },
-              { title: "Last seen", dataIndex: "lastSeenAt", render: (v: string) => timeAgo(v) },
+              // Widths keep the three columns inside the 560 px drawer: the kit's 220 px default
+              // minimum per column pushed "Last seen" past the drawer's edge (#497).
+              { title: "Device", dataIndex: "device", width: 150 },
+              { title: "IP", dataIndex: "ip", width: 130 },
+              { title: "Last seen", dataIndex: "lastSeenAt", width: 130, render: (v: string) => <span style={{ whiteSpace: "nowrap" }}>{timeAgo(v)}</span> },
             ]}
           />
           <Space style={{ marginTop: 24 }} wrap>
