@@ -119,6 +119,55 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Screenshot mode: REQUARA_SHOT_DIALOG=local-menu:<key> opens a "…" menu
+    /// (a collection id, `f-<folder id>` or `r-<request id>`; `first-collection`,
+    /// `first-folder`, `first-request` pick the first one), and
+    /// local-name:<target> the name dialog (`new-collection`,
+    /// `rename-collection`, `new-folder`, `rename-folder`, `rename-request`,
+    /// `rename-environment`, each optionally `:<id>`; without an id, the first).
+    #[cfg(feature = "screenshot")]
+    pub(super) fn shot_local(&mut self, d: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let first_c = self.ws.collections.first().map(|c| c.id.clone());
+        let first_f = self
+            .ws
+            .collections
+            .iter()
+            .flat_map(|c| c.folders.iter())
+            .next()
+            .map(|f| f.id.clone());
+        let first_r = self.ws.requests().next().map(|r| r.id.clone());
+        let first_e = self.ws.environments.first().map(|e| e.id.clone());
+        if let Some(key) = d.strip_prefix("local-menu:") {
+            match key {
+                "first-collection" => self.transfer.menu = first_c,
+                "first-folder" => self.local.menu = first_f.map(|f| format!("f-{f}")),
+                "first-request" => self.local.menu = first_r.map(|r| format!("r-{r}")),
+                k if k.starts_with("f-") || k.starts_with("r-") => {
+                    self.local.menu = Some(k.to_string())
+                }
+                k => self.transfer.menu = Some(k.to_string()),
+            }
+            cx.notify();
+        } else if let Some(rest) = d.strip_prefix("local-name:") {
+            let (what, id) = match rest.split_once(':') {
+                Some((w, i)) => (w, Some(i.to_string())),
+                None => (rest, None),
+            };
+            let target = match what {
+                "new-collection" => Some(NameTarget::NewCollection),
+                "new-folder" => id.or(first_c).map(NameTarget::NewFolder),
+                "rename-collection" => id.or(first_c).map(NameTarget::RenameCollection),
+                "rename-folder" => id.or(first_f).map(NameTarget::RenameFolder),
+                "rename-request" => id.or(first_r).map(NameTarget::RenameRequest),
+                "rename-environment" => id.or(first_e).map(NameTarget::RenameEnvironment),
+                _ => None,
+            };
+            if let Some(t) = target {
+                self.ask_local_name(t, window, cx);
+            }
+        }
+    }
+
     // ----- the name dialog -----
 
     pub(super) fn ask_local_name(

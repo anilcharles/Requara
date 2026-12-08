@@ -2129,7 +2129,8 @@ impl RequaraApp {
             .ready()
             .map(|e| e.items.iter().filter(|e| !e.is_global).cloned().collect())
             .unwrap_or_default();
-        let env_picker = (!envs.is_empty()).then(|| {
+        // Always shown, with or without environments, as signed in.
+        let env_picker = {
             let current = envs
                 .iter()
                 .find(|e| Some(&e.id) == self.active_env.as_ref());
@@ -2212,7 +2213,7 @@ impl RequaraApp {
                             ),
                     ))
                 })
-        });
+        };
 
         // ----- theme -----
         let theme_icon = match self.theme {
@@ -2476,7 +2477,7 @@ impl RequaraApp {
             .flex_none()
             .gap(px(8.))
             .items_center()
-            .children(env_picker)
+            .child(env_picker)
             .child(theme_menu)
             .child(share)
             .child(more);
@@ -2676,7 +2677,7 @@ impl RequaraApp {
                                     .child(chevron(f_open))
                                     .child(icon(IconName::Folder, 15., p.accent))
                                     .child(div().flex_1().truncate().child(folder_name.clone()))
-                                    .when(!f_open, |d| {
+                                    .when(!f_open && !local, |d| {
                                         d.child(
                                             div()
                                                 .text_size(px(11.5))
@@ -3937,8 +3938,13 @@ impl RequaraApp {
 
         // Where it lives, then its name as a title · Examples · Code · Save
         let place = if is_local {
-            let (api, folder) = self.local_path(&e.id);
-            format!("{api}  /  {folder}")
+            // As the tree: a request outside any folder sits right under its collection.
+            let (api, folder) = self.ws.path_of(&e.id);
+            if folder.is_empty() {
+                api
+            } else {
+                format!("{api}  /  {folder}")
+            }
         } else {
             let folder = if e.folder.is_empty() {
                 "Scratch".to_string()
@@ -5114,6 +5120,9 @@ impl Render for RequaraApp {
                     self.open_dialog(Dialog::Preferences, window, cx);
                 }
                 "new" => self.menu = Some(Menu::NewItem),
+                d if d.starts_with("local-menu:") || d.starts_with("local-name:") => {
+                    self.shot_local(d, window, cx)
+                }
                 "import" | "import-curl" | "import-file" | "import-error" => {
                     self.shot_import(&d, window, cx)
                 }
