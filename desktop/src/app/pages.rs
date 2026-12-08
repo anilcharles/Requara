@@ -403,7 +403,7 @@ impl RequaraApp {
                             let status_color: Hsla = match a.status.as_str() {
                                 "published" => rgb(tok().ok),
                                 "deprecated" => rgb(tok().warn),
-                                _ => rgb(0xBFBFBF),
+                                _ => rgb(tok().text_muted),
                             }
                             .into();
                             let api_id = a.id.clone();
@@ -1456,7 +1456,7 @@ impl RequaraApp {
                                         if m.enabled {
                                             rgb(tok().ok).into()
                                         } else {
-                                            rgb(0xBFBFBF).into()
+                                            rgb(tok().text_muted).into()
                                         },
                                         6.,
                                     ))
