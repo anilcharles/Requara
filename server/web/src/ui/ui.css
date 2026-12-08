@@ -400,10 +400,12 @@ a { color: var(--rq-var); }
 .rq-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); z-index: 1000; animation: rq-fade .15s ease-out; }
 :root[data-theme="light"] .rq-overlay { background: rgba(0, 0, 0, .25); }
 @keyframes rq-fade { from { opacity: 0; } }
+/* The dialog keeps its centring translateX(-50%) in the keyframe; menus keep rq-pop. */
+@keyframes rq-in-dialog { from { opacity: 0; transform: translateX(-50%) translateY(8px); } }
 .rq-dialog {
   position: fixed; top: 12vh; left: 50%; transform: translateX(-50%); max-height: 76vh; overflow: auto; z-index: 1001;
   padding: 18px 20px; border-radius: 12px; border: 1px solid var(--rq-line2); background: var(--rq-popover);
-  box-shadow: var(--rq-shadow); color: var(--rq-text); outline: none; animation: rq-pop .14s ease-out;
+  box-shadow: var(--rq-shadow); color: var(--rq-text); outline: none; animation: rq-in-dialog .2s ease-out;
 }
 .rq-drawer {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 1001; display: flex; flex-direction: column;
