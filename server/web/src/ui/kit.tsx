@@ -787,12 +787,22 @@ export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText =
     </Dialog.Root>
   );
 }
-export function Drawer({ open, title, onClose, width = 480, children, loading, extra, styles }: { [k: string]: any }) {
+export function Drawer({ open, title, onClose, width = 480, children, loading, extra, styles, classNames }: { [k: string]: any }) {
   return (
     <Dialog.Root open={!!open} onOpenChange={(o) => !o && onClose?.()}>
       <Dialog.Portal>
         <Dialog.Overlay className="rq-overlay" />
-        <Dialog.Content className="rq-drawer" style={{ width: `min(${px(width)}, 100vw)` }} aria-describedby={undefined}>
+        {/* Focus goes to the panel itself on open, not to Close: Firefox would show Close's
+            :focus-visible ring on a mouse-opened drawer. Tab still reaches Close with its ring. */}
+        <Dialog.Content
+          className="rq-drawer"
+          style={{ width: `min(${px(width)}, 100vw)` }}
+          aria-describedby={undefined}
+          onOpenAutoFocus={(e) => {
+            e.preventDefault();
+            (e.currentTarget as HTMLElement).focus();
+          }}
+        >
           <div style={{ display: "flex", alignItems: "center", gap: 12, height: 52, padding: "0 20px", borderBottom: "1px solid var(--rq-line)", flexShrink: 0 }}>
             <Dialog.Title style={{ flex: 1, margin: 0, fontSize: 15, fontWeight: 600 }}>{title ?? ""}</Dialog.Title>
             {extra}
@@ -803,7 +813,7 @@ export function Drawer({ open, title, onClose, width = 480, children, loading, e
             </Dialog.Close>
           </div>
           {/* styles.body is merged over the default body style, so a page can make the body a flex column (History). */}
-          <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 20, ...styles?.body }}>{loading ? <Skeleton paragraph={{ rows: 6 }} /> : children}</div>
+          <div className={classNames?.body} style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 20, ...styles?.body }}>{loading ? <Skeleton paragraph={{ rows: 6 }} /> : children}</div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

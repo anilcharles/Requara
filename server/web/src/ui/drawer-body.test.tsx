@@ -25,4 +25,23 @@ describe("Drawer body styles", () => {
     const body = screen.getByTestId("content").parentElement as HTMLElement;
     expect(body.style.padding).toBe("0px");
   });
+
+  it("puts classNames.body on the body div", () => {
+    render(
+      <Drawer open title="Request" onClose={() => {}} classNames={{ body: "rq-surface" }}>
+        <div data-testid="content">body</div>
+      </Drawer>,
+    );
+    expect(screen.getByTestId("content").parentElement?.className).toBe("rq-surface");
+  });
+
+  it("focuses the drawer panel on open, not the Close button", () => {
+    render(
+      <Drawer open title="Request" onClose={() => {}}>
+        <div>body</div>
+      </Drawer>,
+    );
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+    expect(screen.getByRole("button", { name: "Close" })).not.toBe(document.activeElement);
+  });
 });
