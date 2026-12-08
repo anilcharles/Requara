@@ -28,3 +28,25 @@ test("variables resolve from the active environment and follow a switch", async 
   await page.reload();
   await expect(page.getByRole("button", { name: "Environment", exact: true })).toContainText(production);
 });
+
+test("an environment from another workspace says not found instead of spinning (#413)", async ({ page }) => {
+  await signIn(page);
+  await newWorkspace(page, "E2E env elsewhere");
+  const elsewhere = unique("Elsewhere");
+  await newEnvironment(page, elsewhere, { only_here: "1" });
+  const foreignId = new URL(page.url()).pathname.split("/").pop()!;
+
+  await newWorkspace(page, "E2E env not found");
+  const mine = unique("Mine");
+  await newEnvironment(page, mine, { here: "1" });
+
+  await page.goto(`/environments/${foreignId}`);
+  await expect(page.getByText("Environment not found")).toBeVisible();
+  await expect(page.locator(".rq-spin")).toHaveCount(0);
+  await expect(page.getByText(elsewhere)).toHaveCount(0);
+
+  await page.getByRole("link", { name: "Back to environments" }).click();
+  await expect(page).toHaveURL(/\/environments$/);
+  await expect(page.getByText("Environment not found")).toHaveCount(0);
+  await expect(page.getByText(mine).first()).toBeVisible();
+});
