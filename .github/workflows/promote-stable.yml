@@ -348,12 +348,12 @@ jobs:
 
   # ---------- last: what users see ----------
   publish:
-    needs: [check, server-images, server-chart, server-bundle, server-cli, desktop]
+    needs: [check, server-images, server-chart, server-bundle, server-cli, server-checksums, desktop]
     # Runs when the desktop was skipped (no desktop beta), never after a failure.
     if: >-
       !cancelled() && needs.check.result == 'success' && needs.server-images.result == 'success' &&
       needs.server-chart.result == 'success' && needs.server-bundle.result == 'success' &&
-      needs.server-cli.result == 'success' &&
+      needs.server-cli.result == 'success' && needs.server-checksums.result == 'success' &&
       (needs.desktop.result == 'success' || needs.desktop.result == 'skipped')
     runs-on: [self-hosted, speklo]
     environment: production
