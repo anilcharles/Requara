@@ -712,7 +712,7 @@ func (s *Server) auditScriptVars(ctx context.Context, p *Principal, target, id s
 		return
 	}
 	e := auditEntry{Action: target + ".variables_set_by_script", TargetType: target, TargetID: id, WorkspaceID: p.WorkspaceID,
-		Details: map[string]any{"variables": names}}
+		Details: map[string]any{"variables": names}, sideRecord: true}
 	if err != nil {
 		e.Outcome = "failure"
 	}

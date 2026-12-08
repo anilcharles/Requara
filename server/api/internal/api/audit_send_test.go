@@ -53,14 +53,81 @@ func TestSendVariableWritesAreAudited(t *testing.T) {
 		t.Errorf("mcp send audit rows = %d, want 1", n)
 	}
 
-	// MCP: a send whose scripts change variables has its handler rows only.
+	// MCP: a send whose scripts change variables keeps its variable rows
+	// and still gets its one request.sent row.
 	before = e.count(`SELECT count(*) FROM audit_events`)
 	want(t, e.call(token, "POST", "/api/requests/"+d.ID+"/send", map[string]any{"environmentId": env.ID}, "X-Requara-Client: mcp"), http.StatusOK)
-	if n := e.count(`SELECT count(*) FROM audit_events`); n != before+2 {
-		t.Errorf("the MCP send added %d audit rows, want 2", n-before)
+	if n := e.count(`SELECT count(*) FROM audit_events`); n != before+3 {
+		t.Errorf("the MCP send added %d audit rows, want 3 (two variable rows, one request.sent)", n-before)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action='request.sent' AND target_id=$1 AND details->>'client'='mcp'`, d.ID); n != 1 {
+		t.Errorf("request.sent rows for the scripted MCP send = %d, want 1", n)
 	}
 	if n := e.count(`SELECT count(*) FROM audit_events WHERE action LIKE 'mcp.%'`); n != 0 {
 		t.Errorf("mcp.* audit rows = %d, want 0", n)
+	}
+}
+
+// A collection run through MCP leaves exactly one collection.run row marked
+// client=mcp, also when its scripts set variables (those keep their own rows).
+func TestMCPCollectionRunIsAuditedOnce(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	tg := newTarget(t)
+	var c struct{ ID string }
+	decode(t, e.call(owner, "POST", "/api/collections", map[string]any{"name": "C"}), http.StatusCreated, &c)
+	want(t, e.call(owner, "POST", "/api/requests", map[string]any{"url": tg.URL + "/x", "collectionId": c.ID}), http.StatusCreated)
+	token := "rk_test_run_audit"
+	e.exec(`INSERT INTO api_keys (user_id, name, prefix, last4, hash, scopes) VALUES ('olivia', 'mcp', 'rk_test', 'xxxx', $1, '{"full access"}')`, hashToken(token))
+	e.exec(`UPDATE users SET prefs = prefs || '{"mcpAccess": true}' WHERE id = 'olivia'`)
+	runRows := func() int {
+		return e.count(`SELECT count(*) FROM audit_events WHERE action='collection.run' AND target_id=$1 AND details->>'client'='mcp'`, c.ID)
+	}
+
+	want(t, e.call(token, "POST", "/api/collections/"+c.ID+"/run", nil, "X-Requara-Client: mcp"), http.StatusOK)
+	if n := runRows(); n != 1 {
+		t.Errorf("collection.run rows after a plain run = %d, want 1", n)
+	}
+
+	want(t, e.call(owner, "POST", "/api/requests", map[string]any{
+		"url": tg.URL + "/y", "collectionId": c.ID, "postScript": `pm.collectionVariables.set("cursor", "value-1");`,
+	}), http.StatusCreated)
+	want(t, e.call(token, "POST", "/api/collections/"+c.ID+"/run", nil, "X-Requara-Client: mcp"), http.StatusOK)
+	if n := runRows(); n != 2 {
+		t.Errorf("collection.run rows after a run whose script sets a variable = %d, want 2 (one per run)", n)
+	}
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action='collection.variables_set_by_script' AND target_id=$1`, c.ID); n != 1 {
+		t.Errorf("collection variable rows = %d, want 1", n)
+	}
+
+	// A web run is not audited as a run.
+	want(t, e.call(owner, "POST", "/api/collections/"+c.ID+"/run", nil), http.StatusOK)
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action='collection.run'`); n != 2 {
+		t.Errorf("collection.run rows after a web run = %d, want 2", n)
+	}
+}
+
+// MCP fallback rows are named like the handlers' rows, from the URL.
+func TestMCPActionNames(t *testing.T) {
+	p := &Principal{UserID: "u1"}
+	for _, c := range []struct {
+		method, path, action, targetType, id string
+		call                                 bool
+	}{
+		{"POST", "/api/requests/r1/send", "request.sent", "request", "r1", true},
+		{"POST", "/api/collections/c1/run", "collection.run", "collection", "c1", true},
+		{"PATCH", "/api/environments/e1/variables", "environment.variables_changed", "environment", "e1", false},
+		{"PUT", "/api/environments/e1/variables", "environment.variables_changed", "environment", "e1", false},
+		{"POST", "/api/collections/import", "collection.imported", "collection", "", false},
+		{"PATCH", "/api/me/preferences", "account.preferences_changed", "user", "u1", false},
+		{"POST", "/api/requests/r1/examples", "example.created", "example", "", false},
+		{"PUT", "/api/requests/r1", "request.updated", "request", "r1", false},
+		{"DELETE", "/api/collections/c1", "collection.deleted", "collection", "c1", false},
+		{"POST", "/api/environments", "environment.created", "environment", "", false},
+	} {
+		action, targetType, id, call := mcpAction(c.method, c.path, p)
+		if action != c.action || targetType != c.targetType || id != c.id || call != c.call {
+			t.Errorf("%s %s = %q %q %q %v, want %q %q %q %v", c.method, c.path, action, targetType, id, call, c.action, c.targetType, c.id, c.call)
+		}
 	}
 }
 
