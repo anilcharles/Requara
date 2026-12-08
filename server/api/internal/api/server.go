@@ -87,6 +87,9 @@ func (s *Server) Routes() http.Handler {
 
 	r.Route("/api", func(r chi.Router) {
 		r.Get("/version", s.version)
+		// requara-cli files from this server's own GitHub release (no sign-in).
+		r.Get("/downloads/{file}", s.cliDownload)
+		r.Head("/downloads/{file}", s.cliDownload) // curl -I
 
 		// Instance administration: admins from REQUARA_ADMIN_EMAILS, or an admin token.
 		r.Route("/admin", func(r chi.Router) {

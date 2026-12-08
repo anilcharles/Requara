@@ -11,6 +11,7 @@ mod app;
 mod auth;
 mod backup;
 mod local;
+mod mask;
 mod oauth;
 mod settings;
 mod sigauth;
@@ -18,6 +19,7 @@ mod sigauth;
 mod testutil;
 mod time;
 mod update;
+mod varpatch;
 mod writes;
 
 use gpui_kit::*;
@@ -274,16 +276,21 @@ fn main() {
         app::apply_theme(pref, None, cx);
         app::bind_keys(cx);
 
-        // Screenshot runs can ask for a shorter window (REQUARA_SHOT_HEIGHT).
+        // Screenshot runs can ask for another window size (REQUARA_SHOT_WIDTH, _HEIGHT).
         let height = std::env::var("REQUARA_SHOT_HEIGHT")
             .ok()
             .filter(|_| cfg!(feature = "screenshot"))
             .and_then(|h| h.parse().ok())
             .unwrap_or(900.);
-        let bounds = Bounds::centered(None, size(px(1440.), px(height)), cx);
+        let width = std::env::var("REQUARA_SHOT_WIDTH")
+            .ok()
+            .filter(|_| cfg!(feature = "screenshot"))
+            .and_then(|w| w.parse().ok())
+            .unwrap_or(1440.);
+        let bounds = Bounds::centered(None, size(px(width), px(height)), cx);
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
-            window_min_size: Some(size(px(960.), px(600.))),
+            window_min_size: Some(size(px(app::MIN_WINDOW_W), px(app::MIN_WINDOW_H))),
             titlebar: Some(TitlebarOptions {
                 title: Some("Requara".into()),
                 ..Default::default()

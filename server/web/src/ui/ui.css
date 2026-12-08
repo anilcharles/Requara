@@ -387,8 +387,8 @@ a { color: var(--rq-var); }
   font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--rq-dim); background: var(--rq-raise); margin-right: 4px;
 }
 .rq-badge { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--rq-accent); color: var(--rq-on-accent); font-size: 10px; font-weight: 600; }
-.rq-skel { height: 10px; border-radius: 4px; background: var(--rq-raise); animation: rq-pulse 1.2s ease-in-out infinite; }
-@keyframes rq-pulse { 50% { opacity: .55; } }
+/* Skeletons are static in both motion modes (design/interaction.md section 7). */
+.rq-skel { height: 10px; border-radius: 4px; background: var(--rq-raise); }
 
 /* card */
 .rq-card { border: 1px solid var(--rq-line); border-radius: 10px; background: var(--rq-canvas); }
@@ -400,10 +400,12 @@ a { color: var(--rq-var); }
 .rq-overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, .55); z-index: 1000; animation: rq-fade .15s ease-out; }
 :root[data-theme="light"] .rq-overlay { background: rgba(0, 0, 0, .25); }
 @keyframes rq-fade { from { opacity: 0; } }
+/* The dialog keeps its centring translateX(-50%) in the keyframe; menus keep rq-pop. */
+@keyframes rq-in-dialog { from { opacity: 0; transform: translateX(-50%) translateY(8px); } }
 .rq-dialog {
   position: fixed; top: 12vh; left: 50%; transform: translateX(-50%); max-height: 76vh; overflow: auto; z-index: 1001;
   padding: 18px 20px; border-radius: 12px; border: 1px solid var(--rq-line2); background: var(--rq-popover);
-  box-shadow: var(--rq-shadow); color: var(--rq-text); outline: none; animation: rq-pop .14s ease-out;
+  box-shadow: var(--rq-shadow); color: var(--rq-text); outline: none; animation: rq-in-dialog .2s ease-out;
 }
 .rq-drawer {
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 1001; display: flex; flex-direction: column;
@@ -620,3 +622,19 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 .rq-mcp-err { color: var(--rq-err); font-size: 13px; margin-top: 4px; }
 .rq-mcp a, .rq-mcp-link { color: var(--rq-accent-text); }
 .rq-mcp a:focus-visible, .rq-mcp-link:focus-visible, .rq-mcp .rq-check:focus-visible, .rq-mcp .rq-switch:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
+
+/* Reduced motion (design/interaction.md section 10, accessibility A-10): keep opacity and
+   colour at their durations; drop translation, scale and loops. This block must stay after
+   the base rules. Overlays swap only the keyframes, so duration and easing are unchanged. */
+@media (prefers-reduced-motion: reduce) {
+  .rq-menu,
+  .rq-dialog,
+  .rq-drawer,
+  .rq-toast { animation-name: rq-fade; }
+  /* The spinner stops; the elapsed text beside it carries the state. */
+  .rq-spin { animation: none; }
+  /* The scroll-hint edge fade; [role="menu"] is listed for its higher specificity. */
+  .rq-menu,
+  .rq-menu[role="menu"] { transition: none; }
+  html { scroll-behavior: auto; }
+}

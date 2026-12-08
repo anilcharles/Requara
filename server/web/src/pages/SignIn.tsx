@@ -2,6 +2,8 @@ import { Card, theme, Typography } from "../ui/kit";
 import { useSearchParams } from "react-router-dom";
 import SignInOptions, { useProviders } from "../components/SignInOptions";
 import { Logo } from "../shell/Header";
+import { selectWorkspace } from "../api";
+import { PERSONAL_ID } from "../personal/backend";
 
 export default function SignIn() {
   const { token } = theme.useToken();
@@ -23,7 +25,7 @@ export default function SignIn() {
           <Typography.Paragraph type="secondary">{data ? `to ${data.org}` : " "}</Typography.Paragraph>
           <SignInOptions redirect={params.get("redirect") ?? "/apis"} error={params.get("error") ?? ""} />
         </Card>
-        <Typography.Link href="/" style={{ fontSize: 13 }}>
+        <Typography.Link href="/" onClick={() => selectWorkspace(PERSONAL_ID)} style={{ fontSize: 13 }}>
           Continue without signing in (My workspace)
         </Typography.Link>
       </div>

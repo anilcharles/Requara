@@ -999,10 +999,12 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
                   )}
                   {cols.map((c, ci) => {
                     const v = get(r, c.dataIndex);
-                    const cellProps = c.onCell?.(r) ?? {};
+                    const { colSpan: cellSpan, ...cellProps } = c.onCell?.(r) ?? {};
+                    // Ant's cell merging: onCell's colSpan, or a render result of
+                    // { children, props: { colSpan } }; colSpan 0 hides the cell.
+                    if (cellSpan === 0) return null;
                     let out: any = c.render ? c.render(v, r, i) : v;
-                    // Ant's cell merging: { children, props: { colSpan } }; colSpan 0 hides the cell.
-                    let span: number | undefined;
+                    let span: number | undefined = cellSpan;
                     if (out && typeof out === "object" && !isValidElement(out) && "props" in out && "children" in out) {
                       span = out.props?.colSpan;
                       out = out.children;
