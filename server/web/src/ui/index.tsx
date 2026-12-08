@@ -4,7 +4,7 @@
 import * as DM from "@radix-ui/react-dropdown-menu";
 import * as TT from "@radix-ui/react-tooltip";
 import { Loader2 } from "lucide-react";
-import { forwardRef, useCallback, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import "./ui.css";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -53,6 +53,64 @@ export const Kbd = ({ children }: { children: ReactNode }) => <span className="r
 
 export type TabItem<K extends string> = { key: K; label: ReactNode; count?: ReactNode; tone?: "ok" | "err" };
 
+// Tab strip overflow (#421): the strip scrolls sideways with its scrollbar hidden, so
+// data-fade-left / data-fade-right mark the side with tabs beyond the edge, and ui.css fades it
+// (24 px, as the menus' scroll hint). A strip that fits shows none.
+const EDGE_FADE = 24;
+function updateEdgeFade(el: HTMLElement) {
+  const max = el.scrollWidth - el.clientWidth;
+  el.toggleAttribute("data-fade-left", el.scrollLeft > 1);
+  el.toggleAttribute("data-fade-right", max - el.scrollLeft > 1);
+}
+// Scrolls the strip (never the page) so the whole tab shows, clear of the fade where there are
+// more tabs beyond it.
+function revealTab(el: HTMLElement, tab: HTMLElement) {
+  const s = el.getBoundingClientRect();
+  const t = tab.getBoundingClientRect();
+  const left = t.left - s.left + el.scrollLeft;
+  const right = left + t.width;
+  const max = el.scrollWidth - el.clientWidth;
+  let to = el.scrollLeft;
+  if (left - EDGE_FADE < el.scrollLeft) to = left - EDGE_FADE;
+  else if (right + EDGE_FADE > el.scrollLeft + el.clientWidth) to = right + EDGE_FADE - el.clientWidth;
+  to = Math.max(0, Math.min(max, to));
+  if (Math.abs(to - el.scrollLeft) > 0.5) el.scrollLeft = to;
+  updateEdgeFade(el);
+}
+function useTabStrip(strip: { current: HTMLDivElement | null }) {
+  const cleanup = useRef<(() => void) | null>(null);
+  return useCallback(
+    (el: HTMLDivElement | null) => {
+      cleanup.current?.();
+      cleanup.current = null;
+      strip.current = el;
+      if (!el) return;
+      updateEdgeFade(el);
+      // A mouse wheel scrolls up and down; over a strip with hidden tabs it scrolls the strip
+      // sideways, so every tab can be reached with a plain mouse.
+      const onWheel = (e: WheelEvent) => {
+        if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+        const max = el.scrollWidth - el.clientWidth;
+        if (max <= 1) return;
+        const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+        const to = Math.max(0, Math.min(max, el.scrollLeft + dy));
+        if (to === el.scrollLeft) return;
+        e.preventDefault();
+        el.scrollLeft = to;
+      };
+      el.addEventListener("wheel", onWheel, { passive: false });
+      const obs = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => updateEdgeFade(el)) : null;
+      obs?.observe(el);
+      if (el.firstElementChild) obs?.observe(el.firstElementChild);
+      cleanup.current = () => {
+        el.removeEventListener("wheel", onWheel);
+        obs?.disconnect();
+      };
+    },
+    [strip],
+  );
+}
+
 export function Tabs<K extends string>({
   items,
   value,
@@ -68,8 +126,22 @@ export function Tabs<K extends string>({
   size?: "sm";
   end?: ReactNode; // shown at the far right of the row
 }) {
+  const strip = useRef<HTMLDivElement | null>(null);
+  const stripRef = useTabStrip(strip);
+  // Tabs can grow (a count or a Tests tab appears after Send) while the strip sits scrolled to
+  // its end; neither box the ResizeObserver watches changes size then, so re-check on every
+  // change of the tabs.
+  useLayoutEffect(() => {
+    if (strip.current) updateEdgeFade(strip.current);
+  }, [items]);
+  // The selected tab always shows in full, also after a click on a tab half under the fade.
+  useEffect(() => {
+    const el = strip.current;
+    const tab = el?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (el && tab) revealTab(el, tab);
+  }, [value]);
   return (
-    <div className={cx("rq-tabs", size === "sm" && "rq-tabs--sm")}>
+    <div ref={stripRef} onScroll={(e) => updateEdgeFade(e.currentTarget)} className={cx("rq-tabs", size === "sm" && "rq-tabs--sm")}>
       <div role="tablist" aria-label={label} style={{ display: "flex", gap: 4, minWidth: 0 }}>
         {items.map((t) => (
           <button
