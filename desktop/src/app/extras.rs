@@ -51,6 +51,29 @@ const INTERVALS: [(i64, &str); 6] = [
     (10080, "Every week"),
 ];
 
+/// Monitors table columns, in the web page's order. Like the web kit's
+/// Table they get equal widths; the actions column has a fixed one.
+const MONITOR_COLS: [&str; 5] = ["Monitor", "Collection", "Schedule", "Last run", "Next run"];
+
+/// Width of the Run now / switch / Delete column: fits "Running…" (#381).
+const MONITOR_ACTIONS_W: f32 = 176.;
+/// Horizontal padding of a Monitors table row and the gap between its cells
+/// (the web kit's `.rq-table td`, `padding: 6px 12px`).
+const MONITOR_CELL_PAD: f32 = 12.;
+/// Side padding of the Monitors page (the web's `padding: 28px 40px`).
+const MONITORS_PAGE_PAD: f32 = 40.;
+
+/// Applies the Monitors column layout to a header or row cell: an equal
+/// share of the width, allowed to shrink to nothing so the table never
+/// overflows its pane. Long text wraps onto more lines, as on the web.
+fn monitor_col<E: Styled>(e: E) -> E {
+    e.flex_basis(px(0.))
+        .flex_grow_1()
+        .flex_shrink_1()
+        .min_w_0()
+        .overflow_hidden()
+}
+
 /// Pages of the Search dialog that need no server.
 const PAGES: [(View, &str); 6] = [
     (View::Requests, "Workspace"),
@@ -1305,6 +1328,10 @@ impl RequaraApp {
     ) {
         match d {
             "monitor" => self.new_monitor(window, cx),
+            // A monitor shown mid-run ("Running…"), by id: "running:<id>".
+            d if d.starts_with("running:") => {
+                self.extras.running = Some(d.trim_start_matches("running:").into())
+            }
             "name-example" => self.extras.naming_example = Some("shot".into()),
             "example" => self.open_dialog(Dialog::Example("shot".into()), window, cx),
             "runs" => {
@@ -1664,6 +1691,7 @@ impl RequaraApp {
 
     pub(super) fn render_monitors(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
+        let dark = cx.theme().is_dark();
         let table: AnyElement = match &self.extras.monitors {
             Load::Ready(ms) if ms.is_empty() => v_flex()
                 .py(px(48.))
@@ -1675,28 +1703,21 @@ impl RequaraApp {
                 ))
                 .into_any_element(),
             Load::Ready(ms) => {
-                let head = |w: Option<f32>, label: &str| {
-                    div()
-                        .when_some(w, |d, w| d.w(px(w)).flex_none())
-                        .when(w.is_none(), |d| d.flex_1().min_w_0())
-                        .child(label.to_string())
-                };
+                // Header and rows share one column spec, so they line up and
+                // the table always fits its pane (#381).
+                let head = |label: &&'static str| monitor_col(div()).truncate().child(*label);
                 v_flex()
                     .child(
                         h_flex()
                             .h(px(34.))
-                            .px(px(12.))
-                            .gap(px(12.))
+                            .px(px(MONITOR_CELL_PAD))
+                            .gap(px(MONITOR_CELL_PAD))
                             .border_b_1()
                             .border_color(p.line)
                             .text_size(fs_sm())
                             .text_color(p.mute)
-                            .child(head(None, "Monitor"))
-                            .child(head(Some(180.), "Collection"))
-                            .child(head(Some(140.), "Schedule"))
-                            .child(head(Some(150.), "Last run"))
-                            .child(head(Some(110.), "Next run"))
-                            .child(div().w(px(220.)).flex_none()),
+                            .children(MONITOR_COLS.iter().map(head))
+                            .child(div().w(px(MONITOR_ACTIONS_W)).flex_none()),
                     )
                     .children(ms.iter().map(|m| {
                         let failed = m.last_failed.unwrap_or(0) + m.last_errors.unwrap_or(0) > 0;
@@ -1712,82 +1733,59 @@ impl RequaraApp {
                         let running = self.extras.running.as_deref() == Some(m.id.as_str());
                         h_flex()
                             .id(SharedString::from(format!("mon-{}", m.id)))
-                            .h(px(44.))
-                            .px(px(12.))
-                            .gap(px(12.))
+                            // Like the web's `.rq-table td`: at least 44 high,
+                            // 6 px above and below, so wrapped text grows the row.
+                            .min_h(px(44.))
+                            .py(px(6.))
+                            .px(px(MONITOR_CELL_PAD))
+                            .gap(px(MONITOR_CELL_PAD))
+                            .line_height(relative(1.45))
                             .border_b_1()
                             .border_color(p.line)
                             .hover(|d| d.bg(p.hover.opacity(0.6)))
                             .on_click(cx.listener(move |this, _, _, cx| this.open_runs(&open, cx)))
                             .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
+                                monitor_col(div())
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(m.name.clone()),
                             )
+                            .child(monitor_col(div()).child(m.target_name.clone()))
+                            .child(monitor_col(div()).child(schedule))
                             .child(
-                                div()
-                                    .w(px(180.))
-                                    .flex_none()
-                                    .truncate()
-                                    .text_color(p.dim)
-                                    .child(m.target_name.clone()),
+                                monitor_col(div()).child(match &m.last_run_at {
+                                    // The web's `<Space size={6}>` plus the tag's 4 px
+                                    // right margin: 10 px from the badge to the time.
+                                    // In a narrow column the time goes under the badge and wraps
+                                    // there, never one letter per line.
+                                    Some(t) => h_flex()
+                                        .flex_wrap()
+                                        .gap_x(px(10.))
+                                        .gap_y(px(2.))
+                                        .child(if failed {
+                                            tag("Failed", p.err)
+                                        } else {
+                                            tag("Passed", tokens::tag_ok(dark))
+                                        })
+                                        .child(
+                                            div()
+                                                .max_w_full()
+                                                .text_color(p.mute)
+                                                .child(crate::time::ago(t)),
+                                        )
+                                        .into_any_element(),
+                                    None => {
+                                        div().text_color(p.mute).child("Not yet").into_any_element()
+                                    }
+                                }),
                             )
-                            .child(
-                                div()
-                                    .w(px(140.))
-                                    .flex_none()
-                                    .text_color(p.dim)
-                                    .child(schedule),
-                            )
-                            .child(
-                                h_flex().w(px(150.)).flex_none().gap(px(6.)).child(
-                                    match &m.last_run_at {
-                                        Some(t) => h_flex()
-                                            .gap(px(6.))
-                                            .child(
-                                                div()
-                                                    .px(px(7.))
-                                                    .h(px(20.))
-                                                    .flex()
-                                                    .items_center()
-                                                    .rounded(px(5.))
-                                                    .bg(if failed {
-                                                        p.err.opacity(0.14)
-                                                    } else {
-                                                        p.ok.opacity(0.14)
-                                                    })
-                                                    .text_color(if failed { p.err } else { p.ok })
-                                                    .text_size(px(11.5))
-                                                    .font_weight(FontWeight::MEDIUM)
-                                                    .child(if failed {
-                                                        "Failed"
-                                                    } else {
-                                                        "Passed"
-                                                    }),
-                                            )
-                                            .child(
-                                                div()
-                                                    .text_size(fs_sm())
-                                                    .text_color(p.mute)
-                                                    .child(crate::time::ago(t)),
-                                            ),
-                                        None => h_flex().text_color(p.mute).child("Not yet"),
-                                    },
-                                ),
-                            )
-                            .child(div().w(px(110.)).flex_none().text_color(p.dim).child(
-                                if m.enabled {
-                                    short_time(&m.next_run_at)
-                                } else {
-                                    "Paused".into()
-                                },
-                            ))
+                            .child(monitor_col(div()).child(if m.enabled {
+                                short_time(&m.next_run_at)
+                            } else {
+                                "Paused".into()
+                            }))
                             .child(
                                 h_flex()
-                                    .w(px(220.))
+                                    .w(px(MONITOR_ACTIONS_W))
                                     .flex_none()
                                     .justify_end()
                                     .gap(px(8.))
@@ -1801,7 +1799,10 @@ impl RequaraApp {
                                             false,
                                             &p,
                                         )
+                                        // The web's small button: 24 high, 8 px sides.
                                         .h(px(24.))
+                                        .px(px(8.))
+                                        .rounded(px(6.))
                                         .text_size(fs_sm())
                                         .child(if running { "Running…" } else { "Run now" })
                                         .on_click(
@@ -1850,19 +1851,22 @@ impl RequaraApp {
         v_flex()
             .id("monitors")
             .size_full()
-            .px(px(40.))
+            .px(px(MONITORS_PAGE_PAD))
             .py(px(28.))
             .gap(px(20.))
             .overflow_y_scrollbar()
             .child(
+                // The web's PageHeader: an h3 title (17 px, 600, line height
+                // 1.3) over the secondary subtitle, the button at the bottom.
                 h_flex()
-                    .items_start()
+                    .items_end()
+                    .gap(px(12.))
                     .child(
                         v_flex()
                             .flex_1()
-                            .gap(px(4.))
-                            .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).child("Monitors"))
-                            .child(div().text_color(p.mute).child("Run a collection on a schedule and get an email when a test fails or a request errors")),
+                            .min_w_0()
+                            .child(div().text_size(px(17.)).line_height(relative(1.3)).font_weight(FontWeight::SEMIBOLD).child("Monitors"))
+                            .child(div().line_height(relative(1.45)).text_color(p.mute).child("Run a collection on a schedule and get an email when a test fails or a request errors")),
                     )
                     .child(btn("new-monitor", Btn::Primary, false, &p).child("New monitor").on_click(cx.listener(|this, _, window, cx| this.new_monitor(window, cx)))),
             )
@@ -2247,8 +2251,33 @@ pub(super) fn snippet(r: &RequestDoc, lang: Lang) -> String {
 #[cfg(test)]
 mod tests {
     // Not `super::*`: that brings GPUI's own `test` attribute.
-    use super::{Lang, snippet};
+    use super::{
+        Lang, MONITOR_ACTIONS_W, MONITOR_CELL_PAD, MONITOR_COLS, MONITORS_PAGE_PAD, snippet,
+    };
+    use crate::app::{MIN_WINDOW_W, tokens};
     use crate::local::{Auth, Kv, RequestDoc};
+
+    /// #381: same columns, same order as the web Monitors page.
+    #[test]
+    fn monitor_columns_match_the_web_page() {
+        assert_eq!(
+            MONITOR_COLS,
+            ["Monitor", "Collection", "Schedule", "Last run", "Next run"]
+        );
+    }
+
+    /// #381: only the actions column has a fixed width. In the smallest
+    /// window the app allows, with the sidebar dragged to its widest and the
+    /// page padding taken off, every column still gets room for a word.
+    #[test]
+    fn monitor_table_fits_the_narrowest_pane() {
+        let pane = MIN_WINDOW_W - tokens::size::SIDEBAR_MAX - 2. * MONITORS_PAGE_PAD;
+        let cols = MONITOR_COLS.len() as f32;
+        // Row padding on both sides, and a gap before each column's neighbour.
+        let fixed = MONITOR_ACTIONS_W + 2. * MONITOR_CELL_PAD + cols * MONITOR_CELL_PAD;
+        let per_col = (pane - fixed) / cols;
+        assert!(per_col >= 40., "only {per_col} px per column");
+    }
 
     #[test]
     fn empty_bearer_token_gives_no_authorization_line() {
