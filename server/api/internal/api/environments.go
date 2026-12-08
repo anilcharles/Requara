@@ -376,6 +376,12 @@ func isUniqueViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23505"
 }
 
+// isForeignKeyViolation reports whether err is a Postgres foreign_key_violation.
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
+}
+
 // patchVariables changes single variables in one transaction, so variables
 // it doesn't name (and edits made meanwhile) stay as they are. Every field of
 // the body is optional:
@@ -406,6 +412,7 @@ func isUniqueViolation(err error) bool {
 // The steps run in this order: remove, rename, set/secrets/script, enabled,
 // so one patch can rename a key and then set it under its new name. The
 // answer is the full list, as GET returns it.
+
 func (s *Server) patchVariables(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	if !requireEdit(w, p) {
