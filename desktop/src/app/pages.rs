@@ -403,8 +403,8 @@ impl RequaraApp {
                     v_flex()
                         .children(rows.into_iter().map(|a| {
                             let status_color: Hsla = match a.status.as_str() {
-                                "published" => rgb(0x52C41A),
-                                "deprecated" => rgb(0xFAAD14),
+                                "published" => rgb(tok().ok),
+                                "deprecated" => rgb(tok().warn),
                                 _ => rgb(0xBFBFBF),
                             }
                             .into();
@@ -440,7 +440,7 @@ impl RequaraApp {
                                                         d.child(
                                                             div()
                                                                 .text_xs()
-                                                                .text_color(rgb(0xD48806))
+                                                                .text_color(rgb(tok().warn))
                                                                 .child("unpublished changes"),
                                                         )
                                                     },
@@ -1429,7 +1429,7 @@ impl RequaraApp {
                                 .gap_2()
                                 .child(dot(
                                     if m.enabled {
-                                        rgb(0x52C41A).into()
+                                        rgb(tok().ok).into()
                                     } else {
                                         rgb(0xBFBFBF).into()
                                     },

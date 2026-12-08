@@ -4712,7 +4712,7 @@ impl RequaraApp {
                 div()
                     .p_3()
                     .rounded_md()
-                    .bg(rgb(0xFAAD14).opacity(0.12))
+                    .bg(rgb(tok().warn).opacity(0.12))
                     .text_sm()
                     .child(s)
             }))
