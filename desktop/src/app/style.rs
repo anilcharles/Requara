@@ -227,6 +227,11 @@ impl Pal {
     pub fn light() -> Self {
         Self::from_tokens(&tokens::LIGHT)
     }
+
+    /// The palette of the theme `apply_brand` last set, for helpers without a context.
+    pub fn current() -> Self {
+        Self::from_tokens(tok())
+    }
 }
 
 /// The palette for the current light/dark mode.
@@ -954,7 +959,10 @@ pub fn method_label(method: &str, size: f32) -> Div {
         .child(short_method(method).to_string())
 }
 
-/// Response status like the web's `Status`: a dot and the code, coloured.
+/// The colour of a response status, per the design rule (design/redesign/decision.md,
+/// §8.6 "Status tones" and §11 item 9):
+/// 2xx ok, 3xx dim, every 4xx (404 included) warn, 5xx and "no response" (0)
+/// err.
 pub fn status_color(status: i64, p: &Pal) -> Hsla {
     match status {
         0 => p.err,
@@ -965,13 +973,20 @@ pub fn status_color(status: i64, p: &Pal) -> Hsla {
     }
 }
 
+/// The web kit's `colorWarningBg` and `colorErrorBg`: 14% of the token.
+pub const TONE_BG: f32 = 0.14;
+
+/// Response status like the web's `StatusTag`: a 7px dot and the status in its
+/// colour, weight 500, tabular digits, no box.
 pub fn status_label(status: i64, text: &str, p: &Pal) -> Div {
     let color = status_color(status, p);
     h_flex()
+        .flex_none()
         .gap(px(6.))
         .font_weight(FontWeight::MEDIUM)
+        .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
         .text_color(color)
-        .child(div().size(px(7.)).rounded_full().bg(color))
+        .child(div().flex_none().size(px(7.)).rounded_full().bg(color))
         .child(if status == 0 {
             "Error".to_string()
         } else {
@@ -1219,4 +1234,24 @@ pub fn small_btn(id: impl Into<ElementId>, p: &Pal) -> Stateful<Div> {
         .px(px(8.))
         .rounded(px(6.))
         .text_size(px(12.))
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::{Pal, status_color};
+
+    #[test]
+    fn status_colours_follow_the_design_rule() {
+        for p in [Pal::dark(), Pal::light()] {
+            assert_eq!(status_color(0, &p), p.err);
+            assert_eq!(status_color(200, &p), p.ok);
+            assert_eq!(status_color(204, &p), p.ok);
+            assert_eq!(status_color(301, &p), p.dim);
+            assert_eq!(status_color(400, &p), p.warn);
+            assert_eq!(status_color(404, &p), p.warn);
+            assert_eq!(status_color(429, &p), p.warn);
+            assert_eq!(status_color(499, &p), p.warn);
+            assert_eq!(status_color(500, &p), p.err);
+        }
+    }
 }
