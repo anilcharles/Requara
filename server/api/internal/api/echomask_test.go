@@ -66,3 +66,51 @@ func TestEchoedSecretIsMaskedForEveryClient(t *testing.T) {
 		t.Errorf("%d history rows store the secret", n)
 	}
 }
+
+// Issue #404: a secret echoed in a Set-Cookie is masked in the Cookies the
+// send returns, while the user's cookie jar stores the real value and sends
+// it on the next request.
+func TestEchoedSecretCookieIsMaskedButTheJarKeepsIt(t *testing.T) {
+	e, ws, owner := oneWorkspace(t)
+	const secret = "cookie-echo-value-123"
+	var gotCookie string
+	echo := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotCookie = r.Header.Get("Cookie")
+		if v := r.URL.Query().Get("set"); v != "" {
+			http.SetCookie(w, &http.Cookie{Name: "session", Value: v, Path: "/"})
+		}
+	}))
+	defer echo.Close()
+
+	var env struct{ ID string }
+	decode(t, e.call(owner, "POST", "/api/environments", map[string]any{"name": "Staging"}), http.StatusCreated, &env)
+	want(t, e.call(owner, "PUT", "/api/environments/"+env.ID+"/variables", []map[string]any{
+		{"key": "tok", "value": secret, "kind": "secret", "enabled": true},
+	}), http.StatusOK)
+	var set, next requestDoc
+	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{
+		"name": "set", "method": "GET", "url": echo.URL + "/?set={{tok}}",
+	}), http.StatusCreated, &set)
+	decode(t, e.call(owner, "POST", "/api/requests", map[string]any{
+		"name": "next", "method": "GET", "url": echo.URL + "/next",
+	}), http.StatusCreated, &next)
+
+	rec := e.call(owner, "POST", "/api/requests/"+set.ID+"/send", map[string]any{"environmentId": env.ID})
+	var out sendOut
+	decode(t, rec, http.StatusOK, &out)
+	if len(out.Result.Cookies) != 1 || out.Result.Cookies[0].Value != "••••••••" {
+		t.Fatalf("cookies shown: %+v", out.Result.Cookies)
+	}
+	if strings.Contains(rec.Body.String(), secret) {
+		t.Errorf("the send answer shows the secret: %s", rec.Body.String())
+	}
+	var stored string
+	e.scan(&stored, `SELECT value FROM cookies WHERE workspace_id::text = $1 AND name = 'session'`, ws)
+	if stored != secret {
+		t.Errorf("the jar stores %q, want the real value", stored)
+	}
+	want(t, e.call(owner, "POST", "/api/requests/"+next.ID+"/send", map[string]any{"environmentId": env.ID}), http.StatusOK)
+	if gotCookie != "session="+secret {
+		t.Errorf("next send sent Cookie %q, want the real value", gotCookie)
+	}
+}
