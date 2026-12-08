@@ -103,6 +103,13 @@ impl Pages {
     }
 
     /// Signed out: forget everything from the server.
+    /// No environment open on the Environments page (the next load picks one).
+    pub(super) fn forget_env(&mut self) {
+        self.env_selected = None;
+        self.env_rows = None;
+        self.env_vars = Load::Idle;
+    }
+
     pub(super) fn reset(&mut self) {
         self.apis = Load::Idle;
         self.history = Load::Idle;
@@ -197,6 +204,19 @@ impl RequaraApp {
             View::Monitors => self.load_monitors(cx),
             View::History => self.load_history(cx),
             View::Mocks => self.load_mocks(cx),
+            View::Environments if self.client.is_none() => {
+                self.refresh_local();
+                if self.pages.env_selected.is_none() {
+                    let first = self.active_env.clone().or_else(|| {
+                        self.envs
+                            .ready()
+                            .and_then(|e| e.items.first().map(|e| e.id.clone()))
+                    });
+                    if let Some(id) = first {
+                        self.select_env(id, cx);
+                    }
+                }
+            }
             View::Environments => {
                 self.fetch(
                     cx,
@@ -893,6 +913,14 @@ impl RequaraApp {
         self.pages.env_vars = Load::Loading;
         self.pages.env_rows = None;
         self.pages.env_notice = None;
+        if self.client.is_none() {
+            self.pages.env_vars = self
+                .ws
+                .variables(&id)
+                .map_or_else(|e| Load::Failed(format!("{e:#}")), Load::Ready);
+            cx.notify();
+            return;
+        }
         self.fetch(
             cx,
             move |c| c.variables(&id).map(|v| (id, v)),
@@ -927,8 +955,13 @@ impl RequaraApp {
             }
         };
         if self.client.is_none() {
-            // fetch would drop the work: don't leave Save spinning.
-            self.pages.env_notice = Some("Couldn't save: you're signed out.".into());
+            // On this computer: applied and saved straight away.
+            let r = self
+                .ws
+                .change(|w| w.patch_variables(&id, &body))
+                .map_err(|e| format!("{e:#}"));
+            self.env_saved(&id, r);
+            self.refresh_local();
             cx.notify();
             return;
         }
@@ -989,6 +1022,21 @@ impl RequaraApp {
         self.pages
             .new_env
             .update(cx, |s, cx| s.set_value("", window, cx));
+        if self.client.is_none() {
+            match self.ws.change(|w| Ok(w.create_environment(&name))) {
+                Ok(id) => {
+                    self.refresh_local();
+                    self.pages.env_selected = Some(id);
+                    self.pages.env_vars = Load::Ready(vec![]);
+                    self.pages.env_rows = None;
+                }
+                Err(e) => {
+                    self.pages.env_notice = Some(format!("Couldn't create the environment: {e:#}"))
+                }
+            }
+            cx.notify();
+            return;
+        }
         self.fetch(
             cx,
             move |c| {
@@ -1213,6 +1261,7 @@ impl RequaraApp {
                             // The web's tags carry a 4px right margin on top of the row's 8px gap.
                             .when(is_active, |d| d.child(tag("Active", tokens::tag_ok(dark)).mr(px(4.))))
                             .when(env.is_global, |d| d.child(tag_plain("Applies to every environment", &pl).mr(px(4.))))
+                            .when(self.client.is_none(), |d| d.child(self.local_env_actions(&env.id, cx)))
                             .child(
                                 Button::new("save-env")
                                     .primary()
@@ -1223,11 +1272,18 @@ impl RequaraApp {
                             ),
                     )
                     .child(v_flex().rounded_lg().border_1().border_color(border).overflow_hidden().child(head).children(body))
-                    .child(div().pt(px(1.)).child(alert_warning(
-                        // The web's wording, with "this app" where the web says "the browser".
-                        "Secret values are encrypted with OpenBao Transit and never sent back to this app, written to history, or included in shared links.",
-                        &pl,
-                    )))
+                    .child(div().pt(px(1.)).child(if self.client.is_none() {
+                        alert_warning(
+                            "Signed out, environments are kept on this computer, secret values included, in workspace-v1.json.",
+                            &pl,
+                        )
+                    } else {
+                        alert_warning(
+                            // The web's wording, with "this app" where the web says "the browser".
+                            "Secret values are encrypted with OpenBao Transit and never sent back to this app, written to history, or included in shared links.",
+                            &pl,
+                        )
+                    }))
                     .into_any_element()
             }
             (_, Load::Failed(e), _) => note(e.clone(), t.danger).into_any_element(),

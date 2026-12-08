@@ -2959,7 +2959,7 @@ mod beta_safety_tests {
             app.update(cx, |app, cx| {
                 app.set_theme(super::super::ThemePref::Light, window, cx);
                 app.save_update_settings(|s| s.update_checked = Some(1));
-                assert!(app.store.save().is_err());
+                assert!(app.ws.save().is_err());
                 // Nothing else opens over it.
                 app.open_dialog(Dialog::Search, window, cx);
                 assert!(app.dialog == Some(Dialog::Return));
@@ -2970,6 +2970,7 @@ mod beta_safety_tests {
         assert!(Settings::update(|s| s.zoom = Some(80)).is_err());
         assert!(crate::writes::returning(), "⌘Q and closing the window wait");
         assert_eq!(read("requests-v2.json"), "beta requests");
+        assert!(!data().join(crate::workspace::FILE).exists());
         assert_eq!(settings(), before);
         // The download fails: the beta data never moved, and saving works again.
         frame(&mut cx);
@@ -2978,7 +2979,10 @@ mod beta_safety_tests {
         });
         assert!(!crate::writes::closed());
         save(&mut cx);
-        assert_ne!(read("requests-v2.json"), "beta requests", "⌘S saves again");
+        assert!(
+            data().join(crate::workspace::FILE).is_file(),
+            "⌘S saves again"
+        );
     }
 
     #[gpui::test]
@@ -3006,7 +3010,7 @@ mod beta_safety_tests {
                 app.back_go(cx);
                 assert!(app.dialog == Some(Dialog::Return));
                 assert!(matches!(app.updater.back, Some(Back::Stopped { .. })));
-                assert!(app.store.save().is_err());
+                assert!(app.ws.save().is_err());
             })
         });
         assert!(Settings::update(|s| s.zoom = Some(80)).is_err());

@@ -359,33 +359,37 @@ impl RequaraApp {
         let open = self.transfer.menu.as_deref() == Some(c.id.as_str());
         let id = c.id.clone();
         let mut items: Vec<AnyElement> = vec![];
-        if c.kind == "collection" {
-            let cid = c.id.clone();
-            items.push(
-                menu_item(SharedString::from(format!("cm-curl-{}", c.id)), p)
-                    .child("Import cURL here")
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.open_import(Some(cid.clone()), window, cx)
-                    }))
-                    .into_any_element(),
-            );
-            items.push(menu_sep(p).into_any_element());
-        }
-        for (files, label) in [
-            (false, "Export (Postman v2.1)"),
-            (true, "Export as files (YAML, for Git)"),
-        ] {
-            let col = c.clone();
-            items.push(
-                menu_item(SharedString::from(format!("cm-export-{files}-{}", c.id)), p)
-                    .child(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.export(&col, files, cx)
-                    }))
-                    .into_any_element(),
-            );
+        if c.kind == crate::workspace::LOCAL_KIND {
+            items = self.local_collection_items(c, p, cx);
+        } else {
+            if c.kind == "collection" {
+                let cid = c.id.clone();
+                items.push(
+                    menu_item(SharedString::from(format!("cm-curl-{}", c.id)), p)
+                        .child("Import cURL here")
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.open_import(Some(cid.clone()), window, cx)
+                        }))
+                        .into_any_element(),
+                );
+                items.push(menu_sep(p).into_any_element());
+            }
+            for (files, label) in [
+                (false, "Export (Postman v2.1)"),
+                (true, "Export as files (YAML, for Git)"),
+            ] {
+                let col = c.clone();
+                items.push(
+                    menu_item(SharedString::from(format!("cm-export-{files}-{}", c.id)), p)
+                        .child(label)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.export(&col, files, cx)
+                        }))
+                        .into_any_element(),
+                );
+            }
         }
         div()
             .relative()
@@ -415,10 +419,7 @@ impl RequaraApp {
             )
             .when(open, |d| {
                 d.child(deferred(
-                    menu(p)
-                        .top(px(26.))
-                        .left_0()
-                        .w(px(240.))
+                    side_menu(22., p)
                         .font_weight(FontWeight::NORMAL)
                         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                             this.transfer.menu = None;
