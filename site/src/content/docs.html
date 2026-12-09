@@ -7,7 +7,9 @@
           <h5>Getting started</h5>
           <a href="#d-intro" aria-current="true">Introduction</a><a href="#d-install">Install</a><a href="#d-first">First request</a>
           <h5>API client</h5>
-          <a href="#d-env">Environments and variables</a><a href="#d-auth">Auth</a><a href="#d-coll">Collections and scripts</a><a href="#d-import">Import and export</a><a href="#d-runner">Runner, monitors and CLI</a>
+          <a href="#d-env">Environments and variables</a><a href="#d-auth">Auth</a><a href="#d-coll">Collections and scripts</a><a href="#d-import">Import and export</a><a href="#d-console">Console and timeline</a><a href="#d-snippets">Code snippets</a>
+          <h5>Testing and automation</h5>
+          <a href="#d-runner">Collection Runner</a><a href="#d-monitors">Monitors</a><a href="#d-cli">Command line (requara-cli)</a><a href="#d-agent">Local agent (requara-agent)</a>
           <h5>AI assistants</h5>
           <a href="#d-mcp">Claude Code (MCP)</a>
           <h5>Desktop app</h5>
@@ -71,10 +73,85 @@
         <h2 id="d-import">Import and export</h2>
         <ul><li><b>Postman collections</b> v2.0 and v2.1: import a file or pasted JSON; export as Postman v2.1.</li><li><b>cURL</b>: paste a command to create a request, into Scratch or a collection.</li><li><b>OpenAPI</b>: import a spec on the APIs page to design, lint, document and mock it.</li><li><b>Copy to team workspace</b> moves work from My workspace to your organization's server.</li></ul>
 
-        <h2 id="d-runner">Runner, monitors and CLI</h2>
-        <ul><li><b>Collection Runner</b> sends a collection in order, for any number of iterations, with CSV or JSON data files whose columns become variables.</li><li><b>Monitors</b> run a collection on the server on a schedule (every 5 minutes to every week) and email you when a test fails. Needs SMTP.</li><li><b>requara-cli</b> runs collections in CI, like Newman, and exits with 1 when a test fails.</li></ul>
-        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l">REQUARA_URL=https://requara.example.com REQUARA_API_KEY=rk_live_… \</span><span class="l">  <span class="k">requara-cli</span> run <span class="s">"Users API"</span> --env Staging --data users.csv \</span><span class="l">  --reporter junit --out results.xml</span></pre></div>
-        <p>The API key needs the <code>collections:read</code> and <code>runs:write</code> scopes, and <code>environments:read</code> for <code>--env</code>. <b>requara-agent</b> lets My workspace in the browser reach localhost and APIs without CORS: run it, then paste its token in Preferences → Local agent.</p>
+        <h2 id="d-console">Console and timeline</h2>
+        <p>The Console is a log of everything you send in this session, in the web app and the desktop app. Open it with <code>⌘⌥C</code> on macOS and <code>Ctrl Alt C</code> elsewhere.</p>
+        <table><thead><tr><th>Filter</th><th>Shows</th></tr></thead><tbody>
+          <tr><td>All</td><td>Requests and script output, in order.</td></tr>
+          <tr><td>Network</td><td>Only requests.</td></tr>
+          <tr><td>Logs</td><td><code>console.log</code> output from pre-request and test scripts.</td></tr>
+          <tr><td>Errors</td><td>Failed requests, script errors and failed tests.</td></tr>
+        </tbody></table>
+        <p><b>Clear console</b> empties the log. Open a request to see its details:</p>
+        <table><thead><tr><th>Tab</th><th>Shows</th></tr></thead><tbody>
+          <tr><td>Request</td><td>The URL as sent, with variables resolved; request headers and body.</td></tr>
+          <tr><td>Response</td><td>Status, response headers and body, or the error.</td></tr>
+          <tr><td>Timing</td><td>Each phase of the send and the total.</td></tr>
+          <tr><td>Tests</td><td>Passed out of total, then each test. Shown when the request ran tests.</td></tr>
+        </tbody></table>
+        <h3>Timeline</h3>
+        <p>Every send is timed in phases. They show on the Timing tab in the Console and on the Timeline tab of the response.</p>
+        <table><thead><tr><th>Phase</th><th>Time spent</th></tr></thead><tbody>
+          <tr><td>Socket wait</td><td>Waiting for a connection.</td></tr>
+          <tr><td>DNS lookup</td><td>Resolving the host name.</td></tr>
+          <tr><td>TCP connect</td><td>Opening the connection.</td></tr>
+          <tr><td>TLS handshake</td><td>Setting up HTTPS.</td></tr>
+          <tr><td>Request sent</td><td>Writing the request.</td></tr>
+          <tr><td>Waiting (TTFB)</td><td>Until the first byte of the response.</td></tr>
+          <tr><td>Content download</td><td>Reading the response body.</td></tr>
+        </tbody></table>
+        <div class="code"><div class="code-h"><span>Timing · Create user</span><button class="copy">Copy</button></div><pre><span class="l">Total 331 ms</span><span class="l"><span class='c'>Socket wait</span>         0.04 ms</span><span class="l"><span class='c'>DNS lookup</span>             6 ms</span><span class="l"><span class='c'>TCP connect</span>           88 ms</span><span class="l"><span class='c'>TLS handshake</span>         70 ms</span><span class="l"><span class='c'>Request sent</span>        0.07 ms</span><span class="l"><span class='c'>Waiting (TTFB)</span>       166 ms</span><span class="l"><span class='c'>Content download</span>    0.06 ms</span></pre></div>
+
+        <h2 id="d-snippets">Code snippets</h2>
+        <p>Copy the open request as code, with its URL, headers, body and auth: <b>cURL</b>, <b>JavaScript</b> (fetch), <b>Python</b>, <b>Go</b> or <b>HTTPie</b>. The web app and the desktop app offer the same five.</p>
+
+        <h2 id="d-runner">Collection Runner</h2>
+        <p>The Runner sends a collection's requests in order, for any number of iterations. Give it a CSV or JSON data file and each row becomes one iteration; its columns become variables.</p>
+        <div class="code"><div class="code-h"><span>users.csv</span><button class="copy">Copy</button></div><pre><span class="l">email,role</span><span class="l">ana@example.com,admin</span><span class="l">sam@example.com,viewer</span></pre></div>
+        <p>With this file, <code>{{email}}</code> and <code>{{role}}</code> resolve to each row in turn. To run a collection from a terminal or CI, use <a href="#d-cli">requara-cli</a>.</p>
+
+        <h2 id="d-monitors">Monitors</h2>
+        <p>A monitor runs a collection on the server on a schedule, from every 5 minutes to every week, and emails you when a test fails.</p>
+        <div class="callout"><b>Monitor emails need SMTP</b> on the server: set <code>SMTP_ADDR</code>.</div>
+
+        <h2 id="d-cli">Command line (requara-cli)</h2>
+        <p><code>requara-cli</code> runs a collection on your server, with its scripts and tests, from a terminal or CI, like Newman. Install it with Go:</p>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class='k'>go install</span> github.com/anilcharles/requara/server/api/cmd/requara-cli@latest</span></pre></div>
+        <p>Create an API key in Settings › API keys with <code>collections:read</code> and <code>runs:write</code>, and <code>environments:read</code> for <code>--env</code>. Then:</p>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class='k'>export</span> REQUARA_URL=https://requara.example.com REQUARA_API_KEY=rk_live_…</span><span class="l"><span class='k'>requara-cli</span> run <span class='s'>"Users API"</span> --env Staging</span><span class="l"><span class='s'>✓</span> GET List users  200  474ms</span><span class="l">    <span class='s'>✓</span> status is 200</span><span class="l"><span class='s'>✓</span> POST Create user  200  272ms</span><span class="l">    <span class='s'>✓</span> status is 200</span><span class="l"><span class='e'>✗</span> GET Get user  404  285ms</span><span class="l">    <span class='e'>✗</span> status is 200: expected 404 to equal 200</span><span class="l"></span><span class="l">2 passed, 1 failed, 0 errors in 1.5s</span></pre></div>
+        <h3>Commands</h3>
+        <table><thead><tr><th>Command</th><th>Does</th></tr></thead><tbody>
+          <tr><td><code>run &lt;collection&gt;</code></td><td>Runs a collection, by name or id; <code>Scratch</code> for loose requests.</td></tr>
+          <tr><td><code>collections</code></td><td>Lists the collections you can run: id, kind and name.</td></tr>
+          <tr><td><code>mcp</code></td><td>MCP server for Claude Code; see <a href="#d-mcp">Claude Code (MCP)</a>.</td></tr>
+        </tbody></table>
+        <h3>Flags</h3>
+        <table><thead><tr><th>Flag</th><th>Meaning</th></tr></thead><tbody>
+          <tr><td><code>--server URL</code></td><td>Your Requara server. Env <code>REQUARA_URL</code>.</td></tr>
+          <tr><td><code>--key KEY</code></td><td>The API key. Env <code>REQUARA_API_KEY</code>.</td></tr>
+          <tr><td><code>--workspace ID</code></td><td>The workspace. Env <code>REQUARA_WORKSPACE</code>; default your current one.</td></tr>
+          <tr><td><code>--env NAME</code></td><td>Environment name or id.</td></tr>
+          <tr><td><code>--data FILE</code></td><td>CSV or JSON file: one iteration per row, columns become variables.</td></tr>
+          <tr><td><code>--iterations N</code></td><td>How many times to run. Default one per data row, else 1.</td></tr>
+          <tr><td><code>--delay MS</code></td><td>Wait between iterations.</td></tr>
+          <tr><td><code>--reporter NAME</code></td><td><code>cli</code> (default), <code>junit</code> or <code>json</code>.</td></tr>
+          <tr><td><code>--out FILE</code></td><td>Write the report to FILE instead of standard output. With <code>junit</code> or <code>json</code>, the cli summary still prints.</td></tr>
+        </tbody></table>
+        <h3>Exit codes</h3>
+        <table><thead><tr><th>Code</th><th>When</th></tr></thead><tbody>
+          <tr><td><code>0</code></td><td>Every request answered and every test passed.</td></tr>
+          <tr><td><code>1</code></td><td>A test failed or a request errored.</td></tr>
+          <tr><td><code>2</code></td><td>The CLI couldn't run: wrong flags, an unknown collection or environment, or the server can't be reached or refused the key.</td></tr>
+        </tbody></table>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class='k'>requara-cli</span> run <span class='s'>"Users API"</span> --env Prod</span><span class="l">requara-cli: no environment "Prod"</span><span class="l"><span class='k'>echo</span> $?</span><span class="l">2</span></pre></div>
+        <h3>JUnit in CI</h3>
+        <p>With <code>--reporter junit</code>, each request of each iteration is a <code>&lt;testsuite&gt;</code> and each test a <code>&lt;testcase&gt;</code>:</p>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class='k'>requara-cli</span> run <span class='s'>"Users API"</span> --env Staging --data users.csv --reporter junit --out results.xml</span></pre></div>
+        <div class="code"><div class="code-h"><span>results.xml</span><button class="copy">Copy</button></div><pre><span class="l">&lt;testsuite name="Users API › Get user (iteration 1)" tests="1" failures="1" errors="0" time="0.369"&gt;</span><span class="l">  &lt;testcase name="status is 200" classname="Get user" time="0"&gt;</span><span class="l">    &lt;failure message="expected 404 to equal 200"&gt;expected 404 to equal 200&lt;/failure&gt;</span><span class="l">  &lt;/testcase&gt;</span><span class="l">&lt;/testsuite&gt;</span></pre></div>
+
+        <h2 id="d-agent">Local agent (requara-agent)</h2>
+        <p>In My workspace, the browser sends your requests, so it can't reach some APIs: CORS blocks them, and pages can't call <code>localhost</code>. <code>requara-agent</code> sends them from your computer instead. It listens on <code>127.0.0.1:47321</code> only.</p>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class='k'>requara-agent</span></span><span class="l">Requara agent listening on http://127.0.0.1:47321</span><span class="l"></span><span class="l">Pairing token (paste it in Requara → Preferences → Local agent):</span><span class="l"></span><span class="l">  <span class='c'>…</span></span></pre></div>
+        <p>Paste the token once in Preferences › Local agent. A page without the token can't use the agent, so other websites you visit can't reach your machine through it. <code>requara-agent -new-token</code> makes a new token and unpairs every browser.</p>
 
         <h2 id="d-mcp">Use Requara from Claude Code (MCP)</h2>
         <p><code>requara-cli mcp</code> is a Model Context Protocol server. Add it to Claude Code, or another MCP client, and Claude can read and change your collections, folders, requests and environments, send saved requests, run collections and read History in your team workspace, as you, with an API key you create for it. Sending and running need a key with <code>runs:write</code> (see Scopes).</p>
