@@ -512,9 +512,9 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
       // scrolling pane would otherwise cut off; the rows themselves still end at 640.
       <div className="rq-set-pane">
       <div style={{ width: "100%", maxWidth: 640 + 4, paddingRight: 4, boxSizing: "border-box" }}>
-        {row("Follow redirects", "Follow 3xx responses automatically", <Switch checked={s.followRedirects !== false} onChange={(v) => set({ settings: { ...s, followRedirects: v } })} />)}
-        {row("Verify SSL certificates", "Reject self-signed and expired certificates", <Switch checked={s.verifySSL !== false} onChange={(v) => set({ settings: { ...s, verifySSL: v } })} />)}
-        {row("Encode URL automatically", "Percent-encode the query before sending", <Switch checked={s.encodeURL !== false} onChange={(v) => set({ settings: { ...s, encodeURL: v } })} />)}
+        {row("Follow redirects", "Follow 3xx responses automatically", <Switch checked={s.followRedirects !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, followRedirects: v } })} />)}
+        {row("Verify SSL certificates", "Reject self-signed and expired certificates", <Switch checked={s.verifySSL !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, verifySSL: v } })} />)}
+        {row("Encode URL automatically", "Percent-encode the query before sending", <Switch checked={s.encodeURL !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, encodeURL: v } })} />)}
         {row("Request timeout", "Empty uses your default from Preferences", <InputNumber value={s.timeoutMs || null} min={100} max={300000} addonAfter="ms" placeholder={String(prefs.defaultTimeoutMs ?? 30000)} readOnly={readOnly} onChange={(v) => set({ settings: { ...s, timeoutMs: v ?? 0 } })} style={{ width: "100%" }} />, "timeout")}
         <Typography.Title level={5} style={{ marginTop: 24 }}>
           Network
