@@ -671,3 +671,15 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
   .rq-menu[role="menu"] { transition: none; }
   html { scroll-behavior: auto; }
 }
+
+/* Request Settings rows (#420, design/proposals/2026-12-08-request-settings-narrow.md):
+   the timeout and proxy fields drop under their label when the request pane is under 480 px. */
+.rq-set-pane { container-type: inline-size; width: 100%; }
+.rq-set-field { flex: none; }
+.rq-set-field--timeout { width: 160px; }
+.rq-set-field--proxy { width: 280px; }
+@container (max-width: 479px) {
+  .rq-set-row--field { flex-direction: column; align-items: stretch !important; gap: 8px !important; }
+  .rq-set-field--timeout { width: 160px; max-width: 100%; }
+  .rq-set-field--proxy { width: 100%; }
+}

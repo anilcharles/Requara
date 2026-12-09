@@ -493,54 +493,58 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     );
   } else {
     const s = draft.settings;
-    const row = (label: string, desc: string, control: React.ReactNode) => (
-      <div style={{ display: "flex", alignItems: "center", gap: 16, padding: "14px 0", borderBottom: `1px solid ${token.colorSplit}` }}>
+    // `field` rows (timeout, proxy) stack under their label when the pane is narrower than 480 px (#420);
+    // switch rows never stack. The breakpoint lives in ui.css as a container query on the wrapper below.
+    const row = (label: string, desc: string, control: React.ReactNode, field?: "timeout" | "proxy") => (
+      <div className={field ? "rq-set-row rq-set-row--field" : "rq-set-row"} style={{ display: "flex", alignItems: "center", gap: 16, padding: "14px 0", borderBottom: `1px solid ${token.colorSplit}` }}>
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 500 }}>{label}</div>
           <Typography.Text type="secondary" style={{ fontSize: 13 }}>
             {desc}
           </Typography.Text>
         </div>
-        {control}
+        {field ? <div className={`rq-set-field rq-set-field--${field}`}>{control}</div> : control}
       </div>
     );
     panel = (
       // Full width of the pane, up to 640 px, so the switches stay in view when the pane is narrow (#382).
       // The 4 px on the right is the switch's focus ring (2 px outline + 2 px offset), which the
       // scrolling pane would otherwise cut off; the rows themselves still end at 640.
+      <div className="rq-set-pane">
       <div style={{ width: "100%", maxWidth: 640 + 4, paddingRight: 4, boxSizing: "border-box" }}>
         {row("Follow redirects", "Follow 3xx responses automatically", <Switch checked={s.followRedirects !== false} onChange={(v) => set({ settings: { ...s, followRedirects: v } })} />)}
         {row("Verify SSL certificates", "Reject self-signed and expired certificates", <Switch checked={s.verifySSL !== false} onChange={(v) => set({ settings: { ...s, verifySSL: v } })} />)}
         {row("Encode URL automatically", "Percent-encode the query before sending", <Switch checked={s.encodeURL !== false} onChange={(v) => set({ settings: { ...s, encodeURL: v } })} />)}
-        {row("Request timeout", "Empty uses your default from Preferences", <InputNumber value={s.timeoutMs || null} min={100} max={300000} addonAfter="ms" placeholder={String(prefs.defaultTimeoutMs ?? 30000)} onChange={(v) => set({ settings: { ...s, timeoutMs: v ?? 0 } })} style={{ width: 160 }} />)}
+        {row("Request timeout", "Empty uses your default from Preferences", <InputNumber value={s.timeoutMs || null} min={100} max={300000} addonAfter="ms" placeholder={String(prefs.defaultTimeoutMs ?? 30000)} readOnly={readOnly} onChange={(v) => set({ settings: { ...s, timeoutMs: v ?? 0 } })} style={{ width: "100%" }} />, "timeout")}
         <Typography.Title level={5} style={{ marginTop: 24 }}>
           Network
         </Typography.Title>
         {personalActive() && (
           <Alert type="info" showIcon style={{ marginBottom: 8 }} message="My workspace sends from this browser, which uses its own proxy and certificates. These settings apply when a team workspace sends from your organization's server." />
         )}
-        {row("Proxy", "Empty uses the server's (HTTPS_PROXY). http://, https:// or socks5:// URL", <Input value={s.proxy ?? ""} disabled={readOnly} onChange={(e) => set({ settings: { ...s, proxy: e.target.value } })} placeholder="http://proxy.example.com:3128" style={{ ...mono, width: 280 }} />)}
+        {row("Proxy", "Empty uses the server's (HTTPS_PROXY). http://, https:// or socks5:// URL", <Input value={s.proxy ?? ""} readOnly={readOnly} onChange={(e) => set({ settings: { ...s, proxy: e.target.value } })} placeholder="http://proxy.example.com:3128" style={{ ...mono, width: "100%" }} />, "proxy")}
         <div style={{ padding: "14px 0", borderBottom: `1px solid ${token.colorSplit}` }}>
           <div style={{ fontWeight: 500 }}>Client certificate</div>
           <Typography.Text type="secondary" style={{ fontSize: 13 }}>
             For mutual TLS: the PEM certificate (chain). Use a {"{{variable}}"} to keep it in an environment.
           </Typography.Text>
-          <Input.TextArea rows={2} value={s.clientCert ?? ""} disabled={readOnly} onChange={(e) => set({ settings: { ...s, clientCert: e.target.value } })} placeholder="{{client_cert}}" style={{ ...mono, marginTop: 8 }} />
+          <Input.TextArea rows={2} value={s.clientCert ?? ""} readOnly={readOnly} onChange={(e) => set({ settings: { ...s, clientCert: e.target.value } })} placeholder="{{client_cert}}" style={{ ...mono, marginTop: 8 }} />
         </div>
         <div style={{ padding: "14px 0", borderBottom: `1px solid ${token.colorSplit}` }}>
           <div style={{ fontWeight: 500 }}>Client certificate key</div>
           <Typography.Text type="secondary" style={{ fontSize: 13 }}>
             Its unencrypted PEM private key. Keep it in a secret variable.
           </Typography.Text>
-          <Input.TextArea rows={2} value={s.clientKey ?? ""} disabled={readOnly} onChange={(e) => set({ settings: { ...s, clientKey: e.target.value } })} placeholder="{{client_key}}" style={{ ...mono, marginTop: 8 }} />
+          <Input.TextArea rows={2} value={s.clientKey ?? ""} readOnly={readOnly} onChange={(e) => set({ settings: { ...s, clientKey: e.target.value } })} placeholder="{{client_key}}" style={{ ...mono, marginTop: 8 }} />
         </div>
         <div style={{ padding: "14px 0", borderBottom: `1px solid ${token.colorSplit}` }}>
           <div style={{ fontWeight: 500 }}>CA certificates</div>
           <Typography.Text type="secondary" style={{ fontSize: 13 }}>
             PEM certificates to trust as well as the usual ones, for internal or self-signed servers.
           </Typography.Text>
-          <Input.TextArea rows={2} value={s.caCert ?? ""} disabled={readOnly} onChange={(e) => set({ settings: { ...s, caCert: e.target.value } })} placeholder="-----BEGIN CERTIFICATE-----" style={{ ...mono, marginTop: 8 }} />
+          <Input.TextArea rows={2} value={s.caCert ?? ""} readOnly={readOnly} onChange={(e) => set({ settings: { ...s, caCert: e.target.value } })} placeholder="-----BEGIN CERTIFICATE-----" style={{ ...mono, marginTop: 8 }} />
         </div>
+      </div>
       </div>
     );
   }
