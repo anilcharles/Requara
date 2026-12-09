@@ -18,6 +18,8 @@ enum Sort {
 pub(super) struct ShotEnv {
     pub(super) name: String,
     pub(super) edit: Option<(String, String)>,
+    /// A row's new kind: key, default | secret | script.
+    pub(super) kind: Option<(String, String)>,
     pub(super) go: bool,
     /// "Variables haven't loaded" was printed once already.
     pub(super) waiting_logged: bool,
@@ -982,6 +984,14 @@ impl RequaraApp {
                     row.value.update(cx, |s, cx| s.set_value(value, window, cx));
                 }
             }
+        }
+        if let Some((key, kind)) = shot.kind.clone()
+            && let Some(rows) = &mut self.pages.env_rows
+            && let Some(row) = rows
+                .iter_mut()
+                .find(|r| r.key.read(cx).value() == key.as_str())
+        {
+            row.kind = kind;
         }
         self.pages.shot_env = None;
         self.save_env(cx);
