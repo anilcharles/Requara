@@ -418,6 +418,7 @@ impl RequaraApp {
         self.extras.naming_example = None;
         self.extras.new_ws = None;
         self.local.naming = None;
+        self.local.moving = None;
         cx.notify();
     }
 
@@ -429,6 +430,8 @@ impl RequaraApp {
         let p = pal(cx);
         let (top, body): (f32, AnyElement) = if self.local.naming.is_some() {
             (140., self.render_local_name(&p, cx))
+        } else if self.local.moving.is_some() {
+            (140., self.render_move(&p, cx))
         } else if self.extras.new_ws.is_some() {
             (140., self.render_new_workspace(&p, cx))
         } else if self.extras.naming_example.is_some() {

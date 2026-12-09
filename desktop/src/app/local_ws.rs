@@ -46,6 +46,11 @@ pub(super) struct LocalUi {
     pub(super) name: Entity<InputState>,
     /// The open "…" menu of a local folder ("f-<id>") or request ("r-<id>").
     menu: Option<String>,
+    /// "Move to folder…": the request, the chosen place (`None`: the
+    /// collection root), and whether the select's list is open.
+    pub moving: Option<(String, Option<String>, bool)>,
+    /// Held by the Move dialog, so Esc reaches it.
+    move_focus: FocusHandle,
 }
 
 impl LocalUi {
@@ -66,6 +71,8 @@ impl LocalUi {
             naming: None,
             name,
             menu: None,
+            moving: None,
+            move_focus: cx.focus_handle(),
         }
     }
 }
@@ -282,6 +289,139 @@ impl RequaraApp {
             .into_any_element()
     }
 
+    // ----- moving a request -----
+
+    fn submit_move(&mut self, cx: &mut Context<Self>) {
+        let Some((id, to, _)) = self.local.moving.take() else {
+            return;
+        };
+        if self
+            .ws_edit(cx, |w| w.move_request(&id, to.as_deref()))
+            .is_some()
+        {
+            // The tab's crumb shows the new folder.
+            let (api, folder) = self.local_path(&id);
+            if let Some(e) = self
+                .editors
+                .iter_mut()
+                .find(|e| e.origin == Origin::Local && e.id == id)
+            {
+                e.api = api;
+                e.folder = folder;
+            }
+        }
+        cx.notify();
+    }
+
+    /// "Move to folder…": one select with the collection root and its folders.
+    pub(super) fn render_move(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let Some((id, to, open)) = self.local.moving.clone() else {
+            return div().into_any_element();
+        };
+        let Some(place) = self.ws.place_of(&id) else {
+            return div().into_any_element();
+        };
+        let Some(c) = self
+            .ws
+            .collections
+            .iter()
+            .find(|c| c.id == place.collection)
+        else {
+            return div().into_any_element();
+        };
+        let name = self
+            .ws
+            .request(&id)
+            .map(|r| r.name.clone())
+            .unwrap_or_default();
+        let mut options: Vec<(Option<String>, String)> = vec![(None, "Collection root".into())];
+        options.extend(
+            c.folders
+                .iter()
+                .map(|f| (Some(f.id.clone()), f.name.clone())),
+        );
+        let label = options
+            .iter()
+            .find(|(f, _)| *f == to)
+            .map(|(_, n)| n.clone())
+            .unwrap_or_default();
+        let unchanged = to == place.folder;
+        let select = h_flex()
+            .id("move-select")
+            .h(px(32.))
+            .px(px(10.))
+            .justify_between()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.control_line)
+            .bg(p.field)
+            .cursor_pointer()
+            .child(div().truncate().child(label))
+            .child(icon(IconName::ChevronDown, 14., p.mute))
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Some(m) = this.local.moving.as_mut() {
+                    m.2 = !m.2;
+                }
+                cx.notify();
+            }));
+        let list = open.then(|| {
+            menu(p)
+                .top(px(32. + MENU_GAP))
+                .left_0()
+                .right_0()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    if let Some(m) = this.local.moving.as_mut() {
+                        m.2 = false;
+                    }
+                    cx.notify();
+                }))
+                .children(options.into_iter().enumerate().map(|(i, (f, n))| {
+                    let chosen = f == to;
+                    menu_item(SharedString::from(format!("move-opt-{i}")), p)
+                        .justify_between()
+                        .child(div().truncate().child(n))
+                        .when(chosen, |d| d.child(icon(IconName::Check, 14., p.accent)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(m) = this.local.moving.as_mut() {
+                                m.1 = f.clone();
+                                m.2 = false;
+                            }
+                            cx.notify();
+                        }))
+                }))
+        });
+        dialog(420., p)
+            .track_focus(&self.local.move_focus)
+            .child(dialog_title(format!("Move “{name}”"), p).child(self.close_button(p, cx)))
+            .child(
+                v_flex()
+                    .gap(px(6.))
+                    .child(div().text_color(p.dim).child("Folder"))
+                    .child(div().relative().child(select).children(list.map(deferred))),
+            )
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .child(
+                        btn("move-cancel", Btn::Secondary, false, p)
+                            .child("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+                    )
+                    .child(
+                        // Nothing to do while the request's own place is chosen.
+                        btn("move-go", Btn::Primary, false, p)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Move")
+                            .when(unchanged, |b| b.opacity(0.5).cursor_default())
+                            .when(!unchanged, |b| {
+                                b.on_click(cx.listener(|this, _, _, cx| this.submit_move(cx)))
+                            }),
+                    ),
+            )
+            .into_any_element()
+    }
+
     // ----- deleting -----
 
     /// Tabs of local requests that are gone close, unsaved edits and all.
@@ -405,7 +545,33 @@ impl RequaraApp {
     /// The "…" button and menu on a local request row.
     pub(super) fn local_request_menu(&self, id: &str, p: &Pal, cx: &Context<Self>) -> AnyElement {
         let (r, d) = (id.to_string(), id.to_string());
+        let (dup, mv) = (id.to_string(), id.to_string());
         let items = vec![
+            menu_item(SharedString::from(format!("rm-duplicate-{id}")), p)
+                .child("Duplicate")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.local.menu = None;
+                    let id = dup.clone();
+                    if let Some(copy) = this.ws_edit(cx, |w| w.duplicate_request(&id)) {
+                        this.view = View::Requests;
+                        this.open_local(&copy, window, cx);
+                    }
+                }))
+                .into_any_element(),
+            menu_item(SharedString::from(format!("rm-move-{id}")), p)
+                .child("Move to folder…")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.local.menu = None;
+                    this.menu = None;
+                    let at = this.ws.place_of(&mv).and_then(|p| p.folder);
+                    this.local.moving = Some((mv.clone(), at, false));
+                    this.local.move_focus.focus(window, cx);
+                    cx.notify();
+                }))
+                .into_any_element(),
+            menu_sep(p).into_any_element(),
             menu_item(SharedString::from(format!("rm-rename-{id}")), p)
                 .child("Rename…")
                 .on_click(cx.listener(move |this, _, window, cx| {
