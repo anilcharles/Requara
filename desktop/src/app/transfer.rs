@@ -672,10 +672,17 @@ impl RequaraApp {
                             .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
                     )
                     .child(
-                        btn("imp-go", Btn::Primary, false, p)
-                            .when(!ready, |d| primary_disabled(d, p.popover, p))
-                            .child(if t.busy { "Importing…" } else { "Import" })
-                            .on_click(cx.listener(|this, _, _, cx| this.run_import(cx))),
+                        if ready {
+                            btn("imp-go", Btn::Primary, false, p)
+                                .on_click(cx.listener(|this, _, _, cx| this.run_import(cx)))
+                        } else {
+                            btn_primary_disabled("imp-go", p.popover, p)
+                        }
+                        .child(if t.busy {
+                            "Importing…"
+                        } else {
+                            "Import"
+                        }),
                     ),
             )
             .into_any_element()

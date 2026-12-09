@@ -1013,10 +1013,13 @@ impl RequaraApp {
                             }),
                     )
                     .child(
-                        btn("invite", Btn::Primary, false, p)
-                            .when(!is_owner, |d| primary_disabled(d, p.popover, p))
-                            .child("Invite")
-                            .on_click(cx.listener(|this, _, _, cx| this.invite(cx))),
+                        if is_owner {
+                            btn("invite", Btn::Primary, false, p)
+                                .on_click(cx.listener(|this, _, _, cx| this.invite(cx)))
+                        } else {
+                            btn_primary_disabled("invite", p.popover, p)
+                        }
+                        .child("Invite"),
                     ),
             )
             .when(!is_owner, |d| {
@@ -1513,10 +1516,17 @@ impl RequaraApp {
                             .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
                     )
                     .child(
-                        btn("ws-create", Btn::Primary, false, p)
-                            .when(off, |d| primary_disabled(d, p.popover, p))
-                            .child(if f.busy { "Creating…" } else { "Create" })
-                            .on_click(cx.listener(|this, _, _, cx| this.create_workspace(cx))),
+                        if off {
+                            btn_primary_disabled("ws-create", p.popover, p)
+                        } else {
+                            btn("ws-create", Btn::Primary, false, p)
+                                .on_click(cx.listener(|this, _, _, cx| this.create_workspace(cx)))
+                        }
+                        .child(if f.busy {
+                            "Creating…"
+                        } else {
+                            "Create"
+                        }),
                     ),
             )
             .into_any_element()
