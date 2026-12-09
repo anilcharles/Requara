@@ -131,5 +131,5 @@ if [ -d "$IMPORT" ]; then
     bao kv put -mount=secret requara/dev/session hash_key=@"$IMPORT/session" >/dev/null
   fi
   rm -rf "$IMPORT"
-  echo "moved $restored Transit key(s) over; restart the API (go run ./cmd/requara) so it signs in to this OpenBao"
+  echo "moved $restored Transit key(s) over; restart the API (REQUARA_ADMIN_EMAILS=alex@acme.dev go run ./cmd/requara) so it signs in to this OpenBao"
 fi
