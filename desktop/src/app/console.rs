@@ -640,10 +640,11 @@ impl RequaraApp {
             let open = c.expanded.contains(&e.id);
             let id = e.id;
             let (hover, open_bg) = (p.hover, p.hover);
+            // 25 px like the web's row (4 px padding round a 17 px line).
             let head = h_flex()
                 .id(SharedString::from(format!("cn-{id}")))
+                .h(px(25.))
                 .px_3()
-                .py_1()
                 .gap_3()
                 .when(open, |el| el.bg(open_bg))
                 .hover(move |el| el.bg(hover));
@@ -747,10 +748,12 @@ impl RequaraApp {
                 )
             });
 
+        // The web's dock edge: 1 px of --rq-line, one pixel higher.
         v_flex()
             .flex_none()
+            .mt(px(-1.))
             .border_t_1()
-            .border_color(border)
+            .border_color(p.line)
             .bg(t.background)
             .child(
                 v_flex()
