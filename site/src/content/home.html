@@ -103,9 +103,62 @@
     </div>
   </section>
 
+  <section class="sec" id="console">
+    <div class="g">
+      <div class="num rv"><b>§ 5</b>Console</div>
+      <h2 class="display rv">See every request you send.</h2>
+      <div class="body rv"><p>The Console keeps a log of this session: every request with its status and time, what your scripts printed with <code>console.log</code>, and every failed test or error. Open a row to see the request as it was sent, the response, the time spent in each phase and the test results.</p>
+        <p style="margin-top:12px"><a href="%BASE%docs/#d-console">Console and timeline</a></p></div>
+      <dl class="side rv"><dt>Open</dt><dd><span class="mono">⌘⌥C</span> on macOS · <span class="mono">Ctrl Alt C</span> elsewhere</dd><dt>Filters</dt><dd>All · Network · Logs · Errors</dd><dt>Details</dt><dd>Request · Response · Timing · Tests</dd></dl>
+      <figure class="rv cons-fig">
+        <div class="cons" role="img" aria-label="The Console with four requests. The Create user request is open on its Timing tab: DNS lookup, TCP connect, TLS handshake, request sent, waiting and content download, 331 ms in total.">
+          <div class="cons-h"><b>Console</b><span class="cons-q">Search URLs, status codes and logs</span><span class="cons-seg"><i class="on">All</i><i>Network</i><i>Logs</i><i>Errors</i></span><span class="cons-n">3 requests this session</span><span class="cons-clr">Clear</span></div>
+          <div class="cr"><span class="ct">20:21:04.118</span><span class="cc">▸</span><span class="cm m-get">GET</span><span class="cu">https://postman-echo.com/get?limit=20</span><span class="cs ok">200 OK</span><span class="cd">282 ms</span><span class="cz">191 B</span></div>
+          <div class="cr open"><span class="ct">20:21:04.552</span><span class="cc">▾</span><span class="cm m-post">POST</span><span class="cu">https://postman-echo.com/post</span><span class="cs ok">200 OK</span><span class="cd">331 ms</span><span class="cz">672 B</span></div>
+          <div class="cdet"><div class="ctabs"><i>Request</i><i>Response</i><i class="on">Timing</i><i>Tests 1/1</i></div><div class="csec">Total 331 ms</div><dl class="ctime"><dt>Socket wait</dt><dd>0.04 ms</dd><dt>DNS lookup</dt><dd>6 ms</dd><dt>TCP connect</dt><dd>88 ms</dd><dt>TLS handshake</dt><dd>70 ms</dd><dt>Request sent</dt><dd>0.07 ms</dd><dt>Waiting (TTFB)</dt><dd>166 ms</dd><dt>Content download</dt><dd>0.06 ms</dd></dl></div>
+          <div class="cr"><span class="ct">20:21:05.020</span><span class="cc">▸</span><span class="cm m-get">GET</span><span class="cu">https://postman-echo.com/status/404</span><span class="cs bad">404 Not Found</span><span class="cd">308 ms</span><span class="cz">14 B</span></div>
+          <div class="cr cr-err"><span class="ct">20:21:05.329</span><span class="cc"></span><span class="cl">Test failed: status is 200 — expected 404 to equal 200</span></div>
+        </div>
+        <figcaption><b>Fig. 4</b><span>Console, web. A request opened on its Timing tab.</span></figcaption></figure>
+    </div>
+  </section>
+
+  <section class="sec" id="cli">
+    <div class="g">
+      <div class="num rv"><b>§ 6</b>Terminal</div>
+      <h2 class="display rv">Run the same tests in CI.</h2>
+      <div class="body rv"><p><code>requara-cli</code> runs a collection from your server, with its scripts and tests, against the environment you name. It prints one line per request and exits with a code your pipeline can read. Write the report as JUnit for your CI's test view.</p>
+        <p style="margin-top:12px"><a href="%BASE%docs/#d-cli">Command line</a></p></div>
+      <dl class="side rv"><dt>Exit codes</dt><dd><span class="mono">0</span> every test passed<br><span class="mono">1</span> a test failed or a request errored<br><span class="mono">2</span> usage or setup error</dd><dt>Reporters</dt><dd>cli · junit · json</dd></dl>
+      <div class="rv" style="grid-column:3/13;margin-top:40px">
+        <div class="code term"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div>
+<pre><span class="l"><span class="k">export</span> REQUARA_URL=https://requara.example.com REQUARA_API_KEY=rk_live_…</span><span class="l"><span class="k">requara-cli</span> run <span class="s">"Users API"</span> --env Staging</span><span class="l"><span class="s">✓</span> GET List users  200  474ms</span><span class="l">    <span class="s">✓</span> status is 200</span><span class="l"><span class="s">✓</span> POST Create user  200  272ms</span><span class="l">    <span class="s">✓</span> status is 200</span><span class="l"><span class="e">✗</span> GET Get user  404  285ms</span><span class="l">    <span class="e">✗</span> status is 200: expected 404 to equal 200</span><span class="l"></span><span class="l">2 passed, 1 failed, 0 errors in 1.5s</span><span class="l"><span class="k">echo</span> $?</span><span class="l">1</span></pre>
+        </div>
+        <div class="code" style="margin-top:20px"><div class="code-h"><span>.github/workflows/api-tests.yml</span><button class="copy">Copy</button></div>
+<pre><span class="l"><span class="k">name:</span> API tests</span><span class="l"><span class="k">on:</span> [push]</span><span class="l"><span class="k">jobs:</span></span><span class="l">  <span class="k">api:</span></span><span class="l">    <span class="k">runs-on:</span> ubuntu-latest</span><span class="l">    <span class="k">steps:</span></span><span class="l">      - <span class="k">uses:</span> actions/setup-go@v5</span><span class="l">        <span class="k">with:</span> { <span class="k">go-version:</span> <span class="s">"1.26"</span> }</span><span class="l">      - <span class="k">run:</span> go install github.com/anilcharles/requara/server/api/cmd/requara-cli@latest</span><span class="l">      - <span class="k">run:</span> requara-cli run <span class="s">"Users API"</span> --env Staging --reporter junit --out results.xml</span><span class="l">        <span class="k">env:</span></span><span class="l">          <span class="k">REQUARA_URL:</span> https://requara.example.com</span><span class="l">          <span class="k">REQUARA_API_KEY:</span> ${{ secrets.REQUARA_API_KEY }}</span></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="small">
+    <div class="g">
+      <div class="num rv"><b>§ 7</b>Details</div>
+      <h2 class="display rv">The small things.</h2>
+      <div class="cards rv">
+        <div class="card"><h3>History</h3><p>Every request you sent, with its response. Filter by URL, method, status and environment.</p></div>
+        <div class="card"><h3>Code snippets</h3><p>Copy any request as cURL, JavaScript, Python, Go or HTTPie.</p><a href="%BASE%docs/#d-snippets">Code snippets</a></div>
+        <div class="card"><h3>Cookies</h3><p>Cookies that responses set are kept and sent with later requests to the same site, like a browser. See and delete them.</p></div>
+        <div class="card"><h3>Command palette</h3><p><span class="mono">⌘K</span> jumps to a page, request or API.</p></div>
+        <div class="card"><h3>Examples</h3><p>Save a response as an example of its request, and open it again from the request.</p></div>
+        <div class="card"><h3>Local agent</h3><p>From the browser, reach localhost and APIs without CORS limits.</p><a href="%BASE%docs/#d-agent">Local agent</a></div>
+      </div>
+    </div>
+  </section>
+
   <section class="close">
     <div class="g">
-      <div class="rv" style="grid-column:1/3;font:400 12px var(--mono);color:var(--mute);padding-top:14px"><b style="display:block;font-weight:500;color:var(--text)">§ 5</b>Begin</div>
+      <div class="rv" style="grid-column:1/3;font:400 12px var(--mono);color:var(--mute);padding-top:14px"><b style="display:block;font-weight:500;color:var(--text)">§ 8</b>Begin</div>
       <h2 class="display rv">Send the first request.</h2>
       <div class="acts rv"><a class="btn btn-ink" href="%BASE%download/">Download <span class="arr">→</span></a><a class="btn" href="%BASE%docs/">Read the docs</a></div>
     </div>
