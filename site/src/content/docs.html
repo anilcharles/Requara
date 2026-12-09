@@ -90,7 +90,7 @@
           <tr><td><code>environments:read</code></td><td>List and read environments. Ticked by default.</td></tr>
           <tr><td><code>environments:write</code></td><td>Create, change and delete environments and set their variables. Off by default.</td></tr>
           <tr><td><code>history:read</code></td><td>Read History. Ticked by default.</td></tr>
-          <tr><td><code>runs:write</code></td><td>Send requests and run collections. Not in the AI assistants card: add it to a key you create under Settings › API keys.</td></tr>
+          <tr><td><code>runs:write</code></td><td>Send requests and run collections. Off by default.</td></tr>
         </tbody></table>
         <p>Each scope stands on its own: <code>collections:read</code> and <code>collections:write</code> don't reach environments, and <code>collections:read</code> doesn't read History. Clearing History is the one exception: it needs <code>collections:write</code>. Keys created before this change were given the matching environment and History scopes, so they kept their access.</p>
         <h3>Tools</h3>

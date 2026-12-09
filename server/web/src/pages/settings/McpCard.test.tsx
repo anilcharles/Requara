@@ -43,6 +43,7 @@ describe("MCP access card", () => {
     expect(checked("history:read")).toBe(true);
     expect(checked("collections:write")).toBe(false);
     expect(checked("environments:write")).toBe(false);
+    expect(checked("runs:write")).toBe(false);
   });
 
   it("puts a new key in the command and warns it won't be shown again", async () => {
