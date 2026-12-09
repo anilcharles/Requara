@@ -306,7 +306,12 @@ impl Workspace {
             // The first file format, or nothing at all.
             let store = LocalStore::load_legacy(dir);
             if store.requests.is_empty() {
-                return Ok(Self::fresh());
+                // A fresh install: written now, so the file is there from the start.
+                let ws = Self::fresh();
+                if let Err(e) = crate::writes::check().and_then(|_| ws.save_to(dir)) {
+                    eprintln!("requara: couldn't write {FILE}: {e:#}");
+                }
+                return Ok(ws);
             }
             store.requests
         };
@@ -1176,7 +1181,21 @@ mod tests {
         assert!(ws.collections[0].folders.is_empty());
         let names: Vec<_> = ws.requests().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["Example request"]);
-        assert!(!dir().join(FILE).exists(), "nothing to write yet");
+        // Written on the first start, and read back the same.
+        assert!(dir().join(FILE).exists(), "written on the first start");
+        let again = Workspace::load();
+        assert_eq!(again.collections[0].id, ws.collections[0].id);
+    }
+
+    #[test]
+    fn an_existing_file_is_not_written_over_on_start() {
+        let mut ws = Workspace::fresh();
+        ws.create_collection("Mine");
+        ws.save_to(&dir()).unwrap();
+        let before = fs::read(dir().join(FILE)).unwrap();
+        let loaded = Workspace::load();
+        assert_eq!(loaded.collections.len(), 2);
+        assert_eq!(fs::read(dir().join(FILE)).unwrap(), before);
     }
 
     #[test]
