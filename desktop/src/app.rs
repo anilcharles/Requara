@@ -4131,6 +4131,7 @@ impl RequaraApp {
                 i += ch.len_utf8();
             }
             let url_input = e.url.clone();
+            let url_flag = e.url_focused.clone();
             div()
                 .id("url-view")
                 .w_full()
@@ -4140,7 +4141,11 @@ impl RequaraApp {
                 .overflow_hidden()
                 .child(StyledText::new(url_text.clone()).with_highlights(hl))
                 .on_click(move |_, window, cx| {
+                    // The input isn't drawn yet, so its Focus event never
+                    // comes: show it now, and the focus lands on it.
+                    url_flag.set(true);
                     url_input.update(cx, |s, cx| s.focus(window, cx));
+                    window.refresh();
                 })
                 .into_any_element()
         };
