@@ -112,12 +112,7 @@ pub fn init_zoom(cx: &mut App) {
     cx.on_action(|_: &ZoomIn, cx| set_zoom(style::zoom_percent() + 10, cx));
     cx.on_action(|_: &ZoomOut, cx| set_zoom(style::zoom_percent().saturating_sub(10), cx));
     cx.on_action(|_: &ZoomReset, cx| set_zoom(100, cx));
-    // Not while Return to stable runs: it restarts the app itself.
-    cx.on_action(|_: &Quit, cx| {
-        if !crate::writes::returning() {
-            cx.quit();
-        }
-    });
+    cx.on_action(|_: &Quit, cx| on_quit(cx));
     cx.set_menus(vec![
         gpui_kit::Menu {
             name: "Requara".into(),
@@ -142,6 +137,23 @@ pub fn init_zoom(cx: &mut App) {
 }
 
 /// ⌘S saves and ⌘↵ sends the open request, ⌘K searches (Ctrl on Windows and Linux).
+/// The window's app, so ⌘Q and the menu's Quit reach it whatever has the
+/// focus (or nothing does).
+struct MainApp(WeakEntity<RequaraApp>);
+impl Global for MainApp {}
+
+/// Quit: through the window's save-or-ask path ([`RequaraApp::quit`]), never
+/// straight out. Not while Return to stable runs: it restarts the app itself.
+fn on_quit(cx: &mut App) {
+    if crate::writes::returning() {
+        return;
+    }
+    match cx.try_global::<MainApp>().and_then(|m| m.0.upgrade()) {
+        Some(app) => app.update(cx, |app, cx| app.quit(cx)),
+        None => cx.quit(),
+    }
+}
+
 pub fn bind_keys(cx: &mut App) {
     let key = |mac: &'static str, other: &'static str| {
         if cfg!(target_os = "macos") {
@@ -1008,6 +1020,7 @@ impl RequaraApp {
     }
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.set_global(MainApp(cx.entity().downgrade()));
         let settings = Settings::load();
         let ws = LocalWorkspace::load();
         let mut subs = vec![];
@@ -5371,7 +5384,6 @@ impl Render for RequaraApp {
                 this.filter.update(cx, |s, cx| s.focus(window, cx));
                 cx.notify();
             }))
-            .on_action(cx.listener(|this, _: &Quit, _, cx| this.quit(cx)))
             .on_action(cx.listener(|this, _: &SaveRequest, _, cx| {
                 // Nothing is saved (or marked saved) while Return to stable
                 // runs or the data folder is closed.
@@ -6746,14 +6758,38 @@ mod tests {
     }
 
     /// ⌘Q as the key and the menu send it: an action to the focused window.
-    /// Focus is in the window (the tab's name field), as when the app is in use.
-    fn press_quit(app: &Entity<RequaraApp>, cx: &mut VisualTestContext) {
+    /// ⌘Q or the menu's Quit, as the app handles it (`init_zoom`'s action).
+    fn press_quit(_app: &Entity<RequaraApp>, cx: &mut VisualTestContext) {
         frame(cx);
-        let name = app.update(cx, |app, _| app.editors[app.active].name.clone());
-        cx.update(|window, cx| name.update(cx, |s, cx| s.focus(window, cx)));
+        cx.update(|_, cx| super::on_quit(cx));
         frame(cx);
+    }
+
+    #[gpui::test]
+    fn quit_with_nothing_focused_still_saves_local_edits(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let id = app.ws.requests().next().unwrap().id.clone();
+                app.open_local(&id, window, cx);
+            })
+        });
+        let url = app.update(&mut cx, |app, _| app.editors[app.active].url.clone());
+        set(&url, "https://no-focus.test", &mut cx);
+        cx.update(|window, cx| window.blur(cx));
+        frame(&mut cx);
+        assert!(
+            cx.update(|window, cx| window.focused(cx).is_none()),
+            "nothing has the focus"
+        );
+        // The action as `init_zoom` binds it, dispatched with nothing focused.
+        cx.update(|_, cx| {
+            cx.on_action(|_: &super::Quit, cx| super::on_quit(cx));
+        });
         cx.update(|window, cx| window.dispatch_action(Box::new(super::Quit), cx));
-        frame(cx);
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| assert!(app.quit_requested));
+        assert_eq!(saved_requests()[0].url, "https://no-focus.test");
     }
 
     #[gpui::test]
