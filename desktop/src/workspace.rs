@@ -22,6 +22,8 @@ use crate::varpatch::VariablesPatch;
 pub const FILE: &str = "workspace-v1.json";
 const OLD_FILE: &str = "requests-v2.json";
 const OLD_BACKUP: &str = "requests-v2.json.bak";
+/// The first file format (`LocalStore::load_legacy`).
+const LEGACY_FILE: &str = "requests.json";
 /// The collection old requests move into, and the one a fresh install has.
 pub const MY_REQUESTS: &str = "My requests";
 /// `kind` of a local collection, as [`api::Collection::kind`] has it.
@@ -306,9 +308,13 @@ impl Workspace {
             // The first file format, or nothing at all.
             let store = LocalStore::load_legacy(dir);
             if store.requests.is_empty() {
-                // A fresh install: written now, so the file is there from the start.
                 let ws = Self::fresh();
-                if let Err(e) = crate::writes::check().and_then(|_| ws.save_to(dir)) {
+                // A fresh install: written now, so the file is there from the
+                // start. Not when a first-format file is there but couldn't be
+                // read: it is tried again on the next start.
+                if !dir.join(LEGACY_FILE).exists()
+                    && let Err(e) = crate::writes::check().and_then(|_| ws.save_to(dir))
+                {
                     eprintln!("requara: couldn't write {FILE}: {e:#}");
                 }
                 return Ok(ws);
@@ -1294,6 +1300,15 @@ mod tests {
         assert!(ws.collections[0].folders[0].requests.is_empty());
         assert!(ws.move_request(&copy, Some("nope")).is_err());
         assert!(ws.duplicate_request("nope").is_err());
+    }
+
+    #[test]
+    fn an_unreadable_first_format_file_is_tried_again_next_start() {
+        fs::write(dir().join(LEGACY_FILE), b"{not json").unwrap();
+        let ws = Workspace::load();
+        assert_eq!(ws.collections[0].name, MY_REQUESTS);
+        assert!(!dir().join(FILE).exists(), "nothing written over it");
+        assert_eq!(fs::read(dir().join(LEGACY_FILE)).unwrap(), b"{not json");
     }
 
     #[test]
