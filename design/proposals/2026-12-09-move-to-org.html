@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Move collection to organization</title>
+<meta name="claude:search" content="Desktop app mockup for moving a collection from this computer to the organization: the sidebar menu item, a confirmation dialog listing what moves, progress, success toast and failure states, in dark and light themes.">
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet"><style>
+/* VOICE calm product UI. IDEA the real desktop sidebar. PICTURE app frames per state. COLOUR Requara tokens. LAYOUT labelled frames. */
+:root,:root[data-theme=dark]{color-scheme:dark;
+--frame:#0f0f10;--canvas:#171718;--raise:#212122;--hover:#1e1e1f;--line:#262627;--line2:#2e2e30;--control-line:#737379;
+--text:#f2f2f4;--dim:#b8b8bf;--muted:#93939a;--accent:#3d8bff;--accent-hover:#5aa0ff;--on-accent:#fff;--accent-text:#8db8ff;--focus:#3d8bff;
+--ok:#4ade80;--warn:#e5a54b;--err:#f87171;--field:rgba(255,255,255,.045);--soft:rgba(61,139,255,.14);--warn-soft:rgba(229,165,75,.12);--err-soft:rgba(248,113,113,.12)}
+:root[data-theme=light]{color-scheme:light;
+--frame:#ecedf0;--canvas:#fff;--raise:#f5f5f5;--hover:#f0f0f1;--line:#e6e6e6;--line2:#d9d9df;--control-line:#737379;
+--text:#0b0b0e;--dim:#2e2e35;--muted:#5a5a63;--accent:#3d8bff;--accent-hover:#5aa0ff;--on-accent:#fff;--accent-text:#1d4ed8;--focus:#1d4ed8;
+--ok:#15803d;--warn:#92400e;--err:#b91c1c;--field:rgba(0,0,0,.035);--soft:rgba(29,78,216,.10);--warn-soft:rgba(146,64,14,.08);--err-soft:rgba(185,28,28,.08)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--frame);color:var(--text);font:14px/1.5 "Plus Jakarta Sans",system-ui,sans-serif;overflow-x:clip}
+.top{position:sticky;top:0;z-index:5;display:flex;gap:16px;align-items:center;justify-content:space-between;padding:12px 24px;background:var(--frame);border-bottom:1px solid var(--line)}
+.top h1{font-size:16px;margin:0;font-weight:600}
+.wrap{max-width:1240px;margin:0 auto;padding:24px}
+h2{font-size:20px;margin:40px 0 4px;font-weight:600}
+.note{color:var(--muted);margin:0 0 16px;max-width:780px;font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,560px),1fr));gap:16px}
+.lbl{font-size:12px;font-weight:600;color:var(--muted);margin:0 0 8px}
+.app{position:relative;display:grid;grid-template-columns:260px minmax(0,1fr);height:420px;background:var(--canvas);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.side{background:var(--frame);border-right:1px solid var(--line);padding:10px 8px;font-size:13px}
+.sec{font-size:11px;font-weight:600;color:var(--muted);padding:10px 8px 4px}
+.row{position:relative;display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:6px;color:var(--dim)}
+.row.on{background:var(--raise);color:var(--text)}.row .x{margin-left:auto;color:var(--muted)}
+.row.ind{padding-left:24px}.m{font:600 10px "JetBrains Mono",monospace;width:34px}.get{color:var(--ok)}.post{color:var(--warn)}
+.main{padding:20px;color:var(--muted);font-size:13px}
+.menu{position:absolute;z-index:3;width:240px;background:var(--raise);border:1px solid var(--line2);border-radius:8px;padding:4px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.mi{display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:6px;font-size:13px;color:var(--text)}
+.mi.h{background:var(--hover)}.mi.f{outline:2px solid var(--focus);outline-offset:-2px}
+.mi.dis{color:var(--muted)}.mi small{margin-left:auto;color:var(--muted);font-size:12px}
+.sep{height:1px;background:var(--line);margin:4px 0}
+.scrim{position:absolute;inset:0;background:rgba(0,0,0,.55);display:grid;place-items:center;z-index:4;padding:16px}
+.dlg{width:100%;max-width:440px;background:var(--canvas);border:1px solid var(--line2);border-radius:12px;padding:20px 24px;box-shadow:0 16px 48px rgba(0,0,0,.4)}
+.dlg h3{font-size:16px;font-weight:600;margin:0 0 6px}.dlg p{font-size:13px;color:var(--dim);margin:0 0 10px}
+.ft{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.btn{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 11px;border-radius:8px;border:1px solid var(--line2);background:transparent;color:var(--text);font:500 13px/1 inherit;font-family:inherit;cursor:pointer}
+.btn.p{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.btn.f,.btn:focus-visible,select:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+.btn[disabled]{opacity:.5;cursor:default}
+.list{margin:0 0 10px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px;color:var(--dim);list-style:none}
+.list li{display:flex;justify-content:space-between}.list b{color:var(--text);font-weight:500}
+.fld{font-size:12px;font-weight:600;color:var(--muted);margin:0 0 4px;display:block}
+select{width:100%;height:32px;border-radius:8px;border:1px solid var(--control-line);background:var(--field);color:var(--text);font:13px inherit;font-family:inherit;padding:0 8px;margin-bottom:10px}
+.warn,.err,.ok{border-radius:8px;padding:8px 12px;font-size:13px;margin:0 0 10px}
+.warn{background:var(--warn-soft);color:var(--text)}.warn b{color:var(--warn)}
+.err{background:var(--err-soft)}.err b{color:var(--err)}
+.bar{height:4px;border-radius:2px;background:var(--line2);overflow:hidden;margin:10px 0}.bar i{display:block;height:100%;width:58%;background:var(--accent)}
+.st{font-size:13px;display:flex;gap:8px;align-items:center;height:24px;color:var(--muted)}.st.d{color:var(--dim)}.st.d::before{content:"✓";color:var(--ok);width:14px}.st.c{color:var(--text);font-weight:500}.st.p::before{content:"";width:14px}
+.spin{width:14px;height:14px;border:2px solid var(--line2);border-top-color:var(--accent);border-radius:50%;animation:s .8s linear infinite}@keyframes s{to{transform:rotate(1turn)}}
+.toast{position:absolute;right:16px;bottom:16px;z-index:3;display:flex;gap:10px;align-items:center;background:var(--raise);border:1px solid var(--line2);border-radius:8px;padding:10px 12px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.35)}
+.toast .ck{color:var(--ok)}
+.new{box-shadow:inset 2px 0 0 var(--accent)}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+</style></head><body>
+<div class="top"><h1>Move a local collection to the organization (#541)</h1><button class="btn" id="t">Light theme</button></div>
+<div class="wrap">
+<p class="note">Sample data. The signed-in organization is “Acme”. Sizes are the desktop kit's: menu item 30 px, dialog 440 max, buttons 28 px. Before and after below, then every state.</p>
+<h2>1. Collection menu</h2>
+<p class="note">New item “Move to organization…” goes after Rename…, before Delete. Signed out, it stays visible but disabled, with “Sign in first” on the right, so people learn it exists.</p>
+<div class="grid">
+<div><p class="lbl">Before (today)</p>APP_BEFORE</div>
+<div><p class="lbl">After, signed in (hover)</p>APP_AFTER</div>
+<div><p class="lbl">After, signed out (disabled)</p>APP_OUT</div>
+<div><p class="lbl">After, keyboard focus</p>APP_FOCUS</div>
+</div>
+<h2>2. Confirmation</h2>
+<p class="note">Lists what moves. The workspace picker appears only when the organization has more than one workspace. If the target already has a collection with the same name, a warning row says what it will be called. Focus starts on Cancel; Esc cancels.</p>
+<div class="grid"><div><p class="lbl">Confirm</p>APP_CONFIRM</div><div><p class="lbl">Confirm, name already taken</p>APP_DUP</div></div>
+<h2>3. Progress, success, failure</h2>
+<p class="note">While moving, the dialog can't be closed (no Esc, Cancel disabled). The local copy is removed only after the server has everything. On failure, nothing changes locally, and anything half-created on the server is removed.</p>
+<div class="grid"><div><p class="lbl">Moving</p>APP_PROG</div><div><p class="lbl">Done: dialog closes, toast for 5 s, collection is now under Acme and selected</p>APP_DONE</div><div><p class="lbl">Failed</p>APP_FAIL</div></div>
+</div>
+<script>{
+const side=(org,local,extra='')=>`<div class="side"><div class="sec">ACME</div>${org}<div class="sec">ON THIS COMPUTER</div>${local}${extra}</div>`;
+const orgRows=`<div class="row">▸ Payments API</div>`;
+const users=(on)=>`<div class="row ${on?'on':''}">▾ Users API<span class="x">…</span></div><div class="row ind"><span class="m get">GET</span>List users</div><div class="row ind"><span class="m post">POST</span>Create user</div><div class="row ind">▸ Admin</div>`;
+const local=(on)=>users(on)+`<div class="row">▸ Scratch</div>`;
+const app=(s,over='')=>`<div class="app">${s}<div class="main">Users API · 3 folders, 12 requests</div>${over}</div>`;
+const menu=(mv)=>`<div class="menu" style="left:150px;top:138px"><div class="mi">New request</div><div class="mi">New folder</div><div class="sep"></div><div class="mi">Rename…</div>${mv}<div class="sep"></div><div class="mi" style="color:var(--err)">Delete</div></div>`;
+const base=side(orgRows,local(true));
+const dlg=(h)=>`<div class="scrim"><div class="dlg" role="alertdialog">${h}</div></div>`;
+const what=`<ul class="list"><li>Folders<b>3</b></li><li>Requests<b>12</b></li><li>Environments<b>1 (Local, 4 variables)</b></li></ul>`;
+const pick=`<label class="fld">Workspace</label><select><option>Default</option><option>QA</option></select>`;
+const conf=(x)=>dlg(`<h3>Move “Users API” to Acme?</h3><p>It will be shared with your organization and synced. It's removed from this computer once the move finishes.</p>${what}${pick}${x}<div class="ft"><button class="btn f">Cancel</button><button class="btn p">Move to Acme</button></div>`);
+const M={
+APP_BEFORE:app(base,`<div class="menu" style="left:150px;top:138px"><div class="mi">New request</div><div class="mi">New folder</div><div class="sep"></div><div class="mi">Rename…</div><div class="mi" style="color:var(--err)">Delete</div></div>`),
+APP_AFTER:app(base,menu(`<div class="mi h">Move to organization…</div>`)),
+APP_OUT:app(side('<div class="row" style="color:var(--muted)">Not signed in</div>',local(true)),menu(`<div class="mi dis" aria-disabled="true">Move to organization…<small>Sign in first</small></div>`)),
+APP_FOCUS:app(base,menu(`<div class="mi f">Move to organization…</div>`)),
+APP_CONFIRM:app(base,conf('')),
+APP_DUP:app(base,conf(`<div class="warn"><b>Acme already has “Users API”.</b> This one will be added as “Users API (2)”.</div>`)),
+APP_PROG:app(base,dlg(`<h3>Moving “Users API”…</h3><div class="bar"><i></i></div><div class="st d">Created the collection in Acme</div><div class="st c"><span class="spin"></span>Uploading requests (7 of 12)</div><div class="st p">Uploading the environment</div><div class="st p">Removing it from this computer</div><div class="ft"><button class="btn" disabled>Cancel</button></div>`)),
+APP_DONE:app(side(orgRows.replace('</div>','</div>')+`<div class="new">${users(true)}</div>`,`<div class="row">▸ Scratch</div>`),`<div class="toast" role="status"><span class="ck">✓</span>Moved “Users API” to Acme.<button class="btn sm" style="height:24px;font-size:12px">Close</button></div>`),
+APP_FAIL:app(base,dlg(`<h3>Couldn't move “Users API”</h3><div class="err"><b>The server didn't answer in time.</b></div><p>Nothing was changed: “Users API” is still on this computer, and nothing was left behind in Acme.</p><div class="ft"><button class="btn">Close</button><button class="btn p f">Try again</button></div>`))};
+for(const n of document.body.querySelectorAll('.grid div'))for(const k in M)if(n.childNodes.length===1&&n.textContent===k)n.innerHTML=M[k];
+document.querySelectorAll('.grid>div').forEach(d=>{const t=d.lastChild;if(t.nodeType===3&&M[t.textContent.trim()]){const w=document.createElement('div');w.innerHTML=M[t.textContent.trim()];d.replaceChild(w.firstChild,t)}});
+const r=document.documentElement,b=document.getElementById('t');b.textContent=r.dataset.theme==="dark"?"Light theme":"Dark theme";b.onclick=()=>{const l=r.dataset.theme==='dark';r.dataset.theme=l?'light':'dark';b.textContent=l?'Dark theme':'Light theme'};
+}</script></body></html>
