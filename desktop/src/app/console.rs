@@ -583,7 +583,6 @@ impl RequaraApp {
         let time = |at: &str| {
             div()
                 .flex_none()
-                .pr(px(7.))
                 .text_color(muted.opacity(0.7))
                 .child(at.to_string())
         };
@@ -729,7 +728,8 @@ impl RequaraApp {
             .border_t_1()
             .border_color(border)
             .font_family(MONO)
-            .text_xs()
+            // The web list's 12 px (text_xs draws smaller here).
+            .text_size(px(12.))
             .children(rows)
             .when(empty, |el| {
                 el.child(
@@ -888,7 +888,7 @@ impl RequaraApp {
         };
         let passed = s.tests.iter().filter(|t| t.pass).count();
         let tabs = h_flex()
-            .pb(px(9.))
+            .pb(px(11.))
             .gap(px(4.))
             .child(tab("cd-req", "Request".into(), Detail::Request))
             .child(tab("cd-res", "Response".into(), Detail::Response))
