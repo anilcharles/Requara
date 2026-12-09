@@ -46,6 +46,11 @@ pub(super) struct LocalUi {
     pub(super) name: Entity<InputState>,
     /// The open "…" menu of a local folder ("f-<id>") or request ("r-<id>").
     menu: Option<String>,
+    /// "Move to folder…": the request, the chosen place (`None`: the
+    /// collection root), and whether the select's list is open.
+    pub moving: Option<(String, Option<String>, bool)>,
+    /// The Move dialog's Cancel, select and Move, in tab order.
+    pub move_focus: [FocusHandle; 3],
 }
 
 impl LocalUi {
@@ -66,6 +71,12 @@ impl LocalUi {
             naming: None,
             name,
             menu: None,
+            moving: None,
+            move_focus: [
+                cx.focus_handle().tab_stop(true),
+                cx.focus_handle().tab_stop(true),
+                cx.focus_handle().tab_stop(true),
+            ],
         }
     }
 }
@@ -282,6 +293,194 @@ impl RequaraApp {
             .into_any_element()
     }
 
+    // ----- moving a request -----
+
+    fn submit_move(&mut self, cx: &mut Context<Self>) {
+        let Some((id, to, _)) = self.local.moving.take() else {
+            return;
+        };
+        if self
+            .ws_edit(cx, |w| w.move_request(&id, to.as_deref()))
+            .is_some()
+        {
+            // The tab's crumb shows the new folder.
+            let (api, folder) = self.local_path(&id);
+            if let Some(e) = self
+                .editors
+                .iter_mut()
+                .find(|e| e.origin == Origin::Local && e.id == id)
+            {
+                e.api = api;
+                e.folder = folder;
+            }
+        }
+        cx.notify();
+    }
+
+    /// The places a request can move to in its collection: the top (named
+    /// "Requests", as the tree and the crumb name it) and each folder.
+    fn move_options(&self, id: &str) -> Vec<(Option<String>, String)> {
+        let Some(place) = self.ws.place_of(id) else {
+            return vec![];
+        };
+        let mut out = vec![(None, "Requests".to_string())];
+        if let Some(c) = self
+            .ws
+            .collections
+            .iter()
+            .find(|c| c.id == place.collection)
+        {
+            out.extend(
+                c.folders
+                    .iter()
+                    .map(|f| (Some(f.id.clone()), f.name.clone())),
+            );
+        }
+        out
+    }
+
+    /// The select's arrows pick the place above or below. Enter and Space
+    /// come as a click (GPUI clicks a focused element on their key-up).
+    fn move_select_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let Some((id, to, open)) = self.local.moving.clone() else {
+            return false;
+        };
+        let options = self.move_options(&id);
+        let at = options.iter().position(|(f, _)| *f == to).unwrap_or(0);
+        let pick = |i: usize| options.get(i).map(|(f, _)| f.clone());
+        let (to, open) = match key {
+            "down" => (
+                pick((at + 1).min(options.len().saturating_sub(1))).unwrap_or(to),
+                open,
+            ),
+            "up" => (pick(at.saturating_sub(1)).unwrap_or(to), open),
+            _ => return false,
+        };
+        self.local.moving = Some((id, to, open));
+        cx.notify();
+        true
+    }
+
+    /// Esc with the select's list open closes the list, not the dialog.
+    pub(super) fn move_list_escape(&mut self, cx: &mut Context<Self>) -> bool {
+        match self.local.moving.as_mut() {
+            Some(m) if m.2 => {
+                m.2 = false;
+                cx.notify();
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// "Move to folder…": one select with the request's collection's places,
+    /// in the name dialog's style; Cancel, the select and Move take the focus.
+    pub(super) fn render_move(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let Some((id, to, open)) = self.local.moving.clone() else {
+            return div().into_any_element();
+        };
+        let Some(place) = self.ws.place_of(&id) else {
+            return div().into_any_element();
+        };
+        let options = self.move_options(&id);
+        let label = options
+            .iter()
+            .find(|(f, _)| *f == to)
+            .map(|(_, n)| n.clone())
+            .unwrap_or_default();
+        let unchanged = to == place.folder;
+        let [f_cancel, f_select, f_move] = self.local.move_focus.clone();
+        // The name input's look (the web's .rq-select): 30 tall, radius 7.
+        let select = focus_ring(
+            h_flex()
+                .id("move-select")
+                .h(px(30.))
+                .px(px(10.))
+                .justify_between()
+                .rounded(px(7.))
+                .border_1()
+                .border_color(p.line2)
+                .bg(p.raise)
+                .cursor_pointer()
+                .role(Role::ComboBox)
+                .aria_label("Folder")
+                .child(div().truncate().child(label))
+                .child(icon(IconName::ChevronDown, 14., p.mute)),
+            &f_select,
+            p.popover,
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if let Some(m) = this.local.moving.as_mut() {
+                m.2 = !m.2;
+            }
+            cx.notify();
+        }))
+        .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+            if this.move_select_key(e.keystroke.key.as_str(), cx) {
+                cx.stop_propagation();
+            }
+        }));
+        let list = open.then(|| {
+            menu(p)
+                .top(px(30. + MENU_GAP))
+                .left_0()
+                .right_0()
+                .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                    if let Some(m) = this.local.moving.as_mut() {
+                        m.2 = false;
+                    }
+                    cx.notify();
+                }))
+                .children(options.into_iter().enumerate().map(|(i, (f, n))| {
+                    let chosen = f == to;
+                    menu_item(SharedString::from(format!("move-opt-{i}")), p)
+                        .justify_between()
+                        .child(div().truncate().child(n))
+                        .when(chosen, |d| d.child(icon(IconName::Check, 14., p.accent)))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(m) = this.local.moving.as_mut() {
+                                m.1 = f.clone();
+                                m.2 = false;
+                            }
+                            cx.notify();
+                        }))
+                }))
+        });
+        let cancel = focus_ring(
+            btn("move-cancel", Btn::Secondary, false, p).role(Role::Button),
+            &f_cancel,
+            p.popover,
+        )
+        .child("Cancel")
+        .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx)));
+        let go = if unchanged {
+            // Nothing to do while the request's own place is chosen.
+            let b = btn_primary_disabled("move-go", p.popover, p);
+            focus_ring(
+                b.font_weight(FontWeight::SEMIBOLD)
+                    .role(Role::Button)
+                    .child("Move"),
+                &f_move,
+                p.popover,
+            )
+        } else {
+            let b = btn("move-go", Btn::Primary, false, p);
+            focus_ring(
+                b.font_weight(FontWeight::SEMIBOLD)
+                    .role(Role::Button)
+                    .child("Move"),
+                &f_move,
+                p.popover,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.submit_move(cx)))
+        };
+        dialog(420., p)
+            .child(dialog_title("Move request", p).child(self.close_button(p, cx)))
+            .child(div().relative().child(select).children(list.map(deferred)))
+            .child(h_flex().justify_end().gap(px(8.)).child(cancel).child(go))
+            .into_any_element()
+    }
+
     // ----- deleting -----
 
     /// Tabs of local requests that are gone close, unsaved edits and all.
@@ -405,7 +604,34 @@ impl RequaraApp {
     /// The "…" button and menu on a local request row.
     pub(super) fn local_request_menu(&self, id: &str, p: &Pal, cx: &Context<Self>) -> AnyElement {
         let (r, d) = (id.to_string(), id.to_string());
+        let (dup, mv) = (id.to_string(), id.to_string());
         let items = vec![
+            menu_item(SharedString::from(format!("rm-duplicate-{id}")), p)
+                .child("Duplicate")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.local.menu = None;
+                    let id = dup.clone();
+                    if let Some(copy) = this.ws_edit(cx, |w| w.duplicate_request(&id)) {
+                        this.view = View::Requests;
+                        this.open_local(&copy, window, cx);
+                    }
+                }))
+                .into_any_element(),
+            menu_item(SharedString::from(format!("rm-move-{id}")), p)
+                .child("Move to folder…")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.local.menu = None;
+                    this.menu = None;
+                    let at = this.ws.place_of(&mv).and_then(|p| p.folder);
+                    this.local.moving = Some((mv.clone(), at, false));
+                    // Cancel first, as the #541 dialogs.
+                    this.local.move_focus[0].focus(window, cx);
+                    cx.notify();
+                }))
+                .into_any_element(),
+            menu_sep(p).into_any_element(),
             menu_item(SharedString::from(format!("rm-rename-{id}")), p)
                 .child("Rename…")
                 .on_click(cx.listener(move |this, _, window, cx| {

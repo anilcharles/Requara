@@ -22,6 +22,8 @@ use crate::varpatch::VariablesPatch;
 pub const FILE: &str = "workspace-v1.json";
 const OLD_FILE: &str = "requests-v2.json";
 const OLD_BACKUP: &str = "requests-v2.json.bak";
+/// The first file format (`LocalStore::load_legacy`).
+const LEGACY_FILE: &str = "requests.json";
 /// The collection old requests move into, and the one a fresh install has.
 pub const MY_REQUESTS: &str = "My requests";
 /// `kind` of a local collection, as [`api::Collection::kind`] has it.
@@ -306,7 +308,16 @@ impl Workspace {
             // The first file format, or nothing at all.
             let store = LocalStore::load_legacy(dir);
             if store.requests.is_empty() {
-                return Ok(Self::fresh());
+                let ws = Self::fresh();
+                // A fresh install: written now, so the file is there from the
+                // start. Not when a first-format file is there but couldn't be
+                // read: it is tried again on the next start.
+                if !dir.join(LEGACY_FILE).exists()
+                    && let Err(e) = crate::writes::check().and_then(|_| ws.save_to(dir))
+                {
+                    eprintln!("requara: couldn't write {FILE}: {e:#}");
+                }
+                return Ok(ws);
             }
             store.requests
         };
@@ -532,6 +543,87 @@ impl Workspace {
         }
         let place = self.default_place();
         let _ = self.add_request(&place, doc);
+    }
+
+    /// A copy named "<name> copy" right after the request, in the same
+    /// folder. Returns the copy's id.
+    pub fn duplicate_request(&mut self, id: &str) -> Result<String> {
+        for list in self.lists_mut() {
+            if let Some(i) = list.iter().position(|r| r.id == id) {
+                let mut copy = list[i].clone();
+                copy.id = new_id("local");
+                copy.name = format!("{} copy", copy.name);
+                let new = copy.id.clone();
+                list.insert(i + 1, copy);
+                return Ok(new);
+            }
+        }
+        bail!("no such request")
+    }
+
+    /// The collection a request is in, and its folder (`None` at the top).
+    pub fn place_of(&self, id: &str) -> Option<Place> {
+        self.collections.iter().find_map(|c| {
+            if c.requests.iter().any(|r| r.id == id) {
+                return Some(Place {
+                    collection: c.id.clone(),
+                    folder: None,
+                });
+            }
+            c.folders
+                .iter()
+                .find(|f| f.requests.iter().any(|r| r.id == id))
+                .map(|f| Place {
+                    collection: c.id.clone(),
+                    folder: Some(f.id.clone()),
+                })
+        })
+    }
+
+    /// Moves a request to the top of its collection (`None`) or into one of
+    /// that collection's folders, at the end.
+    pub fn move_request(&mut self, id: &str, folder: Option<&str>) -> Result<()> {
+        let from = self.place_of(id).context("no such request")?;
+        if from.folder.as_deref() == folder {
+            return Ok(());
+        }
+        let c = self
+            .collection_mut(&from.collection)
+            .context("no such collection")?;
+        if let Some(f) = folder
+            && !c.folders.iter().any(|x| x.id == f)
+        {
+            bail!("no such folder");
+        }
+        let source = match &from.folder {
+            None => &mut c.requests,
+            Some(f) => {
+                &mut c
+                    .folders
+                    .iter_mut()
+                    .find(|x| &x.id == f)
+                    .context("no such folder")?
+                    .requests
+            }
+        };
+        let i = source
+            .iter()
+            .position(|r| r.id == id)
+            .context("no such request")?;
+        let doc = source.remove(i);
+        let target = match folder {
+            None => &mut c.requests,
+            Some(f) => {
+                &mut c
+                    .folders
+                    .iter_mut()
+                    .find(|x| x.id == f)
+                    .context("no such folder")?
+                    .requests
+            }
+        };
+        target.push(doc);
+        Ok(())
     }
 
     pub fn rename_request(&mut self, id: &str, name: &str) -> Result<()> {
@@ -1176,7 +1268,58 @@ mod tests {
         assert!(ws.collections[0].folders.is_empty());
         let names: Vec<_> = ws.requests().map(|r| r.name.as_str()).collect();
         assert_eq!(names, ["Example request"]);
-        assert!(!dir().join(FILE).exists(), "nothing to write yet");
+        // Written on the first start, and read back the same.
+        assert!(dir().join(FILE).exists(), "written on the first start");
+        let again = Workspace::load();
+        assert_eq!(again.collections[0].id, ws.collections[0].id);
+    }
+
+    #[test]
+    fn duplicate_and_move_a_request() {
+        let mut ws = Workspace::fresh();
+        let c = ws.collections[0].id.clone();
+        let f = ws.create_folder(&c, "v1").unwrap();
+        let first = ws.collections[0].requests[0].id.clone();
+        let copy = ws.duplicate_request(&first).unwrap();
+        let names: Vec<_> = ws.collections[0]
+            .requests
+            .iter()
+            .map(|r| r.name.clone())
+            .collect();
+        assert_eq!(names, ["Example request", "Example request copy"]);
+        assert_ne!(copy, first);
+        ws.move_request(&copy, Some(&f)).unwrap();
+        assert_eq!(ws.collections[0].requests.len(), 1);
+        assert_eq!(ws.collections[0].folders[0].requests[0].id, copy);
+        assert_eq!(
+            ws.place_of(&copy).unwrap().folder.as_deref(),
+            Some(f.as_str())
+        );
+        ws.move_request(&copy, None).unwrap();
+        assert_eq!(ws.collections[0].requests.len(), 2);
+        assert!(ws.collections[0].folders[0].requests.is_empty());
+        assert!(ws.move_request(&copy, Some("nope")).is_err());
+        assert!(ws.duplicate_request("nope").is_err());
+    }
+
+    #[test]
+    fn an_unreadable_first_format_file_is_tried_again_next_start() {
+        fs::write(dir().join(LEGACY_FILE), b"{not json").unwrap();
+        let ws = Workspace::load();
+        assert_eq!(ws.collections[0].name, MY_REQUESTS);
+        assert!(!dir().join(FILE).exists(), "nothing written over it");
+        assert_eq!(fs::read(dir().join(LEGACY_FILE)).unwrap(), b"{not json");
+    }
+
+    #[test]
+    fn an_existing_file_is_not_written_over_on_start() {
+        let mut ws = Workspace::fresh();
+        ws.create_collection("Mine");
+        ws.save_to(&dir()).unwrap();
+        let before = fs::read(dir().join(FILE)).unwrap();
+        let loaded = Workspace::load();
+        assert_eq!(loaded.collections.len(), 2);
+        assert_eq!(fs::read(dir().join(FILE)).unwrap(), before);
     }
 
     #[test]

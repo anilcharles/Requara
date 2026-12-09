@@ -619,6 +619,26 @@ pub fn btn(id: impl Into<ElementId>, kind: Btn, large: bool, p: &Pal) -> Statefu
         })
 }
 
+/// A disabled [`Btn::Primary`] built without a hover style, for where the
+/// focus ring goes on it too (GPUI allows one hover style per element).
+pub fn btn_primary_disabled(id: impl Into<ElementId>, under: Hsla, p: &Pal) -> Stateful<Div> {
+    h_flex()
+        .id(id)
+        .flex_none()
+        .justify_center()
+        .h(px(28.))
+        .px(px(11.))
+        .gap(px(6.))
+        .rounded(px(7.))
+        .border_1()
+        .border_color(transparent_black())
+        .bg(faded(p.accent, DISABLED, under))
+        .text_size(fs())
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(faded(p.on_accent, DISABLED, under))
+        .cursor_default()
+}
+
 /// `top` at `alpha` over `under`, as one solid colour. A disabled control is
 /// painted with this instead of `.opacity()`: GPUI fades the label a second
 /// time, on top of the faded fill.
@@ -894,6 +914,7 @@ pub fn dialog(width: f32, p: &Pal) -> Div {
 }
 
 /// The full-window layer a dialog sits on; clicking outside it calls `on_close`.
+/// Dark's scrim by default; the caller sets the theme's (`cx.theme().overlay`).
 /// Its dialog goes in a [`dialog_slot`].
 pub fn overlay(id: impl Into<ElementId>, p: &Pal) -> Stateful<Div> {
     let _ = p;

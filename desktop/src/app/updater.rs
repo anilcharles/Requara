@@ -2938,6 +2938,9 @@ mod beta_safety_tests {
         let b = beta_data();
         let settings = || fs::read(data().join("settings.json")).ok();
         let before = settings();
+        // A fresh install writes the workspace on start; nothing after that.
+        let ws_file = || fs::read(data().join(crate::workspace::FILE)).ok();
+        let ws_before = ws_file();
         frame(&mut cx);
         let save = |cx: &mut gpui::VisualTestContext| {
             cx.update(|window, cx| window.dispatch_action(Box::new(super::super::SaveRequest), cx));
@@ -2970,7 +2973,7 @@ mod beta_safety_tests {
         assert!(Settings::update(|s| s.zoom = Some(80)).is_err());
         assert!(crate::writes::returning(), "⌘Q and closing the window wait");
         assert_eq!(read("requests-v2.json"), "beta requests");
-        assert!(!data().join(crate::workspace::FILE).exists());
+        assert_eq!(ws_file(), ws_before);
         assert_eq!(settings(), before);
         // The download fails: the beta data never moved, and saving works again.
         frame(&mut cx);

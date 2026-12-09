@@ -418,6 +418,7 @@ impl RequaraApp {
         self.extras.naming_example = None;
         self.extras.new_ws = None;
         self.local.naming = None;
+        self.local.moving = None;
         cx.notify();
     }
 
@@ -429,6 +430,8 @@ impl RequaraApp {
         let p = pal(cx);
         let (top, body): (f32, AnyElement) = if self.local.naming.is_some() {
             (140., self.render_local_name(&p, cx))
+        } else if self.local.moving.is_some() {
+            (140., self.render_move(&p, cx))
         } else if self.extras.new_ws.is_some() {
             (140., self.render_new_workspace(&p, cx))
         } else if self.extras.naming_example.is_some() {
@@ -450,11 +453,11 @@ impl RequaraApp {
                 Dialog::Return => (140., self.render_return(&p, window, cx)),
             }
         };
-        // The update note sets the dimming per theme: black at 55% dark, 25% light.
-        let light_update = self.dialog == Some(Dialog::Update) && !cx.theme().is_dark();
+        // Every dialog dims per theme, as the web's ui.css: black at 55% dark, 25% light.
+        let scrim = cx.theme().overlay;
         Some(
             overlay("dialog-overlay", &p)
-                .when(light_update, |d| d.bg(black().opacity(0.25)))
+                .bg(scrim)
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(|this, _, _, cx| {
@@ -465,6 +468,8 @@ impl RequaraApp {
                 )
                 .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                     match e.keystroke.key.as_str() {
+                        // An open option list closes first.
+                        "escape" if this.move_list_escape(cx) => cx.stop_propagation(),
                         "escape" => {
                             this.extras.monitor_form = None;
                             this.extras.runs = None;

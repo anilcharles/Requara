@@ -43,9 +43,31 @@ pub struct Returned {
 }
 
 /// The folder the app keeps its settings and this computer's requests in.
+/// A screenshot run gets a throwaway folder of its own instead, so it never
+/// reads, creates, changes or moves anything in the real one.
 #[cfg(not(test))]
 pub fn config_dir() -> Option<PathBuf> {
+    static SHOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    if screenshot_run() {
+        return Some(SHOT.get_or_init(shot_dir).clone());
+    }
     Some(dirs::config_dir()?.join("Requara"))
+}
+
+/// Whether this is a screenshot run (only builds with the feature have them).
+pub fn screenshot_run() -> bool {
+    cfg!(feature = "screenshot") && std::env::var_os("REQUARA_SHOT").is_some()
+}
+
+/// A new, empty folder for one screenshot run, outside the real data folder.
+pub fn shot_dir() -> PathBuf {
+    let dir = std::env::temp_dir().join(format!(
+        "requara-shot-{}-{}",
+        std::process::id(),
+        crate::workspace::new_id("d")
+    ));
+    let _ = std::fs::create_dir_all(&dir);
+    dir
 }
 
 /// Under `cargo test` it is a temporary folder (one per test thread, removed
@@ -234,6 +256,32 @@ mod tests {
     use super::normalize_server_url as n;
     use super::{Settings, config_dir, link_target};
     use std::fs;
+
+    /// #566: a screenshot run loads (and migrates, and saves) its workspace in a
+    /// throwaway folder; the real one, with old requests in it, stays as it was.
+    #[test]
+    fn a_screenshot_run_never_touches_the_real_data_folder() {
+        let real = tempfile::tempdir().unwrap();
+        let old =
+            br#"{"requests":[{"id":"r1","name":"Mine","method":"GET","url":"https://x.test"}]}"#;
+        fs::write(real.path().join("requests-v2.json"), old).unwrap();
+        let shot = super::shot_dir();
+        assert!(!shot.starts_with(real.path()));
+        assert_eq!(fs::read_dir(&shot).unwrap().count(), 0, "starts empty");
+        let ws = crate::workspace::Workspace::load_from(&shot);
+        ws.save_to(&shot).unwrap();
+        assert!(shot.join(crate::workspace::FILE).is_file());
+        let names: Vec<_> = fs::read_dir(real.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("requests-v2.json")]);
+        assert_eq!(fs::read(real.path().join("requests-v2.json")).unwrap(), old);
+        let other = super::shot_dir();
+        assert_ne!(other, shot, "each run gets its own folder");
+        let _ = fs::remove_dir_all(&shot);
+        let _ = fs::remove_dir_all(&other);
+    }
 
     fn file() -> (tempfile::TempDir, std::path::PathBuf) {
         let dir = tempfile::Builder::new()

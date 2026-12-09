@@ -112,12 +112,7 @@ pub fn init_zoom(cx: &mut App) {
     cx.on_action(|_: &ZoomIn, cx| set_zoom(style::zoom_percent() + 10, cx));
     cx.on_action(|_: &ZoomOut, cx| set_zoom(style::zoom_percent().saturating_sub(10), cx));
     cx.on_action(|_: &ZoomReset, cx| set_zoom(100, cx));
-    // Not while Return to stable runs: it restarts the app itself.
-    cx.on_action(|_: &Quit, cx| {
-        if !crate::writes::returning() {
-            cx.quit();
-        }
-    });
+    cx.on_action(|_: &Quit, cx| on_quit(cx));
     cx.set_menus(vec![
         gpui_kit::Menu {
             name: "Requara".into(),
@@ -142,6 +137,23 @@ pub fn init_zoom(cx: &mut App) {
 }
 
 /// ⌘S saves and ⌘↵ sends the open request, ⌘K searches (Ctrl on Windows and Linux).
+/// The window's app, so ⌘Q and the menu's Quit reach it whatever has the
+/// focus (or nothing does).
+struct MainApp(WeakEntity<RequaraApp>);
+impl Global for MainApp {}
+
+/// Quit: through the window's save-or-ask path ([`RequaraApp::quit`]), never
+/// straight out. Not while Return to stable runs: it restarts the app itself.
+fn on_quit(cx: &mut App) {
+    if crate::writes::returning() {
+        return;
+    }
+    match cx.try_global::<MainApp>().and_then(|m| m.0.upgrade()) {
+        Some(app) => app.update(cx, |app, cx| app.quit(cx)),
+        None => cx.quit(),
+    }
+}
+
 pub fn bind_keys(cx: &mut App) {
     let key = |mac: &'static str, other: &'static str| {
         if cfg!(target_os = "macos") {
@@ -931,6 +943,10 @@ pub struct RequaraApp {
     opening: Option<String>,
     /// A dirty team tab the person asked to close.
     confirm_close: Option<String>,
+    /// ⌘Q is waiting on the unsaved-changes strip; quits once every tab is decided.
+    quitting: bool,
+    /// The app was told to quit (what tests check).
+    quit_requested: bool,
     filter: Entity<InputState>,
     /// Whether the Collections filter row is shown (the funnel icon or "/").
     filter_open: bool,
@@ -1004,6 +1020,7 @@ impl RequaraApp {
     }
 
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        cx.set_global(MainApp(cx.entity().downgrade()));
         let settings = Settings::load();
         let ws = LocalWorkspace::load();
         let mut subs = vec![];
@@ -1062,6 +1079,8 @@ impl RequaraApp {
             pending_open: vec![],
             opening: None,
             confirm_close: None,
+            quitting: false,
+            quit_requested: false,
             filter,
             filter_open: false,
             tree_open: HashMap::new(),
@@ -1662,6 +1681,59 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// ⌘Q: local edits are saved (as closing their tab does); each team tab
+    /// with edits asks first, with the same strip as closing it. Quits once
+    /// nothing is left to decide.
+    fn quit(&mut self, cx: &mut Context<Self>) {
+        // Not while Return to stable runs: it restarts the app itself.
+        if crate::writes::returning() {
+            return;
+        }
+        let local: Vec<RequestDoc> = self
+            .editors
+            .iter()
+            .filter(|e| e.origin == Origin::Local && e.is_dirty(cx))
+            .map(|e| e.to_doc(cx))
+            .collect();
+        if !local.is_empty() {
+            let saved = self.ws_edit(cx, |w| {
+                for doc in local {
+                    w.put_request(doc);
+                }
+                Ok(())
+            });
+            if saved.is_none() {
+                // Not saved: stay open so nothing is lost.
+                self.quitting = false;
+                return;
+            }
+        }
+        if let Some(i) = self
+            .editors
+            .iter()
+            .position(|e| e.origin == Origin::Team && e.is_dirty(cx))
+        {
+            self.quitting = true;
+            self.view = View::Requests;
+            self.active = i;
+            self.confirm_close = Some(self.editors[i].id.clone());
+            cx.notify();
+            return;
+        }
+        self.quit_requested = true;
+        // Tests check `quit_requested`; quitting would end the test app.
+        #[cfg(not(test))]
+        cx.quit();
+    }
+
+    /// "Keep editing" on the unsaved-changes strip: the tab stays, and a ⌘Q
+    /// waiting on it is called off.
+    fn keep_editing(&mut self, cx: &mut Context<Self>) {
+        self.confirm_close = None;
+        self.quitting = false;
+        cx.notify();
+    }
+
     fn close_tab(&mut self, id: &str, force: bool, cx: &mut Context<Self>) {
         let Some(i) = self.editors.iter().position(|e| e.id == id) else {
             return;
@@ -1689,6 +1761,9 @@ impl RequaraApp {
             self.active -= 1;
         }
         cx.notify();
+        if self.quitting {
+            self.quit(cx);
+        }
     }
 
     fn delete_local(&mut self, cx: &mut Context<Self>) {
@@ -1930,6 +2005,8 @@ impl RequaraApp {
         self.dialog = None;
         self.opening = None;
         self.confirm_close = None;
+        // A ⌘Q that waited on a team tab is called off with it.
+        self.quitting = false;
         // Team tabs can't be saved or sent any more; local ones stay.
         let active_id = self.editor().map(|e| e.id.clone());
         self.editors.retain(|e| e.origin == Origin::Local);
@@ -3035,10 +3112,7 @@ impl RequaraApp {
                             .small()
                             .ghost()
                             .label("Keep editing")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.confirm_close = None;
-                                cx.notify();
-                            })),
+                            .on_click(cx.listener(|this, _, _, cx| this.keep_editing(cx))),
                     ),
             )
         });
@@ -5703,6 +5777,76 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_move_dialog_works_from_the_keyboard(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let id = app.update(&mut cx, |app, _| {
+            let c = app.ws.collections[0].id.clone();
+            app.ws.create_folder(&c, "v1").unwrap();
+            app.ws.requests().next().unwrap().id.clone()
+        });
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.local.moving = Some((id.clone(), None, false));
+                app.local.move_focus[0].focus(window, cx);
+                cx.notify();
+            })
+        });
+        frame(&mut cx);
+        // Tab is the kit's Root binding (focus_next); the test window has no Root.
+        let key = |k: &'static str, cx: &mut VisualTestContext| {
+            if k == "tab" {
+                cx.update(|window, cx| window.focus_next(cx));
+            } else if k == "shift-tab" {
+                cx.update(|window, cx| window.focus_prev(cx));
+            } else {
+                // Down and up, as a key press is (Enter clicks on its key-up).
+                let stroke = gpui::Keystroke::parse(k).unwrap();
+                cx.simulate_event(gpui::KeyDownEvent {
+                    keystroke: stroke.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                });
+                cx.simulate_event(gpui::KeyUpEvent { keystroke: stroke });
+            }
+            frame(cx);
+        };
+        let focused = |i: usize, cx: &mut VisualTestContext| {
+            cx.update(|window, cx| app.read(cx).local.move_focus[i].is_focused(window))
+        };
+        assert!(focused(0, &mut cx), "Cancel has the focus first");
+        // The select sits above the buttons: Shift-Tab reaches it.
+        key("shift-tab", &mut cx);
+        assert!(focused(1, &mut cx), "Shift-Tab moves to the select");
+        key("down", &mut cx);
+        app.update(&mut cx, |app, _| {
+            let m = app.local.moving.as_ref().unwrap();
+            assert!(m.1.is_some(), "Down picks the folder");
+        });
+        // Enter opens the list; Esc closes the list only.
+        key("enter", &mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.local.moving.as_ref().unwrap().2)
+        });
+        key("escape", &mut cx);
+        app.update(&mut cx, |app, _| {
+            let m = app.local.moving.as_ref().expect("the dialog stays");
+            assert!(!m.2);
+        });
+        key("tab", &mut cx);
+        assert!(focused(0, &mut cx), "Tab goes on to Cancel");
+        key("tab", &mut cx);
+        assert!(focused(2, &mut cx), "then to Move");
+        key("enter", &mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.local.moving.is_none());
+            assert!(
+                app.ws.place_of(&id).unwrap().folder.is_some(),
+                "moved into v1"
+            );
+        });
+    }
+
+    #[gpui::test]
     fn renaming_an_open_local_request_keeps_its_tab_saved(cx: &mut TestAppContext) {
         let (app, mut cx) = open(vec![users()], cx);
         let id = app.update(&mut cx, |app, _| {
@@ -6610,6 +6754,124 @@ mod tests {
             // Another request, or a local one with the same id, keeps its saved method.
             assert_eq!(app.tree_method(Origin::Team, "r2", "PUT"), "PUT");
             assert_eq!(app.tree_method(Origin::Local, "r1", "GET"), "GET");
+        });
+    }
+
+    /// ⌘Q as the key and the menu send it: an action to the focused window.
+    /// ⌘Q or the menu's Quit, as the app handles it (`init_zoom`'s action).
+    fn press_quit(_app: &Entity<RequaraApp>, cx: &mut VisualTestContext) {
+        frame(cx);
+        cx.update(|_, cx| super::on_quit(cx));
+        frame(cx);
+    }
+
+    #[gpui::test]
+    fn quit_with_nothing_focused_still_saves_local_edits(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let id = app.ws.requests().next().unwrap().id.clone();
+                app.open_local(&id, window, cx);
+            })
+        });
+        let url = app.update(&mut cx, |app, _| app.editors[app.active].url.clone());
+        set(&url, "https://no-focus.test", &mut cx);
+        cx.update(|window, cx| window.blur(cx));
+        frame(&mut cx);
+        assert!(
+            cx.update(|window, cx| window.focused(cx).is_none()),
+            "nothing has the focus"
+        );
+        // The action as `init_zoom` binds it, dispatched with nothing focused.
+        cx.update(|_, cx| {
+            cx.on_action(|_: &super::Quit, cx| super::on_quit(cx));
+        });
+        cx.update(|window, cx| window.dispatch_action(Box::new(super::Quit), cx));
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| assert!(app.quit_requested));
+        assert_eq!(saved_requests()[0].url, "https://no-focus.test");
+    }
+
+    #[gpui::test]
+    fn quit_with_nothing_edited_quits_at_once(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        press_quit(&app, &mut cx);
+        // The window's own handler took it (the global one would end the test app).
+        app.update(&mut cx, |app, _| {
+            assert!(app.quit_requested && !app.quitting)
+        });
+    }
+
+    #[gpui::test]
+    fn quit_saves_edited_local_tabs_first(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let id = app.ws.requests().next().unwrap().id.clone();
+                app.open_local(&id, window, cx);
+            })
+        });
+        let url = app.update(&mut cx, |app, _| app.editors[app.active].url.clone());
+        set(&url, "https://saved-on-quit.test", &mut cx);
+        assert!(dirty(&app, &mut cx));
+        press_quit(&app, &mut cx);
+        app.update(&mut cx, |app, _| assert!(app.quit_requested));
+        assert_eq!(saved_requests()[0].url, "https://saved-on-quit.test");
+    }
+
+    #[gpui::test]
+    fn quit_with_a_dirty_team_tab_asks_first(cx: &mut TestAppContext) {
+        let server = team_server();
+        let (app, mut cx) = open_team(&server, cx);
+        let name = app.update(&mut cx, |app, _| app.editors[1].name.clone());
+        set(&name, "List all users", &mut cx);
+        app.update(&mut cx, |app, _| app.active = 0);
+        press_quit(&app, &mut cx);
+        app.update(&mut cx, |app, _| {
+            // Not quit: the tab with edits is shown with the unsaved-changes strip.
+            assert!(app.quitting && !app.quit_requested);
+            assert_eq!(app.confirm_close.as_deref(), Some("r1"));
+            assert_eq!(app.active, 1, "the edited tab is brought to the front");
+            assert_eq!(app.editors.len(), 2);
+        });
+        // Keep editing: the quit is off, and closing a tab later doesn't quit.
+        app.update(&mut cx, |app, cx| app.keep_editing(cx));
+        app.update(&mut cx, |app, cx| {
+            assert!(!app.quitting && app.confirm_close.is_none());
+            app.close_tab("r1", true, cx);
+            assert!(!app.quit_requested);
+        });
+    }
+
+    #[gpui::test]
+    fn discard_on_quit_quits_once_nothing_edited_is_left(cx: &mut TestAppContext) {
+        let server = team_server();
+        let (app, mut cx) = open_team(&server, cx);
+        let name = app.update(&mut cx, |app, _| app.editors[1].name.clone());
+        set(&name, "List all users", &mut cx);
+        press_quit(&app, &mut cx);
+        // Discard on the strip.
+        app.update(&mut cx, |app, cx| {
+            app.close_tab("r1", true, cx);
+            assert!(app.quit_requested, "nothing edited is left");
+        });
+    }
+
+    #[gpui::test]
+    fn signing_out_calls_off_a_waiting_quit(cx: &mut TestAppContext) {
+        let server = team_server();
+        let (app, mut cx) = open_team(&server, cx);
+        let name = app.update(&mut cx, |app, _| app.editors[1].name.clone());
+        set(&name, "List all users", &mut cx);
+        press_quit(&app, &mut cx);
+        app.update(&mut cx, |app, cx| {
+            assert!(app.quitting);
+            app.signed_out(None, cx);
+            assert!(!app.quitting);
+            // Closing a tab afterwards doesn't quit.
+            let id = app.editors[0].id.clone();
+            app.close_tab(&id, true, cx);
+            assert!(!app.quit_requested);
         });
     }
 
