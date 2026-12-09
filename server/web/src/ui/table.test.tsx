@@ -29,3 +29,18 @@ describe("Table sizes", () => {
     expect(container.querySelector("table")!.className).toBe("rq-table");
   });
 });
+
+describe("Table column widths (#467)", () => {
+  it("a column without a width gets no min-width", () => {
+    render(<Table columns={columns} dataSource={rows} />);
+    const th = screen.getByRole("columnheader", { name: "URL" }) as HTMLElement;
+    expect(th.style.minWidth).toBe("");
+  });
+
+  it("a column with a width keeps it as its minimum", () => {
+    render(<Table columns={[{ title: "Name", dataIndex: "url", width: 140 }]} dataSource={rows} />);
+    const th = screen.getByRole("columnheader", { name: "Name" }) as HTMLElement;
+    expect(th.style.minWidth).toBe("140px");
+    expect(th.style.width).toBe("140px");
+  });
+});

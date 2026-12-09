@@ -963,7 +963,7 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
             <tr>
               {expandable && <th style={{ width: 28 }} />}
               {cols.map((c, i) => (
-                <th key={c.key ?? i} style={{ width: c.width, minWidth: fixed ? undefined : (c.width ?? 220), textAlign: c.align }}>
+                <th key={c.key ?? i} style={{ width: c.width, minWidth: fixed ? undefined : c.width, textAlign: c.align }}>
                   {c.title}
                 </th>
               ))}
