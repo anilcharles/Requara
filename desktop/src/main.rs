@@ -40,10 +40,13 @@ gpui_kit::assets::icon_assets!(
         ChevronDown,
         ChevronRight,
         Clock,
+        Code,
         CodeXml,
         Cookie,
         Copy,
         Download,
+        // The console's Clear, loaded by path.
+        Eraser,
         Ellipsis,
         ExternalLink,
         Funnel,
@@ -116,6 +119,14 @@ impl AssetSource for AppAssets {
         if path == "icons/tick.svg" {
             return Ok(Some(
                 include_bytes!("../assets/icons/tick.svg").as_slice().into(),
+            ));
+        }
+        // The Console bar's `</>` (Lucide "code-xml", ISC licence), as on the web.
+        if path == "icons/code-xml.svg" {
+            return Ok(Some(
+                include_bytes!("../assets/icons/code-xml.svg")
+                    .as_slice()
+                    .into(),
             ));
         }
         if let Some(bytes) = ExtraIcons.load(path)? {

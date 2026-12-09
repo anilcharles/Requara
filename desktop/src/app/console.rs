@@ -2,7 +2,7 @@
 //! request sent in this session, with script output and errors, like the web
 //! app's. Kept in memory only; it clears when the app quits.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::*;
 
@@ -113,6 +113,12 @@ pub(super) struct Console {
     /// Problems already seen by opening the console.
     seen: usize,
     scroll: ScrollHandle,
+    /// Keyboard focus: the bar toggle, the four filters, Clear, Close, the search's clear-x.
+    focus: [FocusHandle; 8],
+    /// The detail sub-tabs of each open row.
+    tab_focus: HashMap<u64, [FocusHandle; 4]>,
+    /// Each network row's own focus, so Enter or Space opens it.
+    row_focus: HashMap<u64, FocusHandle>,
 }
 
 impl Console {
@@ -133,6 +139,9 @@ impl Console {
             detail: Detail::Request,
             seen: 0,
             scroll: ScrollHandle::new(),
+            focus: std::array::from_fn(|_| cx.focus_handle()),
+            tab_focus: HashMap::new(),
+            row_focus: HashMap::new(),
         }
     }
 
@@ -198,6 +207,28 @@ impl Console {
         self.entries.iter().filter(|e| e.has_problem()).count()
     }
 
+    /// Empties the log and forgets every row's state.
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.expanded.clear();
+        self.tab_focus.clear();
+        self.row_focus.clear();
+        self.seen = 0;
+    }
+
+    /// Keeps the newest [`MAX_ENTRIES`], and drops the state of the rows that went.
+    fn trim(&mut self) {
+        if self.entries.len() <= MAX_ENTRIES {
+            return;
+        }
+        let extra = self.entries.len() - MAX_ENTRIES;
+        self.entries.drain(..extra);
+        let first = self.entries[0].id;
+        self.expanded.retain(|id| *id >= first);
+        self.tab_focus.retain(|id, _| *id >= first);
+        self.row_focus.retain(|id, _| *id >= first);
+    }
+
     pub(super) fn toggle(&mut self) {
         self.open = !self.open;
         if self.open {
@@ -261,12 +292,14 @@ impl Console {
             self.expanded.insert(self.next_id);
         }
         self.next_id += 1;
-        if self.entries.len() > MAX_ENTRIES {
-            let extra = self.entries.len() - MAX_ENTRIES;
-            self.entries.drain(..extra);
-        }
+        self.trim();
         if self.open {
             self.seen = self.problems();
+        }
+        // A screenshot of an expanded row shows the row from its top.
+        #[cfg(feature = "screenshot")]
+        if std::env::var("REQUARA_SHOT_CONSOLE").as_deref() == Ok("expand") {
+            return;
         }
         self.scroll.scroll_to_bottom();
     }
@@ -287,46 +320,78 @@ fn clip(body: &str) -> String {
 }
 
 impl RequaraApp {
-    pub(super) fn render_console(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_console(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = pal(cx);
+        // Focus handles for the sub-tabs of every open row.
+        for id in self.console.expanded.clone() {
+            self.console
+                .tab_focus
+                .entry(id)
+                .or_insert_with(|| std::array::from_fn(|_| cx.focus_handle()));
+        }
+        let ids: Vec<u64> = self.console.entries.iter().map(|e| e.id).collect();
+        for id in ids {
+            self.console
+                .row_focus
+                .entry(id)
+                .or_insert_with(|| cx.focus_handle());
+        }
         let t = cx.theme();
         let (muted, border, danger) = (t.muted_foreground, t.border, t.danger);
-        let primary: Hsla = pal(cx).accent;
         let c = &self.console;
         let unseen = c.problems().saturating_sub(c.seen);
+        let surface = t.background;
+        let ring = |el: Stateful<Div>, h: &FocusHandle| focus_ring(el, h, surface);
 
+        // The bottom bar: the `</>` toggle, then the shortcut on the right.
+        let toggle = h_flex()
+            .id("console-toggle")
+            .h(px(24.))
+            .px(px(11.))
+            .gap(px(4.))
+            .rounded(px(6.))
+            .text_size(px(12.))
+            .text_color(if c.open { p.accent } else { p.dim })
+            .hover({
+                let hover = p.hover;
+                move |el| el.bg(hover)
+            })
+            .child(
+                gpui_kit::component::Icon::default()
+                    .path("icons/code-xml.svg")
+                    .size(px(15.))
+                    .text_color(if c.open { p.accent } else { p.dim }),
+            )
+            .child(div().font_weight(FontWeight::MEDIUM).child("Console"))
+            .when(unseen > 0 && !c.open, |el| {
+                el.child(
+                    h_flex()
+                        .ml(px(4.))
+                        .h(px(16.))
+                        .min_w(px(16.))
+                        .px(px(4.))
+                        .justify_center()
+                        .rounded(px(8.))
+                        .bg(rgb(tok().accent))
+                        .text_color(rgb(tok().on_accent))
+                        .text_size(px(10.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(unseen.to_string()),
+                )
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.console.toggle();
+                cx.notify();
+            }));
         let bar = h_flex()
             .h(px(28.))
             .flex_none()
-            .px_3()
-            .gap_2()
+            .px(px(8.))
+            .gap(px(4.))
             .when(c.open, |el| el.border_t_1().border_color(border))
-            .child(
-                h_flex()
-                    .id("console-toggle")
-                    .gap_1p5()
-                    .text_xs()
-                    .text_color(if c.open { primary } else { muted })
-                    .hover(|el| el.text_color(primary))
-                    .child(div().font_family(MONO).child(">_"))
-                    .child("Console")
-                    .when(unseen > 0 && !c.open, |el| {
-                        el.child(
-                            div()
-                                .px_1p5()
-                                .rounded_full()
-                                .bg(rgb(tok().accent))
-                                .text_color(rgb(tok().on_accent))
-                                .text_size(px(10.))
-                                .child(unseen.to_string()),
-                        )
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.console.toggle();
-                        cx.notify();
-                    })),
-            )
+            .child(ring(toggle, &c.focus[0]))
             .child(div().flex_1())
-            .child(div().text_size(px(11.)).text_color(muted).child(
+            .child(div().text_size(px(11.)).text_color(p.dim).child(
                 if cfg!(target_os = "macos") {
                     "⌥⌘C"
                 } else {
@@ -344,67 +409,179 @@ impl RequaraApp {
                 .into_any_element();
         }
 
-        let filter_button = |id: &'static str, label: &'static str, f: Filter| {
-            let b = Button::new(id).xsmall().label(label).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.console.filter = f;
-                    cx.notify();
-                },
-            ));
-            if c.filter == f {
-                b.outline()
-            } else {
-                b.ghost()
-            }
+        // The web kit's Segmented: a filled track, the chosen item filled.
+        let segment = |i: usize, label: &'static str, f: Filter| {
+            let on = c.filter == f;
+            let hover = p.state_hover;
+            ring(
+                h_flex()
+                    .id(SharedString::from(format!("cf-{i}")))
+                    .flex_none()
+                    .h(px(28.))
+                    .px(px(10.))
+                    .rounded(px(8.))
+                    .text_size(px(13.))
+                    .font_weight(if on {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .text_color(if on { p.text } else { p.dim })
+                    .when(on, |el| el.bg(p.sel))
+                    .when(!on, |el| el.hover(move |el| el.bg(hover)))
+                    .child(label),
+                &c.focus[1 + i],
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.console.filter = f;
+                cx.notify();
+            }))
         };
-        let toolbar = h_flex()
+        let filter = h_flex()
             .flex_none()
-            .px_3()
-            .pb_1p5()
-            .gap_2()
+            .p(px(2.))
+            .gap(px(4.))
+            .rounded(px(8.))
+            .bg(p.raise)
+            .border_1()
+            .border_color(p.line)
+            .child(segment(0, "All", Filter::All))
+            .child(segment(1, "Network", Filter::Network))
+            .child(segment(2, "Logs", Filter::Logs))
+            .child(segment(3, "Errors", Filter::Errors));
+
+        // A ghost 28x24 icon button with a tooltip.
+        let tool = |id: &'static str, path: &'static str, tip: &'static str, h: &FocusHandle| {
+            let (hover, text) = (p.hover, p.text);
+            ring(
+                h_flex()
+                    .id(id)
+                    .flex_none()
+                    .justify_center()
+                    .w(px(28.))
+                    .h(px(24.))
+                    .rounded(px(6.))
+                    .text_color(p.dim)
+                    .hover(move |el| el.bg(hover).text_color(text))
+                    .child(
+                        gpui_kit::component::Icon::default()
+                            .path(path)
+                            .size(px(15.)),
+                    )
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                    }),
+                h,
+            )
+        };
+        let close_tip = if cfg!(target_os = "macos") {
+            "Close (⌥⌘C)"
+        } else {
+            "Close (Ctrl+Alt+C)"
+        };
+
+        let query = c.search.read(cx).value();
+        let search_focused = c.search.read(cx).focus_handle(cx).is_focused(window);
+        let search = h_flex()
+            .flex_shrink(1.)
+            .min_w(px(160.))
+            .w(px(280.))
+            .h(px(26.))
+            .px(px(8.))
+            .gap(px(4.))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(if search_focused {
+                Hsla::from(rgb(tok().focus))
+            } else {
+                p.line2
+            })
+            .bg(p.raise)
+            .child(icon(IconName::Search, 14., p.mute))
             .child(
                 div()
-                    .mr_2()
-                    .text_sm()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(12.))
+                    .child(Input::new(&c.search).appearance(false).pl(px(4.)).pr_0()),
+            )
+            .when(!query.is_empty(), |el| {
+                let hover = p.hover;
+                el.child(
+                    ring(
+                        h_flex()
+                            .id("console-search-clear")
+                            .flex_none()
+                            .justify_center()
+                            .size(px(22.))
+                            .mr(px(-6.))
+                            .rounded(px(5.))
+                            .text_color(p.mute)
+                            .hover(move |el| el.bg(hover))
+                            .child(icon(IconName::X, 12., p.mute)),
+                        &c.focus[7],
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.console
+                            .search
+                            .update(cx, |s, cx| s.set_value("", window, cx));
+                        cx.notify();
+                    })),
+                )
+            });
+
+        let toolbar = h_flex()
+            .flex_none()
+            .pt(px(0.))
+            .px(px(12.))
+            .pb(px(6.))
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex_none()
+                    .mr(px(8.))
+                    .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Console"),
             )
-            .child(div().w(px(280.)).child(Input::new(&c.search).small()))
-            .child(filter_button("cf-all", "All", Filter::All))
-            .child(filter_button("cf-net", "Network", Filter::Network))
-            .child(filter_button("cf-logs", "Logs", Filter::Logs))
-            .child(filter_button("cf-err", "Errors", Filter::Errors))
+            .child(search)
+            .child(filter)
             .child(div().flex_1())
-            .child(div().text_xs().text_color(muted).child(format!(
-                "{} {} this session",
-                c.entries.len(),
-                if c.entries.len() == 1 {
-                    "request"
-                } else {
-                    "requests"
-                }
-            )))
             .child(
-                Button::new("console-clear")
-                    .ghost()
-                    .xsmall()
-                    .label("Clear")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.console.entries.clear();
-                        this.console.expanded.clear();
-                        this.console.seen = 0;
-                        cx.notify();
-                    })),
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(p.dim)
+                    .child(format!(
+                        "{} {} this session",
+                        c.entries.len(),
+                        if c.entries.len() == 1 {
+                            "request"
+                        } else {
+                            "requests"
+                        }
+                    )),
             )
             .child(
-                Button::new("console-close")
-                    .ghost()
-                    .xsmall()
-                    .label("✕")
-                    .on_click(cx.listener(|this, _, _, cx| {
+                tool(
+                    "console-clear",
+                    "icons/eraser.svg",
+                    "Clear console",
+                    &c.focus[5],
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.console.clear();
+                    cx.notify();
+                })),
+            )
+            .child(
+                tool("console-close", "icons/x.svg", close_tip, &c.focus[6]).on_click(cx.listener(
+                    |this, _, _, cx| {
                         this.console.open = false;
                         cx.notify();
-                    })),
+                    },
+                )),
             );
 
         let q = c.search.read(cx).value().trim().to_lowercase();
@@ -444,7 +621,7 @@ impl RequaraApp {
                         .border_color(border)
                         .bg(bg)
                         .child(time(&e.at))
-                        .child(div().w(px(14.)).flex_none())
+                        .child(div().w(px(16.)).flex_none())
                         .child(div().flex_1().min_w_0().text_color(color).child(text))
                         .into_any_element(),
                 );
@@ -467,27 +644,46 @@ impl RequaraApp {
             }
             let open = c.expanded.contains(&e.id);
             let id = e.id;
+            let (hover, open_bg) = (p.hover, p.hover);
+            // 25 px like the web's row (4 px padding round a 17 px line).
+            let head = h_flex()
+                .id(SharedString::from(format!("cn-{id}")))
+                .flex_none()
+                .h(px(25.))
+                .px_3()
+                .gap_3()
+                .when(open, |el| el.bg(open_bg))
+                .hover(move |el| el.bg(hover));
+            let head = match c.row_focus.get(&id) {
+                Some(h) => focus_ring_inset(head, h),
+                None => head,
+            };
             rows.push(
                 v_flex()
+                    .flex_none()
                     .border_b_1()
                     .border_color(border)
                     .child(
-                        h_flex()
-                            .id(SharedString::from(format!("cn-{id}")))
-                            .px_3()
-                            .py_1()
-                            .gap_3()
-                            .hover(|el| el.bg(t.list_hover))
-                            .child(time(&e.at))
+                        head.child(time(&e.at))
+                            .child(h_flex().w(px(16.)).flex_none().justify_center().child(icon(
+                                if open {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                },
+                                10.,
+                                muted.opacity(0.7),
+                            )))
+                            // The web's Method: mono 600 11, a 34 px column, left-aligned.
                             .child(
                                 div()
-                                    .w(px(14.))
+                                    .w(px(35.))
                                     .flex_none()
-                                    .text_size(px(9.))
-                                    .text_color(muted)
-                                    .child(if open { "▼" } else { "▶" }),
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(px(11.))
+                                    .text_color(method_color(&e.method))
+                                    .child(short_method(&e.method).to_string()),
                             )
-                            .child(method_badge(&e.method, 34.))
                             .child(div().flex_1().min_w_0().truncate().child(e.url.clone()))
                             .child(match &e.sent {
                                 Some(s) => status_tag(s.status, &s.status_text).into_any_element(),
@@ -517,7 +713,9 @@ impl RequaraApp {
                                     ),
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.console.expanded.remove(&id) {
+                                if this.console.expanded.remove(&id) {
+                                    this.console.tab_focus.remove(&id);
+                                } else {
                                     this.console.expanded.insert(id);
                                 }
                                 cx.notify();
@@ -538,16 +736,16 @@ impl RequaraApp {
             .border_t_1()
             .border_color(border)
             .font_family(MONO)
-            .text_xs()
+            // The web list's 12 px (text_xs draws smaller here).
+            .text_size(px(12.))
             .children(rows)
             .when(empty, |el| {
                 el.child(
                     div()
-                        .py_8()
+                        .py(px(24.))
                         .w_full()
                         .text_center()
-                        .font_family(t.font_family.clone())
-                        .text_sm()
+                        .text_size(px(12.))
                         .text_color(muted)
                         .child(if c.entries.is_empty() {
                             "Send a request to see its details, script logs and errors here."
@@ -557,10 +755,11 @@ impl RequaraApp {
                 )
             });
 
+        // The web's dock edge: 1 px of --rq-line.
         v_flex()
             .flex_none()
             .border_t_1()
-            .border_color(border)
+            .border_color(p.line)
             .bg(t.background)
             .child(
                 v_flex()
@@ -568,7 +767,8 @@ impl RequaraApp {
                     .child(
                         div()
                             .id("console-resize")
-                            .h(px(6.))
+                            .h(px(5.))
+                            .mt(px(-3.))
                             .flex_none()
                             .cursor_row_resize()
                             .on_mouse_down(
@@ -589,7 +789,17 @@ impl RequaraApp {
     fn render_console_details(&self, e: &Entry, cx: &Context<Self>) -> AnyElement {
         let t = cx.theme();
         let (muted, danger) = (t.muted_foreground, t.danger);
-        let wrap = || v_flex().pl(px(52.)).pr_3().pb_3().bg(t.muted.opacity(0.5));
+        let wrap = || {
+            v_flex()
+                .pl(px(52.))
+                .pr(px(12.))
+                .pb(px(8.))
+                // 12 px, as the web list (text_xs here is smaller).
+                .text_size(px(12.))
+                // The web kit's 1.5715 line height.
+                .line_height(px(12. * 1.5715))
+                .bg(pal(cx).raise)
+        };
         let Some(s) = &e.sent else {
             return wrap()
                 .pt_2()
@@ -600,9 +810,11 @@ impl RequaraApp {
         let section = |title: String| {
             div()
                 .mt_2()
-                .mb_1()
-                .font_family(t.font_family.clone())
-                .font_weight(FontWeight::SEMIBOLD)
+                .mb(px(2.))
+                .font_family(MONO)
+                // 700, not the web's 600: the SemiBold face is registered (OS/2
+                // weight 600) but GPUI's font matching draws it as Regular.
+                .font_weight(FontWeight::BOLD)
                 .text_color(muted)
                 .child(title)
         };
@@ -646,39 +858,49 @@ impl RequaraApp {
         } else {
             self.console.detail
         };
+        let p = pal(cx);
+        let handles = self.console.tab_focus.get(&e.id);
         let tab = |id: &'static str, label: String, d: Detail| {
             let on = detail == d;
-            div()
+            let hover = p.state_hover;
+            let el = div()
                 .id(SharedString::from(format!("{id}-{}", e.id)))
+                .flex_none()
                 .h(px(28.))
                 .px(px(10.))
                 .flex()
                 .items_center()
                 .rounded(px(8.))
-                .border_1()
-                .font_family(t.font_family.clone())
-                .border_color(if on {
-                    pal(cx).control_line
-                } else {
-                    transparent_black()
-                })
-                .text_color(if on { pal(cx).text } else { muted })
+                .font_family(MONO)
+                .text_size(px(13.))
+                .text_color(if on { p.text } else { p.dim })
                 .font_weight(if on {
                     FontWeight::SEMIBOLD
                 } else {
                     FontWeight::MEDIUM
                 })
-                .when(on, |el| el.bg(pal(cx).sel_chrome))
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.console.detail = d;
-                    cx.notify();
-                }))
+                .when(on, |el| el.bg(p.sel))
+                .when(!on, |el| el.hover(move |el| el.bg(hover)))
+                .child(label);
+            let i = match d {
+                Detail::Request => 0,
+                Detail::Response => 1,
+                Detail::Timing => 2,
+                Detail::Tests => 3,
+            };
+            match handles {
+                Some(h) => focus_ring(el, &h[i], t.background),
+                None => el,
+            }
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.console.detail = d;
+                cx.notify();
+            }))
         };
         let passed = s.tests.iter().filter(|t| t.pass).count();
         let tabs = h_flex()
-            .pt_2()
-            .gap_5()
+            .pb(px(9.))
+            .gap(px(4.))
             .child(tab("cd-req", "Request".into(), Detail::Request))
             .child(tab("cd-res", "Response".into(), Detail::Response))
             .child(tab("cd-time", "Timing".into(), Detail::Timing))
@@ -745,5 +967,91 @@ impl RequaraApp {
             })),
         };
         wrap().child(tabs).child(content).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{frame, open};
+    use super::{Filter, Load, MAX_ENTRIES, RequaraApp, RequestDoc};
+    use gpui_kit::{self as gpui, Keystroke, TestAppContext};
+
+    fn failed(app: &mut RequaraApp) {
+        app.console.log(
+            &RequestDoc::default(),
+            String::new(),
+            &Load::Failed("no connection".into()),
+        );
+    }
+
+    #[gpui::test]
+    fn clear_empties_the_log_and_its_row_state(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, _| {
+            failed(app);
+            failed(app);
+            app.console.toggle();
+            let id = app.console.entries[0].id;
+            app.console.expanded.insert(id);
+            assert_eq!(app.console.seen, 2);
+        });
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(!app.console.tab_focus.is_empty());
+            app.console.clear();
+            let c = &app.console;
+            assert!(c.entries.is_empty());
+            assert!(c.expanded.is_empty());
+            assert!(c.tab_focus.is_empty());
+            assert!(c.row_focus.is_empty());
+            assert_eq!(c.seen, 0);
+        });
+    }
+
+    #[gpui::test]
+    fn dropped_rows_lose_their_open_state(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, cx| {
+            failed(app);
+            let first = app.console.entries[0].id;
+            app.console.expanded.insert(first);
+            app.console
+                .tab_focus
+                .insert(first, std::array::from_fn(|_| cx.focus_handle()));
+            for _ in 0..MAX_ENTRIES {
+                failed(app);
+            }
+            let c = &app.console;
+            assert_eq!(c.entries.len(), MAX_ENTRIES);
+            assert!(!c.expanded.contains(&first));
+            assert!(!c.tab_focus.contains_key(&first));
+        });
+    }
+
+    #[gpui::test]
+    fn each_filter_segment_sets_its_filter_from_the_keyboard(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, _| app.console.toggle());
+        frame(&mut cx);
+        for (i, want) in [Filter::Network, Filter::Logs, Filter::Errors, Filter::All]
+            .into_iter()
+            .enumerate()
+        {
+            let i = [1, 2, 3, 0][i];
+            let h = app.update(&mut cx, |app, _| app.console.focus[1 + i].clone());
+            cx.update(|window, cx| window.focus(&h, cx));
+            frame(&mut cx);
+            let key = Keystroke::parse("space").unwrap();
+            cx.simulate_event(gpui::KeyDownEvent {
+                keystroke: key.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            cx.simulate_event(gpui::KeyUpEvent { keystroke: key });
+            frame(&mut cx);
+            app.update(&mut cx, |app, _| {
+                assert!(app.console.filter == want, "segment {i}")
+            });
+        }
     }
 }
