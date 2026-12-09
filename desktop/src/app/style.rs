@@ -914,6 +914,7 @@ pub fn dialog(width: f32, p: &Pal) -> Div {
 }
 
 /// The full-window layer a dialog sits on; clicking outside it calls `on_close`.
+/// Dark's scrim by default; the caller sets the theme's (`cx.theme().overlay`).
 /// Its dialog goes in a [`dialog_slot`].
 pub fn overlay(id: impl Into<ElementId>, p: &Pal) -> Stateful<Div> {
     let _ = p;
