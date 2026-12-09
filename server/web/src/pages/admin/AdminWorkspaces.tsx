@@ -48,6 +48,9 @@ export default function AdminWorkspaces() {
         columns={[
           {
             title: "Name",
+            ellipsis: true,
+            minWidth: 120,
+            tooltip: (w) => w.name,
             render: (_, w) => (
               <Space>
                 <span style={{ fontWeight: 500 }}>{w.name}</span>

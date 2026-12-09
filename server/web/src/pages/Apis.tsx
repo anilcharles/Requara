@@ -106,6 +106,9 @@ export default function Apis() {
         columns={[
           {
             title: "API",
+            ellipsis: true,
+            minWidth: 200,
+            tooltip: (a) => [a.name, a.description].filter(Boolean).join(" — "),
             render: (_, a) => (
               <div>
                 <div style={{ fontWeight: 500, color: token.colorText }}>

@@ -300,7 +300,7 @@ function Keys() {
         pagination={false}
         locale={{ emptyText: "No keys yet" }}
         columns={[
-          { title: "Name", render: (_, k) => <span style={{ fontWeight: 500, color: dead(k) ? token.colorTextQuaternary : undefined }}>{k.name}</span> },
+          { title: "Name", ellipsis: true, minWidth: 110, tooltip: (k) => k.name, render: (_, k) => <span style={{ fontWeight: 500, color: dead(k) ? token.colorTextQuaternary : undefined }}>{k.name}</span> },
           { title: "Key", width: 200, render: (_, k) => <span style={{ ...mono, fontSize: 12, color: dead(k) ? token.colorTextQuaternary : token.colorTextSecondary }}>{k.prefix}…{k.last4}</span> },
           { title: "Scopes", render: (_, k) => k.scopes.map((s) => <Tag key={s} color={dead(k) ? undefined : s === "full access" ? "warning" : undefined}>{s}</Tag>) },
           { title: "Last used", width: 120, render: (_, k) => <Typography.Text type="secondary">{k.lastUsedAt ? timeAgo(k.lastUsedAt) : "Never"}</Typography.Text> },

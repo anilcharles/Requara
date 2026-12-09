@@ -84,11 +84,11 @@ export default function Monitors() {
         locale={{ emptyText: <Empty description="No monitors yet" /> }}
         onRow={(m) => ({ onClick: () => setOpen(m), style: { cursor: "pointer" } })}
         columns={[
-          { title: "Monitor", render: (_, m) => <span style={{ fontWeight: 500 }}>{m.name}</span> },
-          { title: "Collection", dataIndex: "targetName" },
+          { title: "Monitor", ellipsis: true, minWidth: 110, tooltip: (m) => m.name, render: (_, m) => <span style={{ fontWeight: 500 }}>{m.name}</span> },
+          { title: "Collection", dataIndex: "targetName", ellipsis: true, minWidth: 80 },
           { title: "Schedule", dataIndex: "intervalMin", render: (v: number) => INTERVALS.find((i) => i.value === v)?.label ?? `Every ${v} min` },
           {
-            title: "Last run",
+            title: "Last run", ellipsis: true, minWidth: 110, tooltip: (m) => (m.lastRunAt ? `${m.lastFailed || m.lastErrors ? "Failed" : "Passed"} ${timeAgo(m.lastRunAt)}` : "Not yet"),
             render: (_, m) =>
               m.lastRunAt ? (
                 <Space size={6}>

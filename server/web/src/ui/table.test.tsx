@@ -43,4 +43,22 @@ describe("Table column widths (#467)", () => {
     expect(th.style.minWidth).toBe("140px");
     expect(th.style.width).toBe("140px");
   });
+
+  it("minWidth sets a floor without a fixed width", () => {
+    render(<Table columns={[{ title: "Name", dataIndex: "url", minWidth: 160 }]} dataSource={rows} />);
+    const th = screen.getByRole("columnheader", { name: "Name" }) as HTMLElement;
+    expect(th.style.minWidth).toBe("160px");
+    expect(th.style.width).toBe("");
+  });
+
+  it("cells stay on one line; ellipsis cells carry the full text as a title", () => {
+    const { container } = render(<Table columns={[{ title: "URL", dataIndex: "url", ellipsis: true }, { title: "N", render: () => "x", tooltip: () => "full" }]} dataSource={rows} />);
+    const [a, b] = Array.from(container.querySelectorAll("tbody td")) as HTMLElement[];
+    expect(a.style.whiteSpace).toBe("nowrap");
+    expect(a.style.textOverflow).toBe("ellipsis");
+    expect(a.title).toBe("https://example.test");
+    expect(a.classList.contains("rq-td-ellipsis")).toBe(true);
+    expect(b.style.whiteSpace).toBe("nowrap");
+    expect(b.title).toBe("full");
+  });
 });
