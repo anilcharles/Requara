@@ -986,6 +986,9 @@ pub struct RequaraApp {
     /// as measured in the last frame; when not, they show as a select.
     grants_fit: std::rc::Rc<std::cell::Cell<bool>>,
     ws_scroll: ScrollHandle,
+    /// Keyboard focus for the workspace button and the menu's "This computer" row.
+    ws_focus: FocusHandle,
+    ws_local_focus: FocusHandle,
     #[allow(dead_code)]
     shot_send: Option<String>,
     /// Screenshot mode: keep the workspace menu scrolled to its last row.
@@ -1106,6 +1109,8 @@ impl RequaraApp {
             env_spot: Spot::default(),
             grants_fit: Default::default(),
             ws_scroll: ScrollHandle::new(),
+            ws_focus: cx.focus_handle().tab_stop(true),
+            ws_local_focus: cx.focus_handle().tab_stop(true),
             shot_send: None,
             shot_menu_end: false,
             #[cfg(feature = "screenshot")]
@@ -2022,6 +2027,13 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Closes the workspace menu and gives focus back to its button.
+    fn close_ws_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        window.focus(&self.ws_focus.clone(), cx);
+        cx.notify();
+    }
+
     fn toggle_menu(&mut self, m: Menu, cx: &mut Context<Self>) {
         self.transfer.menu = None;
         self.menu = if self.menu == Some(m) { None } else { Some(m) };
@@ -2131,19 +2143,41 @@ impl RequaraApp {
             .h(px(28.))
             .child(mark_spot(&self.ws_spot))
             .child(
-                btn("workspace", Btn::Ghost, false, &p)
-                    .max_w(px(220.))
-                    .pl(px(3.))
-                    // Tighter than other buttons so "This computer" fits the 232px sidebar.
-                    .pr(px(2.))
-                    .gap(px(4.))
-                    .text_size(px(14.))
-                    .font_weight(FontWeight::EXTRA_BOLD)
-                    .text_color(p.text)
-                    .when(!signed_in, |b| b.child(laptop_icon(&p)))
-                    .child(div().truncate().child(ws_name))
-                    .child(icon(IconName::ChevronDown, 12., p.mute))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Workspace, cx))),
+                focus_ring(
+                    btn("workspace", Btn::Ghost, false, &p)
+                        .max_w(px(220.))
+                        .pl(px(3.))
+                        .pr(px(4.))
+                        // Tighter than other buttons so "This computer" fits the 232px sidebar.
+                        .when(!signed_in, |b| b.pr(px(2.)).gap(px(4.)))
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::EXTRA_BOLD)
+                        .text_color(p.text)
+                        .role(Role::Button)
+                        .when(!signed_in, |b| b.child(laptop_icon(&p)))
+                        .child(
+                            div()
+                                .debug_selector({
+                                    let n = ws_name.clone();
+                                    move || format!("ws-button:{n}")
+                                })
+                                .truncate()
+                                .child(ws_name),
+                        )
+                        .child(icon(IconName::ChevronDown, 12., p.mute)),
+                    &self.ws_focus,
+                    p.frame,
+                )
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Workspace, cx)))
+                .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                    if switch_key(e.keystroke.key.as_str()) {
+                        cx.stop_propagation();
+                        this.toggle_menu(Menu::Workspace, cx);
+                        if this.menu == Some(Menu::Workspace) {
+                            window.focus(&this.ws_local_focus.clone(), cx);
+                        }
+                    }
+                })),
             )
             .when(self.menu == Some(Menu::Workspace), |d| {
                 let check = |on: bool| {
@@ -2161,16 +2195,39 @@ impl RequaraApp {
                     .w(px(250.));
                 m = m
                     .child(
-                        menu_item("ws-local", &p)
-                            .child(check(!signed_in))
-                            .child(laptop_icon(&p))
-                            .child(div().flex_1().child("This computer"))
-                            .child(
-                                div()
-                                    .text_size(fs_sm())
-                                    .text_color(p.mute)
-                                    .child("only you"),
-                            ),
+                        focus_ring_inset(
+                            menu_item("ws-local", &p)
+                                .role(Role::MenuItem)
+                                .child(check(!signed_in))
+                                .child(laptop_icon(&p))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "ws-row:This computer".to_string())
+                                        .flex_1()
+                                        .child("This computer"),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(fs_sm())
+                                        .text_color(p.mute)
+                                        .child("only you"),
+                                ),
+                            &self.ws_local_focus,
+                        )
+                        // Signed out it is the current choice: choosing it closes the menu.
+                        .when(!signed_in, |row| {
+                            row.on_click(
+                                cx.listener(|this, _, window, cx| this.close_ws_menu(window, cx)),
+                            )
+                            .on_key_down(cx.listener(
+                                |this, e: &KeyDownEvent, window, cx| {
+                                    if switch_key(e.keystroke.key.as_str()) {
+                                        cx.stop_propagation();
+                                        this.close_ws_menu(window, cx);
+                                    }
+                                },
+                            ))
+                        }),
                     )
                     .child(menu_label("Team workspaces", &p));
                 if signed_in {
@@ -5239,6 +5296,22 @@ impl Render for RequaraApp {
                 }
                 "collection-menu" => self.transfer.menu = Some("c1".into()),
                 "workspace" => self.menu = Some(Menu::Workspace),
+                // The switcher and its "This computer" row with the keyboard focus ring.
+                "workspace-focus" | "workspace-focus-row" => {
+                    let h = if d == "workspace-focus" {
+                        self.ws_focus.clone()
+                    } else {
+                        self.menu = Some(Menu::Workspace);
+                        self.ws_local_focus.clone()
+                    };
+                    window.focus(&h, cx);
+                    // After this update: the button's own key handler takes the key.
+                    if let Ok(k) = Keystroke::parse("f13") {
+                        window.defer(cx, move |window, cx| {
+                            window.dispatch_keystroke(k, cx);
+                        });
+                    }
+                }
                 // The long workspace menu, scrolled to its last row.
                 "workspace-end" => {
                     self.menu = Some(Menu::Workspace);
@@ -7055,6 +7128,56 @@ mod tests {
             assert_eq!(switch.target, "/api/me/preferences");
             assert_eq!(switch.json()["workspaceId"], "w30");
         }
+    }
+
+    #[gpui::test]
+    fn signed_out_the_switcher_is_named_this_computer(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        frame(&mut cx);
+        assert!(
+            cx.debug_bounds("ws-button:This computer").is_some(),
+            "the closed button says \"This computer\""
+        );
+        open_workspace_menu(&app, &mut cx);
+        // The menu's first row is "This computer"; the old heading is gone.
+        let (_, first) = ws_menu(&app, 0, &mut cx);
+        let label = cx
+            .debug_bounds("ws-row:This computer")
+            .expect("the menu has a \"This computer\" row");
+        assert!(first.contains(&label.center()), "{label:?} in {first:?}");
+        assert!(cx.debug_bounds("menu-label:On this computer").is_none());
+        assert!(cx.debug_bounds("menu-label:Team workspaces").is_some());
+    }
+
+    #[gpui::test]
+    fn the_switcher_opens_and_closes_from_the_keyboard(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        frame(&mut cx);
+        cx.update(|window, cx| {
+            let h = app.read(cx).ws_focus.clone();
+            window.focus(&h, cx);
+        });
+        cx.simulate_keystrokes("enter");
+        frame(&mut cx);
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(app.menu == Some(super::Menu::Workspace));
+            assert!(
+                app.ws_local_focus.is_focused(window),
+                "focus moves into the menu"
+            );
+        });
+        // "This computer" is the current choice: Space chooses it and closes the menu.
+        cx.simulate_keystrokes("space");
+        frame(&mut cx);
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(app.menu.is_none());
+            assert!(
+                app.ws_focus.is_focused(window),
+                "focus goes back to the button"
+            );
+        });
     }
 
     #[gpui::test]

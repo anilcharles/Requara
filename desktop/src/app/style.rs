@@ -876,14 +876,17 @@ pub fn menu_item(id: impl Into<ElementId>, p: &Pal) -> Stateful<Div> {
 
 /// A menu's small grey heading (`.rq-menu-label`).
 pub fn menu_label(text: impl Into<SharedString>, p: &Pal) -> Div {
+    let text: SharedString = text.into();
+    let name = text.clone();
     div()
+        .debug_selector(move || format!("menu-label:{name}"))
         .flex_none()
         .pt(px(6.))
         .pb(px(3.))
         .px(px(8.))
         .text_size(px(11.5))
         .text_color(p.mute)
-        .child(text.into())
+        .child(text)
 }
 
 pub fn menu_sep(p: &Pal) -> Div {
@@ -1148,6 +1151,21 @@ pub fn focus_ring(el: Stateful<Div>, handle: &FocusHandle, surface: Hsla) -> Sta
     };
     el.track_focus(handle)
         .focus_visible(move |s| s.shadow(vec![shadow(focus, 4.), shadow(surface, 2.)]))
+}
+
+/// The 2px focus ring inside the control's edge, for rows in a menu, where a
+/// ring outside would touch the next row.
+pub fn focus_ring_inset(el: Stateful<Div>, handle: &FocusHandle) -> Stateful<Div> {
+    let focus: Hsla = rgb(tok().focus).into();
+    el.track_focus(handle).focus_visible(move |s| {
+        s.shadow(vec![BoxShadow {
+            color: focus,
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(2.),
+            inset: true,
+        }])
+    })
 }
 
 /// The destructive confirm button's fill (#DC2626) and its hover (#B91C1C),
