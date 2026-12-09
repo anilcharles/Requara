@@ -161,6 +161,11 @@ function Row({ label, desc, children, last }: { label: string; desc?: string; ch
   );
 }
 
+// The bundled code font is "JetBrains Mono Variable"; the rest are fonts the computer may have.
+const codeFontOptions = [{ value: "JetBrains Mono Variable", label: "JetBrains Mono" }, ...["Menlo", "SF Mono", "Fira Code", "Consolas"].map((f) => ({ value: f, label: f }))];
+// "JetBrains Mono" was a second entry for the same font; a choice saved with it shows as the one entry.
+const codeFontValue = (saved?: string) => (!saved || saved === "JetBrains Mono" ? "JetBrains Mono Variable" : saved);
+
 function Preferences() {
   const { prefs, setPrefs } = usePrefs();
   const card = { styles: { body: { padding: 0 } } };
@@ -177,7 +182,7 @@ function Preferences() {
           </Row>
           <Row label="Code font" last>
             <Space.Compact>
-              <Select value={prefs.codeFont ?? "JetBrains Mono Variable"} style={{ width: 170 }} onChange={(v) => setPrefs({ codeFont: v })} options={[{ value: "JetBrains Mono Variable", label: "Geist Mono" }, ...["JetBrains Mono", "Menlo", "SF Mono", "Fira Code", "Consolas"].map((f) => ({ value: f, label: f }))]} />
+              <Select value={codeFontValue(prefs.codeFont)} style={{ width: 170 }} onChange={(v) => setPrefs({ codeFont: v })} options={codeFontOptions} />
               <Select value={prefs.codeFontSize ?? 13} style={{ width: 80 }} onChange={(v) => setPrefs({ codeFontSize: v })} options={[12, 13, 14, 15, 16].map((n) => ({ value: n, label: `${n} px` }))} />
             </Space.Compact>
           </Row>

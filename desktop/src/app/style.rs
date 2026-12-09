@@ -1,7 +1,7 @@
 //! The web app's design system (server/web/src/ui/ui.css), for GPUI: the
-//! same colours in dark and light, Geist and Geist Mono at the same sizes,
-//! and the small pieces the web builds every screen from (rows, pill tabs,
-//! buttons, keyboard hints, menus).
+//! same colours in dark and light, Plus Jakarta Sans and JetBrains Mono at
+//! the same sizes, and the small pieces the web builds every screen from
+//! (rows, pill tabs, buttons, keyboard hints, menus).
 
 use gpui_kit::component::{ActiveTheme as _, Icon, Theme, ThemeMode, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
