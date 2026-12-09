@@ -92,7 +92,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		var uid string
 		_ = s.db.QueryRow(r.Context(), `DELETE FROM sessions WHERE id_hash = $1 RETURNING id_token, provider, user_id`, hashToken(bearer)).Scan(&idToken, &provider, &uid)
 		if uid != "" {
-			s.audit(r.Context(), r, nil, auditEntry{Action: "auth.signout", ActorKind: "user", ActorID: uid, Details: map[string]any{"client": "desktop"}})
+			s.audit(r.Context(), r, nil, auditEntry{Action: "auth.signout", ActorKind: "user", ActorID: uid, Details: map[string]any{"client": callerClient(r, nil)}})
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"logoutUrl": s.signin.LogoutURL(provider, idToken, s.cfg.FrontendURL+"/signin")})
 		return
@@ -106,7 +106,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		var uid string
 		_ = s.db.QueryRow(r.Context(), `DELETE FROM sessions WHERE id_hash = $1 RETURNING id_token, provider, user_id`, hashToken(c.Value)).Scan(&idToken, &provider, &uid)
 		if uid != "" {
-			s.audit(r.Context(), r, nil, auditEntry{Action: "auth.signout", ActorKind: "user", ActorID: uid, Details: map[string]any{"client": "web"}})
+			s.audit(r.Context(), r, nil, auditEntry{Action: "auth.signout", ActorKind: "user", ActorID: uid, Details: map[string]any{"client": callerClient(r, nil)}})
 		}
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
