@@ -785,6 +785,8 @@ impl RequaraApp {
                 .pl(px(52.))
                 .pr(px(12.))
                 .pb(px(8.))
+                // 12 px, as the web list (text_xs here is smaller).
+                .text_size(px(12.))
                 .bg(pal(cx).raise)
         };
         let Some(s) = &e.sent else {
@@ -799,6 +801,8 @@ impl RequaraApp {
                 .mt_2()
                 .mb_1()
                 .font_family(MONO)
+                // 700, not the web's 600: the SemiBold face is registered (OS/2
+                // weight 600) but GPUI's font matching draws it as Regular.
                 .font_weight(FontWeight::BOLD)
                 .text_color(muted)
                 .child(title)
