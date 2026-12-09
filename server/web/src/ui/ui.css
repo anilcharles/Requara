@@ -59,7 +59,8 @@
 }
 
 /* ----- tabs (pills) ----- */
-.rq-tabs { display: flex; align-items: center; gap: 4px; min-height: 32px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.rq-tabs { display: flex; align-items: center; gap: 4px; min-height: 32px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 4px; margin: -4px; }
+/* The 4 px padding, taken back by the margin, keeps the 4 px-outside focus ring from being clipped by the scroll box (#425). */
 .rq-tab {
   display: inline-flex;
   align-items: center;
