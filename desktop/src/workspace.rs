@@ -86,6 +86,14 @@ pub struct LocalVariable {
     pub value: String,
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// default | secret | script, as on the server. Files from before it
+    /// was kept load as "default".
+    #[serde(default = "default_kind")]
+    pub kind: String,
+}
+
+fn default_kind() -> String {
+    "default".into()
 }
 
 fn yes() -> bool {
@@ -641,13 +649,22 @@ impl Workspace {
             .context("no such environment")?;
         Ok(e.variables
             .iter()
-            .map(|v| api::Variable {
-                id: Some(v.key.clone()),
-                key: v.key.clone(),
-                value: v.value.clone(),
-                kind: "default".into(),
-                enabled: v.enabled,
-                has_value: false,
+            // As the server lists them: a secret's value isn't shown, only
+            // that it has one. Local sends still use the stored value.
+            .map(|v| {
+                let secret = v.kind == "secret";
+                api::Variable {
+                    id: Some(v.key.clone()),
+                    key: v.key.clone(),
+                    value: if secret {
+                        String::new()
+                    } else {
+                        v.value.clone()
+                    },
+                    kind: v.kind.clone(),
+                    enabled: v.enabled,
+                    has_value: secret && !v.value.is_empty(),
+                }
             })
             .collect())
     }
@@ -667,19 +684,31 @@ impl Workspace {
                 v.key = to.clone();
             }
         }
-        // Secret and script values are kept as plain values on this computer.
-        let values = p.set.iter().chain(&p.secrets).chain(&p.script);
-        let values: HashMap<&String, &String> = values.collect();
+        // Each value keeps the kind of the map it came in (secret values are
+        // stored on this computer, and listed without their value).
+        let values = (p.set.iter().map(|(k, v)| (k, (v, "default"))))
+            .chain(p.secrets.iter().map(|(k, v)| (k, (v, "secret"))))
+            .chain(p.script.iter().map(|(k, v)| (k, (v, "script"))));
+        let values: HashMap<&String, (&String, &str)> = values.collect();
         let mut keys: Vec<&String> = p.order.iter().collect();
         keys.extend(values.keys().filter(|k| !p.order.contains(k)));
         for k in keys {
-            let Some(value) = values.get(k) else { continue };
+            let Some((value, kind)) = values.get(k) else {
+                continue;
+            };
             match vars.iter_mut().find(|v| &v.key == k) {
-                Some(v) => v.value = (*value).clone(),
+                Some(v) => {
+                    // Made a secret without typing a value: it keeps the one it had.
+                    if !(*kind == "secret" && value.is_empty()) {
+                        v.value = (*value).clone();
+                    }
+                    v.kind = (*kind).to_string();
+                }
                 None => vars.push(LocalVariable {
                     key: k.clone(),
                     value: (*value).clone(),
                     enabled: true,
+                    kind: (*kind).to_string(),
                 }),
             }
         }
@@ -701,6 +730,21 @@ impl Workspace {
     }
 
     /// The selected environment's enabled variables, for a local send.
+    /// The selected environment's enabled secret values: what History masks.
+    pub fn active_secrets(&self) -> Vec<String> {
+        self.selected_environment
+            .as_deref()
+            .and_then(|id| self.environments.iter().find(|e| e.id == id))
+            .map(|e| {
+                e.variables
+                    .iter()
+                    .filter(|v| v.enabled && v.kind == "secret" && !v.value.is_empty())
+                    .map(|v| v.value.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     pub fn active_values(&self) -> HashMap<String, String> {
         self.selected_environment
             .as_deref()
@@ -889,6 +933,7 @@ mod tests {
             key: "base_url".into(),
             value: "http://127.0.0.1".into(),
             enabled: false,
+            kind: "default".into(),
         });
         ws.select_environment(Some(e));
         ws.save().unwrap();
@@ -1086,6 +1131,44 @@ mod tests {
     }
 
     #[test]
+    fn secret_variables_keep_their_kind_and_hide_their_value() {
+        let mut ws = Workspace::fresh();
+        let e = ws.create_environment("Local");
+        ws.select_environment(Some(e.clone()));
+        let mut p = VariablesPatch::default();
+        p.set.insert("base_url".into(), "https://x.test".into());
+        p.secrets.insert("token".into(), "s3cr3t-value".into());
+        let listed = ws.patch_variables(&e, &p).unwrap();
+        let token = listed.iter().find(|v| v.key == "token").unwrap();
+        assert_eq!(
+            (token.kind.as_str(), token.value.as_str(), token.has_value),
+            ("secret", "", true)
+        );
+        let base = listed.iter().find(|v| v.key == "base_url").unwrap();
+        assert_eq!(
+            (base.kind.as_str(), base.value.as_str()),
+            ("default", "https://x.test")
+        );
+        // Sends use the real value; History masks only the secret one.
+        assert_eq!(ws.active_values()["token"], "s3cr3t-value");
+        assert_eq!(ws.active_secrets(), ["s3cr3t-value"]);
+        // Saved again with the secret left blank (as the table sends a
+        // default made secret): the stored value stays.
+        let mut p = VariablesPatch::default();
+        p.secrets.insert("base_url".into(), String::new());
+        ws.patch_variables(&e, &p).unwrap();
+        assert_eq!(ws.active_values()["base_url"], "https://x.test");
+        assert_eq!(ws.active_secrets().len(), 2);
+    }
+
+    #[test]
+    fn variables_from_before_kind_load_as_default() {
+        let v: LocalVariable =
+            serde_json::from_str(r#"{"key": "a", "value": "b", "enabled": true}"#).unwrap();
+        assert_eq!(v.kind, "default");
+    }
+
+    #[test]
     fn a_fresh_install_has_an_empty_my_requests_with_the_example() {
         let ws = Workspace::load();
         assert_eq!(ws.collections.len(), 1);
@@ -1186,11 +1269,13 @@ mod tests {
                 key: "on".into(),
                 value: "1".into(),
                 enabled: true,
+                kind: "default".into(),
             },
             LocalVariable {
                 key: "off".into(),
                 value: "2".into(),
                 enabled: false,
+                kind: "default".into(),
             },
         ];
         assert!(ws.active_values().is_empty(), "none selected");

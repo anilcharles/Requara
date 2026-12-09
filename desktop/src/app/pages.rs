@@ -129,6 +129,7 @@ impl Pages {
 
 fn var_row(
     v: &Variable,
+    local: bool,
     subs: &mut Vec<Subscription>,
     window: &mut Window,
     cx: &mut Context<RequaraApp>,
@@ -138,7 +139,9 @@ fn var_row(
     let (value, placeholder) = if secret {
         (
             String::new(),
-            if keep {
+            if keep && local {
+                "•••••••••••• stored on this computer · type to replace"
+            } else if keep {
                 "•••••••••••• stored in OpenBao · type to replace"
             } else {
                 "Enter a secret value"
@@ -260,6 +263,7 @@ impl RequaraApp {
         }
         #[cfg(feature = "screenshot")]
         self.shot_env_step(window, cx);
+        let local = self.client.is_none();
         let p = &mut self.pages;
         if p.env_rows.is_none()
             && let Load::Ready(vars) = &p.env_vars
@@ -267,7 +271,7 @@ impl RequaraApp {
             p.env_subs.clear();
             let rows = vars
                 .iter()
-                .map(|v| var_row(v, &mut p.env_subs, window, cx))
+                .map(|v| var_row(v, local, &mut p.env_subs, window, cx))
                 .collect();
             p.env_rows = Some(rows);
         }
@@ -285,7 +289,7 @@ impl RequaraApp {
                 enabled: true,
                 has_value: false,
             };
-            rows.push(var_row(&blank, &mut p.env_subs, window, cx));
+            rows.push(var_row(&blank, local, &mut p.env_subs, window, cx));
         }
     }
 
@@ -587,7 +591,7 @@ impl RequaraApp {
         doc: &RequestDoc,
         env_name: &str,
         result: &Result<crate::local::LocalResponse, String>,
-        secrets: &[String],
+        secrets: &crate::history::Secrets,
     ) {
         let entry = crate::history::Entry::new(
             Some(doc.id.clone()),

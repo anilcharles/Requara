@@ -1,10 +1,11 @@
 //! History of the requests sent from this computer while signed out, kept in
 //! `history-v1.json` next to `workspace-v1.json`. Newest first, at most
 //! [`LIMIT`] entries. The URL is kept as written (`{{variables}}` not filled
-//! in). Before an entry is stored, every value of the environment's variables
-//! and every credential of the request's auth is replaced by `••••••••`
-//! wherever the response echoes it (headers, body, error), and the values of
-//! `Set-Cookie` headers are masked, so no secret is written to the file.
+//! in). Before an entry is stored, as the server's History does, the values of
+//! the environment's secret variables and every credential of the request's
+//! auth are replaced by `••••••••` wherever the response echoes them
+//! (headers, body, error), and the values of `Set-Cookie` headers are masked.
+//! Plain variables (a base URL) stay readable.
 
 use std::fs;
 use std::io::Write as _;
@@ -59,9 +60,13 @@ impl Entry {
         url: &str,
         env_name: &str,
         result: &Result<LocalResponse, String>,
-        secrets: &[String],
+        secrets: &Secrets,
     ) -> Self {
-        let mask = crate::mask::response_masker(secrets);
+        // The server's two rules: its redactor for secret variables, its
+        // response masker for what the auth holds.
+        let env = crate::mask::redactor(&secrets.env);
+        let auth = crate::mask::response_masker(&secrets.auth);
+        let mask = move |t: &str| env(&auth(t));
         let mut e = Entry {
             id: crate::workspace::new_id("lh"),
             request_id,
@@ -141,13 +146,27 @@ fn mask_cookie(v: &str) -> String {
     out
 }
 
-/// What a stored entry must not hold: the values of the variables the send
-/// used, and the credentials of its auth (after variables were filled in).
-pub fn secrets_of(
-    vars: &std::collections::HashMap<String, String>,
-    auth: &crate::local::Auth,
-) -> Vec<String> {
-    let mut out: Vec<String> = vars.values().filter(|v| !v.is_empty()).cloned().collect();
+/// What a stored entry must not hold.
+#[derive(Clone, Debug, Default)]
+pub struct Secrets {
+    /// The enabled secret variables of the environment the send used.
+    pub env: Vec<String>,
+    /// The credentials of its auth, after variables were filled in.
+    pub auth: Vec<String>,
+}
+
+/// The secrets of a send: `env` the environment's secret values, `auth` the
+/// filled-in auth. Basic auth also counts as the header it makes, as the
+/// server's (runner.go): base64 of "user:pass", and "Basic " with it.
+pub fn secrets_of(env: Vec<String>, auth: &crate::local::Auth) -> Secrets {
+    use base64::Engine as _;
+    let mut out = vec![];
+    if auth.kind == "basic" && (!auth.username.is_empty() || !auth.password.is_empty()) {
+        let b64 = base64::engine::general_purpose::STANDARD
+            .encode(format!("{}:{}", auth.username, auth.password));
+        out.push(format!("Basic {b64}"));
+        out.push(b64);
+    }
     if let Ok(serde_json::Value::Object(m)) = serde_json::to_value(auth) {
         for key in [
             "token",
@@ -166,7 +185,7 @@ pub fn secrets_of(
             }
         }
     }
-    out
+    Secrets { env, auth: out }
 }
 
 /// At most `max` bytes of `s`, cut at a character boundary.
@@ -271,7 +290,7 @@ mod tests {
             "{{base_url}}/get",
             "Local",
             &ok("hi"),
-            &[],
+            &Secrets::default(),
         );
         assert_eq!(e.url, "{{base_url}}/get");
         let item = e.item();
@@ -281,7 +300,14 @@ mod tests {
 
     #[test]
     fn a_failed_send_keeps_the_error() {
-        let e = Entry::new(None, "GET", "http://x", "", &Err("no route".into()), &[]);
+        let e = Entry::new(
+            None,
+            "GET",
+            "http://x",
+            "",
+            &Err("no route".into()),
+            &Secrets::default(),
+        );
         assert_eq!(e.item().status, 0);
         assert_eq!(e.response().unwrap_err(), "no route");
     }
@@ -296,7 +322,7 @@ mod tests {
                 &format!("http://x/{i}"),
                 "",
                 &ok(""),
-                &[],
+                &Secrets::default(),
             ));
         }
         assert_eq!(h.entries.len(), LIMIT);
@@ -306,7 +332,7 @@ mod tests {
     #[test]
     fn long_bodies_are_cut_on_a_character() {
         let body = "é".repeat(BODY_LIMIT);
-        let e = Entry::new(None, "GET", "http://x", "", &ok(&body), &[]);
+        let e = Entry::new(None, "GET", "http://x", "", &ok(&body), &Secrets::default());
         assert!(e.body.len() <= BODY_LIMIT);
         assert!(e.body.chars().all(|c| c == 'é'));
     }
@@ -315,7 +341,14 @@ mod tests {
     fn round_trips_and_leaves_no_temp_file() {
         let dir = tempfile::tempdir().unwrap();
         let mut h = History::default();
-        h.push(Entry::new(None, "POST", "http://x", "", &ok("b"), &[]));
+        h.push(Entry::new(
+            None,
+            "POST",
+            "http://x",
+            "",
+            &ok("b"),
+            &Secrets::default(),
+        ));
         h.save_to(dir.path()).unwrap();
         let back = History::load_from(dir.path());
         assert_eq!(back.entries, h.entries);
@@ -327,20 +360,17 @@ mod tests {
     }
 
     #[test]
-    fn echoed_variable_values_cookies_and_auth_are_never_stored() {
-        let vars = std::collections::HashMap::from([
-            ("token".to_string(), "s3cr3t-token-value".to_string()),
-            ("base_url".to_string(), "https://httpbin.org".to_string()),
-        ]);
+    fn echoed_secrets_cookies_and_auth_are_never_stored() {
         let auth = crate::local::Auth {
             kind: "basic".into(),
             username: "ada".into(),
             password: "pa55word".into(),
             ..Default::default()
         };
-        let secrets = secrets_of(&vars, &auth);
-        // httpbin's /anything echoes the request back.
-        let echoed = r#"{"headers": {"Authorization": "Bearer s3cr3t-token-value"}, "url": "https://httpbin.org/anything", "pw": "pa55word"}"#;
+        // Only the secret variable; base_url is a plain one.
+        let secrets = secrets_of(vec!["s3cr3t-token-value".into()], &auth);
+        // httpbin's /anything echoes the request back, the Basic header included.
+        let echoed = r#"{"headers": {"Authorization": "Bearer s3cr3t-token-value", "X-Basic": "Basic YWRhOnBhNTV3b3Jk"}, "url": "https://httpbin.org/anything", "pw": "pa55word"}"#;
         let res = Ok(LocalResponse {
             status: 200,
             status_text: "OK".into(),
@@ -364,14 +394,20 @@ mod tests {
             &secrets,
         );
         let stored = serde_json::to_string(&e).unwrap();
-        for secret in ["s3cr3t-token-value", "pa55word", "abc123def"] {
+        for secret in [
+            "s3cr3t-token-value",
+            "pa55word",
+            "abc123def",
+            "YWRhOnBhNTV3b3Jk",
+        ] {
             assert!(!stored.contains(secret), "{secret} was stored: {stored}");
         }
+        // A plain variable's value stays readable.
+        assert!(e.body.contains("https://httpbin.org/anything"));
         assert_eq!(
             e.headers[0].1,
             format!("sid={}; Path=/; HttpOnly", crate::mask::MASK)
         );
-        assert!(e.body.contains(crate::mask::MASK));
         // The URL is kept as written.
         assert_eq!(e.url, "{{base_url}}/anything");
         let failed = Entry::new(

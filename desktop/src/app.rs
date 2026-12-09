@@ -1603,10 +1603,17 @@ impl RequaraApp {
                 } else {
                     String::new()
                 };
-                // What History must not store: the variable values and the
-                // filled-in auth's credentials.
+                // What History must not store: the secret variables' values
+                // and the filled-in auth's credentials.
                 let filled = workspace::fill_request(&doc, &vars);
-                let secrets = crate::history::secrets_of(&vars, &filled.auth);
+                let secrets = crate::history::secrets_of(
+                    if signed_out {
+                        self.ws.active_secrets()
+                    } else {
+                        vec![]
+                    },
+                    &filled.auth,
+                );
                 cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_executor()
@@ -5966,11 +5973,13 @@ mod tests {
                 key: "base_url".into(),
                 value: server.url.clone(),
                 enabled: true,
+                kind: "default".into(),
             },
             crate::workspace::LocalVariable {
                 key: "who".into(),
                 value: "nobody".into(),
                 enabled: false,
+                kind: "default".into(),
             },
         ];
         ws.save().unwrap();
