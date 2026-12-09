@@ -65,6 +65,9 @@ export default function AdminUsers() {
                   columns={[
                     {
                       title: "Name",
+                      ellipsis: true,
+                      minWidth: 140,
+                      tooltip: (u) => [u.name, u.email].filter(Boolean).join(" · "),
                       render: (_, u) => (
                         <Space>
                           <Avatar size="small" style={{ fontSize: 11 }}>
@@ -81,7 +84,7 @@ export default function AdminUsers() {
                     {
                       title: "Status",
                       render: (_, u) => (
-                        <Space size={4} wrap>
+                        <Space size={4}>
                           {u.isAdmin && <Tag color="purple">Admin</Tag>}
                           {u.disabledAt ? <Tag color="error">Deactivated</Tag> : <Tag color="success">Active</Tag>}
                           {u.directoryActive !== null && <Tag>{u.directoryActive ? "SCIM" : "SCIM: deactivated"}</Tag>}

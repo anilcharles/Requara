@@ -129,6 +129,9 @@ export default function AdminAudit() {
           },
           {
             title: "Event",
+            ellipsis: true,
+            minWidth: 160,
+            tooltip: (e) => [e.actorLabel, VERB[e.action] ?? e.action, e.targetLabel].filter(Boolean).join(" "),
             render: (_, e) => (
               <span>
                 <strong>{e.actorLabel || (e.actorKind === "anonymous" ? "Someone" : e.actorKind)}</strong>
