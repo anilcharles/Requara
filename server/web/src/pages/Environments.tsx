@@ -4,6 +4,7 @@ import { Alert, App, Button, Card, Checkbox, Empty, Input, Modal, Select, Space,
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ApiError, get, patch, post, type Variable } from "../api";
+import { ColorSwatches, defaultEnvColor } from "../ui/swatches";
 import { Dot, mono, PageHeader } from "../components/bits";
 import { useEnvironments, useMe } from "../shell/session";
 import { isEmptyPatch, type Row, variablesPatch } from "./variablesPatch";
@@ -180,21 +181,47 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
 
 function NewEnv({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: string) => void }) {
   const [name, setName] = useState("");
+  const [error, setError] = useState("");
+  const envs = useEnvironments();
+  const [color, setColor] = useState(() => defaultEnvColor(envs.data?.items ?? []));
+  const [picked, setPicked] = useState(false);
   const qc = useQueryClient();
-  const { message } = App.useApp();
+  // Each time the dialog opens, start again from the first colour no environment uses yet.
+  useEffect(() => {
+    if (open) {
+      setPicked(false);
+      setError("");
+    }
+  }, [open]);
+  // Follow the list (it may load after the dialog opens) until the person picks a colour.
+  useEffect(() => {
+    if (open && !picked) setColor(defaultEnvColor(envs.data?.items ?? []));
+  }, [open, picked, envs.data]);
+  const pickColor = (hex: string) => {
+    setPicked(true);
+    setColor(hex);
+  };
   const create = useMutation({
-    mutationFn: () => post<{ id: string }>("/api/environments", { name, color: "#3D8BFF" }),
+    mutationFn: () => post<{ id: string }>("/api/environments", { name, color }),
     onSuccess: ({ id }) => {
       qc.invalidateQueries({ queryKey: ["environments"] });
       setName("");
       onClose();
       onCreated(id);
     },
-    onError: (e: Error) => message.error(e.message),
+    onError: (e: Error) => setError(e.message),
   });
+  const submit = () => name.trim() && !create.isPending && create.mutate();
   return (
-    <Modal open={open} title="New environment" okText="Create" okButtonProps={{ disabled: !name.trim() }} onOk={() => create.mutate()} confirmLoading={create.isPending} onCancel={onClose} destroyOnHidden>
-      <Input autoFocus placeholder="QA" value={name} onChange={(e) => setName(e.target.value)} onPressEnter={() => name.trim() && create.mutate()} style={{ marginTop: 12 }} />
+    <Modal open={open} title="New environment" okText="Create" width={420} okButtonProps={{ disabled: !name.trim() }} onOk={submit} confirmLoading={create.isPending} onCancel={onClose} destroyOnHidden>
+      <div onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).getAttribute("role") === "radio") submit(); }}>
+        <label className="rq-label" htmlFor="new-env-name" style={{ display: "block" }}>Name</label>
+        <Input id="new-env-name" autoFocus placeholder="QA" value={name} onChange={(e) => setName(e.target.value)} onPressEnter={submit} aria-invalid={!!error || undefined} aria-describedby={error ? "new-env-err" : undefined} style={{ height: 28 }} />
+        {error && <div id="new-env-err" role="alert" style={{ marginTop: 6, fontSize: 12, lineHeight: "16px", color: "var(--rq-err)" }}>{error}</div>}
+        <div style={{ marginTop: 14 }}>
+          <ColorSwatches label="Color" value={color} onChange={pickColor} />
+        </div>
+      </div>
     </Modal>
   );
 }
