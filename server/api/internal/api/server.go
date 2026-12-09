@@ -496,6 +496,15 @@ func mcpAction(method, path string, p *Principal) (action, targetType, id string
 			return "member.left", "user", parts[1], false
 		}
 		return "member.removed", "user", parts[1], false
+	case parts[0] == "admin" && len(parts) == 5 && parts[1] == "workspaces" && parts[3] == "members":
+		// adminSetMember and adminRemoveMember (#545). The admin handler
+		// writes member.removed even when admins remove themselves.
+		switch method {
+		case http.MethodPut:
+			return "member.role_set", "user", parts[4], false
+		case http.MethodDelete:
+			return "member.removed", "user", parts[4], false
+		}
 	case parts[0] == "cookies" && method == http.MethodDelete:
 		return "cookies.deleted", "cookie", "", false
 	case parts[0] == "oauth2" && len(parts) == 2:
