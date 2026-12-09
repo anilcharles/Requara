@@ -401,7 +401,7 @@ function SearchInput({ onSearch, ...rest }: InputProps & { onSearch?: (v: string
 }
 export const Input = Object.assign(InputBase, { Password, TextArea, Search: SearchInput });
 
-export function InputNumber({ value, onChange, min, max, step = 1, addonAfter, placeholder, style, disabled }: { value?: number | null; onChange?: (v: number | null) => void; min?: number; max?: number; step?: number; addonAfter?: ReactNode; placeholder?: string; style?: CSSProperties; disabled?: boolean }) {
+export function InputNumber({ value, onChange, min, max, step = 1, addonAfter, placeholder, style, disabled, readOnly }: { value?: number | null; onChange?: (v: number | null) => void; min?: number; max?: number; step?: number; addonAfter?: ReactNode; placeholder?: string; style?: CSSProperties; disabled?: boolean; readOnly?: boolean }) {
   return (
     <InputBase
       type="number"
@@ -411,6 +411,7 @@ export function InputNumber({ value, onChange, min, max, step = 1, addonAfter, p
       step={step}
       placeholder={placeholder}
       disabled={disabled}
+      readOnly={readOnly}
       addonAfter={addonAfter}
       style={style}
       onChange={(e) => {

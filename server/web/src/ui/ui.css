@@ -325,10 +325,10 @@ a { color: var(--rq-var); }
 .rq-affix--err { border-color: var(--rq-err) !important; }
 .rq-affix-side { display: inline-flex; align-items: center; color: var(--rq-mute); }
 .rq-addon-wrap { display: inline-flex; align-items: stretch; width: 100%; }
-.rq-addon-wrap > .rq-affix, .rq-addon-wrap > .rq-input { border-radius: 0; }
+.rq-addon-wrap > .rq-affix, .rq-addon-wrap > .rq-input { border-radius: 0; min-width: 0; }
 .rq-addon-wrap > :first-child { border-top-left-radius: 7px; border-bottom-left-radius: 7px; }
 .rq-addon-wrap > :last-child { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
-.rq-addon { display: inline-flex; align-items: center; padding: 0 10px; color: var(--rq-mute); background: var(--rq-raise); border: 1px solid var(--rq-line2); margin: 0 -1px; font-size: 12px; white-space: nowrap; }
+.rq-addon { display: inline-flex; flex: none; align-items: center; padding: 0 10px; color: var(--rq-mute); background: var(--rq-raise); border: 1px solid var(--rq-line2); margin: 0 -1px; font-size: 12px; white-space: nowrap; }
 .rq-textarea {
   width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--rq-line2); background: var(--rq-raise);
   color: var(--rq-text); font: inherit; line-height: 1.5; outline: none; resize: vertical;
@@ -670,4 +670,16 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
   .rq-menu,
   .rq-menu[role="menu"] { transition: none; }
   html { scroll-behavior: auto; }
+}
+
+/* Request Settings rows (#420, design/proposals/2026-12-08-request-settings-narrow.md):
+   the timeout and proxy fields drop under their label when the request pane is under 480 px. */
+.rq-set-pane { container-type: inline-size; width: 100%; }
+.rq-set-field { flex: none; }
+.rq-set-field--timeout { width: 160px; }
+.rq-set-field--proxy { width: 280px; }
+@container (max-width: 479px) {
+  .rq-set-row--field { flex-direction: column; align-items: stretch !important; gap: 8px !important; }
+  .rq-set-field--timeout { width: 160px; max-width: 100%; }
+  .rq-set-field--proxy { width: 100%; }
 }
