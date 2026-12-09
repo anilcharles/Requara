@@ -986,6 +986,9 @@ pub struct RequaraApp {
     /// as measured in the last frame; when not, they show as a select.
     grants_fit: std::rc::Rc<std::cell::Cell<bool>>,
     ws_scroll: ScrollHandle,
+    /// Keyboard focus for the workspace button and the menu's "This computer" row.
+    ws_focus: FocusHandle,
+    ws_local_focus: FocusHandle,
     #[allow(dead_code)]
     shot_send: Option<String>,
     /// Screenshot mode: keep the workspace menu scrolled to its last row.
@@ -1106,6 +1109,8 @@ impl RequaraApp {
             env_spot: Spot::default(),
             grants_fit: Default::default(),
             ws_scroll: ScrollHandle::new(),
+            ws_focus: cx.focus_handle().tab_stop(true),
+            ws_local_focus: cx.focus_handle(),
             shot_send: None,
             shot_menu_end: false,
             #[cfg(feature = "screenshot")]
@@ -2022,6 +2027,13 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Closes the workspace menu and gives focus back to its button.
+    fn close_ws_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = None;
+        window.focus(&self.ws_focus.clone(), cx);
+        cx.notify();
+    }
+
     fn toggle_menu(&mut self, m: Menu, cx: &mut Context<Self>) {
         self.transfer.menu = None;
         self.menu = if self.menu == Some(m) { None } else { Some(m) };
@@ -2112,7 +2124,7 @@ impl RequaraApp {
         let ws_name = match self.current_workspace() {
             Some(w) => w.name.clone(),
             None if signed_in => "Workspace".into(),
-            None => "My requests".into(),
+            None => "This computer".into(),
         };
         let workspaces: Vec<Workspace> = self
             .me
@@ -2131,16 +2143,44 @@ impl RequaraApp {
             .h(px(28.))
             .child(mark_spot(&self.ws_spot))
             .child(
-                btn("workspace", Btn::Ghost, false, &p)
-                    .max_w(px(220.))
-                    .pl(px(3.))
-                    .pr(px(4.))
-                    .text_size(px(14.))
-                    .font_weight(FontWeight::EXTRA_BOLD)
-                    .text_color(p.text)
-                    .child(div().truncate().child(ws_name))
-                    .child(icon(IconName::ChevronDown, 12., p.mute))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Workspace, cx))),
+                focus_ring(
+                    btn("workspace", Btn::Ghost, false, &p)
+                        .max_w(px(220.))
+                        .pl(px(3.))
+                        .pr(px(4.))
+                        // Tighter than other buttons so "This computer" fits the 232px sidebar.
+                        .when(!signed_in, |b| b.pr(px(2.)).gap(px(4.)))
+                        .text_size(px(14.))
+                        .font_weight(FontWeight::EXTRA_BOLD)
+                        .text_color(p.text)
+                        .role(Role::Button)
+                        .when(!signed_in, |b| b.child(laptop_icon(&p)))
+                        .child(
+                            div()
+                                .debug_selector({
+                                    let n = ws_name.clone();
+                                    move || format!("ws-button:{n}")
+                                })
+                                .truncate()
+                                .child(ws_name),
+                        )
+                        .child(icon(IconName::ChevronDown, 12., p.mute)),
+                    &self.ws_focus,
+                    p.frame,
+                )
+                // GPUI turns Enter/Space on the focused button into a click on key-up,
+                // so the keyboard goes through here too and closes the menu as it opens it.
+                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                    this.toggle_menu(Menu::Workspace, cx);
+                    // From the keyboard, signed out, focus moves onto "This computer".
+                    // Signed in that row does nothing, so focus stays on the button.
+                    if matches!(e, ClickEvent::Keyboard(_))
+                        && !signed_in
+                        && this.menu == Some(Menu::Workspace)
+                    {
+                        window.focus(&this.ws_local_focus.clone(), cx);
+                    }
+                })),
             )
             .when(self.menu == Some(Menu::Workspace), |d| {
                 let check = |on: bool| {
@@ -2157,17 +2197,41 @@ impl RequaraApp {
                     .left_0()
                     .w(px(250.));
                 m = m
-                    .child(menu_label("On this computer", &p))
                     .child(
-                        menu_item("ws-local", &p)
-                            .child(check(!signed_in))
-                            .child(div().flex_1().child("My requests"))
-                            .child(
-                                div()
-                                    .text_size(fs_sm())
-                                    .text_color(p.mute)
-                                    .child("only you"),
-                            ),
+                        focus_ring_inset(
+                            menu_item("ws-local", &p)
+                                .role(Role::MenuItem)
+                                .child(check(!signed_in))
+                                .child(laptop_icon(&p))
+                                .child(
+                                    div()
+                                        .debug_selector(|| "ws-row:This computer".to_string())
+                                        .flex_1()
+                                        .child("This computer"),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(fs_sm())
+                                        .text_color(p.mute)
+                                        .child("only you"),
+                                ),
+                            // A Tab stop only signed out, where choosing it does something.
+                            &self.ws_local_focus.clone().tab_stop(!signed_in),
+                        )
+                        // Signed out it is the current choice: choosing it closes the menu.
+                        .when(!signed_in, |row| {
+                            row.on_click(
+                                cx.listener(|this, _, window, cx| this.close_ws_menu(window, cx)),
+                            )
+                            .on_key_down(cx.listener(
+                                |this, e: &KeyDownEvent, window, cx| {
+                                    if switch_key(e.keystroke.key.as_str()) {
+                                        cx.stop_propagation();
+                                        this.close_ws_menu(window, cx);
+                                    }
+                                },
+                            ))
+                        }),
                     )
                     .child(menu_label("Team workspaces", &p));
                 if signed_in {
@@ -5236,6 +5300,24 @@ impl Render for RequaraApp {
                 }
                 "collection-menu" => self.transfer.menu = Some("c1".into()),
                 "workspace" => self.menu = Some(Menu::Workspace),
+                // The switcher and its "This computer" row with the keyboard focus ring.
+                "workspace-focus" | "workspace-focus-row" => {
+                    let h = if d == "workspace-focus" {
+                        self.ws_focus.clone()
+                    } else {
+                        self.menu = Some(Menu::Workspace);
+                        self.ws_local_focus.clone()
+                    };
+                    window.focus(&h, cx);
+                    // After this update, once the menu is drawn: a key press no
+                    // binding uses puts the window in keyboard mode, as Tab would,
+                    // so the focus ring shows.
+                    if let Ok(k) = Keystroke::parse("f13") {
+                        window.defer(cx, move |window, cx| {
+                            window.dispatch_keystroke(k, cx);
+                        });
+                    }
+                }
                 // The long workspace menu, scrolled to its last row.
                 "workspace-end" => {
                     self.menu = Some(Menu::Workspace);
@@ -6969,8 +7051,8 @@ mod tests {
         (app, cx)
     }
 
-    /// Where the workspace menu's panel is, and its row `ix` (0 and 2 are the
-    /// two headings, 1 is "My requests", 3 the first team workspace).
+    /// Where the workspace menu's panel is, and its row `ix` (0 is "This
+    /// computer", 1 the "Team workspaces" heading, 2 the first team workspace).
     fn ws_menu(
         app: &Entity<RequaraApp>,
         ix: usize,
@@ -7009,9 +7091,9 @@ mod tests {
             let server = workspaces_server(30);
             let (app, mut cx) = open_signed_in(&server, (w, h), cx);
             let button = open_workspace_menu(&app, &mut cx);
-            // Row 32 is the 30th team workspace, the last row.
-            let (panel, first) = ws_menu(&app, 1, &mut cx);
-            let (_, last) = ws_menu(&app, 32, &mut cx);
+            // Row 31 is the 30th team workspace, the last row.
+            let (panel, first) = ws_menu(&app, 0, &mut cx);
+            let (_, last) = ws_menu(&app, 31, &mut cx);
 
             // Below its button and inside the window, with the web's 8px margin.
             assert!(panel.top() >= button.bottom(), "{panel:?} {button:?}");
@@ -7034,7 +7116,7 @@ mod tests {
                 ..Default::default()
             });
             frame(&mut cx);
-            let (panel, last) = ws_menu(&app, 32, &mut cx);
+            let (panel, last) = ws_menu(&app, 31, &mut cx);
             assert!(
                 last.top() >= panel.top() && last.bottom() <= panel.bottom(),
                 "{last:?} in {panel:?}"
@@ -7055,15 +7137,134 @@ mod tests {
     }
 
     #[gpui::test]
+    fn signed_out_the_switcher_is_named_this_computer(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        frame(&mut cx);
+        assert!(
+            cx.debug_bounds("ws-button:This computer").is_some(),
+            "the closed button says \"This computer\""
+        );
+        open_workspace_menu(&app, &mut cx);
+        // The menu's first row is "This computer"; the old heading is gone.
+        let (_, first) = ws_menu(&app, 0, &mut cx);
+        let label = cx
+            .debug_bounds("ws-row:This computer")
+            .expect("the menu has a \"This computer\" row");
+        assert!(first.contains(&label.center()), "{label:?} in {first:?}");
+        assert!(cx.debug_bounds("menu-label:On this computer").is_none());
+        assert!(cx.debug_bounds("menu-label:Team workspaces").is_some());
+    }
+
+    /// Presses and releases `key`: GPUI makes a click out of Enter/Space only
+    /// on the key-up, which `simulate_keystrokes` doesn't send.
+    fn press(key: &'static str, cx: &mut VisualTestContext) {
+        cx.simulate_keystrokes(key);
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap(),
+        });
+        frame(cx);
+    }
+
+    fn focus_ws_button(app: &Entity<RequaraApp>, cx: &mut VisualTestContext) {
+        cx.update(|window, cx| {
+            let h = app.read(cx).ws_focus.clone();
+            window.focus(&h, cx);
+        });
+        frame(cx);
+    }
+
+    #[gpui::test]
+    fn the_switcher_opens_and_closes_from_the_keyboard(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        frame(&mut cx);
+        focus_ws_button(&app, &mut cx);
+        press("enter", &mut cx);
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(app.menu == Some(super::Menu::Workspace));
+            assert!(
+                app.ws_local_focus.is_focused(window),
+                "focus moves into the menu"
+            );
+        });
+        // "This computer" is the current choice: Space chooses it and closes the menu.
+        press("space", &mut cx);
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(app.menu.is_none());
+            assert!(
+                app.ws_focus.is_focused(window),
+                "focus goes back to the button"
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn enter_on_the_switcher_closes_an_open_menu(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        frame(&mut cx);
+        let button = open_workspace_menu(&app, &mut cx);
+        // A mouse click opens the menu and focuses the button, without moving focus.
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(
+                app.ws_focus.is_focused(window),
+                "the click focuses the button"
+            );
+            assert!(!app.ws_local_focus.is_focused(window));
+        });
+        for key in ["enter", "space"] {
+            focus_ws_button(&app, &mut cx);
+            press(key, &mut cx);
+            app.update(&mut cx, |app, _| {
+                assert!(app.menu.is_none(), "{key} closes the menu")
+            });
+            // And a click opens it again.
+            cx.simulate_click(button.center(), gpui::Modifiers::default());
+            frame(&mut cx);
+            app.update(&mut cx, |app, _| {
+                assert!(
+                    app.menu == Some(super::Menu::Workspace),
+                    "a click reopens it"
+                )
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn signed_in_enter_keeps_focus_on_the_switcher(cx: &mut TestAppContext) {
+        let server = workspaces_server(2);
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
+        focus_ws_button(&app, &mut cx);
+        press("enter", &mut cx);
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(app.menu == Some(super::Menu::Workspace));
+            assert!(
+                app.ws_focus.is_focused(window),
+                "\"This computer\" does nothing signed in: focus stays on the button"
+            );
+        });
+        // Nor is the row a Tab stop.
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.update(|window, cx| {
+            assert!(!app.read(cx).ws_local_focus.is_focused(window));
+        });
+        focus_ws_button(&app, &mut cx);
+        press("enter", &mut cx);
+        app.update(&mut cx, |app, _| assert!(app.menu.is_none()));
+    }
+
+    #[gpui::test]
     fn a_short_workspace_menu_is_as_tall_as_its_rows_and_does_not_scroll(cx: &mut TestAppContext) {
         let server = workspaces_server(2);
         let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
         let button = open_workspace_menu(&app, &mut cx);
-        let (panel, first) = ws_menu(&app, 1, &mut cx);
-        // Row 4 is the second team workspace, the last row.
-        let (_, last) = ws_menu(&app, 4, &mut cx);
+        let (panel, first) = ws_menu(&app, 0, &mut cx);
+        // Row 3 is the second team workspace, the last row.
+        let (_, last) = ws_menu(&app, 3, &mut cx);
         assert!(panel.top() >= button.bottom());
-        // Three 30px rows, two headings and the panel's padding: nowhere near the window's edge.
+        // Three 30px rows, a heading and the panel's padding: nowhere near the window's edge.
         assert!(panel.size.height < gpui::px(160.), "{panel:?}");
         assert!(first.top() >= panel.top() && last.bottom() <= panel.bottom());
         app.update(&mut cx, |app, _| {
