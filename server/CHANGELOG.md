@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.1.6-beta.2](https://github.com/anilcharles/Requara/compare/server-v0.1.6-beta.1...server-v0.1.6-beta.2) (2026-12-09)
+
+
+### Features
+
+* **web:** MCP access switch and setup panel in Settings ([#387](https://github.com/anilcharles/Requara/issues/387)) ([09f2ba6](https://github.com/anilcharles/Requara/commit/09f2ba691af1a0c471249e7b258234a3bb6b61f9))
+* **web:** pick a colour for a new environment ([#567](https://github.com/anilcharles/Requara/issues/567)) ([5676cd3](https://github.com/anilcharles/Requara/commit/5676cd3b2c28d6ec019a60ea700f75d7e19ebeff))
+
+
+### Bug Fixes
+
+* **server:** audit clearing your own history as history.cleared ([#524](https://github.com/anilcharles/Requara/issues/524)) ([fab8b8b](https://github.com/anilcharles/Requara/commit/fab8b8bdc8625e382bfcadace35c89d6ed444584)), closes [#507](https://github.com/anilcharles/Requara/issues/507)
+* **server:** audit writes to environments, mocks, monitors and APIs ([#470](https://github.com/anilcharles/Requara/issues/470)) ([f08ac10](https://github.com/anilcharles/Requara/commit/f08ac10386f049a80cf8ad1495e3216e36a7e03e))
+* **server:** concurrent sends no longer lose collection variable changes ([#402](https://github.com/anilcharles/Requara/issues/402)) ([817681a](https://github.com/anilcharles/Requara/commit/817681a194739bc8d9e1f4f584a8e4f65b9dbed0))
+* **server:** creating a monitor honours enabled: false ([#400](https://github.com/anilcharles/Requara/issues/400)) ([63df7ab](https://github.com/anilcharles/Requara/commit/63df7ab0828157aa0441a7dc8e5678feff938337))
+* **server:** give the self-host bundle its own compose project name ([#503](https://github.com/anilcharles/Requara/issues/503)) ([9928062](https://github.com/anilcharles/Requara/commit/99280624d3d7f91270f77261b4bb327683a58ac9))
+* **server:** keep {{variables}} unescaped when a cURL import has a query ([#587](https://github.com/anilcharles/Requara/issues/587)) ([eb4de91](https://github.com/anilcharles/Requara/commit/eb4de91f34f0188d11b48e66c71516580f5e947d)), closes [#571](https://github.com/anilcharles/Requara/issues/571)
+* **server:** keep a {{variable}} URL as is when importing cURL ([#572](https://github.com/anilcharles/Requara/issues/572)) ([0f9e272](https://github.com/anilcharles/Requara/commit/0f9e27243f6c692e69a5b6e793e427aa732293cd))
+* **server:** keep the typed order of new variables in one PATCH ([#423](https://github.com/anilcharles/Requara/issues/423)) ([58b5ae2](https://github.com/anilcharles/Requara/commit/58b5ae2c7cdfaae0be48441a637f9ecd2a3f71e1)), closes [#412](https://github.com/anilcharles/Requara/issues/412)
+* **server:** make API key scopes independent, keeping existing keys' access ([#529](https://github.com/anilcharles/Requara/issues/529)) ([1a793bf](https://github.com/anilcharles/Requara/commit/1a793bf5b5d4f131f533a8cd0b23597523b6ba3e))
+* **server:** mask a Basic auth credential echoed back by the endpoint ([#416](https://github.com/anilcharles/Requara/issues/416)) ([97c7bf3](https://github.com/anilcharles/Requara/commit/97c7bf32ff829a4ac09c3cecd9f3d14780555628))
+* **server:** name failed MCP audit rows as the handlers do ([#543](https://github.com/anilcharles/Requara/issues/543)) ([5b6ea04](https://github.com/anilcharles/Requara/commit/5b6ea04512ad40d9a5948473308be699487e643f)), closes [#523](https://github.com/anilcharles/Requara/issues/523)
+* **server:** one audit row per MCP write, and always audit MCP sends and runs ([#522](https://github.com/anilcharles/Requara/issues/522)) ([06cfa62](https://github.com/anilcharles/Requara/commit/06cfa62d5e3487c711a6e0197df2d91d6614bc8a))
+* **web:** build the browser engine before npm run dev when it is missing ([#472](https://github.com/anilcharles/Requara/issues/472)) ([cf63b08](https://github.com/anilcharles/Requara/commit/cf63b0826b813fd4b03cca70deaacacc4668a185)), closes [#448](https://github.com/anilcharles/Requara/issues/448)
+* **web:** Cancel stops a send in My workspace ([#475](https://github.com/anilcharles/Requara/issues/475)) ([e940780](https://github.com/anilcharles/Requara/commit/e940780fb4d6ea2edc047f98d084b8261e313ca7))
+* **web:** History table follows the table spec ([#506](https://github.com/anilcharles/Requara/issues/506)) ([7029ad2](https://github.com/anilcharles/Requara/commit/7029ad24f493e2fe7c97ee810e54da1c8a9742b2)), closes [#465](https://github.com/anilcharles/Requara/issues/465)
+* **web:** honour onCell colSpan in the kit Table so History day headers span the row ([#464](https://github.com/anilcharles/Requara/issues/464)) ([d561712](https://github.com/anilcharles/Requara/commit/d561712748e17e201fadf11445cd45eca7bb3275)), closes [#434](https://github.com/anilcharles/Requara/issues/434)
+* **web:** keep dialogs centred while they open ([#471](https://github.com/anilcharles/Requara/issues/471)) ([c7af73a](https://github.com/anilcharles/Requara/commit/c7af73a1808d243e87fdde123e54ed7132a7c89b))
+* **web:** keep the /monitors row actions in view at 1440 and 1024 px ([#468](https://github.com/anilcharles/Requara/issues/468)) ([1615a1c](https://github.com/anilcharles/Requara/commit/1615a1c470e6f75e4ade24485c54e3f1469399aa)), closes [#443](https://github.com/anilcharles/Requara/issues/443)
+* **web:** keep the admin drawer's sign-in table columns fixed ([#532](https://github.com/anilcharles/Requara/issues/532)) ([8162c50](https://github.com/anilcharles/Requara/commit/8162c509d079b1b9215f2b8b6fcddd00e46605b1))
+* **web:** keep the mock server dialog's number fields inside the dialog ([#585](https://github.com/anilcharles/Requara/issues/585)) ([e32cc70](https://github.com/anilcharles/Requara/commit/e32cc70e87d3bee964e5e7d4b319e88b312a3fe5)), closes [#561](https://github.com/anilcharles/Requara/issues/561)
+* **web:** keep the request Settings switches inside a narrow request pane ([#390](https://github.com/anilcharles/Requara/issues/390)) ([2c26bc0](https://github.com/anilcharles/Requara/commit/2c26bc000b6289bbbad2ae539a73f7f9b29a204c))
+* **web:** keep the tab focus ring whole inside the scrolling tab strip ([#591](https://github.com/anilcharles/Requara/issues/591)) ([6d6bc0c](https://github.com/anilcharles/Requara/commit/6d6bc0cbb308e36f8af3b6b5e6ff3521620b2652))
+* **web:** offer runs:write in the MCP access card, off by default ([#549](https://github.com/anilcharles/Requara/issues/549)) ([9ead9a0](https://github.com/anilcharles/Requara/commit/9ead9a01fa974f05e65bb9e2fa77ec31e2c83d87))
+* **web:** save environment variables with PATCH so edits by others aren't lost ([#419](https://github.com/anilcharles/Requara/issues/419)) ([1f519dc](https://github.com/anilcharles/Requara/commit/1f519dc2c01cc99521b69d16e5021585ef075296))
+* **web:** show not found and empty states for environments ([#533](https://github.com/anilcharles/Requara/issues/533)) ([99a23f1](https://github.com/anilcharles/Requara/commit/99a23f13ab23b5662a31446e19d917ce02d53fa6))
+* **web:** show that a narrow tab strip scrolls, and keep the selected tab in view ([#424](https://github.com/anilcharles/Requara/issues/424)) ([792c07c](https://github.com/anilcharles/Requara/commit/792c07cc962a47596cf7ba41fd900a453970d5b5))
+* **web:** sign back in by itself after a server outage in My workspace ([#479](https://github.com/anilcharles/Requara/issues/479)) ([20124e8](https://github.com/anilcharles/Requara/commit/20124e83f7097f8f15b68f659993b99af22106c7))
+* **web:** sign-in dialog starts on the first option, kit focus ring on close ([#502](https://github.com/anilcharles/Requara/issues/502)) ([2e838e1](https://github.com/anilcharles/Requara/commit/2e838e15893ae3feac005d14511c25691d452b84))
+* **web:** stack the request Settings timeout and proxy under their labels in a narrow pane ([#560](https://github.com/anilcharles/Requara/issues/560)) ([2c987b6](https://github.com/anilcharles/Requara/commit/2c987b67c166eb9220c16a523254a7cffff6290a))
+* **web:** the History drawer shows the response body ([#500](https://github.com/anilcharles/Requara/issues/500)) ([adb63e5](https://github.com/anilcharles/Requara/commit/adb63e515a31f38047b7a4e9df594b90dfd7c3f6))
+* **web:** wait 150 ms before showing send progress ([#505](https://github.com/anilcharles/Requara/issues/505)) ([edc7b25](https://github.com/anilcharles/Requara/commit/edc7b25aa7e6d44613f26ca79853328a985cfb50))
+
 ## [0.1.6-beta.1](https://github.com/anilcharles/Requara/compare/server-v0.1.5...server-v0.1.6-beta.1) (2026-12-07)
 
 
