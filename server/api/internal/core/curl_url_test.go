@@ -45,6 +45,11 @@ func TestCurlVariableURLQuery(t *testing.T) {
 		{`curl '{{b}}/x?a=%20b'`, "{{b}}/x", []kv{{"a", " b"}}},
 		{`curl '{{b}}/x?a=1&a=2'`, "{{b}}/x", []kv{{"a", "1"}, {"a", "2"}}},
 		{`curl '{{a}}{{b}}/x'`, "{{a}}{{b}}/x", nil},
+		{`curl 'https://api.example.com/users/{{p}}/x?a=1'`, "https://api.example.com/users/{{p}}/x", []kv{{"a", "1"}}},
+		{`curl '{{base}}/x?a=1'`, "{{base}}/x", []kv{{"a", "1"}}},
+		{`curl 'https://example.com/x?a=1&b=2'`, "https://example.com/x", []kv{{"a", "1"}, {"b", "2"}}},
+		{`curl 'https://example.com/x?token={{v}}'`, "https://example.com/x", []kv{{"token", "{{v}}"}}},
+		{`curl 'https://example.com/{{p}}?a=1#sec'`, "https://example.com/{{p}}#sec", []kv{{"a", "1"}}},
 	}
 	for _, c := range cases {
 		r, err := ParseCurl(c.cmd)

@@ -163,33 +163,25 @@ func ParseCurl(cmd string) (*Request, error) {
 		return nil, errors.New("the curl command has no URL")
 	}
 	// A URL that starts with a {{variable}} gets its scheme from the variable,
-	// so leave it alone, and split its query by hand: url.Parse would escape
-	// the braces.
-	if strings.HasPrefix(r.URL, "{{") {
-		rest, frag, hasFrag := strings.Cut(r.URL, "#")
-		if base, query, ok := strings.Cut(rest, "?"); ok {
-			r.URL = base
-			if hasFrag {
-				r.URL += "#" + frag
-			}
-			for _, pair := range strings.Split(query, "&") {
-				if pair == "" {
-					continue
-				}
-				k, v, _ := strings.Cut(pair, "=")
-				r.Params = append(r.Params, runner.KV{Key: unescapeOrRaw(k), Value: unescapeOrRaw(v), Enabled: true})
-			}
-		}
-	} else if !strings.Contains(r.URL, "://") {
+	// so leave it alone.
+	if !strings.HasPrefix(r.URL, "{{") && !strings.Contains(r.URL, "://") {
 		r.URL = "http://" + r.URL
 	}
-	if u, err := url.Parse(r.URL); err == nil && u.RawQuery != "" && !strings.HasPrefix(r.URL, "{{") {
-		for _, pair := range strings.Split(u.RawQuery, "&") {
+	// Split the query into params by hand, cutting the raw string: rebuilding
+	// the URL with url.URL.String would escape {{variables}} in the path.
+	rest, frag, hasFrag := strings.Cut(r.URL, "#")
+	if base, query, ok := strings.Cut(rest, "?"); ok {
+		r.URL = base
+		if hasFrag {
+			r.URL += "#" + frag
+		}
+		for _, pair := range strings.Split(query, "&") {
+			if pair == "" {
+				continue
+			}
 			k, v, _ := strings.Cut(pair, "=")
 			r.Params = append(r.Params, runner.KV{Key: unescapeOrRaw(k), Value: unescapeOrRaw(v), Enabled: true})
 		}
-		u.RawQuery = ""
-		r.URL = u.String()
 	}
 	body := strings.Join(data, "&")
 	switch {
