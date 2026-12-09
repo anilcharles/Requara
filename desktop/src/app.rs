@@ -142,6 +142,22 @@ pub fn init_zoom(cx: &mut App) {
 struct MainApp(WeakEntity<RequaraApp>);
 impl Global for MainApp {}
 
+/// The window's red close button (#568): the same path as ⌘Q. The window
+/// never closes by itself: once nothing is left to decide, the quit ends
+/// the app; with a team tab to decide, the unsaved-changes strip shows.
+pub fn on_close_request(cx: &mut App) -> bool {
+    if crate::writes::returning() {
+        return false;
+    }
+    match cx.try_global::<MainApp>().and_then(|m| m.0.upgrade()) {
+        Some(app) => {
+            app.update(cx, |app, cx| app.quit(cx));
+            false
+        }
+        None => true,
+    }
+}
+
 /// Quit: through the window's save-or-ask path ([`RequaraApp::quit`]), never
 /// straight out. Not while Return to stable runs: it restarts the app itself.
 fn on_quit(cx: &mut App) {
@@ -5298,6 +5314,24 @@ impl Render for RequaraApp {
                 "import" | "import-curl" | "import-file" | "import-error" => {
                     self.shot_import(&d, window, cx)
                 }
+                // The red close button with an edited team tab (#568): once the
+                // tab from REQUARA_SHOT_OPEN has loaded, edit its URL and close.
+                "close-window" => {
+                    match self.editors.iter().position(|e| e.origin == Origin::Team) {
+                        Some(i) => {
+                            let url = self.editors[i].url.clone();
+                            url.update(cx, |s, cx| {
+                                let v = format!("{}?edited=1", s.value());
+                                s.set_value(v, window, cx)
+                            });
+                            // What `on_close_request` runs (it can't from in here:
+                            // this view is already being updated).
+                            self.quit(cx);
+                        }
+                        // Not loaded yet: try again on the next frame.
+                        None => self.shot_dialog = Some(d),
+                    }
+                }
                 "collection-menu" => self.transfer.menu = Some("c1".into()),
                 "workspace" => self.menu = Some(Menu::Workspace),
                 // The switcher and its "This computer" row with the keyboard focus ring.
@@ -6930,6 +6964,44 @@ mod tests {
             app.close_tab("r1", true, cx);
             assert!(!app.quit_requested);
         });
+    }
+
+    #[gpui::test]
+    fn the_close_button_with_a_dirty_team_tab_asks_first(cx: &mut TestAppContext) {
+        let server = team_server();
+        let (app, mut cx) = open_team(&server, cx);
+        let name = app.update(&mut cx, |app, _| app.editors[1].name.clone());
+        set(&name, "List all users", &mut cx);
+        app.update(&mut cx, |app, _| app.active = 0);
+        frame(&mut cx);
+        let closes = cx.update(|_, cx| super::on_close_request(cx));
+        frame(&mut cx);
+        assert!(!closes, "the window stays open");
+        app.update(&mut cx, |app, cx| {
+            assert!(app.quitting && !app.quit_requested);
+            assert_eq!(app.confirm_close.as_deref(), Some("r1"));
+            assert_eq!(app.active, 1, "the edited tab is brought to the front");
+            // Discard: nothing edited is left, so the app ends.
+            app.close_tab("r1", true, cx);
+            assert!(app.quit_requested);
+        });
+    }
+
+    #[gpui::test]
+    fn the_close_button_saves_local_edits_and_ends_the_app(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let id = app.ws.requests().next().unwrap().id.clone();
+                app.open_local(&id, window, cx);
+            })
+        });
+        let url = app.update(&mut cx, |app, _| app.editors[app.active].url.clone());
+        set(&url, "https://saved-on-close.test", &mut cx);
+        frame(&mut cx);
+        cx.update(|_, cx| super::on_close_request(cx));
+        app.update(&mut cx, |app, _| assert!(app.quit_requested));
+        assert_eq!(saved_requests()[0].url, "https://saved-on-close.test");
     }
 
     #[gpui::test]
