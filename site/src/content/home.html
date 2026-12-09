@@ -111,7 +111,7 @@
         <p style="margin-top:12px"><a href="%BASE%docs/#d-console">Console and timeline</a></p></div>
       <dl class="side rv"><dt>Open</dt><dd><span class="mono">⌘⌥C</span> on macOS · <span class="mono">Ctrl Alt C</span> elsewhere</dd><dt>Filters</dt><dd>All · Network · Logs · Errors</dd><dt>Details</dt><dd>Request · Response · Timing · Tests</dd></dl>
       <figure class="rv cons-fig">
-        <div class="cons" role="img" aria-label="The Console with four requests. The Create user request is open on its Timing tab: DNS lookup, TCP connect, TLS handshake, request sent, waiting and content download, 331 ms in total.">
+        <div class="cons" role="img" aria-label="The Console with three requests and a failed test. The Create user request is open on its Timing tab: socket wait, DNS lookup, TCP connect, TLS handshake, request sent, waiting (TTFB) and content download, 331 ms in total.">
           <div class="cons-h"><b>Console</b><span class="cons-q">Search URLs, status codes and logs</span><span class="cons-seg"><i class="on">All</i><i>Network</i><i>Logs</i><i>Errors</i></span><span class="cons-n">3 requests this session</span><span class="cons-clr">Clear</span></div>
           <div class="cr"><span class="ct">20:21:04.118</span><span class="cc">▸</span><span class="cm m-get">GET</span><span class="cu">https://postman-echo.com/get?limit=20</span><span class="cs ok">200 OK</span><span class="cd">282 ms</span><span class="cz">191 B</span></div>
           <div class="cr open"><span class="ct">20:21:04.552</span><span class="cc">▾</span><span class="cm m-post">POST</span><span class="cu">https://postman-echo.com/post</span><span class="cs ok">200 OK</span><span class="cd">331 ms</span><span class="cz">672 B</span></div>
