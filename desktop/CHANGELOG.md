@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.6-beta.3](https://github.com/anilcharles/Requara/compare/desktop-v0.1.6-beta.2...desktop-v0.1.6-beta.3) (2026-12-09)
+
+
+### Bug Fixes
+
+* **desktop:** a beta copy offers newer betas ([#602](https://github.com/anilcharles/Requara/issues/602)) ([6f4935a](https://github.com/anilcharles/Requara/commit/6f4935a368a617d651d7d7249cd7a10ff656bfd6)), closes [#599](https://github.com/anilcharles/Requara/issues/599)
+* **desktop:** re-sign updates only with this team's identity, with a timeout ([#606](https://github.com/anilcharles/Requara/issues/606)) ([082e7b7](https://github.com/anilcharles/Requara/commit/082e7b7eb264ca74f236578e4ad6714d39a91712))
+* **desktop:** update pill stays inside the sidebar at every zoom ([#604](https://github.com/anilcharles/Requara/issues/604)) ([4d4df03](https://github.com/anilcharles/Requara/commit/4d4df03adae4196d433600bbae29f3eab548e482))
+
 ## [0.1.6-beta.2](https://github.com/anilcharles/Requara/compare/desktop-v0.1.6-beta.1...desktop-v0.1.6-beta.2) (2026-12-09)
 
 
