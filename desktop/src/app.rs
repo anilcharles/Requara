@@ -1603,15 +1603,19 @@ impl RequaraApp {
                 } else {
                     String::new()
                 };
+                // What History must not store: the variable values and the
+                // filled-in auth's credentials.
+                let filled = workspace::fill_request(&doc, &vars);
+                let secrets = crate::history::secrets_of(&vars, &filled.auth);
                 cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_executor()
-                        .spawn(async move { local::send(&workspace::fill_request(&doc, &vars)) })
+                        .spawn(async move { local::send(&filled) })
                         .await;
                     let _ = this.update(cx, |this, cx| {
                         let result = result.map_err(|err| format!("{err:#}"));
                         if signed_out {
-                            this.remember_send(&sent, &env_name, &result);
+                            this.remember_send(&sent, &env_name, &result, &secrets);
                         }
                         if let Some(e) = this.editors.iter_mut().find(|e| e.id == id) {
                             e.result = match result {
@@ -4143,6 +4147,7 @@ impl RequaraApp {
             let url_flag = e.url_focused.clone();
             div()
                 .id("url-view")
+                .debug_selector(|| "url-view".to_string())
                 .w_full()
                 .px(px(12.))
                 .cursor_text()
@@ -5659,6 +5664,60 @@ mod tests {
 
     fn dirty(app: &Entity<RequaraApp>, cx: &mut VisualTestContext) -> bool {
         app.update(cx, |app, cx| app.editor().unwrap().is_dirty(cx))
+    }
+
+    #[gpui::test]
+    fn a_click_on_the_url_edits_it_again_after_it_lost_focus(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let id = app.ws.requests().next().unwrap().id.clone();
+                app.open_local(&id, window, cx);
+            })
+        });
+        frame(&mut cx);
+        // Not focused: the coloured view is drawn, not the input.
+        app.update(&mut cx, |app, _| {
+            assert!(!app.editors[app.active].url_focused.get())
+        });
+        let view = cx.debug_bounds("url-view").expect("the URL view is drawn");
+        cx.simulate_click(view.center(), gpui::Modifiers::default());
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(
+                app.editors[app.active].url_focused.get(),
+                "the input is shown"
+            );
+        });
+        assert!(
+            cx.debug_bounds("url-view").is_none(),
+            "the view gave way to the input"
+        );
+    }
+
+    #[gpui::test]
+    fn renaming_an_open_local_request_keeps_its_tab_saved(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let id = app.update(&mut cx, |app, _| {
+            app.ws.requests().next().unwrap().id.clone()
+        });
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.open_local(&id, window, cx);
+                app.ask_local_name(
+                    super::local_ws::NameTarget::RenameRequest(id.clone()),
+                    window,
+                    cx,
+                );
+            })
+        });
+        let name = app.update(&mut cx, |app, _| app.local.name.clone());
+        set(&name, "Renamed", &mut cx);
+        cx.update(|window, cx| app.update(cx, |app, cx| app.submit_local_name(window, cx)));
+        frame(&mut cx);
+        assert!(!dirty(&app, &mut cx), "a saved rename isn't an edit");
+        assert_eq!(draft(&app, &mut cx).name, "Renamed");
+        assert_eq!(saved_requests()[0].name, "Renamed");
     }
 
     fn users() -> RequestDoc {

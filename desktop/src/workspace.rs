@@ -691,7 +691,6 @@ impl Workspace {
         self.variables(env)
     }
 
-    /// The selected environment's enabled variables, for a local send.
     /// The name of the selected environment, if one is selected.
     pub fn active_name(&self) -> Option<String> {
         let id = self.selected_environment.as_deref()?;
@@ -701,6 +700,7 @@ impl Workspace {
             .map(|e| e.name.clone())
     }
 
+    /// The selected environment's enabled variables, for a local send.
     pub fn active_values(&self) -> HashMap<String, String> {
         self.selected_environment
             .as_deref()

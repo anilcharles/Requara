@@ -587,6 +587,7 @@ impl RequaraApp {
         doc: &RequestDoc,
         env_name: &str,
         result: &Result<crate::local::LocalResponse, String>,
+        secrets: &[String],
     ) {
         let entry = crate::history::Entry::new(
             Some(doc.id.clone()),
@@ -594,6 +595,7 @@ impl RequaraApp {
             &doc.url,
             env_name,
             result,
+            secrets,
         );
         self.sent.push(entry);
         if let Err(e) = self.sent.save() {
@@ -717,7 +719,7 @@ impl RequaraApp {
                         .text_sm()
                         .text_color(muted)
                         .child(if self.client.is_none() {
-                            "Requests you send appear here."
+                            "Nothing sent yet. Requests you send show up here."
                         } else {
                             "Nothing sent yet. Requests you send through your organization's server show up here."
                         })
@@ -834,7 +836,7 @@ impl RequaraApp {
                 page_header(
                     "History",
                     if self.client.is_none() {
-                        "Requests you sent from this computer. URLs are kept as written, so variable values aren't stored."
+                        "Requests you sent from this computer. Secrets are redacted."
                     } else {
                         "Requests you sent from this workspace. Secrets are redacted before they're stored."
                     },
