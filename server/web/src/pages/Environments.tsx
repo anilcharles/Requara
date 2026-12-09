@@ -184,15 +184,23 @@ function NewEnv({ open, onClose, onCreated }: { open: boolean; onClose: () => vo
   const [error, setError] = useState("");
   const envs = useEnvironments();
   const [color, setColor] = useState(() => defaultEnvColor(envs.data?.items ?? []));
+  const [picked, setPicked] = useState(false);
   const qc = useQueryClient();
-  // Each time the dialog opens, start from the first colour no environment uses yet.
+  // Each time the dialog opens, start again from the first colour no environment uses yet.
   useEffect(() => {
     if (open) {
-      setColor(defaultEnvColor(envs.data?.items ?? []));
+      setPicked(false);
       setError("");
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  // Follow the list (it may load after the dialog opens) until the person picks a colour.
+  useEffect(() => {
+    if (open && !picked) setColor(defaultEnvColor(envs.data?.items ?? []));
+  }, [open, picked, envs.data]);
+  const pickColor = (hex: string) => {
+    setPicked(true);
+    setColor(hex);
+  };
   const create = useMutation({
     mutationFn: () => post<{ id: string }>("/api/environments", { name, color }),
     onSuccess: ({ id }) => {
@@ -211,7 +219,7 @@ function NewEnv({ open, onClose, onCreated }: { open: boolean; onClose: () => vo
         <Input id="new-env-name" autoFocus placeholder="QA" value={name} onChange={(e) => setName(e.target.value)} onPressEnter={submit} aria-invalid={!!error || undefined} aria-describedby={error ? "new-env-err" : undefined} />
         {error && <div id="new-env-err" role="alert" style={{ marginTop: 6, fontSize: 12, lineHeight: "16px", color: "var(--rq-err)" }}>{error}</div>}
         <div style={{ marginTop: 14 }}>
-          <ColorSwatches label="Color" value={color} onChange={setColor} />
+          <ColorSwatches label="Color" value={color} onChange={pickColor} />
         </div>
       </div>
     </Modal>
