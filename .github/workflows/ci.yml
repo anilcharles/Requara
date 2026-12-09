@@ -8,7 +8,7 @@ name: CI
 #                    ├─ Server web UI ──────────────┼─ Docker image ── Docker image (api), (web)
 #                    │   ├─ Web end-to-end (Playwright: the built UI in Chromium and Firefox)
 #                    │   └─ Web end-to-end, signed in (e2e/stack against a server, both browsers)
-#                    ├─ Script tests (dev/ and desktop/ shell script tests)
+#                    ├─ Script tests (dev/ shell script tests)
 #   Secret scan ─────┼──────────────────────────────┘
 #                    ├─ Desktop (macOS)
 #                    └─ Helm chart (lint, install into a kind cluster,
@@ -300,6 +300,17 @@ jobs:
       - name: Browsers (Chromium and Firefox, with their system libraries)
         working-directory: server/web
         run: npx playwright install --with-deps chromium firefox
+      # The end-to-end server starts a dev OpenBao with the `bao` command. The
+      # version is the one the Docker images and the Helm chart use (2.4), and
+      # the download is checked against the checksum published with the release.
+      - name: OpenBao (the `bao` command)
+        run: |
+          version=2.4.4
+          curl -sSfL -o "$RUNNER_TEMP/bao.tar.gz" "https://github.com/openbao/openbao/releases/download/v${version}/bao_${version}_Linux_x86_64.tar.gz"
+          echo "a02f6e3e710616ae2687592a65bcbd72989500686d505bbd35ec5402b2847923  $RUNNER_TEMP/bao.tar.gz" | sha256sum -c -
+          tar xzf "$RUNNER_TEMP/bao.tar.gz" -C "$RUNNER_TEMP" bao
+          sudo install -m 0755 "$RUNNER_TEMP/bao" /usr/local/bin/bao
+          bao version
       - name: Build the engine and the UI
         working-directory: server/web
         run: npm run core && npm run build
@@ -351,7 +362,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: ./dev/scripts/e2e-server-test.sh
-      - run: ./desktop/scripts/install-local.test.sh
 
   image:
     name: Docker image
@@ -472,6 +482,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: { workspaces: desktop }
       # Uses the runner's installed Rust (rustup, with clippy and rustfmt).
+      # The install script's test checks macOS processes, so it runs here, not on Linux.
+      - run: ./scripts/install-local.test.sh
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
