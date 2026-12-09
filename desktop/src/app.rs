@@ -1110,7 +1110,7 @@ impl RequaraApp {
             grants_fit: Default::default(),
             ws_scroll: ScrollHandle::new(),
             ws_focus: cx.focus_handle().tab_stop(true),
-            ws_local_focus: cx.focus_handle().tab_stop(true),
+            ws_local_focus: cx.focus_handle(),
             shot_send: None,
             shot_menu_end: false,
             #[cfg(feature = "screenshot")]
@@ -2168,14 +2168,17 @@ impl RequaraApp {
                     &self.ws_focus,
                     p.frame,
                 )
-                .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Workspace, cx)))
-                .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                    if switch_key(e.keystroke.key.as_str()) {
-                        cx.stop_propagation();
-                        this.toggle_menu(Menu::Workspace, cx);
-                        if this.menu == Some(Menu::Workspace) {
-                            window.focus(&this.ws_local_focus.clone(), cx);
-                        }
+                // GPUI turns Enter/Space on the focused button into a click on key-up,
+                // so the keyboard goes through here too and closes the menu as it opens it.
+                .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
+                    this.toggle_menu(Menu::Workspace, cx);
+                    // From the keyboard, signed out, focus moves onto "This computer".
+                    // Signed in that row does nothing, so focus stays on the button.
+                    if matches!(e, ClickEvent::Keyboard(_))
+                        && !signed_in
+                        && this.menu == Some(Menu::Workspace)
+                    {
+                        window.focus(&this.ws_local_focus.clone(), cx);
                     }
                 })),
             )
@@ -2212,7 +2215,8 @@ impl RequaraApp {
                                         .text_color(p.mute)
                                         .child("only you"),
                                 ),
-                            &self.ws_local_focus,
+                            // A Tab stop only signed out, where choosing it does something.
+                            &self.ws_local_focus.clone().tab_stop(!signed_in),
                         )
                         // Signed out it is the current choice: choosing it closes the menu.
                         .when(!signed_in, |row| {
@@ -7149,16 +7153,30 @@ mod tests {
         assert!(cx.debug_bounds("menu-label:Team workspaces").is_some());
     }
 
-    #[gpui::test]
-    fn the_switcher_opens_and_closes_from_the_keyboard(cx: &mut TestAppContext) {
-        let (app, mut cx) = open(vec![users()], cx);
-        frame(&mut cx);
+    /// Presses and releases `key`: GPUI makes a click out of Enter/Space only
+    /// on the key-up, which `simulate_keystrokes` doesn't send.
+    fn press(key: &'static str, cx: &mut VisualTestContext) {
+        cx.simulate_keystrokes(key);
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse(key).unwrap(),
+        });
+        frame(cx);
+    }
+
+    fn focus_ws_button(app: &Entity<RequaraApp>, cx: &mut VisualTestContext) {
         cx.update(|window, cx| {
             let h = app.read(cx).ws_focus.clone();
             window.focus(&h, cx);
         });
-        cx.simulate_keystrokes("enter");
+        frame(cx);
+    }
+
+    #[gpui::test]
+    fn the_switcher_opens_and_closes_from_the_keyboard(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
         frame(&mut cx);
+        focus_ws_button(&app, &mut cx);
+        press("enter", &mut cx);
         cx.update(|window, cx| {
             let app = app.read(cx);
             assert!(app.menu == Some(super::Menu::Workspace));
@@ -7168,8 +7186,7 @@ mod tests {
             );
         });
         // "This computer" is the current choice: Space chooses it and closes the menu.
-        cx.simulate_keystrokes("space");
-        frame(&mut cx);
+        press("space", &mut cx);
         cx.update(|window, cx| {
             let app = app.read(cx);
             assert!(app.menu.is_none());
@@ -7178,6 +7195,62 @@ mod tests {
                 "focus goes back to the button"
             );
         });
+    }
+
+    #[gpui::test]
+    fn enter_on_the_switcher_closes_an_open_menu(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        frame(&mut cx);
+        let button = open_workspace_menu(&app, &mut cx);
+        // A mouse click opens the menu and focuses the button, without moving focus.
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(
+                app.ws_focus.is_focused(window),
+                "the click focuses the button"
+            );
+            assert!(!app.ws_local_focus.is_focused(window));
+        });
+        for key in ["enter", "space"] {
+            focus_ws_button(&app, &mut cx);
+            press(key, &mut cx);
+            app.update(&mut cx, |app, _| {
+                assert!(app.menu.is_none(), "{key} closes the menu")
+            });
+            // And a click opens it again.
+            cx.simulate_click(button.center(), gpui::Modifiers::default());
+            frame(&mut cx);
+            app.update(&mut cx, |app, _| {
+                assert!(
+                    app.menu == Some(super::Menu::Workspace),
+                    "a click reopens it"
+                )
+            });
+        }
+    }
+
+    #[gpui::test]
+    fn signed_in_enter_keeps_focus_on_the_switcher(cx: &mut TestAppContext) {
+        let server = workspaces_server(2);
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
+        focus_ws_button(&app, &mut cx);
+        press("enter", &mut cx);
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(app.menu == Some(super::Menu::Workspace));
+            assert!(
+                app.ws_focus.is_focused(window),
+                "\"This computer\" does nothing signed in: focus stays on the button"
+            );
+        });
+        // Nor is the row a Tab stop.
+        cx.update(|window, cx| window.focus_next(cx));
+        cx.update(|window, cx| {
+            assert!(!app.read(cx).ws_local_focus.is_focused(window));
+        });
+        focus_ws_button(&app, &mut cx);
+        press("enter", &mut cx);
+        app.update(&mut cx, |app, _| assert!(app.menu.is_none()));
     }
 
     #[gpui::test]
