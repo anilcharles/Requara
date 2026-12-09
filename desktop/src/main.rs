@@ -189,13 +189,14 @@ fn recover_return() {
 
 /// Whether this is a screenshot run (only builds with the feature have them).
 fn screenshot_run() -> bool {
-    cfg!(feature = "screenshot") && std::env::var_os("REQUARA_SHOT").is_some()
+    settings::screenshot_run()
 }
 
 /// One copy of Requara at a time: a second one would read and write the data
 /// folder while the first returns to stable. `Err` when another copy is open
-/// (its process id, when known). A screenshot run shows sample data and
-/// takes no lock, so it never touches the real folder.
+/// (its process id, when known). A screenshot run takes no lock: its data
+/// folder is a throwaway one of its own (`settings::config_dir`), so it
+/// never touches the real folder.
 fn claim_instance() -> Result<Option<backup::Instance>, Option<u32>> {
     if screenshot_run() {
         return Ok(None);
