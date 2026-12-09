@@ -44,7 +44,8 @@ if(dnav){
   goOld();addEventListener('hashchange',goOld);
   const ind=document.createElement('i');ind.className='dind';dnav.prepend(ind);
   const moveInd=a=>{if(!a||!a.offsetHeight){ind.style.height='0';return}ind.style.height=a.offsetHeight+'px';ind.style.transform='translateY('+a.offsetTop+'px)'};
-  requestAnimationFrame(()=>{const c=$('.dnav a[aria-current]');moveInd(c);const d=$('.dnav');if(c&&d.scrollHeight>d.clientHeight){const cr=c.getBoundingClientRect(),dr=d.getBoundingClientRect(),vb=Math.min(dr.bottom,innerHeight);if(cr.bottom>vb)d.scrollTop+=cr.bottom-vb+dr.height/3}});
+  const showCur=()=>{const c=$('.dnav a[aria-current]');moveInd(c);const d=$('.dnav');if(c&&d.scrollHeight>d.clientHeight){const cr=c.getBoundingClientRect(),vb=Math.min(d.getBoundingClientRect().bottom,innerHeight)-16;if(cr.bottom>vb)d.scrollTop+=cr.bottom-vb}};
+  requestAnimationFrame(showCur);document.fonts?.ready.then(showCur);
   const idx=new Map(JSON.parse($('#dindex').textContent));const links=[...dnav.querySelectorAll('a')];
   $('#dsearch').addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.value){e.preventDefault();e.target.value='';e.target.dispatchEvent(new Event('input'))}});
   $('#dsearch').addEventListener('input',e=>{const q=e.target.value.trim().toLowerCase();
