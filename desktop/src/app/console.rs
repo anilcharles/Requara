@@ -314,8 +314,8 @@ impl RequaraApp {
                             div()
                                 .px_1p5()
                                 .rounded_full()
-                                .bg(rgb(tok().err))
-                                .text_color(white())
+                                .bg(rgb(tok().accent))
+                                .text_color(rgb(tok().on_accent))
                                 .text_size(px(10.))
                                 .child(unseen.to_string()),
                         )
