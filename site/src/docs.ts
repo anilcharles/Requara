@@ -17,6 +17,9 @@ export interface Topic { id: string; slug: string; nav: string; title: string; g
 const strip = (h: string) => h.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/\s+/g, ' ').trim();
 const kebab = (t: string) => strip(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
+// The side notes shown under "On this page" on every Docs page.
+export const NOTES = (() => { const i = raw.indexOf('<div class="dside">'); return i < 0 ? '' : raw.slice(i + '<div class="dside">'.length, raw.indexOf('</div>\n    </div>', i)).trim(); })();
+
 export function topics(base: string): Topic[] {
   const href = (id: string) => base + 'docs/' + (SLUGS[id] ? SLUGS[id] + '/' : '');
   // nav: groups and labels

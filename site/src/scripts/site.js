@@ -44,8 +44,9 @@ if(dnav){
   goOld();addEventListener('hashchange',goOld);
   const ind=document.createElement('i');ind.className='dind';dnav.prepend(ind);
   const moveInd=a=>{if(!a||!a.offsetHeight){ind.style.height='0';return}ind.style.height=a.offsetHeight+'px';ind.style.transform='translateY('+a.offsetTop+'px)'};
-  requestAnimationFrame(()=>moveInd($('.dnav a[aria-current]')));
+  requestAnimationFrame(()=>{const c=$('.dnav a[aria-current]');moveInd(c);const d=$('.dnav');if(c&&d.scrollHeight>d.clientHeight){const cr=c.getBoundingClientRect(),dr=d.getBoundingClientRect(),vb=Math.min(dr.bottom,innerHeight);if(cr.bottom>vb)d.scrollTop+=cr.bottom-vb+dr.height/3}});
   const idx=new Map(JSON.parse($('#dindex').textContent));const links=[...dnav.querySelectorAll('a')];
+  $('#dsearch').addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.value){e.preventDefault();e.target.value='';e.target.dispatchEvent(new Event('input'))}});
   $('#dsearch').addEventListener('input',e=>{const q=e.target.value.trim().toLowerCase();
     if(q){$('.dnav').classList.add('open');$('#dtoggle').setAttribute('aria-expanded','true');$('#dtoggle').lastChild.textContent='−'}
     links.forEach(a=>a.hidden=!!q&&!(a.textContent.toLowerCase().includes(q)||(idx.get(a.getAttribute('href'))||'').includes(q)));
