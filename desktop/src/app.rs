@@ -931,6 +931,8 @@ pub struct RequaraApp {
     opening: Option<String>,
     /// A dirty team tab the person asked to close.
     confirm_close: Option<String>,
+    /// ⌘Q is waiting on the unsaved-changes strip; quits once every tab is decided.
+    quitting: bool,
     filter: Entity<InputState>,
     /// Whether the Collections filter row is shown (the funnel icon or "/").
     filter_open: bool,
@@ -1062,6 +1064,7 @@ impl RequaraApp {
             pending_open: vec![],
             opening: None,
             confirm_close: None,
+            quitting: false,
             filter,
             filter_open: false,
             tree_open: HashMap::new(),
@@ -1662,6 +1665,48 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// ⌘Q: local edits are saved (as closing their tab does); each team tab
+    /// with edits asks first, with the same strip as closing it. Quits once
+    /// nothing is left to decide.
+    fn quit(&mut self, cx: &mut Context<Self>) {
+        // Not while Return to stable runs: it restarts the app itself.
+        if crate::writes::returning() {
+            return;
+        }
+        let local: Vec<RequestDoc> = self
+            .editors
+            .iter()
+            .filter(|e| e.origin == Origin::Local && e.is_dirty(cx))
+            .map(|e| e.to_doc(cx))
+            .collect();
+        if !local.is_empty() {
+            let saved = self.ws_edit(cx, |w| {
+                for doc in local {
+                    w.put_request(doc);
+                }
+                Ok(())
+            });
+            if saved.is_none() {
+                // Not saved: stay open so nothing is lost.
+                self.quitting = false;
+                return;
+            }
+        }
+        if let Some(i) = self
+            .editors
+            .iter()
+            .position(|e| e.origin == Origin::Team && e.is_dirty(cx))
+        {
+            self.quitting = true;
+            self.view = View::Requests;
+            self.active = i;
+            self.confirm_close = Some(self.editors[i].id.clone());
+            cx.notify();
+            return;
+        }
+        cx.quit();
+    }
+
     fn close_tab(&mut self, id: &str, force: bool, cx: &mut Context<Self>) {
         let Some(i) = self.editors.iter().position(|e| e.id == id) else {
             return;
@@ -1689,6 +1734,9 @@ impl RequaraApp {
             self.active -= 1;
         }
         cx.notify();
+        if self.quitting {
+            self.quit(cx);
+        }
     }
 
     fn delete_local(&mut self, cx: &mut Context<Self>) {
@@ -3037,6 +3085,7 @@ impl RequaraApp {
                             .label("Keep editing")
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.confirm_close = None;
+                                this.quitting = false;
                                 cx.notify();
                             })),
                     ),
@@ -5310,6 +5359,7 @@ impl Render for RequaraApp {
                 this.filter.update(cx, |s, cx| s.focus(window, cx));
                 cx.notify();
             }))
+            .on_action(cx.listener(|this, _: &Quit, _, cx| this.quit(cx)))
             .on_action(cx.listener(|this, _: &SaveRequest, _, cx| {
                 // Nothing is saved (or marked saved) while Return to stable
                 // runs or the data folder is closed.
@@ -6610,6 +6660,29 @@ mod tests {
             // Another request, or a local one with the same id, keeps its saved method.
             assert_eq!(app.tree_method(Origin::Team, "r2", "PUT"), "PUT");
             assert_eq!(app.tree_method(Origin::Local, "r1", "GET"), "GET");
+        });
+    }
+
+    #[gpui::test]
+    fn quit_with_a_dirty_team_tab_asks_first(cx: &mut TestAppContext) {
+        let server = team_server();
+        let (app, mut cx) = open_team(&server, cx);
+        let name = app.update(&mut cx, |app, _| app.editors[1].name.clone());
+        set(&name, "List all users", &mut cx);
+        app.update(&mut cx, |app, cx| {
+            app.view = View::Apis;
+            app.active = 0;
+            app.quit(cx);
+            // Not quit: the tab with edits is shown with the unsaved-changes strip.
+            assert!(app.quitting);
+            assert_eq!(app.confirm_close.as_deref(), Some("r1"));
+            assert!(app.view == View::Requests && app.active == 1);
+            assert_eq!(app.editors.len(), 2);
+        });
+        // "Keep editing" calls the quit off.
+        app.update(&mut cx, |app, _| {
+            app.confirm_close = None;
+            app.quitting = false;
         });
     }
 
