@@ -84,8 +84,8 @@ export default function History() {
           },
           { title: "Method", width: 72, render: (_, r) => <Method method={r.method} width="auto" />, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
           // code-sm (12 / 16), one line: a long URL ends in an ellipsis and shows whole on hover.
-          { title: "URL", ellipsis: true, render: (_, r) => <span title={r.url} style={{ ...mono, fontSize: 12, lineHeight: "16px" }}>{r.url}</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
-          { title: "Status", width: 110, ellipsis: true, render: (_, r) => (r.status ? <StatusTag status={r.status} /> : <Typography.Text type="danger" style={{ fontSize: 13 }} title={r.error}>{r.error.slice(0, 40)}</Typography.Text>), onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          { title: "URL", ellipsis: true, minWidth: 200, tooltip: (r) => r.url, render: (_, r) => <span title={r.url} style={{ ...mono, fontSize: 12, lineHeight: "16px" }}>{r.url}</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          { title: "Status", width: 110, ellipsis: true, tooltip: (r) => (r.status ? String(r.status) : r.error), render: (_, r) => (r.status ? <StatusTag status={r.status} /> : <Typography.Text type="danger" style={{ fontSize: 13 }} title={r.error}>{r.error.slice(0, 40)}</Typography.Text>), onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
           { title: "Duration", width: 90, align: "right", render: (_, r) => <span style={{ fontVariantNumeric: "tabular-nums" }}>{r.durationMs} ms</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
           { title: "Environment", width: 120, align: "right", render: (_, r) => <Typography.Text type="secondary">{r.envName}</Typography.Text>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
         ]}

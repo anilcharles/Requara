@@ -29,7 +29,7 @@ export default function CookiesModal({ open, onClose }: { open: boolean; onClose
         columns={[
           { title: "Domain", dataIndex: "domain" },
           { title: "Name", dataIndex: "name", render: (v: string) => <span style={mono}>{v}</span> },
-          { title: "Value", dataIndex: "value", ellipsis: true, render: (v: string) => <span style={{ ...mono, fontSize: 12 }}>{v}</span> },
+          { title: "Value", dataIndex: "value", ellipsis: true, minWidth: 160, render: (v: string) => <span style={{ ...mono, fontSize: 12 }}>{v}</span> },
           { title: "Path", dataIndex: "path", width: 80 },
           { title: "Expires", dataIndex: "expires", width: 140, render: (v?: string) => (v ? dayjs(v).format("MMM D, HH:mm") : "Session") },
           {

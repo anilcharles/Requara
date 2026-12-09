@@ -281,7 +281,7 @@ function Tokens() {
         columns={[
           { title: "Name", dataIndex: "name", ellipsis: true, minWidth: 100 },
           { title: "Token", render: (_, t) => <span style={mono}>{`${t.prefix}…${t.last4}`}</span> },
-          { title: "Created", ellipsis: true, minWidth: 100, render: (_, t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}` },
+          { title: "Created", ellipsis: true, minWidth: 100, tooltip: (t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}`, render: (_, t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}` },
           { title: "Last used", dataIndex: "lastUsedAt", render: (v: string | null) => timeAgo(v) },
           {
             title: "Status",
