@@ -605,7 +605,7 @@ pub(super) fn back_install(
     // undo an install that worked: it is logged.
     let before = Settings::load();
     save_for_return(|s| {
-        s.update_betas = false;
+        s.update_betas = Some(false);
         s.update_returned = returned;
     });
     match done {
@@ -973,7 +973,7 @@ impl RequaraApp {
         let source = update::Source::current();
         let current = Version::current();
         let platform = self.updater.platform;
-        let betas = self.settings.update_betas;
+        let betas = update::follows_betas(self.settings.update_betas, &current);
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -1842,6 +1842,13 @@ impl RequaraApp {
         ring(box_, &u.notes_focus, p.popover)
     }
 
+    /// A beta copy whose "Beta updates" switch was turned off: the "You're
+    /// up to date" dialog says so, as newer betas aren't offered.
+    fn betas_off_on_beta(&self) -> bool {
+        let is_beta = Version::parse(self.updater.installed()).is_some_and(|v| v.is_pre());
+        is_beta && self.settings.update_betas == Some(false)
+    }
+
     pub(super) fn render_update_dialog(
         &mut self,
         p: &Pal,
@@ -1935,6 +1942,12 @@ impl RequaraApp {
                         "Checked just now. Requara also checks when it starts and once a day.",
                         p,
                     ))
+                    .when(self.betas_off_on_beta(), |d| {
+                        d.child(hint(
+                            "Beta updates are off. Turn them on in Settings to get newer betas.",
+                            p,
+                        ))
+                    })
                     .child(footer().child(spacer()).child(self.update_button(
                         "update-ok",
                         Btn::Primary,
@@ -2396,7 +2409,7 @@ impl RequaraApp {
             return;
         }
         u.shot_installed = Some("0.1.6-beta.1");
-        self.settings.update_betas = true;
+        self.settings.update_betas = Some(true);
         let missing = d.contains("missing");
         u.backup = (!missing).then(shot_backup);
         self.open_dialog(Dialog::Preferences, window, cx);
@@ -2517,6 +2530,14 @@ impl RequaraApp {
         let (state, open) = match state.strip_prefix("row-") {
             Some(s) => (s, false),
             None => (state, true),
+        };
+        // A beta copy with Beta updates turned off: in memory only.
+        let state = match state.strip_suffix("-betasoff") {
+            Some(s) => {
+                self.settings.update_betas = Some(false);
+                s
+            }
+            None => state,
         };
         let progress = Progress::default();
         progress.total.store(size, Ordering::Relaxed);
@@ -3033,7 +3054,7 @@ mod beta_safety_tests {
     /// A beta with Beta updates on, and a backup of 0.1.5 without them.
     fn on_a_beta() -> backup::Backup {
         let b = beta_data();
-        Settings::update(|s| s.update_betas = true).unwrap();
+        Settings::update(|s| s.update_betas = Some(true)).unwrap();
         b
     }
 
@@ -3064,7 +3085,7 @@ mod beta_safety_tests {
         });
         assert_eq!(res.unwrap_err(), BackError::Unchanged(BackStep::Installing));
         assert_eq!(read("requests-v2.json"), "beta requests");
-        assert!(Settings::load().update_betas);
+        assert_eq!(Settings::load().update_betas, Some(true));
         assert!(aside_left().is_empty());
         assert_eq!(backup::latest(&data()), Some(b));
     }
@@ -3094,7 +3115,7 @@ mod beta_safety_tests {
         assert_eq!(read("requests-v2.json"), "beta requests");
         let s = Settings::load();
         assert!(
-            s.update_betas && s.update_returned.is_none(),
+            s.update_betas == Some(true) && s.update_returned.is_none(),
             "the beta's settings"
         );
         assert!(aside_left().is_empty());
@@ -3123,7 +3144,7 @@ mod beta_safety_tests {
         );
         assert_eq!(read("requests-v2.json"), "stable requests");
         let s = Settings::load();
-        assert!(!s.update_betas);
+        assert_eq!(s.update_betas, Some(false));
         assert_eq!(s.update_returned, returned());
         assert!(aside_left().is_empty(), "the beta data is gone");
     }
@@ -3147,7 +3168,7 @@ mod beta_safety_tests {
         );
         assert_eq!(res.unwrap_err(), BackError::Unchanged(BackStep::Installing));
         assert_eq!(read("requests-v2.json"), "beta requests");
-        assert!(Settings::load().update_betas);
+        assert_eq!(Settings::load().update_betas, Some(true));
         assert!(aside_left().is_empty());
     }
 
@@ -3175,7 +3196,7 @@ mod beta_safety_tests {
         // Declined (the beta starts again): the beta data comes back.
         backup::recover(&data(), &Version::parse("0.1.6-beta.1").unwrap());
         assert_eq!(read("requests-v2.json"), "beta requests");
-        assert!(Settings::load().update_betas);
+        assert_eq!(Settings::load().update_betas, Some(true));
         assert!(aside_left().is_empty());
         assert_eq!(backup::latest(&data()), Some(b));
     }
@@ -3197,7 +3218,7 @@ mod beta_safety_tests {
         .unwrap();
         backup::recover(&data(), &Version::new(0, 1, 5));
         assert_eq!(read("requests-v2.json"), "stable requests");
-        assert!(!Settings::load().update_betas);
+        assert_eq!(Settings::load().update_betas, Some(false));
         assert!(aside_left().is_empty());
     }
 
@@ -3217,8 +3238,31 @@ mod beta_safety_tests {
             |_| Err(anyhow::anyhow!("declined")),
         );
         assert_eq!(res.unwrap_err(), BackError::Unchanged(BackStep::Installing));
-        assert!(Settings::load().update_betas);
+        assert_eq!(Settings::load().update_betas, Some(true));
         assert_eq!(read("requests-v2.json"), "beta requests");
+    }
+
+    #[test]
+    fn a_beta_copy_that_never_set_the_switch_gets_it_back_unset() {
+        // A hand-installed beta: no "Beta updates" setting at all.
+        Settings::update(|s| s.update_betas = None).unwrap();
+        let (target, restored) =
+            back_restore(Platform::Windows, Some(data()), None, |_| unreachable!()).unwrap();
+        let res = back_install(
+            Platform::Windows,
+            std::path::Path::new("setup.exe"),
+            target,
+            restored,
+            None,
+            update::install,
+            |_| Err(anyhow::anyhow!("declined")),
+        );
+        assert_eq!(res.unwrap_err(), BackError::Unchanged(BackStep::Installing));
+        assert_eq!(
+            Settings::load().update_betas,
+            None,
+            "still follows the copy"
+        );
     }
 
     #[test]

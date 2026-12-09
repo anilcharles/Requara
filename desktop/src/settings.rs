@@ -23,10 +23,12 @@ pub struct Settings {
     /// When GitHub was last asked for a newer version (Unix seconds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_checked: Option<i64>,
-    /// "Beta updates": also offer beta releases. Off by default; turning it
-    /// off never downgrades (a beta copy waits for a newer stable release).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub update_betas: bool,
+    /// "Beta updates": also offer beta releases. `None` (never switched)
+    /// follows the installed copy: a beta gets betas, a stable copy doesn't.
+    /// Written only when the person flips the switch or returns to stable.
+    /// Turning it off never downgrades (a beta copy waits for a newer stable).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_betas: Option<bool>,
     /// "Return to stable" finished: the stable version and when its data
     /// was backed up, for the line in Settings after the restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -399,18 +401,35 @@ mod tests {
     }
 
     #[test]
+    fn old_beta_setting_files_still_load() {
+        let dir = std::env::temp_dir().join(format!("requara-betas-old-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("settings.json");
+        std::fs::write(&p, r#"{"zoom":100}"#).unwrap();
+        assert_eq!(Settings::load_from(&p).update_betas, None, "missing key");
+        std::fs::write(&p, r#"{"update_betas":true}"#).unwrap();
+        assert_eq!(Settings::load_from(&p).update_betas, Some(true));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn beta_updates_are_off_by_default_and_kept() {
         let dir = std::env::temp_dir().join(format!("requara-betas-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let p = dir.join("settings.json");
         Settings::update_at(&p, |s| s.zoom = Some(100)).unwrap();
-        assert!(!Settings::load_from(&p).update_betas, "off by default");
+        assert_eq!(
+            Settings::load_from(&p).update_betas,
+            None,
+            "unset by default"
+        );
         let raw = std::fs::read_to_string(&p).unwrap();
-        assert!(!raw.contains("update_betas"), "off is not written");
-        Settings::update_at(&p, |s| s.update_betas = true).unwrap();
-        assert!(Settings::load_from(&p).update_betas, "kept after a restart");
-        Settings::update_at(&p, |s| s.update_betas = false).unwrap();
-        assert!(!Settings::load_from(&p).update_betas);
+        assert!(!raw.contains("update_betas"), "unset is not written");
+        Settings::update_at(&p, |s| s.update_betas = Some(true)).unwrap();
+        assert_eq!(Settings::load_from(&p).update_betas, Some(true), "kept");
+        Settings::update_at(&p, |s| s.update_betas = Some(false)).unwrap();
+        assert_eq!(Settings::load_from(&p).update_betas, Some(false));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
