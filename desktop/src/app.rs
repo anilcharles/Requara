@@ -5298,6 +5298,20 @@ impl Render for RequaraApp {
                 "import" | "import-curl" | "import-file" | "import-error" => {
                     self.shot_import(&d, window, cx)
                 }
+                // Duplicate on a request with an unsaved edit (#583).
+                "duplicate-edited" => {
+                    let first = self.ws.requests().next().map(|r| r.id.clone());
+                    if let Some(id) = first {
+                        self.open_local(&id, window, cx);
+                        if let Some(e) = self.editors.iter().find(|e| e.id == id) {
+                            let url = e.url.clone();
+                            url.update(cx, |s, cx| {
+                                s.set_value("https://api.github.com/octocat", window, cx)
+                            });
+                        }
+                        self.duplicate_local(&id, window, cx);
+                    }
+                }
                 "collection-menu" => self.transfer.menu = Some("c1".into()),
                 "workspace" => self.menu = Some(Menu::Workspace),
                 // The switcher and its "This computer" row with the keyboard focus ring.
@@ -6879,6 +6893,33 @@ mod tests {
         frame(&mut cx);
         app.update(&mut cx, |app, _| assert!(app.quit_requested));
         assert_eq!(saved_requests()[0].url, "https://no-focus.test");
+    }
+
+    #[gpui::test]
+    fn duplicate_copies_unsaved_edits_and_leaves_the_original_tab_edited(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let id = app.update(&mut cx, |app, _| {
+            app.ws.requests().next().unwrap().id.clone()
+        });
+        cx.update(|window, cx| app.update(cx, |app, cx| app.open_local(&id, window, cx)));
+        let url = app.update(&mut cx, |app, _| app.editors[app.active].url.clone());
+        set(&url, "https://unsaved-edit.test", &mut cx);
+        cx.update(|window, cx| app.update(cx, |app, cx| app.duplicate_local(&id, window, cx)));
+        frame(&mut cx);
+        app.update(&mut cx, |app, cx| {
+            let copy = app.editor().unwrap();
+            assert_ne!(copy.id, id, "the copy is in front");
+            assert_eq!(copy.url.read(cx).value(), "https://unsaved-edit.test");
+            let orig = app.editors.iter().find(|e| e.id == id).unwrap();
+            assert!(orig.is_dirty(cx), "the original keeps its unsaved edit");
+        });
+        let saved = saved_requests();
+        let orig = saved.iter().find(|r| r.id == id).unwrap();
+        assert_ne!(
+            orig.url, "https://unsaved-edit.test",
+            "not saved by the copy"
+        );
+        assert!(saved.iter().any(|r| r.url == "https://unsaved-edit.test"));
     }
 
     #[gpui::test]

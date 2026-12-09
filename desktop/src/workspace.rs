@@ -546,11 +546,13 @@ impl Workspace {
     }
 
     /// A copy named "<name> copy" right after the request, in the same
-    /// folder. Returns the copy's id.
-    pub fn duplicate_request(&mut self, id: &str) -> Result<String> {
+    /// folder. `shown` is what its open tab shows, unsaved edits included
+    /// (#583): the copy takes that, and the saved request stays as it is.
+    /// Returns the copy's id.
+    pub fn duplicate_request(&mut self, id: &str, shown: Option<RequestDoc>) -> Result<String> {
         for list in self.lists_mut() {
             if let Some(i) = list.iter().position(|r| r.id == id) {
-                let mut copy = list[i].clone();
+                let mut copy = shown.unwrap_or_else(|| list[i].clone());
                 copy.id = new_id("local");
                 copy.name = format!("{} copy", copy.name);
                 let new = copy.id.clone();
@@ -1280,7 +1282,7 @@ mod tests {
         let c = ws.collections[0].id.clone();
         let f = ws.create_folder(&c, "v1").unwrap();
         let first = ws.collections[0].requests[0].id.clone();
-        let copy = ws.duplicate_request(&first).unwrap();
+        let copy = ws.duplicate_request(&first, None).unwrap();
         let names: Vec<_> = ws.collections[0]
             .requests
             .iter()
@@ -1299,7 +1301,24 @@ mod tests {
         assert_eq!(ws.collections[0].requests.len(), 2);
         assert!(ws.collections[0].folders[0].requests.is_empty());
         assert!(ws.move_request(&copy, Some("nope")).is_err());
-        assert!(ws.duplicate_request("nope").is_err());
+        assert!(ws.duplicate_request("nope", None).is_err());
+    }
+
+    #[test]
+    fn duplicating_a_request_with_unsaved_edits_copies_the_edits() {
+        let mut ws = Workspace::fresh();
+        let first = ws.collections[0].requests[0].clone();
+        let mut shown = first.clone();
+        shown.url = "https://edited.test".into();
+        shown.name = "Edited name".into();
+        let copy = ws.duplicate_request(&first.id, Some(shown)).unwrap();
+        let reqs = &ws.collections[0].requests;
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(reqs[0], first, "the saved request is unchanged");
+        assert_eq!(reqs[1].id, copy);
+        assert_ne!(copy, first.id);
+        assert_eq!(reqs[1].url, "https://edited.test");
+        assert_eq!(reqs[1].name, "Edited name copy");
     }
 
     #[test]
