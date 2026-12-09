@@ -124,20 +124,20 @@ function MockModal({ mock, onClose }: { mock: Mock | "new" | null; onClose: () =
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ latencyMs: 0, errorRate: 0 }} onFinish={(v) => save.mutate(v)} style={{ marginTop: 16 }}>
         {isNew && (
           <Form.Item name="apiId" label="API" rules={[{ required: true, message: "Pick an API" }]}>
-            <Select options={apis.data?.items.map((a) => ({ value: a.id, label: `${a.name} ${a.version}` }))} />
+            <Select placeholder="Pick an API" options={apis.data?.items.map((a) => ({ value: a.id, label: `${a.name} ${a.version}` }))} />
           </Form.Item>
         )}
         <Form.Item name="name" label="Name">
           <Input placeholder="Payments sandbox" />
         </Form.Item>
-        <Space size={16}>
+        <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
           <Form.Item name="latencyMs" label="Added latency">
             <InputNumber min={0} max={10000} addonAfter="ms" />
           </Form.Item>
           <Form.Item name="errorRate" label="Error injection" tooltip="Share of calls that get a 500">
             <InputNumber min={0} max={100} addonAfter="%" />
           </Form.Item>
-        </Space>
+        </div>
       </Form>
     </Modal>
   );
