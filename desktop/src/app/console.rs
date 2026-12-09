@@ -498,7 +498,7 @@ impl RequaraApp {
                     .flex_1()
                     .min_w_0()
                     .text_size(px(12.))
-                    .child(Input::new(&c.search).appearance(false).px_0()),
+                    .child(Input::new(&c.search).appearance(false).pl(px(4.)).pr_0()),
             )
             .when(!query.is_empty(), |el| {
                 let hover = p.hover;
@@ -583,6 +583,7 @@ impl RequaraApp {
         let time = |at: &str| {
             div()
                 .flex_none()
+                .pr(px(7.))
                 .text_color(muted.opacity(0.7))
                 .child(at.to_string())
         };
@@ -616,7 +617,7 @@ impl RequaraApp {
                         .border_color(border)
                         .bg(bg)
                         .child(time(&e.at))
-                        .child(div().w(px(14.)).flex_none())
+                        .child(div().w(px(16.)).flex_none())
                         .child(div().flex_1().min_w_0().text_color(color).child(text))
                         .into_any_element(),
                 );
@@ -657,7 +658,7 @@ impl RequaraApp {
                     .border_color(border)
                     .child(
                         head.child(time(&e.at))
-                            .child(h_flex().w(px(14.)).flex_none().justify_center().child(icon(
+                            .child(h_flex().w(px(16.)).flex_none().justify_center().child(icon(
                                 if open {
                                     IconName::ChevronDown
                                 } else {
@@ -669,7 +670,7 @@ impl RequaraApp {
                             // The web's Method: mono 600 11, a 34 px column, left-aligned.
                             .child(
                                 div()
-                                    .w(px(34.))
+                                    .w(px(35.))
                                     .flex_none()
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .text_size(px(11.))
@@ -798,7 +799,7 @@ impl RequaraApp {
                 .mt_2()
                 .mb_1()
                 .font_family(MONO)
-                .font_weight(FontWeight::SEMIBOLD)
+                .font_weight(FontWeight::BOLD)
                 .text_color(muted)
                 .child(title)
         };
