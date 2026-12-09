@@ -93,7 +93,7 @@ export { expect };
 export const urlBox = (page: Page) => page.getByRole("textbox", { name: "Request URL" });
 export const nameBox = (page: Page) => page.getByRole("textbox", { name: "Request name" });
 export const savedChip = (page: Page) => page.getByTestId("save-state");
-const requestTabs = (page: Page) => page.getByRole("tablist", { name: "Request", exact: true });
+export const requestTabs = (page: Page) => page.getByRole("tablist", { name: "Request", exact: true });
 const responseTabs = (page: Page) => page.getByRole("tablist", { name: "Response" });
 /** The response side: everything right of the divider. */
 export const responsePane = (page: Page) => page.getByTestId("response-pane");
@@ -128,7 +128,7 @@ export async function pickMethod(page: Page, method: string) {
   await expect(page.getByRole("button", { name: `Method ${method}`, exact: true })).toBeFocused();
 }
 
-export async function openRequestTab(page: Page, name: "Params" | "Headers" | "Body" | "Auth" | "Scripts") {
+export async function openRequestTab(page: Page, name: "Params" | "Headers" | "Body" | "Auth" | "Scripts" | "Settings") {
   await requestTabs(page).getByRole("tab", { name: new RegExp(`^${name}`) }).click();
 }
 
