@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.1.6-beta.2](https://github.com/anilcharles/Requara/compare/desktop-v0.1.6-beta.1...desktop-v0.1.6-beta.2) (2026-12-09)
+
+
+### Features
+
+* **desktop:** full local workspace without sign-in ([#542](https://github.com/anilcharles/Requara/issues/542)) ([e139130](https://github.com/anilcharles/Requara/commit/e1391307e9a307ced0386548c3242f25abfd4656))
+
+
+### Bug Fixes
+
+* **desktop:** disabled primary buttons no longer panic in debug builds ([#592](https://github.com/anilcharles/Requara/issues/592)) ([09d8898](https://github.com/anilcharles/Requara/commit/09d8898162be9cd19978d54f7fd9c8b43e0b741a))
+* **desktop:** fit the Monitors table to its pane, like the web ([#477](https://github.com/anilcharles/Requara/issues/477)) ([4e81f52](https://github.com/anilcharles/Requara/commit/4e81f525cf43800685dcd2d7442683be33392fd2))
+* **desktop:** free the return and instance locks at once when let go ([#488](https://github.com/anilcharles/Requara/issues/488)) ([923707f](https://github.com/anilcharles/Requara/commit/923707f1a836f26e08107b2ee7d3d7d84cd5963a)), closes [#452](https://github.com/anilcharles/Requara/issues/452)
+* **desktop:** give off switches a visible border, matching the web ([#384](https://github.com/anilcharles/Requara/issues/384)) ([2886461](https://github.com/anilcharles/Requara/commit/288646139f0adb48873a25768e96fce632a37b1c))
+* **desktop:** only owners can send an invite ([#495](https://github.com/anilcharles/Requara/issues/495)) ([2a36e7c](https://github.com/anilcharles/Requara/commit/2a36e7c06433cbfcf6b73de9a6fe02203238b4eb))
+* **desktop:** replace leftover Ant Design palette colours with the design tokens ([#481](https://github.com/anilcharles/Requara/issues/481)) ([df4a7c2](https://github.com/anilcharles/Requara/commit/df4a7c27b1565368575cf2a2edd4c5111380c0e8)), closes [#429](https://github.com/anilcharles/Requara/issues/429)
+* **desktop:** replace the remaining Ant Design greens, reds and grey with the design tokens ([#514](https://github.com/anilcharles/Requara/issues/514)) ([c883cef](https://github.com/anilcharles/Requara/commit/c883cefd38398fe7fe6f0a724613ae245616e13d)), closes [#480](https://github.com/anilcharles/Requara/issues/480)
+* **desktop:** save local edits on quit, move and duplicate requests, keep screenshot runs out of the real data folder ([#586](https://github.com/anilcharles/Requara/issues/586)) ([e95e39b](https://github.com/anilcharles/Requara/commit/e95e39b65754648e3886c4f2ec5690e04c4c2dc6))
+* **desktop:** show status as a dot, 14% console tints, 100% zoom for screenshots ([#530](https://github.com/anilcharles/Requara/issues/530)) ([1ee1b84](https://github.com/anilcharles/Requara/commit/1ee1b84c86950beadcf91f69986bc7087f48e519))
+* **desktop:** signed-out local workspace: secret variables, masked History, import and export ([#584](https://github.com/anilcharles/Requara/issues/584)) ([ffcc7e7](https://github.com/anilcharles/Requara/commit/ffcc7e76e582283c97ba6b7c1cb2984cdecba621))
+* **desktop:** white labels on accent buttons, faded disabled primaries as on the web ([#494](https://github.com/anilcharles/Requara/issues/494)) ([3c30fbe](https://github.com/anilcharles/Requara/commit/3c30fbe94a07f23454da40a420ef44d78eba04f9))
+
 ## [0.1.6-beta.1](https://github.com/anilcharles/Requara/compare/desktop-v0.1.5...desktop-v0.1.6-beta.1) (2026-12-07)
 
 
