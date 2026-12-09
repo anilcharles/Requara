@@ -454,8 +454,8 @@ impl RequaraApp {
         if crate::writes::closed() {
             return;
         }
-        self.settings.update_betas = on;
-        Settings::update_or_log(|s| s.update_betas = on);
+        self.settings.update_betas = Some(on);
+        Settings::update_or_log(|s| s.update_betas = Some(on));
         cx.notify();
     }
 
@@ -463,7 +463,7 @@ impl RequaraApp {
         let dark = cx.theme().is_dark();
         let installed = self.updater.installed();
         let is_beta = Version::parse(installed).is_some_and(|v| v.is_pre());
-        let betas = self.settings.update_betas;
+        let betas = self.settings.update_betas.unwrap_or(is_beta);
 
         const PREFS: [ThemePref; 3] = [ThemePref::Dark, ThemePref::Light, ThemePref::System];
         // One Tab stop for the group (the chosen theme); arrows move inside it.

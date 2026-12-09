@@ -187,6 +187,13 @@ pub fn newest_release(json: &str, platform: Platform, now: i64) -> Result<Option
     newest_release_with(json, platform, now, false)
 }
 
+/// Whether the check counts betas: the "Beta updates" setting when the
+/// person set it, otherwise the installed copy's kind (a beta copy follows
+/// betas, a stable copy doesn't).
+pub fn follows_betas(setting: Option<bool>, installed: &Version) -> bool {
+    setting.unwrap_or_else(|| installed.is_pre())
+}
+
 /// [`newest_release`], also counting pre-releases (betas) when `betas` is
 /// set: a beta copy is offered newer betas and the stable release after them;
 /// a stable copy is never offered a beta.
@@ -1559,6 +1566,45 @@ mod tests {
         all.push(rel("0.1.6", false));
         assert_eq!(newest(&all, true).as_deref(), Some("0.1.6"));
         assert_eq!(newest(&all, false).as_deref(), Some("0.1.6"));
+    }
+
+    #[test]
+    fn with_no_setting_the_copy_decides() {
+        let rel = |tag: &str, pre: bool| {
+            format!(
+                r#"{{"tag_name":"desktop-v{tag}","draft":false,"prerelease":{pre},"assets":[]}}"#
+            )
+        };
+        let list = format!(
+            "[{}]",
+            [
+                rel("0.1.5", false),
+                rel("0.1.6-beta.1", true),
+                rel("0.1.6-beta.2", true),
+            ]
+            .join(",")
+        );
+        let offered = |current: &str, setting: Option<bool>| {
+            let current = v(current);
+            let betas = follows_betas(setting, &current);
+            offer(&list, Platform::LinuxPackage, NOW, &current, betas)
+                .unwrap()
+                .map(|r| r.version.to_string())
+        };
+        // A hand-installed beta with no setting is offered the newer beta.
+        assert_eq!(
+            offered("0.1.6-beta.1", None).as_deref(),
+            Some("0.1.6-beta.2")
+        );
+        // A beta copy with the switch turned off is not.
+        assert_eq!(offered("0.1.6-beta.1", Some(false)), None);
+        // A stable copy with no setting is not offered a beta.
+        assert_eq!(offered("0.1.5", None), None);
+        // A stable copy that turned the switch on is.
+        assert_eq!(
+            offered("0.1.5", Some(true)).as_deref(),
+            Some("0.1.6-beta.2")
+        );
     }
 
     #[test]

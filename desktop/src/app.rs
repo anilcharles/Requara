@@ -1386,7 +1386,8 @@ impl RequaraApp {
         // only open then (`pending_open`), so setting them here would be lost.
         self.shot_editor = true;
         // An update state: available, package, downloading, installing, ready,
-        // failed, checking, uptodate, checkfailed; "row-…" for the sidebar row alone.
+        // failed, checking, uptodate, checkfailed; "row-…" for the sidebar row alone,
+        // "…-betasoff" with Beta updates turned off.
         if let Some(state) = var("REQUARA_SHOT_UPDATE") {
             self.shot_update(&state);
         }
@@ -5223,7 +5224,7 @@ impl Render for RequaraApp {
                 }
                 "preferences-beta" => {
                     // In memory only: screenshot mode writes no settings.
-                    self.settings.update_betas = true;
+                    self.settings.update_betas = Some(true);
                     self.open_dialog(Dialog::Preferences, window, cx);
                 }
                 "new" => self.menu = Some(Menu::NewItem),
