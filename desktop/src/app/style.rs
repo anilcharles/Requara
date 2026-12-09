@@ -1279,7 +1279,8 @@ mod status_tests {
     }
 }
 
-#[cfg(test)]
+// GPUI checks hover styles with `debug_assert!`, so these only run in debug.
+#[cfg(all(test, debug_assertions))]
 mod disabled_button_tests {
     use super::{Btn, Pal, btn, btn_primary_disabled};
     use gpui_kit::{InteractiveElement, hsla};
