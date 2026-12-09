@@ -218,7 +218,7 @@ mod tests {
         let b = base();
         let mut rows: Vec<_> = b.iter().map(row).collect();
         // default -> secret, typed nothing: sent so the kind changes (the server
-        // answers 400 for an empty new secret, as for the web).
+        // stores it as a secret with no value set, as for the web).
         rows[0].kind = "secret".into();
         rows[0].value = String::new();
         // secret -> default with the same (empty) value.

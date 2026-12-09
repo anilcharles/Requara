@@ -729,7 +729,6 @@ impl Workspace {
             .map(|e| e.name.clone())
     }
 
-    /// The selected environment's enabled variables, for a local send.
     /// The selected environment's enabled secret values: what History masks.
     pub fn active_secrets(&self) -> Vec<String> {
         self.selected_environment
@@ -745,6 +744,7 @@ impl Workspace {
             .unwrap_or_default()
     }
 
+    /// The selected environment's enabled variables, for a local send.
     pub fn active_values(&self) -> HashMap<String, String> {
         self.selected_environment
             .as_deref()
