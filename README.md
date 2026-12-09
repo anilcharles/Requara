@@ -172,6 +172,21 @@ python3 dev/scripts/e2e_desktop_signin.py http://localhost:18080   # the server'
 
 `--app`, `--user`, `--timeout` and `--screenshot <file>` change the app's path, who signs in, how long each step may take, and keep a picture of the signed-in app. It starts the app only from the signed install and in screenshot mode, where the app leaves the keychain and its saved settings alone, so no password prompt appears and nothing of yours changes. It prints no password, sign-in code or token, and removes its temporary files.
 
+## Use Requara from Claude Code (MCP)
+
+`requara-cli mcp` lets Claude Code (or any MCP client) read and change your collections, folders, requests and environments, send requests, run collections and read History, through a Requara server.
+
+1. Build the CLI and put it on your `PATH`: `(cd server/api && go build ./cmd/requara-cli)`.
+2. In Requara, open Settings › Preferences and turn on **MCP access** (off by default, for each person).
+3. Create an API key there, or on the API keys page (`<your server>/settings/keys`, e.g. http://localhost:5173/settings/keys in dev). Its scopes decide what Claude may change.
+4. Add the server to Claude Code:
+
+```sh
+claude mcp add requara -- requara-cli mcp --server http://localhost:8080 --key rk_…
+```
+
+Instead of `--server` and `--key` you can set `REQUARA_URL` and `REQUARA_API_KEY`; `--workspace` (or `REQUARA_WORKSPACE`) picks a workspace other than your current one. Each change is recorded in the audit log as you, marked MCP; secret values never leave the server. More on the website's [Docs page](https://anilcharles.github.io/Requara/docs/#d-mcp).
+
 ## Releases
 
 [release-please](https://github.com/googleapis/release-please) reads commit messages (the PR title, since PRs are squash-merged) and keeps one release PR open per product:
