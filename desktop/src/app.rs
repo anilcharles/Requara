@@ -5309,7 +5309,9 @@ impl Render for RequaraApp {
                         self.ws_local_focus.clone()
                     };
                     window.focus(&h, cx);
-                    // After this update: the button's own key handler takes the key.
+                    // After this update, once the menu is drawn: a key press no
+                    // binding uses puts the window in keyboard mode, as Tab would,
+                    // so the focus ring shows.
                     if let Ok(k) = Keystroke::parse("f13") {
                         window.defer(cx, move |window, cx| {
                             window.dispatch_keystroke(k, cx);
