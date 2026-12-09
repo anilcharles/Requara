@@ -1432,6 +1432,10 @@ impl RequaraApp {
                 "Update failed. Open details".to_string(),
             ),
         };
+        let tip: Option<SharedString> = match &u.phase {
+            Phase::Idle | Phase::Failed { .. } | Phase::BackupFailed(_) => None,
+            _ => Some(format!("Version {version}").into()),
+        };
         let failed = matches!(u.phase, Phase::Failed { .. } | Phase::BackupFailed(_));
         let (fill, hover) = if failed {
             (tokens::err_soft(dark), tokens::err_soft(dark))
@@ -1459,11 +1463,24 @@ impl RequaraApp {
             .text_color(fg)
             .role(Role::Button)
             .aria_label(name)
-            .child(icon(glyph, 16., glyph_color))
-            .child(label)
-            .child(div().flex_1())
+            .min_w_0()
+            .overflow_hidden()
+            .whitespace_nowrap()
+            // The full version on hover: the text below may be cut short.
+            .when_some(tip, |d, tip| {
+                d.tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+                })
+            })
+            // Too narrow (zoom, the narrowest sidebar): only the version
+            // gives way, with an ellipsis; the icon and the label never clip.
+            .child(div().flex_none().child(icon(glyph, 16., glyph_color)))
+            .child(div().flex_none().child(label))
+            .child(div().flex_1().min_w(px(0.)))
             .children(right.map(|r| {
                 div()
+                    .min_w_0()
+                    .truncate()
                     .font_family(MONO)
                     .text_size(fs_sm())
                     .line_height(px(16.))
@@ -2527,6 +2544,15 @@ impl RequaraApp {
                 asset("Requara_0.2.0_x64.dmg"),
             ],
         });
+        // A longer version for the narrow-row check, e.g. 0.1.6-beta.2.
+        if let Some(r) = &mut u.release
+            && let Some(v) = std::env::var("REQUARA_SHOT_UPDATE_VERSION")
+                .ok()
+                .and_then(|v| Version::parse(&v))
+        {
+            r.tag = format!("desktop-v{v}");
+            r.version = v;
+        }
         let (state, open) = match state.strip_prefix("row-") {
             Some(s) => (s, false),
             None => (state, true),
