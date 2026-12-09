@@ -1389,7 +1389,7 @@ impl RequaraApp {
                 IconName::Download,
                 accent,
                 accent,
-                format!("Downloading update, {} percent", pr.percent()),
+                format!("Downloading version {version}, {} percent", pr.percent()),
             ),
             Phase::Installing { .. } => (
                 "Installing",
@@ -1434,6 +1434,9 @@ impl RequaraApp {
         };
         let tip: Option<SharedString> = match &u.phase {
             Phase::Idle | Phase::Failed { .. } | Phase::BackupFailed(_) => None,
+            Phase::Downloading(pr) => {
+                Some(format!("Downloading version {version}, {} percent", pr.percent()).into())
+            }
             _ => Some(format!("Version {version}").into()),
         };
         let failed = matches!(u.phase, Phase::Failed { .. } | Phase::BackupFailed(_));
@@ -1476,10 +1479,14 @@ impl RequaraApp {
             // gives way, with an ellipsis; the icon and the label never clip.
             .child(div().flex_none().child(icon(glyph, 16., glyph_color)))
             .child(div().flex_none().child(label))
-            .child(div().flex_1().min_w(px(0.)))
+            // The version takes all the room left after the icon and label
+            // (no spacer: that cost a gap and shared the shrink), right
+            // aligned, and only shortens when it truly doesn't fit.
             .children(right.map(|r| {
                 div()
+                    .flex_1()
                     .min_w_0()
+                    .text_right()
                     .truncate()
                     .font_family(MONO)
                     .text_size(fs_sm())
