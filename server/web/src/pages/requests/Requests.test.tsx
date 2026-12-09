@@ -17,7 +17,7 @@ const { core, CoreError } = vi.hoisted(() => ({
   },
 }));
 vi.mock("../../personal/core", () => ({
-  core: (op: string, input: unknown) => core(op, input),
+  core: (op: string, input: unknown, signal?: AbortSignal) => core(op, input, signal),
   CoreError,
   warmCore: () => {},
   MOCK_BASE: "https://mock.requara.local",
@@ -230,6 +230,63 @@ describe("request editor: Send", () => {
       await tick(500);
       expect(progressShown()).toEqual(none);
       expect(responsePane().getByText("200 OK")).toBeTruthy();
+    });
+
+    /** A send that waits for finish(), and rejects as the real engine does when it is cancelled. */
+    const slowSend = () => {
+      const call: { finish: (v: unknown) => void } = { finish: () => {} };
+      core.mockImplementationOnce((_op: string, _input: unknown, signal?: AbortSignal) => new Promise((resolve, reject) => {
+        call.finish = resolve;
+        signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")), { once: true });
+      }));
+      return call;
+    };
+
+    it("after Cancel says how long it ran, stops the clock and shows the idle text (#473)", async () => {
+      await open({ name: "Cancel me", url: "https://x.test/slow" });
+      const call = slowSend();
+      fakeTimers();
+      fireEvent.click(sendButton());
+      await tick(3249);
+      expect(responsePane().getByText("Sending… 3.2 s")).toBeTruthy();
+      fireEvent.click(cancel());
+      await tick(0);
+      const text = responsePane().getByText("Cancelled after 3.2 s.");
+      expect(text.style.color).toBe("var(--rq-dim)");
+      expect(responsePane().getByText(/Send the request to see the response/)).toBeTruthy();
+      expect(progressShown()).toEqual(none);
+      expect(sendButton().hasAttribute("disabled")).toBe(false);
+      expect(screen.queryByRole("alert")).toBeNull();
+      // The time does not keep counting, and a late answer is not shown.
+      await tick(5000);
+      expect(responsePane().getByText("Cancelled after 3.2 s.")).toBeTruthy();
+      call.finish({ result: ok });
+      await tick(0);
+      expect(responsePane().queryByText("200 OK")).toBeNull();
+      expect(responsePane().getByText("Cancelled after 3.2 s.")).toBeTruthy();
+    });
+
+    it("after Cancel keeps the previous response undimmed, and the next send clears the cancelled text (#473)", async () => {
+      core.mockResolvedValueOnce({ result: ok });
+      await open({ name: "Cancel again", url: "https://x.test/again" });
+      fireEvent.click(sendButton());
+      expect(await responsePane().findByText("200 OK")).toBeTruthy();
+
+      slowSend();
+      fakeTimers();
+      fireEvent.click(sendButton());
+      await tick(2000);
+      fireEvent.click(cancel());
+      await tick(0);
+      expect(responsePane().getByText("Cancelled after 2.0 s.")).toBeTruthy();
+      expect(responsePane().getByTestId("response-content").style.opacity).toBe("1");
+      expect(JSON.parse(responsePane().getByTestId("code-editor").textContent!)).toEqual(JSON.parse(ok.body));
+
+      core.mockResolvedValueOnce({ result: { ...ok, status: 201, statusText: "Created" } });
+      fireEvent.click(sendButton());
+      await tick(0);
+      expect(responsePane().getByText("201 Created")).toBeTruthy();
+      expect(responsePane().queryByText(/Cancelled after/)).toBeNull();
     });
 
     it("keeps the previous response, dimmed to 0.4 after 150 ms, until the next one replaces it", async () => {
