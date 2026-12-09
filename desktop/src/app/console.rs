@@ -117,6 +117,8 @@ pub(super) struct Console {
     focus: [FocusHandle; 8],
     /// The detail sub-tabs of each open row.
     tab_focus: HashMap<u64, [FocusHandle; 4]>,
+    /// Each network row's own focus, so Enter or Space opens it.
+    row_focus: HashMap<u64, FocusHandle>,
 }
 
 impl Console {
@@ -139,6 +141,7 @@ impl Console {
             scroll: ScrollHandle::new(),
             focus: std::array::from_fn(|_| cx.focus_handle()),
             tab_focus: HashMap::new(),
+            row_focus: HashMap::new(),
         }
     }
 
@@ -204,6 +207,28 @@ impl Console {
         self.entries.iter().filter(|e| e.has_problem()).count()
     }
 
+    /// Empties the log and forgets every row's state.
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.expanded.clear();
+        self.tab_focus.clear();
+        self.row_focus.clear();
+        self.seen = 0;
+    }
+
+    /// Keeps the newest [`MAX_ENTRIES`], and drops the state of the rows that went.
+    fn trim(&mut self) {
+        if self.entries.len() <= MAX_ENTRIES {
+            return;
+        }
+        let extra = self.entries.len() - MAX_ENTRIES;
+        self.entries.drain(..extra);
+        let first = self.entries[0].id;
+        self.expanded.retain(|id| *id >= first);
+        self.tab_focus.retain(|id, _| *id >= first);
+        self.row_focus.retain(|id, _| *id >= first);
+    }
+
     pub(super) fn toggle(&mut self) {
         self.open = !self.open;
         if self.open {
@@ -267,10 +292,7 @@ impl Console {
             self.expanded.insert(self.next_id);
         }
         self.next_id += 1;
-        if self.entries.len() > MAX_ENTRIES {
-            let extra = self.entries.len() - MAX_ENTRIES;
-            self.entries.drain(..extra);
-        }
+        self.trim();
         if self.open {
             self.seen = self.problems();
         }
@@ -302,6 +324,13 @@ impl RequaraApp {
                 .entry(id)
                 .or_insert_with(|| std::array::from_fn(|_| cx.focus_handle()));
         }
+        let ids: Vec<u64> = self.console.entries.iter().map(|e| e.id).collect();
+        for id in ids {
+            self.console
+                .row_focus
+                .entry(id)
+                .or_insert_with(|| cx.focus_handle());
+        }
         let t = cx.theme();
         let (muted, border, danger) = (t.muted_foreground, t.border, t.danger);
         let c = &self.console;
@@ -313,7 +342,7 @@ impl RequaraApp {
         let toggle = h_flex()
             .id("console-toggle")
             .h(px(24.))
-            .px(px(7.))
+            .px(px(11.))
             .gap(px(4.))
             .rounded(px(6.))
             .text_size(px(12.))
@@ -324,11 +353,11 @@ impl RequaraApp {
             })
             .child(
                 gpui_kit::component::Icon::default()
-                    .path("icons/code.svg")
+                    .path("icons/code-xml.svg")
                     .size(px(15.))
                     .text_color(if c.open { p.accent } else { p.dim }),
             )
-            .child("Console")
+            .child(div().font_weight(FontWeight::MEDIUM).child("Console"))
             .when(unseen > 0 && !c.open, |el| {
                 el.child(
                     h_flex()
@@ -453,8 +482,8 @@ impl RequaraApp {
             .min_w(px(160.))
             .w(px(280.))
             .h(px(26.))
-            .px(px(10.))
-            .gap(px(6.))
+            .px(px(8.))
+            .gap(px(4.))
             .rounded(px(7.))
             .border_1()
             .border_color(if search_focused {
@@ -468,8 +497,8 @@ impl RequaraApp {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(13.))
-                    .child(Input::new(&c.search).appearance(false)),
+                    .text_size(px(12.))
+                    .child(Input::new(&c.search).appearance(false).px_0()),
             )
             .when(!query.is_empty(), |el| {
                 let hover = p.hover;
@@ -537,10 +566,7 @@ impl RequaraApp {
                     &c.focus[5],
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.console.entries.clear();
-                    this.console.expanded.clear();
-                    this.console.tab_focus.clear();
-                    this.console.seen = 0;
+                    this.console.clear();
                     cx.notify();
                 })),
             )
@@ -613,27 +639,43 @@ impl RequaraApp {
             }
             let open = c.expanded.contains(&e.id);
             let id = e.id;
+            let (hover, open_bg) = (p.hover, p.hover);
+            let head = h_flex()
+                .id(SharedString::from(format!("cn-{id}")))
+                .px_3()
+                .py_1()
+                .gap_3()
+                .when(open, |el| el.bg(open_bg))
+                .hover(move |el| el.bg(hover));
+            let head = match c.row_focus.get(&id) {
+                Some(h) => focus_ring_inset(head, h),
+                None => head,
+            };
             rows.push(
                 v_flex()
                     .border_b_1()
                     .border_color(border)
                     .child(
-                        h_flex()
-                            .id(SharedString::from(format!("cn-{id}")))
-                            .px_3()
-                            .py_1()
-                            .gap_3()
-                            .hover(|el| el.bg(t.list_hover))
-                            .child(time(&e.at))
+                        head.child(time(&e.at))
+                            .child(h_flex().w(px(14.)).flex_none().justify_center().child(icon(
+                                if open {
+                                    IconName::ChevronDown
+                                } else {
+                                    IconName::ChevronRight
+                                },
+                                10.,
+                                muted.opacity(0.7),
+                            )))
+                            // The web's Method: mono 600 11, a 34 px column, left-aligned.
                             .child(
                                 div()
-                                    .w(px(14.))
+                                    .w(px(34.))
                                     .flex_none()
-                                    .text_size(px(9.))
-                                    .text_color(muted)
-                                    .child(if open { "▼" } else { "▶" }),
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_size(px(11.))
+                                    .text_color(method_color(&e.method))
+                                    .child(short_method(&e.method).to_string()),
                             )
-                            .child(method_badge(&e.method, 34.))
                             .child(div().flex_1().min_w_0().truncate().child(e.url.clone()))
                             .child(match &e.sent {
                                 Some(s) => status_tag(s.status, &s.status_text).into_any_element(),
@@ -742,7 +784,7 @@ impl RequaraApp {
                 .pl(px(52.))
                 .pr(px(12.))
                 .pb(px(8.))
-                .bg(t.muted.opacity(0.5))
+                .bg(pal(cx).raise)
         };
         let Some(s) = &e.sent else {
             return wrap()
@@ -755,7 +797,7 @@ impl RequaraApp {
             div()
                 .mt_2()
                 .mb_1()
-                .font_family(t.font_family.clone())
+                .font_family(MONO)
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(muted)
                 .child(title)
@@ -813,6 +855,7 @@ impl RequaraApp {
                 .flex()
                 .items_center()
                 .rounded(px(8.))
+                .font_family(MONO)
                 .text_size(px(13.))
                 .text_color(if on { p.text } else { p.dim })
                 .font_weight(if on {
@@ -840,7 +883,7 @@ impl RequaraApp {
         };
         let passed = s.tests.iter().filter(|t| t.pass).count();
         let tabs = h_flex()
-            .pb(px(14.))
+            .pb(px(9.))
             .gap(px(4.))
             .child(tab("cd-req", "Request".into(), Detail::Request))
             .child(tab("cd-res", "Response".into(), Detail::Response))
@@ -908,5 +951,91 @@ impl RequaraApp {
             })),
         };
         wrap().child(tabs).child(content).into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{frame, open};
+    use super::{Filter, Load, MAX_ENTRIES, RequaraApp, RequestDoc};
+    use gpui_kit::{self as gpui, Keystroke, TestAppContext};
+
+    fn failed(app: &mut RequaraApp) {
+        app.console.log(
+            &RequestDoc::default(),
+            String::new(),
+            &Load::Failed("no connection".into()),
+        );
+    }
+
+    #[gpui::test]
+    fn clear_empties_the_log_and_its_row_state(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, _| {
+            failed(app);
+            failed(app);
+            app.console.toggle();
+            let id = app.console.entries[0].id;
+            app.console.expanded.insert(id);
+            assert_eq!(app.console.seen, 2);
+        });
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(!app.console.tab_focus.is_empty());
+            app.console.clear();
+            let c = &app.console;
+            assert!(c.entries.is_empty());
+            assert!(c.expanded.is_empty());
+            assert!(c.tab_focus.is_empty());
+            assert!(c.row_focus.is_empty());
+            assert_eq!(c.seen, 0);
+        });
+    }
+
+    #[gpui::test]
+    fn dropped_rows_lose_their_open_state(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, cx| {
+            failed(app);
+            let first = app.console.entries[0].id;
+            app.console.expanded.insert(first);
+            app.console
+                .tab_focus
+                .insert(first, std::array::from_fn(|_| cx.focus_handle()));
+            for _ in 0..MAX_ENTRIES {
+                failed(app);
+            }
+            let c = &app.console;
+            assert_eq!(c.entries.len(), MAX_ENTRIES);
+            assert!(!c.expanded.contains(&first));
+            assert!(!c.tab_focus.contains_key(&first));
+        });
+    }
+
+    #[gpui::test]
+    fn each_filter_segment_sets_its_filter_from_the_keyboard(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, _| app.console.toggle());
+        frame(&mut cx);
+        for (i, want) in [Filter::Network, Filter::Logs, Filter::Errors, Filter::All]
+            .into_iter()
+            .enumerate()
+        {
+            let i = [1, 2, 3, 0][i];
+            let h = app.update(&mut cx, |app, _| app.console.focus[1 + i].clone());
+            cx.update(|window, cx| window.focus(&h, cx));
+            frame(&mut cx);
+            let key = Keystroke::parse("space").unwrap();
+            cx.simulate_event(gpui::KeyDownEvent {
+                keystroke: key.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            cx.simulate_event(gpui::KeyUpEvent { keystroke: key });
+            frame(&mut cx);
+            app.update(&mut cx, |app, _| {
+                assert!(app.console.filter == want, "segment {i}")
+            });
+        }
     }
 }

@@ -121,6 +121,14 @@ impl AssetSource for AppAssets {
                 include_bytes!("../assets/icons/tick.svg").as_slice().into(),
             ));
         }
+        // The Console bar's `</>` (Lucide "code-xml", ISC licence), as on the web.
+        if path == "icons/code-xml.svg" {
+            return Ok(Some(
+                include_bytes!("../assets/icons/code-xml.svg")
+                    .as_slice()
+                    .into(),
+            ));
+        }
         if let Some(bytes) = ExtraIcons.load(path)? {
             return Ok(Some(bytes));
         }
