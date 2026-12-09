@@ -166,9 +166,16 @@ func ParseCurl(cmd string) (*Request, error) {
 	// so leave it alone, and split its query by hand: url.Parse would escape
 	// the braces.
 	if strings.HasPrefix(r.URL, "{{") {
-		if base, query, ok := strings.Cut(r.URL, "?"); ok {
+		rest, frag, hasFrag := strings.Cut(r.URL, "#")
+		if base, query, ok := strings.Cut(rest, "?"); ok {
 			r.URL = base
+			if hasFrag {
+				r.URL += "#" + frag
+			}
 			for _, pair := range strings.Split(query, "&") {
+				if pair == "" {
+					continue
+				}
 				k, v, _ := strings.Cut(pair, "=")
 				kk, _ := url.QueryUnescape(k)
 				vv, _ := url.QueryUnescape(v)
