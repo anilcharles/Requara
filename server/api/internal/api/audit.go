@@ -254,3 +254,28 @@ func (s *Server) auditWrite(r *http.Request, p *Principal, action, targetType, t
 		Action: action, TargetType: targetType, TargetID: targetID, TargetLabel: targetLabel, WorkspaceID: p.WorkspaceID,
 	})
 }
+
+// callerClient names how the caller authenticated, for audit rows: mcp
+// (requara-cli mcp), desktop (an sd_ session token), web (the session
+// cookie) or api (an API key used directly). p may be nil on routes outside
+// authenticate (sign-out); then the session cookie stands for web.
+func callerClient(r *http.Request, p *Principal) string {
+	bearer, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	switch {
+	case p != nil && p.Client != "":
+		return p.Client
+	case strings.HasPrefix(bearer, desktopTokenPrefix):
+		return "desktop"
+	case p != nil && p.SessionHash != nil:
+		return "web"
+	case p == nil && hasCookie(r, sessionCookie):
+		return "web"
+	default:
+		return "api"
+	}
+}
+
+func hasCookie(r *http.Request, name string) bool {
+	_, err := r.Cookie(name)
+	return err == nil
+}

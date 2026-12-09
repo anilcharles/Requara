@@ -312,23 +312,6 @@ func (s *Server) clearHistory(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// callerClient names how the caller authenticated, for audit rows: mcp
-// (requara-cli mcp), desktop (an sd_ session token), web (the session
-// cookie) or api (an API key used directly).
-func callerClient(r *http.Request, p *Principal) string {
-	bearer, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	switch {
-	case p.Client != "":
-		return p.Client
-	case strings.HasPrefix(bearer, desktopTokenPrefix):
-		return "desktop"
-	case p.SessionHash != nil:
-		return "web"
-	default:
-		return "api"
-	}
-}
-
 // updateEnvironment renames an environment or changes its colour.
 func (s *Server) updateEnvironment(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)

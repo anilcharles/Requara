@@ -545,12 +545,24 @@ func TestClearHistoryIsAudited(t *testing.T) {
 	e.exec(`INSERT INTO api_keys (user_id, name, prefix, last4, hash, scopes) VALUES ('olivia', 'mcp', 'rk_test', 'xxxx', $1, '{"full access"}')`, hashToken(key))
 	e.exec(`UPDATE users SET prefs = prefs || '{"mcpAccess": true}' WHERE id = 'olivia'`)
 	addHistory(3)
+	before := e.count(`SELECT count(*) FROM audit_events`)
 	want(t, e.call(key, "DELETE", "/api/history", nil, "X-Requara-Client: mcp"), http.StatusNoContent)
 	if n := cleared("mcp", 3); n != 1 {
 		t.Errorf("%d mcp history.cleared rows, want 1", n)
 	}
+	// Issue #525: the MCP path writes exactly one audit row, not a second mcp.* row.
+	if n := e.count(`SELECT count(*) FROM audit_events`) - before; n != 1 {
+		t.Errorf("the mcp clear wrote %d audit rows, want 1", n)
+	}
 
-	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'history.cleared'`); n != 4 {
-		t.Errorf("%d history.cleared rows in all, want 4", n)
+	// The same API key used directly, without the mcp header.
+	addHistory(1)
+	want(t, e.call(key, "DELETE", "/api/history", nil), http.StatusNoContent)
+	if n := cleared("api", 1); n != 1 {
+		t.Errorf("%d api history.cleared rows, want 1", n)
+	}
+
+	if n := e.count(`SELECT count(*) FROM audit_events WHERE action = 'history.cleared'`); n != 5 {
+		t.Errorf("%d history.cleared rows in all, want 5", n)
 	}
 }
