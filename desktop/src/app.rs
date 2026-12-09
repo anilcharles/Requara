@@ -5765,6 +5765,76 @@ mod tests {
     }
 
     #[gpui::test]
+    fn the_move_dialog_works_from_the_keyboard(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let id = app.update(&mut cx, |app, _| {
+            let c = app.ws.collections[0].id.clone();
+            app.ws.create_folder(&c, "v1").unwrap();
+            app.ws.requests().next().unwrap().id.clone()
+        });
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.local.moving = Some((id.clone(), None, false));
+                app.local.move_focus[0].focus(window, cx);
+                cx.notify();
+            })
+        });
+        frame(&mut cx);
+        // Tab is the kit's Root binding (focus_next); the test window has no Root.
+        let key = |k: &'static str, cx: &mut VisualTestContext| {
+            if k == "tab" {
+                cx.update(|window, cx| window.focus_next(cx));
+            } else if k == "shift-tab" {
+                cx.update(|window, cx| window.focus_prev(cx));
+            } else {
+                // Down and up, as a key press is (Enter clicks on its key-up).
+                let stroke = gpui::Keystroke::parse(k).unwrap();
+                cx.simulate_event(gpui::KeyDownEvent {
+                    keystroke: stroke.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                });
+                cx.simulate_event(gpui::KeyUpEvent { keystroke: stroke });
+            }
+            frame(cx);
+        };
+        let focused = |i: usize, cx: &mut VisualTestContext| {
+            cx.update(|window, cx| app.read(cx).local.move_focus[i].is_focused(window))
+        };
+        assert!(focused(0, &mut cx), "Cancel has the focus first");
+        // The select sits above the buttons: Shift-Tab reaches it.
+        key("shift-tab", &mut cx);
+        assert!(focused(1, &mut cx), "Shift-Tab moves to the select");
+        key("down", &mut cx);
+        app.update(&mut cx, |app, _| {
+            let m = app.local.moving.as_ref().unwrap();
+            assert!(m.1.is_some(), "Down picks the folder");
+        });
+        // Enter opens the list; Esc closes the list only.
+        key("enter", &mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.local.moving.as_ref().unwrap().2)
+        });
+        key("escape", &mut cx);
+        app.update(&mut cx, |app, _| {
+            let m = app.local.moving.as_ref().expect("the dialog stays");
+            assert!(!m.2);
+        });
+        key("tab", &mut cx);
+        assert!(focused(0, &mut cx), "Tab goes on to Cancel");
+        key("tab", &mut cx);
+        assert!(focused(2, &mut cx), "then to Move");
+        key("enter", &mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.local.moving.is_none());
+            assert!(
+                app.ws.place_of(&id).unwrap().folder.is_some(),
+                "moved into v1"
+            );
+        });
+    }
+
+    #[gpui::test]
     fn renaming_an_open_local_request_keeps_its_tab_saved(cx: &mut TestAppContext) {
         let (app, mut cx) = open(vec![users()], cx);
         let id = app.update(&mut cx, |app, _| {

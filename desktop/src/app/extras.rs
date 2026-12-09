@@ -468,6 +468,8 @@ impl RequaraApp {
                 )
                 .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                     match e.keystroke.key.as_str() {
+                        // An open option list closes first.
+                        "escape" if this.move_list_escape(cx) => cx.stop_propagation(),
                         "escape" => {
                             this.extras.monitor_form = None;
                             this.extras.runs = None;
