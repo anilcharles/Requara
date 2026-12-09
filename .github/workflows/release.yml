@@ -304,9 +304,11 @@ jobs:
           curl -fsSL --retry 3 -o "$dir/AppRun-$arch" \
             "https://github.com/tauri-apps/binary-releases/releases/download/apprun-old/AppRun-$arch"
           chmod 755 "$dir/AppRun-$arch"
-      # Code signing: add the Apple Developer ID / Windows signing secrets and
-      # the matching cargo-packager settings before shipping to customers.
-      # Unsigned builds work but show "unidentified developer" warnings.
+      # Code signing: on macOS cargo-packager signs Requara.app ad hoc
+      # (signing-identity "-" in desktop/Cargo.toml) before it makes the .dmg,
+      # so the bundle verifies and macOS says "could not verify", not
+      # "damaged". Developer ID signing and notarization (and Windows signing)
+      # will replace it: they need the owner's Apple and signing secrets.
       - run: cargo packager --release
       # Files only: on macOS target/packages also holds the Requara.app
       # folder next to the .dmg, and a folder can't be uploaded.
