@@ -216,7 +216,7 @@ function NewEnv({ open, onClose, onCreated }: { open: boolean; onClose: () => vo
     <Modal open={open} title="New environment" okText="Create" width={420} okButtonProps={{ disabled: !name.trim() }} onOk={submit} confirmLoading={create.isPending} onCancel={onClose} destroyOnHidden>
       <div onKeyDown={(e) => { if (e.key === "Enter" && (e.target as HTMLElement).getAttribute("role") === "radio") submit(); }}>
         <label className="rq-label" htmlFor="new-env-name" style={{ display: "block" }}>Name</label>
-        <Input id="new-env-name" autoFocus placeholder="QA" value={name} onChange={(e) => setName(e.target.value)} onPressEnter={submit} aria-invalid={!!error || undefined} aria-describedby={error ? "new-env-err" : undefined} />
+        <Input id="new-env-name" autoFocus placeholder="QA" value={name} onChange={(e) => setName(e.target.value)} onPressEnter={submit} aria-invalid={!!error || undefined} aria-describedby={error ? "new-env-err" : undefined} style={{ height: 28 }} />
         {error && <div id="new-env-err" role="alert" style={{ marginTop: 6, fontSize: 12, lineHeight: "16px", color: "var(--rq-err)" }}>{error}</div>}
         <div style={{ marginTop: 14 }}>
           <ColorSwatches label="Color" value={color} onChange={pickColor} />

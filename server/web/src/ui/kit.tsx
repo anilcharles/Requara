@@ -757,10 +757,10 @@ export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText =
         <Dialog.Content className="rq-dialog" style={{ width: `min(${px(width)}, calc(100vw - 32px))`, ...(style?.top !== undefined ? { top: px(style.top as any) } : {}), ...styles?.content }} aria-describedby={undefined} onOpenAutoFocus={onOpenAutoFocus}>
           {title || closable ? (
             <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
-              <Dialog.Title style={{ flex: 1, margin: 0, fontSize: 15, fontWeight: 600 }}>{title ?? ""}</Dialog.Title>
+              <Dialog.Title style={{ flex: 1, margin: 0, fontSize: 15, lineHeight: "20px", fontWeight: 600 }}>{title ?? ""}</Dialog.Title>
               {closable && (
                 <Dialog.Close asChild>
-                  <button type="button" className="rq-clear" aria-label="Close">
+                  <button type="button" className="rq-clear" aria-label="Close" style={{ margin: "-1px 0 -1px 4px" }}>
                     <X size={15} />
                   </button>
                 </Dialog.Close>

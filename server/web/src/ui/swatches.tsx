@@ -54,7 +54,7 @@ export function ColorSwatches({ label, value, onChange }: { label: string; value
             onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); if (e.key === " ") { e.preventDefault(); pick(i); } }}
           />
         ))}
-        <span className="rq-swatch-name">{ENV_COLORS[idx].name}</span>
+        <span className="rq-swatch-name" aria-hidden="true">{ENV_COLORS[idx].name}</span>
       </div>
     </div>
   );
