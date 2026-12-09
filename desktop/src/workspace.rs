@@ -472,6 +472,47 @@ impl Workspace {
         Ok(())
     }
 
+    /// A new collection from an import, with a folder for each folder path
+    /// ("A / B" stays one folder of that name). Returns its id.
+    pub fn import(&mut self, c: crate::imports::Imported) -> Result<String> {
+        let id = self.create_collection(&c.name);
+        let mut folders: Vec<(String, String)> = vec![];
+        for (path, doc) in c.requests {
+            let folder = if path.is_empty() {
+                None
+            } else if let Some((_, f)) = folders.iter().find(|(p, _)| *p == path) {
+                Some(f.clone())
+            } else {
+                let f = self.create_folder(&id, &path)?;
+                folders.push((path, f.clone()));
+                Some(f)
+            };
+            self.add_request(
+                &Place {
+                    collection: id.clone(),
+                    folder,
+                },
+                doc,
+            )?;
+        }
+        Ok(id)
+    }
+
+    /// A local collection as Postman v2.1 JSON; `None` when there is no such collection.
+    pub fn export_postman(&self, id: &str) -> Option<Result<String>> {
+        let c = self.collections.iter().find(|c| c.id == id)?;
+        let folders: Vec<(String, Vec<RequestDoc>)> = c
+            .folders
+            .iter()
+            .map(|f| (f.name.clone(), f.requests.clone()))
+            .collect();
+        Some(crate::imports::export_postman(
+            &c.name,
+            &c.requests,
+            &folders,
+        ))
+    }
+
     /// Replaces the request with the same id where it is, or adds it to the
     /// first collection.
     pub fn put_request(&mut self, doc: RequestDoc) {

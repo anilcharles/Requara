@@ -2802,7 +2802,6 @@ impl RequaraApp {
         }
 
         let new_open = self.menu == Some(Menu::NewItem) && self.dialog.is_none();
-        let signed_in = self.client.is_some() || self.shot_ref;
         // Measured against the reference: label ink at y 208, first tree row at 238.
         let collections_head = h_flex()
             .h(px(32.))
@@ -2858,19 +2857,16 @@ impl RequaraApp {
                                                     )),
                                             )
                                         })
-                                        // Imports go to the server.
-                                        .when(signed_in, |m| {
-                                            m.child(menu_sep(&p)).child(
-                                                menu_item("new-import", &p)
-                                                    .child("Import Postman collection or cURL…")
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.menu = None;
-                                                            this.open_import(None, window, cx)
-                                                        },
-                                                    )),
-                                            )
-                                        }),
+                                        // Signed out, imports go to this computer.
+                                        .child(menu_sep(&p))
+                                        .child(
+                                            menu_item("new-import", &p)
+                                                .child("Import Postman collection or cURL…")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.menu = None;
+                                                    this.open_import(None, window, cx)
+                                                })),
+                                        ),
                                 ))
                             }),
                     ),
@@ -5093,7 +5089,7 @@ impl Render for RequaraApp {
         self.materialize_design(window, cx);
         self.after_fetch(window, cx);
         self.after_transfer(window, cx);
-        self.after_import(cx);
+        self.after_import(window, cx);
         self.update_focus(window, cx);
         self.hold_for_return(cx);
         self.back_focus(window, cx);
