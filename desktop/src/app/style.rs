@@ -593,7 +593,17 @@ pub enum Btn {
     Ghost,
 }
 
-/// A web-style button: 28px (36px when `large`), 13px medium text.
+/// The label weight of a button kind: `.rq-btn` is 500 and
+/// `.rq-btn--primary` 600 in the web kit.
+pub fn btn_weight(kind: Btn) -> FontWeight {
+    match kind {
+        Btn::Primary => FontWeight::SEMIBOLD,
+        Btn::Secondary | Btn::Ghost => FontWeight::MEDIUM,
+    }
+}
+
+/// A web-style button: 28px (36px when `large`), 13px text, weight per
+/// [`btn_weight`].
 pub fn btn(id: impl Into<ElementId>, kind: Btn, large: bool, p: &Pal) -> Stateful<Div> {
     let (bg, hover_bg, fg) = match kind {
         Btn::Primary => (p.accent, p.accent_hover, p.on_accent),
@@ -617,7 +627,7 @@ pub fn btn(id: impl Into<ElementId>, kind: Btn, large: bool, p: &Pal) -> Statefu
         })
         .bg(bg)
         .text_size(fs())
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(btn_weight(kind))
         .text_color(fg)
         .hover(move |d| {
             let d = d.bg(hover_bg);
@@ -644,7 +654,7 @@ pub fn btn_primary_disabled(id: impl Into<ElementId>, under: Hsla, p: &Pal) -> S
         .border_color(transparent_black())
         .bg(faded(p.accent, DISABLED, under))
         .text_size(fs())
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(btn_weight(Btn::Primary))
         .text_color(faded(p.on_accent, DISABLED, under))
         .cursor_default()
 }
