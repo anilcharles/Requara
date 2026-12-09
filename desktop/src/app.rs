@@ -921,6 +921,8 @@ pub struct RequaraApp {
     // ----- requests -----
     /// Collections, environments and requests kept on this computer.
     ws: LocalWorkspace,
+    /// Requests sent from this computer while signed out.
+    sent: crate::history::History,
     local: local_ws::LocalUi,
     editors: Vec<Editor>,
     active: usize,
@@ -1053,6 +1055,7 @@ impl RequaraApp {
             theme,
             switch_focus: HashMap::new(),
             ws,
+            sent: crate::history::History::load(),
             local,
             editors: vec![],
             active: 0,
@@ -1589,10 +1592,16 @@ impl RequaraApp {
         match e.origin {
             Origin::Local => {
                 // Signed out, `{{variables}}` come from the local environment.
-                let vars = if self.client.is_none() {
+                let signed_out = self.client.is_none();
+                let vars = if signed_out {
                     self.ws.active_values()
                 } else {
                     Default::default()
+                };
+                let env_name = if signed_out {
+                    self.ws.active_name().unwrap_or_default()
+                } else {
+                    String::new()
                 };
                 cx.spawn(async move |this, cx| {
                     let result = cx
@@ -1600,10 +1609,14 @@ impl RequaraApp {
                         .spawn(async move { local::send(&workspace::fill_request(&doc, &vars)) })
                         .await;
                     let _ = this.update(cx, |this, cx| {
+                        let result = result.map_err(|err| format!("{err:#}"));
+                        if signed_out {
+                            this.remember_send(&sent, &env_name, &result);
+                        }
                         if let Some(e) = this.editors.iter_mut().find(|e| e.id == id) {
                             e.result = match result {
                                 Ok(r) => Load::Ready(r.into()),
-                                Err(err) => Load::Failed(format!("{err:#}")),
+                                Err(err) => Load::Failed(err),
                             };
                             this.console.log(&sent, String::new(), &e.result);
                         }
@@ -5196,9 +5209,10 @@ impl Render for RequaraApp {
             View::Requests => self.render_requests(cx),
             // Environments work on this computer too.
             View::Environments => self.render_environments(cx),
+            // So does History: signed out, it lists the sends from this computer.
+            View::History => self.render_history(cx),
             _ if !signed_in => self.render_needs_sign_in(cx),
             View::Apis => self.render_apis(cx),
-            View::History => self.render_history(cx),
             View::Mocks => self.render_mocks(cx),
             View::Monitors => self.render_monitors(cx),
             View::Design => self.render_design(cx),

@@ -92,7 +92,7 @@ fn yes() -> bool {
     true
 }
 
-fn new_id(prefix: &str) -> String {
+pub(crate) fn new_id(prefix: &str) -> String {
     use rand::RngCore as _;
     let mut b = [0u8; 8];
     rand::rng().fill_bytes(&mut b);
@@ -651,6 +651,15 @@ impl Workspace {
     }
 
     /// The selected environment's enabled variables, for a local send.
+    /// The name of the selected environment, if one is selected.
+    pub fn active_name(&self) -> Option<String> {
+        let id = self.selected_environment.as_deref()?;
+        self.environments
+            .iter()
+            .find(|e| e.id == id)
+            .map(|e| e.name.clone())
+    }
+
     pub fn active_values(&self) -> HashMap<String, String> {
         self.selected_environment
             .as_deref()

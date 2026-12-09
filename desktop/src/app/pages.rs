@@ -567,6 +567,10 @@ impl RequaraApp {
     // ----- History -----
 
     fn load_history(&mut self, cx: &mut Context<Self>) {
+        if self.client.is_none() {
+            self.load_history_now();
+            return;
+        }
         if self.pages.history.ready().is_none() {
             self.pages.history = Load::Loading;
         }
@@ -577,11 +581,49 @@ impl RequaraApp {
         );
     }
 
+    /// Signed out: keeps a finished send in the history on this computer.
+    pub(super) fn remember_send(
+        &mut self,
+        doc: &RequestDoc,
+        env_name: &str,
+        result: &Result<crate::local::LocalResponse, String>,
+    ) {
+        let entry = crate::history::Entry::new(
+            Some(doc.id.clone()),
+            &doc.method,
+            &doc.url,
+            env_name,
+            result,
+        );
+        self.sent.push(entry);
+        if let Err(e) = self.sent.save() {
+            eprintln!("requara: couldn't save the history: {e:#}");
+        }
+        if self.view == View::History {
+            self.load_history_now();
+        }
+    }
+
+    fn load_history_now(&mut self) {
+        self.pages.history = Load::Ready(self.sent.entries.iter().map(|e| e.item()).collect());
+    }
+
     fn open_history(&mut self, h: &HistoryItem, cx: &mut Context<Self>) {
         let id = h.id.clone();
         self.pages.history_open = Some((h.id.clone(), h.method.clone(), h.url.clone()));
         self.pages.history_detail = Load::Loading;
         self.pages.history_request = None;
+        if self.client.is_none() {
+            let entry = self.sent.get(&id);
+            self.pages.history_request = entry.and_then(|e| e.request_id.clone());
+            self.pages.history_detail = match entry.map(|e| e.response()) {
+                Some(Ok(r)) => Load::Ready(r.into()),
+                Some(Err(e)) => Load::Failed(e),
+                None => Load::Failed("This entry is no longer in the history.".into()),
+            };
+            cx.notify();
+            return;
+        }
         self.fetch(
             cx,
             move |c| c.history_item(&id),
@@ -619,11 +661,19 @@ impl RequaraApp {
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.pages.confirm_clear = false;
                             this.pages.history_open = None;
-                            this.fetch(
-                                cx,
-                                |c| c.clear_history(),
-                                |this, _| this.pages.history = Load::Ready(vec![]),
-                            );
+                            if this.client.is_none() {
+                                this.sent.clear();
+                                if let Err(e) = this.sent.save() {
+                                    eprintln!("requara: couldn't save the history: {e:#}");
+                                }
+                                this.pages.history = Load::Ready(vec![]);
+                            } else {
+                                this.fetch(
+                                    cx,
+                                    |c| c.clear_history(),
+                                    |this, _| this.pages.history = Load::Ready(vec![]),
+                                );
+                            }
                             cx.notify();
                         })),
                 )
@@ -666,7 +716,11 @@ impl RequaraApp {
                         .text_center()
                         .text_sm()
                         .text_color(muted)
-                        .child("Nothing sent yet. Requests you send through your organization's server show up here.")
+                        .child(if self.client.is_none() {
+                            "Requests you send appear here."
+                        } else {
+                            "Nothing sent yet. Requests you send through your organization's server show up here."
+                        })
                         .into_any_element()
                 } else {
                     let mut rows: Vec<AnyElement> = vec![];
@@ -779,7 +833,11 @@ impl RequaraApp {
             .child(
                 page_header(
                     "History",
-                    "Requests you sent from this workspace. Secrets are redacted before they're stored.",
+                    if self.client.is_none() {
+                        "Requests you sent from this computer. URLs are kept as written, so variable values aren't stored."
+                    } else {
+                        "Requests you sent from this workspace. Secrets are redacted before they're stored."
+                    },
                     muted,
                 )
                 .child(clear),
@@ -815,15 +873,30 @@ impl RequaraApp {
                                 .text_sm()
                                 .child(url.clone()),
                         )
-                        .children(request.map(|id| {
-                            Button::new("open-request")
-                                .outline()
-                                .small()
-                                .label("Open request")
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.open_team(id.clone(), "Requests".into(), String::new(), cx)
-                                }))
-                        }))
+                        // Signed out, only a request that still exists can be opened.
+                        .children(
+                            request
+                                .filter(|id| self.client.is_some() || self.ws.request(id).is_some())
+                                .map(|id| {
+                                    Button::new("open-request")
+                                        .outline()
+                                        .small()
+                                        .label("Open request")
+                                        .on_click(cx.listener(move |this, _, window, cx| {
+                                            if this.client.is_none() {
+                                                this.view = View::Requests;
+                                                this.open_local(&id, window, cx);
+                                            } else {
+                                                this.open_team(
+                                                    id.clone(),
+                                                    "Requests".into(),
+                                                    String::new(),
+                                                    cx,
+                                                )
+                                            }
+                                        }))
+                                }),
+                        )
                         .child(
                             Button::new("close-detail")
                                 .ghost()
