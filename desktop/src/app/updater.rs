@@ -413,7 +413,7 @@ fn chip(text: &str, new: bool, dark: bool, p: &Pal) -> Div {
         .map(|d| {
             if new {
                 d.bg(tokens::accent_soft(dark))
-                    .text_color(p.accent_soft)
+                    .text_color(p.accent_text)
                     .font_weight(FontWeight::SEMIBOLD)
             } else {
                 d.bg(p.raise).text_color(p.dim)
@@ -442,7 +442,7 @@ pub(super) fn spinner(p: &Pal) -> Div {
                 .absolute()
                 .inset_0()
                 .size(px(14.))
-                .text_color(p.accent_soft)
+                .text_color(p.accent_text)
                 .with_animation(
                     "update-spin",
                     Animation::new(Duration::from_millis(800)).repeat(),
@@ -1371,7 +1371,7 @@ impl RequaraApp {
         let p = pal(cx);
         let dark = cx.theme().is_dark();
         let version = u.version();
-        let accent = p.accent_soft;
+        let accent = p.accent_text;
         // Label, right side, icon, colours and what a screen reader says.
         let (label, right, glyph, glyph_color, fg, name) = match &u.phase {
             Phase::Idle => return None,
@@ -1759,7 +1759,7 @@ impl RequaraApp {
                     });
                 if let Some(url) = span.link.clone() {
                     atom = atom
-                        .text_color(p.accent_soft)
+                        .text_color(p.accent_text)
                         .underline()
                         .cursor_pointer()
                         .on_click(cx.listener(move |_, _, _, _| {
@@ -2344,7 +2344,7 @@ impl RequaraApp {
                         window,
                         cx,
                     )
-                    .text_color(p.accent_soft);
+                    .text_color(p.accent_text);
                 (
                     440.,
                     true,
