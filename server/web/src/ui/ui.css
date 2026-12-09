@@ -325,10 +325,10 @@ a { color: var(--rq-var); }
 .rq-affix--err { border-color: var(--rq-err) !important; }
 .rq-affix-side { display: inline-flex; align-items: center; color: var(--rq-mute); }
 .rq-addon-wrap { display: inline-flex; align-items: stretch; width: 100%; }
-.rq-addon-wrap > .rq-affix, .rq-addon-wrap > .rq-input { border-radius: 0; }
+.rq-addon-wrap > .rq-affix, .rq-addon-wrap > .rq-input { border-radius: 0; min-width: 0; }
 .rq-addon-wrap > :first-child { border-top-left-radius: 7px; border-bottom-left-radius: 7px; }
 .rq-addon-wrap > :last-child { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
-.rq-addon { display: inline-flex; align-items: center; padding: 0 10px; color: var(--rq-mute); background: var(--rq-raise); border: 1px solid var(--rq-line2); margin: 0 -1px; font-size: 12px; white-space: nowrap; }
+.rq-addon { display: inline-flex; flex: none; align-items: center; padding: 0 10px; color: var(--rq-mute); background: var(--rq-raise); border: 1px solid var(--rq-line2); margin: 0 -1px; font-size: 12px; white-space: nowrap; }
 .rq-textarea {
   width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--rq-line2); background: var(--rq-raise);
   color: var(--rq-text); font: inherit; line-height: 1.5; outline: none; resize: vertical;
