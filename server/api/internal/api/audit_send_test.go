@@ -123,6 +123,15 @@ func TestMCPActionNames(t *testing.T) {
 		{"PUT", "/api/requests/r1", "request.updated", "request", "r1", false},
 		{"DELETE", "/api/collections/c1", "collection.deleted", "collection", "c1", false},
 		{"POST", "/api/environments", "environment.created", "environment", "", false},
+		{"PATCH", "/api/collections/c1", "collection.renamed", "collection", "c1", false},
+		{"POST", "/api/members/invite", "invite.created", "invite", "", false},
+		{"DELETE", "/api/members/invite", "invite.revoked", "invite", "", false},
+		{"PATCH", "/api/members/m1", "member.role_set", "user", "m1", false},
+		{"DELETE", "/api/members/m1", "member.removed", "user", "m1", false},
+		{"DELETE", "/api/members/u1", "member.left", "user", "u1", false},
+		{"DELETE", "/api/cookies", "cookies.deleted", "cookie", "", false},
+		{"POST", "/api/oauth2/token", "oauth2.token_requested", "oauth2", "", false},
+		{"POST", "/api/oauth2/authorize", "oauth2.authorize_requested", "oauth2", "", false},
 	} {
 		action, targetType, id, call := mcpAction(c.method, c.path, p)
 		if action != c.action || targetType != c.targetType || id != c.id || call != c.call {
