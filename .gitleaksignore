@@ -12,3 +12,6 @@ fb81825e79000f6bb10fd2fcb410a9ed3e508880:server/api/internal/api/mcp_test.go:gen
 
 # The #355 squash commit on main carries the same throwaway MCP test value (server/api/internal/api/mcp_test.go).
 10a1713c27c795b7e8d61190413a9e9ee952a27b:server/api/internal/api/mcp_test.go:generic-api-key:65
+
+# Throwaway test value, not a secret: the cURL auth case in desktop/src/imports.rs, commit 32815ca (PR #584 branch).
+32815ca0f93b4bce856dc5e2be81a49586298c70:desktop/src/imports.rs:curl-auth-user:943

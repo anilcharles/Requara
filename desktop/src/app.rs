@@ -921,6 +921,8 @@ pub struct RequaraApp {
     // ----- requests -----
     /// Collections, environments and requests kept on this computer.
     ws: LocalWorkspace,
+    /// Requests sent from this computer while signed out.
+    sent: crate::history::History,
     local: local_ws::LocalUi,
     editors: Vec<Editor>,
     active: usize,
@@ -1053,6 +1055,7 @@ impl RequaraApp {
             theme,
             switch_focus: HashMap::new(),
             ws,
+            sent: crate::history::History::load(),
             local,
             editors: vec![],
             active: 0,
@@ -1589,21 +1592,42 @@ impl RequaraApp {
         match e.origin {
             Origin::Local => {
                 // Signed out, `{{variables}}` come from the local environment.
-                let vars = if self.client.is_none() {
+                let signed_out = self.client.is_none();
+                let vars = if signed_out {
                     self.ws.active_values()
                 } else {
                     Default::default()
                 };
+                let env_name = if signed_out {
+                    self.ws.active_name().unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                // What History must not store: the secret variables' values
+                // and the filled-in auth's credentials.
+                let filled = workspace::fill_request(&doc, &vars);
+                let secrets = crate::history::secrets_of(
+                    if signed_out {
+                        self.ws.active_secrets()
+                    } else {
+                        vec![]
+                    },
+                    &filled.auth,
+                );
                 cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_executor()
-                        .spawn(async move { local::send(&workspace::fill_request(&doc, &vars)) })
+                        .spawn(async move { local::send(&filled) })
                         .await;
                     let _ = this.update(cx, |this, cx| {
+                        let result = result.map_err(|err| format!("{err:#}"));
+                        if signed_out {
+                            this.remember_send(&sent, &env_name, &result, &secrets);
+                        }
                         if let Some(e) = this.editors.iter_mut().find(|e| e.id == id) {
                             e.result = match result {
                                 Ok(r) => Load::Ready(r.into()),
-                                Err(err) => Load::Failed(format!("{err:#}")),
+                                Err(err) => Load::Failed(err),
                             };
                             this.console.log(&sent, String::new(), &e.result);
                         }
@@ -2789,7 +2813,6 @@ impl RequaraApp {
         }
 
         let new_open = self.menu == Some(Menu::NewItem) && self.dialog.is_none();
-        let signed_in = self.client.is_some() || self.shot_ref;
         // Measured against the reference: label ink at y 208, first tree row at 238.
         let collections_head = h_flex()
             .h(px(32.))
@@ -2845,19 +2868,16 @@ impl RequaraApp {
                                                     )),
                                             )
                                         })
-                                        // Imports go to the server.
-                                        .when(signed_in, |m| {
-                                            m.child(menu_sep(&p)).child(
-                                                menu_item("new-import", &p)
-                                                    .child("Import Postman collection or cURL…")
-                                                    .on_click(cx.listener(
-                                                        |this, _, window, cx| {
-                                                            this.menu = None;
-                                                            this.open_import(None, window, cx)
-                                                        },
-                                                    )),
-                                            )
-                                        }),
+                                        // Signed out, imports go to this computer.
+                                        .child(menu_sep(&p))
+                                        .child(
+                                            menu_item("new-import", &p)
+                                                .child("Import Postman collection or cURL…")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.menu = None;
+                                                    this.open_import(None, window, cx)
+                                                })),
+                                        ),
                                 ))
                             }),
                     ),
@@ -4131,8 +4151,10 @@ impl RequaraApp {
                 i += ch.len_utf8();
             }
             let url_input = e.url.clone();
+            let url_flag = e.url_focused.clone();
             div()
                 .id("url-view")
+                .debug_selector(|| "url-view".to_string())
                 .w_full()
                 .px(px(12.))
                 .cursor_text()
@@ -4140,7 +4162,11 @@ impl RequaraApp {
                 .overflow_hidden()
                 .child(StyledText::new(url_text.clone()).with_highlights(hl))
                 .on_click(move |_, window, cx| {
+                    // The input isn't drawn yet, so its Focus event never
+                    // comes: show it now, and the focus lands on it.
+                    url_flag.set(true);
                     url_input.update(cx, |s, cx| s.focus(window, cx));
+                    window.refresh();
                 })
                 .into_any_element()
         };
@@ -5075,7 +5101,7 @@ impl Render for RequaraApp {
         self.materialize_design(window, cx);
         self.after_fetch(window, cx);
         self.after_transfer(window, cx);
-        self.after_import(cx);
+        self.after_import(window, cx);
         self.update_focus(window, cx);
         self.hold_for_return(cx);
         self.back_focus(window, cx);
@@ -5191,9 +5217,10 @@ impl Render for RequaraApp {
             View::Requests => self.render_requests(cx),
             // Environments work on this computer too.
             View::Environments => self.render_environments(cx),
+            // So does History: signed out, it lists the sends from this computer.
+            View::History => self.render_history(cx),
             _ if !signed_in => self.render_needs_sign_in(cx),
             View::Apis => self.render_apis(cx),
-            View::History => self.render_history(cx),
             View::Mocks => self.render_mocks(cx),
             View::Monitors => self.render_monitors(cx),
             View::Design => self.render_design(cx),
@@ -5646,6 +5673,60 @@ mod tests {
         app.update(cx, |app, cx| app.editor().unwrap().is_dirty(cx))
     }
 
+    #[gpui::test]
+    fn a_click_on_the_url_edits_it_again_after_it_lost_focus(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let id = app.ws.requests().next().unwrap().id.clone();
+                app.open_local(&id, window, cx);
+            })
+        });
+        frame(&mut cx);
+        // Not focused: the coloured view is drawn, not the input.
+        app.update(&mut cx, |app, _| {
+            assert!(!app.editors[app.active].url_focused.get())
+        });
+        let view = cx.debug_bounds("url-view").expect("the URL view is drawn");
+        cx.simulate_click(view.center(), gpui::Modifiers::default());
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(
+                app.editors[app.active].url_focused.get(),
+                "the input is shown"
+            );
+        });
+        assert!(
+            cx.debug_bounds("url-view").is_none(),
+            "the view gave way to the input"
+        );
+    }
+
+    #[gpui::test]
+    fn renaming_an_open_local_request_keeps_its_tab_saved(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let id = app.update(&mut cx, |app, _| {
+            app.ws.requests().next().unwrap().id.clone()
+        });
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.open_local(&id, window, cx);
+                app.ask_local_name(
+                    super::local_ws::NameTarget::RenameRequest(id.clone()),
+                    window,
+                    cx,
+                );
+            })
+        });
+        let name = app.update(&mut cx, |app, _| app.local.name.clone());
+        set(&name, "Renamed", &mut cx);
+        cx.update(|window, cx| app.update(cx, |app, cx| app.submit_local_name(window, cx)));
+        frame(&mut cx);
+        assert!(!dirty(&app, &mut cx), "a saved rename isn't an edit");
+        assert_eq!(draft(&app, &mut cx).name, "Renamed");
+        assert_eq!(saved_requests()[0].name, "Renamed");
+    }
+
     fn users() -> RequestDoc {
         RequestDoc {
             url: "https://api.fieldline.example/v1/users".into(),
@@ -5892,11 +5973,13 @@ mod tests {
                 key: "base_url".into(),
                 value: server.url.clone(),
                 enabled: true,
+                kind: "default".into(),
             },
             crate::workspace::LocalVariable {
                 key: "who".into(),
                 value: "nobody".into(),
                 enabled: false,
+                kind: "default".into(),
             },
         ];
         ws.save().unwrap();

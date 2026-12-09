@@ -10,6 +10,8 @@ mod api;
 mod app;
 mod auth;
 mod backup;
+mod history;
+mod imports;
 mod local;
 mod mask;
 mod oauth;

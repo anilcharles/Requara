@@ -17,7 +17,6 @@ const MIN_REQUEST_SECRET: usize = 4;
 
 /// Masks secrets in what the user wrote (the request view): every occurrence,
 /// anywhere, of a secret of 4 or more bytes, longest first.
-#[allow(dead_code)] // local sends show no request view yet; kept for parity
 pub fn redactor(secrets: &[String]) -> impl Fn(&str) -> String + use<> {
     let mut list: Vec<String> = secrets
         .iter()

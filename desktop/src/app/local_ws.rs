@@ -43,7 +43,7 @@ impl NameTarget {
 pub(super) struct LocalUi {
     /// The name dialog, while it's open.
     pub naming: Option<NameTarget>,
-    name: Entity<InputState>,
+    pub(super) name: Entity<InputState>,
     /// The open "…" menu of a local folder ("f-<id>") or request ("r-<id>").
     menu: Option<String>,
 }
@@ -210,7 +210,7 @@ impl RequaraApp {
         cx.notify();
     }
 
-    fn submit_local_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn submit_local_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.local.name.read(cx).value().trim().to_string();
         let Some(target) = self.local.naming.clone() else {
             return;
@@ -240,12 +240,14 @@ impl RequaraApp {
                 let i = id.clone();
                 self.ws_edit(cx, |w| w.rename_request(&i, &n));
                 // An open tab takes the new name too.
+                // The rename is saved, so it isn't an edit in the tab.
                 if let Some(e) = self
                     .editors
-                    .iter()
+                    .iter_mut()
                     .find(|e| e.origin == Origin::Local && e.id == id)
                 {
                     e.name.update(cx, |s, cx| s.set_value(name, window, cx));
+                    e.doc.name = n.clone();
                 }
             }
         }
