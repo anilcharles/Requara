@@ -657,17 +657,6 @@ pub fn faded(top: Hsla, alpha: f32, under: Hsla) -> Hsla {
 /// A disabled control's strength (the proposal's "Disabled: opacity 0.45").
 pub const DISABLED: f32 = 0.45;
 
-/// A disabled [`Btn::Primary`] on `under`: the whole button faded as one layer,
-/// like the web's `.rq-btn:disabled`, so the label is faded once, not twice.
-/// It no longer reacts to hover.
-pub fn primary_disabled(b: Stateful<Div>, under: Hsla, p: &Pal) -> Stateful<Div> {
-    let fill = faded(p.accent, DISABLED, under);
-    b.bg(fill)
-        .text_color(faded(p.on_accent, DISABLED, under))
-        .hover(move |d| d.bg(fill))
-        .cursor_default()
-}
-
 /// A square icon-only ghost button.
 pub fn icon_btn(id: impl Into<ElementId>, name: IconName, size: f32, p: &Pal) -> Stateful<Div> {
     let (hover, text) = (p.hover, p.text);
@@ -1287,5 +1276,27 @@ mod status_tests {
             assert_eq!(status_color(499, &p), p.warn);
             assert_eq!(status_color(500, &p), p.err);
         }
+    }
+}
+
+#[cfg(test)]
+mod disabled_button_tests {
+    use super::{Btn, Pal, btn, btn_primary_disabled};
+    use gpui_kit::{InteractiveElement, hsla};
+
+    // GPUI's `.hover()` has `debug_assert!(hover_style.is_none())`, and tests
+    // build in debug: adding one more hover style panics if one is set.
+    #[test]
+    fn disabled_primary_sets_no_hover_style() {
+        let p = Pal::dark();
+        for id in ["imp-go", "invite", "ws-create"] {
+            let _ = btn_primary_disabled(id, hsla(0., 0., 0.1, 1.), &p).hover(|s| s);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "hover style already set")]
+    fn enabled_primary_sets_a_hover_style() {
+        let _ = btn("go", Btn::Primary, false, &Pal::dark()).hover(|s| s);
     }
 }
