@@ -5388,7 +5388,7 @@ impl Render for RequaraApp {
         let sidebar_body = self.render_sidebar(cx);
         let sign_in = self.render_sign_in_panel(cx);
         let publish = self.render_publish_panel(cx);
-        let console = self.render_console(cx);
+        let console = self.render_console(window, cx);
         let dialog = self.render_dialog(window, cx);
         let toast = self.render_toast(cx);
         let update_row = self.render_update_row(cx);
@@ -5524,22 +5524,28 @@ impl Render for RequaraApp {
             .child(
                 // The sidebar runs the full height; the chrome row and the inset card sit beside it.
                 h_flex().flex_1().min_h_0().child(sidebar).child(
-                    v_flex().flex_1().h_full().min_w_0().child(chrome).child(
-                        div()
-                            .flex_1()
-                            .min_h_0()
-                            .mx(px(8.))
-                            .mb(px(8.))
-                            .rounded(px(12.))
-                            .border_1()
-                            .border_color(p.line2)
-                            .bg(p.canvas)
-                            .overflow_hidden()
-                            .child(page),
-                    ),
+                    v_flex()
+                        .flex_1()
+                        .h_full()
+                        .min_w_0()
+                        .child(chrome)
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_h_0()
+                                .mx(px(8.))
+                                .mb(px(8.))
+                                .rounded(px(12.))
+                                .border_1()
+                                .border_color(p.line2)
+                                .bg(p.canvas)
+                                .overflow_hidden()
+                                .child(page),
+                        )
+                        // The console docks in the main column, under the card.
+                        .children(self.console.open.then_some(console)),
                 ),
             )
-            .children(self.console.open.then_some(console))
             .children(publish)
             .children(sign_in)
             .children(dialog)

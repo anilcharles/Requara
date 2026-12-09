@@ -2,7 +2,7 @@
 //! request sent in this session, with script output and errors, like the web
 //! app's. Kept in memory only; it clears when the app quits.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use super::*;
 
@@ -113,6 +113,10 @@ pub(super) struct Console {
     /// Problems already seen by opening the console.
     seen: usize,
     scroll: ScrollHandle,
+    /// Keyboard focus: the bar toggle, the four filters, Clear, Close, the search's clear-x.
+    focus: [FocusHandle; 8],
+    /// The detail sub-tabs of each open row.
+    tab_focus: HashMap<u64, [FocusHandle; 4]>,
 }
 
 impl Console {
@@ -133,6 +137,8 @@ impl Console {
             detail: Detail::Request,
             seen: 0,
             scroll: ScrollHandle::new(),
+            focus: std::array::from_fn(|_| cx.focus_handle()),
+            tab_focus: HashMap::new(),
         }
     }
 
@@ -287,46 +293,71 @@ fn clip(body: &str) -> String {
 }
 
 impl RequaraApp {
-    pub(super) fn render_console(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_console(&mut self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = pal(cx);
+        // Focus handles for the sub-tabs of every open row.
+        for id in self.console.expanded.clone() {
+            self.console
+                .tab_focus
+                .entry(id)
+                .or_insert_with(|| std::array::from_fn(|_| cx.focus_handle()));
+        }
         let t = cx.theme();
         let (muted, border, danger) = (t.muted_foreground, t.border, t.danger);
-        let primary: Hsla = pal(cx).accent;
         let c = &self.console;
         let unseen = c.problems().saturating_sub(c.seen);
+        let surface = t.background;
+        let ring = |el: Stateful<Div>, h: &FocusHandle| focus_ring(el, h, surface);
 
+        // The bottom bar: the `</>` toggle, then the shortcut on the right.
+        let toggle = h_flex()
+            .id("console-toggle")
+            .h(px(24.))
+            .px(px(7.))
+            .gap(px(4.))
+            .rounded(px(6.))
+            .text_size(px(12.))
+            .text_color(if c.open { p.accent } else { p.dim })
+            .hover({
+                let hover = p.hover;
+                move |el| el.bg(hover)
+            })
+            .child(
+                gpui_kit::component::Icon::default()
+                    .path("icons/code.svg")
+                    .size(px(15.))
+                    .text_color(if c.open { p.accent } else { p.dim }),
+            )
+            .child("Console")
+            .when(unseen > 0 && !c.open, |el| {
+                el.child(
+                    h_flex()
+                        .ml(px(4.))
+                        .h(px(16.))
+                        .min_w(px(16.))
+                        .px(px(4.))
+                        .justify_center()
+                        .rounded(px(8.))
+                        .bg(rgb(tok().accent))
+                        .text_color(rgb(tok().on_accent))
+                        .text_size(px(10.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(unseen.to_string()),
+                )
+            })
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.console.toggle();
+                cx.notify();
+            }));
         let bar = h_flex()
             .h(px(28.))
             .flex_none()
-            .px_3()
-            .gap_2()
+            .px(px(8.))
+            .gap(px(4.))
             .when(c.open, |el| el.border_t_1().border_color(border))
-            .child(
-                h_flex()
-                    .id("console-toggle")
-                    .gap_1p5()
-                    .text_xs()
-                    .text_color(if c.open { primary } else { muted })
-                    .hover(|el| el.text_color(primary))
-                    .child(div().font_family(MONO).child(">_"))
-                    .child("Console")
-                    .when(unseen > 0 && !c.open, |el| {
-                        el.child(
-                            div()
-                                .px_1p5()
-                                .rounded_full()
-                                .bg(rgb(tok().accent))
-                                .text_color(rgb(tok().on_accent))
-                                .text_size(px(10.))
-                                .child(unseen.to_string()),
-                        )
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.console.toggle();
-                        cx.notify();
-                    })),
-            )
+            .child(ring(toggle, &c.focus[0]))
             .child(div().flex_1())
-            .child(div().text_size(px(11.)).text_color(muted).child(
+            .child(div().text_size(px(11.)).text_color(p.dim).child(
                 if cfg!(target_os = "macos") {
                     "⌥⌘C"
                 } else {
@@ -344,67 +375,182 @@ impl RequaraApp {
                 .into_any_element();
         }
 
-        let filter_button = |id: &'static str, label: &'static str, f: Filter| {
-            let b = Button::new(id).xsmall().label(label).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.console.filter = f;
-                    cx.notify();
-                },
-            ));
-            if c.filter == f {
-                b.outline()
-            } else {
-                b.ghost()
-            }
+        // The web kit's Segmented: a filled track, the chosen item filled.
+        let segment = |i: usize, label: &'static str, f: Filter| {
+            let on = c.filter == f;
+            let hover = p.state_hover;
+            ring(
+                h_flex()
+                    .id(SharedString::from(format!("cf-{i}")))
+                    .flex_none()
+                    .h(px(28.))
+                    .px(px(10.))
+                    .rounded(px(8.))
+                    .text_size(px(13.))
+                    .font_weight(if on {
+                        FontWeight::SEMIBOLD
+                    } else {
+                        FontWeight::MEDIUM
+                    })
+                    .text_color(if on { p.text } else { p.dim })
+                    .when(on, |el| el.bg(p.sel))
+                    .when(!on, |el| el.hover(move |el| el.bg(hover)))
+                    .child(label),
+                &c.focus[1 + i],
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.console.filter = f;
+                cx.notify();
+            }))
         };
-        let toolbar = h_flex()
+        let filter = h_flex()
             .flex_none()
-            .px_3()
-            .pb_1p5()
-            .gap_2()
+            .p(px(2.))
+            .gap(px(4.))
+            .rounded(px(8.))
+            .bg(p.raise)
+            .border_1()
+            .border_color(p.line)
+            .child(segment(0, "All", Filter::All))
+            .child(segment(1, "Network", Filter::Network))
+            .child(segment(2, "Logs", Filter::Logs))
+            .child(segment(3, "Errors", Filter::Errors));
+
+        // A ghost 28x24 icon button with a tooltip.
+        let tool = |id: &'static str, path: &'static str, tip: &'static str, h: &FocusHandle| {
+            let (hover, text) = (p.hover, p.text);
+            ring(
+                h_flex()
+                    .id(id)
+                    .flex_none()
+                    .justify_center()
+                    .w(px(28.))
+                    .h(px(24.))
+                    .rounded(px(6.))
+                    .text_color(p.dim)
+                    .hover(move |el| el.bg(hover).text_color(text))
+                    .child(
+                        gpui_kit::component::Icon::default()
+                            .path(path)
+                            .size(px(15.)),
+                    )
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                    }),
+                h,
+            )
+        };
+        let close_tip = if cfg!(target_os = "macos") {
+            "Close (⌥⌘C)"
+        } else {
+            "Close (Ctrl+Alt+C)"
+        };
+
+        let query = c.search.read(cx).value();
+        let search_focused = c.search.read(cx).focus_handle(cx).is_focused(window);
+        let search = h_flex()
+            .flex_shrink(1.)
+            .min_w(px(160.))
+            .w(px(280.))
+            .h(px(26.))
+            .px(px(10.))
+            .gap(px(6.))
+            .rounded(px(7.))
+            .border_1()
+            .border_color(if search_focused {
+                Hsla::from(rgb(tok().focus))
+            } else {
+                p.line2
+            })
+            .bg(p.raise)
+            .child(icon(IconName::Search, 14., p.mute))
             .child(
                 div()
-                    .mr_2()
-                    .text_sm()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(13.))
+                    .child(Input::new(&c.search).appearance(false)),
+            )
+            .when(!query.is_empty(), |el| {
+                let hover = p.hover;
+                el.child(
+                    ring(
+                        h_flex()
+                            .id("console-search-clear")
+                            .flex_none()
+                            .justify_center()
+                            .size(px(22.))
+                            .mr(px(-6.))
+                            .rounded(px(5.))
+                            .text_color(p.mute)
+                            .hover(move |el| el.bg(hover))
+                            .child(icon(IconName::X, 12., p.mute)),
+                        &c.focus[7],
+                    )
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.console
+                            .search
+                            .update(cx, |s, cx| s.set_value("", window, cx));
+                        cx.notify();
+                    })),
+                )
+            });
+
+        let toolbar = h_flex()
+            .flex_none()
+            .pt(px(0.))
+            .px(px(12.))
+            .pb(px(6.))
+            .gap(px(8.))
+            .child(
+                div()
+                    .flex_none()
+                    .mr(px(8.))
+                    .text_size(px(13.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Console"),
             )
-            .child(div().w(px(280.)).child(Input::new(&c.search).small()))
-            .child(filter_button("cf-all", "All", Filter::All))
-            .child(filter_button("cf-net", "Network", Filter::Network))
-            .child(filter_button("cf-logs", "Logs", Filter::Logs))
-            .child(filter_button("cf-err", "Errors", Filter::Errors))
+            .child(search)
+            .child(filter)
             .child(div().flex_1())
-            .child(div().text_xs().text_color(muted).child(format!(
-                "{} {} this session",
-                c.entries.len(),
-                if c.entries.len() == 1 {
-                    "request"
-                } else {
-                    "requests"
-                }
-            )))
             .child(
-                Button::new("console-clear")
-                    .ghost()
-                    .xsmall()
-                    .label("Clear")
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.console.entries.clear();
-                        this.console.expanded.clear();
-                        this.console.seen = 0;
-                        cx.notify();
-                    })),
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(12.))
+                    .text_color(p.dim)
+                    .child(format!(
+                        "{} {} this session",
+                        c.entries.len(),
+                        if c.entries.len() == 1 {
+                            "request"
+                        } else {
+                            "requests"
+                        }
+                    )),
             )
             .child(
-                Button::new("console-close")
-                    .ghost()
-                    .xsmall()
-                    .label("✕")
-                    .on_click(cx.listener(|this, _, _, cx| {
+                tool(
+                    "console-clear",
+                    "icons/eraser.svg",
+                    "Clear console",
+                    &c.focus[5],
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.console.entries.clear();
+                    this.console.expanded.clear();
+                    this.console.tab_focus.clear();
+                    this.console.seen = 0;
+                    cx.notify();
+                })),
+            )
+            .child(
+                tool("console-close", "icons/x.svg", close_tip, &c.focus[6]).on_click(cx.listener(
+                    |this, _, _, cx| {
                         this.console.open = false;
                         cx.notify();
-                    })),
+                    },
+                )),
             );
 
         let q = c.search.read(cx).value().trim().to_lowercase();
@@ -517,7 +663,9 @@ impl RequaraApp {
                                     ),
                             )
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.console.expanded.remove(&id) {
+                                if this.console.expanded.remove(&id) {
+                                    this.console.tab_focus.remove(&id);
+                                } else {
                                     this.console.expanded.insert(id);
                                 }
                                 cx.notify();
@@ -543,11 +691,10 @@ impl RequaraApp {
             .when(empty, |el| {
                 el.child(
                     div()
-                        .py_8()
+                        .py(px(24.))
                         .w_full()
                         .text_center()
-                        .font_family(t.font_family.clone())
-                        .text_sm()
+                        .text_size(px(12.))
                         .text_color(muted)
                         .child(if c.entries.is_empty() {
                             "Send a request to see its details, script logs and errors here."
@@ -568,7 +715,8 @@ impl RequaraApp {
                     .child(
                         div()
                             .id("console-resize")
-                            .h(px(6.))
+                            .h(px(5.))
+                            .mt(px(-3.))
                             .flex_none()
                             .cursor_row_resize()
                             .on_mouse_down(
@@ -589,7 +737,13 @@ impl RequaraApp {
     fn render_console_details(&self, e: &Entry, cx: &Context<Self>) -> AnyElement {
         let t = cx.theme();
         let (muted, danger) = (t.muted_foreground, t.danger);
-        let wrap = || v_flex().pl(px(52.)).pr_3().pb_3().bg(t.muted.opacity(0.5));
+        let wrap = || {
+            v_flex()
+                .pl(px(52.))
+                .pr(px(12.))
+                .pb(px(8.))
+                .bg(t.muted.opacity(0.5))
+        };
         let Some(s) = &e.sent else {
             return wrap()
                 .pt_2()
@@ -646,39 +800,48 @@ impl RequaraApp {
         } else {
             self.console.detail
         };
+        let p = pal(cx);
+        let handles = self.console.tab_focus.get(&e.id);
         let tab = |id: &'static str, label: String, d: Detail| {
             let on = detail == d;
-            div()
+            let hover = p.state_hover;
+            let el = div()
                 .id(SharedString::from(format!("{id}-{}", e.id)))
+                .flex_none()
                 .h(px(28.))
                 .px(px(10.))
                 .flex()
                 .items_center()
                 .rounded(px(8.))
-                .border_1()
-                .font_family(t.font_family.clone())
-                .border_color(if on {
-                    pal(cx).control_line
-                } else {
-                    transparent_black()
-                })
-                .text_color(if on { pal(cx).text } else { muted })
+                .text_size(px(13.))
+                .text_color(if on { p.text } else { p.dim })
                 .font_weight(if on {
                     FontWeight::SEMIBOLD
                 } else {
                     FontWeight::MEDIUM
                 })
-                .when(on, |el| el.bg(pal(cx).sel_chrome))
-                .child(label)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.console.detail = d;
-                    cx.notify();
-                }))
+                .when(on, |el| el.bg(p.sel))
+                .when(!on, |el| el.hover(move |el| el.bg(hover)))
+                .child(label);
+            let i = match d {
+                Detail::Request => 0,
+                Detail::Response => 1,
+                Detail::Timing => 2,
+                Detail::Tests => 3,
+            };
+            match handles {
+                Some(h) => focus_ring(el, &h[i], t.background),
+                None => el,
+            }
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.console.detail = d;
+                cx.notify();
+            }))
         };
         let passed = s.tests.iter().filter(|t| t.pass).count();
         let tabs = h_flex()
-            .pt_2()
-            .gap_5()
+            .pb(px(14.))
+            .gap(px(4.))
             .child(tab("cd-req", "Request".into(), Detail::Request))
             .child(tab("cd-res", "Response".into(), Detail::Response))
             .child(tab("cd-time", "Timing".into(), Detail::Timing))

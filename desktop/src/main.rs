@@ -40,10 +40,13 @@ gpui_kit::assets::icon_assets!(
         ChevronDown,
         ChevronRight,
         Clock,
+        Code,
         CodeXml,
         Cookie,
         Copy,
         Download,
+        // The console's Clear, loaded by path.
+        Eraser,
         Ellipsis,
         ExternalLink,
         Funnel,
