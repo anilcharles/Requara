@@ -240,12 +240,14 @@ impl RequaraApp {
                 let i = id.clone();
                 self.ws_edit(cx, |w| w.rename_request(&i, &n));
                 // An open tab takes the new name too.
+                // The rename is saved, so it isn't an edit in the tab.
                 if let Some(e) = self
                     .editors
-                    .iter()
+                    .iter_mut()
                     .find(|e| e.origin == Origin::Local && e.id == id)
                 {
                     e.name.update(cx, |s, cx| s.set_value(name, window, cx));
+                    e.doc.name = n.clone();
                 }
             }
         }
