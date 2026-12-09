@@ -12,6 +12,7 @@ export const MCP_SCOPES: [string, boolean][] = [
   ["environments:read", true],
   ["environments:write", false],
   ["history:read", true],
+  ["runs:write", false],
 ];
 const EXPIRES = [
   { value: 90, label: "In 90 days" },
