@@ -75,8 +75,12 @@ func TestWritesAreAudited(t *testing.T) {
 
 	// An MCP write that fails gets one general row with outcome failure.
 	want(t, w.call(token, "PATCH", "/api/collections/00000000-0000-0000-0000-000000000000", map[string]any{"name": "X"}, "X-Requara-Client: mcp"), http.StatusNotFound)
-	if n := w.count(`SELECT count(*) FROM audit_events WHERE action='collection.updated' AND outcome='failure' AND target_id='00000000-0000-0000-0000-000000000000' AND details->>'client'='mcp'`); n != 1 {
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE action='collection.renamed' AND outcome='failure' AND target_id='00000000-0000-0000-0000-000000000000' AND details->>'client'='mcp'`); n != 1 {
 		t.Errorf("failed MCP write audit rows = %d, want 1", n)
+	}
+	// The failed rename and the successful one share one action name (#523).
+	if n := w.count(`SELECT count(*) FROM audit_events WHERE action='collection.renamed' AND target_id=$1 AND details->>'client'='mcp'`, w.collection); n != 1 {
+		t.Errorf("successful MCP rename rows named collection.renamed = %d, want 1", n)
 	}
 }
 

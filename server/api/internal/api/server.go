@@ -476,6 +476,34 @@ func mcpAction(method, path string, p *Principal) (action, targetType, id string
 		}
 		return "account." + what + "_changed", "user", p.UserID, false
 	}
+	// Paths whose handlers use their own names (#523), so a failed call
+	// shows under the same name as a successful one.
+	switch {
+	case parts[0] == "collections" && len(parts) == 2 && method == http.MethodPatch:
+		return "collection.renamed", "collection", parts[1], false
+	case parts[0] == "members" && len(parts) == 2 && parts[1] == "invite":
+		// The handler labels the row with the invited email, which is in
+		// the body or query, not the path; leave the id empty.
+		if method == http.MethodDelete {
+			return "invite.revoked", "invite", "", false
+		}
+		return "invite.created", "invite", "", false
+	case parts[0] == "members" && len(parts) == 2 && method == http.MethodPatch:
+		return "member.role_set", "user", parts[1], false
+	case parts[0] == "members" && len(parts) == 2 && method == http.MethodDelete:
+		// The handler writes member.left when people remove themselves.
+		if parts[1] == p.UserID {
+			return "member.left", "user", parts[1], false
+		}
+		return "member.removed", "user", parts[1], false
+	case parts[0] == "cookies" && method == http.MethodDelete:
+		return "cookies.deleted", "cookie", "", false
+	case parts[0] == "oauth2" && len(parts) == 2:
+		// oauth2Token and oauth2Authorize write no audit row of their own:
+		// they fetch a token for a request's auth and change no stored
+		// data. A failed MCP call still gets one row, named for the step.
+		return "oauth2." + parts[1] + "_requested", "oauth2", "", false
+	}
 	targetType = strings.TrimSuffix(parts[0], "s")
 	verb := map[string]string{http.MethodPost: "created", http.MethodPut: "updated", http.MethodPatch: "updated", http.MethodDelete: "deleted"}[method]
 	if len(parts) == 2 && parts[1] == "import" {
