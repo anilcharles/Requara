@@ -56,6 +56,7 @@ const UPLOAD_GRACE: Duration = Duration::from_secs(6 * 60 * 60);
 /// The system tools the macOS install uses, by full path: a program of the
 /// same name earlier on `PATH` is never run in their place.
 const CODESIGN: &str = "/usr/bin/codesign";
+const SECURITY: &str = "/usr/bin/security";
 const HDIUTIL: &str = "/usr/bin/hdiutil";
 const DITTO: &str = "/usr/bin/ditto";
 
@@ -1161,6 +1162,79 @@ fn team_of(codesign: &str, app: &Path) -> Result<Option<String>> {
     team_from(out.status.success(), &String::from_utf8_lossy(&out.stderr))
 }
 
+/// The signing identifier in what `codesign -dv` prints
+/// (`Identifier=dev.requara.desktop`).
+pub fn parse_identifier(codesign_output: &str) -> Option<String> {
+    codesign_output
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("Identifier="))
+        .map(str::trim)
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+}
+
+/// The SHA-1 hashes of the valid code-signing identities in what
+/// `security find-identity -v -p codesigning` prints. Only the hashes are
+/// kept: identity names are never written anywhere.
+pub fn parse_identities(security_output: &str) -> Vec<String> {
+    security_output
+        .lines()
+        .filter_map(|l| {
+            let (n, rest) = l.trim().split_once(") ")?;
+            n.parse::<u32>().ok()?;
+            let hash = rest.split_whitespace().next()?;
+            (hash.len() == 40 && hash.chars().all(|c| c.is_ascii_hexdigit()))
+                .then(|| hash.to_string())
+        })
+        .collect()
+}
+
+/// Re-signs the bundle at `staged` with a code-signing identity on this Mac
+/// that belongs to `team`, keeping the signing identifier `identifier`, as
+/// `desktop/scripts/install-local.sh` signs. Each valid identity is tried in
+/// turn; the first whose signature then holds and names `team` is kept.
+/// Returns whether that worked. Nothing the tools print is passed on, so
+/// identity names stay out of messages and logs.
+fn resign_for_team(
+    codesign: &str,
+    security: &str,
+    staged: &Path,
+    team: &str,
+    identifier: Option<&str>,
+) -> bool {
+    let Ok(out) = Command::new(security)
+        .args(["find-identity", "-v", "-p", "codesigning"])
+        .output()
+    else {
+        return false;
+    };
+    if !out.status.success() {
+        return false;
+    }
+    for hash in parse_identities(&String::from_utf8_lossy(&out.stdout)) {
+        let mut cmd = Command::new(codesign);
+        cmd.args(["--force", "--deep", "--options", "runtime"]);
+        if let Some(id) = identifier {
+            cmd.arg("--identifier").arg(id);
+        }
+        cmd.arg("--sign").arg(&hash).arg(staged);
+        let signed = cmd.output().is_ok_and(|o| o.status.success());
+        if signed
+            && signature_holds(codesign, staged)
+            && team_of(codesign, staged).ok().flatten().as_deref() == Some(team)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// The signing identifier of the bundle at `app`, if `codesign` says.
+fn identifier_of(codesign: &str, app: &Path) -> Option<String> {
+    let out = Command::new(codesign).arg("-dv").arg(app).output().ok()?;
+    parse_identifier(&String::from_utf8_lossy(&out.stderr))
+}
+
 /// Whether the signature of the bundle at `app` is present and intact.
 fn signature_holds(codesign: &str, app: &Path) -> bool {
     Command::new(codesign)
@@ -1180,17 +1254,27 @@ fn real_dir(p: &Path) -> bool {
 /// An update signed differently from an installed copy that has a signing
 /// team is not put in place: the error is [`SignedDifferently`].
 fn install_dmg(dmg: &Path, target: &Path) -> Result<()> {
-    install_dmg_using(dmg, target, CODESIGN)
+    install_dmg_using(dmg, target, CODESIGN, SECURITY)
 }
 
-/// [`install_dmg`], asking the program at `codesign` about signatures.
-fn install_dmg_using(dmg: &Path, target: &Path, codesign: &str) -> Result<()> {
+/// [`install_dmg`], asking the program at `codesign` about signatures and
+/// the one at `security` for this Mac's signing identities.
+///
+/// When the installed copy has a team and the download doesn't match it,
+/// the download is re-signed with this Mac's identity for that team, if it
+/// has one (a copy installed with `install-local.sh`), and checked again.
+fn install_dmg_using(dmg: &Path, target: &Path, codesign: &str, security: &str) -> Result<()> {
     if target.extension().is_none_or(|e| e != "app") {
         bail!("{} is not an app bundle", target.display());
     }
     check_writable(target)?;
     // First, and before anything is mounted: who signed the installed copy.
     // When that can't be found out, the copy is not replaced.
+    let installed_identifier = if target.exists() {
+        identifier_of(codesign, target)
+    } else {
+        None
+    };
     let installed_team = if target.exists() {
         team_of(codesign, target).with_context(|| {
             format!(
@@ -1238,14 +1322,25 @@ fn install_dmg_using(dmg: &Path, target: &Path, codesign: &str) -> Result<()> {
         // Decided here, after the download: only the copy itself says how it
         // is signed. Only an installed copy with a team needs the checks; a
         // new copy whose signature can't be read counts as having no team.
-        if let Some(installed) = &installed_team
-            && !may_replace(
-                Some(installed),
-                team_of(codesign, &staged).ok().flatten().as_deref(),
-                signature_holds(codesign, &staged),
-            )
-        {
-            return Err(SignedDifferently.into());
+        if let Some(installed) = &installed_team {
+            let fits = |staged: &Path| {
+                may_replace(
+                    Some(installed),
+                    team_of(codesign, staged).ok().flatten().as_deref(),
+                    signature_holds(codesign, staged),
+                )
+            };
+            if !fits(&staged)
+                && !(resign_for_team(
+                    codesign,
+                    security,
+                    &staged,
+                    installed,
+                    installed_identifier.as_deref(),
+                ) && fits(&staged))
+            {
+                return Err(SignedDifferently.into());
+            }
         }
         swap_in(&staged, target)
     })();
@@ -2664,6 +2759,134 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn reads_identities_and_identifier() {
+        let out = "  1) ACAB43646AEC61803C76A0E434BD5850AB241E08 \"Apple Development: A (B)\"\n  2) 0123456789abcdef0123456789abcdef01234567 \"X\"\n     2 valid identities found\n";
+        assert_eq!(
+            parse_identities(out),
+            vec![
+                "ACAB43646AEC61803C76A0E434BD5850AB241E08".to_string(),
+                "0123456789abcdef0123456789abcdef01234567".to_string()
+            ]
+        );
+        assert!(parse_identities("     0 valid identities found\n").is_empty());
+        assert_eq!(
+            parse_identifier("Executable=/x\nIdentifier=dev.requara.desktop\nFormat=app\n")
+                .as_deref(),
+            Some("dev.requara.desktop")
+        );
+        assert_eq!(parse_identifier("nothing"), None);
+    }
+
+    /// Stand-ins for `codesign` and `security` in `dir`. The fake codesign
+    /// reads and writes an app's team in `Contents/team`; files in `dir`
+    /// switch behaviour: `has-identity` (security lists one), `sign-fails`,
+    /// `verify-fails`.
+    #[cfg(target_os = "macos")]
+    fn fake_tools(dir: &Path) -> (String, String) {
+        use std::os::unix::fs::PermissionsExt as _;
+        let d = dir.display();
+        let codesign = dir.join("codesign");
+        fs::write(
+            &codesign,
+            format!(
+                r#"#!/bin/sh
+for a; do app="$a"; done
+case "$1" in
+  -dv)
+    echo "Identifier=dev.requara.desktop" >&2
+    if [ -f "$app/Contents/team" ]; then echo "TeamIdentifier=$(cat "$app/Contents/team")" >&2
+    else echo "TeamIdentifier=not set" >&2; fi ;;
+  --verify) [ ! -f "{d}/verify-fails" ] || exit 1 ;;
+  --force)
+    echo "$@" >> "{d}/sign-log"
+    [ ! -f "{d}/sign-fails" ] || exit 1
+    echo TEAM1 > "$app/Contents/team" ;;
+esac
+"#
+            ),
+        )
+        .unwrap();
+        let security = dir.join("security");
+        fs::write(
+            &security,
+            format!(
+                r#"#!/bin/sh
+if [ -f "{d}/has-identity" ]; then
+  echo '  1) ACAB43646AEC61803C76A0E434BD5850AB241E08 "Apple Development: T (X)"'
+  echo '     1 valid identities found'
+else echo '     0 valid identities found'; fi
+"#
+            ),
+        )
+        .unwrap();
+        for f in [&codesign, &security] {
+            fs::set_permissions(f, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        (
+            codesign.to_str().unwrap().to_string(),
+            security.to_str().unwrap().to_string(),
+        )
+    }
+
+    /// macOS (#601): an ad-hoc download over a team-signed install is
+    /// re-signed with this Mac's identity for that team and put in place;
+    /// with no identity, or a failed re-sign or check, the message is
+    /// SIGNED_DIFFERENTLY and the installed copy is untouched.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn an_adhoc_image_is_resigned_for_a_team_install() {
+        let dir = scratch("resign");
+        adhoc_app(&dir.join("src/Requara.app"), "9.9.9");
+        let dmg = dir.join("Requara_9.9.9_aarch64.dmg");
+        disk_image(&dir.join("src"), &dmg);
+        let tools = dir.join("tools");
+        fs::create_dir_all(&tools).unwrap();
+        let (codesign, security) = fake_tools(&tools);
+        let target = dir.join("apps/Requara.app");
+        adhoc_app(&target, "0.1.0");
+        fs::write(target.join("Contents/team"), "TEAM1\n").unwrap();
+        let before = snapshot(&target);
+
+        // No identity, then a failed signing, then a failed check: refused.
+        for switch in ["", "sign-fails", "verify-fails"] {
+            if !switch.is_empty() {
+                fs::write(tools.join("has-identity"), "").unwrap();
+                fs::write(tools.join(switch), "").unwrap();
+            }
+            let e = install_dmg_using(&dmg, &target, &codesign, &security).unwrap_err();
+            assert!(e.is::<SignedDifferently>(), "{switch}: {e:#}");
+            assert_eq!(e.to_string(), SIGNED_DIFFERENTLY);
+            assert!(
+                snapshot(&target) == before,
+                "{switch}: the installed copy changed"
+            );
+            assert_eq!(fs::read_dir(dir.join("apps")).unwrap().count(), 1);
+            if !switch.is_empty() {
+                fs::remove_file(tools.join(switch)).unwrap();
+            }
+        }
+
+        // A matching identity: re-signed, checked and put in place.
+        fs::write(tools.join("has-identity"), "").unwrap();
+        install_dmg_using(&dmg, &target, &codesign, &security).unwrap();
+        let plist = fs::read_to_string(target.join("Contents/Info.plist")).unwrap();
+        assert!(plist.contains("9.9.9"), "{plist}");
+        assert_eq!(
+            team_of(&codesign, &target).unwrap().as_deref(),
+            Some("TEAM1")
+        );
+        let log = fs::read_to_string(tools.join("sign-log")).unwrap();
+        assert!(
+            log.lines().last().unwrap().contains(
+                "--identifier dev.requara.desktop --sign ACAB43646AEC61803C76A0E434BD5850AB241E08"
+            ),
+            "{log}"
+        );
+        assert_eq!(fs::read_dir(dir.join("apps")).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// Findings 6 and 7, macOS: the tools are run by full path, and when
     /// codesign can't be run the installed copy is not replaced.
     #[cfg(target_os = "macos")]
@@ -2687,7 +2910,7 @@ mod tests {
         let missing = dir.join("no-such-codesign");
         let missing = missing.to_str().unwrap();
         assert!(team_of(missing, &target).is_err());
-        let e = install_dmg_using(&dmg, &target, missing).unwrap_err();
+        let e = install_dmg_using(&dmg, &target, missing, "/usr/bin/false").unwrap_err();
         assert!(!e.is::<SignedDifferently>());
         let e = format!("{e:#}");
         assert!(
@@ -2699,9 +2922,9 @@ mod tests {
         assert!(!dmg.with_extension("mount").exists(), "nothing was mounted");
 
         // A tool that runs but reports nothing readable: refused as well.
-        let e = install_dmg_using(&dmg, &target, "/usr/bin/true").unwrap_err();
+        let e = install_dmg_using(&dmg, &target, "/usr/bin/true", "/usr/bin/false").unwrap_err();
         assert!(format!("{e:#}").contains("did not say who signed"), "{e:#}");
-        let e = install_dmg_using(&dmg, &target, "/usr/bin/false").unwrap_err();
+        let e = install_dmg_using(&dmg, &target, "/usr/bin/false", "/usr/bin/false").unwrap_err();
         assert!(format!("{e:#}").contains("codesign failed"), "{e:#}");
         assert!(snapshot(&target) == before, "the installed copy changed");
         assert!(!dmg.with_extension("mount").exists(), "nothing was mounted");
