@@ -328,3 +328,19 @@ table.cat{grid-column:1/-1;width:100%;border-collapse:collapse;margin-top:48px;f
   .con li{grid-template-columns:40px minmax(0,1fr) 36px 52px}.con li .t{display:none}.con li.log{grid-template-columns:minmax(0,1fr)}.con kbd{display:none}
   .ex{grid-template-columns:minmax(0,1fr)}.ph{grid-template-columns:116px minmax(0,1fr) 52px}
 }
+
+/* docs pages and search (#615) */
+.dsearch{width:100%;height:40px;font:16px var(--sans);background:var(--canvas);color:var(--text);border:1px solid var(--line2);border-radius:8px;padding:0 12px;margin-bottom:20px}
+.dsearch::placeholder{color:var(--mute)}
+.dsearch:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.dnav h5[hidden],.dnav a[hidden]{display:none}
+.dnone{color:var(--mute);font-size:14px;padding:5px 0 5px 16px}
+.dmain h1{scroll-margin-top:72px}.dmain h3{scroll-margin-top:72px}
+.dsrc{font-size:13px!important;color:var(--mute)!important;margin-top:32px}
+.dpn{display:flex;justify-content:space-between;gap:16px;margin-top:24px;padding-top:20px;border-top:1px solid var(--line);font-size:14px}
+.dpn a{color:var(--atext);text-decoration:none}.dpn a:hover{text-decoration:underline}
+.otp{font-size:13px}
+.otp b{display:block;font-size:12px;font-weight:600;color:var(--mute);margin-bottom:8px}
+.otp a{display:block;color:var(--mute);text-decoration:none;padding:3px 0}
+.otp a:hover{color:var(--text)}
+.otp a:last-child{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
