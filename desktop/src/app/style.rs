@@ -411,6 +411,16 @@ pub fn icon(name: IconName, size: f32, color: Hsla) -> Icon {
     Icon::new(name).size(px(size)).text_color(color)
 }
 
+/// The local workspace's laptop (Lucide "laptop", from the kit's assets; it
+/// isn't in `IconName`): 14px, muted.
+pub fn laptop_icon(p: &Pal) -> Icon {
+    Icon::default()
+        .path("icons/laptop.svg")
+        .flex_none()
+        .size(px(14.))
+        .text_color(p.mute)
+}
+
 /// A coloured tag, like the web's `<Tag color=…>` (`.rq-tag`): 20 high,
 /// 12px medium text in `color` on the same colour at 13%.
 pub fn tag(text: &str, color: Hsla) -> Div {

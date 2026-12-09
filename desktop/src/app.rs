@@ -2112,7 +2112,7 @@ impl RequaraApp {
         let ws_name = match self.current_workspace() {
             Some(w) => w.name.clone(),
             None if signed_in => "Workspace".into(),
-            None => "My requests".into(),
+            None => "This computer".into(),
         };
         let workspaces: Vec<Workspace> = self
             .me
@@ -2134,10 +2134,13 @@ impl RequaraApp {
                 btn("workspace", Btn::Ghost, false, &p)
                     .max_w(px(220.))
                     .pl(px(3.))
-                    .pr(px(4.))
+                    // Tighter than other buttons so "This computer" fits the 232px sidebar.
+                    .pr(px(2.))
+                    .gap(px(4.))
                     .text_size(px(14.))
                     .font_weight(FontWeight::EXTRA_BOLD)
                     .text_color(p.text)
+                    .when(!signed_in, |b| b.child(laptop_icon(&p)))
                     .child(div().truncate().child(ws_name))
                     .child(icon(IconName::ChevronDown, 12., p.mute))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Workspace, cx))),
@@ -2157,11 +2160,11 @@ impl RequaraApp {
                     .left_0()
                     .w(px(250.));
                 m = m
-                    .child(menu_label("On this computer", &p))
                     .child(
                         menu_item("ws-local", &p)
                             .child(check(!signed_in))
-                            .child(div().flex_1().child("My requests"))
+                            .child(laptop_icon(&p))
+                            .child(div().flex_1().child("This computer"))
                             .child(
                                 div()
                                     .text_size(fs_sm())
@@ -6969,8 +6972,8 @@ mod tests {
         (app, cx)
     }
 
-    /// Where the workspace menu's panel is, and its row `ix` (0 and 2 are the
-    /// two headings, 1 is "My requests", 3 the first team workspace).
+    /// Where the workspace menu's panel is, and its row `ix` (0 is "This
+    /// computer", 1 the "Team workspaces" heading, 2 the first team workspace).
     fn ws_menu(
         app: &Entity<RequaraApp>,
         ix: usize,
@@ -7009,9 +7012,9 @@ mod tests {
             let server = workspaces_server(30);
             let (app, mut cx) = open_signed_in(&server, (w, h), cx);
             let button = open_workspace_menu(&app, &mut cx);
-            // Row 32 is the 30th team workspace, the last row.
-            let (panel, first) = ws_menu(&app, 1, &mut cx);
-            let (_, last) = ws_menu(&app, 32, &mut cx);
+            // Row 31 is the 30th team workspace, the last row.
+            let (panel, first) = ws_menu(&app, 0, &mut cx);
+            let (_, last) = ws_menu(&app, 31, &mut cx);
 
             // Below its button and inside the window, with the web's 8px margin.
             assert!(panel.top() >= button.bottom(), "{panel:?} {button:?}");
@@ -7034,7 +7037,7 @@ mod tests {
                 ..Default::default()
             });
             frame(&mut cx);
-            let (panel, last) = ws_menu(&app, 32, &mut cx);
+            let (panel, last) = ws_menu(&app, 31, &mut cx);
             assert!(
                 last.top() >= panel.top() && last.bottom() <= panel.bottom(),
                 "{last:?} in {panel:?}"
@@ -7059,11 +7062,11 @@ mod tests {
         let server = workspaces_server(2);
         let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
         let button = open_workspace_menu(&app, &mut cx);
-        let (panel, first) = ws_menu(&app, 1, &mut cx);
-        // Row 4 is the second team workspace, the last row.
-        let (_, last) = ws_menu(&app, 4, &mut cx);
+        let (panel, first) = ws_menu(&app, 0, &mut cx);
+        // Row 3 is the second team workspace, the last row.
+        let (_, last) = ws_menu(&app, 3, &mut cx);
         assert!(panel.top() >= button.bottom());
-        // Three 30px rows, two headings and the panel's padding: nowhere near the window's edge.
+        // Three 30px rows, a heading and the panel's padding: nowhere near the window's edge.
         assert!(panel.size.height < gpui::px(160.), "{panel:?}");
         assert!(first.top() >= panel.top() && last.bottom() <= panel.bottom());
         app.update(&mut cx, |app, _| {

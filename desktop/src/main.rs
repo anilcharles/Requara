@@ -47,6 +47,8 @@ gpui_kit::assets::icon_assets!(
         Ellipsis,
         ExternalLink,
         Funnel,
+        // The local workspace ("This computer"), loaded by path: not in `IconName`.
+        Laptop,
         Layers,
         Lock,
         LogOut,
@@ -395,4 +397,18 @@ fn shot_already_open() {
         })
         .detach();
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AppAssets, AssetSource as _};
+
+    #[test]
+    fn the_icons_loaded_by_path_are_bundled() {
+        // Not in `IconName`: an icon missing here draws nothing, with no error.
+        for path in ["icons/laptop.svg", "icons/history.svg", "icons/tick.svg"] {
+            let svg = AppAssets.load(path).unwrap().expect(path);
+            assert!(svg.starts_with(b"<svg"), "{path}");
+        }
+    }
 }
