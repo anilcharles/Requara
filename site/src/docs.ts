@@ -23,23 +23,25 @@ export function topics(base: string): Topic[] {
   const navHtml = raw.slice(raw.indexOf('<nav>'), raw.indexOf('</nav>'));
   const groups: Record<string, string> = {}, labels: Record<string, string> = {};
   let g = '';
-  for (const m of navHtml.matchAll(/<h5>([^<]*)<\/h5>|<a href="#(d-[a-z]+)"[^>]*>([^<]*)<\/a>/g)) {
+  for (const m of navHtml.matchAll(/<h5>([^<]*)<\/h5>|<a href="#(d-[a-z0-9-]+)"[^>]*>([^<]*)<\/a>/g)) {
     if (m[1] !== undefined) g = m[1]; else { groups[m[2]] = g; labels[m[2]] = m[3]; }
   }
   const art = raw.slice(raw.indexOf('<article class="dmain">') + '<article class="dmain">'.length, raw.indexOf('</article>'));
-  const parts = art.split(/(?=<h2 id="d-[a-z]+">)/);
+  const parts = art.split(/(?=<h2 id="d-[a-z0-9-]+">)/);
   return parts.map((p, i) => {
     let id: string, title: string, body: string;
     if (i === 0) {
-      const m = p.match(/<h1[^>]*id="(d-[a-z]+)"[^>]*>([\s\S]*?)<\/h1>/)!;
+      const m = p.match(/<h1[^>]*id="(d-[a-z0-9-]+)"[^>]*>([\s\S]*?)<\/h1>/)!;
       id = m[1]; title = m[2]; body = p.slice(p.indexOf(m[0]) + m[0].length);
     } else {
-      const m = p.match(/^<h2 id="(d-[a-z]+)">([\s\S]*?)<\/h2>/)!;
+      const m = p.match(/^<h2 id="(d-[a-z0-9-]+)">([\s\S]*?)<\/h2>/)!;
       id = m[1]; title = m[2]; body = p.slice(m[0].length);
     }
     const h3: { id: string; text: string }[] = [];
     body = body.replace(/<h3>([\s\S]*?)<\/h3>/g, (_, t) => { const hid = kebab(t); h3.push({ id: hid, text: strip(t) }); return '<h3 id="' + hid + '">' + t + '</h3>'; });
-    body = body.replace(/href="#(d-[a-z]+)"/g, (_, x) => 'href="' + href(x) + '"').replaceAll('%BASE%', base);
+    body = body.replace(/href="#(d-[a-z0-9-]+)"/g, (_, x) => 'href="' + href(x) + '"').replaceAll('%BASE%', base);
+    if (SLUGS[id] === undefined) throw new Error(`docs.html: topic ${id} has no entry in SLUGS (site/src/docs.ts)`);
+    if (!labels[id] || !groups[id]) throw new Error(`docs.html: topic ${id} has no link in the side nav`);
     return { id, slug: SLUGS[id], nav: labels[id], title, group: groups[id], html: body.trim(), text: strip(title + ' ' + body), h3,
       source: SELF.includes(id) ? 'server/deploy/README.md' : 'README.md' };
   });

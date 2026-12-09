@@ -40,17 +40,17 @@ $$('.copy').forEach(b=>b.onclick=()=>{const t=b.closest('.code').querySelector('
 const dnav=$('.dnav nav');
 if(dnav){
   const amap=JSON.parse($('#danchors').textContent);
-  const goOld=()=>{const k=location.hash.slice(1);if(/^d-[a-z]+$/.test(k)&&amap[k]&&amap[k]!==location.pathname)location.replace(amap[k])};
+  const goOld=()=>{const k=location.hash.slice(1);if(/^d-[a-z0-9-]+$/.test(k)&&amap[k]&&amap[k]!==location.pathname)location.replace(amap[k])};
   goOld();addEventListener('hashchange',goOld);
   const ind=document.createElement('i');ind.className='dind';dnav.prepend(ind);
   const moveInd=a=>{if(!a||!a.offsetHeight){ind.style.height='0';return}ind.style.height=a.offsetHeight+'px';ind.style.transform='translateY('+a.offsetTop+'px)'};
   requestAnimationFrame(()=>moveInd($('.dnav a[aria-current]')));
   const idx=new Map(JSON.parse($('#dindex').textContent));const links=[...dnav.querySelectorAll('a')];
   $('#dsearch').addEventListener('input',e=>{const q=e.target.value.trim().toLowerCase();
-    if(q){$('.dnav').classList.add('open');$('#dtoggle').setAttribute('aria-expanded','true')}
+    if(q){$('.dnav').classList.add('open');$('#dtoggle').setAttribute('aria-expanded','true');$('#dtoggle').lastChild.textContent='−'}
     links.forEach(a=>a.hidden=!!q&&!(a.textContent.toLowerCase().includes(q)||(idx.get(a.getAttribute('href'))||'').includes(q)));
     dnav.querySelectorAll('h5').forEach(h=>{let n=h.nextElementSibling,any=false;while(n&&n.tagName==='A'){if(!n.hidden)any=true;n=n.nextElementSibling}h.hidden=!any});
-    $('#dnone').hidden=links.some(a=>!a.hidden);moveInd($('.dnav a[aria-current]:not([hidden])'))});
+    const n=links.filter(a=>!a.hidden).length;$('#dnone').hidden=n>0;$('#dcount').textContent=q?(n?n+(n===1?' page matches':' pages match'):'No pages match'):'';moveInd($('.dnav a[aria-current]:not([hidden])'))});
   $('#dtoggle').onclick=e=>{const d=$('.dnav'),o=d.classList.toggle('open');e.currentTarget.setAttribute('aria-expanded',o);e.currentTarget.lastChild.textContent=o?'−':'+';if(o)moveInd($('.dnav a[aria-current]'))};
 }
 

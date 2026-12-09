@@ -23,6 +23,7 @@ const edit = 'https://github.com/anilcharles/Requara/blob/main/site/src/content/
         <nav>
           {groups.map(g => (<Fragment><h5>{g}</h5>{all.filter(x => x.group === g).map(x => (<a href={url(x.slug)} aria-current={x === t ? 'page' : undefined}>{x.nav}</a>))}</Fragment>))}
           <p class="dnone" id="dnone" hidden>No pages match.</p>
+          <p class="sr" id="dcount" role="status" aria-live="polite"></p>
         </nav>
       </aside>
       <article class="dmain">
