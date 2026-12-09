@@ -183,8 +183,7 @@ function McpSetup() {
               Needs requara-cli.{" "}
               <a href={cliUrl} {...(cliUrl.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : { download: "" })}>
                 Install it
-              </a>{" "}
-              (servers from 0.1.6 on)
+              </a>
             </div>
           )}
         </div>
