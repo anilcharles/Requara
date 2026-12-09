@@ -52,7 +52,7 @@
 %ARCH%      <div class="inst rv">
         <div class="seg" role="tablist" aria-label="Install method"><button role="tab" aria-selected="true" data-t="compose">Docker Compose</button><button role="tab" aria-selected="false" data-t="helm">Helm</button></div>
         <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div>
-<pre id="t-compose"><span class="l"><span class="k">tar</span> xzf requara-selfhost-0.1.1.tar.gz &amp;&amp; <span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env    <span class="c"># your URL, sign-in providers, admins</span></span><span class="l"><span class="k">docker compose</span> up -d</span></pre>
+<pre id="t-compose"><span class="l"><span class="k">tar</span> xzf requara-selfhost-0.1.5.tar.gz &amp;&amp; <span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env    <span class="c"># your URL, sign-in providers, admins</span></span><span class="l"><span class="k">docker compose</span> up -d</span></pre>
 <pre id="t-helm" hidden><span class="l"><span class="k">helm</span> install requara oci://ghcr.io/anilcharles/charts/requara --version 0.1.2 \</span><span class="l">  --namespace requara --create-namespace \</span><span class="l">  --set url=https://requara.your-company.com --set <span class="s">'admins={you@your-company.com}'</span></span></pre>
         </div>
       </div>
