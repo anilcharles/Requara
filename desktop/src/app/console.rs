@@ -296,6 +296,11 @@ impl Console {
         if self.open {
             self.seen = self.problems();
         }
+        // A screenshot of an expanded row shows the row from its top.
+        #[cfg(feature = "screenshot")]
+        if std::env::var("REQUARA_SHOT_CONSOLE").as_deref() == Ok("expand") {
+            return;
+        }
         self.scroll.scroll_to_bottom();
     }
 }
@@ -643,6 +648,7 @@ impl RequaraApp {
             // 25 px like the web's row (4 px padding round a 17 px line).
             let head = h_flex()
                 .id(SharedString::from(format!("cn-{id}")))
+                .flex_none()
                 .h(px(25.))
                 .px_3()
                 .gap_3()
@@ -654,6 +660,7 @@ impl RequaraApp {
             };
             rows.push(
                 v_flex()
+                    .flex_none()
                     .border_b_1()
                     .border_color(border)
                     .child(
@@ -748,10 +755,9 @@ impl RequaraApp {
                 )
             });
 
-        // The web's dock edge: 1 px of --rq-line, one pixel higher.
+        // The web's dock edge: 1 px of --rq-line.
         v_flex()
             .flex_none()
-            .mt(px(-1.))
             .border_t_1()
             .border_color(p.line)
             .bg(t.background)
@@ -891,7 +897,7 @@ impl RequaraApp {
         };
         let passed = s.tests.iter().filter(|t| t.pass).count();
         let tabs = h_flex()
-            .pb(px(11.))
+            .pb(px(9.))
             .gap(px(4.))
             .child(tab("cd-req", "Request".into(), Detail::Request))
             .child(tab("cd-res", "Response".into(), Detail::Response))
