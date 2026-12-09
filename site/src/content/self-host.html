@@ -9,14 +9,9 @@
   </div>
   <section class="sec" id="deploy" style="padding-top:56px">
     <div class="g">
-      <div class="num rv"><b>§ 3</b>Deploy</div>
-      <h2 class="display rv">Three ways to run it. One workspace.</h2>
-      <div class="cols rv">
-        <div class="col"><h3><span>3.1</span>Web</h3><p>Open your server in a browser. Nothing to install on the client.</p></div>
-        <div class="col"><h3><span>3.2</span>Desktop</h3><p>Native builds for four platforms, connected to your server or used alone.</p><a href="%BASE%download/">Download</a></div>
-        <div class="col"><h3><span>3.3</span>Self-host</h3><p>One image serves the API and the web UI. PostgreSQL keeps the data.</p><a href="%BASE%docs/docker-compose/">Self-hosting guide</a></div>
-      </div>
-      <div class="rv" style="grid-column:3/13;margin-top:48px">
+      <h2 class="display rv">Four containers, one command.</h2>
+      <div class="body rv"><p>The Compose bundle starts the Requara server with Postgres, OpenBao and S3 storage next to it, wired together. The Helm chart runs the same four on Kubernetes.</p></div>
+%ARCH%      <div class="rv" style="grid-column:3/13;margin-top:48px">
         <div class="seg" role="tablist" aria-label="Install method"><button role="tab" aria-selected="true" data-t="compose">Docker Compose</button><button role="tab" aria-selected="false" data-t="helm">Helm</button></div>
         <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div>
 <pre id="t-compose"><span class="l"><span class="k">tar</span> xzf requara-selfhost-0.1.1.tar.gz &amp;&amp; <span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env    <span class="c"># your URL, sign-in providers, admins</span></span><span class="l"><span class="k">docker compose</span> up -d</span></pre>

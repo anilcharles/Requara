@@ -360,3 +360,61 @@ table.cat{grid-column:1/-1;width:100%;border-collapse:collapse;margin-top:48px;f
 .dsearch{position:sticky;top:3px;z-index:1;box-shadow:0 -3px 0 3px var(--frame),0 14px 0 6px var(--frame)}
 @media (max-width:1180px){.dsearch{position:static;box-shadow:none}}
 @media (max-width:720px){.dnav{padding:3px 0 0 3px;margin:-3px 0 24px -3px}}
+
+/* home § 1 Features and the Compose diagram (#334) */
+.feat{grid-column:3/13;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px;margin-top:40px}
+.fc{border-top:1px solid var(--line);padding:22px 0 26px;position:relative}
+.fc:not(:nth-child(3n+1)){padding-left:24px;margin-left:-24px;border-left:1px solid var(--line)}
+.fc .ix{font:400 11px var(--mono);color:var(--mute)}
+.fc h3{font:600 17px/1.3 var(--sans);margin:6px 0 8px;color:var(--text)}
+.fc p{font-size:15px;line-height:1.6;color:var(--dim)}
+.fc code,.afacts code,.node code,.att code{font-size:.88em;color:var(--text)}
+.fc .chips{margin-top:14px;gap:6px}
+.fc .chip{font-size:12px;padding:4px 8px}
+/* § 2 diagram */
+.arch{grid-column:3/13;margin-top:44px;position:relative}
+.tier{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;position:relative;z-index:1}
+.tier.mid{grid-template-columns:minmax(0,1fr) minmax(0,1.35fr) minmax(0,1fr);align-items:center}
+.tier.bot{margin-top:64px;align-items:stretch}
+.cbox{position:relative;margin-top:72px;border:1px dashed var(--rule);border-radius:12px;padding:44px 24px 24px}
+.clbl{position:absolute;top:-9px;left:16px;padding:0 8px;background:var(--frame);font:400 11px/18px var(--mono);color:var(--mute);z-index:2}
+.node{border:1px solid var(--line2);border-radius:10px;background:var(--canvas);padding:14px 16px}
+.node.ext{border-style:dashed;background:transparent}
+.node.main{border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
+.node h4{font:600 15px/1.3 var(--sans);color:var(--text);display:flex;gap:8px;align-items:baseline}
+.port{font:400 12px var(--mono);color:var(--mute)}
+.img{display:block;font:400 12px/1.5 var(--mono);color:var(--mute);margin-top:2px;overflow-wrap:anywhere}
+.node p,.att p{font-size:14px;line-height:1.5;color:var(--dim);margin-top:6px}
+.vol{display:inline-block;margin-top:10px;font:400 11px/18px var(--mono);color:var(--dim);background:var(--raise);border-radius:4px;padding:1px 6px}
+.att{border:1px dashed var(--line2);border-radius:8px;padding:10px 12px;background:var(--frame)}
+.att h5{font:500 13px var(--mono);color:var(--text)}
+.att h5 .k{font-weight:400;color:var(--mute);margin-right:4px}
+.att p{font-size:13px}
+.via{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
+.wires{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:0}
+.wires path.w{fill:none;stroke:var(--accent);stroke-width:1.5}
+.wires path.d{fill:none;stroke:var(--rule);stroke-width:1.5;stroke-dasharray:4 4}
+.wires .ah{fill:var(--accent)}
+.wires text{font:400 11px var(--mono);fill:var(--mute);paint-order:stroke;stroke:var(--frame);stroke-width:4px;stroke-linejoin:round}
+.afacts{grid-column:3/13;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px;margin-top:40px;border-top:1px solid var(--line)}
+.afacts div{padding:18px 24px 20px 0;border-bottom:1px solid var(--line)}
+.afacts dt{font:400 11px var(--mono);color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin-bottom:8px}
+.afacts dd{font-size:14px;line-height:1.55;color:var(--dim)}
+.inst{grid-column:3/13;margin-top:40px}
+@media (max-width:1180px){
+  .feat,.arch,.afacts,.inst{grid-column:3/-1}
+  .feat{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .fc:not(:nth-child(3n+1)){padding-left:0;margin-left:0;border-left:0}
+  .fc:nth-child(2n){padding-left:24px;margin-left:-24px;border-left:1px solid var(--line)}
+  .tier.mid{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr) minmax(0,1fr)}
+}
+@media (max-width:720px){
+  .feat{grid-template-columns:minmax(0,1fr)}
+  .fc:nth-child(n){padding-left:0;margin-left:0;border-left:0}
+  .wires{display:none}
+  .tier,.tier.mid{grid-template-columns:minmax(0,1fr);gap:12px}
+  .tier.bot{margin-top:12px}
+  .cbox{margin-top:24px;padding:28px 14px 14px}
+  .via{position:static;width:auto;height:auto;clip:auto;white-space:normal;display:block;margin-top:8px;font:400 12px/1.5 var(--mono);color:var(--mute)}
+  .afacts{grid-template-columns:minmax(0,1fr)}
+}
