@@ -162,10 +162,23 @@ func ParseCurl(cmd string) (*Request, error) {
 	if r.URL == "" {
 		return nil, errors.New("the curl command has no URL")
 	}
-	if !strings.Contains(r.URL, "://") {
+	// A URL that starts with a {{variable}} gets its scheme from the variable,
+	// so leave it alone, and split its query by hand: url.Parse would escape
+	// the braces.
+	if strings.HasPrefix(r.URL, "{{") {
+		if base, query, ok := strings.Cut(r.URL, "?"); ok {
+			r.URL = base
+			for _, pair := range strings.Split(query, "&") {
+				k, v, _ := strings.Cut(pair, "=")
+				kk, _ := url.QueryUnescape(k)
+				vv, _ := url.QueryUnescape(v)
+				r.Params = append(r.Params, runner.KV{Key: kk, Value: vv, Enabled: true})
+			}
+		}
+	} else if !strings.Contains(r.URL, "://") {
 		r.URL = "http://" + r.URL
 	}
-	if u, err := url.Parse(r.URL); err == nil && u.RawQuery != "" {
+	if u, err := url.Parse(r.URL); err == nil && u.RawQuery != "" && !strings.HasPrefix(r.URL, "{{") {
 		for _, pair := range strings.Split(u.RawQuery, "&") {
 			k, v, _ := strings.Cut(pair, "=")
 			kk, _ := url.QueryUnescape(k)
