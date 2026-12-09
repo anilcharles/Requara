@@ -177,9 +177,7 @@ func ParseCurl(cmd string) (*Request, error) {
 					continue
 				}
 				k, v, _ := strings.Cut(pair, "=")
-				kk, _ := url.QueryUnescape(k)
-				vv, _ := url.QueryUnescape(v)
-				r.Params = append(r.Params, runner.KV{Key: kk, Value: vv, Enabled: true})
+				r.Params = append(r.Params, runner.KV{Key: unescapeOrRaw(k), Value: unescapeOrRaw(v), Enabled: true})
 			}
 		}
 	} else if !strings.Contains(r.URL, "://") {
@@ -188,9 +186,7 @@ func ParseCurl(cmd string) (*Request, error) {
 	if u, err := url.Parse(r.URL); err == nil && u.RawQuery != "" && !strings.HasPrefix(r.URL, "{{") {
 		for _, pair := range strings.Split(u.RawQuery, "&") {
 			k, v, _ := strings.Cut(pair, "=")
-			kk, _ := url.QueryUnescape(k)
-			vv, _ := url.QueryUnescape(v)
-			r.Params = append(r.Params, runner.KV{Key: kk, Value: vv, Enabled: true})
+			r.Params = append(r.Params, runner.KV{Key: unescapeOrRaw(k), Value: unescapeOrRaw(v), Enabled: true})
 		}
 		u.RawQuery = ""
 		r.URL = u.String()
@@ -247,7 +243,21 @@ func ParseCurl(cmd string) (*Request, error) {
 			break
 		}
 	}
-	u, _ := url.Parse(r.URL)
-	r.Name = r.Method + " " + u.Path
+	// A {{variable}} URL may not parse (e.g. "{{host}}:8080/x"); name the
+	// request after the whole URL then.
+	if u, err := url.Parse(r.URL); err == nil {
+		r.Name = r.Method + " " + u.Path
+	} else {
+		r.Name = r.Method + " " + r.URL
+	}
 	return r, nil
+}
+
+// unescapeOrRaw query-unescapes s, or returns s unchanged when it is not
+// valid escaping (e.g. "100%").
+func unescapeOrRaw(s string) string {
+	if v, err := url.QueryUnescape(s); err == nil {
+		return v
+	}
+	return s
 }
