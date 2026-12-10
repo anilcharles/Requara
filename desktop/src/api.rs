@@ -975,6 +975,26 @@ impl Client {
         )
     }
 
+    /// Creates an API the way the web's New API dialog does: a name, an optional
+    /// base URL, a version, and a blank or REST-template start. Returns its id.
+    pub fn create_api(
+        &self,
+        name: &str,
+        base_url: &str,
+        version: &str,
+        template: bool,
+    ) -> Result<String> {
+        let start = if template { "template" } else { "blank" };
+        let v: Value = self.post(
+            "/api/apis",
+            json!({ "name": name, "baseUrl": base_url, "version": version, "startFrom": start }),
+        )?;
+        Ok(v.get("id")
+            .and_then(|i| i.as_str())
+            .unwrap_or_default()
+            .to_string())
+    }
+
     pub fn create_environment(&self, name: &str) -> Result<String> {
         // The accent, the same colour the web gives a new environment.
         let v: Value = self.post(

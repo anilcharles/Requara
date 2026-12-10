@@ -2,7 +2,7 @@
 //! Environments and Mock servers.
 
 use super::*;
-use crate::api::{ApiList, HistoryItem, Mock, MockCall, Variable, is_conflict};
+use crate::api::{ApiList, Client, HistoryItem, Mock, MockCall, Variable, is_conflict};
 use crate::time;
 use crate::varpatch::{VarEdit, VariablesPatch, variables_patch};
 
@@ -42,6 +42,14 @@ pub(super) struct Pages {
     api_filter: &'static str,
     api_sort: Sort,
     api_search: Entity<InputState>,
+    // The New API dialog, as the web's Create an API modal.
+    new_api_open: bool,
+    new_api_name: Entity<InputState>,
+    new_api_url: Entity<InputState>,
+    new_api_version: Entity<InputState>,
+    new_api_template: bool,
+    new_api_error: Option<String>,
+    new_api_busy: bool,
 
     // History
     history: Load<Vec<HistoryItem>>,
@@ -83,6 +91,13 @@ impl Pages {
             api_filter: "all",
             api_sort: Sort::Updated,
             api_search: text_input("Search APIs", "", subs, window, cx),
+            new_api_open: false,
+            new_api_name: text_input("Ledger API", "", subs, window, cx),
+            new_api_url: text_input("https://api.acme.dev/ledger", "", subs, window, cx),
+            new_api_version: text_input("v1.0.0", "v1.0.0", subs, window, cx),
+            new_api_template: false,
+            new_api_error: None,
+            new_api_busy: false,
             history: Load::Idle,
             history_search: text_input("Filter by URL or status", "", subs, window, cx),
             history_open: None,
@@ -187,6 +202,14 @@ fn edits(rows: &[VarRow], cx: &App) -> Vec<VarEdit> {
 
 /// What saving would send: only what differs from `vars`, the list the rows
 /// were loaded from. Two rows with the same name are an error.
+/// Whether text is a full http or https URL, as the web's url rule asks.
+fn is_full_url(text: &str) -> bool {
+    ["http://", "https://"].iter().any(|scheme| {
+        text.strip_prefix(scheme)
+            .is_some_and(|rest| !rest.is_empty() && !rest.contains(char::is_whitespace))
+    })
+}
+
 fn patch(vars: &[Variable], rows: &[VarRow], cx: &App) -> Result<VariablesPatch, String> {
     variables_patch(vars, &edits(rows, cx))
 }
@@ -573,7 +596,7 @@ impl RequaraApp {
             other => status(other, "Loading APIs…", muted, t.danger).into_any_element(),
         };
 
-        v_flex()
+        let page = v_flex()
             .id("apis")
             .size_full()
             .px_10()
@@ -583,7 +606,24 @@ impl RequaraApp {
             .overflow_y_scrollbar()
             .child(
                 page_header("APIs", &subtitle, muted)
-                    .child(div().w(px(260.)).child(Input::new(&p.api_search))),
+                    .child(div().w(px(260.)).child(Input::new(&p.api_search)))
+                    .child(Button::new("new-api").primary().label("New API").on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.pages.new_api_open = true;
+                            this.pages.new_api_error = None;
+                            this.pages.new_api_template = false;
+                            this.pages
+                                .new_api_name
+                                .update(cx, |s, cx| s.set_value("", window, cx));
+                            this.pages
+                                .new_api_url
+                                .update(cx, |s, cx| s.set_value("", window, cx));
+                            this.pages
+                                .new_api_version
+                                .update(cx, |s, cx| s.set_value("v1.0.0", window, cx));
+                            cx.notify();
+                        }),
+                    )),
             )
             .child(h_flex().justify_between().child(filters).child(sorts))
             .child(
@@ -594,8 +634,186 @@ impl RequaraApp {
                     .overflow_hidden()
                     .child(header)
                     .child(body),
-            )
+            );
+        // The Create an API dialog sits over the page while it's open.
+        let dialog = p.new_api_open.then(|| self.render_new_api(cx));
+        div()
+            .relative()
+            .size_full()
+            .child(page)
+            .children(dialog)
             .into_any_element()
+    }
+
+    /// The web's Create an API dialog: name, base URL, version, and where to start.
+    fn render_new_api(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let (border, bg, danger) = (t.border, t.background, t.danger);
+        let p = &self.pages;
+        let busy = p.new_api_busy;
+        let template = p.new_api_template;
+
+        let start = |id: &'static str, label: &'static str, value: bool| {
+            let b = Button::new(id).label(label).small();
+            let b = if template == value {
+                b.primary()
+            } else {
+                b.outline()
+            };
+            b.on_click(cx.listener(move |this, _, _, cx| {
+                this.pages.new_api_template = value;
+                cx.notify();
+            }))
+        };
+
+        let field = |label: &'static str, input: &Entity<InputState>| {
+            v_flex()
+                .gap_1()
+                .child(div().text_sm().child(label))
+                .child(Input::new(input))
+        };
+
+        let card = v_flex()
+            .w(px(520.))
+            .p_6()
+            .gap_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Create an API"),
+            )
+            .child(field("Name", &p.new_api_name))
+            .child(field("Base URL", &p.new_api_url))
+            .child(field("Version", &p.new_api_version))
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(div().text_sm().child("Start from"))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(start("new-api-blank", "Blank", false))
+                            .child(start("new-api-template", "REST resource template", true)),
+                    ),
+            )
+            .children(
+                p.new_api_error
+                    .clone()
+                    .map(|e| div().text_sm().text_color(danger).child(e)),
+            )
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("new-api-cancel")
+                            .outline()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.pages.new_api_open = false;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("new-api-create")
+                            .primary()
+                            .label("Create API")
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.submit_new_api(cx))),
+                    ),
+            );
+
+        div()
+            .absolute()
+            .inset_0()
+            .bg(hsla(0., 0., 0., 0.4))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(card)
+            .into_any_element()
+    }
+
+    /// Validates the dialog the way the web's form does, then creates the API and
+    /// opens it in Design.
+    fn submit_new_api(&mut self, cx: &mut Context<Self>) {
+        if self.pages.new_api_busy {
+            return;
+        }
+        let name = self.pages.new_api_name.read(cx).value().trim().to_string();
+        let base = self.pages.new_api_url.read(cx).value().trim().to_string();
+        let version = self
+            .pages
+            .new_api_version
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        let template = self.pages.new_api_template;
+        if name.is_empty() {
+            self.pages.new_api_error = Some("Give it a name".into());
+            cx.notify();
+            return;
+        }
+        if !base.is_empty() && !is_full_url(&base) {
+            self.pages.new_api_error = Some("Enter a full URL".into());
+            cx.notify();
+            return;
+        }
+        self.pages.new_api_error = None;
+        self.pages.new_api_busy = true;
+        cx.notify();
+        self.fetch_then(
+            cx,
+            move |c| c.create_api(&name, &base, &version, template),
+            |this, r, cx| {
+                this.pages.new_api_busy = false;
+                match r {
+                    Ok(id) => {
+                        this.pages.new_api_open = false;
+                        // The list reloads when it's opened next.
+                        this.pages.apis = Load::Idle;
+                        this.open_view(View::Design, cx);
+                        this.open_design(id, None, cx);
+                    }
+                    Err(e) => this.pages.new_api_error = Some(e),
+                }
+            },
+        );
+    }
+
+    /// `fetch`, but the callback also gets the context, so it can change the view.
+    fn fetch_then<T: Send + 'static>(
+        &mut self,
+        cx: &mut Context<Self>,
+        work: impl FnOnce(&Client) -> anyhow::Result<T> + Send + 'static,
+        done: impl FnOnce(&mut Self, Result<T, String>, &mut Context<Self>) + 'static,
+    ) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { work(&client) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Err(e) if crate::api::is_unauthorized(&e) => {
+                        this.signed_out(Some(format!("{e}")), cx)
+                    }
+                    Err(e) => done(this, Err(format!("{e:#}")), cx),
+                    Ok(v) => done(this, Ok(v), cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     // ----- History -----
