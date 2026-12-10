@@ -283,14 +283,13 @@ function UserDrawer({ id, onClose }: { id: string | null; onClose: () => void })
           <Table
             size="small"
             pagination={false}
-            fixed
             rowKey="workspaceId"
             dataSource={detail.data?.memberships}
             locale={{ emptyText: "Not in any workspace" }}
             columns={[
-              { title: "Workspace", dataIndex: "name" },
-              // Role starts where "IP" starts in "Signed in on" below (160 + 140 px), so the column edges line up.
-              { title: "Role", dataIndex: "role", width: 300, render: (r: string) => roleLabel[r] },
+              // Kit table sizing: a long name ends in an ellipsis (full name on hover), Role keeps its own floor (#624).
+              { title: "Workspace", dataIndex: "name", ellipsis: true, minWidth: 120 },
+              { title: "Role", dataIndex: "role", minWidth: 72, render: (r: string) => roleLabel[r] },
             ]}
           />
           <Typography.Title level={5} style={{ marginTop: 24 }}>
@@ -299,25 +298,25 @@ function UserDrawer({ id, onClose }: { id: string | null; onClose: () => void })
           <Table
             size="small"
             pagination={false}
-            fixed
             rowKey={(s) => s.createdAt + s.device}
             dataSource={detail.data?.sessions}
             locale={{ emptyText: "No active sessions" }}
             columns={[
-              // Fixed layout keeps these widths whatever the data; Device takes the rest of the drawer.
+              // Kit table sizing: Device takes the spare width and ends in an ellipsis (#624).
               // A long IPv6 address is cut with an ellipsis, the full value in its title (#497).
-              { title: "Device", dataIndex: "device" },
+              { title: "Device", dataIndex: "device", ellipsis: true, minWidth: 120 },
               {
                 title: "IP",
                 dataIndex: "ip",
-                width: 160,
+                ellipsis: true,
+                minWidth: 120,
                 render: (v: string) => (
                   <span className="rq-mono" title={v} style={{ fontSize: 12, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {v}
                   </span>
                 ),
               },
-              { title: "Last seen", dataIndex: "lastSeenAt", width: 140, render: (v: string) => <span style={{ whiteSpace: "nowrap" }}>{timeAgo(v)}</span> },
+              { title: "Last seen", dataIndex: "lastSeenAt", ellipsis: true, minWidth: 96, render: (v: string) => timeAgo(v) },
             ]}
           />
           <Space style={{ marginTop: 24 }} wrap>
