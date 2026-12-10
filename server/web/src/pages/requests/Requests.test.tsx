@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { signedOutMe, stubFetch } from "../../test/helpers";
+import { json, requestDoc, signedOutMe, stubFetch } from "../../test/helpers";
 
 // The request editor's send flow, signed out: the page, api.ts and the
 // personal workspace (IndexedDB) are real. Two things need a real browser and
@@ -365,5 +365,68 @@ describe("request editor: Send", () => {
     expect(await screen.findByText("The URL isn't valid")).toBeTruthy();
     expect(responsePane().getByText(/Send the request to see the response/)).toBeTruthy();
     await waitFor(() => expect(sendButton().hasAttribute("disabled")).toBe(false));
+  });
+});
+
+// #548: a viewer (canEdit false) of a team workspace can't change the request Settings.
+describe("request editor: Settings as a viewer or an editor", () => {
+  /** Signed in with canEdit as given, on a saved request; every other server call answers empty. */
+  async function openSignedIn(canEdit: boolean) {
+    const saved = requestDoc({ id: "r1", settings: { followRedirects: true, verifySSL: true, encodeURL: true, timeoutMs: 5000 } });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const path = String(input).split("?")[0];
+      const method = (init.method ?? "GET").toUpperCase();
+      if (path === "/api/me") return json({ id: "u1", email: "alex@example.com", name: "Alex", workspaceId: "ws1", prefs: {}, canEdit });
+      if (method === "GET" && path === "/api/requests/r1") return json(saved);
+      if (method === "GET") return json([]);
+      return json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.resetModules();
+    const { default: Requests } = await import("./Requests");
+    const { App } = await import("../../ui/kit");
+    const { TooltipProvider } = await import("../../ui");
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={["/requests/r1"]}>
+          <App>
+            <TooltipProvider>
+              <Routes>
+                <Route path="/requests/:id?" element={<Requests />} />
+              </Routes>
+            </TooltipProvider>
+          </App>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe(saved.url));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
+    await screen.findByText("Follow redirects");
+    return { switches: screen.getAllByRole("switch"), timeout: screen.getByPlaceholderText<HTMLInputElement>(/^\d+$/) };
+  }
+
+  it("locks the three switches and the timeout for a viewer, and a click changes nothing", async () => {
+    const { switches, timeout } = await openSignedIn(false);
+    await waitFor(() => expect(switches.every((s) => s.hasAttribute("disabled"))).toBe(true));
+    expect(switches).toHaveLength(3);
+    for (const s of switches) {
+      fireEvent.click(s);
+      expect(s.getAttribute("aria-checked")).toBe("true");
+    }
+    expect(timeout.readOnly).toBe(true);
+    expect(timeout.disabled).toBe(false);
+    expect(timeout.value).toBe("5000");
+    expect(screen.queryByText("Unsaved")).toBeNull();
+  });
+
+  it("keeps the switches and the timeout live for an editor", async () => {
+    const { switches, timeout } = await openSignedIn(true);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Method / }).hasAttribute("disabled")).toBe(false));
+    expect(switches.some((s) => s.hasAttribute("disabled"))).toBe(false);
+    expect(timeout.readOnly).toBe(false);
+    fireEvent.click(switches[0]);
+    expect(switches[0].getAttribute("aria-checked")).toBe("false");
+    expect(await screen.findByText("Unsaved")).toBeTruthy();
   });
 });
