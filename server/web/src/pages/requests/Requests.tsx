@@ -24,6 +24,8 @@ import ResponsePane, { useShownAfter } from "./ResponsePane";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 const TABS_KEY = "requara.openTabs";
+/** A request timeout in ms that the server can't use: out of 100 to 300000 (#547). Empty (null) is the default, not invalid. */
+const timeoutInvalid = (v: number | null) => v !== null && (!Number.isFinite(v) || v < 100 || v > 300000);
 
 function useOpenTabs(current?: string) {
   const [tabs, setTabs] = useState<string[]>(() => {
@@ -348,8 +350,23 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   const [sending, setSending] = useState(false);
   // How long the last send ran before Cancel stopped it; null once another send starts (#473).
   const [cancelledMs, setCancelledMs] = useState<number | null>(null);
+  // The request timeout (#547): 100 to 300000 ms, or empty for the default. The draft keeps only valid
+  // values; a typed value that is out of range waits in timeoutRaw and is checked on blur and on Send.
+  const [timeoutRaw, setTimeoutRaw] = useState<number | null | undefined>(undefined);
+  const [timeoutErr, setTimeoutErr] = useState(false);
+  useEffect(() => {
+    setTimeoutRaw(undefined);
+    setTimeoutErr(false);
+  }, [id]);
   const send = useCallback(async () => {
     if (!draft || sending) return;
+    const timeoutNow = timeoutRaw === undefined ? draft.settings?.timeoutMs || null : timeoutRaw;
+    if (timeoutInvalid(timeoutNow)) {
+      // An out-of-range timeout is not sent: the Settings tab shows why.
+      setTab("settings");
+      setTimeoutErr(true);
+      return;
+    }
     setSending(true);
     setCancelledMs(null);
     const started = Date.now();
@@ -378,7 +395,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     } finally {
       setSending(false);
     }
-  }, [draft, sending, id, envs.data?.activeId, qc, message]);
+  }, [draft, sending, id, envs.data?.activeId, qc, message, timeoutRaw]);
   // The Send slot (design/interaction.md section 6): Cancel replaces Send at once, with no
   // spinner; the spinner joins it only after 150 ms, so a quick response doesn't flash one.
   const sendProgress = useShownAfter(sending);
@@ -524,7 +541,45 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
         {row("Follow redirects", "Follow 3xx responses automatically", <Switch checked={s.followRedirects !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, followRedirects: v } })} />)}
         {row("Verify SSL certificates", "Reject self-signed and expired certificates", <Switch checked={s.verifySSL !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, verifySSL: v } })} />)}
         {row("Encode URL automatically", "Percent-encode the query before sending", <Switch checked={s.encodeURL !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, encodeURL: v } })} />)}
-        {row("Request timeout", "Empty uses your default from Preferences", <InputNumber value={s.timeoutMs || null} min={100} max={300000} addonAfter="ms" placeholder={String(prefs.defaultTimeoutMs ?? 30000)} readOnly={readOnly} onChange={(v) => set({ settings: { ...s, timeoutMs: v ?? 0 } })} style={{ width: "100%" }} />, "timeout")}
+        {(() => {
+          // Checked on blur and on Send (#547); the caption sits under the field, linked by aria-describedby.
+          const tVal = timeoutRaw === undefined ? s.timeoutMs || null : timeoutRaw;
+          const tErr = timeoutErr && timeoutInvalid(tVal);
+          return row(
+            "Request timeout",
+            "Empty uses your default from Preferences",
+            <>
+              <InputNumber
+                id="request-timeout"
+                aria-label="Request timeout"
+                value={tVal}
+                min={100}
+                max={300000}
+                clamp={false}
+                suffix="ms"
+                status={tErr ? "error" : undefined}
+                aria-describedby={tErr ? "request-timeout-error" : undefined}
+                placeholder={String(prefs.defaultTimeoutMs ?? 30000)}
+                readOnly={readOnly}
+                onChange={(v) => {
+                  setTimeoutRaw(v);
+                  if (!timeoutInvalid(v)) {
+                    setTimeoutErr(false);
+                    set({ settings: { ...s, timeoutMs: v ?? 0 } });
+                  }
+                }}
+                onBlur={() => setTimeoutErr(timeoutInvalid(tVal))}
+                style={{ width: "100%" }}
+              />
+              {tErr && (
+                <div id="request-timeout-error" className="rq-set-error">
+                  Enter 100 to 300000 ms, or leave it empty.
+                </div>
+              )}
+            </>,
+            "timeout",
+          );
+        })()}
         <Typography.Title level={5} style={{ marginTop: 24 }}>
           Network
         </Typography.Title>
