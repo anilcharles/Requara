@@ -1,0 +1,13 @@
+If macOS says "Requara is damaged and can't be opened"
+
+Requara isn't signed with an Apple Developer ID yet, so macOS treats the
+download as quarantined. To open it:
+
+1. Drag Requara to Applications.
+2. Open Terminal and run:
+
+   xattr -dr com.apple.quarantine /Applications/Requara.app
+
+3. Open Requara from Applications.
+
+This is temporary. It goes away once Requara is signed and notarized.
