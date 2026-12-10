@@ -1288,6 +1288,10 @@ impl RequaraApp {
                 }
             }
         }
+        // The unsaved-changes strip for the open tab (as after closing it with edits).
+        if var("REQUARA_SHOT_CONFIRM_CLOSE").is_some() {
+            self.confirm_close = self.editors.get(self.active).map(|e| e.id.clone());
+        }
         // The request pane scrolled to its end, as a person would with the
         // wheel, so the lower Auth fields and the footer are in the picture.
         // Two frames later: the pane needs one to lay out the new tab.
