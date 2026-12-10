@@ -297,6 +297,7 @@ export function CutText({ text, children }: { text?: string; children?: ReactNod
   const [open, setOpen] = useState(false); // hover and keyboard focus, as Radix reports them
   const [tapped, setTapped] = useState(false); // a tap on touch screens; Radix does not open on a tap
   const touch = useRef(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -329,6 +330,17 @@ export function CutText({ text, children }: { text?: string; children?: ReactNod
           onClick={() => {
             if (touch.current) setTapped((t) => !t);
           }}
+          // Hover is driven here, not only by Radix: a pointer that jumps between cut cells (or comes in from outside) left Radix
+          // without opening the cell it reached. Enter opens after the tooltip delay; leave always closes (#595 review).
+          onPointerEnter={(e) => {
+            if (e.pointerType === "touch") return;
+            clearTimeout(hoverTimer.current);
+            hoverTimer.current = setTimeout(() => setOpen(true), 450);
+          }}
+          onPointerLeave={() => {
+            clearTimeout(hoverTimer.current);
+            setOpen(false);
+          }}
           onBlur={() => setTapped(false)}
           onKeyDown={(e) => {
             if (e.key === "Escape") setTapped(false);
@@ -339,7 +351,7 @@ export function CutText({ text, children }: { text?: string; children?: ReactNod
       </TT.Trigger>
       {cut && (
         <TT.Portal>
-          <TT.Content className="rq-tooltip" side="top" sideOffset={6}>
+          <TT.Content className="rq-tooltip" side="top" sideOffset={6} style={{ pointerEvents: "none" }}>
             {full}
           </TT.Content>
         </TT.Portal>

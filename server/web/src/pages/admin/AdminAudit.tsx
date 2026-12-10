@@ -131,7 +131,7 @@ export default function AdminAudit() {
             title: "Event",
             ellipsis: true,
             minWidth: 160,
-            tooltip: (e) => [e.actorLabel, VERB[e.action] ?? e.action, e.targetLabel].filter(Boolean).join(" "),
+            // No tooltip prop: the cut cell's tooltip is its whole rendered text (#595 review).
             render: (_, e) => (
               <span>
                 <strong>{e.actorLabel || (e.actorKind === "anonymous" ? "Someone" : e.actorKind)}</strong>
