@@ -287,13 +287,14 @@ function Tokens() {
           { title: "Last used", dataIndex: "lastUsedAt", render: (v: string | null) => timeAgo(v) },
           {
             title: "Status",
+            minWidth: 96,
             render: (_, t) =>
               t.revokedAt ? (
                 <Tag>Revoked</Tag>
               ) : t.expiresAt && dayjs(t.expiresAt).isBefore(dayjs()) ? (
                 <Tag>Expired</Tag>
               ) : (
-                <Tag color="success">{t.expiresAt ? `Expires ${dayjs(t.expiresAt).format("MMM D, YYYY")}` : "No expiry"}</Tag>
+                <Tag color="success" style={{ display: "block", maxWidth: "100%", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.expiresAt ? `Expires ${dayjs(t.expiresAt).format("MMM D, YYYY")}` : "No expiry"}</Tag>
               ),
           },
           {
