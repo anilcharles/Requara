@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Drawer, Dropdown, Empty, Form, Input, Layout, Modal, Select, Space, Switch, Table, Tag, theme, Tooltip, Typography, type ColumnsType } from "../ui/kit";
 import { CheckCircle2, MoreHorizontal, Trash2, XCircle } from "lucide-react";
 import dayjs from "dayjs";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { del, get, isSignedIn, patch, personalActive, post, type Monitor, type MonitorRun } from "../api";
 import { PageHeader } from "../components/bits";
 import { SignInModal } from "../components/SignInOptions";
@@ -225,7 +225,8 @@ export default function Monitors() {
             </Button>
           }
         />
-        <div>
+        {/* The table keeps its layout's minimum width and scrolls sideways inside the pane below it (proposal, column widths). */}
+        <div className="rq-mon-table" style={{ "--rq-mon-min": `${layout === "full" ? 876 : layout === "middle" ? 712 : 628}px` } as CSSProperties}>
           <Table
             size="md"
             fixed
