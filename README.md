@@ -112,12 +112,12 @@ range and any free API port, and tell each side about the other:
 ```
 
 - `.dev/` (the server's OpenBao credentials) is made by `dev-up.sh` in the checkout it was run
-  from. A server started from a git worktree of that checkout finds them there by itself (it
-  asks git where the main checkout is, and logs the files it read). Where it can't (a separate
-  clone, or `dev-up.sh` was run in a worktree), it stops and says so; point it at them:
-  `BAO_ROLE_ID_FILE=/path/to/checkout/.dev/approle-role-id` and
-  `BAO_SECRET_ID_FILE=/path/to/checkout/.dev/approle-secret-id`. Those two always win over the
-  automatic lookup.
+  from. A server started from a git worktree of that checkout takes the role id from there, and
+  logs the file it read. The secret id is never taken from another checkout: each worktree
+  needs its own. Run `./dev/scripts/bao-bootstrap.sh` in the worktree (it adds one secret id to
+  the shared AppRole and writes it to that worktree's `.dev/`; the existing secret ids and the
+  running servers are not touched). Where a worktree can't do that, point the server at files
+  with `BAO_SECRET_ID_FILE` (and `BAO_ROLE_ID_FILE`), or set `BAO_SECRET_ID` and `BAO_ROLE_ID`.
 - Both copies use the same dev database and the same sign-in session (a browser keeps one
   cookie per host, whatever the port).
 - A UI port outside 5173 to 5179: `python3 dev/scripts/keycloak-ports.py http://localhost:6001`
@@ -211,6 +211,14 @@ Instead of `--server` and `--key` you can set `REQUARA_URL` and `REQUARA_API_KEY
 - Merging a release PR tags it (`server-v0.3.0`, `desktop-v0.2.1`) and the release workflow builds and attaches what that product ships.
 
 After the first server release, make the `server` GHCR package public (Package settings → Change visibility) so customers can pull it.
+
+## Install the desktop app
+
+Download the installer for your system from the [latest desktop release](https://github.com/anilcharles/requara/releases). The installers aren't signed with a publisher certificate yet, so your system asks you to confirm before the first run. These steps are temporary and go away once signing is in place.
+
+- **macOS** (`.dmg`, Apple silicon or Intel): drag Requara to Applications. Then, in Terminal, run `xattr -dr com.apple.quarantine /Applications/Requara.app` (the app isn't signed with an Apple Developer ID yet), and open Requara from Applications. The `.dmg` has the same note.
+- **Windows** (`requara_<version>_x64-setup.exe`): SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
+- **Linux**: the AppImage (`chmod +x requara_<version>_x86_64.AppImage`, then run it), the `.deb` (`sudo apt install ./requara_<version>_amd64.deb`), or the `.tar.gz` (extract it and run the `requara` binary).
 
 ## Beta channel
 

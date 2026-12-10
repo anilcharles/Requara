@@ -1,4 +1,4 @@
-import { theme, Typography } from "../ui/kit";
+import { theme, Typography, titlePage } from "../ui/kit";
 import type { CSSProperties, ReactNode } from "react";
 import { methodColor, shortMethod, statusColor, statusTextColor } from "../lib";
 
@@ -33,7 +33,7 @@ export function PageHeader({ title, subtitle, extra }: { title: string; subtitle
   return (
     <div style={{ display: "flex", alignItems: "flex-end", gap: 12, marginBottom: 20 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <Typography.Title level={3} style={{ margin: 0, fontWeight: 600 }}>
+        <Typography.Title level={3} style={{ margin: 0, ...titlePage }}>
           {title}
         </Typography.Title>
         {subtitle && <Typography.Text type="secondary">{subtitle}</Typography.Text>}

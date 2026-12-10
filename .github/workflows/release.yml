@@ -291,6 +291,42 @@ jobs:
       # "damaged". Developer ID signing and notarization (and Windows signing)
       # will replace it: they need the owner's Apple and signing secrets.
       - run: cargo packager --release
+      # TEMPORARY (#537): the macOS .dmg gets a note next to Requara.app saying how to
+      # open an app that isn't signed with a Developer ID. Remove this step, the note
+      # file and the notes step below once Developer ID signing and notarization exist.
+      # The .dmg is converted to read-write, the note is copied in, and it is converted
+      # back to the same name. The app inside isn't touched.
+      - name: Open note in the .dmg (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          note="packaging/macos/If macOS says Requara is damaged.txt"
+          for dmg in target/packages/*.dmg; do
+            rw="$RUNNER_TEMP/rw-$(basename "$dmg")"
+            hdiutil convert "$dmg" -format UDRW -o "${rw%.dmg}" -quiet
+            mnt="$(mktemp -d)"
+            hdiutil attach "${rw%.dmg}.dmg" -mountpoint "$mnt" -nobrowse -quiet
+            cp "$note" "$mnt/"
+            hdiutil detach "$mnt" -quiet || hdiutil detach "$mnt" -force -quiet
+            hdiutil convert "${rw%.dmg}.dmg" -format UDZO -imagekey zlib-level=9 -o "$dmg" -ov -quiet
+          done
+      # TEMPORARY (#537): the open steps for every platform go at the top of the
+      # desktop release notes, once (from the Linux job). The marker keeps a re-run from
+      # adding them twice. Remove with the .dmg note once signing exists.
+      - name: Open steps in the release notes (once)
+        if: runner.os == 'Linux'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.desktop_tag }}
+        run: |
+          set -euo pipefail
+          version="${TAG#desktop-v}"
+          gh release view "$TAG" --json body --jq .body > "$RUNNER_TEMP/body.md"
+          if grep -q 'desktop-open-steps' "$RUNNER_TEMP/body.md"; then
+            echo "Open steps already in $TAG"; exit 0
+          fi
+          { sed "s/VERSION/$version/g" packaging/open-steps.md; echo; cat "$RUNNER_TEMP/body.md"; } > "$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
       # Files only: on macOS target/packages also holds the Requara.app
       # folder next to the .dmg, and a folder can't be uploaded.
       - name: Attach to the release
