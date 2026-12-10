@@ -10,8 +10,8 @@ import { defineConfig, devices } from "@playwright/test";
 // Only e2e/ is searched, so the unit tests under src/ are never picked up.
 
 // The port the built UI is served on: 4319 unless REQUARA_E2E_PORT says otherwise (the e2e server
-// script has its own REQUARA_E2E_SERVER_PORT). CI sets it to
-// a free port per job run (ci.yml), because its two runners share one Mac and so one localhost.
+// script has its own REQUARA_E2E_SERVER_PORT). CI uses the default: each job runs on its own
+// fresh runner.
 const port = Number(process.env.REQUARA_E2E_PORT || 4319);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error(`REQUARA_E2E_PORT must be a port number, got "${process.env.REQUARA_E2E_PORT}"`);

@@ -1,6 +1,6 @@
 /* Tokens: the app's --rq-* values only. No new colours. */
 :root,[data-theme="dark"]{
-  --frame:#0f0f10;--canvas:#171718;--raise:#212122;--hover:#1e1e1f;--line:#262627;--line2:#2e2e30;--rule:#3a3a3d;
+  --frame:#0f0f10;--canvas:#171718;--raise:#1a1a1d;--hover:#1e1e1f;--line:#262627;--line2:#2e2e30;--rule:#3a3a3d;
   --text:#f2f2f4;--dim:#b8b8bf;--mute:#93939a;--accent:#3d8bff;--atext:#8db8ff;--focus:#3d8bff;--ok:#4ade80;--err:#f87171;
   --soft:rgba(61,139,255,.14);color-scheme:dark}
 [data-theme="light"]{
@@ -56,7 +56,7 @@ a:hover{text-decoration-color:currentColor}
 .vh p{font-size:18px;line-height:1.55;color:var(--dim);margin-top:18px;max-width:30em}
 .vh .acts{display:flex;gap:12px;margin-top:28px;flex-wrap:wrap;align-items:center}
 .vh .stage{grid-column:6/13;margin-right:-60px;perspective:1400px;perspective-origin:0 40%}
-.win{position:relative;transform:rotateY(-24deg) rotateX(8deg) rotateZ(-2deg);transform-origin:0 50%;border-radius:12px;overflow:hidden;background:#212122;border:1px solid #2e2e30;
+.win{position:relative;transform:rotateY(-24deg) rotateX(8deg) rotateZ(-2deg);transform-origin:0 50%;border-radius:12px;overflow:hidden;background:#1a1a1d;border:1px solid #2e2e30;
   box-shadow:inset 1px 1px 0 rgba(255,255,255,.12),-2px 4px 8px rgba(0,0,0,.45),40px 60px 120px -20px rgba(0,0,0,.75)}
 .win:after{content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;background:linear-gradient(100deg,rgba(255,255,255,.07) 0%,rgba(255,255,255,0) 30%,rgba(0,0,0,0) 60%,rgba(0,0,0,.22) 100%)}
 .win .bar{height:34px;display:flex;align-items:center;gap:8px;padding:0 14px;border-bottom:1px solid #2e2e30}
