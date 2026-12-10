@@ -1459,16 +1459,35 @@ impl RequaraApp {
         // Open an environment by name and, after REQUARA_SHOT_ENV_EDIT_AFTER
         // seconds, save a "key=value" edit to it.
         if let Some(name) = var("REQUARA_SHOT_ENV") {
-            let edit = var("REQUARA_SHOT_ENV_EDIT").and_then(|e| {
-                e.split_once('=')
-                    .map(|(k, v)| (k.to_string(), v.to_string()))
-            });
+            // Signed out, REQUARA_SHOT_ENV_SEED=1 makes the environment first,
+            // with "host" (default) and "token" (secret).
+            if self.client.is_none() && var("REQUARA_SHOT_ENV_SEED").is_some() {
+                let _ = self.ws.change(|w| {
+                    let e = w.create_environment(&name);
+                    let mut p = crate::varpatch::VariablesPatch::default();
+                    p.set.insert("host".into(), "a.example".into());
+                    p.secrets.insert("token".into(), "abc".into());
+                    p.order = vec!["host".into(), "token".into()];
+                    w.patch_variables(&e, &p)
+                });
+                self.refresh_local();
+            }
+            let pair = |k: &str| {
+                var(k).and_then(|e| {
+                    e.split_once('=')
+                        .map(|(k, v)| (k.to_string(), v.to_string()))
+                })
+            };
+            let edit = pair("REQUARA_SHOT_ENV_EDIT");
+            // REQUARA_SHOT_ENV_KIND=host=secret changes a row's kind too.
+            let kind = pair("REQUARA_SHOT_ENV_KIND");
             let after = var("REQUARA_SHOT_ENV_EDIT_AFTER")
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0);
             self.pages.shot_env = Some(pages::ShotEnv {
                 name,
                 edit,
+                kind,
                 go: false,
                 waiting_logged: false,
             });
