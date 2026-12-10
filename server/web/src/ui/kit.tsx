@@ -73,20 +73,41 @@ let toasts: Toast[] = [];
 let toastId = 0;
 const toastSubs = new Set<() => void>();
 const emit = () => toastSubs.forEach((f) => f());
+// Each toast closes after its time. Hovering or focusing it pauses the count (#623 review).
+const toastTimers = new Map<number, { handle?: ReturnType<typeof setTimeout>; left: number; started: number }>();
+function closeToast(id: number) {
+  toastTimers.delete(id);
+  toasts = toasts.filter((t) => t.id !== id);
+  emit();
+}
+function startToast(id: number, ms: number) {
+  const t = toastTimers.get(id) ?? { left: ms, started: 0 };
+  t.started = Date.now();
+  t.handle = setTimeout(() => closeToast(id), t.left);
+  toastTimers.set(id, t);
+}
+function pauseToast(id: number) {
+  const t = toastTimers.get(id);
+  if (!t || t.handle === undefined) return;
+  clearTimeout(t.handle);
+  t.handle = undefined;
+  t.left = Math.max(0, t.left - (Date.now() - t.started));
+}
+function resumeToast(id: number) {
+  const t = toastTimers.get(id);
+  if (t && t.handle === undefined) startToast(id, t.left);
+}
 function addToast(kind: Toast["kind"], text: ReactNode, seconds = 3) {
   const id = ++toastId;
   toasts = [...toasts, { id, kind, text }];
   emit();
-  setTimeout(() => {
-    toasts = toasts.filter((t) => t.id !== id);
-    emit();
-  }, (kind === "error" ? seconds + 2 : seconds) * 1000);
+  startToast(id, (kind === "error" ? seconds + 2 : seconds) * 1000);
 }
 export const message = {
-  success: (t: ReactNode) => addToast("success", t),
-  error: (t: ReactNode) => addToast("error", t),
-  info: (t: ReactNode) => addToast("info", t),
-  warning: (t: ReactNode) => addToast("warning", t),
+  success: (t: ReactNode, seconds?: number) => addToast("success", t, seconds),
+  error: (t: ReactNode, seconds?: number) => addToast("error", t, seconds),
+  info: (t: ReactNode, seconds?: number) => addToast("info", t, seconds),
+  warning: (t: ReactNode, seconds?: number) => addToast("warning", t, seconds),
 };
 
 type ConfirmOpts = { title?: ReactNode; content?: ReactNode; okText?: ReactNode; cancelText?: ReactNode; okButtonProps?: { danger?: boolean }; onOk?: () => unknown; onCancel?: () => void };
@@ -108,7 +129,7 @@ function Toasts() {
   return (
     <div className="rq-toasts" role="status" aria-live="polite">
       {list.map((t) => (
-        <div key={t.id} className="rq-toast">
+        <div key={t.id} className="rq-toast" onMouseEnter={() => pauseToast(t.id)} onMouseLeave={() => resumeToast(t.id)} onFocus={() => pauseToast(t.id)} onBlur={() => resumeToast(t.id)}>
           {icon[t.kind]}
           <span>{t.text}</span>
         </div>
