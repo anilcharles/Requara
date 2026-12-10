@@ -376,6 +376,9 @@ struct KvRow {
     enabled: bool,
 }
 
+/// The widest the response status text may be before it is cut with an ellipsis.
+const STATUS_MAX_W: f32 = 110.;
+
 /// A response from a local send or from the organization's server.
 struct Resp {
     status: i64,
@@ -1340,8 +1343,17 @@ impl RequaraApp {
     /// Screenshot mode only: REQUARA_SHOT_TAB, REQUARA_SHOT_METHOD and REQUARA_SHOT_AUTH on the
     /// request in front, and REQUARA_SHOT_SCROLL=auth-end.
     #[cfg(feature = "screenshot")]
-    fn shot_apply_editor(&mut self, window: &mut Window) {
+    fn shot_apply_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        // A request to a given URL, then the send (for the response screenshots).
+        if let Some(url) = var("REQUARA_SHOT_URL")
+            && let Some(input) = self.editors.get(self.active).map(|e| e.url.clone())
+        {
+            input.update(cx, |s, cx| s.set_value(url, window, cx));
+            if var("REQUARA_SHOT_SEND").is_some() && var("REQUARA_SHOT_OPEN").is_none() {
+                self.send_active(cx);
+            }
+        }
         // The open request as one in a collection, for the "Inherit from collection" label.
         if var("REQUARA_SHOT_IN_COLLECTION").is_some()
             && let Some(e) = self.editors.get_mut(self.active)
@@ -1591,7 +1603,9 @@ impl RequaraApp {
             match var("REQUARA_SHOT_OPEN") {
                 // Send once the team request has loaded (see render).
                 Some(id) => self.shot_send = Some(id),
-                None => self.send_active(cx),
+                // With REQUARA_SHOT_URL the send waits until the URL is set (shot_apply_editor).
+                None if var("REQUARA_SHOT_URL").is_none() => self.send_active(cx),
+                None => {}
             }
         }
     }
@@ -5039,8 +5053,22 @@ impl RequaraApp {
                     .whitespace_nowrap()
                     .text_size(px(12.5))
                     .child(
-                        status_label(r.status, &r.status_text, &p)
-                            .font_weight(FontWeight::SEMIBOLD),
+                        div()
+                            .id("resp-status")
+                            .min_w_0()
+                            .max_w(px(STATUS_MAX_W))
+                            .child(
+                                status_label(r.status, &r.status_text, &p)
+                                    .font_weight(FontWeight::SEMIBOLD),
+                            )
+                            .tooltip({
+                                let full =
+                                    format!("{} {}", r.status, r.status_text).trim().to_string();
+                                move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(full.clone())
+                                        .build(window, cx)
+                                }
+                            }),
                     )
                     .child(
                         h_flex()
@@ -5535,7 +5563,7 @@ impl Render for RequaraApp {
         self.back_focus(window, cx);
         #[cfg(feature = "screenshot")]
         if std::mem::take(&mut self.shot_editor) {
-            self.shot_apply_editor(window);
+            self.shot_apply_editor(window, cx);
         }
         #[cfg(feature = "screenshot")]
         if let Some(d) = self.shot_dialog.take() {
