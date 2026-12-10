@@ -533,7 +533,7 @@ a.rq-btn { text-decoration: none; }
 .rq-autosize { display: inline-grid; max-width: 100%; }
 /* The title-page type token (typography.md section 3). */
 .rq-t-title-page { font-size: var(--rq-fs-title-page); line-height: var(--rq-lh-title-page); font-weight: var(--rq-fw-title-page); letter-spacing: var(--rq-track-title-page); }
-.rq-autosize::after { content: attr(data-value); visibility: hidden; white-space: pre; grid-area: 1 / 1; font-size: 24px; font-weight: 800; letter-spacing: -0.6px; line-height: 1.2; padding: 0 2px; }
+.rq-autosize::after { content: attr(data-value); visibility: hidden; white-space: pre; grid-area: 1 / 1; font-size: var(--rq-fs-title-page); font-weight: var(--rq-fw-title-page); letter-spacing: var(--rq-track-title-page); line-height: var(--rq-lh-title-page); padding: 0 2px; }
 .rq-autosize > .rq-input { grid-area: 1 / 1; width: 0; min-width: 100%; padding: 0 2px; }
 .rq-resp-head .rq-tab { padding: 0 8px; }
 .rq-resp-meta { gap: 6px; }
