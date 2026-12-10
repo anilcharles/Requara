@@ -71,7 +71,7 @@ a:hover{text-decoration-color:currentColor}
 [data-theme="light"] .win .bar span{color:#5a5a63}
 [data-theme="light"] .win .screen{background:#fff}
 .vh .cap{display:flex;align-items:center;gap:12px;margin-top:36px;font:400 12px var(--mono);color:var(--mute)}
-.pp{width:44px;height:44px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--rule);background:var(--frame);color:var(--text);cursor:pointer;transition:background-color var(--t-fast)}
+.pp{flex:none;width:44px;height:44px;display:grid;place-items:center;border-radius:50%;border:1px solid var(--rule);background:var(--frame);color:var(--text);cursor:pointer;transition:background-color var(--t-fast)}
 .pp:hover{background:var(--hover)}
 .pp svg{width:14px;height:14px;fill:currentColor}
 
