@@ -139,7 +139,7 @@ export default function Apis() {
     <Layout.Content style={{ overflow: "auto", padding: "28px 40px 40px" }}>
       {/* Wraps at narrow panes (#653): the title keeps its width, the actions move to the next line. */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12, marginBottom: 20 }}>
-        <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
           <Typography.Title level={3} style={{ margin: 0, fontWeight: 600 }}>
             APIs
           </Typography.Title>
