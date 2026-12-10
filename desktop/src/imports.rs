@@ -17,6 +17,11 @@ use crate::local::RequestDoc;
 pub struct Imported {
     pub name: String,
     pub requests: Vec<(String, RequestDoc)>,
+    /// Folders nested two or more levels deep, joined as "A / B / C" into one
+    /// local folder level (local collections have one level of folders).
+    pub flattened: Vec<String>,
+    /// How many requests sit in those flattened folders.
+    pub flattened_requests: usize,
 }
 
 fn kv(key: &str, value: &str) -> Value {
@@ -527,15 +532,18 @@ pub fn parse_postman(data: &str) -> Result<Imported> {
             n => n.into(),
         },
         requests: vec![],
+        flattened: vec![],
+        flattened_requests: 0,
     };
     let top_auth = pc.get("auth").filter(|a| a.is_object());
-    walk(items, "", top_auth, top_auth, &mut out)?;
+    walk(items, "", 0, top_auth, top_auth, &mut out)?;
     Ok(out)
 }
 
 fn walk(
     items: &[Value],
     folder: &str,
+    depth: usize,
     inherited: Option<&Value>,
     top: Option<&Value>,
     out: &mut Imported,
@@ -549,7 +557,7 @@ fn walk(
                 format!("{folder} / {name}")
             };
             let a = it.get("auth").filter(|a| a.is_object()).or(inherited);
-            walk(arr(it.get("item")), &sub, a, top, out)?;
+            walk(arr(it.get("item")), &sub, depth + 1, a, top, out)?;
             continue;
         };
         let (pr, method) = match req {
@@ -676,6 +684,13 @@ fn walk(
         }
         if !examples.is_empty() {
             v["examples"] = Value::Array(examples);
+        }
+        // Nested two levels or more: the folder path is kept, but flattened.
+        if depth >= 2 {
+            out.flattened_requests += 1;
+            if !out.flattened.iter().any(|f| f == folder) {
+                out.flattened.push(folder.to_string());
+            }
         }
         out.requests.push((folder.to_string(), to_doc(v)?));
     }
@@ -934,6 +949,22 @@ mod tests {
         let r = parse_curl("curl '{{base_url}}/get?a=1&&b=2'").unwrap();
         assert_eq!(r.url, "{{base_url}}/get");
         assert_eq!(r.params.len(), 2, "an empty pair is skipped");
+    }
+
+    #[test]
+    fn folders_nested_deeper_than_one_level_are_reported_as_flattened() {
+        let nested = r#"{"info":{"name":"n","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+            "item":[{"name":"A","item":[{"name":"B","item":[{"name":"r1","request":{"method":"GET","url":"https://x.test/1"}}]},
+            {"name":"r2","request":{"method":"GET","url":"https://x.test/2"}}]}]}"#;
+        let c = parse_postman(nested).unwrap();
+        assert_eq!(c.flattened, vec!["A / B".to_string()]);
+        assert_eq!(c.flattened_requests, 1);
+        assert_eq!(c.requests[0].0, "A / B");
+        let flat = r#"{"info":{"name":"f","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+            "item":[{"name":"A","item":[{"name":"r1","request":{"method":"GET","url":"https://x.test/1"}}]}]}"#;
+        let c = parse_postman(flat).unwrap();
+        assert!(c.flattened.is_empty());
+        assert_eq!(c.flattened_requests, 0);
     }
 
     #[test]
