@@ -16,6 +16,7 @@ import {
   useContext,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -73,20 +74,41 @@ let toasts: Toast[] = [];
 let toastId = 0;
 const toastSubs = new Set<() => void>();
 const emit = () => toastSubs.forEach((f) => f());
+// Each toast closes after its time. Hovering or focusing it pauses the count (#623 review).
+const toastTimers = new Map<number, { handle?: ReturnType<typeof setTimeout>; left: number; started: number }>();
+function closeToast(id: number) {
+  toastTimers.delete(id);
+  toasts = toasts.filter((t) => t.id !== id);
+  emit();
+}
+function startToast(id: number, ms: number) {
+  const t = toastTimers.get(id) ?? { left: ms, started: 0 };
+  t.started = Date.now();
+  t.handle = setTimeout(() => closeToast(id), t.left);
+  toastTimers.set(id, t);
+}
+function pauseToast(id: number) {
+  const t = toastTimers.get(id);
+  if (!t || t.handle === undefined) return;
+  clearTimeout(t.handle);
+  t.handle = undefined;
+  t.left = Math.max(0, t.left - (Date.now() - t.started));
+}
+function resumeToast(id: number) {
+  const t = toastTimers.get(id);
+  if (t && t.handle === undefined) startToast(id, t.left);
+}
 function addToast(kind: Toast["kind"], text: ReactNode, seconds = 3) {
   const id = ++toastId;
   toasts = [...toasts, { id, kind, text }];
   emit();
-  setTimeout(() => {
-    toasts = toasts.filter((t) => t.id !== id);
-    emit();
-  }, (kind === "error" ? seconds + 2 : seconds) * 1000);
+  startToast(id, (kind === "error" ? seconds + 2 : seconds) * 1000);
 }
 export const message = {
-  success: (t: ReactNode) => addToast("success", t),
-  error: (t: ReactNode) => addToast("error", t),
-  info: (t: ReactNode) => addToast("info", t),
-  warning: (t: ReactNode) => addToast("warning", t),
+  success: (t: ReactNode, seconds?: number) => addToast("success", t, seconds),
+  error: (t: ReactNode, seconds?: number) => addToast("error", t, seconds),
+  info: (t: ReactNode, seconds?: number) => addToast("info", t, seconds),
+  warning: (t: ReactNode, seconds?: number) => addToast("warning", t, seconds),
 };
 
 type ConfirmOpts = { title?: ReactNode; content?: ReactNode; okText?: ReactNode; cancelText?: ReactNode; okButtonProps?: { danger?: boolean }; onOk?: () => unknown; onCancel?: () => void };
@@ -108,7 +130,7 @@ function Toasts() {
   return (
     <div className="rq-toasts" role="status" aria-live="polite">
       {list.map((t) => (
-        <div key={t.id} className="rq-toast">
+        <div key={t.id} className="rq-toast" onMouseEnter={() => pauseToast(t.id)} onMouseLeave={() => resumeToast(t.id)} onFocus={() => pauseToast(t.id)} onBlur={() => resumeToast(t.id)}>
           {icon[t.kind]}
           <span>{t.text}</span>
         </div>
@@ -318,7 +340,7 @@ export const Divider = ({ type, style, children }: { type?: "vertical"; style?: 
 
 export type InputRef = { focus: () => void; blur: () => void; input: HTMLInputElement | null };
 type InputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "size" | "prefix"> & { prefix?: ReactNode; suffix?: ReactNode; allowClear?: boolean; variant?: string; size?: string; addonBefore?: ReactNode; addonAfter?: ReactNode; onPressEnter?: (e: React.KeyboardEvent<HTMLInputElement>) => void; status?: string; visibilityToggle?: boolean };
-const InputBase = forwardRef<InputRef, InputProps>(function Input({ prefix, suffix, allowClear, variant, size, addonBefore, addonAfter, onPressEnter, status, style, className, onKeyDown, value, onChange, ...rest }, ref) {
+const InputBase = forwardRef<InputRef, InputProps>(function Input({ prefix, suffix, allowClear, variant, size, addonBefore, addonAfter, onPressEnter, status, style, className, onKeyDown, value, onChange, readOnly, ...rest }, ref) {
   const el = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => ({ focus: () => el.current?.focus(), blur: () => el.current?.blur(), input: el.current }));
   const clear = allowClear && value ? (
@@ -327,11 +349,13 @@ const InputBase = forwardRef<InputRef, InputProps>(function Input({ prefix, suff
     </button>
   ) : null;
   const field = (
-    <span className={cx("rq-affix", variant === "borderless" && "rq-affix--bare", variant === "filled" && "rq-affix--filled", size === "large" && "rq-affix--lg", size === "small" && "rq-affix--sm", status === "error" && "rq-affix--err", className)} style={addonBefore || addonAfter ? { flex: 1 } : style}>
+    <span className={cx("rq-affix", variant === "borderless" && "rq-affix--bare", variant === "filled" && "rq-affix--filled", size === "large" && "rq-affix--lg", size === "small" && "rq-affix--sm", status === "error" && "rq-affix--err", readOnly && "rq-affix--readonly", className)} style={addonBefore || addonAfter ? { flex: 1 } : style}>
       {prefix && <span className="rq-affix-side">{prefix}</span>}
       <input
         ref={el}
         spellCheck={false}
+        readOnly={readOnly}
+        aria-invalid={status === "error" ? true : undefined}
         value={value ?? ""}
         onChange={onChange}
         onKeyDown={(e) => {
@@ -403,10 +427,15 @@ function SearchInput({ onSearch, ...rest }: InputProps & { onSearch?: (v: string
 }
 export const Input = Object.assign(InputBase, { Password, TextArea, Search: SearchInput });
 
-export function InputNumber({ id, value, onChange, min, max, step = 1, addonAfter, placeholder, style, disabled, readOnly }: { id?: string; value?: number | null; onChange?: (v: number | null) => void; min?: number; max?: number; step?: number; addonAfter?: ReactNode; placeholder?: string; style?: CSSProperties; disabled?: boolean; readOnly?: boolean }) {
+// clamp (default true) keeps a value inside min and max as it is typed and on blur; clamp={false}
+// lets the page show an out-of-range value and its own error (#547). onBlur runs after the clamp.
+export function InputNumber({ id, value, onChange, min, max, step = 1, prefix, suffix, addonAfter, placeholder, style, className, disabled, readOnly, status, clamp = true, onBlur, "aria-label": ariaLabel, "aria-invalid": ariaInvalid, "aria-describedby": describedBy }: { id?: string; value?: number | null; onChange?: (v: number | null) => void; min?: number; max?: number; step?: number; prefix?: ReactNode; suffix?: ReactNode; addonAfter?: ReactNode; placeholder?: string; style?: CSSProperties; className?: string; disabled?: boolean; readOnly?: boolean; status?: string; clamp?: boolean; onBlur?: (e: React.FocusEvent<HTMLInputElement>) => void; "aria-label"?: string; "aria-invalid"?: boolean; "aria-describedby"?: string }) {
   return (
     <InputBase
       id={id}
+      className={className}
+      aria-label={ariaLabel}
+      {...(ariaInvalid !== undefined ? { "aria-invalid": ariaInvalid } : {})}
       type="number"
       value={value ?? ""}
       min={min}
@@ -415,18 +444,23 @@ export function InputNumber({ id, value, onChange, min, max, step = 1, addonAfte
       placeholder={placeholder}
       disabled={disabled}
       readOnly={readOnly}
+      prefix={prefix}
+      suffix={suffix}
       addonAfter={addonAfter}
+      status={status}
+      aria-describedby={describedBy}
       style={style}
       onChange={(e) => {
         const t = e.target.value;
         if (t === "") return onChange?.(null);
         let n = Number(t);
         if (Number.isNaN(n)) return;
-        if (max !== undefined) n = Math.min(max, n);
+        if (clamp && max !== undefined) n = Math.min(max, n);
         onChange?.(n);
       }}
-      onBlur={() => {
-        if (min !== undefined && typeof value === "number" && value < min) onChange?.(min);
+      onBlur={(e) => {
+        if (clamp && min !== undefined && typeof value === "number" && value < min) onChange?.(min);
+        onBlur?.(e);
       }}
     />
   );
@@ -435,7 +469,7 @@ export function InputNumber({ id, value, onChange, min, max, step = 1, addonAfte
 // ===== Select, Segmented, Radio, Checkbox, Switch =====
 
 type Opt = { value: any; label?: ReactNode; disabled?: boolean };
-export function Select({ id, value, onChange, options = [], placeholder, disabled, style, size, variant, loading, className, allowClear, emptyText = "Nothing to pick", emptyAction }: { id?: string; emptyText?: ReactNode; emptyAction?: { label: ReactNode; icon?: ReactNode; onClick: () => void }; value?: any; onChange?: (value: any, option?: any) => void; options?: { value: any; label?: ReactNode; disabled?: boolean }[]; placeholder?: ReactNode; disabled?: boolean; style?: CSSProperties; size?: string; variant?: string; loading?: boolean; className?: string; status?: string; allowClear?: boolean; showSearch?: boolean; optionFilterProp?: string }) {
+export function Select({ id, value, onChange, options = [], placeholder, disabled, style, size, variant, loading, className, allowClear, emptyText = "Nothing to pick", emptyAction, status, "aria-describedby": describedBy }: { id?: string; emptyText?: ReactNode; emptyAction?: { label: ReactNode; icon?: ReactNode; onClick: () => void }; value?: any; onChange?: (value: any, option?: any) => void; options?: { value: any; label?: ReactNode; disabled?: boolean }[]; placeholder?: ReactNode; disabled?: boolean; style?: CSSProperties; size?: string; variant?: string; loading?: boolean; className?: string; status?: string; allowClear?: boolean; showSearch?: boolean; optionFilterProp?: string; "aria-describedby"?: string }) {
   const opts = options as Opt[];
   const cur = opts.find((o) => o.value === value);
   return (
@@ -446,6 +480,8 @@ export function Select({ id, value, onChange, options = [], placeholder, disable
           id={id}
           // #576: named by its Form.Item label (id-label) and then its value, so both are read out.
           aria-labelledby={id ? `${id}-label ${id}-value` : undefined}
+          aria-invalid={status === "error" ? true : undefined}
+          aria-describedby={describedBy}
           type="button"
           disabled={disabled}
           className={cx("rq-select", size === "large" && "rq-select--lg", size === "small" && "rq-select--sm", variant === "borderless" && "rq-select--bare", className)}
@@ -799,6 +835,12 @@ export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText =
   );
 }
 export function Drawer({ open, title, onClose, width = 480, children, loading, extra, styles, classNames }: { [k: string]: any }) {
+  // #627: the element that had focus when the drawer opened (the table row, say) gets focus back on close.
+  // Read before Radix moves focus into the panel, so it is the opener, not the panel.
+  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (open) opener.current = document.activeElement as HTMLElement | null;
+  }, [open]);
   return (
     <Dialog.Root open={!!open} onOpenChange={(o) => !o && onClose?.()}>
       <Dialog.Portal>
@@ -812,6 +854,13 @@ export function Drawer({ open, title, onClose, width = 480, children, loading, e
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             (e.currentTarget as HTMLElement).focus();
+          }}
+          onCloseAutoFocus={(e) => {
+            const el = opener.current;
+            if (el?.isConnected) {
+              e.preventDefault();
+              el.focus();
+            }
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 12, height: 52, padding: "0 20px", borderBottom: "1px solid var(--rq-line)", flexShrink: 0 }}>
@@ -999,7 +1048,13 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
               const isOpen = open.has(k);
               const can = expandable && (expandable.rowExpandable ? expandable.rowExpandable(r) : true);
               const main = (
-                <tr key={k} {...rp} className={cx(rp.onClick && "rq-tr-click", rp.className)}>
+                <tr
+                  key={k}
+                  // A row that opens something is a tab stop and opens on Enter or Space (#627: focus can come back to it).
+                  {...(rp.onClick ? { tabIndex: 0, onKeyDown: (e: React.KeyboardEvent<HTMLTableRowElement>) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); rp.onClick(e); } } } : {})}
+                  {...rp}
+                  className={cx(rp.onClick && "rq-tr-click", rp.className)}
+                >
                   {expandable && (
                     <td style={{ width: 28 }}>
                       {can && (
@@ -1202,6 +1257,13 @@ function FormItem({ name, label, rules, extra, tooltip, valuePropName = "value",
   const one = isValidElement(children) ? (children as ReactElement<any>) : null;
   const controlId: string | undefined = label && one ? (one.props.id ?? `rq-f${autoId.replace(/:/g, "")}`) : undefined;
   if (one && controlId && one.props.id === undefined) control = cloneElement(one, { id: controlId });
+  // #644: the error caption is the control's description, so a screen reader reads it with the field.
+  const captionId = `rq-msg${autoId.replace(/:/g, "")}`;
+  const described = err ? captionId : undefined;
+  if (described && one) {
+    const el = control as ReactElement<any>;
+    control = cloneElement(el, { "aria-describedby": [el.props["aria-describedby"], described].filter(Boolean).join(" ") });
+  }
   if (ctx && name && isValidElement(children)) {
     const el = control as ReactElement<any>;
     const store = ctx.form.__store;
@@ -1232,7 +1294,7 @@ function FormItem({ name, label, rules, extra, tooltip, valuePropName = "value",
         </label>
       )}
       {control}
-      {(err || help) && <div style={{ fontSize: 12, color: err ? "var(--rq-err)" : "var(--rq-mute)", marginTop: 5 }}>{err ?? help}</div>}
+      {(err || help) && <div id={err ? captionId : undefined} style={{ fontSize: 12, color: err ? "var(--rq-err)" : "var(--rq-mute)", marginTop: 5 }}>{err ?? help}</div>}
       {extra && !err && <div style={{ fontSize: 12, color: "var(--rq-mute)", marginTop: 5, lineHeight: 1.5 }}>{extra}</div>}
     </div>
   );
