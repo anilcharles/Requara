@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.6](https://github.com/anilcharles/Requara/compare/desktop-v0.1.6-beta.4...desktop-v0.1.6) (2026-12-10)
+
+
+### Bug Fixes
+
+* **desktop:** Cancel a send closes the HTTP connection ([#720](https://github.com/anilcharles/Requara/issues/720)) ([effd7be](https://github.com/anilcharles/Requara/commit/effd7beee58ea06dab3acb58ad0364698d6fa499))
+
 ## [0.1.6-beta.4](https://github.com/anilcharles/Requara/compare/desktop-v0.1.6-beta.3...desktop-v0.1.6-beta.4) (2026-12-10)
 
 
