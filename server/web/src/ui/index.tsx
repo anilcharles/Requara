@@ -329,8 +329,11 @@ export function CutText({ text, children }: { text?: string; children?: ReactNod
           onPointerDown={(e) => {
             touch.current = e.pointerType === "touch";
           }}
-          onClick={() => {
-            if (touch.current) setTapped((t) => !t);
+          onClick={(e) => {
+            if (!touch.current) return;
+            // The first tap only shows the full text: it does not also activate the row around the cell (#595).
+            if (!tapped) e.stopPropagation();
+            setTapped((t) => !t);
           }}
           // Hover is driven here, not only by Radix: a pointer that jumps between cut cells (or comes in from outside) left Radix
           // without opening the cell it reached. Enter opens after the tooltip delay; leave always closes (#595 review).
