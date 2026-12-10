@@ -285,6 +285,18 @@ fn tab_index(tab: ConfigTab) -> usize {
     }
 }
 
+/// The tab at strip position `ix` (the inverse of `tab_index`).
+fn tab_at(ix: usize) -> ConfigTab {
+    [
+        ConfigTab::Params,
+        ConfigTab::Headers,
+        ConfigTab::Body,
+        ConfigTab::Auth,
+        ConfigTab::Scripts,
+        ConfigTab::Settings,
+    ][ix]
+}
+
 /// The 24 px fade on the side where request tabs are cut off (#597).
 fn tab_fade(left: bool, canvas_bg: Hsla) -> Div {
     let from = linear_color_stop(canvas_bg.opacity(0.), 0.);
@@ -1055,6 +1067,8 @@ pub struct RequaraApp {
     tabs_scroll: ScrollHandle,
     /// The tab index last scrolled into view.
     tabs_seen: std::rc::Rc<std::cell::Cell<Option<usize>>>,
+    /// Keyboard focus for each request tab, in strip order.
+    tab_focus: Vec<FocusHandle>,
     ws_scroll: ScrollHandle,
     /// Keyboard focus for the workspace button and the menu's "This computer" row.
     ws_focus: FocusHandle,
@@ -1193,6 +1207,7 @@ impl RequaraApp {
             pane_narrow: Default::default(),
             tabs_scroll: ScrollHandle::new(),
             tabs_seen: Default::default(),
+            tab_focus: (0..6).map(|_| cx.focus_handle().tab_stop(true)).collect(),
             ws_scroll: ScrollHandle::new(),
             ws_focus: cx.focus_handle().tab_stop(true),
             ws_local_focus: cx.focus_handle(),
@@ -4581,6 +4596,61 @@ impl RequaraApp {
         let room = self.tabs_scroll.max_offset().x;
         let fade_left = scroll_x < px(0.);
         let fade_right = room + scroll_x > px(0.5);
+        // Each tab is a keyboard stop: Left and Right move between tabs (and
+        // select them), Enter or Space selects the focused one (#597).
+        let tab_labels: [(&'static str, &str, Option<String>); 6] = [
+            ("t-params", "Params", count(&doc.params)),
+            ("t-headers", "Headers", count(&doc.headers)),
+            ("t-body", "Body", None),
+            ("t-auth", "Auth", None),
+            ("t-scripts", "Scripts", None),
+            ("t-settings", "Settings", None),
+        ];
+        let strip = tab_labels
+            .into_iter()
+            .enumerate()
+            .map(|(ix, (id, label, count))| {
+                let tab = tab_at(ix);
+                let focus = self.tab_focus[ix].clone();
+                let el = Self::tab(
+                    id,
+                    label.to_string(),
+                    count,
+                    e.tab == tab,
+                    &p,
+                    cx,
+                    move |e| e.tab = tab,
+                )
+                .px(px(tab_pad))
+                .on_key_down(cx.listener(
+                    move |this, ev: &KeyDownEvent, window, cx| {
+                        let key = ev.keystroke.key.as_str();
+                        let next = match key {
+                            "left" => ix.checked_sub(1),
+                            "right" => Some(ix + 1).filter(|n| *n < 6),
+                            _ if style::switch_key(key) => {
+                                cx.stop_propagation();
+                                if let Some(e) = this.editors.get_mut(this.active) {
+                                    e.tab = tab;
+                                }
+                                cx.notify();
+                                return;
+                            }
+                            _ => return,
+                        };
+                        if let Some(n) = next {
+                            cx.stop_propagation();
+                            window.focus(&this.tab_focus[n], cx);
+                            this.tabs_scroll.scroll_to_item(n);
+                            if let Some(e) = this.editors.get_mut(this.active) {
+                                e.tab = tab_at(n);
+                            }
+                            cx.notify();
+                        }
+                    },
+                ));
+                style::focus_ring_inset(el, &focus)
+            });
         let config_tabs = div()
             .relative()
             .w_full()
@@ -4592,78 +4662,7 @@ impl RequaraApp {
                     .gap(px(4.))
                     .pb(px(6.))
                     .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
-                    .child(
-                        Self::tab(
-                            "t-params",
-                            "Params".into(),
-                            count(&doc.params),
-                            e.tab == ConfigTab::Params,
-                            &p,
-                            cx,
-                            |e| e.tab = ConfigTab::Params,
-                        )
-                        .px(px(tab_pad)),
-                    )
-                    .child(
-                        Self::tab(
-                            "t-headers",
-                            "Headers".into(),
-                            count(&doc.headers),
-                            e.tab == ConfigTab::Headers,
-                            &p,
-                            cx,
-                            |e| e.tab = ConfigTab::Headers,
-                        )
-                        .px(px(tab_pad)),
-                    )
-                    .child(
-                        Self::tab(
-                            "t-body",
-                            "Body".into(),
-                            None,
-                            e.tab == ConfigTab::Body,
-                            &p,
-                            cx,
-                            |e| e.tab = ConfigTab::Body,
-                        )
-                        .px(px(tab_pad)),
-                    )
-                    .child(
-                        Self::tab(
-                            "t-auth",
-                            "Auth".into(),
-                            None,
-                            e.tab == ConfigTab::Auth,
-                            &p,
-                            cx,
-                            |e| e.tab = ConfigTab::Auth,
-                        )
-                        .px(px(tab_pad)),
-                    )
-                    .child(
-                        Self::tab(
-                            "t-scripts",
-                            "Scripts".into(),
-                            None,
-                            e.tab == ConfigTab::Scripts,
-                            &p,
-                            cx,
-                            |e| e.tab = ConfigTab::Scripts,
-                        )
-                        .px(px(tab_pad)),
-                    )
-                    .child(
-                        Self::tab(
-                            "t-settings",
-                            "Settings".into(),
-                            None,
-                            e.tab == ConfigTab::Settings,
-                            &p,
-                            cx,
-                            |e| e.tab = ConfigTab::Settings,
-                        )
-                        .px(px(tab_pad)),
-                    ),
+                    .children(strip),
             )
             .when(fade_left, |d| d.child(tab_fade(true, p.canvas)))
             .when(fade_right, |d| d.child(tab_fade(false, p.canvas)));
