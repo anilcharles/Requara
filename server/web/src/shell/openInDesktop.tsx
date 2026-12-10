@@ -10,11 +10,11 @@ export function desktopSignInUrl(origin: string): string {
   return `requara://signin?server=${encodeURIComponent(origin.replace(/\/+$/, ""))}`;
 }
 
-/** Says the desktop app is opening. A link whose href is desktopSignInUrl() opens the app itself. */
+/** Says what to do if the desktop app did not open. A link whose href is desktopSignInUrl() opens the app itself. */
 export function openingToast() {
   message.info(
     <span>
-      Opening Requara… If nothing happens,{" "}
+      If nothing happens,{" "}
       <a href={DESKTOP_DOWNLOAD_URL} target="_blank" rel="noreferrer">
         get the desktop app
       </a>

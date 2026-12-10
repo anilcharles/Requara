@@ -149,9 +149,9 @@ export function SidebarUser() {
           { key: "/settings/profile", label: "Profile" },
           { key: "/settings/keys", label: "API keys" },
           { key: "/settings/preferences", label: "Preferences", end: "⌘," },
-          desktopItem,
           ...(me.data?.isAdmin ? [{ type: "separator", key: "s2" }, { key: "/admin/overview", label: "Admin console" }] : []),
           { type: "separator", key: "s3" },
+          desktopItem,
           { key: "signout", label: "Sign out", danger: true },
         ]
       : [{ key: "/settings/preferences", label: "Preferences", end: "⌘," }, desktopItem, { type: "separator", key: "s4" }, { key: "signin", label: "Sign in to your organization" }]) as MenuItem[]),
