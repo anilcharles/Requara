@@ -305,7 +305,7 @@ fn tab_fade(left: bool, canvas_bg: Hsla) -> Div {
     div()
         .absolute()
         .top_0()
-        .bottom(px(6.))
+        .bottom_0()
         .w(px(24.))
         .when(left, |d| d.left_0())
         .when(!left, |d| d.right_0())
@@ -1069,6 +1069,8 @@ pub struct RequaraApp {
     tabs_seen: std::rc::Rc<std::cell::Cell<Option<usize>>>,
     /// Keyboard focus for each request tab, in strip order.
     tab_focus: Vec<FocusHandle>,
+    /// The response tabs' scroll position: they scroll when the meta takes room (#531).
+    resp_tabs_scroll: ScrollHandle,
     ws_scroll: ScrollHandle,
     /// Keyboard focus for the workspace button and the menu's "This computer" row.
     ws_focus: FocusHandle,
@@ -1208,6 +1210,7 @@ impl RequaraApp {
             tabs_scroll: ScrollHandle::new(),
             tabs_seen: Default::default(),
             tab_focus: (0..6).map(|_| cx.focus_handle().tab_stop(true)).collect(),
+            resp_tabs_scroll: ScrollHandle::new(),
             ws_scroll: ScrollHandle::new(),
             ws_focus: cx.focus_handle().tab_stop(true),
             ws_local_focus: cx.focus_handle(),
@@ -5115,10 +5118,11 @@ impl RequaraApp {
         // width (nowrap, flex-shrink 0); the tab strip gives up the room and scrolls.
         let tab_pills = h_flex()
             .id("resp-tabs")
-            .flex_1()
-            .min_w_0()
+            .w_full()
             .gap(px(2.))
             .overflow_x_scroll()
+            .track_scroll(&self.resp_tabs_scroll)
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(Self::page_tab(
                 "r-body",
                 "Body".into(),
@@ -5166,11 +5170,19 @@ impl RequaraApp {
                 cx,
                 move |this| set(this, RespTab::Timeline),
             ));
+        // The strip fades over its right 24 px while tabs are cut off there (#597's fade).
+        let strip_room = self.resp_tabs_scroll.max_offset().x + self.resp_tabs_scroll.offset().x;
+        let strip = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .child(tab_pills)
+            .when(strip_room > px(0.5), |d| d.child(tab_fade(false, p.canvas)));
         let tabs = h_flex()
             .w_full()
             .min_w_0()
             .items_center()
-            .child(tab_pills)
+            .child(strip)
             .child(h_flex().flex_none().ml_auto().pl(px(8.)).child(meta));
 
         let empty = |text: &str| {
