@@ -18,7 +18,7 @@ self.onmessage = async (e) => {
   try {
     await ready.catch((err) => {
       const why = err?.message || String(err);
-      throw { status: 503, message: `Requara's engine couldn't load in this browser (${why}). Check your connection, then send again.` };
+      throw { status: 503, message: `Requara's engine couldn't load in this browser (${why}). Reload the page to try again.` };
     });
     const out = await self.requaraCore.call(op, JSON.stringify(input));
     self.postMessage({ id, ok: JSON.parse(out) });
