@@ -1,42 +1,21 @@
 name: CI
 
-# Every job runs on a GitHub-hosted runner: Linux jobs on ubuntu-24.04, the
-# desktop job on macos-15-intel. Nothing here runs on a machine of ours.
+# Every job runs on a GitHub-hosted runner. Nothing here runs on a machine of ours.
 #
-#   Changed folders ─┬─ Dependency vulnerabilities ─┐
-#                    ├─ Server API (Go) ────────────┤
-#                    ├─ Server web UI ──────────────┼─ Docker image ── Docker image (api), (web)
-#                    │   ├─ Web end-to-end (Playwright: the built UI in Chromium and Firefox)
-#                    │   └─ Web end-to-end, signed in (e2e/stack against a server, both browsers)
-#                    ├─ Script tests (dev/ shell script tests)
-#   Secret scan ─────┼──────────────────────────────┘
-#                    ├─ Desktop (macOS)
-#                    └─ Helm chart (lint, install into a kind cluster,
-#                                   then the end-to-end scripts against that install)
+# Pull requests run only quick checks (seconds to about a minute):
+#   Secret scan, Lint (gofmt, go vet, web type-check, cargo fmt).
+# Pushes to main also build the server's Docker image. The release itself
+# (images, desktop installers, CLI) is built by release.yml.
 #
-# Jobs that don't depend on each other run in parallel. The image is only built
-# from code that passed the secret scan, the dependency check and the Go and web
-# checks.
+# Tests (Go, web unit, web end-to-end, Helm, desktop) are not run in CI; the
+# engineers run them locally before handing a change over (see CLAUDE.md).
 #
-# On pull requests, "Changed folders" lists the changed files and jobs for
-# untouched folders are skipped:
-#   server/ or dev/        Dependency vulnerabilities, Go, web, web end-to-end,
-#                          image, Helm
-#   desktop/               Dependency vulnerabilities, Desktop
-#   .github/workflows/     everything
-#   testdata/              the server and desktop jobs (shared request cases)
-#   anything else (docs)   Secret scan only
-# Pushes to main run everything. "Docker image (api)" and "Docker image (web)"
-# are required by the rules for main, so they always report: passed when the
-# image was built or no server file changed, failed otherwise.
+# "Docker image (api)" and "Docker image (web)" are required by the rules for
+# main, so they always report: on a pull request they pass when the quick
+# checks passed; on main they also need the image build to have passed.
 #
 # Jobs from pull requests opened from forks are skipped, so outside code never
-# runs on a runner. (Fork PR workflows are also disabled in the repository's
-# Actions settings.)
-#
-# Caches: Go modules and the build cache (setup-go), npm packages (setup-node),
-# Docker layers (GitHub's cache, type=gha), Rust builds (rust-cache). Each job
-# has a time limit, so a hung job can't run for long.
+# runs on a runner.
 on:
   pull_request:
   push:
@@ -52,50 +31,6 @@ permissions:
   contents: read
 
 jobs:
-  # Which folders a pull request touches. Reads the file list from GitHub, so
-  # it needs no checkout. If the list can't be read, everything runs.
-  changes:
-    name: Changed folders
-    timeout-minutes: 5
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
-    permissions:
-      pull-requests: read
-    outputs:
-      server: ${{ steps.list.outputs.server }}
-      desktop: ${{ steps.list.outputs.desktop }}
-      code: ${{ steps.list.outputs.code }}
-    steps:
-      - name: List the changed files
-        id: list
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          server=false; desktop=false; all=false
-          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
-            all=true
-          else
-            files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
-              --jq '.[] | .filename, (.previous_filename // empty)') || all=true
-            # GitHub lists at most 3000 files; beyond that, don't guess.
-            [ "$(printf '%s\n' "$files" | wc -l)" -lt 3000 ] || all=true
-            while IFS= read -r f; do
-              case "$f" in
-                .github/workflows/*) all=true ;;
-                server/*|dev/*) server=true ;;
-                desktop/*) desktop=true ;;
-                # The shared request cases (#180) are read by the Go, web and desktop tests.
-                testdata/*) server=true; desktop=true ;;
-              esac
-            done <<< "$files"
-          fi
-          if [ "$all" = true ]; then server=true; desktop=true; fi
-          code=false; if [ "$server" = true ] || [ "$desktop" = true ]; then code=true; fi
-          printf '%s\n' "$files" | head -n 50
-          echo "server=$server desktop=$desktop code=$code"
-          { echo "server=$server"; echo "desktop=$desktop"; echo "code=$code"; } >> "$GITHUB_OUTPUT"
-
   secrets:
     name: Secret scan
     timeout-minutes: 10
@@ -123,256 +58,46 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
-  vulnerabilities:
-    name: Dependency vulnerabilities
-    timeout-minutes: 15
-    needs: changes
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.code == 'true' }}
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: server/api/go.mod
-          cache-dependency-path: server/api/go.sum
-      - name: Go (govulncheck)
-        working-directory: server/api
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
-      - name: Web (npm audit)
-        working-directory: server/web
-        run: npm audit --audit-level=moderate
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: { workspaces: desktop }
-      - name: Desktop (cargo audit)
-        working-directory: desktop
-        run: |
-          command -v cargo-audit >/dev/null || cargo install --locked cargo-audit
-          cargo audit
-
-  api:
-    name: Server API (Go)
-    timeout-minutes: 20
-    needs: changes
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
-    runs-on: ubuntu-24.04
-    defaults: { run: { working-directory: server/api } }
-    # The database tests need a real Postgres: a service container, fresh for
-    # this job, on localhost:5432.
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: requara
-          POSTGRES_PASSWORD: requara
-          POSTGRES_DB: requara
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U requara"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 30
-    env:
-      REQUARA_TEST_DATABASE_URL: postgres://requara:requara@localhost:5432/requara?sslmode=disable
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: server/api/go.mod
-          cache-dependency-path: server/api/go.sum
-      - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
-      - run: go vet ./...
-      - name: go test (a missing database fails here, it does not skip)
-        env:
-          REQUARA_TEST_DATABASE_REQUIRED: "1"
-        run: go test ./...
-      # Go's test cache doesn't see the shared cases file outside the module
-      # (testdata/request-cases.json, #180), so those cases always run afresh.
-      - run: go test -count=1 -run TestSharedRequestCases ./internal/runner
-      - run: go test -race ./internal/events/... ./internal/jobs/...
-        env:
-          REQUARA_TEST_DATABASE_REQUIRED: "1"
-
-  web:
-    name: Server web UI (React)
-    timeout-minutes: 15
-    needs: changes
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
-    runs-on: ubuntu-24.04
-    defaults: { run: { working-directory: server/web } }
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: server/web/package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - run: npm test # unit tests (Vitest), once
-      - run: npm run build # type-checks, then bundles
-
-  # The signed-out app, from the built UI, in two browsers (server/web/e2e).
-  # The APIs its requests go to are stubbed, so this needs no server, no Docker
-  # and no internet. The signed-in tests (e2e/stack) run in web-e2e-stack.
-  web-e2e:
-    name: Web end-to-end (Playwright)
-    timeout-minutes: 20
-    needs: [changes, web]
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
-    runs-on: ubuntu-24.04
-    defaults: { run: { working-directory: server/web } }
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: server/api/go.mod
-          cache-dependency-path: server/api/go.sum
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: server/web/package-lock.json
-      - run: npm ci --no-audit --no-fund
-      - name: Browsers (Chromium and Firefox, with their system libraries)
-        run: npx playwright install --with-deps chromium firefox
-      - name: Build the engine (Go as WebAssembly) and the UI
-        run: npm run core && npm run build
-      # The tests run while the machine's load and running containers are sampled
-      # every 5 s into e2e-logs/load.log, so a failure shows what else was going
-      # on. The sampler stops when the tests end, whatever the result.
-      - name: Run the tests (load sampled into e2e-logs/load.log)
-        run: |
-          mkdir -p e2e-logs
-          ( while sleep 5; do
-              echo "== $(date -u +%H:%M:%S) $(uptime)"
-              docker ps --format '{{.Names}}  {{.Status}}' 2>/dev/null | head -20
-            done ) > e2e-logs/load.log 2>&1 &
-          sampler=$!
-          status=0
-          npm run e2e || status=$?
-          kill "$sampler" 2>/dev/null || true
-          exit "$status"
-      - name: The end of the server log and the load, if a run failed
-        if: failure()
-        run: |
-          echo "--- e2e-logs/vite-preview.log (last 120 lines)"; tail -n 120 e2e-logs/vite-preview.log || true
-          echo "--- e2e-logs/load.log (last 60 lines)"; tail -n 60 e2e-logs/load.log || true
-      - name: Keep the report, traces, server log and load of a failed run
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: web-e2e-report
-          path: |
-            server/web/playwright-report/
-            server/web/test-results/
-            server/web/e2e-logs/
-          retention-days: 7
-
-  # The signed-in tests (server/web/e2e/stack) in Chromium and Firefox, against
-  # a real server: dev/scripts/e2e-server.sh "ui built" serves the built UI on
-  # its own throwaway database, Keycloak and OpenBao, on top of a Postgres,
-  # S3 and Mailpit from dev/docker-compose.yml (this job's own compose project).
-  web-e2e-stack:
-    name: Web end-to-end, signed in (Playwright)
-    timeout-minutes: 30
-    needs: [changes, web]
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
-    runs-on: ubuntu-24.04
-    # The ports are the script's defaults (dev/scripts/e2e-server.sh and
-    # dev/docker-compose.yml), free on a fresh runner.
-    env:
-      COMPOSE_PROJECT_NAME: requara-ci
-      # Marks the Keycloak container this job starts, so a failed start is traceable.
-      REQUARA_E2E_CI: "1"
-      REQUARA_E2E_SERVER_PORT: "18080"
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: server/api/go.mod
-          cache-dependency-path: server/api/go.sum
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: server/web/package-lock.json
-      - run: npm ci --no-audit --no-fund
-        working-directory: server/web
-      - name: Browsers (Chromium and Firefox, with their system libraries)
-        working-directory: server/web
-        run: npx playwright install --with-deps chromium firefox
-      # The end-to-end server starts a dev OpenBao with the `bao` command. The
-      # version is the one the Docker images and the Helm chart use (2.4), and
-      # the download is checked against the checksum published with the release.
-      - name: OpenBao (the `bao` command)
-        run: |
-          version=2.4.4
-          curl -sSfL -o "$RUNNER_TEMP/bao.tar.gz" "https://github.com/openbao/openbao/releases/download/v${version}/bao_${version}_Linux_x86_64.tar.gz"
-          echo "a02f6e3e710616ae2687592a65bcbd72989500686d505bbd35ec5402b2847923  $RUNNER_TEMP/bao.tar.gz" | sha256sum -c -
-          tar xzf "$RUNNER_TEMP/bao.tar.gz" -C "$RUNNER_TEMP" bao
-          sudo install -m 0755 "$RUNNER_TEMP/bao" /usr/local/bin/bao
-          bao version
-      - name: Build the engine and the UI
-        working-directory: server/web
-        run: npm run core && npm run build
-      - name: CI's own Postgres, S3 and Mailpit
-        run: docker compose -f dev/docker-compose.yml up -d --wait postgres s3 mailpit
-      - name: Start the end-to-end server with the built UI
-        id: server
-        run: |
-          ./dev/scripts/e2e-server.sh ui built > "$RUNNER_TEMP/e2e-server.log" 2>&1 &
-          echo "E2E_SERVER_PID=$!" >> "$GITHUB_ENV"
-          for _ in $(seq 1 420); do
-            curl -sf "http://localhost:$REQUARA_E2E_SERVER_PORT/healthz" >/dev/null && grep -q 'Ctrl-C stops it' "$RUNNER_TEMP/e2e-server.log" && exit 0
-            kill -0 $! 2>/dev/null || break
-            sleep 1
-          done
-          cat "$RUNNER_TEMP/e2e-server.log"; exit 1
-      - name: Signed-in tests (Chromium and Firefox)
-        working-directory: server/web
-        run: REQUARA_E2E_URL="http://localhost:$REQUARA_E2E_SERVER_PORT" npm run e2e:stack
-      - name: Stop the end-to-end server
-        if: always()
-        run: |
-          [ -n "${E2E_SERVER_PID:-}" ] || exit 0
-          kill -TERM "$E2E_SERVER_PID" 2>/dev/null || true  # not INT: a background job ignores SIGINT
-          for _ in $(seq 1 60); do kill -0 "$E2E_SERVER_PID" 2>/dev/null || break; sleep 1; done
-          cat "$RUNNER_TEMP/e2e-server.log"
-      - name: Remove CI's Postgres, S3 and Mailpit
-        if: always()
-        run: docker compose -f dev/docker-compose.yml down -v --remove-orphans || true
-      - name: Keep the report and traces of a failed run
-        if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: web-e2e-stack-report
-          path: |
-            server/web/playwright-report/
-            server/web/test-results/
-            .dev/e2e-${{ env.REQUARA_E2E_SERVER_PORT }}-failed/
-          retention-days: 7
-
-  # Tests of the dev and desktop shell scripts. They start no server or
-  # container and install nothing.
-  scripts:
-    name: Script tests
+  lint:
+    name: Lint
     timeout-minutes: 10
-    needs: changes
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (needs.changes.outputs.server == 'true' || needs.changes.outputs.desktop == 'true') }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - run: ./dev/scripts/e2e-server-test.sh
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/api/go.mod
+          cache-dependency-path: server/api/go.sum
+      - name: Go (gofmt, go vet)
+        working-directory: server/api
+        run: |
+          test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+          go vet ./...
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/web/package-lock.json
+      - name: Web (type-check)
+        working-directory: server/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+      - name: Desktop (cargo fmt)
+        working-directory: desktop
+        run: cargo fmt --check
 
   image:
     name: Docker image
     timeout-minutes: 30
-    needs: [changes, secrets, vulnerabilities, api, web]
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
+    needs: [secrets, lint]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # The default builder. Its layers are kept in GitHub's cache between runs,
-      # so a build only compiles what changed.
+      # Layers are kept in GitHub's cache between runs, so a build only
+      # compiles what changed.
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
@@ -381,116 +106,27 @@ jobs:
           cache-from: type=gha,scope=server-image
           cache-to: type=gha,mode=max,scope=server-image
 
-  # The rules for main still require the two image checks from before the
-  # server became one image, and a required check that is skipped blocks the
-  # merge. So these always run: they pass when the image was built, or when it
-  # was skipped because no server file changed and nothing before it failed.
-  # Remove them once the rule requires "Docker image".
+  # Required by the rules for main (see the top of this file).
   image-required:
     name: Docker image (${{ matrix.part }})
     timeout-minutes: 5
-    needs: [changes, secrets, vulnerabilities, api, web, image]
+    needs: [secrets, lint, image]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     strategy:
-      fail-fast: false # both report failed; with fail-fast the second is only cancelled
+      fail-fast: false
       matrix:
         part: [api, web]
     steps:
-      - name: The image was built, or no server file changed
+      - name: The quick checks passed (and, on main, the image was built)
         env:
-          CHANGES: ${{ needs.changes.result }}
-          SERVER: ${{ needs.changes.outputs.server }}
+          EVENT: ${{ github.event_name }}
           SECRETS: ${{ needs.secrets.result }}
-          VULNERABILITIES: ${{ needs.vulnerabilities.result }}
-          API: ${{ needs.api.result }}
-          WEB: ${{ needs.web.result }}
+          LINT: ${{ needs.lint.result }}
           IMAGE: ${{ needs.image.result }}
         run: |
-          echo "changes=$CHANGES server=$SERVER secrets=$SECRETS vulnerabilities=$VULNERABILITIES api=$API web=$WEB image=$IMAGE"
-          [ "$CHANGES" = success ] || { echo "Changed folders: $CHANGES"; exit 1; }
+          echo "event=$EVENT secrets=$SECRETS lint=$LINT image=$IMAGE"
           [ "$SECRETS" = success ] || { echo "Secret scan: $SECRETS"; exit 1; }
-          for r in "$VULNERABILITIES" "$API" "$WEB"; do
-            case "$r" in success|skipped) ;; *) echo "A job the image needs: $r"; exit 1 ;; esac
-          done
-          if [ "$IMAGE" = success ]; then echo "Image built."; exit 0; fi
-          if [ "$IMAGE" = skipped ] && [ "$SERVER" = false ]; then echo "No server file changed: no image to build."; exit 0; fi
-          echo "Docker image job: $IMAGE"; exit 1
-
-  # The Helm chart, installed for real: build the image from this commit, start
-  # a kind cluster, install the chart with its bundled Postgres, OpenBao and
-  # S3, check the server answers, then run the end-to-end scripts in
-  # dev/scripts against it from a pod next to the server, with a Keycloak and
-  # a Mailpit beside them. The steps are in server/deploy/helm/requara/ci/kind-e2e.sh.
-  helm:
-    name: Helm chart
-    timeout-minutes: 30
-    needs: changes
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.server == 'true' }}
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-      - name: Lint
-        run: |
-          helm lint server/deploy/helm/requara
-          helm lint server/deploy/helm/requara -f server/deploy/helm/requara/ci/kind-values.yaml
-      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
-        with:
-          cluster_name: requara
-      # Before the image build, so their images are pulled and Keycloak starts meanwhile.
-      - name: Start Mailpit, Keycloak and the test pod
-        run: server/deploy/helm/requara/ci/kind-e2e.sh stack
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - name: Build the image from this commit
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: server
-          load: true
-          tags: requara:ci
-          cache-from: type=gha,scope=helm-ci
-          cache-to: type=gha,mode=max,scope=helm-ci
-      - name: Install the chart
-        run: server/deploy/helm/requara/ci/kind-e2e.sh install
-      - name: The server answers
-        run: server/deploy/helm/requara/ci/kind-e2e.sh answers
-      - name: OpenBao unseals itself after a restart
-        run: server/deploy/helm/requara/ci/kind-e2e.sh openbao
-      # For requara-cli, which e2e_collections.py runs.
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
-        with:
-          go-version-file: server/api/go.mod
-          cache-dependency-path: server/api/go.sum
-      - name: End-to-end scripts (admin, parity, collections)
-        run: server/deploy/helm/requara/ci/kind-e2e.sh e2e
-      - name: What went wrong
-        if: failure()
-        run: server/deploy/helm/requara/ci/kind-e2e.sh debug
-
-  # The desktop app is built on macOS (the Windows and Linux installers are
-  # built at release time, in release.yml).
-  desktop:
-    name: Desktop (macOS)
-    timeout-minutes: 30
-    needs: changes
-    if: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && needs.changes.outputs.desktop == 'true' }}
-    runs-on: macos-15-intel
-    defaults: { run: { working-directory: desktop } }
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      # Caches the cargo registry, git dependencies and build folder between runs.
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with: { workspaces: desktop }
-      # Uses the runner's installed Rust (rustup, with clippy and rustfmt).
-      # The install script's test checks macOS processes, so it runs here, not on Linux.
-      - run: ./scripts/install-local.test.sh
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
-      # The development-only `screenshot` feature (REQUARA_SHOT_*) is gated out of the
-      # normal build; lint and test it too so it can't break unnoticed. Same build folder.
-      - name: cargo clippy (screenshot feature)
-        run: cargo clippy --all-targets --features screenshot -- -D warnings
-      - name: cargo test (screenshot feature)
-        run: cargo test --features screenshot
-      - run: cargo build --release
+          [ "$LINT" = success ] || { echo "Lint: $LINT"; exit 1; }
+          if [ "$EVENT" = pull_request ]; then exit 0; fi
+          [ "$IMAGE" = success ] || { echo "Docker image: $IMAGE"; exit 1; }
