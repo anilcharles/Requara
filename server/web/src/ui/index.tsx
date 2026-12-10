@@ -5,7 +5,7 @@ import * as DM from "@radix-ui/react-dropdown-menu";
 import * as TT from "@radix-ui/react-tooltip";
 import { Loader2 } from "lucide-react";
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
-import { statusColor } from "../lib";
+import { statusColor, statusTextColor } from "../lib";
 import "./ui.css";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -291,7 +291,7 @@ export function Status({ status, text }: { status: number; text?: string }) {
   const label = status === 0 ? "Error" : `${status}${text ? " " + text : ""}`;
   // The text is cut with an ellipsis when its row is narrow; the title shows the full text.
   return (
-    <span className="rq-status" style={{ color }} title={label}>
+    <span className="rq-status" style={{ color: statusTextColor(status) }} title={label}>
       <Dot color={color} />
       <span className="rq-status-text">{label}</span>
     </span>
