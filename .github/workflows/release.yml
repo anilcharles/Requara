@@ -98,10 +98,8 @@ jobs:
             type=semver,pattern={{version}},value=${{ needs.release-please.outputs.server_version }}
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release-please.outputs.server_version }}
             type=raw,value=latest,enable=${{ !contains(needs.release-please.outputs.server_version, '-') }}
-            type=raw,value=beta,enable=${{ contains(needs.release-please.outputs.server_version, '-beta.') }}
-          # Betas (X.Y.Z-beta.N) get only their version and :beta. Stable users
-          # stay put: no :latest, and metadata-action skips {{major}}.{{minor}}
-          # for a pre-release version on its own.
+          # :latest and the explicit tags above are the only ones. metadata-action
+          # would also add them for a pre-release, so it is switched off.
           flavor: latest=false
           labels: |
             org.opencontainers.image.title=Requara server
@@ -335,19 +333,19 @@ jobs:
           TAG: ${{ needs.release-please.outputs.desktop_tag }}
         run: find target/packages -maxdepth 1 -type f -print0 | xargs -0 gh release upload "$TAG" --clobber
 
-  # A new beta changes what the beta website shows. Events made by GITHUB_TOKEN
+  # A new release changes what the website shows. Events made by GITHUB_TOKEN
   # don't start workflows, so this job dispatches pages.yml itself. Only a push
-  # (a release-please beta) does this; a rebuild by hand doesn't touch the site.
+  # (a release-please release) does this; a rebuild by hand doesn't touch the site.
   pages:
     needs: release-please
     if: >-
       github.event_name == 'push' &&
-      (contains(needs.release-please.outputs.server_tag, '-beta.') || contains(needs.release-please.outputs.desktop_tag, '-beta.'))
+      (needs.release-please.outputs.server == 'true' || needs.release-please.outputs.desktop == 'true')
     runs-on: ubuntu-24.04
     permissions:
       actions: write # gh workflow run pages.yml
     steps:
-      - name: Rebuild the websites (the beta site shows the new beta)
+      - name: Rebuild the website (it shows the new release)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
