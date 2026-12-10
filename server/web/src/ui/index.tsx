@@ -302,7 +302,9 @@ export function CutText({ text, children }: { text?: string; children?: ReactNod
     const el = ref.current;
     if (!el) return;
     const check = () => {
-      setCut(el.scrollWidth > el.clientWidth);
+      // The clipped element can be a wrapper inside the cell (.rq-td-ellipsis clips every div in it), so look at each one too.
+      const clipped = [el, ...Array.from(el.querySelectorAll<HTMLElement>("div"))].some((d) => d.scrollWidth > d.clientWidth + 1);
+      setCut(clipped);
       setDomText(el.textContent ?? "");
     };
     check();
