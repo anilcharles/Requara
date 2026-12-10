@@ -113,7 +113,7 @@ function monitorColumns(
   );
   if (layout === "compact") {
     cols.push({
-      title: "",
+      title: <span className="rq-sr-only">Actions</span>,
       width: 88,
       align: "right",
       render: (_, m) => (
