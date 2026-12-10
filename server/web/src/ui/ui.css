@@ -501,11 +501,19 @@ a.rq-btn { text-decoration: none; }
 .rq-tabwrap--on .rq-tabclose-x, .rq-tabwrap:hover .rq-tabclose-x, .rq-tabwrap:focus-within .rq-tabclose-x { display: block; }
 .rq-tabwrap--on .rq-tabclose-dot, .rq-tabwrap:hover .rq-tabclose-dot, .rq-tabwrap:focus-within .rq-tabclose-dot { display: none; }
 
-/* Response header: tabs and status on one row when they fit; otherwise the status wraps below, right-aligned. */
+/* Response header: tabs and meta stay on one row (#690). The meta takes the room the tabs leave, right-aligned;
+   a long status text is cut with an ellipsis (its full text is the title), never wrapped below the tabs. */
 .rq-resp-pane { container: rqresp / inline-size; }
-.rq-resp-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 8px; margin-bottom: 12px; }
+.rq-resp-head { display: flex; flex-wrap: nowrap; align-items: center; column-gap: 8px; margin-bottom: 12px; }
 .rq-resp-head > .rq-tabs { flex: 0 1 auto; min-width: 0; }
-.rq-resp-meta { display: flex; align-items: center; gap: 8px; white-space: nowrap; margin-left: auto; min-height: 28px; flex-shrink: 0; }
+/* The meta never gets narrower than its parts (the tabs scroll first); the status takes the spare room and cuts its text. */
+.rq-resp-meta { display: flex; align-items: center; gap: 8px; white-space: nowrap; flex: 1 1 auto; min-width: max-content; justify-content: flex-end; min-height: 28px; }
+.rq-resp-meta > * { flex-shrink: 0; }
+.rq-resp-meta > .rq-status { flex: 1 1 auto; min-width: 72px; }
+.rq-status > .rq-dot { flex-shrink: 0; }
+.rq-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Inside the meta the text sizes to nothing, then fills the status box, so the status takes only the spare room. */
+.rq-resp-meta > .rq-status > .rq-status-text { width: 0; min-width: 0; flex: 1 1 0; }
 @container rqresp (max-width: 560px) { .rq-resp-meta { gap: 6px; } }
 
 /* The chrome row and the sidebar, as the design shows them. */
