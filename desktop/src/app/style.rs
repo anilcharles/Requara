@@ -773,6 +773,42 @@ impl MenuScroll {
     }
 }
 
+impl MenuScroll {
+    /// Keys pressed on any row (the panel is their ancestor), in the capture
+    /// phase so they are seen before the window handles Tab itself.
+    pub fn capture_key_down(
+        mut self,
+        listener: impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.panel = self.panel.capture_key_down(listener);
+        self
+    }
+
+    /// Names the panel's key context, so its key bindings apply to the rows.
+    pub fn key_context(mut self, context: &'static str) -> Self {
+        self.panel = self.panel.key_context(context);
+        self
+    }
+
+    /// An action dispatched to a row inside the panel.
+    pub fn on_action<A: Action>(
+        mut self,
+        listener: impl Fn(&A, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.panel = self.panel.on_action(listener);
+        self
+    }
+
+    /// A mouse press outside the panel.
+    pub fn on_mouse_down_out(
+        mut self,
+        listener: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.panel = self.panel.on_mouse_down_out(listener);
+        self
+    }
+}
+
 impl Styled for MenuScroll {
     fn style(&mut self) -> &mut StyleRefinement {
         self.panel.style()
