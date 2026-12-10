@@ -132,10 +132,10 @@ function MockModal({ mock, onClose }: { mock: Mock | "new" | null; onClose: () =
         </Form.Item>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>
           <Form.Item name="latencyMs" label="Added latency">
-            <InputNumber min={0} max={10000} addonAfter="ms" />
+            <InputNumber min={0} max={10000} suffix="ms" />
           </Form.Item>
           <Form.Item name="errorRate" label="Error injection" tooltip="Share of calls that get a 500">
-            <InputNumber min={0} max={100} addonAfter="%" />
+            <InputNumber min={0} max={100} suffix="%" />
           </Form.Item>
         </div>
       </Form>
