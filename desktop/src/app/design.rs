@@ -845,11 +845,8 @@ impl RequaraApp {
             } else {
                 f.kind.clone()
             };
-            let type_color: Hsla = if f.kind == "object" {
-                rgb(tok().accent_text).into()
-            } else {
-                rgb(tok().accent_hover).into()
-            };
+            // Type labels are text: accent_text in both themes (accent_hover is for fills).
+            let type_color: Hsla = rgb(tok().accent_text).into();
             h_flex()
                 .px_4()
                 .py_1p5()
@@ -1638,11 +1635,11 @@ impl RequaraApp {
                                 .id(SharedString::from(format!("{title}-{tab}")))
                                 .text_sm()
                                 .text_color(if on {
-                                    rgb(tok().accent_hover)
+                                    rgb(tok().accent_text)
                                 } else {
                                     rgb(tok().text_muted)
                                 })
-                                .hover(|el| el.text_color(rgb(tok().accent_hover)))
+                                .hover(|el| el.text_color(rgb(tok().accent_text)))
                                 .child(tab)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if is_lang {
