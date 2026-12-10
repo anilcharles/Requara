@@ -86,8 +86,9 @@
 }
 .rq-tab:hover { background: var(--rq-state-hover); color: var(--rq-text); }
 :is(.rq-canvas, .rq-surface) .rq-tab:hover { background: var(--rq-hover); }
-/* Selected pill: fill, weight 600 and a 1 px ring; never colour alone (O4). */
-.rq-tab[aria-selected="true"] { background: var(--rq-sel-chrome); color: var(--rq-text); font-weight: 600; box-shadow: none; }
+/* Selected pill: fill, weight 600 and a 1 px --rq-control-line ring, both themes; never colour alone (O4, #498).
+   The ring is inset, so the 2 px focus outline outside the pill stays distinct. */
+.rq-tab[aria-selected="true"] { background: var(--rq-sel-chrome); color: var(--rq-text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--rq-control-line); }
 :is(.rq-canvas, .rq-surface) .rq-tab[aria-selected="true"] { background: var(--rq-sel-surf); }
 .rq-tabs--sm .rq-tab { height: 28px; padding: 0 10px; }
 .rq-count { font-size: 11px; color: var(--rq-mute); }
@@ -100,7 +101,7 @@
   width: 100%;
   padding: 0 10px;
   border-radius: 7px;
-  border: 1px solid var(--rq-line);
+  border: 1px solid var(--rq-control-line);
   background: var(--rq-raise);
   color: var(--rq-text);
   font-family: inherit;
@@ -111,7 +112,7 @@
   transition: border-color 0.12s;
 }
 .rq-input::placeholder { color: var(--rq-mute); }
-.rq-input:focus { border-color: var(--rq-line2); }
+.rq-input:focus { border-color: var(--rq-focus); }
 .rq-input--bare { border-color: transparent; background: transparent; padding: 0; height: auto; }
 .rq-input--bare:focus { border-color: transparent; }
 .rq-mono { font-family: "JetBrains Mono Variable", ui-monospace, Menlo, monospace; }
@@ -297,7 +298,8 @@
   overflow: hidden;
 }
 .rq-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
-.rq-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-variant-numeric: tabular-nums; }
+/* #508: status text (Status, StatusTag) is type.label, 12 / 16, 600, tabular, with its 7 px tone dot. */
+.rq-status { display: inline-flex; align-items: center; gap: 6px; font-family: "Plus Jakarta Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 12px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .rq-var-chip { color: var(--rq-var); background: var(--rq-accent-soft); border-radius: 4px; padding: 1px 3px; }
 
 /* ===== kit.tsx components ===== */
@@ -313,8 +315,8 @@ a { color: var(--rq-var); }
 
 /* inputs with prefix/suffix */
 .rq-affix {
-  display: inline-flex; align-items: center; gap: 6px; height: 30px; width: 100%; padding: 0 10px;
-  border-radius: 7px; border: 1px solid var(--rq-line2); background: var(--rq-raise); transition: border-color .12s;
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; width: 100%; padding: 0 10px;
+  border-radius: 7px; border: 1px solid var(--rq-control-line); background: var(--rq-raise); transition: border-color .12s;
 }
 .rq-affix:focus-within { border-color: var(--rq-focus); }
 .rq-affix input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--rq-text); font: inherit; padding: 0; }
@@ -333,7 +335,7 @@ a { color: var(--rq-var); }
 .rq-addon-wrap > :last-child { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
 /* #574: an addon sits flush beside its field; the field keeps its own full border (and focus colour),
    the addon drops its border on the seam side so the seam is drawn once. */
-.rq-addon { display: inline-flex; flex: none; align-items: center; padding: 0 10px; color: var(--rq-mute); background: var(--rq-raise); border: 1px solid var(--rq-line2); font-size: 12px; white-space: nowrap; }
+.rq-addon { display: inline-flex; flex: none; align-items: center; padding: 0 10px; color: var(--rq-mute); background: var(--rq-raise); border: 1px solid var(--rq-control-line); font-size: 12px; white-space: nowrap; }
 .rq-addon:first-child { border-right: 0; }
 .rq-addon:last-child { border-left: 0; }
 /* #575: number fields show no native spin buttons (ArrowUp/ArrowDown still step the value). */
@@ -341,7 +343,7 @@ a { color: var(--rq-var); }
 .rq-affix input[type="number"]::-webkit-inner-spin-button,
 .rq-affix input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .rq-textarea {
-  width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--rq-line2); background: var(--rq-raise);
+  width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--rq-control-line); background: var(--rq-raise);
   color: var(--rq-text); font: inherit; line-height: 1.5; outline: none; resize: vertical;
 }
 .rq-textarea:focus { border-color: var(--rq-focus); }
@@ -354,8 +356,8 @@ a { color: var(--rq-var); }
 
 /* select */
 .rq-select {
-  display: inline-flex; align-items: center; gap: 8px; height: 30px; min-width: 120px; padding: 0 10px;
-  border-radius: 7px; border: 1px solid var(--rq-line2); background: var(--rq-raise); color: var(--rq-text);
+  display: inline-flex; align-items: center; gap: 8px; height: 28px; min-width: 120px; padding: 0 10px;
+  border-radius: 7px; border: 1px solid var(--rq-control-line); background: var(--rq-raise); color: var(--rq-text);
   font: inherit; cursor: pointer;
 }
 .rq-select:hover:not(:disabled) { background: var(--rq-hover); }
@@ -453,14 +455,15 @@ a { color: var(--rq-var); }
 .rq-dz-hint { color: var(--rq-mute); font-size: 12px; }
 
 /* table */
-.rq-table { width: 100%; border-collapse: collapse; }
-.rq-table th { height: 34px; padding: 0 12px; text-align: left; font-weight: 400; font-size: 12px; color: var(--rq-mute); border-bottom: 1px solid var(--rq-line); white-space: nowrap; }
-.rq-table td { height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--rq-line); vertical-align: middle; }
+/* Table (design/system.md 5.5, #528): header 28 px in `label` (12/16, 600), rows 32 px (md, the
+   default) or 28 px (sm), cells padded 0 12 so the text sits centred. One rule for every table. */
+/* Separate borders with 0 spacing draw the same 1 px rules, and border-box makes the 28 / 32 px
+   heights include the rule, so the header is 28 and each row 32 (measured in Firefox, #528). */
+.rq-table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.rq-table th { box-sizing: border-box; height: 28px; padding: 0 12px; text-align: left; font-weight: 600; font-size: 12px; line-height: 16px; color: var(--rq-mute); border-bottom: 1px solid var(--rq-line); white-space: nowrap; }
+.rq-table td { box-sizing: border-box; height: 32px; padding: 0 12px; border-bottom: 1px solid var(--rq-line); vertical-align: middle; }
 .rq-td-ellipsis div { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.rq-table--sm td { height: 36px; padding: 4px 12px; }
-/* md (design/system.md 5.5): 32 px header in `label` (12/16, 500) and 32 px data rows, cells 0 12. */
-.rq-table--md th { height: 32px; font-weight: 500; line-height: 16px; }
-.rq-table--md td { height: 32px; padding: 0 12px; }
+.rq-table--sm td { box-sizing: border-box; height: 28px; padding: 0 12px; }
 .rq-tr-click { cursor: pointer; }
 .rq-tr-click:hover td, .rq-table tbody tr:hover td { background: color-mix(in srgb, var(--rq-hover) 60%, transparent); }
 .rq-tr-expanded td { background: var(--rq-raise); }
@@ -499,7 +502,7 @@ a.rq-btn { text-decoration: none; }
 .rq-urlbar-divider { width: 1px; height: 20px; background: var(--rq-line2); flex-shrink: 0; }
 .rq-field .rq-send { height: 30px; margin: 0 5px 0 0; padding: 0 14px; border-radius: 8px; flex-shrink: 0; }
 .rq-field .rq-send svg { width: 14px; height: 14px; }
-.rq-tabs--sm .rq-tab[aria-selected="true"] { box-shadow: none; background: var(--rq-sel-surf); }
+.rq-tabs--sm .rq-tab[aria-selected="true"] { box-shadow: inset 0 0 0 1px var(--rq-control-line); background: var(--rq-sel-surf); }
 .rq-userbtn { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--rq-text); font: inherit; cursor: pointer; text-align: left; }
 .rq-userbtn:hover { background: var(--rq-state-hover); }
 .rq-avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--rq-select); color: var(--rq-accent-text); display: grid; place-items: center; font-size: 11px; font-weight: 600; flex-shrink: 0; }
@@ -515,7 +518,7 @@ a.rq-btn { text-decoration: none; }
 
 /* Light theme: the active sidebar row and the active open-request tab are white raised pills with a shadow ring. */
 :root[data-theme="light"] .rq-row[aria-current="page"] { background: #ffffff; box-shadow: 0 0 0 1px var(--rq-line2), 0 1px 2px rgba(0, 0, 0, 0.06); }
-:root[data-theme="light"] .rq-tabwrap--on { background: #ffffff; box-shadow: 0 0 0 1px var(--rq-line2), 0 1px 2px rgba(0, 0, 0, 0.06); }
+:root[data-theme="light"] .rq-tabwrap--on { background: #ffffff; box-shadow: inset 0 0 0 1px var(--rq-control-line); }
 
 /* Workspace mark: an accent tile with the initial. */
 /* The Requara icon in the sidebar header, as shipped in public/favicon.svg. */
@@ -587,8 +590,8 @@ aside .rq-row { font-size: 13.5px; }
 :root[data-theme="light"] { --rq-tab-hover-solid: #e3e4e7; --rq-tab-on-solid: #ffffff; }
 .rq-tabwrap { position: relative; height: 31px; padding-right: 0; }
 .rq-tabwrap .rq-tab { height: 31px; padding: 0 12px; }
-.rq-tabwrap--on { background: var(--rq-sel-chrome); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); }
-:root[data-theme="light"] .rq-tabwrap--on { background: #ffffff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.08); }
+.rq-tabwrap--on { background: var(--rq-sel-chrome); box-shadow: inset 0 0 0 1px var(--rq-control-line); }
+:root[data-theme="light"] .rq-tabwrap--on { background: #ffffff; box-shadow: inset 0 0 0 1px var(--rq-control-line); }
 .rq-tabwrap .rq-tabclose { position: absolute; right: 4px; top: 4px; width: 23px !important; height: 23px !important; border-radius: 6px; display: none; background: var(--rq-tab-hover-solid); }
 .rq-tabwrap--on .rq-tabclose { background: var(--rq-tab-on-solid); }
 .rq-tabwrap:hover .rq-tabclose, .rq-tabwrap:focus-within .rq-tabclose, .rq-tabwrap--dirty .rq-tabclose { display: grid; place-items: center; }

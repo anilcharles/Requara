@@ -67,6 +67,15 @@ icons = [
   "assets/icons/icon.ico",
 ]
 
+# macOS: sign the whole Requara.app ad hoc ("-"), inside out, before the .dmg
+# is made. Without it the app has only the linker's signature with no sealed
+# resources, and a downloaded copy is reported as "damaged" instead of
+# "could not verify the developer" (#536). Real Developer ID signing and
+# notarization will replace "-" here; they need the owner's Apple account.
+# desktop/scripts/install-local.sh doesn't use cargo-packager and signs itself.
+[package.metadata.packager.macos]
+signing-identity = "-"
+
 # Linux packages must pull in what the app needs at run time. Linked: xcb and
 # xkbcommon. Loaded at start: the Vulkan loader and a Vulkan driver (GPUI draws
 # with Vulkan), fontconfig and at least one font. Without these the app won't

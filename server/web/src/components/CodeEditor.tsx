@@ -1,4 +1,5 @@
 import Editor, { loader, type OnMount } from "@monaco-editor/react";
+import { codeFontChoice } from "./codeFonts";
 import * as monaco from "monaco-editor";
 import EditorWorker from "monaco-editor/editor/editor.worker?worker";
 import JsonWorker from "monaco-editor/language/json/json.worker?worker";
@@ -124,7 +125,7 @@ export default function CodeEditor({ value, language, onChange, readOnly, height
           readOnly,
           minimap: { enabled: false },
           guides: { indentation: false, bracketPairs: false },
-          fontFamily: prefs.codeFont ?? "'JetBrains Mono Variable', ui-monospace, Menlo, monospace",
+          fontFamily: `'${codeFontChoice(prefs.codeFont)}', ui-monospace, Menlo, monospace`,
           fontSize: viewer ? 12.5 : (prefs.codeFontSize ?? 13),
           fontWeight: viewer ? "500" : "400",
           lineHeight: viewer ? 20 : 22,
