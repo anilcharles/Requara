@@ -158,6 +158,9 @@ pub struct Pal {
     /// Label and icon on the accent fill (`--rq-on-accent`).
     pub on_accent: Hsla,
     /// Accent-coloured text and links (`--rq-accent-text`, also `--rq-var`).
+    pub accent_text: Hsla,
+    /// The translucent accent tint behind accent text and on drop zones
+    /// (`--rq-accent-soft`).
     pub accent_soft: Hsla,
     pub var: Hsla,
     pub ok: Hsla,
@@ -207,7 +210,8 @@ impl Pal {
             accent_hover: c(t.accent_hover),
             accent_press: c(t.accent_press),
             on_accent: c(t.on_accent),
-            accent_soft: c(t.accent_text),
+            accent_text: c(t.accent_text),
+            accent_soft: tokens::accent_soft(dark),
             var: c(t.syn_var),
             ok: c(t.ok),
             warn: c(t.warn),
@@ -1305,6 +1309,18 @@ mod status_tests {
             assert_eq!(status_color(429, &p), p.warn);
             assert_eq!(status_color(499, &p), p.warn);
             assert_eq!(status_color(500, &p), p.err);
+        }
+    }
+
+    // `drop_target` is `accent_soft`: the web's `--rq-accent-soft`,
+    // rgba(61, 139, 255, 0.14) in both themes, never a solid colour.
+    #[test]
+    fn accent_soft_is_the_webs_translucent_tint() {
+        let web: gpui_kit::Hsla = gpui_kit::rgba(0x3D8BFF24).into();
+        for p in [Pal::dark(), Pal::light()] {
+            assert!(p.accent_soft.a < 1.0, "accent_soft must be translucent");
+            assert_eq!(p.accent_soft, web);
+            assert_ne!(p.accent_soft, p.accent_text);
         }
     }
 }
