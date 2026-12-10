@@ -50,6 +50,13 @@ pub(super) struct Pages {
     new_api_template: bool,
     new_api_error: Option<String>,
     new_api_busy: bool,
+    // The Import OpenAPI dialog, as the web's import modal: a file or a URL.
+    import_api_open: bool,
+    import_api_url: Entity<InputState>,
+    /// The chosen file: its name and its bytes.
+    import_api_file: Option<(String, Vec<u8>)>,
+    import_api_error: Option<String>,
+    import_api_busy: bool,
 
     // History
     history: Load<Vec<HistoryItem>>,
@@ -98,6 +105,11 @@ impl Pages {
             new_api_template: false,
             new_api_error: None,
             new_api_busy: false,
+            import_api_open: false,
+            import_api_url: text_input("https://example.com/openapi.yaml", "", subs, window, cx),
+            import_api_file: None,
+            import_api_error: None,
+            import_api_busy: false,
             history: Load::Idle,
             history_search: text_input("Filter by URL or status", "", subs, window, cx),
             history_open: None,
@@ -499,13 +511,14 @@ impl RequaraApp {
                                         .px_3()
                                         .overflow_hidden()
                                         .child(
-                                            // The label goes to its own line when it
-                                            // doesn't fit, like the web's wrapping text.
+                                            // The name keeps its width; the label ends in an
+                                            // ellipsis when the column is too narrow for it.
                                             h_flex()
-                                                .flex_wrap()
+                                                .min_w_0()
                                                 .gap_x_2()
                                                 .child(
                                                     div()
+                                                        .flex_shrink_0()
                                                         .font_weight(FontWeight::MEDIUM)
                                                         .child(a.name.clone()),
                                                 )
@@ -514,6 +527,9 @@ impl RequaraApp {
                                                     |d| {
                                                         d.child(
                                                             div()
+                                                                .min_w_0()
+                                                                .flex_shrink_1()
+                                                                .truncate()
                                                                 .text_xs()
                                                                 .text_color(rgb(tok().warn))
                                                                 .child("unpublished changes"),
@@ -607,6 +623,14 @@ impl RequaraApp {
             .child(
                 page_header("APIs", &subtitle, muted)
                     .child(div().w(px(260.)).child(Input::new(&p.api_search)))
+                    .child(
+                        Button::new("import-api")
+                            .outline()
+                            .label("Import OpenAPI")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_import_api(window, cx);
+                            })),
+                    )
                     .child(Button::new("new-api").primary().label("New API").on_click(
                         cx.listener(|this, _, window, cx| {
                             this.pages.new_api_open = true;
@@ -635,14 +659,231 @@ impl RequaraApp {
                     .child(header)
                     .child(body),
             );
-        // The Create an API dialog sits over the page while it's open.
+        // The dialogs sit over the page while they're open.
         let dialog = p.new_api_open.then(|| self.render_new_api(cx));
+        let import = p.import_api_open.then(|| self.render_import_api(cx));
         div()
             .relative()
             .size_full()
             .child(page)
             .children(dialog)
+            .children(import)
             .into_any_element()
+    }
+
+    fn open_import_api(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pages.import_api_open = true;
+        self.pages.import_api_file = None;
+        self.pages.import_api_error = None;
+        self.pages
+            .import_api_url
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        cx.notify();
+    }
+
+    /// Asks for an OpenAPI file in the system panel. Too large is refused here,
+    /// with the web's message, before it is read.
+    fn choose_import_api_file(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |this, cx| this.take_import_api_file(&path, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn take_import_api_file(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        let p = &mut self.pages;
+        p.import_api_error = None;
+        let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        if size > crate::api::MAX_IMPORT_FILE {
+            p.import_api_file = None;
+            p.import_api_error = Some(crate::api::IMPORT_TOO_LARGE.into());
+        } else {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            match std::fs::read(path) {
+                Ok(data) => {
+                    // A chosen file is sent in place of the URL.
+                    p.import_api_file = Some((name, data));
+                }
+                Err(e) => {
+                    p.import_api_file = None;
+                    p.import_api_error = Some(format!("Couldn't read the file: {e}"));
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The web's Import OpenAPI dialog: a file or a URL, then Import.
+    fn render_import_api(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let (border, bg, danger, muted) = (t.border, t.background, t.danger, t.muted_foreground);
+        let p = &self.pages;
+        let busy = p.import_api_busy;
+
+        let file_row = match &p.import_api_file {
+            Some((name, _)) => h_flex()
+                .gap_2()
+                .justify_between()
+                .child(div().text_sm().font_family(MONO).child(name.clone()))
+                .child(
+                    Button::new("import-api-remove")
+                        .ghost()
+                        .small()
+                        .label("Remove")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pages.import_api_file = None;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+            None => v_flex()
+                .gap_1()
+                .items_center()
+                .p_4()
+                .rounded_md()
+                .border_1()
+                .border_dashed()
+                .border_color(border)
+                .child(
+                    div()
+                        .text_sm()
+                        .child("Choose an OpenAPI 3.x or Swagger 2.0 file"),
+                )
+                .child(
+                    div().text_xs().text_color(muted).child(
+                        "YAML or JSON, up to 10 MB. Requara creates the collection and docs.",
+                    ),
+                )
+                .child(
+                    Button::new("import-api-choose")
+                        .outline()
+                        .small()
+                        .label("Choose file…")
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_import_api_file(cx))),
+                )
+                .into_any_element(),
+        };
+
+        let card = v_flex()
+            .w(px(520.))
+            .p_6()
+            .gap_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Import OpenAPI"),
+            )
+            .child(file_row)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child("or import from a URL"),
+            )
+            .child(Input::new(&p.import_api_url))
+            .children(
+                p.import_api_error
+                    .clone()
+                    .map(|e| div().text_sm().text_color(danger).child(e)),
+            )
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("import-api-cancel")
+                            .outline()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.pages.import_api_open = false;
+                                this.pages.import_api_file = None;
+                                this.pages.import_api_error = None;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("import-api-go")
+                            .primary()
+                            .label("Import")
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.submit_import_api(cx))),
+                    ),
+            );
+
+        div()
+            .absolute()
+            .inset_0()
+            .bg(hsla(0., 0., 0., 0.4))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(card)
+            .into_any_element()
+    }
+
+    /// Imports the chosen file, or else the URL, as the web's import dialog does,
+    /// then opens the new API in Design.
+    fn submit_import_api(&mut self, cx: &mut Context<Self>) {
+        if self.pages.import_api_busy {
+            return;
+        }
+        let file = self.pages.import_api_file.clone();
+        let url = self
+            .pages
+            .import_api_url
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        if file.is_none() && url.is_empty() {
+            return;
+        }
+        self.pages.import_api_error = None;
+        self.pages.import_api_busy = true;
+        cx.notify();
+        self.fetch_then(
+            cx,
+            move |c| match file {
+                Some((name, data)) => c.import_api_file(&name, &data),
+                None => c.import_api_url(&url),
+            },
+            |this, r, cx| {
+                this.pages.import_api_busy = false;
+                match r {
+                    Ok(done) => {
+                        this.pages.import_api_open = false;
+                        this.pages.import_api_file = None;
+                        // The list reloads when it's opened next.
+                        this.pages.apis = Load::Idle;
+                        this.set_toast(format!(
+                            "Imported {} with {} endpoints",
+                            done.name, done.operations
+                        ));
+                        this.open_view(View::Design, cx);
+                        this.open_design(done.id, None, cx);
+                    }
+                    Err(e) => this.pages.import_api_error = Some(e),
+                }
+            },
+        );
     }
 
     /// The web's Create an API dialog: name, base URL, version, and where to start.
