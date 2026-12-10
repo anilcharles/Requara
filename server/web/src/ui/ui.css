@@ -475,6 +475,8 @@ a { color: var(--rq-var); }
 .rq-td-ellipsis div { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .rq-table--sm td { box-sizing: border-box; height: 28px; padding: 0 12px; }
 .rq-tr-click { cursor: pointer; }
+/* type.body line height in table cells (13 / 18, #509) */
+.rq-table td { line-height: 18px; }
 /* A clickable row is a tab stop; the ring sits inside the row so the row background can't hide it. */
 .rq-tr-click:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: -2px; }
 .rq-tr-click:hover td, .rq-table tbody tr:hover td { background: color-mix(in srgb, var(--rq-hover) 60%, transparent); }
@@ -727,3 +729,11 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 .rq-swatch[aria-checked="true"]::after { inset: 6px; }
 .rq-swatch:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
 .rq-swatch-name { margin-left: 8px; font-size: 12px; color: var(--rq-text-muted); }
+
+/* #469: a monitor's name is a button that opens its run drawer; it reads as text and keeps the 2 px ring. */
+.rq-name-btn { display: block; width: 100%; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rq-name-btn:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
+/* Text for screen readers only (table headers that have no visible label). */
+.rq-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* #469: the Monitors table keeps its layout's minimum width (876 / 712 / 628 px); narrower panes scroll sideways. */
+.rq-mon-table table { min-width: var(--rq-mon-min); }
