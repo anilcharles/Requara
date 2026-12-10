@@ -319,9 +319,10 @@ fn main() {
             cx.new(|cx| app::RequaraApp::new(window, cx))
         })
         .expect("failed to open the Requara window");
-        // Closing the window mid-return would cut it off; it restarts the app.
+        // The red close button goes the ⌘Q way (#568): local edits are
+        // saved, a team tab with edits asks first. Not mid-return to stable.
         let _ = handle.update(cx, |_, window, cx| {
-            window.on_window_should_close(cx, |_, _| !writes::returning());
+            window.on_window_should_close(cx, |_, cx| app::on_close_request(cx));
         });
         cx.activate(true);
 
