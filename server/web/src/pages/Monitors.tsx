@@ -91,10 +91,19 @@ function LastRun({ m }: { m: Monitor }) {
 /** Columns per layout. Collection hides in middle and compact; compact keeps the switch and moves Run now and Delete into a ⋯ menu. */
 function monitorColumns(
   layout: MonLayout,
-  a: { runNow: (m: Monitor) => void; running: (m: Monitor) => boolean; toggle: (m: Monitor) => void; askDelete: (m: Monitor) => void },
+  a: { open: (m: Monitor) => void; runNow: (m: Monitor) => void; running: (m: Monitor) => boolean; toggle: (m: Monitor) => void; askDelete: (m: Monitor) => void },
 ): ColumnsType<Monitor> {
+  // The name is a button that opens the run drawer, so keyboard users reach it (planner ruling on #469, a).
   const cols: ColumnsType<Monitor> = [
-    { title: "Monitor", ellipsis: true, render: (_, m) => <CutText text={m.name} /> },
+    {
+      title: "Monitor",
+      ellipsis: true,
+      render: (_, m) => (
+        <button type="button" className="rq-name-btn" onClick={(e) => { e.stopPropagation(); a.open(m); }}>
+          <CutText text={m.name} />
+        </button>
+      ),
+    },
   ];
   if (layout === "full") cols.push({ title: "Collection", width: 164, ellipsis: true, dataIndex: "targetName", render: (v: string) => <CutText text={v ?? ""} /> });
   cols.push(
@@ -132,12 +141,13 @@ function monitorColumns(
     });
   } else {
     cols.push({
-      title: "",
+      title: <span className="rq-sr-only">Actions</span>,
       width: 172,
       align: "right",
       render: (_, m) => (
         <Space size={8} onClick={(e) => e.stopPropagation()}>
-          <Button size="small" loading={a.running(m)} onClick={() => a.runNow(m)}>
+          {/* No running label or spinner (planner ruling on #469, d): disabled only while its own request is in flight. */}
+          <Button size="small" disabled={a.running(m)} onClick={() => a.runNow(m)}>
             Run now
           </Button>
           <Switch size="small" aria-label={`Enabled: ${m.name}`} checked={m.enabled} onChange={() => a.toggle(m)} />
@@ -162,9 +172,12 @@ export default function Monitors() {
   const [open, setOpen] = useState<Monitor | null>(null);
   const [signingIn, setSigningIn] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Monitor | null>(null);
-  const boxRef = useRef<HTMLDivElement>(null);
-  // Layout from the table's own width (#469): full, middle or compact (see design/proposals/2026-12-08-monitors-narrow.md).
-  const layout = monLayout(useBoxWidth(boxRef));
+  // Layout from the page pane's width (#469): full, middle or compact (see design/proposals/2026-12-08-monitors-narrow.md).
+  // The pane is the padded div itself, whose clientWidth is the pane's full width, so its padding can't feed back into the layout.
+  const paneRef = useRef<HTMLDivElement>(null);
+  const layout = monLayout(useBoxWidth(paneRef));
+  // Compact panes use 24 px side padding, the other layouts 40 px (proposal, Decided 3).
+  const sidePad = layout === "compact" ? 24 : 40;
   const [form] = Form.useForm();
   const refresh = () => qc.invalidateQueries({ queryKey: ["monitors"] });
   const fail = (e: Error) => message.error(e.message);
@@ -201,60 +214,63 @@ export default function Monitors() {
     );
   }
   return (
-    <Layout.Content style={{ overflow: "auto", padding: "28px 40px" }}>
-      <PageHeader
-        title="Monitors"
-        subtitle="Run a collection on a schedule and get an email when a test fails or a request errors"
-        extra={
-          <Button type="primary" onClick={() => setCreating(true)}>
-            New monitor
-          </Button>
-        }
-      />
-      <div ref={boxRef}>
-        <Table
-          size="md"
-          fixed
-          rowKey="id"
-          loading={monitors.isLoading}
-          dataSource={monitors.data ?? []}
-          locale={{ emptyText: <Empty description="No monitors yet" /> }}
-          onRow={(m) => ({ onClick: () => setOpen(m), style: { cursor: "pointer" } })}
-          columns={monitorColumns(layout, {
-            runNow: (m) => runNow.mutate(m),
-            running: (m) => runNow.isPending && runNow.variables?.id === m.id,
-            toggle: (m) => toggle.mutate(m),
-            askDelete: (m) => setPendingDelete(m),
-          })}
+    <Layout.Content style={{ overflow: "auto", padding: 0 }}>
+      <div ref={paneRef} style={{ padding: `28px ${sidePad}px`, minHeight: "100%", boxSizing: "border-box" }}>
+        <PageHeader
+          title="Monitors"
+          subtitle="Run a collection on a schedule and get an email when a test fails or a request errors"
+          extra={
+            <Button type="primary" onClick={() => setCreating(true)}>
+              New monitor
+            </Button>
+          }
         />
+        <div>
+          <Table
+            size="md"
+            fixed
+            rowKey="id"
+            loading={monitors.isLoading}
+            dataSource={monitors.data ?? []}
+            locale={{ emptyText: <Empty description="No monitors yet" /> }}
+            onRow={(m) => ({ onClick: () => setOpen(m), style: { cursor: "pointer" } })}
+            columns={monitorColumns(layout, {
+              open: (m) => setOpen(m),
+              runNow: (m) => runNow.mutate(m),
+              running: (m) => runNow.isPending && runNow.variables?.id === m.id,
+              toggle: (m) => toggle.mutate(m),
+              askDelete: (m) => setPendingDelete(m),
+            })}
+          />
+        </div>
+        <Modal title={pendingDelete ? `Delete ${pendingDelete.name}?` : "Delete"} open={!!pendingDelete} onCancel={() => setPendingDelete(null)} okText="Delete" okButtonProps={{ danger: true }} onOk={() => { if (pendingDelete) remove.mutate(pendingDelete); setPendingDelete(null); }} destroyOnHidden>
+          <Typography.Text type="secondary">The monitor and its run history are removed.</Typography.Text>
+        </Modal>
+        <NewCollectionModal open={newCollection} onClose={() => setNewCollection(false)} onCreated={(id) => form.setFieldsValue({ target: id })} />
+        <Modal title="New monitor" open={creating} onCancel={() => setCreating(false)} okText="Create" confirmLoading={create.isPending} onOk={() => form.submit()} destroyOnHidden>
+          <Form form={form} layout="vertical" initialValues={{ intervalMin: 60 }} onFinish={(v) => create.mutate(v)}>
+            <Form.Item name="name" label="Name" rules={[{ required: true }]}>
+              <Input placeholder="Checkout API health" />
+            </Form.Item>
+            <Form.Item name="target" label="Collection" rules={[{ required: true }]}>
+              <Select options={(cols.data ?? []).map((c) => ({ value: c.id, label: c.name }))} emptyAction={{ label: "New collection", onClick: () => setNewCollection(true) }} />
+            </Form.Item>
+            <Form.Item name="environmentId" label="Environment">
+              <Select allowClear options={(envs.data?.items ?? []).filter((e) => !e.isGlobal).map((e) => ({ value: e.id, label: e.name }))} />
+            </Form.Item>
+            <Form.Item name="intervalMin" label="Run">
+              <Select options={INTERVALS} />
+            </Form.Item>
+            <Form.Item name="notify" label="Email on failure" extra="Comma-separated. Needs email set up on the server.">
+              <Input placeholder="oncall@acme.com" />
+            </Form.Item>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              The monitor runs as you, with your access to this workspace.
+            </Typography.Text>
+          </Form>
+        </Modal>
+        {open && <RunsDrawer monitor={open} onClose={() => setOpen(null)} token={token} />}
       </div>
-      <Modal title={pendingDelete ? `Delete ${pendingDelete.name}?` : "Delete"} open={!!pendingDelete} onCancel={() => setPendingDelete(null)} okText="Delete" okButtonProps={{ danger: true }} onOk={() => { if (pendingDelete) remove.mutate(pendingDelete); setPendingDelete(null); }} destroyOnHidden>
-        <Typography.Text type="secondary">The monitor and its run history are removed.</Typography.Text>
-      </Modal>
-      <NewCollectionModal open={newCollection} onClose={() => setNewCollection(false)} onCreated={(id) => form.setFieldsValue({ target: id })} />
-      <Modal title="New monitor" open={creating} onCancel={() => setCreating(false)} okText="Create" confirmLoading={create.isPending} onOk={() => form.submit()} destroyOnHidden>
-        <Form form={form} layout="vertical" initialValues={{ intervalMin: 60 }} onFinish={(v) => create.mutate(v)}>
-          <Form.Item name="name" label="Name" rules={[{ required: true }]}>
-            <Input placeholder="Checkout API health" />
-          </Form.Item>
-          <Form.Item name="target" label="Collection" rules={[{ required: true }]}>
-            <Select options={(cols.data ?? []).map((c) => ({ value: c.id, label: c.name }))} emptyAction={{ label: "New collection", onClick: () => setNewCollection(true) }} />
-          </Form.Item>
-          <Form.Item name="environmentId" label="Environment">
-            <Select allowClear options={(envs.data?.items ?? []).filter((e) => !e.isGlobal).map((e) => ({ value: e.id, label: e.name }))} />
-          </Form.Item>
-          <Form.Item name="intervalMin" label="Run">
-            <Select options={INTERVALS} />
-          </Form.Item>
-          <Form.Item name="notify" label="Email on failure" extra="Comma-separated. Needs email set up on the server.">
-            <Input placeholder="oncall@acme.com" />
-          </Form.Item>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            The monitor runs as you, with your access to this workspace.
-          </Typography.Text>
-        </Form>
-      </Modal>
-      {open && <RunsDrawer monitor={open} onClose={() => setOpen(null)} token={token} />}
     </Layout.Content>
   );
 }
