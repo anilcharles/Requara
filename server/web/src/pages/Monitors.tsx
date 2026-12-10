@@ -1,11 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Drawer, Empty, Form, Input, Layout, Modal, Popconfirm, Select, Space, Switch, Table, Tag, theme, Typography } from "../ui/kit";
+import { Alert, App, Button, Drawer, Dropdown, Empty, Form, Input, Layout, Modal, Select, Space, Switch, Table, Tag, theme, Tooltip, Typography, type ColumnsType } from "../ui/kit";
+import { CheckCircle2, MoreHorizontal, Trash2, XCircle } from "lucide-react";
 import dayjs from "dayjs";
-import { useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { del, get, isSignedIn, patch, personalActive, post, type Monitor, type MonitorRun } from "../api";
 import { PageHeader } from "../components/bits";
 import { SignInModal } from "../components/SignInOptions";
-import { timeAgo } from "../lib";
 import { useCollections } from "../shell/Layouts";
 import { NewCollectionModal } from "../shell/CollectionActions";
 import { useEnvironments } from "../shell/session";
@@ -19,6 +19,146 @@ const INTERVALS = [
   { value: 10080, label: "Every week" },
 ];
 
+/** Monitors table layouts (#469, design/proposals/2026-12-08-monitors-narrow.md): full from 960 px, middle from 792 px, compact below. */
+type MonLayout = "full" | "middle" | "compact";
+function monLayout(width: number | undefined): MonLayout {
+  if (width === undefined || width >= 960) return "full";
+  return width >= 792 ? "middle" : "compact";
+}
+
+/** The element's width, kept current as the pane resizes. Undefined until measured. */
+function useBoxWidth<T extends HTMLElement>(ref: RefObject<T | null>): number | undefined {
+  const [width, setWidth] = useState<number | undefined>(undefined);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [ref]);
+  return width;
+}
+
+const SCHEDULE: Record<number, string> = { 5: "Every 5 min", 15: "Every 15 min", 60: "Hourly", 360: "Every 6 h", 1440: "Daily", 10080: "Weekly" };
+
+/** The table's short relative time: "Just now", "12 min ago", "3 h ago", "Yesterday", "Dec 1". */
+function shortAgo(iso: string): string {
+  const d = dayjs(iso);
+  const mins = dayjs().diff(d, "minute");
+  if (mins < 1) return "Just now";
+  if (mins < 60) return `${mins} min ago`;
+  const hours = dayjs().diff(d, "hour");
+  if (hours < 24) return `${hours} h ago`;
+  if (d.isSame(dayjs().subtract(1, "day"), "day")) return "Yesterday";
+  return d.format("MMM D");
+}
+
+/** A one-line cell that shows its full text in a tooltip only when the text is cut off (#469). */
+function CutText({ text }: { text: string }) {
+  const [el, setEl] = useState<HTMLSpanElement | null>(null);
+  const [cut, setCut] = useState(false);
+  useEffect(() => {
+    if (!el) return;
+    const check = () => setCut(el.scrollWidth > el.clientWidth);
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(check);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [el, text]);
+  const span = <span ref={setEl} style={{ display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: 500 }}>{text}</span>;
+  return cut ? <Tooltip title={text}>{span}</Tooltip> : span;
+}
+
+function LastRun({ m }: { m: Monitor }) {
+  const { token } = theme.useToken();
+  if (!m.lastRunAt) return <span style={{ color: token.colorTextSecondary }}>Not yet</span>;
+  const failed = !!(m.lastFailed || m.lastErrors);
+  return (
+    <Tooltip title={`${failed ? "Failed" : "Passed"} ${dayjs(m.lastRunAt).format("MMM D, YYYY HH:mm")}`}>
+      <span style={{ display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}>
+        {failed ? <XCircle size={14} color={token.colorError} aria-hidden /> : <CheckCircle2 size={14} color={token.colorSuccess} aria-hidden />}
+        <span style={{ width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>{failed ? "Failed, " : "Passed, "}</span>
+        <span style={{ color: token.colorTextSecondary }}>{shortAgo(m.lastRunAt)}</span>
+      </span>
+    </Tooltip>
+  );
+}
+
+/** Columns per layout. Collection hides in middle and compact; compact keeps the switch and moves Run now and Delete into a ⋯ menu. */
+function monitorColumns(
+  layout: MonLayout,
+  a: { open: (m: Monitor) => void; runNow: (m: Monitor) => void; running: (m: Monitor) => boolean; toggle: (m: Monitor) => void; askDelete: (m: Monitor) => void },
+): ColumnsType<Monitor> {
+  // The name is a button that opens the run drawer, so keyboard users reach it (planner ruling on #469, a).
+  const cols: ColumnsType<Monitor> = [
+    {
+      title: "Monitor",
+      ellipsis: true,
+      render: (_, m) => (
+        <button type="button" className="rq-name-btn" onClick={(e) => { e.stopPropagation(); a.open(m); }}>
+          <CutText text={m.name} />
+        </button>
+      ),
+    },
+  ];
+  if (layout === "full") cols.push({ title: "Collection", width: 164, ellipsis: true, dataIndex: "targetName", render: (v: string) => <CutText text={v ?? ""} /> });
+  cols.push(
+    { title: "Schedule", width: 104, render: (_, m) => <span style={{ whiteSpace: "nowrap" }}>{SCHEDULE[m.intervalMin] ?? `Every ${m.intervalMin} min`}</span> },
+    { title: "Last run", width: 120, render: (_, m) => <LastRun m={m} /> },
+    { title: "Next run", width: 116, render: (_, m) => <span style={{ whiteSpace: "nowrap" }}>{m.enabled ? dayjs(m.nextRunAt).format("MMM D, HH:mm") : "Paused"}</span> },
+  );
+  if (layout === "compact") {
+    cols.push({
+      title: <span className="rq-sr-only">Actions</span>,
+      width: 88,
+      align: "right",
+      render: (_, m) => (
+        <Space size={8} onClick={(e) => e.stopPropagation()}>
+          <Switch size="small" aria-label={`Enabled: ${m.name}`} checked={m.enabled} onChange={() => a.toggle(m)} />
+          <Dropdown
+            placement="bottomRight"
+            menu={{
+              items: [
+                { key: "run", label: "Run now", disabled: a.running(m) },
+                { type: "divider" },
+                { key: "delete", label: "Delete…", danger: true },
+              ],
+              onClick: ({ key, domEvent }) => {
+                domEvent.stopPropagation();
+                if (key === "run") a.runNow(m);
+                if (key === "delete") a.askDelete(m);
+              },
+            }}
+          >
+            <Button size="small" type="text" aria-label={`More actions for ${m.name}`} aria-haspopup="menu" icon={<MoreHorizontal size={14} />} />
+          </Dropdown>
+        </Space>
+      ),
+    });
+  } else {
+    cols.push({
+      title: <span className="rq-sr-only">Actions</span>,
+      width: 172,
+      align: "right",
+      render: (_, m) => (
+        <Space size={8} onClick={(e) => e.stopPropagation()}>
+          {/* No running label or spinner (planner ruling on #469, d): disabled only while its own request is in flight. */}
+          <Button size="small" disabled={a.running(m)} onClick={() => a.runNow(m)}>
+            Run now
+          </Button>
+          <Switch size="small" aria-label={`Enabled: ${m.name}`} checked={m.enabled} onChange={() => a.toggle(m)} />
+          <Button size="small" type="text" danger aria-label={`Delete ${m.name}`} icon={<Trash2 size={14} />} onClick={() => a.askDelete(m)} />
+        </Space>
+      ),
+    });
+  }
+  return cols;
+}
+
 /** Collections run on a schedule on the server, with email alerts. */
 export default function Monitors() {
   const { token } = theme.useToken();
@@ -31,6 +171,13 @@ export default function Monitors() {
   const [newCollection, setNewCollection] = useState(false);
   const [open, setOpen] = useState<Monitor | null>(null);
   const [signingIn, setSigningIn] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<Monitor | null>(null);
+  // Layout from the page pane's width (#469): full, middle or compact (see design/proposals/2026-12-08-monitors-narrow.md).
+  // The pane is the padded div itself, whose clientWidth is the pane's full width, so its padding can't feed back into the layout.
+  const paneRef = useRef<HTMLDivElement>(null);
+  const layout = monLayout(useBoxWidth(paneRef));
+  // Compact panes use 24 px side padding, the other layouts 40 px (proposal, Decided 3).
+  const sidePad = layout === "compact" ? 24 : 40;
   const [form] = Form.useForm();
   const refresh = () => qc.invalidateQueries({ queryKey: ["monitors"] });
   const fail = (e: Error) => message.error(e.message);
@@ -67,82 +214,64 @@ export default function Monitors() {
     );
   }
   return (
-    <Layout.Content style={{ overflow: "auto", padding: "28px 40px" }}>
-      <PageHeader
-        title="Monitors"
-        subtitle="Run a collection on a schedule and get an email when a test fails or a request errors"
-        extra={
-          <Button type="primary" onClick={() => setCreating(true)}>
-            New monitor
-          </Button>
-        }
-      />
-      <Table
-        rowKey="id"
-        loading={monitors.isLoading}
-        dataSource={monitors.data ?? []}
-        locale={{ emptyText: <Empty description="No monitors yet" /> }}
-        onRow={(m) => ({ onClick: () => setOpen(m), style: { cursor: "pointer" } })}
-        columns={[
-          { title: "Monitor", ellipsis: true, minWidth: 110, tooltip: (m) => m.name, render: (_, m) => <span style={{ fontWeight: 500 }}>{m.name}</span> },
-          { title: "Collection", dataIndex: "targetName", ellipsis: true, minWidth: 80 },
-          { title: "Schedule", dataIndex: "intervalMin", render: (v: number) => INTERVALS.find((i) => i.value === v)?.label ?? `Every ${v} min` },
-          {
-            title: "Last run", ellipsis: true, minWidth: 110, tooltip: (m) => (m.lastRunAt ? `${m.lastFailed || m.lastErrors ? "Failed" : "Passed"} ${timeAgo(m.lastRunAt)}` : "Not yet"),
-            render: (_, m) =>
-              m.lastRunAt ? (
-                <Space size={6}>
-                  {m.lastFailed || m.lastErrors ? <Tag color="error">Failed</Tag> : <Tag color="success">Passed</Tag>}
-                  <Typography.Text type="secondary">{timeAgo(m.lastRunAt)}</Typography.Text>
-                </Space>
-              ) : (
-                <Typography.Text type="secondary">Not yet</Typography.Text>
-              ),
-          },
-          { title: "Next run", render: (_, m) => (m.enabled ? dayjs(m.nextRunAt).format("MMM D, HH:mm") : "Paused") },
-          {
-            title: "",
-            align: "right",
-            render: (_, m) => (
-              <Space onClick={(e) => e.stopPropagation()}>
-                <Button size="small" loading={runNow.isPending && runNow.variables?.id === m.id} onClick={() => runNow.mutate(m)}>
-                  Run now
-                </Button>
-                <Switch size="small" checked={m.enabled} onChange={() => toggle.mutate(m)} />
-                <Popconfirm title={`Delete ${m.name}?`} okText="Delete" okButtonProps={{ danger: true }} onConfirm={() => remove.mutate(m)}>
-                  <Button size="small" type="text" danger>
-                    Delete
-                  </Button>
-                </Popconfirm>
-              </Space>
-            ),
-          },
-        ]}
-      />
-      <NewCollectionModal open={newCollection} onClose={() => setNewCollection(false)} onCreated={(id) => form.setFieldsValue({ target: id })} />
-      <Modal title="New monitor" open={creating} onCancel={() => setCreating(false)} okText="Create" confirmLoading={create.isPending} onOk={() => form.submit()} destroyOnHidden>
-        <Form form={form} layout="vertical" initialValues={{ intervalMin: 60 }} onFinish={(v) => create.mutate(v)}>
-          <Form.Item name="name" label="Name" rules={[{ required: true }]}>
-            <Input placeholder="Checkout API health" />
-          </Form.Item>
-          <Form.Item name="target" label="Collection" rules={[{ required: true }]}>
-            <Select options={(cols.data ?? []).map((c) => ({ value: c.id, label: c.name }))} emptyAction={{ label: "New collection", onClick: () => setNewCollection(true) }} />
-          </Form.Item>
-          <Form.Item name="environmentId" label="Environment">
-            <Select allowClear options={(envs.data?.items ?? []).filter((e) => !e.isGlobal).map((e) => ({ value: e.id, label: e.name }))} />
-          </Form.Item>
-          <Form.Item name="intervalMin" label="Run">
-            <Select options={INTERVALS} />
-          </Form.Item>
-          <Form.Item name="notify" label="Email on failure" extra="Comma-separated. Needs email set up on the server.">
-            <Input placeholder="oncall@acme.com" />
-          </Form.Item>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-            The monitor runs as you, with your access to this workspace.
-          </Typography.Text>
-        </Form>
-      </Modal>
-      {open && <RunsDrawer monitor={open} onClose={() => setOpen(null)} token={token} />}
+    <Layout.Content style={{ overflow: "auto", padding: 0 }}>
+      <div ref={paneRef} style={{ padding: `28px ${sidePad}px`, minHeight: "100%", boxSizing: "border-box" }}>
+        <PageHeader
+          title="Monitors"
+          subtitle="Run a collection on a schedule and get an email when a test fails or a request errors"
+          extra={
+            <Button type="primary" onClick={() => setCreating(true)}>
+              New monitor
+            </Button>
+          }
+        />
+        {/* The table keeps its layout's minimum width and scrolls sideways inside the pane below it (proposal, column widths). */}
+        <div className="rq-mon-table" style={{ "--rq-mon-min": `${layout === "full" ? 876 : layout === "middle" ? 712 : 628}px` } as CSSProperties}>
+          <Table
+            size="md"
+            fixed
+            rowKey="id"
+            loading={monitors.isLoading}
+            dataSource={monitors.data ?? []}
+            locale={{ emptyText: <Empty description="No monitors yet" /> }}
+            onRow={(m) => ({ onClick: () => setOpen(m), style: { cursor: "pointer" } })}
+            columns={monitorColumns(layout, {
+              open: (m) => setOpen(m),
+              runNow: (m) => runNow.mutate(m),
+              running: (m) => runNow.isPending && runNow.variables?.id === m.id,
+              toggle: (m) => toggle.mutate(m),
+              askDelete: (m) => setPendingDelete(m),
+            })}
+          />
+        </div>
+        <Modal title={pendingDelete ? `Delete ${pendingDelete.name}?` : "Delete"} open={!!pendingDelete} onCancel={() => setPendingDelete(null)} okText="Delete" okButtonProps={{ danger: true }} onOk={() => { if (pendingDelete) remove.mutate(pendingDelete); setPendingDelete(null); }} destroyOnHidden>
+          <Typography.Text type="secondary">The monitor and its run history are removed.</Typography.Text>
+        </Modal>
+        <NewCollectionModal open={newCollection} onClose={() => setNewCollection(false)} onCreated={(id) => form.setFieldsValue({ target: id })} />
+        <Modal title="New monitor" open={creating} onCancel={() => setCreating(false)} okText="Create" confirmLoading={create.isPending} onOk={() => form.submit()} destroyOnHidden>
+          <Form form={form} layout="vertical" initialValues={{ intervalMin: 60 }} onFinish={(v) => create.mutate(v)}>
+            <Form.Item name="name" label="Name" rules={[{ required: true }]}>
+              <Input placeholder="Checkout API health" />
+            </Form.Item>
+            <Form.Item name="target" label="Collection" rules={[{ required: true }]}>
+              <Select options={(cols.data ?? []).map((c) => ({ value: c.id, label: c.name }))} emptyAction={{ label: "New collection", onClick: () => setNewCollection(true) }} />
+            </Form.Item>
+            <Form.Item name="environmentId" label="Environment">
+              <Select allowClear options={(envs.data?.items ?? []).filter((e) => !e.isGlobal).map((e) => ({ value: e.id, label: e.name }))} />
+            </Form.Item>
+            <Form.Item name="intervalMin" label="Run">
+              <Select options={INTERVALS} />
+            </Form.Item>
+            <Form.Item name="notify" label="Email on failure" extra="Comma-separated. Needs email set up on the server.">
+              <Input placeholder="oncall@acme.com" />
+            </Form.Item>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              The monitor runs as you, with your access to this workspace.
+            </Typography.Text>
+          </Form>
+        </Modal>
+        {open && <RunsDrawer monitor={open} onClose={() => setOpen(null)} token={token} />}
+      </div>
     </Layout.Content>
   );
 }
