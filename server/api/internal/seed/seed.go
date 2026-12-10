@@ -29,6 +29,26 @@ const Slug = "fieldline-logistics"
 
 type Syncer func(ctx context.Context, tx pgx.Tx, ws, apiID string, doc *openapi3.T, urlPrefix string) error
 
+// Invite invites emails to the demo workspace as owners, unless they are
+// members of it or invited already; the invite turns into a membership at
+// their first sign-in. It does nothing when the database has no demo. A dev
+// server calls it on every start with REQUARA_DEV_DEMO_INVITES, so people of
+// a second dev realm (dev/fieldline.env) find the demo too, also in a
+// database that was seeded before they were listed.
+func Invite(ctx context.Context, db *pgxpool.Pool, emails []string) error {
+	if len(emails) == 0 {
+		return nil
+	}
+	_, err := db.Exec(ctx, `
+		INSERT INTO invites (workspace_id, email, role)
+		SELECT w.id, lower(e), 'owner' FROM workspaces w, unnest($2::text[]) AS e
+		WHERE w.slug = $1 AND NOT EXISTS (
+			SELECT 1 FROM members m JOIN users u ON u.id = m.user_id
+			WHERE m.workspace_id = w.id AND lower(u.email) = lower(e))
+		ON CONFLICT (workspace_id, email) DO NOTHING`, Slug, emails)
+	return err
+}
+
 // Run seeds the demo workspace unless the database has it. owners (the
 // instance admins' emails) are invited to it as owners, so the people who
 // run a dev server find it after signing in; nobody else joins it.
