@@ -1,6 +1,6 @@
 import { theme, Typography } from "../ui/kit";
 import type { CSSProperties, ReactNode } from "react";
-import { methodColor, shortMethod, statusTone } from "../lib";
+import { methodColor, shortMethod, statusColor } from "../lib";
 
 export const mono: CSSProperties = { fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace" };
 
@@ -14,8 +14,7 @@ export function Method({ method, size = 11, width = 34 }: { method: string; size
 
 export function StatusTag({ status, text }: { status: number; text?: string }) {
   // A dot and the status in its colour: quieter than a boxed badge.
-  const tone = statusTone(status);
-  const color = tone === "success" ? "var(--rq-ok)" : tone === "warning" ? "var(--rq-warn)" : tone === "error" ? "var(--rq-err)" : "var(--rq-dim)";
+  const color = statusColor(status);
   return (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color, fontWeight: 500, fontVariantNumeric: "tabular-nums" }}>
       <Dot color={color} size={7} />
