@@ -652,7 +652,6 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             { type: "separator", key: "s" },
             { key: "code", label: "Code snippet", icon: <Code2 /> },
             { key: "curl", label: "Copy as cURL" },
-            { key: "settings", label: "Request settings" },
             ...(examples.list.length
               ? ([{ type: "separator", key: "s2" }, { type: "label", key: "ex", label: "Examples" }, ...examples.list.map((e) => ({ key: `ex:${e.id}`, label: e.name, end: String(e.status) }))] as const)
               : []),
@@ -663,7 +662,6 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             else if (k === "example") saveExample(result!);
             else if (k === "code") setShowCode(true);
             else if (k === "curl") curl();
-            else if (k === "settings") setTab("settings");
             else if (k.startsWith("ex:")) examples.show(k.slice(3));
           }}
         />
@@ -725,6 +723,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
                 { key: "body", label: "Body" },
                 { key: "auth", label: "Auth" },
                 { key: "scripts", label: "Scripts" },
+                { key: "settings", label: "Settings" },
               ]}
             />
           </div>
