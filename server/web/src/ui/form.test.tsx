@@ -28,7 +28,7 @@ describe("a Select in a Form.Item fills the field, as an Input does", () => {
         </Form.Item>
       </Form>,
     );
-    expect(screen.getByRole("button", { name: "Pick" }).matches(FILL_SELECTOR)).toBe(true);
+    expect(screen.getByRole("button", { name: "Pick one Pick" }).matches(FILL_SELECTOR)).toBe(true);
   });
 
   it("applies in a Form.Item without a name or a Form around it", () => {
@@ -37,7 +37,7 @@ describe("a Select in a Form.Item fills the field, as an Input does", () => {
         <Select placeholder="Pick" options={options} />
       </Form.Item>,
     );
-    expect(screen.getByRole("button", { name: "Pick" }).matches(FILL_SELECTOR)).toBe(true);
+    expect(screen.getByRole("button", { name: "Pick one Pick" }).matches(FILL_SELECTOR)).toBe(true);
   });
 
   it("leaves a Select outside a Form.Item at its own size", () => {
@@ -66,6 +66,6 @@ describe("a Select in a Form.Item fills the field, as an Input does", () => {
         <Select placeholder="Pick" options={options} style={{ width: 150 }} />
       </Form.Item>,
     );
-    expect(screen.getByRole("button", { name: "Pick" }).style.width).toBe("150px");
+    expect(screen.getByRole("button", { name: "Pick one Pick" }).style.width).toBe("150px");
   });
 });

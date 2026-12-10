@@ -271,9 +271,12 @@ function AgentCard({ card }: { card: object }) {
   );
 }
 
-const SCOPES = [
+export const SCOPES = [
   { value: "collections:read", desc: "Read collections and requests" },
   { value: "collections:write", desc: "Create and edit requests" },
+  { value: "environments:read", desc: "Read environments" },
+  { value: "environments:write", desc: "Create and edit environments" },
+  { value: "history:read", desc: "Read History" },
   { value: "runs:write", desc: "Send requests" },
   { value: "metrics:read", desc: "Read history and mock calls" },
   { value: "full access", desc: "Everything you can do" },
@@ -348,7 +351,7 @@ function Keys() {
   );
 }
 
-function CreateKey({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (c: { key: string; apiKey: ApiKey }) => void }) {
+export function CreateKey({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (c: { key: string; apiKey: ApiKey }) => void }) {
   const [form] = Form.useForm();
   const { message } = App.useApp();
   const create = useMutation({

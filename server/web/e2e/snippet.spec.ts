@@ -174,8 +174,7 @@ test("with Encode URL off, the snippet shows the query as written, as it is sent
   await page.getByPlaceholder("X-API-Key").fill("api_key");
   await page.getByPlaceholder("{{api_key}}").fill("k:1/2");
   await page.getByRole("tab", { name: "Query", exact: true }).click();
-  await page.getByRole("button", { name: "More request actions" }).click();
-  await page.getByRole("menuitem", { name: "Request settings" }).click();
+  await openRequestTab(page, "Settings");
   const encode = page.getByText("Encode URL automatically").locator("xpath=../..").getByRole("switch");
   await expect(encode).toHaveAttribute("aria-checked", "true");
   await encode.click();
