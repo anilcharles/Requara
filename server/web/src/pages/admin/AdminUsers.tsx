@@ -69,15 +69,16 @@ export default function AdminUsers() {
                       minWidth: 140,
                       tooltip: (u) => [u.name, u.email].filter(Boolean).join(" · "),
                       render: (_, u) => (
-                        <Space>
-                          <Avatar size="small" style={{ fontSize: 11 }}>
+                        // A plain flex row that can shrink: the text lines take the spare width and end in "…" (#625).
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                          <Avatar size="small" style={{ fontSize: 11, flexShrink: 0 }}>
                             {initials(u.name || u.email)}
                           </Avatar>
-                          <div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
                             <div style={{ fontWeight: 500 }}>{u.name || u.email}</div>
                             <div style={{ fontSize: 12, opacity: 0.6 }}>{u.email}</div>
                           </div>
-                        </Space>
+                        </div>
                       ),
                     },
                     { title: "Signs in with", dataIndex: "provider", render: (id: string) => providerName(id) },
