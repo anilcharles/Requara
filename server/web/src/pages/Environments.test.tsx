@@ -8,8 +8,11 @@ const pane = (loading: boolean, child?: React.ReactNode, hasId = true) =>
 
 describe("environment pane (#413)", () => {
   it("spins only while the list loads", () => {
-    pane(true);
+    const { container, rerender } = pane(true);
+    expect(container.querySelector(".rq-spin")).not.toBeNull();
     expect(screen.queryByText("Environment not found")).toBeNull();
+    rerender(<MemoryRouter><EnvironmentPane loading={false} hasId>{undefined}</EnvironmentPane></MemoryRouter>);
+    expect(container.querySelector(".rq-spin")).toBeNull();
   });
   it("says not found with a link back when the id isn't in the workspace", () => {
     pane(false);

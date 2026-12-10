@@ -250,9 +250,10 @@ function Paragraph({ type, style, children, copyable, ...rest }: TextProps) {
     </p>
   );
 }
-function Link({ style, children, ...rest }: { [k: string]: any }) {
+// #633: .rq-link takes the kit's 2 px focus ring on :focus-visible (ui.css), not the browser's red one.
+function Link({ style, children, className, ...rest }: { [k: string]: any }) {
   return (
-    <a style={{ color: "var(--rq-var)", cursor: "pointer", textDecoration: "none", ...style }} {...rest}>
+    <a className={cx("rq-link", className)} style={{ color: "var(--rq-var)", cursor: "pointer", textDecoration: "none", ...style }} {...rest}>
       {children}
     </a>
   );
@@ -566,10 +567,13 @@ const TAG: Record<string, string> = {
   blue: "var(--rq-accent-text)", processing: "var(--rq-accent-text)", geekblue: "var(--rq-accent-text)", cyan: "var(--rq-m-patch)",
   purple: "var(--rq-m-patch)", default: "",
 };
+// #620: green tags draw their text in --rq-ok-text (AA on the tint in light); the tint stays --rq-ok.
+const TAG_TEXT: Record<string, string> = { green: "var(--rq-ok-text)", success: "var(--rq-ok-text)", lime: "var(--rq-ok-text)" };
 export function Tag({ color, children, style, title }: { [k: string]: any }) {
   const c = color ? (TAG[color] ?? color) : "";
+  const text = color ? (TAG_TEXT[color] ?? c) : "";
   return (
-    <span className="rq-tag" title={title} style={c ? { color: c, background: `color-mix(in srgb, ${c} 13%, transparent)`, ...style } : style}>
+    <span className="rq-tag" title={title} style={c ? { color: text, background: `color-mix(in srgb, ${c} 13%, transparent)`, ...style } : style}>
       {children}
     </span>
   );

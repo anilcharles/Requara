@@ -37,6 +37,7 @@
   --rq-focus: #3d8bff;
   /* status */
   --rq-ok: #4ade80;
+  --rq-ok-text: #4ade80; /* text on an OK tint; = --rq-ok in dark (#620) */
   --rq-warn: #e5a54b;
   --rq-err: #f87171;
   /* soft status tints (row and tag backgrounds) */
@@ -94,6 +95,7 @@
   --rq-accent-text: #1d4ed8;
   --rq-focus: #1d4ed8;
   --rq-ok: #15803d;
+  --rq-ok-text: #166534; /* text on an OK tint: 5.97:1 on the 13% tint, AA (#620, color.md) */
   --rq-warn: #92400e;
   --rq-err: #b91c1c;
   --rq-accent-tag: rgba(29, 78, 216, 0.1);

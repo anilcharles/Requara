@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Prefs } from "../../api";
-import { McpCard } from "./McpCard";
+import { CLI_RELEASES, cliDownloadUrl, McpCard } from "./McpCard";
 
 const api = vi.hoisted(() => ({ patch: vi.fn(), post: vi.fn() }));
 vi.mock("../../api", async (orig) => ({ ...(await orig<typeof import("../../api")>()), patch: api.patch, post: api.post }));
@@ -66,5 +66,26 @@ describe("MCP access card", () => {
     setup({ mcpAccess: true });
     fireEvent.click(screen.getByRole("button", { name: "Copy" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Copy failed" })).toBeTruthy());
+  });
+});
+
+describe("cliDownloadUrl (#407)", () => {
+  const ff = (os: string) => `Mozilla/5.0 (${os}; rv:133.0) Gecko/20100101 Firefox/133.0`;
+  it("links the server's own download for the OS and CPU", () => {
+    expect(cliDownloadUrl(ff("Windows NT 10.0; Win64; x64"))).toBe("/api/downloads/requara-cli-windows-amd64.zip");
+    expect(cliDownloadUrl(ff("X11; Linux x86_64"))).toBe("/api/downloads/requara-cli-linux-amd64.tar.gz");
+    expect(cliDownloadUrl(ff("X11; Linux aarch64"))).toBe("/api/downloads/requara-cli-linux-arm64.tar.gz");
+    // Chromium tells the CPU of a Mac through userAgentData.
+    const chromeMac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+    expect(cliDownloadUrl(chromeMac, "arm")).toBe("/api/downloads/requara-cli-darwin-arm64.tar.gz");
+    expect(cliDownloadUrl(chromeMac, "x86")).toBe("/api/downloads/requara-cli-darwin-amd64.tar.gz");
+  });
+  it("falls back to the server releases when the OS or CPU is unknown", () => {
+    // Firefox and Safari say "Intel Mac OS X" on every Mac, Apple silicon too.
+    expect(cliDownloadUrl(ff("Macintosh; Intel Mac OS X 10.15"))).toBe(CLI_RELEASES);
+    expect(cliDownloadUrl(ff("X11; Linux"))).toBe(CLI_RELEASES);
+    expect(cliDownloadUrl("Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36")).toBe(CLI_RELEASES);
+    expect(cliDownloadUrl("")).toBe(CLI_RELEASES);
+    expect(CLI_RELEASES).toBe("https://github.com/anilcharles/Requara/releases?q=server-v&expanded=true");
   });
 });

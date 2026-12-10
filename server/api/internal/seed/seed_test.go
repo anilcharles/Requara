@@ -214,3 +214,53 @@ func TestRunRollsBackWhenSyncFails(t *testing.T) {
 		t.Errorf("workspaces: %d rows left, want 0", n)
 	}
 }
+
+// Invite adds people to the demo in a database seeded before they were
+// listed, once, and leaves out who is a member already.
+func TestInviteAddsPeopleToTheDemo(t *testing.T) {
+	pool := testdb.Migrated(t)
+	b, _ := baoClient(t)
+	ctx := context.Background()
+	invites := func() string {
+		t.Helper()
+		rows, err := pool.Query(ctx, `SELECT i.email || ':' || i.role FROM invites i JOIN workspaces w ON w.id = i.workspace_id WHERE w.slug = $1 ORDER BY 1`, seed.Slug)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Join(got, ",")
+	}
+
+	// No demo yet: nothing to invite to.
+	if err := seed.Invite(ctx, pool, []string{"dana@fieldline.example"}); err != nil {
+		t.Fatalf("Invite before the demo: %v", err)
+	}
+	if err := seed.Run(ctx, pool, b, "http://requara.test", nil, api.SyncRequests); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if got := invites(); got != "" {
+		t.Errorf("invites after Run with no admins: %q", got)
+	}
+
+	// Sam is a member already; Dana is invited once, however often it runs.
+	if _, err := pool.Exec(ctx, `INSERT INTO users (id, username, email, name) VALUES ('sam', 'sam', 'sam@fieldline.example', 'Sam')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO members (workspace_id, user_id, role) SELECT id, 'sam', 'editor' FROM workspaces WHERE slug = $1`, seed.Slug); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := seed.Invite(ctx, pool, []string{"Dana@Fieldline.example", "SAM@fieldline.example"}); err != nil {
+			t.Fatalf("Invite: %v", err)
+		}
+	}
+	if got := invites(); got != "dana@fieldline.example:owner" {
+		t.Errorf("invites: %q, want only dana as owner", got)
+	}
+	if err := seed.Invite(ctx, pool, nil); err != nil {
+		t.Errorf("Invite with nobody: %v", err)
+	}
+}
