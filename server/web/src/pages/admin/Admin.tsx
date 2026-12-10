@@ -282,6 +282,7 @@ function Tokens() {
         expandable={{ expandedRowRender: (t: AdminToken) => (
           <span>
             Created {timeAgo(t.createdAt)}{t.createdBy ? ` by ${t.createdBy}` : ""}
+            {t.lastUsedAt ? ` · Last used ${timeAgo(t.lastUsedAt)}` : ""}
             {t.expiresAt ? ` · Expires ${dayjs(t.expiresAt).format("MMM D, YYYY")}` : ""}
           </span>
         ) }}
@@ -289,7 +290,7 @@ function Tokens() {
           { title: "Name", dataIndex: "name", ellipsis: true, minWidth: 100 },
           { title: "Token", render: (_, t) => <span style={mono}>{`${t.prefix}…${t.last4}`}</span> },
           { title: "Created", ellipsis: true, minWidth: 100, hideNarrow: true, tooltip: (t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}`, render: (_, t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}` },
-          { title: "Last used", dataIndex: "lastUsedAt", render: (v: string | null) => timeAgo(v) },
+          { title: "Last used", dataIndex: "lastUsedAt", hideBelow900: true, render: (v: string | null) => timeAgo(v) },
           {
             title: "Status",
             // 96 px below 1100 (the pill reads "Expires"), 160 px from 1100 (the pill shows the date) (#594).

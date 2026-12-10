@@ -994,13 +994,13 @@ export const DatePicker = {
 
 // ===== Table =====
 
-export type ColumnType<T> = { title?: ReactNode; dataIndex?: string | string[]; key?: string; width?: number | string; render?: (v: any, r: T, i: number) => ReactNode | { children: ReactNode; props: { colSpan?: number } }; align?: "left" | "right" | "center"; onCell?: (r: T) => any; ellipsis?: boolean; /** Floor for a column without a set width, so it never collapses past readable. */ minWidth?: number; /** Full text shown on hover; ellipsis cells default to their string value. */ tooltip?: (r: T) => string | undefined; /** Stays at the right edge while the table scrolls sideways (#594). */ pin?: "right"; /** Hidden in windows narrower than 1100 px (#594); its value stays reachable in the row. */ hideNarrow?: boolean };
+export type ColumnType<T> = { title?: ReactNode; dataIndex?: string | string[]; key?: string; width?: number | string; render?: (v: any, r: T, i: number) => ReactNode | { children: ReactNode; props: { colSpan?: number } }; align?: "left" | "right" | "center"; onCell?: (r: T) => any; ellipsis?: boolean; /** Floor for a column without a set width, so it never collapses past readable. */ minWidth?: number; /** Full text shown on hover; ellipsis cells default to their string value. */ tooltip?: (r: T) => string | undefined; /** Stays at the right edge while the table scrolls sideways (#594). */ pin?: "right"; /** Hidden in windows narrower than 1100 px (#594); its value stays reachable in the row. */ hideNarrow?: boolean; /** Hidden below 900 px (#594); its value stays reachable in the expanded row. */ hideBelow900?: boolean };
 export type ColumnsType<T> = ColumnType<T>[];
 type TableProps<T> = { columns?: ColumnsType<T>; dataSource?: readonly T[] | T[]; rowKey?: string | ((r: T) => string); loading?: boolean; locale?: { emptyText?: ReactNode }; onRow?: (r: T) => any; pagination?: false | { pageSize?: number; hideOnSinglePage?: boolean }; size?: string; showHeader?: boolean; /** Opt-in fixed layout: columns keep their set widths whatever the data. */ fixed?: boolean; expandable?: { expandedRowRender: (r: T) => ReactNode; rowExpandable?: (r: T) => boolean }; style?: CSSProperties };
 // size: "md" is the spec table (design/system.md 5.5: 32 px header and rows). "small" is 36 px rows;
 // anything else, including Ant's old "middle", keeps the 44 px rows.
 // Column classes for the pinned action column and the narrow-window hide (#594).
-const colClass = (c: { pin?: "right"; hideNarrow?: boolean }) => cx(c.pin === "right" && "rq-col-pin-right", c.hideNarrow && "rq-col-narrow-hide") || undefined;
+const colClass = (c: { pin?: "right"; hideNarrow?: boolean; hideBelow900?: boolean }) => cx(c.pin === "right" && "rq-col-pin-right", c.hideNarrow && "rq-col-narrow-hide", c.hideBelow900 && "rq-col-hide-900") || undefined;
 
 export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", loading, locale, onRow, pagination, size, showHeader = true, fixed, expandable, style }: TableProps<T>) {
   const cols = columns;
