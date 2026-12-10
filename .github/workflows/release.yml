@@ -248,9 +248,11 @@ jobs:
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" requara-cli-checksums.txt --clobber
 
   # ---------- desktop: installers on the release ----------
-  # The desktop matrix. Apple silicon is on macos-latest (arm64): macos-14 is retired
-  # and macos-15 had no capacity (#734, #736). A run by hand can name one installer with
-  # `only` to rebuild just that file; a push, or an empty `only`, builds all four.
+  # The desktop matrix. GitHub's arm64 macOS runners never got a job (no capacity for
+  # this repo, #738), so Apple silicon is cross-compiled on macos-15-intel with the
+  # aarch64-apple-darwin target. The `target` field names that triple; empty means the
+  # host build. A run by hand can name one installer with `only` to rebuild just that
+  # file; a push, or an empty `only`, builds all four.
   desktop-plan:
     needs: release-please
     if: needs.release-please.outputs.desktop == 'true'
@@ -263,7 +265,7 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
         run: |
-          all='[{"runner":"macos-latest","name":"macOS (Apple silicon)","key":"macos-arm64"},{"runner":"macos-15-intel","name":"macOS (Intel)","key":"macos-intel"},{"runner":"windows-latest","name":"Windows","key":"windows"},{"runner":"ubuntu-22.04","name":"Linux","key":"linux"}]'
+          all='[{"runner":"macos-15-intel","name":"macOS (Apple silicon)","key":"macos-arm64","target":"aarch64-apple-darwin"},{"runner":"macos-15-intel","name":"macOS (Intel)","key":"macos-intel","target":""},{"runner":"windows-latest","name":"Windows","key":"windows","target":""},{"runner":"ubuntu-22.04","name":"Linux","key":"linux","target":""}]'
           case "$ONLY" in
             "") matrix="$all" ;;
             macos-arm64|macos-intel|windows|linux)
@@ -288,7 +290,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { ref: "${{ needs.release-please.outputs.desktop_tag }}" }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with: { toolchain: stable }
+        with: { toolchain: stable, targets: "${{ matrix.target }}" }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: { workspaces: desktop }
       - name: Linux libraries for GPUI and the keychain
@@ -313,7 +315,27 @@ jobs:
       # so the bundle verifies and macOS says "could not verify", not
       # "damaged". Developer ID signing and notarization (and Windows signing)
       # will replace it: they need the owner's Apple and signing secrets.
-      - run: cargo packager --release
+      # Apple silicon, cross-compiled on the Intel runner: the target is passed to
+      # cargo (CARGO_BUILD_TARGET runs before-packaging-command's cargo build for it)
+      # and to cargo-packager, which then finds the arm64 binary.
+      - name: Package (cross-compiled Apple silicon)
+        if: matrix.target != ''
+        env:
+          CARGO_BUILD_TARGET: ${{ matrix.target }}
+        run: cargo packager --release --target "$CARGO_BUILD_TARGET" --out-dir target/packages
+      - name: Package
+        if: matrix.target == ''
+        run: cargo packager --release
+      # The arm64 installer must really be arm64: fail the job otherwise.
+      - name: Check the Apple-silicon app is arm64
+        if: matrix.target != ''
+        run: |
+          set -euo pipefail
+          bin="$(find target/packages -path '*Requara.app/Contents/MacOS/*' -type f -perm -u+x | head -n1)"
+          test -n "$bin"
+          archs="$(lipo -archs "$bin")"
+          echo "$bin: $archs"
+          [ "$archs" = "arm64" ] || { echo "::error::app binary is $archs, not arm64"; exit 1; }
       # TEMPORARY (#537): the macOS .dmg gets a note next to Requara.app saying how to
       # open an app that isn't signed with a Developer ID. Remove this step, the note
       # file and the notes step below once Developer ID signing and notarization exist.
