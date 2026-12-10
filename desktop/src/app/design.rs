@@ -14,7 +14,8 @@ const DESIGN_METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 struct FieldRow {
     name: Entity<InputState>,
-    description: Entity<InputState>,
+    /// Wraps long text inside its column, growing up to eight lines.
+    description: Entity<TextareaState>,
     /// "a, b, c" when the field is an enum.
     options: Entity<InputState>,
     kind: String,
@@ -167,7 +168,21 @@ fn field_row(
     let options = f.options.clone().unwrap_or_default();
     FieldRow {
         name: design_input("name", &f.name, subs, window, cx),
-        description: design_input("Description", &f.description, subs, window, cx),
+        description: {
+            let value = f.description.clone();
+            let e = cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .auto_grow(1, 8)
+                    .placeholder("Description")
+                    .default_value(value)
+            });
+            subs.push(cx.subscribe(&e, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.design_touched(cx);
+                }
+            }));
+            e
+        },
         options: design_input("value, other", &options.join(", "), subs, window, cx),
         kind: if f.kind.is_empty() {
             "string".into()
@@ -845,11 +860,8 @@ impl RequaraApp {
             } else {
                 f.kind.clone()
             };
-            let type_color: Hsla = if f.kind == "object" {
-                rgb(tok().accent_text).into()
-            } else {
-                rgb(tok().accent_hover).into()
-            };
+            // Type labels are text: accent_text in both themes (accent_hover is for fills).
+            let type_color: Hsla = rgb(tok().accent_text).into();
             h_flex()
                 .px_4()
                 .py_1p5()
@@ -952,8 +964,7 @@ impl RequaraApp {
                         .flex_1()
                         .min_w(px(110.))
                         .child(
-                            Input::new(&f.description)
-                                .small()
+                            Textarea::new(&f.description)
                                 .appearance(false)
                                 .disabled(!can_edit),
                         )

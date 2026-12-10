@@ -6143,11 +6143,12 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "requara-desktop"
-version = "0.1.6-beta.3"
+version = "0.1.6-beta.4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "dirs 7.0.0",
+ "futures",
  "gpui-kit",
  "image",
  "jiff",
@@ -6163,6 +6164,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "tokio",
  "url",
 ]
 

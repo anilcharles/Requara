@@ -282,6 +282,9 @@ function Link({ style, children, className, ...rest }: { [k: string]: any }) {
 }
 export const Typography = { Text, Title, Paragraph, Link };
 
+// The spec token `title-page` (design/typography.md): 20 / 26, 600, tracking -0.4. Pages opt in with it.
+export const titlePage: CSSProperties = { fontSize: 20, lineHeight: "26px", fontWeight: 600, letterSpacing: -0.4 };
+
 // ===== Layout =====
 
 const Div = ({ style, children, className, ...rest }: { [k: string]: any }) => (
