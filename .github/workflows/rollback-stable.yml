@@ -27,7 +27,7 @@ concurrency:
 
 jobs:
   rollback:
-    runs-on: [self-hosted, speklo]
+    runs-on: ubuntu-24.04
     environment: production
     permissions:
       contents: write
@@ -85,7 +85,7 @@ jobs:
   # "production" like the rollback itself.
   pages:
     needs: rollback
-    runs-on: [self-hosted, speklo]
+    runs-on: ubuntu-24.04
     environment: production
     permissions:
       actions: write # gh workflow run pages.yml

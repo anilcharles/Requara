@@ -430,6 +430,14 @@ impl RequaraApp {
                                 _ => rgb(tok().text_muted),
                             }
                             .into();
+                            // Like the web: Published in the main text colour,
+                            // Draft and Deprecated in the secondary one.
+                            let status_text: Hsla = if a.status == "published" {
+                                rgb(tok().text)
+                            } else {
+                                rgb(tok().dim)
+                            }
+                            .into();
                             let api_id = a.id.clone();
                             let mut status = a.status.clone();
                             if let Some(f) = status.get_mut(0..1) {
@@ -494,7 +502,7 @@ impl RequaraApp {
                                         .gap_2()
                                         .text_sm()
                                         .child(dot(status_color, 6.))
-                                        .child(status),
+                                        .child(div().text_color(status_text).child(status)),
                                 )
                                 .child(num(96.).child(a.endpoints.to_string()))
                                 .child(if a.calls_24h > 0 {
