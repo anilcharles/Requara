@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.1.6-beta.4](https://github.com/anilcharles/Requara/compare/desktop-v0.1.6-beta.3...desktop-v0.1.6-beta.4) (2026-12-10)
+
+
+### Features
+
+* **desktop:** console layout and controls match the web ([#617](https://github.com/anilcharles/Requara/issues/617)) ([511f68a](https://github.com/anilcharles/Requara/commit/511f68aeb21463359780af8c5878b8c3a119f056))
+
+
+### Bug Fixes
+
+* **brand:** the logo dot is the accent blue [#3](https://github.com/anilcharles/Requara/issues/3)D8BFF, not indigo ([#713](https://github.com/anilcharles/Requara/issues/713)) ([82118a7](https://github.com/anilcharles/Requara/commit/82118a75c90b3762ca8508173b5b916bde7b61ff))
+* **desktop:** a cURL import keeps a {{variable}} URL as written ([#686](https://github.com/anilcharles/Requara/issues/686)) ([8ae2417](https://github.com/anilcharles/Requara/commit/8ae24170d371db303ba74fbef3f9db1b57d6d20c)), closes [#570](https://github.com/anilcharles/Requara/issues/570)
+* **desktop:** accent_soft is the web's translucent accent tint ([#654](https://github.com/anilcharles/Requara/issues/654)) ([7538da2](https://github.com/anilcharles/Requara/commit/7538da226098c641b1917b2ed9f15f00a0203a96)), closes [#490](https://github.com/anilcharles/Requara/issues/490)
+* **desktop:** APIs list and design page layout no longer cut or touch text ([#485](https://github.com/anilcharles/Requara/issues/485)) ([#716](https://github.com/anilcharles/Requara/issues/716)) ([ba68b75](https://github.com/anilcharles/Requara/commit/ba68b75bb19ebff3dfedcf90b71d2e415dd7f627))
+* **desktop:** APIs list status text matches the web ([#655](https://github.com/anilcharles/Requara/issues/655)) ([c221122](https://github.com/anilcharles/Requara/commit/c2211223f9367358ad54b40a7fe3ea65be010298)), closes [#483](https://github.com/anilcharles/Requara/issues/483)
+* **desktop:** changed-item glyph and 'required' label use design tokens ([#639](https://github.com/anilcharles/Requara/issues/639)) ([52bcf13](https://github.com/anilcharles/Requara/commit/52bcf133dadc82b9aa367ad5728e2752570e167e)), closes [#504](https://github.com/anilcharles/Requara/issues/504)
+* **desktop:** console error badge uses the accent like the web (Closes [#516](https://github.com/anilcharles/Requara/issues/516)) ([#614](https://github.com/anilcharles/Requara/issues/614)) ([9a56183](https://github.com/anilcharles/Requara/commit/9a5618346e640c3db51c8a7cb8cc87915acb088e))
+* **desktop:** Discard on the unsaved-changes strip has a readable label ([#669](https://github.com/anilcharles/Requara/issues/669)) ([963db77](https://github.com/anilcharles/Requara/commit/963db777472dbc81e830ee2e2c05449b93640554)), closes [#626](https://github.com/anilcharles/Requara/issues/626)
+* **desktop:** docs code panel follows the theme with tokens, not fixed greys ([#518](https://github.com/anilcharles/Requara/issues/518)) ([#695](https://github.com/anilcharles/Requara/issues/695)) ([6968347](https://github.com/anilcharles/Requara/commit/6968347b4dc4ae603169e2028ac546c0b4f74243))
+* **desktop:** Duplicate on a request copies its unsaved edits ([#632](https://github.com/anilcharles/Requara/issues/632)) ([6f4f578](https://github.com/anilcharles/Requara/commit/6f4f578c5e1d9880542ad7537cfbcb6427984f11)), closes [#583](https://github.com/anilcharles/Requara/issues/583)
+* **desktop:** every row of the workspace switcher takes the keyboard ([#681](https://github.com/anilcharles/Requara/issues/681)) ([e700c7a](https://github.com/anilcharles/Requara/commit/e700c7a884ca0c0f1dfc338bb3b325c2d484ad6b)), closes [#611](https://github.com/anilcharles/Requara/issues/611)
+* **desktop:** name the local workspace "This computer" ([#612](https://github.com/anilcharles/Requara/issues/612)) ([554051d](https://github.com/anilcharles/Requara/commit/554051db572d4446fcd4c35499062c78f7c91937))
+* **desktop:** primary buttons use weight 600 like the web ([#651](https://github.com/anilcharles/Requara/issues/651)) ([7b0158a](https://github.com/anilcharles/Requara/commit/7b0158a61bfe0c4f92eb12bbe594f6e1d4681263)), closes [#492](https://github.com/anilcharles/Requara/issues/492)
+* **desktop:** selected docs tab and field type labels use the text accent ([#486](https://github.com/anilcharles/Requara/issues/486)) ([#685](https://github.com/anilcharles/Requara/issues/685)) ([bd0d2f7](https://github.com/anilcharles/Requara/commit/bd0d2f77c80b749b1e3a2242d327886bab6ef982))
+* **desktop:** sign the macOS app ad hoc before the dmg is made ([#637](https://github.com/anilcharles/Requara/issues/637)) ([762a573](https://github.com/anilcharles/Requara/commit/762a5736873321767f6dc68cc1d6ae6de4f201ae)), closes [#536](https://github.com/anilcharles/Requara/issues/536)
+* **desktop:** signed-out secret variables match the server when left empty ([#647](https://github.com/anilcharles/Requara/issues/647)) ([ff23ef6](https://github.com/anilcharles/Requara/commit/ff23ef69ee8a8e97858ec5221f07ffc6269463ec)), closes [#581](https://github.com/anilcharles/Requara/issues/581)
+* **desktop:** style-guide tag names errors and warnings separately ([#517](https://github.com/anilcharles/Requara/issues/517)) ([#683](https://github.com/anilcharles/Requara/issues/683)) ([d0645bf](https://github.com/anilcharles/Requara/commit/d0645bf3cfef253e2176ba5b8699c2da3f834397))
+* **desktop:** the import summary says which folders were flattened ([#687](https://github.com/anilcharles/Requara/issues/687)) ([4e239d7](https://github.com/anilcharles/Requara/commit/4e239d7681f6a546cf708b926490bf525d17c63d)), closes [#564](https://github.com/anilcharles/Requara/issues/564)
+* **desktop:** the red close button asks about unsaved edits, as Cmd+Q does ([#641](https://github.com/anilcharles/Requara/issues/641)) ([c2f807b](https://github.com/anilcharles/Requara/commit/c2f807be5118a27600969db470c6bb1ffe12ae93)), closes [#568](https://github.com/anilcharles/Requara/issues/568)
+* **web:** name the code font JetBrains Mono and list it once ([#646](https://github.com/anilcharles/Requara/issues/646)) ([12aa66f](https://github.com/anilcharles/Requara/commit/12aa66f0ff020f809fa8f7272e221471dc233a69))
+
 ## [0.1.6-beta.3](https://github.com/anilcharles/Requara/compare/desktop-v0.1.6-beta.2...desktop-v0.1.6-beta.3) (2026-12-09)
 
 
