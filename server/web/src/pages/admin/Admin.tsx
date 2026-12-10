@@ -278,25 +278,46 @@ function Tokens() {
         rowKey="id"
         loading={tokens.isLoading}
         dataSource={tokens.data ?? []}
+        fixed
+        expandable={{ expandedRowRender: (t: AdminToken) => (
+          <span>
+            Created {timeAgo(t.createdAt)}{t.createdBy ? ` by ${t.createdBy}` : ""}
+            {t.lastUsedAt ? ` · Last used ${timeAgo(t.lastUsedAt)}` : ""}
+            {t.expiresAt ? ` · Expires ${dayjs(t.expiresAt).format("MMM D, YYYY")}` : ""}
+          </span>
+        ) }}
         columns={[
           { title: "Name", dataIndex: "name", ellipsis: true, minWidth: 100 },
           { title: "Token", render: (_, t) => <span style={mono}>{`${t.prefix}…${t.last4}`}</span> },
-          { title: "Created", ellipsis: true, minWidth: 100, tooltip: (t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}`, render: (_, t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}` },
-          { title: "Last used", dataIndex: "lastUsedAt", render: (v: string | null) => timeAgo(v) },
+          { title: "Created", ellipsis: true, minWidth: 100, hideNarrow: true, tooltip: (t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}`, render: (_, t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}` },
+          { title: "Last used", dataIndex: "lastUsedAt", hideBelow900: true, render: (v: string | null) => timeAgo(v) },
           {
             title: "Status",
+            // 96 px below 1100 (the pill reads "Expires"), 160 px from 1100 (the pill shows the date) (#594).
+            width: "var(--rq-tokens-status-w)",
             render: (_, t) =>
               t.revokedAt ? (
                 <Tag>Revoked</Tag>
               ) : t.expiresAt && dayjs(t.expiresAt).isBefore(dayjs()) ? (
                 <Tag>Expired</Tag>
               ) : (
-                <Tag color="success">{t.expiresAt ? `Expires ${dayjs(t.expiresAt).format("MMM D, YYYY")}` : "No expiry"}</Tag>
+                <Tag color="success" style={{ display: "block", maxWidth: "100%", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {t.expiresAt ? (
+                    <>
+                      <span className="rq-col-narrow-hide">{`Expires ${dayjs(t.expiresAt).format("MMM D, YYYY")}`}</span>
+                      <span className="rq-col-narrow-show">Expires</span>
+                    </>
+                  ) : (
+                    "No expiry"
+                  )}
+                </Tag>
               ),
           },
           {
             title: "",
             align: "right",
+            width: 84,
+            pin: "right",
             render: (_, t) =>
               !t.revokedAt && (
                 <Popconfirm title={`Revoke ${t.name}?`} description="Anything using it stops working right away." okText="Revoke" okButtonProps={{ danger: true }} onConfirm={() => revoke.mutate(t.id)}>
