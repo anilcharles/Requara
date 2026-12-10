@@ -3,7 +3,8 @@ name: CI
 # Every job runs on a GitHub-hosted runner. Nothing here runs on a machine of ours.
 #
 # Pull requests run only quick checks (seconds to about a minute):
-#   Secret scan, Lint (gofmt, go vet, web type-check, cargo fmt).
+#   Secret scan; Server API (Go): gofmt, go vet; Server web UI (React): type-check;
+#   Desktop (macOS): cargo fmt; Dependency vulnerabilities: govulncheck, npm audit.
 # Pushes to main also build the server's Docker image. The release itself
 # (images, desktop installers, CLI) is built by release.yml.
 #
@@ -58,8 +59,52 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
-  lint:
-    name: Lint
+  # The quick checks. Their names are the ones the rules for main require, so
+  # they keep the names of the jobs they replace; each now lints only.
+  api:
+    name: Server API (Go)
+    timeout-minutes: 10
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: server/api } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/api/go.mod
+          cache-dependency-path: server/api/go.sum
+      - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - run: go vet ./...
+
+  web:
+    name: Server web UI (React)
+    timeout-minutes: 10
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: server/web } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+
+  # Formatting only, so it runs on Linux; the name is the one the rules require.
+  desktop:
+    name: Desktop (macOS)
+    timeout-minutes: 10
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: cargo fmt --check
+
+  vulnerabilities:
+    name: Dependency vulnerabilities
     timeout-minutes: 10
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
@@ -69,29 +114,17 @@ jobs:
         with:
           go-version-file: server/api/go.mod
           cache-dependency-path: server/api/go.sum
-      - name: Go (gofmt, go vet)
+      - name: Go (govulncheck)
         working-directory: server/api
-        run: |
-          test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
-          go vet ./...
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: server/web/package-lock.json
-      - name: Web (type-check)
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - name: Web (npm audit)
         working-directory: server/web
-        run: |
-          npm ci --no-audit --no-fund
-          npm run typecheck
-      - name: Desktop (cargo fmt)
-        working-directory: desktop
-        run: cargo fmt --check
+        run: npm audit --audit-level=moderate
 
   image:
     name: Docker image
     timeout-minutes: 30
-    needs: [secrets, lint]
+    needs: [secrets, api, web, desktop, vulnerabilities]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
@@ -110,7 +143,7 @@ jobs:
   image-required:
     name: Docker image (${{ matrix.part }})
     timeout-minutes: 5
-    needs: [secrets, lint, image]
+    needs: [secrets, api, web, desktop, vulnerabilities, image]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     strategy:
@@ -122,11 +155,14 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           SECRETS: ${{ needs.secrets.result }}
-          LINT: ${{ needs.lint.result }}
+          API: ${{ needs.api.result }}
+          WEB: ${{ needs.web.result }}
+          DESKTOP: ${{ needs.desktop.result }}
+          VULNERABILITIES: ${{ needs.vulnerabilities.result }}
           IMAGE: ${{ needs.image.result }}
         run: |
-          echo "event=$EVENT secrets=$SECRETS lint=$LINT image=$IMAGE"
+          echo "event=$EVENT secrets=$SECRETS api=$API web=$WEB desktop=$DESKTOP vulnerabilities=$VULNERABILITIES image=$IMAGE"
           [ "$SECRETS" = success ] || { echo "Secret scan: $SECRETS"; exit 1; }
-          [ "$LINT" = success ] || { echo "Lint: $LINT"; exit 1; }
+          for r in "$API" "$WEB" "$DESKTOP" "$VULNERABILITIES"; do [ "$r" = success ] || { echo "A quick check: $r"; exit 1; }; done
           if [ "$EVENT" = pull_request ]; then exit 0; fi
           [ "$IMAGE" = success ] || { echo "Docker image: $IMAGE"; exit 1; }
