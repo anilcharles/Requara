@@ -42,6 +42,11 @@ type Config struct {
 	Admins       []string
 	AdminSources []AdminSource
 
+	// DemoInvites: lower-cased emails from REQUARA_DEV_DEMO_INVITES. A dev
+	// server (REQUARA_ENV=dev) invites them to the demo workspace as owners on
+	// every start, unless they are members already (dev/fieldline.env).
+	DemoInvites []string
+
 	AuditRetentionDays int // 0 = keep forever
 
 	// Backup before migrating an older schema: REQUARA_BACKUP_METHOD
@@ -95,6 +100,9 @@ func Load(ctx context.Context) (*Config, *bao.Client, error) {
 		return nil, nil, err
 	}
 	c.BackupKeep = keep
+	for _, e := range list(os.Getenv("REQUARA_DEV_DEMO_INVITES")) {
+		c.DemoInvites = append(c.DemoInvites, strings.ToLower(e))
+	}
 	// REQUARA_SSO_DOMAINS is the older name.
 	for _, d := range list(env("REQUARA_ALLOWED_DOMAINS", env("REQUARA_SSO_DOMAINS", "*"))) {
 		c.AllowedDomains = append(c.AllowedDomains, strings.ToLower(d))

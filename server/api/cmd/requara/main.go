@@ -75,6 +75,9 @@ func run() error {
 		if err := seed.Run(ctx, pool, baoClient, cfg.PublicURL, cfg.Admins, api.SyncRequests); err != nil {
 			return err
 		}
+		if err := seed.Invite(ctx, pool, cfg.DemoInvites); err != nil {
+			return err
+		}
 	}
 
 	app := api.New(cfg, pool, baoClient, signin, s3, jobClient)
