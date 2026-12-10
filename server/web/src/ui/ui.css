@@ -327,6 +327,8 @@ a { color: var(--rq-var); }
 /* Read-only (the readonly attribute, not disabled): full opacity, no border colour, the value in --rq-dim. */
 .rq-affix--readonly { border-color: transparent; background: var(--rq-raise); }
 .rq-affix--readonly:hover { border-color: transparent; }
+/* The error caption under a Settings field (#547, #578): the kit error colour, 12 / 16. */
+.rq-set-error { margin-top: 4px; font-size: 12px; line-height: 16px; color: var(--rq-err); }
 .rq-affix--readonly input { color: var(--rq-dim); cursor: text; }
 .rq-affix--bare, .rq-affix--bare:hover { border-color: transparent; background: transparent; padding: 0; }
 .rq-affix--bare:focus-within { border-color: transparent; }
