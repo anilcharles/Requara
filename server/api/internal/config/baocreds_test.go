@@ -172,8 +172,8 @@ func TestGitMainCheckoutFromAWorktree(t *testing.T) {
 	if !strings.Contains(err.Error(), "bao-bootstrap.sh") {
 		t.Fatalf("error %q doesn't say how to get a secret id", err)
 	}
-	writeCred(t, filepath.Join(wt, "server", "api", "..", "..", ".dev"), devRoleIDFile, "wt-role")
-	writeCred(t, filepath.Join(wt, "server", "api", "..", "..", ".dev"), devSecretIDFile, "wt-secret")
+	writeCred(t, filepath.Join(wt, ".dev"), devRoleIDFile, "wt-role")
+	writeCred(t, filepath.Join(wt, ".dev"), devSecretIDFile, "wt-secret")
 	role, secret, err = baoCredentials()
 	if err != nil || role != "wt-role" || secret != "wt-secret" {
 		t.Fatalf("with the worktree's own files: %q, %q, %v", role, secret, err)
