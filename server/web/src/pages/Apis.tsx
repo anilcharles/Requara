@@ -91,8 +91,13 @@ export default function Apis() {
           </div>
           <div style={{ fontSize: 13, color: token.colorTextTertiary }}>{a.description}</div>
           {stacked && (
-            <div style={{ fontSize: 12, color: token.colorTextSecondary, marginTop: 2 }}>
-              {a.version} · {a.status[0].toUpperCase() + a.status.slice(1)} · {timeAgo(a.updatedAt)}
+            <div style={{ fontSize: 12, color: token.colorTextSecondary, marginTop: 2, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span>{a.version}</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Dot color={statusDot[a.status]} />
+                {a.status[0].toUpperCase() + a.status.slice(1)}
+              </span>
+              <span>{timeAgo(a.updatedAt)}</span>
             </div>
           )}
         </div>
