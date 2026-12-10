@@ -66,5 +66,7 @@ const STATUS_TONE_COLOR: Record<StatusTone, string> = {
   error: "var(--rq-err)",
 };
 export const statusColor = (status: number) => STATUS_TONE_COLOR[statusTone(status)];
+// Text in the status colour. A 2xx text uses --rq-ok-text (AA on a hovered row in light, #672); the dot keeps statusColor.
+export const statusTextColor = (status: number) => (statusTone(status) === "success" ? "var(--rq-ok-text)" : statusColor(status));
 
 export const pluralize = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;
