@@ -209,23 +209,15 @@ pub fn lnum(dark: bool) -> Hsla {
     }
 }
 
-/// The tint behind accent-coloured text (`--rq-accent-soft`): the update row
-/// and the new-version chip.
-pub fn accent_soft(dark: bool) -> Hsla {
-    if dark {
-        rgba(0x3D8BFF24).into() // 14%
-    } else {
-        rgba(0x1D4ED81A).into() // 10%
-    }
+/// The tint behind accent-coloured text and on drop zones
+/// (`--rq-accent-soft`): `#3D8BFF` at 14% in both themes, as on the web.
+pub fn accent_soft(_dark: bool) -> Hsla {
+    rgba(0x3D8BFF24).into()
 }
 
-/// `accent_soft` under the pointer.
-pub fn accent_soft_hover(dark: bool) -> Hsla {
-    if dark {
-        rgba(0x3D8BFF38).into() // 22%
-    } else {
-        rgba(0x1D4ED829).into() // 16%
-    }
+/// `accent_soft` under the pointer: the same accent at 22%.
+pub fn accent_soft_hover(_dark: bool) -> Hsla {
+    rgba(0x3D8BFF38).into()
 }
 
 /// The error tint: `err` at 9% in dark, 6% in light.

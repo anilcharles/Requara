@@ -1,0 +1,103 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { Form, Input, InputNumber } from "./kit";
+import css from "./ui.css?raw";
+
+// #644: the affix field (Input, InputNumber) follows the approved field style. jsdom has no layout,
+// so these tests read the CSS rules and the markup; the pixels are checked in a browser.
+function rule(selector: string) {
+  const at = css.indexOf(`${selector} {`);
+  return at < 0 ? "" : css.slice(at, css.indexOf("}", at));
+}
+
+describe("affix field style", () => {
+  it("is 28 px tall with the 8 px radius and the control line border", () => {
+    const r = rule(".rq-affix");
+    expect(r).toContain("height: 28px");
+    expect(r).toContain("border-radius: 8px");
+    expect(r).toContain("border: 1px solid var(--rq-control-line)");
+  });
+
+  it("shows a 2 px focus outline at 2 px offset, raised above an addon, with no transition, on focus-within", () => {
+    const r = rule(".rq-affix:focus-within");
+    expect(r).toContain("outline: 2px solid var(--rq-focus)");
+    expect(r).toContain("outline-offset: 2px");
+    expect(r).toContain("z-index: 1");
+    expect(r).toContain("transition: none");
+  });
+
+  it("changes the border to --rq-dim on hover", () => {
+    expect(rule(".rq-affix:hover")).toContain("border-color: var(--rq-dim)");
+  });
+
+  it("keeps the read-only field border transparent and its text in --rq-dim", () => {
+    expect(rule(".rq-affix--readonly")).toContain("border-color: transparent");
+    expect(rule(".rq-affix--readonly:hover")).toContain("border-color: transparent");
+    expect(rule(".rq-affix--readonly input")).toContain("color: var(--rq-dim)");
+  });
+});
+
+describe("affix markup", () => {
+  it("draws InputNumber's suffix inside the field, not as an addon", () => {
+    const { container } = render(<InputNumber suffix="ms" aria-label="Latency" />);
+    const affix = container.querySelector(".rq-affix");
+    expect(affix?.textContent).toContain("ms");
+    expect(container.querySelector(".rq-addon")).toBeNull();
+  });
+
+  it("keeps addonAfter working for existing callers", () => {
+    const { container } = render(<InputNumber addonAfter="ms" aria-label="Latency" />);
+    expect(container.querySelector(".rq-addon")?.textContent).toBe("ms");
+  });
+
+  it("uses the readonly attribute, not disabled, for a read-only field", () => {
+    const { container } = render(
+      <>
+        <Input readOnly aria-label="Host" defaultValue="a" />
+        <InputNumber readOnly value={5} />
+      </>,
+    );
+    const inputs = container.querySelectorAll<HTMLInputElement>(".rq-affix input");
+    expect(inputs.length).toBe(2);
+    for (const el of inputs) {
+      expect(el.hasAttribute("readonly")).toBe(true);
+      expect(el.disabled).toBe(false);
+      expect(el.closest(".rq-affix")?.classList.contains("rq-affix--readonly")).toBe(true);
+    }
+  });
+
+  it("sets aria-invalid on an error field and not otherwise", () => {
+    render(
+      <>
+        <Input aria-label="Bad" status="error" />
+        <Input aria-label="Fine" />
+      </>,
+    );
+    expect(screen.getByLabelText("Bad").getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByLabelText("Fine").hasAttribute("aria-invalid")).toBe(false);
+  });
+
+  it("links a failed Form.Item's caption to its control with aria-describedby", async () => {
+    function Probe() {
+      const [form] = Form.useForm();
+      return (
+        <Form form={form}>
+          <Form.Item name="lat" label="Added latency" rules={[{ required: true, message: "Enter a value" }]}>
+            <InputNumber />
+          </Form.Item>
+          <button type="button" onClick={() => form.validateFields().catch(() => {})}>Send</button>
+        </Form>
+      );
+    }
+    render(<Probe />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    });
+    const caption = screen.getByText("Enter a value");
+    // the label reads "Added latency·" (required mark), so match it loosely
+    const input = screen.getByLabelText("Added latency", { exact: false });
+    expect(input.getAttribute("aria-invalid")).toBe("true");
+    expect(input.getAttribute("aria-describedby")).toContain(caption.id);
+    expect(caption.id).not.toBe("");
+  });
+});

@@ -64,7 +64,10 @@ actions!(
         ZoomReset,
         CheckForUpdates,
         OpenSettings,
-        Quit
+        Quit,
+        WsMenuNext,
+        WsMenuPrev,
+        CancelSend
     ]
 );
 
@@ -142,6 +145,22 @@ pub fn init_zoom(cx: &mut App) {
 struct MainApp(WeakEntity<RequaraApp>);
 impl Global for MainApp {}
 
+/// The window's red close button (#568): the same path as ⌘Q. The window
+/// never closes by itself: once nothing is left to decide, the quit ends
+/// the app; with a team tab to decide, the unsaved-changes strip shows.
+pub fn on_close_request(cx: &mut App) -> bool {
+    if crate::writes::returning() {
+        return false;
+    }
+    match cx.try_global::<MainApp>().and_then(|m| m.0.upgrade()) {
+        Some(app) => {
+            app.update(cx, |app, cx| app.quit(cx));
+            false
+        }
+        None => true,
+    }
+}
+
 /// Quit: through the window's save-or-ask path ([`RequaraApp::quit`]), never
 /// straight out. Not while Return to stable runs: it restarts the app itself.
 fn on_quit(cx: &mut App) {
@@ -155,6 +174,12 @@ fn on_quit(cx: &mut App) {
 }
 
 pub fn bind_keys(cx: &mut App) {
+    // Tab inside the workspace switcher cycles its rows (the window's own Tab
+    // would move focus out of the open menu). Bound to the menu's key context.
+    cx.bind_keys([
+        KeyBinding::new("tab", WsMenuNext, Some("WsMenu")),
+        KeyBinding::new("shift-tab", WsMenuPrev, Some("WsMenu")),
+    ]);
     let key = |mac: &'static str, other: &'static str| {
         if cfg!(target_os = "macos") {
             mac
@@ -165,6 +190,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new(key("cmd-s", "ctrl-s"), SaveRequest, None),
         KeyBinding::new(key("cmd-enter", "ctrl-enter"), SendRequest, None),
+        KeyBinding::new(key("cmd-.", "ctrl-."), CancelSend, None),
         // ⌥⌘C, as in the web app.
         KeyBinding::new(key("cmd-alt-c", "ctrl-alt-c"), ToggleConsole, None),
         KeyBinding::new(key("cmd-k", "ctrl-k"), OpenSearch, None),
@@ -178,6 +204,19 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(key("cmd-,", "ctrl-,"), OpenSettings, None),
         KeyBinding::new(key("cmd-q", "ctrl-q"), Quit, None),
     ]);
+}
+
+/// The meta line after Cancel (design/interaction.md section 6): "Cancelled after 3.2 s.",
+/// the time to one decimal, rounded down like the web.
+pub fn cancelled_text(took: std::time::Duration) -> String {
+    let tenths = took.as_millis() / 100;
+    format!("Cancelled after {}.{} s.", tenths / 10, tenths % 10)
+}
+
+/// Whether a send started as `sent` is still the one awaited: no later send or
+/// cancel has moved the request on, and it has no answer yet.
+fn is_current_send(current: u64, sent: u64, loading: bool) -> bool {
+    current == sent && loading
 }
 
 /// Something loaded or sent in the background.
@@ -266,6 +305,15 @@ enum RespTab {
     Tests,
     Cookies,
     Timeline,
+}
+
+/// A row of the workspace switcher menu, as its click does.
+#[derive(Clone)]
+enum WsRow {
+    Local,
+    Team(String),
+    SignIn,
+    New,
 }
 
 /// The one dropdown that can be open.
@@ -444,6 +492,18 @@ struct Editor {
     settings: serde_json::Map<String, serde_json::Value>,
     timeout: Entity<InputState>,
     result: Load<Resp>,
+    /// The answer before the send in flight: Cancel brings it back.
+    previous: Load<Resp>,
+    /// Counts each send; an answer from an earlier send (or one cancelled) is dropped.
+    send_seq: u64,
+    /// When the send in flight started, for "Cancelled after N s.".
+    sent_at: Option<std::time::Instant>,
+    /// Set by Cancel until the next send: the time it took to cancel.
+    cancelled_after: Option<std::time::Duration>,
+    /// The Send slot while it is Cancel: Esc cancels when it has the focus.
+    cancel_focus: FocusHandle,
+    /// Closes the connection of the send in flight.
+    abort: Option<local::Abort>,
     resp_tab: RespTab,
     saving: bool,
     notice: Option<String>,
@@ -700,6 +760,12 @@ impl Editor {
             timeout: text_input("30000", &timeout_text, s, window, cx),
             settings,
             result: Load::Idle,
+            previous: Load::Idle,
+            send_seq: 0,
+            sent_at: None,
+            cancelled_after: None,
+            cancel_focus: cx.focus_handle(),
+            abort: None,
             resp_tab: RespTab::Body,
             saving: false,
             notice: None,
@@ -989,6 +1055,8 @@ pub struct RequaraApp {
     /// Keyboard focus for the workspace button and the menu's "This computer" row.
     ws_focus: FocusHandle,
     ws_local_focus: FocusHandle,
+    /// The switcher's other rows (team workspaces, sign-in, new), after "This computer".
+    ws_row_focus: Vec<FocusHandle>,
     #[allow(dead_code)]
     shot_send: Option<String>,
     /// Screenshot mode: keep the workspace menu scrolled to its last row.
@@ -1003,6 +1071,16 @@ pub struct RequaraApp {
     shot_ref: bool,
 
     _subs: Vec<Subscription>,
+}
+
+/// Moves the focus `step` rows along the switcher menu, wrapping at either end.
+fn cycle_ws_focus(rows: &[(FocusHandle, WsRow)], step: isize, window: &mut Window, cx: &mut App) {
+    let Some(ix) = rows.iter().position(|(h, _)| h.is_focused(window)) else {
+        return;
+    };
+    let n = rows.len() as isize;
+    let next = (ix as isize + step).rem_euclid(n) as usize;
+    window.focus(&rows[next].0, cx);
 }
 
 impl RequaraApp {
@@ -1111,6 +1189,7 @@ impl RequaraApp {
             ws_scroll: ScrollHandle::new(),
             ws_focus: cx.focus_handle().tab_stop(true),
             ws_local_focus: cx.focus_handle(),
+            ws_row_focus: Vec::new(),
             shot_send: None,
             shot_menu_end: false,
             #[cfg(feature = "screenshot")]
@@ -1288,6 +1367,10 @@ impl RequaraApp {
                 }
             }
         }
+        // The unsaved-changes strip for the open tab (as after closing it with edits).
+        if var("REQUARA_SHOT_CONFIRM_CLOSE").is_some() {
+            self.confirm_close = self.editors.get(self.active).map(|e| e.id.clone());
+        }
         // The request pane scrolled to its end, as a person would with the
         // wheel, so the lower Auth fields and the footer are in the picture.
         // Two frames later: the pane needs one to lay out the new tab.
@@ -1455,16 +1538,35 @@ impl RequaraApp {
         // Open an environment by name and, after REQUARA_SHOT_ENV_EDIT_AFTER
         // seconds, save a "key=value" edit to it.
         if let Some(name) = var("REQUARA_SHOT_ENV") {
-            let edit = var("REQUARA_SHOT_ENV_EDIT").and_then(|e| {
-                e.split_once('=')
-                    .map(|(k, v)| (k.to_string(), v.to_string()))
-            });
+            // Signed out, REQUARA_SHOT_ENV_SEED=1 makes the environment first,
+            // with "host" (default) and "token" (secret).
+            if self.client.is_none() && var("REQUARA_SHOT_ENV_SEED").is_some() {
+                let _ = self.ws.change(|w| {
+                    let e = w.create_environment(&name);
+                    let mut p = crate::varpatch::VariablesPatch::default();
+                    p.set.insert("host".into(), "a.example".into());
+                    p.secrets.insert("token".into(), "abc".into());
+                    p.order = vec!["host".into(), "token".into()];
+                    w.patch_variables(&e, &p)
+                });
+                self.refresh_local();
+            }
+            let pair = |k: &str| {
+                var(k).and_then(|e| {
+                    e.split_once('=')
+                        .map(|(k, v)| (k.to_string(), v.to_string()))
+                })
+            };
+            let edit = pair("REQUARA_SHOT_ENV_EDIT");
+            // REQUARA_SHOT_ENV_KIND=host=secret changes a row's kind too.
+            let kind = pair("REQUARA_SHOT_ENV_KIND");
             let after = var("REQUARA_SHOT_ENV_EDIT_AFTER")
                 .and_then(|s| s.parse().ok())
                 .unwrap_or(0);
             self.pages.shot_env = Some(pages::ShotEnv {
                 name,
                 edit,
+                kind,
                 go: false,
                 waiting_logged: false,
             });
@@ -1485,13 +1587,39 @@ impl RequaraApp {
             match var("REQUARA_SHOT_OPEN") {
                 // Send once the team request has loaded (see render).
                 Some(id) => self.shot_send = Some(id),
-                None => self.send_active(cx),
+                // Sent from render (with a window, for REQUARA_SHOT_URL).
+                None => self.shot_send = self.editors.get(self.active).map(|e| e.id.clone()),
             }
         }
     }
 
     fn editor(&self) -> Option<&Editor> {
         self.editors.get(self.active)
+    }
+
+    /// Screenshot send of the active request. REQUARA_SHOT_URL=<url> sends to that
+    /// URL instead (e.g. a local slow server); REQUARA_SHOT_CANCEL_AFTER=<secs>
+    /// cancels it after that long, through the same cancel the Send slot uses.
+    #[cfg(feature = "screenshot")]
+    fn shot_send_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(url) = std::env::var("REQUARA_SHOT_URL").ok()
+            && let Some(input) = self.editor().map(|e| e.url.clone())
+        {
+            input.update(cx, |s, cx| s.set_value(url, window, cx));
+        }
+        self.send_active(cx);
+        if let Some(secs) = std::env::var("REQUARA_SHOT_CANCEL_AFTER")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+        {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(secs))
+                    .await;
+                let _ = this.update(cx, |this, cx| this.cancel_active(cx));
+            })
+            .detach();
+        }
     }
 
     // ----- opening, saving, sending -----
@@ -1612,7 +1740,13 @@ impl RequaraApp {
         let doc = e.to_doc(cx);
         let sent = doc.clone();
         let id = e.id.clone();
-        e.result = Load::Loading;
+        e.previous = std::mem::replace(&mut e.result, Load::Loading);
+        e.send_seq += 1;
+        let seq = e.send_seq;
+        e.sent_at = Some(std::time::Instant::now());
+        e.cancelled_after = None;
+        let abort = local::Abort::default();
+        e.abort = Some(abort.clone());
         self.menu = None;
         match e.origin {
             Origin::Local => {
@@ -1642,14 +1776,19 @@ impl RequaraApp {
                 cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_executor()
-                        .spawn(async move { local::send(&filled) })
+                        .spawn(async move { local::send_cancellable(&filled, &abort) })
                         .await;
                     let _ = this.update(cx, |this, cx| {
+                        // Cancelled (or superseded) sends write nothing: no history, no console.
+                        if !this.send_awaited(&id, seq) {
+                            return;
+                        }
                         let result = result.map_err(|err| format!("{err:#}"));
                         if signed_out {
                             this.remember_send(&sent, &env_name, &result, &secrets);
                         }
                         if let Some(e) = this.editors.iter_mut().find(|e| e.id == id) {
+                            e.sent_at = None;
                             e.result = match result {
                                 Ok(r) => Load::Ready(r.into()),
                                 Err(err) => Load::Failed(err),
@@ -1671,9 +1810,13 @@ impl RequaraApp {
                     .unwrap_or_default();
                 self.fetch(
                     cx,
-                    move |c| c.send(&doc, env.as_deref()),
+                    move |c| c.send_cancellable(&doc, env.as_deref(), &abort),
                     move |this, r| {
+                        if !this.send_awaited(&id, seq) {
+                            return;
+                        }
                         if let Some(e) = this.editors.iter_mut().find(|e| e.id == id) {
+                            e.sent_at = None;
                             e.result = match r {
                                 Ok(s) => Load::Ready(s.into()),
                                 Err(err) => Load::Failed(err),
@@ -1685,6 +1828,33 @@ impl RequaraApp {
             }
         }
         cx.notify();
+    }
+
+    /// Cancel (the Send slot, Esc on it, ⌘. or Ctrl+.): the answer is dropped and
+    /// the request's earlier answer, if any, comes back. The HTTP request itself
+    /// keeps running until #684 aborts it.
+    fn cancel_active(&mut self, cx: &mut Context<Self>) {
+        let Some(e) = self.editors.get_mut(self.active) else {
+            return;
+        };
+        if !e.result.is_loading() {
+            return;
+        }
+        if let Some(abort) = e.abort.take() {
+            abort.cancel();
+        }
+        e.cancelled_after = Some(e.sent_at.map(|t| t.elapsed()).unwrap_or_default());
+        e.sent_at = None;
+        e.send_seq += 1;
+        e.result = std::mem::replace(&mut e.previous, Load::Idle);
+        cx.notify();
+    }
+
+    /// Whether the send `seq` of the request `id` is still waiting for its answer.
+    fn send_awaited(&self, id: &str, seq: u64) -> bool {
+        self.editors
+            .iter()
+            .any(|e| e.id == id && is_current_send(e.send_seq, seq, e.result.is_loading()))
     }
 
     /// ⌘Q: local edits are saved (as closing their tab does); each team tab
@@ -2034,6 +2204,32 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Runs a switcher row the way a click on it does. Rows that leave the menu
+    /// hand the focus back to the switcher button, so none is left on a row that
+    /// is no longer drawn.
+    fn run_ws_row(&mut self, row: WsRow, window: &mut Window, cx: &mut Context<Self>) {
+        match row {
+            // Signed in, "This computer" does nothing; signed out it is the current choice.
+            WsRow::Local if self.client.is_none() => self.close_ws_menu(window, cx),
+            WsRow::Local => {}
+            WsRow::Team(id) => {
+                self.switch_workspace(id, cx);
+                self.focus_ws_button_if_closed(window, cx);
+            }
+            WsRow::SignIn => self.open_sign_in(cx),
+            WsRow::New => {
+                self.menu = None;
+                self.ask_workspace_name(window, cx);
+            }
+        }
+    }
+
+    fn focus_ws_button_if_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu != Some(Menu::Workspace) {
+            window.focus(&self.ws_focus.clone(), cx);
+        }
+    }
+
     fn toggle_menu(&mut self, m: Menu, cx: &mut Context<Self>) {
         self.transfer.menu = None;
         self.menu = if self.menu == Some(m) { None } else { Some(m) };
@@ -2137,6 +2333,24 @@ impl RequaraApp {
                 .ready()
                 .is_some_and(|(me, _)| me.allow_workspace_creation);
         let current_id = self.current_workspace().map(|w| w.id.clone());
+        // Every row of the switcher menu, in order, with its focus handle.
+        let mut kinds = vec![WsRow::Local];
+        if signed_in {
+            kinds.extend(workspaces.iter().map(|w| WsRow::Team(w.id.clone())));
+        } else {
+            kinds.push(WsRow::SignIn);
+        }
+        if can_create {
+            kinds.push(WsRow::New);
+        }
+        while self.ws_row_focus.len() + 1 < kinds.len() {
+            let h = cx.focus_handle();
+            self.ws_row_focus.push(h);
+        }
+        let handles = std::iter::once(self.ws_local_focus.clone())
+            .chain(self.ws_row_focus.iter().cloned())
+            .take(kinds.len());
+        let rows: Vec<(FocusHandle, WsRow)> = handles.zip(kinds).collect();
         let ws_menu = div()
             .relative()
             .min_w_0()
@@ -2170,14 +2384,17 @@ impl RequaraApp {
                 )
                 // GPUI turns Enter/Space on the focused button into a click on key-up,
                 // so the keyboard goes through here too and closes the menu as it opens it.
+                // Escape on the button closes an open menu, as it does from a row.
+                .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                    if e.keystroke.key == "escape" && this.menu == Some(Menu::Workspace) {
+                        cx.stop_propagation();
+                        this.close_ws_menu(window, cx);
+                    }
+                }))
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                     this.toggle_menu(Menu::Workspace, cx);
-                    // From the keyboard, signed out, focus moves onto "This computer".
-                    // Signed in that row does nothing, so focus stays on the button.
-                    if matches!(e, ClickEvent::Keyboard(_))
-                        && !signed_in
-                        && this.menu == Some(Menu::Workspace)
-                    {
+                    // From the keyboard, focus moves into the menu, onto "This computer".
+                    if matches!(e, ClickEvent::Keyboard(_)) && this.menu == Some(Menu::Workspace) {
                         window.focus(&this.ws_local_focus.clone(), cx);
                     }
                 })),
@@ -2215,60 +2432,97 @@ impl RequaraApp {
                                         .text_color(p.mute)
                                         .child("only you"),
                                 ),
-                            // A Tab stop only signed out, where choosing it does something.
-                            &self.ws_local_focus.clone().tab_stop(!signed_in),
+                            &rows[0].0.clone().tab_stop(true),
                         )
                         // Signed out it is the current choice: choosing it closes the menu.
                         .when(!signed_in, |row| {
                             row.on_click(
                                 cx.listener(|this, _, window, cx| this.close_ws_menu(window, cx)),
                             )
-                            .on_key_down(cx.listener(
-                                |this, e: &KeyDownEvent, window, cx| {
-                                    if switch_key(e.keystroke.key.as_str()) {
-                                        cx.stop_propagation();
-                                        this.close_ws_menu(window, cx);
-                                    }
-                                },
-                            ))
                         }),
                     )
                     .child(menu_label("Team workspaces", &p));
                 if signed_in {
-                    m = m.children(workspaces.into_iter().map(|w| {
+                    m = m.children(workspaces.into_iter().enumerate().map(|(i, w)| {
                         let id = w.id.clone();
-                        menu_item(SharedString::from(format!("ws-{}", w.id)), &p)
-                            .child(check(current_id.as_deref() == Some(w.id.as_str())))
-                            .child(div().flex_1().truncate().child(w.name.clone()))
-                            .child(
-                                div()
-                                    .text_size(fs_sm())
-                                    .text_color(p.mute)
-                                    .child(w.role.clone()),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.switch_workspace(id.clone(), cx)
-                            }))
+                        focus_ring_inset(
+                            menu_item(SharedString::from(format!("ws-{}", w.id)), &p)
+                                .role(Role::MenuItem)
+                                .child(check(current_id.as_deref() == Some(w.id.as_str())))
+                                .child(div().flex_1().truncate().child(w.name.clone()))
+                                .child(
+                                    div()
+                                        .text_size(fs_sm())
+                                        .text_color(p.mute)
+                                        .child(w.role.clone()),
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.switch_workspace(id.clone(), cx);
+                                    this.focus_ws_button_if_closed(window, cx);
+                                })),
+                            &rows[i + 1].0.clone().tab_stop(true),
+                        )
                     }));
                 } else {
-                    m = m.child(
+                    m = m.child(focus_ring_inset(
                         menu_item("ws-sign-in", &p)
+                            .role(Role::MenuItem)
                             .child(check(false))
                             .child("Sign in to your organization…")
                             .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx))),
-                    );
+                        &rows[1].0.clone().tab_stop(true),
+                    ));
                 }
                 // As on the web: only for people the instance lets make workspaces.
                 if can_create {
-                    m = m.child(menu_sep(&p)).child(
+                    let ix = rows.len() - 1;
+                    m = m.child(menu_sep(&p)).child(focus_ring_inset(
                         menu_item("ws-new", &p)
+                            .role(Role::MenuItem)
                             .child(icon(IconName::Plus, 14., p.mute))
                             .child("New team workspace…")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.ask_workspace_name(window, cx)
                             })),
-                    );
+                        &rows[ix].0.clone().tab_stop(true),
+                    ));
                 }
+                // Keys on any row: Enter and Space activate the focused row, Escape
+                // closes the menu. Tab is bound to the menu's key context (below).
+                let key_rows = rows.clone();
+                let next_rows = rows.clone();
+                let prev_rows = rows.clone();
+                m = m
+                    .key_context("WsMenu")
+                    .on_action(move |_: &WsMenuNext, window, cx| {
+                        cycle_ws_focus(&next_rows, 1, window, cx)
+                    })
+                    .on_action(move |_: &WsMenuPrev, window, cx| {
+                        cycle_ws_focus(&prev_rows, -1, window, cx)
+                    })
+                    // Captured, so Escape and Enter reach here before the focused row.
+                    .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                        let key = e.keystroke.key.as_str();
+                        if key == "escape" {
+                            cx.stop_propagation();
+                            this.close_ws_menu(window, cx);
+                        } else if switch_key(key) {
+                            let Some((_, row)) =
+                                key_rows.iter().find(|(h, _)| h.is_focused(window))
+                            else {
+                                return;
+                            };
+                            cx.stop_propagation();
+                            this.run_ws_row(row.clone(), window, cx);
+                        }
+                    }))
+                    // A click outside the menu closes it; a click on the switcher button
+                    // is left to the button, which opens or closes the menu itself.
+                    .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                        if !this.ws_spot.get().contains(&e.position) {
+                            this.close_ws_menu(window, cx);
+                        }
+                    }));
                 d.child(deferred(m))
             });
         let brand = h_flex()
@@ -4310,6 +4564,7 @@ impl RequaraApp {
                 .into_any_element()
         };
         let sending = e.result.is_loading();
+        let cancel_focus = e.cancel_focus.clone();
         // Send: #3D8BFF at rest, padding 8px 18px, radius 8, white label (ruling).
         let white: Hsla = rgb(0xFFFFFF).into();
         let send = h_flex()
@@ -4326,8 +4581,21 @@ impl RequaraApp {
             .text_color(white)
             .font_weight(FontWeight::BOLD)
             .child(icon(IconName::Send, 14., white))
-            .child(if sending { "Sending…" } else { "Send" })
-            .on_click(cx.listener(|this, _, _, cx| this.send_active(cx)));
+            .track_focus(&cancel_focus)
+            .child(if sending { "Cancel" } else { "Send" })
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                // Esc cancels only while Cancel itself has the focus.
+                if sending && e.keystroke.key == "escape" {
+                    this.cancel_active(cx);
+                }
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if sending {
+                    this.cancel_active(cx);
+                } else {
+                    this.send_active(cx);
+                }
+            }));
         let field = h_flex()
             .flex_1()
             .min_w_0()
@@ -4750,7 +5018,11 @@ impl RequaraApp {
             .is_some_and(|e| !e.post.read(cx).value().trim().is_empty());
 
         let p = pal(cx);
-        let meta: AnyElement = match &state {
+        let cancelled = self
+            .editor()
+            .and_then(|e| e.cancelled_after)
+            .filter(|_| !state.is_loading());
+        let status_meta: AnyElement = match &state {
             Load::Loading => div().text_color(p.dim).child("Sending…").into_any_element(),
             Load::Ready(r) => {
                 let body = r.body.clone();
@@ -4800,6 +5072,15 @@ impl RequaraApp {
                     .into_any_element()
             }
             _ => div().into_any_element(),
+        };
+        // After Cancel the meta reads the time to cancel, in the dim colour (no error styling).
+        let meta: AnyElement = match cancelled {
+            Some(took) => div()
+                .text_size(px(12.5))
+                .text_color(p.dim)
+                .child(cancelled_text(took))
+                .into_any_element(),
+            None => status_meta,
         };
 
         // Wraps like the design (flex-wrap), so the meta drops to its own line
@@ -5298,6 +5579,38 @@ impl Render for RequaraApp {
                 "import" | "import-curl" | "import-file" | "import-error" => {
                     self.shot_import(&d, window, cx)
                 }
+                // Duplicate on a request with an unsaved edit (#583).
+                "duplicate-edited" => {
+                    let first = self.ws.requests().next().map(|r| r.id.clone());
+                    if let Some(id) = first {
+                        self.open_local(&id, window, cx);
+                        if let Some(e) = self.editors.iter().find(|e| e.id == id) {
+                            let url = e.url.clone();
+                            url.update(cx, |s, cx| {
+                                s.set_value("https://api.github.com/octocat", window, cx)
+                            });
+                        }
+                        self.duplicate_local(&id, window, cx);
+                    }
+                }
+                // The red close button with an edited team tab (#568): once the
+                // tab from REQUARA_SHOT_OPEN has loaded, edit its URL and close.
+                "close-window" => {
+                    match self.editors.iter().position(|e| e.origin == Origin::Team) {
+                        Some(i) => {
+                            let url = self.editors[i].url.clone();
+                            url.update(cx, |s, cx| {
+                                let v = format!("{}?edited=1", s.value());
+                                s.set_value(v, window, cx)
+                            });
+                            // What `on_close_request` runs (it can't from in here:
+                            // this view is already being updated).
+                            self.quit(cx);
+                        }
+                        // Not loaded yet: try again on the next frame.
+                        None => self.shot_dialog = Some(d),
+                    }
+                }
                 "collection-menu" => self.transfer.menu = Some("c1".into()),
                 "workspace" => self.menu = Some(Menu::Workspace),
                 // The switcher and its "This computer" row with the keyboard focus ring.
@@ -5347,7 +5660,7 @@ impl Render for RequaraApp {
         #[cfg(feature = "screenshot")]
         if self.shot_send.is_some() && self.editor().map(|e| &e.id) == self.shot_send.as_ref() {
             self.shot_send = None;
-            self.send_active(cx);
+            self.shot_send_now(window, cx);
         }
         if std::mem::take(&mut self.reload_org) {
             self.load_organization(cx);
@@ -5477,6 +5790,11 @@ impl Render for RequaraApp {
             .on_action(cx.listener(|this, _: &SendRequest, _, cx| {
                 if this.view == View::Requests {
                     this.send_active(cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CancelSend, _, cx| {
+                if this.view == View::Requests {
+                    this.cancel_active(cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &ToggleConsole, _, cx| {
@@ -5731,7 +6049,37 @@ fn json_line(line: &str, key: Hsla, string: Hsla, number: Hsla, punct: Hsla) -> 
 /// (see `settings::config_dir` and `auth::entry`).
 #[cfg(test)]
 mod tests {
-    use super::{Load, Origin, RequaraApp, ThemePref, View, apply_theme, bind_keys, load_fonts};
+    use super::{
+        Load, Origin, RequaraApp, ThemePref, View, apply_theme, bind_keys, cancelled_text,
+        is_current_send, load_fonts,
+    };
+
+    #[test]
+    fn the_cancelled_line_gives_the_time_to_cancel_rounded_down() {
+        use std::time::Duration;
+        assert_eq!(
+            cancelled_text(Duration::from_millis(400)),
+            "Cancelled after 0.4 s."
+        );
+        assert_eq!(
+            cancelled_text(Duration::from_millis(2000)),
+            "Cancelled after 2.0 s."
+        );
+        assert_eq!(
+            cancelled_text(Duration::from_millis(3249)),
+            "Cancelled after 3.2 s."
+        );
+        assert_eq!(cancelled_text(Duration::ZERO), "Cancelled after 0.0 s.");
+    }
+
+    #[test]
+    fn an_answer_is_shown_only_for_the_send_still_awaited() {
+        // The awaited send, still loading: shown.
+        assert!(is_current_send(3, 3, true));
+        // Cancelled (the sequence moved on) or the answer already in: dropped.
+        assert!(!is_current_send(4, 3, true));
+        assert!(!is_current_send(3, 3, false));
+    }
 
     #[test]
     fn the_sign_in_state_line_says_where_sign_in_stands() {
@@ -6882,6 +7230,33 @@ mod tests {
     }
 
     #[gpui::test]
+    fn duplicate_copies_unsaved_edits_and_leaves_the_original_tab_edited(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let id = app.update(&mut cx, |app, _| {
+            app.ws.requests().next().unwrap().id.clone()
+        });
+        cx.update(|window, cx| app.update(cx, |app, cx| app.open_local(&id, window, cx)));
+        let url = app.update(&mut cx, |app, _| app.editors[app.active].url.clone());
+        set(&url, "https://unsaved-edit.test", &mut cx);
+        cx.update(|window, cx| app.update(cx, |app, cx| app.duplicate_local(&id, window, cx)));
+        frame(&mut cx);
+        app.update(&mut cx, |app, cx| {
+            let copy = app.editor().unwrap();
+            assert_ne!(copy.id, id, "the copy is in front");
+            assert_eq!(copy.url.read(cx).value(), "https://unsaved-edit.test");
+            let orig = app.editors.iter().find(|e| e.id == id).unwrap();
+            assert!(orig.is_dirty(cx), "the original keeps its unsaved edit");
+        });
+        let saved = saved_requests();
+        let orig = saved.iter().find(|r| r.id == id).unwrap();
+        assert_ne!(
+            orig.url, "https://unsaved-edit.test",
+            "not saved by the copy"
+        );
+        assert!(saved.iter().any(|r| r.url == "https://unsaved-edit.test"));
+    }
+
+    #[gpui::test]
     fn quit_with_nothing_edited_quits_at_once(cx: &mut TestAppContext) {
         let (app, mut cx) = open(vec![users()], cx);
         press_quit(&app, &mut cx);
@@ -6930,6 +7305,44 @@ mod tests {
             app.close_tab("r1", true, cx);
             assert!(!app.quit_requested);
         });
+    }
+
+    #[gpui::test]
+    fn the_close_button_with_a_dirty_team_tab_asks_first(cx: &mut TestAppContext) {
+        let server = team_server();
+        let (app, mut cx) = open_team(&server, cx);
+        let name = app.update(&mut cx, |app, _| app.editors[1].name.clone());
+        set(&name, "List all users", &mut cx);
+        app.update(&mut cx, |app, _| app.active = 0);
+        frame(&mut cx);
+        let closes = cx.update(|_, cx| super::on_close_request(cx));
+        frame(&mut cx);
+        assert!(!closes, "the window stays open");
+        app.update(&mut cx, |app, cx| {
+            assert!(app.quitting && !app.quit_requested);
+            assert_eq!(app.confirm_close.as_deref(), Some("r1"));
+            assert_eq!(app.active, 1, "the edited tab is brought to the front");
+            // Discard: nothing edited is left, so the app ends.
+            app.close_tab("r1", true, cx);
+            assert!(app.quit_requested);
+        });
+    }
+
+    #[gpui::test]
+    fn the_close_button_saves_local_edits_and_ends_the_app(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let id = app.ws.requests().next().unwrap().id.clone();
+                app.open_local(&id, window, cx);
+            })
+        });
+        let url = app.update(&mut cx, |app, _| app.editors[app.active].url.clone());
+        set(&url, "https://saved-on-close.test", &mut cx);
+        frame(&mut cx);
+        cx.update(|_, cx| super::on_close_request(cx));
+        app.update(&mut cx, |app, _| assert!(app.quit_requested));
+        assert_eq!(saved_requests()[0].url, "https://saved-on-close.test");
     }
 
     #[gpui::test]
@@ -7247,18 +7660,119 @@ mod tests {
             let app = app.read(cx);
             assert!(app.menu == Some(super::Menu::Workspace));
             assert!(
-                app.ws_focus.is_focused(window),
-                "\"This computer\" does nothing signed in: focus stays on the button"
+                app.ws_local_focus.is_focused(window),
+                "focus moves into the menu, onto \"This computer\""
             );
         });
-        // Nor is the row a Tab stop.
-        cx.update(|window, cx| window.focus_next(cx));
-        cx.update(|window, cx| {
-            assert!(!app.read(cx).ws_local_focus.is_focused(window));
+        // Enter on that row does nothing signed in.
+        press("enter", &mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(
+                app.menu == Some(super::Menu::Workspace),
+                "Enter does nothing here"
+            )
         });
+        press("escape", &mut cx);
+        app.update(&mut cx, |app, _| assert!(app.menu.is_none()));
+    }
+
+    /// Tab cycles the switcher's rows in order; Enter on a team row switches to it.
+    #[gpui::test]
+    fn every_switcher_row_takes_the_keyboard(cx: &mut TestAppContext) {
+        let server = workspaces_server(2);
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
         focus_ws_button(&app, &mut cx);
         press("enter", &mut cx);
-        app.update(&mut cx, |app, _| assert!(app.menu.is_none()));
+        cx.update(|window, cx| {
+            assert!(
+                app.read(cx).ws_local_focus.is_focused(window),
+                "the local row"
+            );
+        });
+        press("tab", &mut cx);
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(
+                app.ws_row_focus[0].is_focused(window),
+                "the first team workspace"
+            );
+        });
+        press("tab", &mut cx);
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(
+                app.ws_row_focus[1].is_focused(window),
+                "the second team workspace"
+            );
+        });
+        // The last row wraps to the first: focus stays in the menu.
+        press("tab", &mut cx);
+        cx.update(|window, cx| {
+            assert!(
+                app.read(cx).ws_local_focus.is_focused(window),
+                "wraps to the first row"
+            );
+        });
+        press("shift-tab", &mut cx);
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(
+                app.ws_row_focus[1].is_focused(window),
+                "Shift+Tab goes back"
+            );
+        });
+        press("enter", &mut cx);
+        app.update(&mut cx, |app, _| {
+            // The switch itself goes to the server; the menu closing shows Enter ran the row.
+            assert!(app.menu.is_none(), "Enter on a team row closes the menu");
+        });
+        cx.update(|window, cx| {
+            assert!(
+                app.read(cx).ws_focus.is_focused(window),
+                "focus goes back to the button"
+            );
+        });
+    }
+
+    /// Escape from a row closes the menu; a click outside closes it too, and in
+    /// both cases focus goes back to the switcher button.
+    #[gpui::test]
+    fn escape_and_an_outside_click_close_the_switcher_and_return_focus(cx: &mut TestAppContext) {
+        let server = workspaces_server(2);
+        let (w, h) = WINDOW_SIZES[0];
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
+        focus_ws_button(&app, &mut cx);
+        press("enter", &mut cx);
+        press("tab", &mut cx);
+        press("escape", &mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.menu.is_none(), "Escape closes it")
+        });
+        cx.update(|window, cx| {
+            assert!(
+                app.read(cx).ws_focus.is_focused(window),
+                "Escape returns focus"
+            );
+        });
+
+        press("enter", &mut cx);
+        cx.update(|window, cx| {
+            assert!(app.read(cx).ws_local_focus.is_focused(window));
+        });
+        cx.simulate_click(
+            gpui::point(gpui::px(w - 30.), gpui::px(h - 30.)),
+            gpui::Modifiers::default(),
+        );
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.menu.is_none(), "an outside click closes it")
+        });
+        cx.update(|window, cx| {
+            assert!(
+                app.read(cx).ws_focus.is_focused(window),
+                "no focus is left on a row that is no longer drawn"
+            );
+        });
     }
 
     #[gpui::test]

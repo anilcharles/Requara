@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { signedOutMe, stubFetch } from "../../test/helpers";
+import { json, requestDoc, signedOutMe, stubFetch } from "../../test/helpers";
 
 // The request editor's send flow, signed out: the page, api.ts and the
 // personal workspace (IndexedDB) are real. Two things need a real browser and
@@ -17,9 +17,11 @@ const { core, CoreError } = vi.hoisted(() => ({
   },
 }));
 vi.mock("../../personal/core", () => ({
-  core: (op: string, input: unknown) => core(op, input),
+  core: (op: string, input: unknown, signal?: AbortSignal) => core(op, input, signal),
   CoreError,
   warmCore: () => {},
+  engineStarted: () => true,
+  onEngineStarted: () => () => {},
   MOCK_BASE: "https://mock.requara.local",
 }));
 vi.mock("../../components/CodeEditor", () => ({
@@ -232,6 +234,63 @@ describe("request editor: Send", () => {
       expect(responsePane().getByText("200 OK")).toBeTruthy();
     });
 
+    /** A send that waits for finish(), and rejects as the real engine does when it is cancelled. */
+    const slowSend = () => {
+      const call: { finish: (v: unknown) => void } = { finish: () => {} };
+      core.mockImplementationOnce((_op: string, _input: unknown, signal?: AbortSignal) => new Promise((resolve, reject) => {
+        call.finish = resolve;
+        signal?.addEventListener("abort", () => reject(new DOMException("The operation was aborted.", "AbortError")), { once: true });
+      }));
+      return call;
+    };
+
+    it("after Cancel says how long it ran, stops the clock and shows the idle text (#473)", async () => {
+      await open({ name: "Cancel me", url: "https://x.test/slow" });
+      const call = slowSend();
+      fakeTimers();
+      fireEvent.click(sendButton());
+      await tick(3249);
+      expect(responsePane().getByText("Sending… 3.2 s")).toBeTruthy();
+      fireEvent.click(cancel());
+      await tick(0);
+      const text = responsePane().getByText("Cancelled after 3.2 s.");
+      expect(text.style.color).toBe("var(--rq-dim)");
+      expect(responsePane().getByText(/Send the request to see the response/)).toBeTruthy();
+      expect(progressShown()).toEqual(none);
+      expect(sendButton().hasAttribute("disabled")).toBe(false);
+      expect(screen.queryByRole("alert")).toBeNull();
+      // The time does not keep counting, and a late answer is not shown.
+      await tick(5000);
+      expect(responsePane().getByText("Cancelled after 3.2 s.")).toBeTruthy();
+      call.finish({ result: ok });
+      await tick(0);
+      expect(responsePane().queryByText("200 OK")).toBeNull();
+      expect(responsePane().getByText("Cancelled after 3.2 s.")).toBeTruthy();
+    });
+
+    it("after Cancel keeps the previous response undimmed, and the next send clears the cancelled text (#473)", async () => {
+      core.mockResolvedValueOnce({ result: ok });
+      await open({ name: "Cancel again", url: "https://x.test/again" });
+      fireEvent.click(sendButton());
+      expect(await responsePane().findByText("200 OK")).toBeTruthy();
+
+      slowSend();
+      fakeTimers();
+      fireEvent.click(sendButton());
+      await tick(2000);
+      fireEvent.click(cancel());
+      await tick(0);
+      expect(responsePane().getByText("Cancelled after 2.0 s.")).toBeTruthy();
+      expect(responsePane().getByTestId("response-content").style.opacity).toBe("1");
+      expect(JSON.parse(responsePane().getByTestId("code-editor").textContent!)).toEqual(JSON.parse(ok.body));
+
+      core.mockResolvedValueOnce({ result: { ...ok, status: 201, statusText: "Created" } });
+      fireEvent.click(sendButton());
+      await tick(0);
+      expect(responsePane().getByText("201 Created")).toBeTruthy();
+      expect(responsePane().queryByText(/Cancelled after/)).toBeNull();
+    });
+
     it("keeps the previous response, dimmed to 0.4 after 150 ms, until the next one replaces it", async () => {
       core.mockResolvedValueOnce({ result: ok });
       await open({ name: "Again", url: "https://x.test/again" });
@@ -308,5 +367,126 @@ describe("request editor: Send", () => {
     expect(await screen.findByText("The URL isn't valid")).toBeTruthy();
     expect(responsePane().getByText(/Send the request to see the response/)).toBeTruthy();
     await waitFor(() => expect(sendButton().hasAttribute("disabled")).toBe(false));
+  });
+});
+
+// #548: a viewer (canEdit false) of a team workspace can't change the request Settings.
+describe("request editor: Settings as a viewer or an editor", () => {
+  /** Signed in with canEdit as given, on a saved request; every other server call answers empty. */
+  async function openSignedIn(canEdit: boolean) {
+    const saved = requestDoc({ id: "r1", settings: { followRedirects: true, verifySSL: true, encodeURL: true, timeoutMs: 5000 } });
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
+      const path = String(input).split("?")[0];
+      const method = (init.method ?? "GET").toUpperCase();
+      if (path === "/api/me") return json({ id: "u1", email: "alex@example.com", name: "Alex", workspaceId: "ws1", prefs: {}, canEdit });
+      if (method === "GET" && path === "/api/requests/r1") return json(saved);
+      if (method === "GET") return json([]);
+      return json({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.resetModules();
+    const { default: Requests } = await import("./Requests");
+    const { App } = await import("../../ui/kit");
+    const { TooltipProvider } = await import("../../ui");
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={["/requests/r1"]}>
+          <App>
+            <TooltipProvider>
+              <Routes>
+                <Route path="/requests/:id?" element={<Requests />} />
+              </Routes>
+            </TooltipProvider>
+          </App>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Request URL").value).toBe(saved.url));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Settings" }));
+    await screen.findByText("Follow redirects");
+    return { switches: screen.getAllByRole("switch"), timeout: screen.getByPlaceholderText<HTMLInputElement>(/^\d+$/) };
+  }
+
+  it("locks the three switches and the timeout for a viewer, and a click changes nothing", async () => {
+    const { switches, timeout } = await openSignedIn(false);
+    await waitFor(() => expect(switches.every((s) => s.hasAttribute("disabled"))).toBe(true));
+    expect(switches).toHaveLength(3);
+    for (const s of switches) {
+      fireEvent.click(s);
+      expect(s.getAttribute("aria-checked")).toBe("true");
+    }
+    expect(timeout.readOnly).toBe(true);
+    expect(timeout.disabled).toBe(false);
+    expect(timeout.value).toBe("5000");
+    expect(screen.queryByText("Unsaved")).toBeNull();
+  });
+
+  it("keeps the switches and the timeout live for an editor", async () => {
+    const { switches, timeout } = await openSignedIn(true);
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Method / }).hasAttribute("disabled")).toBe(false));
+    expect(switches.some((s) => s.hasAttribute("disabled"))).toBe(false);
+    expect(timeout.readOnly).toBe(false);
+    fireEvent.click(switches[0]);
+    expect(switches[0].getAttribute("aria-checked")).toBe("false");
+    expect(await screen.findByText("Unsaved")).toBeTruthy();
+  });
+
+  // #711: an out-of-range timeout is checked on blur and on Send, never while typing, and is not saved or sent.
+  it("shows the timeout error on blur, not while typing, and blocks Send", async () => {
+    const { timeout } = await openSignedIn(true);
+    fireEvent.change(timeout, { target: { value: "50" } });
+    expect(timeout.getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByText(/Enter 100 to 300000 ms/)).toBeNull();
+    fireEvent.blur(timeout);
+    expect(timeout.getAttribute("aria-invalid")).toBe("true");
+    expect(timeout.getAttribute("aria-describedby")).toBe("request-timeout-error");
+    expect(screen.getByText(/Enter 100 to 300000 ms/).id).toBe("request-timeout-error");
+    expect(timeout.value).toBe("50");
+    fireEvent.change(timeout, { target: { value: "1500" } });
+    expect(screen.queryByText(/Enter 100 to 300000 ms/)).toBeNull();
+    expect(timeout.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  // #712: letters are kept in the field and are invalid, not a silent default.
+  it("keeps typed letters in the timeout and shows the error on blur", async () => {
+    const { timeout } = await openSignedIn(true);
+    fireEvent.change(timeout, { target: { value: "abc" } });
+    expect(timeout.value).toBe("abc");
+    fireEvent.blur(timeout);
+    expect(timeout.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText(/Enter 100 to 300000 ms/)).toBeTruthy();
+    fireEvent.change(timeout, { target: { value: "" } });
+    expect(timeout.value).toBe("");
+    expect(screen.queryByText(/Enter 100 to 300000 ms/)).toBeNull();
+  });
+
+  it("rejects a non-integer timeout, saves nothing, and a valid edit after the error writes it", async () => {
+    const { timeout } = await openSignedIn(true);
+    fireEvent.change(timeout, { target: { value: "12.5" } });
+    fireEvent.blur(timeout);
+    expect(timeout.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.queryByText("Unsaved")).toBeNull();
+    fireEvent.change(timeout, { target: { value: "500" } });
+    fireEvent.blur(timeout);
+    expect(screen.queryByText(/Enter 100 to 300000 ms/)).toBeNull();
+    expect(timeout.getAttribute("aria-invalid")).toBeNull();
+    expect(timeout.value).toBe("500");
+    expect(await screen.findByText("Unsaved")).toBeTruthy();
+  });
+
+  it("blocks Send with an out-of-range timeout and keeps the error on Settings", async () => {
+    const { timeout } = await openSignedIn(true);
+    fireEvent.change(timeout, { target: { value: "300001" } });
+    fireEvent.blur(timeout);
+    fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(screen.getByText(/Enter 100 to 300000 ms/)).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByText(/Sending/)).toBeNull();
+    // Control: the same shortcut sends once the timeout is valid, so the blocked result above is the guard's doing.
+    fireEvent.change(timeout, { target: { value: "1500" } });
+    fireEvent.blur(timeout);
+    fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+    expect(await screen.findByText(/Sending/)).toBeTruthy();
   });
 });

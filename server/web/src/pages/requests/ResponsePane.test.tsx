@@ -1,7 +1,7 @@
 import { act, render, screen } from "@testing-library/react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import ResponsePane, { sendingText, useShownAfter } from "./ResponsePane";
+import ResponsePane, { cancelledText, sendingText, useShownAfter } from "./ResponsePane";
 
 vi.mock("../../components/CodeEditor", () => ({
   default: ({ value }: { value: string }) => <pre data-testid="code-editor">{value}</pre>,
@@ -19,6 +19,14 @@ describe("sendingText", () => {
     expect(sendingText(1000)).toBe("Sending… 1.0 s");
     expect(sendingText(3249)).toBe("Sending… 3.2 s");
     expect(sendingText(12_050)).toBe("Sending… 12.0 s");
+  });
+});
+
+describe("cancelledText", () => {
+  it("gives the time to Cancel with one decimal (#473)", () => {
+    expect(cancelledText(400)).toBe("Cancelled after 0.4 s.");
+    expect(cancelledText(2000)).toBe("Cancelled after 2.0 s.");
+    expect(cancelledText(3249)).toBe("Cancelled after 3.2 s.");
   });
 });
 
@@ -89,5 +97,15 @@ describe("ResponsePane while sending", () => {
   it("runs no timer when nothing is sending", () => {
     render(pane(false));
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("sendingText while the engine starts (#491)", () => {
+  it("says the engine is starting, whatever the elapsed time", () => {
+    expect(sendingText(0, true)).toBe("Starting the engine…");
+    expect(sendingText(5000, true)).toBe("Starting the engine…");
+  });
+  it("says Sending once the engine is up", () => {
+    expect(sendingText(0, false)).toBe("Sending…");
   });
 });

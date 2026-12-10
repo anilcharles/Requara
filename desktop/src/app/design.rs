@@ -14,7 +14,8 @@ const DESIGN_METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 struct FieldRow {
     name: Entity<InputState>,
-    description: Entity<InputState>,
+    /// Wraps long text inside its column, growing up to eight lines.
+    description: Entity<TextareaState>,
     /// "a, b, c" when the field is an enum.
     options: Entity<InputState>,
     kind: String,
@@ -167,7 +168,21 @@ fn field_row(
     let options = f.options.clone().unwrap_or_default();
     FieldRow {
         name: design_input("name", &f.name, subs, window, cx),
-        description: design_input("Description", &f.description, subs, window, cx),
+        description: {
+            let value = f.description.clone();
+            let e = cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .auto_grow(1, 8)
+                    .placeholder("Description")
+                    .default_value(value)
+            });
+            subs.push(cx.subscribe(&e, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.design_touched(cx);
+                }
+            }));
+            e
+        },
         options: design_input("value, other", &options.join(", "), subs, window, cx),
         kind: if f.kind.is_empty() {
             "string".into()
@@ -845,11 +860,8 @@ impl RequaraApp {
             } else {
                 f.kind.clone()
             };
-            let type_color: Hsla = if f.kind == "object" {
-                rgb(tok().accent_text).into()
-            } else {
-                rgb(tok().accent_hover).into()
-            };
+            // Type labels are text: accent_text in both themes (accent_hover is for fills).
+            let type_color: Hsla = rgb(tok().accent_text).into();
             h_flex()
                 .px_4()
                 .py_1p5()
@@ -952,8 +964,7 @@ impl RequaraApp {
                         .flex_1()
                         .min_w(px(110.))
                         .child(
-                            Input::new(&f.description)
-                                .small()
+                            Textarea::new(&f.description)
                                 .appearance(false)
                                 .disabled(!can_edit),
                         )
@@ -1074,67 +1085,72 @@ impl RequaraApp {
 
         // Style guide
         let lint_card = {
-            let (count, items, footer): (usize, Vec<AnyElement>, String) = match &d.lint {
-                Load::Ready(l) => {
-                    let serious = |s: &str| s == "error" || s == "warn";
-                    let warnings = l.issues.iter().filter(|i| serious(&i.severity)).count();
-                    let mut sorted: Vec<_> = l.issues.iter().collect();
-                    sorted.sort_by_key(|i| !serious(&i.severity));
-                    let items = sorted
-                        .into_iter()
-                        .take(6)
-                        .map(|w| {
-                            let color: Hsla = match w.severity.as_str() {
-                                "error" => rgb(tok().err).into(),
-                                "warn" => rgb(tok().warn).into(),
-                                _ => rgb(tok().text_muted).into(),
-                            };
-                            h_flex()
-                                .items_start()
-                                .py_2()
-                                .gap_2p5()
-                                .child(div().pt_1p5().child(dot(color, 6.)))
-                                .child(
-                                    v_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(div().text_sm().child(w.message.clone()))
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_family(MONO)
-                                                .text_color(muted)
-                                                .truncate()
-                                                .child(w.rule.clone()),
-                                        ),
-                                )
-                                .into_any_element()
-                        })
-                        .collect();
-                    let more = l.issues.len().saturating_sub(6);
-                    (
-                        warnings,
-                        items,
-                        format!(
-                            "{} of {} rules passing{}",
-                            l.passed.len(),
-                            l.rules,
-                            if more > 0 {
-                                format!(" · {more} more findings")
-                            } else {
-                                String::new()
-                            }
-                        ),
-                    )
-                }
-                Load::Failed(e) => (0, vec![], e.clone()),
-                _ => (0, vec![], "Checking…".into()),
-            };
+            let (lint_tag, items, footer): (Option<(String, bool)>, Vec<AnyElement>, String) =
+                match &d.lint {
+                    Load::Ready(l) => {
+                        let serious = |s: &str| s == "error" || s == "warn";
+                        let errors = l.issues.iter().filter(|i| i.severity == "error").count();
+                        let warnings = l.issues.iter().filter(|i| i.severity == "warn").count();
+                        let mut sorted: Vec<_> = l.issues.iter().collect();
+                        sorted.sort_by_key(|i| !serious(&i.severity));
+                        let items = sorted
+                            .into_iter()
+                            .take(6)
+                            .map(|w| {
+                                let color: Hsla = match w.severity.as_str() {
+                                    "error" => rgb(tok().err).into(),
+                                    "warn" => rgb(tok().warn).into(),
+                                    _ => rgb(tok().text_muted).into(),
+                                };
+                                h_flex()
+                                    .items_start()
+                                    .py_2()
+                                    .gap_2p5()
+                                    .child(div().pt_1p5().child(dot(color, 6.)))
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(div().text_sm().child(w.message.clone()))
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_family(MONO)
+                                                    .text_color(muted)
+                                                    .truncate()
+                                                    .child(w.rule.clone()),
+                                            ),
+                                    )
+                                    .into_any_element()
+                            })
+                            .collect();
+                        let more = l.issues.len().saturating_sub(6);
+                        (
+                            lint_tag_label(errors, warnings),
+                            items,
+                            format!(
+                                "{} of {} rules passing{}",
+                                l.passed.len(),
+                                l.rules,
+                                if more > 0 {
+                                    format!(" · {more} more findings")
+                                } else {
+                                    String::new()
+                                }
+                            ),
+                        )
+                    }
+                    Load::Failed(e) => (None, vec![], e.clone()),
+                    _ => (None, vec![], "Checking…".into()),
+                };
             card()
-                .child(card_title("Style guide".into()).child(if count > 0 {
-                    tag(format!("{count} warnings"), rgb(tok().warn).into())
-                } else {
-                    tag("Passing".into(), rgb(tok().ok).into())
+                .child(card_title("Style guide".into()).child(match lint_tag {
+                    // The colour is the worst finding: error when there is one.
+                    Some((text, is_error)) => {
+                        let color = if is_error { tok().err } else { tok().warn };
+                        tag(text, rgb(color).into())
+                    }
+                    None => tag("Passing".into(), rgb(tok().ok).into()),
                 }))
                 .child(
                     v_flex()
@@ -1174,7 +1190,7 @@ impl RequaraApp {
                         let (glyph, color): (&str, Hsla) = match ch.kind.as_str() {
                             "added" => ("+", rgb(tok().ok).into()),
                             "removed" => ("−", danger),
-                            _ => ("~", rgb(0xD46B08).into()),
+                            _ => ("~", rgb(tok().warn).into()),
                         };
                         h_flex()
                             .items_start()
@@ -1480,7 +1496,12 @@ impl RequaraApp {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title)
         };
-        let required = || div().text_xs().text_color(rgb(0xD46B08)).child("required");
+        let required = || {
+            div()
+                .text_xs()
+                .text_color(rgb(tok().text_muted))
+                .child("required")
+        };
         let entry = |name: String,
                      kind: String,
                      is_required: bool,
@@ -1592,7 +1613,7 @@ impl RequaraApp {
             )
             .children(d.notice.clone().map(|n| div().mt_3().text_sm().text_color(muted).child(n)));
 
-        // The code panels are always dark, like the web app's.
+        // The code panels follow the theme, like the rest of the app (planner decision, 2026-12-09).
         let mut langs: Vec<String> = op.samples.keys().cloned().collect();
         langs.sort_by_key(|l| l != "cURL"); // cURL first, like the web app
         let lang = if langs.contains(&d.docs_lang) {
@@ -1616,19 +1637,19 @@ impl RequaraApp {
             v_flex()
                 .rounded_lg()
                 .overflow_hidden()
-                .bg(rgb(0x141414))
+                .bg(rgb(tok().canvas))
                 .child(
                     h_flex()
                         .h(px(44.))
                         .px_4()
                         .gap_4()
-                        .bg(rgb(0x1F1F1F))
+                        .bg(rgb(tok().raise))
                         .child(
                             div()
                                 .flex_1()
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(0xD9D9D9))
+                                .text_color(rgb(tok().text))
                                 .child(title),
                         )
                         .children(tabs.into_iter().map(|tab| {
@@ -1638,11 +1659,11 @@ impl RequaraApp {
                                 .id(SharedString::from(format!("{title}-{tab}")))
                                 .text_sm()
                                 .text_color(if on {
-                                    rgb(tok().accent_hover)
+                                    rgb(tok().accent_text)
                                 } else {
                                     rgb(tok().text_muted)
                                 })
-                                .hover(|el| el.text_color(rgb(tok().accent_hover)))
+                                .hover(|el| el.text_color(rgb(tok().accent_text)))
                                 .child(tab)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if is_lang {
@@ -1659,7 +1680,7 @@ impl RequaraApp {
                         .p_4()
                         .text_xs()
                         .font_family(MONO)
-                        .text_color(rgb(0xD9D9D9))
+                        .text_color(rgb(tok().text))
                         .child(code),
                 )
         };
@@ -1711,6 +1732,24 @@ impl RequaraApp {
 }
 
 /// "201" in green, "402" in amber, "500" in red.
+/// The style-guide tag for the lint counts: the errors and warnings named
+/// separately, and whether the worst finding is an error (so the error colour
+/// applies). `None` when there is nothing to report, which shows "Passing".
+fn lint_tag_label(errors: usize, warnings: usize) -> Option<(String, bool)> {
+    fn plural(n: usize, word: &str) -> String {
+        format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+    }
+    match (errors, warnings) {
+        (0, 0) => None,
+        (0, w) => Some((plural(w, "warning"), false)),
+        (e, 0) => Some((plural(e, "error"), true)),
+        (e, w) => Some((
+            format!("{}, {}", plural(e, "error"), plural(w, "warning")),
+            true,
+        )),
+    }
+}
+
 fn status_code_tag(status: &str) -> impl IntoElement {
     let color: Hsla = if status.starts_with('2') {
         rgb(tok().ok)
@@ -1730,4 +1769,28 @@ fn status_code_tag(status: &str) -> impl IntoElement {
         .text_xs()
         .font_family(MONO)
         .child(status.to_string())
+}
+
+#[cfg(test)]
+mod lint_tag_tests {
+    use super::lint_tag_label;
+
+    #[test]
+    fn errors_and_warnings_are_named_separately() {
+        assert_eq!(
+            lint_tag_label(2, 4),
+            Some(("2 errors, 4 warnings".into(), true))
+        );
+    }
+
+    #[test]
+    fn warnings_only_are_amber_and_errors_only_are_red() {
+        assert_eq!(lint_tag_label(0, 3), Some(("3 warnings".into(), false)));
+        assert_eq!(lint_tag_label(1, 0), Some(("1 error".into(), true)));
+    }
+
+    #[test]
+    fn no_errors_or_warnings_shows_no_tag() {
+        assert_eq!(lint_tag_label(0, 0), None);
+    }
 }

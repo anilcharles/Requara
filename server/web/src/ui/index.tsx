@@ -5,6 +5,7 @@ import * as DM from "@radix-ui/react-dropdown-menu";
 import * as TT from "@radix-ui/react-tooltip";
 import { Loader2 } from "lucide-react";
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { statusColor, statusTextColor } from "../lib";
 import "./ui.css";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -284,16 +285,15 @@ export function Tooltip({ content, children, side = "bottom" }: { content: React
 
 export const Dot = ({ color, size = 7 }: { color: string; size?: number }) => <span className="rq-dot" style={{ background: color, width: size, height: size }} />;
 
-const STATUS_COLOR = { ok: "var(--rq-ok)", warn: "var(--rq-warn)", err: "var(--rq-err)", none: "var(--rq-mute)" };
-
-/** "● 200 OK" in the status's colour. */
+/** "● 200 OK" in the status's colour (the rule in lib.ts, #513). */
 export function Status({ status, text }: { status: number; text?: string }) {
-  const tone = status === 0 ? "err" : status < 300 ? "ok" : status < 400 ? "warn" : status < 600 ? "err" : "none";
-  const color = STATUS_COLOR[tone];
+  const color = statusColor(status);
+  const label = status === 0 ? "Error" : `${status}${text ? " " + text : ""}`;
+  // The text is cut with an ellipsis when its row is narrow; the title shows the full text.
   return (
-    <span className="rq-status" style={{ color }}>
+    <span className="rq-status" style={{ color: statusTextColor(status) }} title={label}>
       <Dot color={color} />
-      {status === 0 ? "Error" : `${status}${text ? " " + text : ""}`}
+      <span className="rq-status-text">{label}</span>
     </span>
   );
 }

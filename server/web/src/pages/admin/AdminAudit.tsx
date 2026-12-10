@@ -104,15 +104,16 @@ export default function AdminAudit() {
         <Input.Search allowClear placeholder="Search people, targets, details" onSearch={setQ} style={{ width: 280 }} />
       </Space>
       <Table
-        size="small"
+        size="md"
         rowKey="id"
+        fixed
         loading={events.isLoading}
         dataSource={rows}
         pagination={false}
         expandable={{
           expandedRowRender: (e) => (
             <div style={{ ...mono, fontSize: 12, whiteSpace: "pre-wrap" }}>
-              {JSON.stringify({ actor: { kind: e.actorKind, id: e.actorId }, target: { type: e.targetType, id: e.targetId }, workspaceId: e.workspaceId, ip: e.ip, userAgent: e.userAgent, ...e.details }, null, 2)}
+              {JSON.stringify({ action: e.action, actor: { kind: e.actorKind, id: e.actorId }, target: { type: e.targetType, id: e.targetId }, workspaceId: e.workspaceId, ip: e.ip, userAgent: e.userAgent, ...e.details }, null, 2)}
             </div>
           ),
         }}
@@ -142,9 +143,9 @@ export default function AdminAudit() {
               </span>
             ),
           },
-          { title: "Action", dataIndex: "action", width: 170, render: (v: string) => <span style={{ ...mono, fontSize: 12 }}>{v}</span> },
+          { title: "Action", dataIndex: "action", width: 170, hideNarrow: true, render: (v: string) => <span style={{ ...mono, fontSize: 12 }}>{v}</span> },
           { title: "", dataIndex: "outcome", width: 90, render: (v: string) => (v === "failure" ? <Tag color="error">Failed</Tag> : null) },
-          { title: "IP", dataIndex: "ip", width: 140, render: (v: string) => <span style={{ fontSize: 12 }}>{v}</span> },
+          { title: "IP", dataIndex: "ip", width: 140, hideNarrow: true, render: (v: string) => <span style={{ fontSize: 12 }}>{v}</span> },
         ]}
       />
       {events.hasNextPage && (

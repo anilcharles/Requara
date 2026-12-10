@@ -626,9 +626,13 @@ impl Client {
     fn read<T: DeserializeOwned>(res: reqwest::blocking::Response) -> Result<T> {
         let status = res.status();
         let bytes = res.bytes()?;
+        Self::read_body(status, &bytes)
+    }
+
+    fn read_body<T: DeserializeOwned>(status: reqwest::StatusCode, bytes: &[u8]) -> Result<T> {
         if !status.is_success() {
             // The server answers {"error": "..."} or a problem+json {"title": "..."}.
-            let msg = serde_json::from_slice::<Value>(&bytes)
+            let msg = serde_json::from_slice::<Value>(bytes)
                 .ok()
                 .and_then(|v| {
                     v.get("error")
@@ -646,7 +650,7 @@ impl Client {
             });
         }
         // 204 No Content (deletes, role changes) reads as `null`.
-        let bytes: &[u8] = if bytes.is_empty() { b"null" } else { &bytes };
+        let bytes: &[u8] = if bytes.is_empty() { b"null" } else { bytes };
         serde_json::from_slice(bytes)
             .map_err(|e| anyhow!("Unexpected response from the server: {e}"))
     }
@@ -1042,11 +1046,49 @@ impl Client {
 
     /// Sends the request from the organization's server, with unsaved edits
     /// and the chosen environment.
+    #[cfg(test)]
     pub fn send(&self, draft: &RequestDoc, environment_id: Option<&str>) -> Result<SendResult> {
         self.post(
             &format!("/api/requests/{}/send", draft.id),
             json!({ "draft": draft, "environmentId": environment_id.unwrap_or("") }),
         )
+    }
+
+    /// [`Client::send`], but `abort` closes the connection at once (#684). The
+    /// server's own work on the request is not stopped by this.
+    pub fn send_cancellable(
+        &self,
+        draft: &RequestDoc,
+        environment_id: Option<&str>,
+        abort: &crate::local::Abort,
+    ) -> Result<SendResult> {
+        let body = json!({ "draft": draft, "environmentId": environment_id.unwrap_or("") });
+        let http = reqwest::Client::builder()
+            .user_agent(concat!("Requara-Desktop/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(60))
+            .build()?;
+        let mut rb = http
+            .post(format!("{}/api/requests/{}/send", self.base, draft.id))
+            .json(&body);
+        if let Some(t) = &self.token {
+            rb = rb.bearer_auth(t);
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let exchange = async {
+            let res = rb.send().await.map_err(connect_error)?;
+            let status = res.status();
+            let bytes = res.bytes().await?;
+            Ok::<_, anyhow::Error>((status, bytes))
+        };
+        let (status, bytes) = runtime.block_on(async {
+            match futures::future::select(Box::pin(exchange), Box::pin(abort.cancelled())).await {
+                futures::future::Either::Left((done, _)) => done,
+                futures::future::Either::Right(_) => Err(anyhow!("Cancelled")),
+            }
+        })?;
+        Self::read_body(status, &bytes)
     }
 
     /// OAuth 2.0 authorization code: where the browser signs in. The server

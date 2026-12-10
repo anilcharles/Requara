@@ -64,14 +64,29 @@ The interface is set in Plus Jakarta Sans, and code (URLs, bodies, JSON) in JetB
 
 ```sh
 ./dev/scripts/dev-up.sh                        # Postgres, Keycloak, OpenBao, S3, Mailpit
-(cd server/api && go run ./cmd/requara)         # API on :8080
+(cd server/api && REQUARA_ADMIN_EMAILS=alex@acme.dev go run ./cmd/requara)  # API on :8080
 (cd server/web && npm install && npm run dev)  # web UI on http://localhost:5173
 (cd desktop && cargo run)                      # desktop app; works locally, or sign in via http://localhost:5173
 ```
 
 The first `npm run dev` also builds the browser engine (`npm run core`, Go to WebAssembly) that My workspace sends through; it is skipped once `server/web/public/core/` has it. Rebuild it with `npm run core` after changing the Go engine.
 
-Sign in as `alex.chen` / `requara-dev`. Stop everything with `./dev/scripts/dev-down.sh`.
+Sign in as `alex.chen` / `requara-dev`.
+Always start the API with `REQUARA_ADMIN_EMAILS=alex@acme.dev`: at start the server makes the admin list match it, so a server started without it against the shared dev database removes every admin. Stop everything with `./dev/scripts/dev-down.sh`.
+
+For recordings there is a second dev realm, "Fieldline Logistics"
+(`dev/infra/keycloak/fieldline-realm.json`), with one person: `dana.okafor@fieldline.example`
+/ `requara-dev` (a dev password, like acme's). `dev-up.sh` adds it to the dev Keycloak, also
+to one that already has data. To offer it next to ACME on the sign-in screen, start the
+server with `dev/fieldline.env`:
+
+```sh
+(cd server/api && set -a && . ../../dev/fieldline.env && set +a && go run ./cmd/requara)
+```
+
+Dana signs in through "Continue with Fieldline Logistics" and lands in the seeded Fieldline
+Logistics workspace: `REQUARA_DEV_DEMO_INVITES` in that file invites her to it as an owner
+on every dev start, until she is a member.
 
 The dev OpenBao keeps its data in `.dev/openbao/` (ignored by Git, with its unseal key next to it), and `dev-up.sh` unseals it. So the keys that encrypt each workspace's environment secrets survive a restart of OpenBao or of the Mac; the root token is still `root`. If an OpenBao from before this is still running in memory, the next `dev-up.sh` moves its keys over and restarts it once; restart the API afterwards.
 
@@ -88,7 +103,7 @@ range and any free API port, and tell each side about the other:
 
 ```sh
 # the server: its own port, and where its UI is (sign-in comes back there)
-(cd server/api && REQUARA_ADDR=:8090 REQUARA_PUBLIC_URL=http://localhost:8090 \
+(cd server/api && REQUARA_ADMIN_EMAILS=alex@acme.dev REQUARA_ADDR=:8090 REQUARA_PUBLIC_URL=http://localhost:8090 \
   REQUARA_FRONTEND_URL=http://localhost:5174 go run ./cmd/requara)
 # the web UI: its own port, and where its server is
 (cd server/web && REQUARA_WEB_PORT=5174 REQUARA_API_URL=http://localhost:8090 npm run dev)
@@ -97,12 +112,12 @@ range and any free API port, and tell each side about the other:
 ```
 
 - `.dev/` (the server's OpenBao credentials) is made by `dev-up.sh` in the checkout it was run
-  from. A server started from a git worktree of that checkout finds them there by itself (it
-  asks git where the main checkout is, and logs the files it read). Where it can't (a separate
-  clone, or `dev-up.sh` was run in a worktree), it stops and says so; point it at them:
-  `BAO_ROLE_ID_FILE=/path/to/checkout/.dev/approle-role-id` and
-  `BAO_SECRET_ID_FILE=/path/to/checkout/.dev/approle-secret-id`. Those two always win over the
-  automatic lookup.
+  from. A server started from a git worktree of that checkout takes the role id from there, and
+  logs the file it read. The secret id is never taken from another checkout: each worktree
+  needs its own. Run `./dev/scripts/bao-bootstrap.sh` in the worktree (it adds one secret id to
+  the shared AppRole and writes it to that worktree's `.dev/`; the existing secret ids and the
+  running servers are not touched). Where a worktree can't do that, point the server at files
+  with `BAO_SECRET_ID_FILE` (and `BAO_ROLE_ID_FILE`), or set `BAO_SECRET_ID` and `BAO_ROLE_ID`.
 - Both copies use the same dev database and the same sign-in session (a browser keeps one
   cookie per host, whatever the port).
 - A UI port outside 5173 to 5179: `python3 dev/scripts/keycloak-ports.py http://localhost:6001`
@@ -196,6 +211,14 @@ Instead of `--server` and `--key` you can set `REQUARA_URL` and `REQUARA_API_KEY
 - Merging a release PR tags it (`server-v0.3.0`, `desktop-v0.2.1`) and the release workflow builds and attaches what that product ships.
 
 After the first server release, make the `server` GHCR package public (Package settings → Change visibility) so customers can pull it.
+
+## Install the desktop app
+
+Download the installer for your system from the [latest desktop release](https://github.com/anilcharles/requara/releases). The installers aren't signed with a publisher certificate yet, so your system asks you to confirm before the first run. These steps are temporary and go away once signing is in place.
+
+- **macOS** (`.dmg`, Apple silicon or Intel): drag Requara to Applications. Then, in Terminal, run `xattr -dr com.apple.quarantine /Applications/Requara.app` (the app isn't signed with an Apple Developer ID yet), and open Requara from Applications. The `.dmg` has the same note.
+- **Windows** (`requara_<version>_x64-setup.exe`): SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
+- **Linux**: the AppImage (`chmod +x requara_<version>_x86_64.AppImage`, then run it), the `.deb` (`sudo apt install ./requara_<version>_amd64.deb`), or the `.tar.gz` (extract it and run the `requara` binary).
 
 ## Beta channel
 
