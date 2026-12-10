@@ -160,9 +160,23 @@ func TestGitMainCheckoutFromAWorktree(t *testing.T) {
 	if err != nil || got != main {
 		t.Fatalf("gitMainCheckout() = %q, %v; want %q", got, err, main)
 	}
+	// The role id comes from the main checkout; the secret id never does: the
+	// worktree has to have its own (bao-bootstrap.sh in its checkout).
 	role, secret, err := baoCredentials()
-	if err != nil || role != "main-role" || secret != "main-secret" {
-		t.Fatalf("baoCredentials() = %q, %q, %v", role, secret, err)
+	if err == nil || role != "" || secret != "" {
+		t.Fatalf("baoCredentials() = %q, %q, %v; want no secret id from the main checkout", role, secret, err)
+	}
+	if strings.Contains(err.Error(), "main-secret") {
+		t.Fatalf("error %q carries the secret id", err)
+	}
+	if !strings.Contains(err.Error(), "bao-bootstrap.sh") {
+		t.Fatalf("error %q doesn't say how to get a secret id", err)
+	}
+	writeCred(t, filepath.Join(wt, "server", "api", "..", "..", ".dev"), devRoleIDFile, "wt-role")
+	writeCred(t, filepath.Join(wt, "server", "api", "..", "..", ".dev"), devSecretIDFile, "wt-secret")
+	role, secret, err = baoCredentials()
+	if err != nil || role != "wt-role" || secret != "wt-secret" {
+		t.Fatalf("with the worktree's own files: %q, %q, %v", role, secret, err)
 	}
 }
 
