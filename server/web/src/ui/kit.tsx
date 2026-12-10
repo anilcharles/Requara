@@ -250,9 +250,10 @@ function Paragraph({ type, style, children, copyable, ...rest }: TextProps) {
     </p>
   );
 }
-function Link({ style, children, ...rest }: { [k: string]: any }) {
+// #633: .rq-link takes the kit's 2 px focus ring on :focus-visible (ui.css), not the browser's red one.
+function Link({ style, children, className, ...rest }: { [k: string]: any }) {
   return (
-    <a style={{ color: "var(--rq-var)", cursor: "pointer", textDecoration: "none", ...style }} {...rest}>
+    <a className={cx("rq-link", className)} style={{ color: "var(--rq-var)", cursor: "pointer", textDecoration: "none", ...style }} {...rest}>
       {children}
     </a>
   );
