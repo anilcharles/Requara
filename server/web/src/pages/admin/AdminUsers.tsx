@@ -8,6 +8,8 @@ import { initials } from "../../shell/Header";
 import { useMe } from "../../shell/session";
 import { useServerInfo } from "./Admin";
 
+const tagClip = { display: "block", minWidth: 0, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+
 const roleLabel: Record<string, string> = { owner: "Owner", editor: "Can edit", viewer: "Can view" };
 
 export default function AdminUsers() {
@@ -41,8 +43,8 @@ export default function AdminUsers() {
             label: `People${users.data ? ` (${users.data.length})` : ""}`,
             children: (
               <>
-                <Space style={{ marginBottom: 12 }}>
-                  <Input.Search allowClear placeholder="Search name or email" onSearch={setQ} style={{ width: 280 }} />
+                <Space wrap style={{ marginBottom: 12, maxWidth: "100%" }}>
+                  <Input.Search allowClear placeholder="Search name or email" onSearch={setQ} style={{ width: 280, maxWidth: "100%" }} />
                   <Select
                     value={status}
                     onChange={setStatus}
@@ -82,21 +84,22 @@ export default function AdminUsers() {
                         </div>
                       ),
                     },
-                    { title: "Signs in with", dataIndex: "provider", render: (id: string) => providerName(id) },
+                    { title: "Signs in with", dataIndex: "provider", hideNarrow: true, render: (id: string) => providerName(id) },
                     {
                       title: "Status",
                       width: 150,
                       render: (_, u) => (
-                        <Space size={4}>
-                          {u.isAdmin && <Tag color="purple">Admin</Tag>}
-                          {u.disabledAt ? <Tag color="error">Deactivated</Tag> : <Tag color="success">Active</Tag>}
-                          {u.directoryActive !== null && <Tag>{u.directoryActive ? "SCIM" : "SCIM: deactivated"}</Tag>}
+                        // Tags keep their whole label where they fit and end in an ellipsis where they don't (#594).
+                        <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "100%" }}>
+                          {u.isAdmin && <Tag color="purple" style={tagClip}>Admin</Tag>}
+                          {u.disabledAt ? <Tag color="error" style={tagClip}>Deactivated</Tag> : <Tag color="success" style={tagClip}>Active</Tag>}
+                          {u.directoryActive !== null && <Tag style={tagClip}>{u.directoryActive ? "SCIM" : "SCIM: deactivated"}</Tag>}
                           {!u.emailVerified && (
                             <Tooltip title="The sign-in provider didn't confirm this email address">
-                              <Tag color="warning">Unverified email</Tag>
+                              <Tag color="warning" style={tagClip}>Unverified email</Tag>
                             </Tooltip>
                           )}
-                        </Space>
+                        </div>
                       ),
                     },
                     { title: "Workspaces", dataIndex: "workspaces", width: 110 },
