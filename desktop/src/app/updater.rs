@@ -1587,18 +1587,12 @@ impl RequaraApp {
                 Btn::Ghost => 9.,
             }))
             .map(|b| match kind {
-                Btn::Primary => b
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .active(move |s| s.bg(press)),
+                Btn::Primary => b.active(move |s| s.bg(press)),
                 Btn::Secondary => b.border_color(p.control_line),
                 Btn::Ghost => b,
             });
         let glyph_el = |name: IconName| Icon::new(name).size(px(14.));
-        let weight = match kind {
-            Btn::Primary => FontWeight::SEMIBOLD,
-            Btn::Secondary | Btn::Ghost => FontWeight::MEDIUM,
-        };
-        let label = exact(label, SANS, weight, fs(), window);
+        let label = exact(label, SANS, btn_weight(kind), fs(), window);
         let b = match glyph {
             Some((name, true)) => b.child(glyph_el(name)).child(label),
             Some((name, false)) => b.child(label).child(glyph_el(name)),
