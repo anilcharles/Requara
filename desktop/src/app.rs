@@ -5035,6 +5035,8 @@ impl RequaraApp {
                 h_flex()
                     .gap(px(8.))
                     .items_center()
+                    .flex_none()
+                    .whitespace_nowrap()
                     .text_size(px(12.5))
                     .child(
                         status_label(r.status, &r.status_text, &p)
@@ -5076,11 +5078,14 @@ impl RequaraApp {
             _ => div().into_any_element(),
         };
 
-        // Wraps like the design (flex-wrap), so the meta drops to its own line
-        // when the pane is narrow instead of being clipped.
-        let tabs = h_flex()
-            .flex_wrap()
+        // As the web's .rq-resp-head: the meta stays on the tab row and keeps its
+        // width (nowrap, flex-shrink 0); the tab strip gives up the room and scrolls.
+        let tab_pills = h_flex()
+            .id("resp-tabs")
+            .flex_1()
+            .min_w_0()
             .gap(px(2.))
+            .overflow_x_scroll()
             .child(Self::page_tab(
                 "r-body",
                 "Body".into(),
@@ -5127,8 +5132,13 @@ impl RequaraApp {
                 &p,
                 cx,
                 move |this| set(this, RespTab::Timeline),
-            ))
-            .child(h_flex().ml_auto().child(meta));
+            ));
+        let tabs = h_flex()
+            .w_full()
+            .min_w_0()
+            .items_center()
+            .child(tab_pills)
+            .child(h_flex().flex_none().ml_auto().pl(px(8.)).child(meta));
 
         let empty = |text: &str| {
             div()
