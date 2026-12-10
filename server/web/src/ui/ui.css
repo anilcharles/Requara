@@ -453,14 +453,15 @@ a { color: var(--rq-var); }
 .rq-dz-hint { color: var(--rq-mute); font-size: 12px; }
 
 /* table */
-.rq-table { width: 100%; border-collapse: collapse; }
-.rq-table th { height: 34px; padding: 0 12px; text-align: left; font-weight: 400; font-size: 12px; color: var(--rq-mute); border-bottom: 1px solid var(--rq-line); white-space: nowrap; }
-.rq-table td { height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--rq-line); vertical-align: middle; }
+/* Table (design/system.md 5.5, #528): header 28 px in `label` (12/16, 600), rows 32 px (md, the
+   default) or 28 px (sm), cells padded 0 12 so the text sits centred. One rule for every table. */
+/* Separate borders with 0 spacing draw the same 1 px rules, and border-box makes the 28 / 32 px
+   heights include the rule, so the header is 28 and each row 32 (measured in Firefox, #528). */
+.rq-table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.rq-table th { box-sizing: border-box; height: 28px; padding: 0 12px; text-align: left; font-weight: 600; font-size: 12px; line-height: 16px; color: var(--rq-mute); border-bottom: 1px solid var(--rq-line); white-space: nowrap; }
+.rq-table td { box-sizing: border-box; height: 32px; padding: 0 12px; border-bottom: 1px solid var(--rq-line); vertical-align: middle; }
 .rq-td-ellipsis div { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.rq-table--sm td { height: 36px; padding: 4px 12px; }
-/* md (design/system.md 5.5): 32 px header in `label` (12/16, 500) and 32 px data rows, cells 0 12. */
-.rq-table--md th { height: 32px; font-weight: 500; line-height: 16px; }
-.rq-table--md td { height: 32px; padding: 0 12px; }
+.rq-table--sm td { box-sizing: border-box; height: 28px; padding: 0 12px; }
 .rq-tr-click { cursor: pointer; }
 .rq-tr-click:hover td, .rq-table tbody tr:hover td { background: color-mix(in srgb, var(--rq-hover) 60%, transparent); }
 .rq-tr-expanded td { background: var(--rq-raise); }
