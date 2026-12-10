@@ -263,9 +263,14 @@ function UserDrawer({ id, onClose }: { id: string | null; onClose: () => void })
             </Descriptions.Item>
             <Descriptions.Item label="Signs in with">{u.provider}</Descriptions.Item>
             <Descriptions.Item label="Account id">
-              <Typography.Text copyable style={{ fontSize: 12 }}>
-                {u.id}
-              </Typography.Text>
+              {/* One line, as tall as the other rows: a long id shrinks with an ellipsis; the copy icon stays
+                  beside it (centred on the line, not growing it) and copies the full id. */}
+              <span style={{ display: "flex", alignItems: "center", minWidth: 0, height: "1lh" }}>
+                <Typography.Text ellipsis title={u.id} style={{ fontSize: 12 }}>
+                  {u.id}
+                </Typography.Text>
+                <Typography.Text copyable={{ text: u.id }} style={{ flexShrink: 0 }} />
+              </span>
             </Descriptions.Item>
             <Descriptions.Item label="Joined">{timeAgo(u.createdAt)}</Descriptions.Item>
             <Descriptions.Item label="Last sign-in">{timeAgo(u.lastLoginAt)}</Descriptions.Item>
