@@ -38,7 +38,8 @@ function start(): Worker {
     else p.resolve(e.data.ok);
   };
   worker.onerror = (e) => {
-    const err = new CoreError(500, "Requara's engine couldn't start in this browser: " + (e.message || "unknown error"));
+    // Same words as the worker's load error (public/core/worker.js): a failed load stays failed until reload (#491).
+    const err = new CoreError(503, `Requara's engine couldn't load in this browser (${e.message || "unknown error"}). Reload the page to try again.`);
     pending.forEach((p) => p.reject(err));
     pending.clear();
     worker = null;
