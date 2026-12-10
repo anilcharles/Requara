@@ -714,8 +714,14 @@ impl RequaraApp {
                 .unwrap_or_default();
             match std::fs::read(path) {
                 Ok(data) => {
-                    // A chosen file is sent in place of the URL.
-                    p.import_api_file = Some((name, data));
+                    // It can grow between the size check and the read, so the bytes are checked too.
+                    if data.len() as u64 > crate::api::MAX_IMPORT_FILE {
+                        p.import_api_file = None;
+                        p.import_api_error = Some(crate::api::IMPORT_TOO_LARGE.into());
+                    } else {
+                        // A chosen file is sent in place of the URL.
+                        p.import_api_file = Some((name, data));
+                    }
                 }
                 Err(e) => {
                     p.import_api_file = None;
@@ -812,6 +818,8 @@ impl RequaraApp {
                         Button::new("import-api-cancel")
                             .outline()
                             .label("Cancel")
+                            // Once sent, the import finishes and opens its API; it can't be cancelled.
+                            .disabled(busy)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.pages.import_api_open = false;
                                 this.pages.import_api_file = None;
