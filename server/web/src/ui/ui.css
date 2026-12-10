@@ -311,22 +311,29 @@ a { color: var(--rq-var); }
 .rq-copy:hover, .rq-clear:hover { background: var(--rq-hover); color: var(--rq-text); }
 .rq-copy:focus-visible, .rq-clear:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
 
-/* inputs with prefix/suffix */
+/* inputs with prefix/suffix (#644): the same box as .rq-input and the approved field style,
+   design/system.md section 5.2. */
 .rq-affix {
-  display: inline-flex; align-items: center; gap: 6px; height: 30px; width: 100%; padding: 0 10px;
-  border-radius: 7px; border: 1px solid var(--rq-line2); background: var(--rq-raise); transition: border-color .12s;
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; width: 100%; padding: 0 10px;
+  border-radius: 8px; border: 1px solid var(--rq-control-line); background: var(--rq-raise);
+  transition: border-color var(--rq-dur-1);
 }
-.rq-affix:focus-within { border-color: var(--rq-focus); }
+.rq-affix:hover { border-color: var(--rq-dim); }
+.rq-affix:focus-within { outline: 2px solid var(--rq-focus); outline-offset: 1px; transition: none; }
 .rq-affix input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--rq-text); font: inherit; padding: 0; }
-.rq-affix input::placeholder { color: var(--rq-mute); }
+.rq-affix input::placeholder { color: var(--rq-text-muted); }
 .rq-affix input:disabled { color: var(--rq-mute); }
-.rq-affix--bare { border-color: transparent; background: transparent; padding: 0; }
+/* Read-only (the readonly attribute, not disabled): full opacity, no border colour, the value in --rq-dim. */
+.rq-affix--readonly { border-color: transparent; background: var(--rq-raise); }
+.rq-affix--readonly:hover { border-color: transparent; }
+.rq-affix--readonly input { color: var(--rq-dim); cursor: text; }
+.rq-affix--bare, .rq-affix--bare:hover { border-color: transparent; background: transparent; padding: 0; }
 .rq-affix--bare:focus-within { border-color: transparent; }
-.rq-affix--filled { border-color: transparent; }
+.rq-affix--filled, .rq-affix--filled:hover { border-color: transparent; }
 .rq-affix--lg { height: 36px; border-radius: 8px; }
 .rq-affix--sm { height: 26px; }
-.rq-affix--err { border-color: var(--rq-err) !important; }
-.rq-affix-side { display: inline-flex; align-items: center; color: var(--rq-mute); }
+.rq-affix--err, .rq-affix--err:hover { border-color: var(--rq-err) !important; }
+.rq-affix-side { display: inline-flex; align-items: center; color: var(--rq-text-muted); font-size: 12px; }
 .rq-addon-wrap { display: inline-flex; align-items: stretch; width: 100%; }
 .rq-addon-wrap > .rq-affix, .rq-addon-wrap > .rq-input { border-radius: 0; min-width: 0; }
 .rq-addon-wrap > :first-child { border-top-left-radius: 7px; border-bottom-left-radius: 7px; }
