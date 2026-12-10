@@ -4379,13 +4379,14 @@ impl RequaraApp {
                             .h(px(36.))
                             .w(px(title_w))
                             .flex_none()
-                            .line_height(px(32.))
-                            .font_weight(FontWeight::EXTRA_BOLD)
+                            .line_height(px(26.))
+                            // The `title-page` token (design/typography.md): 20 / 26, 600.
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(
                                 Input::new(&e.name)
                                     .appearance(false)
-                                    .text_size(px(24.))
-                                    .line_height(px(32.))
+                                    .text_size(px(20.))
+                                    .line_height(px(26.))
                                     .h(px(36.))
                                     .px_0(),
                             ),
