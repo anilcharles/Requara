@@ -73,6 +73,20 @@ The first `npm run dev` also builds the browser engine (`npm run core`, Go to We
 
 Sign in as `alex.chen` / `requara-dev`. Stop everything with `./dev/scripts/dev-down.sh`.
 
+For recordings there is a second dev realm, "Fieldline Logistics"
+(`dev/infra/keycloak/fieldline-realm.json`), with one person: `dana.okafor@fieldline.example`
+/ `requara-dev` (a dev password, like acme's). `dev-up.sh` adds it to the dev Keycloak, also
+to one that already has data. To offer it next to ACME on the sign-in screen, start the
+server with `dev/fieldline.env`:
+
+```sh
+(cd server/api && set -a && . ../../dev/fieldline.env && set +a && go run ./cmd/requara)
+```
+
+Dana signs in through "Continue with Fieldline Logistics" and lands in the seeded Fieldline
+Logistics workspace: `REQUARA_DEV_DEMO_INVITES` in that file invites her to it as an owner
+on every dev start, until she is a member.
+
 The dev OpenBao keeps its data in `.dev/openbao/` (ignored by Git, with its unseal key next to it), and `dev-up.sh` unseals it. So the keys that encrypt each workspace's environment secrets survive a restart of OpenBao or of the Mac; the root token is still `root`. If an OpenBao from before this is still running in memory, the next `dev-up.sh` moves its keys over and restarts it once; restart the API afterwards.
 
 To reset the dev OpenBao: `./dev/scripts/dev-down.sh && rm -rf .dev/openbao`, then `dev-up.sh` again. Secrets already saved in workspaces can't be decrypted after that (sending says "Couldn't decrypt …"): re-enter them in Environments. The same goes for secrets saved before an earlier in-memory restart.
