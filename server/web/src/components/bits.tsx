@@ -20,7 +20,7 @@ export function StatusTag({ status, text }: { status: number; text?: string }) {
   return (
     <span className="rq-status" style={{ color: statusTextColor(status) }}>
       <Dot color={color} size={7} />
-      {status === 0 ? "Error" : `${status}${text ? " " + text : ""}`}
+      {status === 0 ? (text ?? "Error") : `${status}${text ? " " + text : ""}`}
     </span>
   );
 }
