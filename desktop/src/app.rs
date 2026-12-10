@@ -273,6 +273,33 @@ impl View {
     }
 }
 
+/// Where a request tab sits in the strip, in the web's order (#597).
+fn tab_index(tab: ConfigTab) -> usize {
+    match tab {
+        ConfigTab::Params => 0,
+        ConfigTab::Headers => 1,
+        ConfigTab::Body => 2,
+        ConfigTab::Auth => 3,
+        ConfigTab::Scripts => 4,
+        ConfigTab::Settings => 5,
+    }
+}
+
+/// The 24 px fade on the side where request tabs are cut off (#597).
+fn tab_fade(left: bool, canvas_bg: Hsla) -> Div {
+    let from = linear_color_stop(canvas_bg.opacity(0.), 0.);
+    let to = linear_color_stop(canvas_bg, 1.);
+    let angle = if left { 270. } else { 90. };
+    div()
+        .absolute()
+        .top_0()
+        .bottom(px(6.))
+        .w(px(24.))
+        .when(left, |d| d.left_0())
+        .when(!left, |d| d.right_0())
+        .bg(linear_gradient(angle, from, to))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ConfigTab {
     Params,
@@ -1018,6 +1045,13 @@ pub struct RequaraApp {
     /// Whether the four OAuth grant types fit side by side in the Auth pane,
     /// as measured in the last frame; when not, they show as a select.
     grants_fit: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Whether the request pane is under 480 px wide, as measured in the last
+    /// frame: the timeout setting then stacks under its label (#546).
+    pane_narrow: std::rc::Rc<std::cell::Cell<bool>>,
+    /// The request tabs' scroll position; the selected tab is kept in view (#597).
+    tabs_scroll: ScrollHandle,
+    /// The tab index last scrolled into view.
+    tabs_seen: std::rc::Rc<std::cell::Cell<Option<usize>>>,
     ws_scroll: ScrollHandle,
     /// Keyboard focus for the workspace button and the menu's "This computer" row.
     ws_focus: FocusHandle,
@@ -1153,6 +1187,9 @@ impl RequaraApp {
             ws_spot: Spot::default(),
             env_spot: Spot::default(),
             grants_fit: Default::default(),
+            pane_narrow: Default::default(),
+            tabs_scroll: ScrollHandle::new(),
+            tabs_seen: Default::default(),
             ws_scroll: ScrollHandle::new(),
             ws_focus: cx.focus_handle().tab_stop(true),
             ws_local_focus: cx.focus_handle(),
@@ -2636,16 +2673,6 @@ impl RequaraApp {
                                 cx.notify();
                             }),
                         ))
-                        .child(menu_item("more-settings", &p).child("Settings").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.menu = None;
-                                this.view = View::Requests;
-                                if let Some(e) = this.editors.get_mut(this.active) {
-                                    e.tab = ConfigTab::Settings;
-                                }
-                                cx.notify();
-                            }),
-                        ))
                         .when_some(request_menu, |m, items| {
                             m.child(menu_sep(&p)).children(items)
                         }),
@@ -3525,6 +3552,22 @@ impl RequaraApp {
     }
 
     /// An invisible child that records whether the grant row fits its parent.
+    /// Records in `narrow` whether the request pane is under 480 px wide (#546).
+    fn measure_pane(narrow: &std::rc::Rc<std::cell::Cell<bool>>) -> impl IntoElement + use<> {
+        let narrow = narrow.clone();
+        canvas(
+            move |bounds, window, _| {
+                let now = bounds.size.width < px(480.);
+                if narrow.replace(now) != now {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
     fn measure_grants(fit: &std::rc::Rc<std::cell::Cell<bool>>) -> impl IntoElement + use<> {
         let fit = fit.clone();
         canvas(
@@ -4504,59 +4547,111 @@ impl RequaraApp {
             .child(send);
         let url_row = h_flex().px(px(28.)).pb(px(18.)).child(field);
 
-        // Params · Headers · Auth · Body · Scripts · Settings, as in the web app.
+        // Params · Headers · Body · Auth · Scripts · Settings, as in the web app.
         // Scrolls sideways when the tabs do not fit, like the web's `.rq-tabs`
-        // (`overflow-x: auto`, scrollbar hidden); tabs keep their size.
-        let config_tabs = h_flex()
-            .id("config-tabs")
-            .overflow_x_scroll()
-            .gap(px(4.))
-            .pb(px(6.))
-            .child(Self::tab(
-                "t-params",
-                "Params".into(),
-                count(&doc.params),
-                e.tab == ConfigTab::Params,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Params,
-            ))
-            .child(Self::tab(
-                "t-headers",
-                "Headers".into(),
-                count(&doc.headers),
-                e.tab == ConfigTab::Headers,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Headers,
-            ))
-            .child(Self::tab(
-                "t-body",
-                "Body".into(),
-                None,
-                e.tab == ConfigTab::Body,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Body,
-            ))
-            .child(Self::tab(
-                "t-auth",
-                "Auth".into(),
-                None,
-                e.tab == ConfigTab::Auth,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Auth,
-            ))
-            .child(Self::tab(
-                "t-scripts",
-                "Scripts".into(),
-                None,
-                e.tab == ConfigTab::Scripts,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Scripts,
-            ));
+        // (`overflow-x: auto`, scrollbar hidden); tabs keep their size. The
+        // selected tab is scrolled into view when it changes (#597).
+        let tab_pad = if self.pane_narrow.get() { 8. } else { 12. };
+        let selected = tab_index(e.tab);
+        if self.tabs_seen.get() != Some(selected) {
+            if self.tabs_scroll.bounds_for_item(selected).is_some() {
+                self.tabs_scroll.scroll_to_item(selected);
+                self.tabs_seen.set(Some(selected));
+            } else {
+                // Not laid out yet: try again on the next frame.
+                cx.notify();
+            }
+        }
+        let scroll_x = self.tabs_scroll.offset().x;
+        let room = self.tabs_scroll.max_offset().x;
+        let fade_left = scroll_x < px(0.);
+        let fade_right = room + scroll_x > px(0.5);
+        let config_tabs = div()
+            .relative()
+            .w_full()
+            .child(
+                h_flex()
+                    .id("config-tabs")
+                    .overflow_x_scroll()
+                    .track_scroll(&self.tabs_scroll)
+                    .gap(px(4.))
+                    .pb(px(6.))
+                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                    .child(
+                        Self::tab(
+                            "t-params",
+                            "Params".into(),
+                            count(&doc.params),
+                            e.tab == ConfigTab::Params,
+                            &p,
+                            cx,
+                            |e| e.tab = ConfigTab::Params,
+                        )
+                        .px(px(tab_pad)),
+                    )
+                    .child(
+                        Self::tab(
+                            "t-headers",
+                            "Headers".into(),
+                            count(&doc.headers),
+                            e.tab == ConfigTab::Headers,
+                            &p,
+                            cx,
+                            |e| e.tab = ConfigTab::Headers,
+                        )
+                        .px(px(tab_pad)),
+                    )
+                    .child(
+                        Self::tab(
+                            "t-body",
+                            "Body".into(),
+                            None,
+                            e.tab == ConfigTab::Body,
+                            &p,
+                            cx,
+                            |e| e.tab = ConfigTab::Body,
+                        )
+                        .px(px(tab_pad)),
+                    )
+                    .child(
+                        Self::tab(
+                            "t-auth",
+                            "Auth".into(),
+                            None,
+                            e.tab == ConfigTab::Auth,
+                            &p,
+                            cx,
+                            |e| e.tab = ConfigTab::Auth,
+                        )
+                        .px(px(tab_pad)),
+                    )
+                    .child(
+                        Self::tab(
+                            "t-scripts",
+                            "Scripts".into(),
+                            None,
+                            e.tab == ConfigTab::Scripts,
+                            &p,
+                            cx,
+                            |e| e.tab = ConfigTab::Scripts,
+                        )
+                        .px(px(tab_pad)),
+                    )
+                    .child(
+                        Self::tab(
+                            "t-settings",
+                            "Settings".into(),
+                            None,
+                            e.tab == ConfigTab::Settings,
+                            &p,
+                            cx,
+                            |e| e.tab = ConfigTab::Settings,
+                        )
+                        .px(px(tab_pad)),
+                    ),
+            )
+            .when(fade_left, |d| d.child(tab_fade(true, p.canvas)))
+            .when(fade_right, |d| d.child(tab_fade(false, p.canvas)));
 
         let panel: AnyElement = match e.tab {
             ConfigTab::Params => self.render_kv_table(e, true, cx),
@@ -4766,19 +4861,34 @@ impl RequaraApp {
                         .and_then(|v| v.as_bool())
                         .unwrap_or(true)
                 };
-                let row = |label: &'static str, desc: &'static str, control: AnyElement| {
-                    h_flex()
-                        .py_3p5()
-                        .gap_4()
-                        .border_b_1()
-                        .border_color(border)
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .child(div().font_weight(FontWeight::MEDIUM).child(label))
-                                .child(div().text_sm().text_color(muted).child(desc)),
-                        )
-                        .child(control)
+                // A row keeps its control beside the label, or (`stacked`) puts
+                // the control under the label and description (#546).
+                let narrow = self.pane_narrow.get();
+                let row = |label: &'static str,
+                           desc: &'static str,
+                           control: AnyElement,
+                           stacked: bool| {
+                    let text = v_flex()
+                        .flex_1()
+                        .child(div().font_weight(FontWeight::MEDIUM).child(label))
+                        .child(div().text_sm().text_color(muted).child(desc));
+                    if stacked {
+                        v_flex()
+                            .py_3p5()
+                            .gap_2()
+                            .border_b_1()
+                            .border_color(border)
+                            .child(text)
+                            .child(control)
+                    } else {
+                        h_flex()
+                            .py_3p5()
+                            .gap_4()
+                            .border_b_1()
+                            .border_color(border)
+                            .child(text)
+                            .child(control)
+                    }
                 };
                 let switch = |key: &'static str, label: &'static str| {
                     let v = on(key);
@@ -4806,24 +4916,29 @@ impl RequaraApp {
                         "Follow redirects",
                         "Follow 3xx responses automatically",
                         switch("followRedirects", "Follow redirects"),
+                        false,
                     ))
                     .child(row(
                         "Verify SSL certificates",
                         "Reject self-signed and expired certificates",
                         switch("verifySSL", "Verify SSL certificates"),
+                        false,
                     ))
                     .child(row(
                         "Encode URL automatically",
                         "Percent-encode the query before sending",
                         switch("encodeURL", "Encode URL automatically"),
+                        false,
                     ))
                     .child(row(
                         "Request timeout",
                         "In milliseconds. Empty uses the default (30 s).",
                         div()
                             .w(px(160.))
+                            .max_w_full()
                             .child(Input::new(&e.timeout))
                             .into_any_element(),
+                        narrow,
                     ))
                     .into_any_element()
             }
@@ -4853,17 +4968,23 @@ impl RequaraApp {
                     // The half width sits on an outer box: the scrollbar wrapper keeps the
                     // width on its content too, so `relative(0.5)` there halved it twice.
                     .child(
-                        div().w(relative(0.5)).h_full().flex_none().child(
-                            v_flex()
-                                .id("config")
-                                .size_full()
-                                .pl(px(28.))
-                                .pr(px(28.))
-                                .pb(px(16.))
-                                .overflow_y_scrollbar()
-                                .child(config_tabs)
-                                .child(panel),
-                        ),
+                        div()
+                            .relative()
+                            .w(relative(0.5))
+                            .h_full()
+                            .flex_none()
+                            .child(
+                                v_flex()
+                                    .id("config")
+                                    .size_full()
+                                    .pl(px(28.))
+                                    .pr(px(28.))
+                                    .pb(px(16.))
+                                    .overflow_y_scrollbar()
+                                    .child(config_tabs)
+                                    .child(panel),
+                            )
+                            .child(Self::measure_pane(&self.pane_narrow)),
                     )
                     // The divider stops at the card's bottom padding (reference y 180-867).
                     .child(
@@ -5187,12 +5308,17 @@ impl RequaraApp {
             .gap(px(6.))
             .overflow_y_scrollbar()
             .child(tabs)
+            // The web's notice (ResponsePane.tsx): no fill, a 2 px warn bar on
+            // the left, dim 12.5 px text, 12 px below.
             .children(script_error.map(|s| {
                 div()
-                    .p_3()
-                    .rounded_md()
-                    .bg(rgb(tok().warn).opacity(0.12))
-                    .text_sm()
+                    .mb(px(6.))
+                    .py(px(2.))
+                    .pl(px(10.))
+                    .border_l_2()
+                    .border_color(rgb(tok().warn))
+                    .text_size(px(12.5))
+                    .text_color(rgb(tok().dim))
                     .child(s)
             }))
             .child(content)
