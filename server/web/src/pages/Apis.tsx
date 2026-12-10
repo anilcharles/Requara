@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, get, post, type ApiSummary, type Collection } from "../api";
 import { importFileError } from "./apiImport";
-import { Dot, PageHeader } from "../components/bits";
+import { Dot } from "../components/bits";
 import { compactNumber, timeAgo } from "../lib";
 
 const statusDot: Record<string, string> = { published: "var(--rq-ok)", draft: "var(--rq-text-muted)", deprecated: "var(--rq-warn)" };
@@ -70,7 +70,9 @@ export default function Apis() {
   const num = { textAlign: "right" as const, fontVariantNumeric: "tabular-nums" };
 
   // Columns the width of the pane can hold; the rest hide, and their values go into the name tooltip.
-  const hidden = boxWidth === undefined ? new Set<string>() : hiddenToFit(DROP_WIDTHS, DROP_ORDER, PINNED_WIDTH, boxWidth);
+  // Below the pinned width (#653, 800 px) the columns can't fit: Version, Status and Updated move under the name.
+  const stacked = boxWidth !== undefined && boxWidth < PINNED_WIDTH;
+  const hidden = boxWidth === undefined ? new Set<string>() : stacked ? new Set([...DROP_ORDER, "version", "status", "updated"]) : hiddenToFit(DROP_WIDTHS, DROP_ORDER, PINNED_WIDTH, boxWidth);
   const all: ColumnsType<ApiSummary> = [
     {
       title: "API",
@@ -88,11 +90,17 @@ export default function Apis() {
             )}
           </div>
           <div style={{ fontSize: 13, color: token.colorTextTertiary }}>{a.description}</div>
+          {stacked && (
+            <div style={{ fontSize: 12, color: token.colorTextSecondary, marginTop: 2 }}>
+              {a.version} · {a.status[0].toUpperCase() + a.status.slice(1)} · {timeAgo(a.updatedAt)}
+            </div>
+          )}
         </div>
       ),
     },
-    { title: "Version", width: 96, render: (_, a) => <span style={{ fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 13, color: token.colorTextSecondary }}>{a.version}</span> },
+    { key: "version", title: "Version", width: 96, render: (_, a) => <span style={{ fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 13, color: token.colorTextSecondary }}>{a.version}</span> },
     {
+      key: "status",
       title: "Status",
       width: 120,
       render: (_, a) => (
@@ -118,26 +126,29 @@ export default function Apis() {
         ),
     },
     { key: "owner", title: "Owner", width: 136, render: (_, a) => <Typography.Text type="secondary">{a.owner}</Typography.Text> },
-    { title: "Updated", width: 112, render: (_, a) => <Typography.Text type="secondary">{timeAgo(a.updatedAt)}</Typography.Text> },
+    { key: "updated", title: "Updated", width: 112, render: (_, a) => <Typography.Text type="secondary">{timeAgo(a.updatedAt)}</Typography.Text> },
   ];
   const columns = all.filter((c) => !hidden.has(c.key ?? ""));
 
   return (
     <Layout.Content style={{ overflow: "auto", padding: "28px 40px 40px" }}>
-      <PageHeader
-        title="APIs"
-        subtitle={list.data ? `${counts.all ?? 0} APIs and ${total} endpoints${filter !== "all" ? " shown" : ""}` : " "}
-        extra={
-          <>
-            <Input prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />} placeholder="Search APIs" allowClear style={{ width: 260 }} value={q} onChange={(e) => setQ(e.target.value)} />
-            <Button onClick={() => setParams({ import: "1" })}>Import OpenAPI</Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setParams({ new: "1" })}>
-              New API
-            </Button>
-          </>
-        }
-      />
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+      {/* Wraps at narrow panes (#653): the title keeps its width, the actions move to the next line. */}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12, marginBottom: 20 }}>
+        <div style={{ flex: "1 1 200px", minWidth: 0 }}>
+          <Typography.Title level={3} style={{ margin: 0, fontWeight: 600 }}>
+            APIs
+          </Typography.Title>
+          <Typography.Text type="secondary">{list.data ? `${counts.all ?? 0} APIs and ${total} endpoints${filter !== "all" ? " shown" : ""}` : " "}</Typography.Text>
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, minWidth: 0 }}>
+          <Input prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />} placeholder="Search APIs" allowClear style={{ width: 260, maxWidth: "100%" }} value={q} onChange={(e) => setQ(e.target.value)} />
+          <Button onClick={() => setParams({ import: "1" })}>Import OpenAPI</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setParams({ new: "1" })}>
+            New API
+          </Button>
+        </div>
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16 }}>
         <Segmented
           value={filter}
           onChange={(v) => setFilter(v as string)}
