@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Avatar, Button, Descriptions, Drawer, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, theme, Tooltip, Typography } from "../../ui/kit";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { del, get, post, type AdminInvite, type AdminUser, type AdminUserDetail, type AdminWorkspace } from "../../api";
 import { PageHeader } from "../../components/bits";
 import { timeAgo } from "../../lib";
@@ -8,7 +8,49 @@ import { initials } from "../../shell/Header";
 import { useMe } from "../../shell/session";
 import { useServerInfo } from "./Admin";
 
-const tagClip = { display: "block", minWidth: 0, maxWidth: "100%", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+const tagWhole = { flexShrink: 0, whiteSpace: "nowrap" };
+
+// The Status cell shows Admin and the state tag whole, then as many optional tags (SCIM, unverified email) as fit.
+// The rest fold into one "+n" tag whose title and accessible name list them (#594). The column is a fixed width,
+// so one measurement per row is enough; the row remounts when its tags change.
+function StatusTags({ u }: { u: AdminUser }) {
+  const optional: { label: string; node: ReactElement }[] = [];
+  if (u.directoryActive !== null) {
+    const label = u.directoryActive ? "SCIM" : "SCIM: deactivated";
+    optional.push({ label, node: <Tag key="scim" style={tagWhole}>{label}</Tag> });
+  }
+  if (!u.emailVerified) {
+    optional.push({
+      label: "Unverified email",
+      node: (
+        <Tooltip key="unverified" title="The sign-in provider didn't confirm this email address">
+          <span style={{ flexShrink: 0, display: "inline-flex" }}>
+            <Tag color="warning" style={tagWhole}>Unverified email</Tag>
+          </span>
+        </Tooltip>
+      ),
+    });
+  }
+  const [fit, setFit] = useState(optional.length);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el && fit > 0 && el.scrollWidth > el.clientWidth + 0.5) setFit(fit - 1);
+  });
+  const hidden = optional.slice(fit).map((o) => o.label);
+  return (
+    <div ref={box} style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "100%", overflow: "hidden" }}>
+      {u.isAdmin && <Tag color="purple" style={tagWhole}>Admin</Tag>}
+      {u.disabledAt ? <Tag color="error" style={tagWhole}>Deactivated</Tag> : <Tag color="success" style={tagWhole}>Active</Tag>}
+      {optional.slice(0, fit).map((o) => o.node)}
+      {hidden.length > 0 && (
+        <Tag title={hidden.join(", ")} aria-label={`${hidden.length} more: ${hidden.join(", ")}`} style={tagWhole}>
+          +{hidden.length}
+        </Tag>
+      )}
+    </div>
+  );
+}
 
 const roleLabel: Record<string, string> = { owner: "Owner", editor: "Can edit", viewer: "Can view" };
 
@@ -87,20 +129,8 @@ export default function AdminUsers() {
                     { title: "Signs in with", dataIndex: "provider", hideNarrow: true, render: (id: string) => providerName(id) },
                     {
                       title: "Status",
-                      width: 150,
-                      render: (_, u) => (
-                        // Tags keep their whole label where they fit and end in an ellipsis where they don't (#594).
-                        <div style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "100%" }}>
-                          {u.isAdmin && <Tag color="purple" style={tagClip}>Admin</Tag>}
-                          {u.disabledAt ? <Tag color="error" style={tagClip}>Deactivated</Tag> : <Tag color="success" style={tagClip}>Active</Tag>}
-                          {u.directoryActive !== null && <Tag style={tagClip}>{u.directoryActive ? "SCIM" : "SCIM: deactivated"}</Tag>}
-                          {!u.emailVerified && (
-                            <Tooltip title="The sign-in provider didn't confirm this email address">
-                              <Tag color="warning" style={tagClip}>Unverified email</Tag>
-                            </Tooltip>
-                          )}
-                        </div>
-                      ),
+                      width: 196,
+                      render: (_, u) => <StatusTags key={`${u.id}-${u.directoryActive}-${u.emailVerified}-${u.disabledAt ?? ""}-${u.isAdmin}`} u={u} />,
                     },
                     { title: "Workspaces", dataIndex: "workspaces", width: 110 },
                     { title: "Last sign-in", dataIndex: "lastLoginAt", hideNarrow: true, render: (v: string) => timeAgo(v) },

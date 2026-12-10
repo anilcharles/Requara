@@ -485,6 +485,8 @@ a { color: var(--rq-var); }
 .rq-col-pin-right { position: sticky; right: 0; z-index: 1; background: var(--rq-canvas); box-shadow: inset 1px 0 0 var(--rq-line); }
 .rq-table tbody tr:hover td.rq-col-pin-right { background: var(--rq-hover); }
 @media (max-width: 1099px) { .rq-col-narrow-hide { display: none; } }
+.rq-table-scroll { scrollbar-width: thin; scrollbar-color: var(--rq-line2) transparent; }
+.rq-table-scroll:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: -2px; }
 
 a.rq-btn { text-decoration: none; }
 
