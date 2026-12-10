@@ -139,3 +139,7 @@
   --rq-fw-title-page: 600;
   --rq-track-title-page: -0.4px;
 }
+/* The fade at a clipped tab row (typography.md, tabs). */
+:root {
+  --rq-fade-tabs: 24px;
+}

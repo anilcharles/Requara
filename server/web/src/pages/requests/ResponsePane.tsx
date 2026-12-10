@@ -104,6 +104,7 @@ export default function ResponsePane({ result: raw, sending, cancelledMs = null,
   // Tabs hide an empty count (undefined or 0), so only a real one is wrapped.
   // When the tab row is wider than its space, the head is marked so the row fades at its clipped edge (typography.md, tabs).
   const headRef = useRef<HTMLDivElement>(null);
+  // Re-measured when the tabs change (selected tab, counts, which tabs exist); the observer covers resizes.
   useEffect(() => {
     const head = headRef.current;
     const tabsEl = head?.querySelector<HTMLElement>(".rq-tabs");
@@ -116,7 +117,7 @@ export default function ResponsePane({ result: raw, sending, cancelledMs = null,
     const ro = new ResizeObserver(check);
     ro.observe(tabsEl);
     return () => ro.disconnect();
-  });
+  }, [tab, result, showTests, events.length, tests.length]);
   const count = (c: ReactNode) => (c === undefined || c === null || c === 0 ? c : <span data-testid="response-count" style={dim}>{c}</span>);
 
   const meta = progress ? (

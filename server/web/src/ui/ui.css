@@ -515,7 +515,7 @@ a.rq-btn { text-decoration: none; }
 /* Inside the meta the text sizes to nothing, then fills the status box, so the status takes only the spare room. */
 .rq-resp-meta > .rq-status > .rq-status-text { width: 0; min-width: 0; flex: 1 1 0; }
 /* A tab row that doesn't fit fades at its clipped edge instead of cutting a label (typography.md, tabs: 24 px fade). */
-.rq-resp-head[data-clip] > .rq-tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+.rq-resp-head[data-clip] > .rq-tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--rq-fade-tabs)), transparent); mask-image: linear-gradient(to right, #000 calc(100% - var(--rq-fade-tabs)), transparent); }
 @container rqresp (max-width: 560px) { .rq-resp-meta { gap: 6px; } }
 
 /* The chrome row and the sidebar, as the design shows them. */
