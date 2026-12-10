@@ -321,7 +321,8 @@ a { color: var(--rq-var); }
   transition: border-color var(--rq-dur-1);
 }
 .rq-affix:hover { border-color: var(--rq-dim); }
-.rq-affix:focus-within { outline: 2px solid var(--rq-focus); outline-offset: 1px; transition: none; }
+/* 2 px ring at 2 px offset (planner ruling, #644); raised above an addon box beside the field. */
+.rq-affix:focus-within { position: relative; z-index: 1; outline: 2px solid var(--rq-focus); outline-offset: 2px; transition: none; }
 .rq-affix input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--rq-text); font: inherit; padding: 0; }
 .rq-affix input::placeholder { color: var(--rq-text-muted); }
 .rq-affix input:disabled { color: var(--rq-mute); }
@@ -333,13 +334,13 @@ a { color: var(--rq-var); }
 .rq-affix--bare:focus-within { border-color: transparent; }
 .rq-affix--filled, .rq-affix--filled:hover { border-color: transparent; }
 .rq-affix--lg { height: 36px; border-radius: 8px; }
-.rq-affix--sm { height: 26px; }
+.rq-affix--sm { height: 28px; }
 .rq-affix--err, .rq-affix--err:hover { border-color: var(--rq-err) !important; }
 .rq-affix-side { display: inline-flex; align-items: center; color: var(--rq-text-muted); font-size: 12px; }
 .rq-addon-wrap { display: inline-flex; align-items: stretch; width: 100%; }
 .rq-addon-wrap > .rq-affix, .rq-addon-wrap > .rq-input { border-radius: 0; min-width: 0; }
-.rq-addon-wrap > :first-child { border-top-left-radius: 7px; border-bottom-left-radius: 7px; }
-.rq-addon-wrap > :last-child { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
+.rq-addon-wrap > :first-child { border-top-left-radius: 8px; border-bottom-left-radius: 8px; }
+.rq-addon-wrap > :last-child { border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
 /* #574: an addon sits flush beside its field; the field keeps its own full border (and focus colour),
    the addon drops its border on the seam side so the seam is drawn once. */
 .rq-addon { display: inline-flex; flex: none; align-items: center; padding: 0 10px; color: var(--rq-mute); background: var(--rq-raise); border: 1px solid var(--rq-control-line); font-size: 12px; white-space: nowrap; }
