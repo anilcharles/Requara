@@ -1,6 +1,6 @@
 import { SearchOutlined } from "../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Drawer, Input, Select, Space, Spin, Table, theme, Typography } from "../ui/kit";
+import { App, Button, Drawer, Input, Select, Space, Spin, Table, theme, Typography, titlePage } from "../ui/kit";
 import dayjs from "dayjs";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -49,6 +49,7 @@ export default function History() {
     <div style={{ padding: "28px 32px 32px" }}>
       <PageHeader
         title="History"
+        titleStyle={titlePage}
         subtitle="Requests you sent from this workspace. Secrets are redacted before they're stored."
         extra={
           <Button
