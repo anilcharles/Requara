@@ -123,7 +123,7 @@ function MockModal({ mock, onClose }: { mock: Mock | "new" | null; onClose: () =
     <Modal open={!!mock} title={isNew ? "New mock server" : "Mock server settings"} okText={isNew ? "Create" : "Save"} onOk={() => form.submit()} onCancel={onClose} confirmLoading={save.isPending} destroyOnHidden>
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ latencyMs: 0, errorRate: 0 }} onFinish={(v) => save.mutate(v)} style={{ marginTop: 16 }}>
         {isNew && (
-          <Form.Item name="apiId" label="API" rules={[{ required: true, message: "Pick an API" }]}>
+          <Form.Item name="apiId" label="API" rules={[{ required: true, message: "Pick the API to mock" }]}>
             <Select placeholder="Pick an API" options={apis.data?.items.map((a) => ({ value: a.id, label: `${a.name} ${a.version}` }))} />
           </Form.Item>
         )}
