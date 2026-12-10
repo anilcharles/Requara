@@ -405,7 +405,7 @@ impl RequaraApp {
             .child(head("p95 latency", 108., true))
             .child(head("Error rate", 96., true))
             .child(head("Owner", 124., false))
-            .child(head("Updated", 140., false));
+            .child(head("Updated", 160., false));
 
         let body: AnyElement = match &p.apis {
             Load::Ready(list) => {
@@ -463,7 +463,8 @@ impl RequaraApp {
                             }
                             h_flex()
                                 .id(SharedString::from(format!("api-{}", a.id)))
-                                .min_h(px(64.))
+                                // One line when the API has no description, two when it has one.
+                                .min_h(px(if a.description.is_empty() { 33. } else { 64. }))
                                 .py_2()
                                 .border_t_1()
                                 .border_color(border)
@@ -553,7 +554,7 @@ impl RequaraApp {
                                 )
                                 .child(
                                     div()
-                                        .w(px(140.))
+                                        .w(px(160.))
                                         .flex_none()
                                         .px_3()
                                         .text_sm()
