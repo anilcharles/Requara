@@ -1174,7 +1174,7 @@ impl RequaraApp {
                         let (glyph, color): (&str, Hsla) = match ch.kind.as_str() {
                             "added" => ("+", rgb(tok().ok).into()),
                             "removed" => ("−", danger),
-                            _ => ("~", rgb(0xD46B08).into()),
+                            _ => ("~", rgb(tok().warn).into()),
                         };
                         h_flex()
                             .items_start()
@@ -1480,7 +1480,12 @@ impl RequaraApp {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title)
         };
-        let required = || div().text_xs().text_color(rgb(0xD46B08)).child("required");
+        let required = || {
+            div()
+                .text_xs()
+                .text_color(rgb(tok().text_muted))
+                .child("required")
+        };
         let entry = |name: String,
                      kind: String,
                      is_required: bool,
