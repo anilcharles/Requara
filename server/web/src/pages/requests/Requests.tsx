@@ -346,20 +346,29 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   });
 
   const [sending, setSending] = useState(false);
+  // How long the last send ran before Cancel stopped it; null once another send starts (#473).
+  const [cancelledMs, setCancelledMs] = useState<number | null>(null);
   const send = useCallback(async () => {
     if (!draft || sending) return;
     setSending(true);
-    abort.current = new AbortController();
+    setCancelledMs(null);
+    const started = Date.now();
+    const ctl = new AbortController();
+    abort.current = ctl;
+    // The time stops at the moment of Cancel, not when the send has finished unwinding.
+    ctl.signal.addEventListener("abort", () => setCancelledMs(Date.now() - started), { once: true });
     const envId = envs.data?.activeId;
     const entry = { name: draft.name, method: draft.method, url: draft.url, env: envs.data?.items.find((e) => e.id === envId)?.name ?? "" };
     try {
       let data: { result: SendResult; environment: string };
       try {
-        data = await api(`/api/requests/${id}/send`, { method: "POST", json: { draft, environmentId: envId }, signal: abort.current.signal });
+        data = await api(`/api/requests/${id}/send`, { method: "POST", json: { draft, environmentId: envId }, signal: ctl.signal });
       } catch (err) {
         if ((err as Error).name !== "AbortError") logSend({ ...entry, error: (err as Error).message });
         throw err;
       }
+      // A response that arrives after Cancel is not shown.
+      if (ctl.signal.aborted) return;
       setResult(data.result);
       logSend({ ...entry, env: data.environment || entry.env, result: data.result });
       qc.invalidateQueries({ queryKey: ["history"] });
@@ -733,7 +742,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           <div style={{ width: 1, background: "var(--rq-line)" }} />
         </div>
         <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-          <ResponsePane showTests={!!draft.postScript?.trim()} result={result} sending={sending} onSaveExample={readOnly ? undefined : (r) => saveExample(r)} />
+          <ResponsePane showTests={!!draft.postScript?.trim()} result={result} sending={sending} cancelledMs={cancelledMs} onSaveExample={readOnly ? undefined : (r) => saveExample(r)} />
         </div>
       </div>
     </div>
