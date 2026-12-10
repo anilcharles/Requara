@@ -2243,10 +2243,13 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let (closed_tx, closed_rx) = std::sync::mpsc::channel();
+        // Signals once the request has arrived, so the test cancels only then.
+        let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let (mut s, _) = listener.accept().unwrap();
             let mut buf = [0u8; 4096];
             let _ = s.read(&mut buf);
+            let _ = arrived_tx.send(());
             let n = s.read(&mut buf).unwrap_or(0);
             let _ = closed_tx.send(n);
         });
@@ -2261,8 +2264,10 @@ mod tests {
                 &abort,
             )
         });
-        // Let the request reach the server, then cancel.
-        std::thread::sleep(Duration::from_millis(300));
+        // Cancel once the server has the request, not after a fixed sleep.
+        arrived_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the request reached the server");
         let cancelled_at = Instant::now();
         stop.cancel();
         assert_eq!(
