@@ -18,10 +18,11 @@ describe("affix field style", () => {
     expect(r).toContain("border: 1px solid var(--rq-control-line)");
   });
 
-  it("shows a 2 px focus outline at 1 px offset, with no transition, on focus-within", () => {
+  it("shows a 2 px focus outline at 2 px offset, raised above an addon, with no transition, on focus-within", () => {
     const r = rule(".rq-affix:focus-within");
     expect(r).toContain("outline: 2px solid var(--rq-focus)");
-    expect(r).toContain("outline-offset: 1px");
+    expect(r).toContain("outline-offset: 2px");
+    expect(r).toContain("z-index: 1");
     expect(r).toContain("transition: none");
   });
 
