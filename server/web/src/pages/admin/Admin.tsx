@@ -279,7 +279,12 @@ function Tokens() {
         loading={tokens.isLoading}
         dataSource={tokens.data ?? []}
         fixed
-        expandable={{ expandedRowRender: (t: AdminToken) => <span>Created {timeAgo(t.createdAt)}{t.createdBy ? ` by ${t.createdBy}` : ""}</span> }}
+        expandable={{ expandedRowRender: (t: AdminToken) => (
+          <span>
+            Created {timeAgo(t.createdAt)}{t.createdBy ? ` by ${t.createdBy}` : ""}
+            {t.expiresAt ? ` · Expires ${dayjs(t.expiresAt).format("MMM D, YYYY")}` : ""}
+          </span>
+        ) }}
         columns={[
           { title: "Name", dataIndex: "name", ellipsis: true, minWidth: 100 },
           { title: "Token", render: (_, t) => <span style={mono}>{`${t.prefix}…${t.last4}`}</span> },
@@ -287,14 +292,24 @@ function Tokens() {
           { title: "Last used", dataIndex: "lastUsedAt", render: (v: string | null) => timeAgo(v) },
           {
             title: "Status",
-            minWidth: 96,
+            // 96 px below 1100 (the pill reads "Expires"), 160 px from 1100 (the pill shows the date) (#594).
+            width: "var(--rq-tokens-status-w)",
             render: (_, t) =>
               t.revokedAt ? (
                 <Tag>Revoked</Tag>
               ) : t.expiresAt && dayjs(t.expiresAt).isBefore(dayjs()) ? (
                 <Tag>Expired</Tag>
               ) : (
-                <Tag color="success" style={{ display: "block", maxWidth: "100%", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{t.expiresAt ? `Expires ${dayjs(t.expiresAt).format("MMM D, YYYY")}` : "No expiry"}</Tag>
+                <Tag color="success" style={{ display: "block", maxWidth: "100%", minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {t.expiresAt ? (
+                    <>
+                      <span className="rq-col-narrow-hide">{`Expires ${dayjs(t.expiresAt).format("MMM D, YYYY")}`}</span>
+                      <span className="rq-col-narrow-show">Expires</span>
+                    </>
+                  ) : (
+                    "No expiry"
+                  )}
+                </Tag>
               ),
           },
           {
