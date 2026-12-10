@@ -25,7 +25,7 @@ LQ.addEventListener('change',applyTheme);
 if(hv){
   const PAUSE='<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="1" width="3.5" height="12"/><rect x="8.5" y="1" width="3.5" height="12"/></svg>',PLAY='<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1l10 6-10 6z"/></svg>';
   const setPP=()=>{const p=hv.paused;pp.innerHTML=p?PLAY:PAUSE;pp.setAttribute('aria-label',p?'Play video':'Pause video')};
-  if(RM){hv.pause();hv.hidden=true;pp.parentElement.hidden=true;poster=document.createElement('img');poster.className='poster';poster.src=hv.poster;poster.alt='The Requara web app with the List users response from Production';hv.after(poster)}
+  if(RM){hv.pause();hv.hidden=true;pp.parentElement.hidden=true;poster=document.createElement('img');poster.className='poster';poster.src=hv.poster;poster.alt='The Requara web app with the Create shipment response: 201 Created on Staging';hv.after(poster)}
   applyTheme();
   if(!RM){hv.dataset.started='1';hv.play().catch(()=>{}).finally(setPP)}
   pp.onclick=()=>{hv.paused?hv.play():hv.pause();setTimeout(setPP,30)};
