@@ -1599,7 +1599,7 @@ impl RequaraApp {
             )
             .children(d.notice.clone().map(|n| div().mt_3().text_sm().text_color(muted).child(n)));
 
-        // The code panels are always dark, like the web app's.
+        // The code panels follow the theme, like the rest of the app (planner decision, 2026-12-09).
         let mut langs: Vec<String> = op.samples.keys().cloned().collect();
         langs.sort_by_key(|l| l != "cURL"); // cURL first, like the web app
         let lang = if langs.contains(&d.docs_lang) {
@@ -1623,19 +1623,19 @@ impl RequaraApp {
             v_flex()
                 .rounded_lg()
                 .overflow_hidden()
-                .bg(rgb(0x141414))
+                .bg(rgb(tok().canvas))
                 .child(
                     h_flex()
                         .h(px(44.))
                         .px_4()
                         .gap_4()
-                        .bg(rgb(0x1F1F1F))
+                        .bg(rgb(tok().raise))
                         .child(
                             div()
                                 .flex_1()
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(0xD9D9D9))
+                                .text_color(rgb(tok().text))
                                 .child(title),
                         )
                         .children(tabs.into_iter().map(|tab| {
@@ -1666,7 +1666,7 @@ impl RequaraApp {
                         .p_4()
                         .text_xs()
                         .font_family(MONO)
-                        .text_color(rgb(0xD9D9D9))
+                        .text_color(rgb(tok().text))
                         .child(code),
                 )
         };
