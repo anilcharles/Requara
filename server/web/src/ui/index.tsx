@@ -288,10 +288,12 @@ export const Dot = ({ color, size = 7 }: { color: string; size?: number }) => <s
 /** "● 200 OK" in the status's colour (the rule in lib.ts, #513). */
 export function Status({ status, text }: { status: number; text?: string }) {
   const color = statusColor(status);
+  const label = status === 0 ? "Error" : `${status}${text ? " " + text : ""}`;
+  // The text is cut with an ellipsis when its row is narrow; the title shows the full text.
   return (
-    <span className="rq-status" style={{ color: statusTextColor(status) }}>
+    <span className="rq-status" style={{ color: statusTextColor(status) }} title={label}>
       <Dot color={color} />
-      {status === 0 ? "Error" : `${status}${text ? " " + text : ""}`}
+      <span className="rq-status-text">{label}</span>
     </span>
   );
 }

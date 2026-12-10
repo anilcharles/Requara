@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Breadcrumb, Button, Input, InputNumber, Layout, Space, Spin, Switch, theme, Typography } from "../../ui/kit";
+import { Alert, App, Breadcrumb, Button, Input, Layout, Space, Spin, Switch, theme, Typography } from "../../ui/kit";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { drafts, shownMethod, storeDraft, useDraftVersion } from "./drafts";
@@ -25,6 +25,8 @@ import ResponsePane, { useShownAfter } from "./ResponsePane";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 const TABS_KEY = "requara.openTabs";
+/** A request timeout in ms that the server can't use: out of 100 to 300000 (#547). Empty (null) is the default, not invalid. */
+const timeoutInvalid = (v: number | null) => v !== null && (!Number.isInteger(v) || v < 100 || v > 300000);
 
 function useOpenTabs(current?: string) {
   const [tabs, setTabs] = useState<string[]>(() => {
@@ -72,8 +74,9 @@ let measureCtx: CanvasRenderingContext2D | null = null;
 function titleWidth(text: string): number {
   measureCtx ??= document.createElement("canvas").getContext("2d");
   if (!measureCtx) return text.length * 14;
-  measureCtx.font = `800 24px ${getComputedStyle(document.body).fontFamily}`;
-  return Math.ceil(measureCtx.measureText(text).width - 0.6 * text.length + 4);
+  // The title-page token: 600 20 px, tracking -0.4 px (tokens.css).
+  measureCtx.font = `600 20px ${getComputedStyle(document.body).fontFamily}`;
+  return Math.ceil(measureCtx.measureText(text).width - 0.4 * text.length + 4);
 }
 
 /** The breadcrumb: the API or collection, then the folder; "Scratch" when neither exists. */
@@ -351,8 +354,32 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   const engineUp = useSyncExternalStore(onEngineStarted, engineStarted);
   // How long the last send ran before Cancel stopped it; null once another send starts (#473).
   const [cancelledMs, setCancelledMs] = useState<number | null>(null);
+  // The request timeout (#547): 100 to 300000 ms, or empty for the default. The draft keeps only valid
+  // values; a typed value that is out of range waits in timeoutRaw and is checked on blur and on Send.
+  const [timeoutRaw, setTimeoutRaw] = useState<number | null | undefined>(undefined);
+  // What the field shows. A number input drops letters the browser rejects, so the field is text (#712): anything that is not a number is NaN and invalid.
+  const [timeoutText, setTimeoutText] = useState<string | undefined>(undefined);
+  // The draft's timeout changing from outside the field (a reload, another edit) drops the typed text and raw value.
+  const draftTimeout = draft?.settings?.timeoutMs;
+  useEffect(() => {
+    setTimeoutText(undefined);
+    setTimeoutRaw(undefined);
+  }, [draftTimeout]);
+  const [timeoutErr, setTimeoutErr] = useState(false);
+  const timeoutCurrent = timeoutRaw === undefined ? (draft?.settings?.timeoutMs || null) : timeoutRaw;
+  // An out-of-range timeout blocks Send and Save: the Settings tab opens with the error (#547).
+  const timeoutBlocks = useCallback(() => {
+    if (!timeoutInvalid(timeoutCurrent)) return false;
+    setTab("settings");
+    setTimeoutErr(true);
+    return true;
+  }, [timeoutCurrent]);
+  const saveNow = useCallback(() => {
+    if (!timeoutBlocks()) save.mutate();
+  }, [timeoutBlocks, save]);
   const send = useCallback(async () => {
     if (!draft || sending) return;
+    if (timeoutBlocks()) return;
     setSending(true);
     setCancelledMs(null);
     const started = Date.now();
@@ -381,7 +408,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     } finally {
       setSending(false);
     }
-  }, [draft, sending, id, envs.data?.activeId, qc, message]);
+  }, [draft, sending, id, envs.data?.activeId, qc, message, timeoutBlocks]);
   // The Send slot (design/interaction.md section 6): Cancel replaces Send at once, with no
   // spinner; the spinner joins it only after 150 ms, so a quick response doesn't flash one.
   const sendProgress = useShownAfter(sending);
@@ -402,7 +429,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
       if (!(e.metaKey || e.ctrlKey)) return;
       if (e.key === "s") {
         e.preventDefault();
-        if (dirty) save.mutate();
+        if (dirty) saveNow();
       }
       if (e.key === "Enter" && prefs.sendWithCmdEnter !== false) {
         e.preventDefault();
@@ -411,7 +438,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dirty, save, send, prefs.sendWithCmdEnter]);
+  }, [dirty, saveNow, send, prefs.sendWithCmdEnter]);
 
   if (saved.isError) return <Alert type="error" showIcon message="This request doesn't exist anymore." style={{ margin: 24 }} action={<Button onClick={() => nav("/requests")}>Open another</Button>} />;
   if (!draft) return <Spin style={{ margin: 40 }} />;
@@ -483,7 +510,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
               schema={draft.bodyMode === "json" ? schema : null}
               onChange={(body) => set({ body })}
               onSubmit={send}
-              onSave={() => dirty && save.mutate()}
+              onSave={() => dirty && saveNow()}
               readOnly={readOnly}
             />
           </div>
@@ -527,7 +554,47 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
         {row("Follow redirects", "Follow 3xx responses automatically", <Switch checked={s.followRedirects !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, followRedirects: v } })} />)}
         {row("Verify SSL certificates", "Reject self-signed and expired certificates", <Switch checked={s.verifySSL !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, verifySSL: v } })} />)}
         {row("Encode URL automatically", "Percent-encode the query before sending", <Switch checked={s.encodeURL !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, encodeURL: v } })} />)}
-        {row("Request timeout", "Empty uses your default from Preferences", <InputNumber value={s.timeoutMs || null} min={100} max={300000} addonAfter="ms" placeholder={String(prefs.defaultTimeoutMs ?? 30000)} readOnly={readOnly} onChange={(v) => set({ settings: { ...s, timeoutMs: v ?? 0 } })} style={{ width: "100%" }} />, "timeout")}
+        {(() => {
+          // Checked on blur and on Send (#547); the caption sits under the field, linked by aria-describedby.
+          const tVal = timeoutRaw === undefined ? s.timeoutMs || null : timeoutRaw;
+          const tErr = timeoutErr && timeoutInvalid(tVal);
+          return row(
+            "Request timeout",
+            "Empty uses your default from Preferences",
+            <>
+              <Input
+                id="request-timeout"
+                aria-label="Request timeout"
+                inputMode="numeric"
+                value={timeoutText ?? (tVal === null ? "" : String(tVal))}
+                suffix="ms"
+                status={tErr ? "error" : undefined}
+                aria-describedby={tErr ? "request-timeout-error" : undefined}
+                placeholder={String(prefs.defaultTimeoutMs ?? 30000)}
+                readOnly={readOnly}
+                onChange={(e) => {
+                  const t = e.target.value;
+                  // Digits only: "12.5", "1e3" and "0x10" are not a timeout (#712).
+                  const v = t.trim() === "" ? null : /^\d+$/.test(t.trim()) ? Number(t.trim()) : NaN;
+                  setTimeoutText(t);
+                  setTimeoutRaw(v);
+                  if (!timeoutInvalid(v)) {
+                    setTimeoutErr(false);
+                    set({ settings: { ...s, timeoutMs: v ?? 0 } });
+                  }
+                }}
+                onBlur={() => setTimeoutErr(timeoutInvalid(tVal))}
+                style={{ width: "100%" }}
+              />
+              {tErr && (
+                <div id="request-timeout-error" className="rq-set-error">
+                  Enter 100 to 300000 ms, or leave it empty.
+                </div>
+              )}
+            </>,
+            "timeout",
+          );
+        })()}
         <Typography.Title level={5} style={{ marginTop: 24 }}>
           Network
         </Typography.Title>
@@ -591,7 +658,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   const topBar = (
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
       <Breadcrumb style={{ flex: 1 }} items={[{ title: where?.api ?? "Requests" }, { title: where?.folder || "Scratch" }, { title: <Input variant="borderless" value={draft.name} onChange={(e) => set({ name: e.target.value })} style={{ fontWeight: 600, padding: 0, width: Math.max(120, draft.name.length * 8 + 20) }} /> }]} />
-      <Button disabled={!dirty || readOnly} loading={save.isPending} onClick={() => save.mutate()}>
+      <Button disabled={!dirty || readOnly} loading={save.isPending} onClick={() => saveNow()}>
         Save <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 4 }}>⌘S</Typography.Text>
       </Button>
     </div>
@@ -629,11 +696,12 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             <span style={{ display: "inline-flex" }}>
               <TextInput
                 bare
+                className="rq-t-title-page"
                 value={draft.name}
                 disabled={!!readOnly}
                 onChange={(e) => set({ name: e.target.value })}
                 aria-label="Request name"
-                style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.6, lineHeight: 1.2, height: 32, minWidth: 0, width: titleWidth(draft.name) }}
+                style={{ height: 32, minWidth: 0, width: titleWidth(draft.name) }}
               />
             </span>
             {/* Saved or Unsaved, beside the title (C15). Unsaved is neutral, never warning. */}
@@ -669,8 +737,8 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
               : []),
           ]}
           onSelect={(k) => {
-            if (k === "save") save.mutate();
-            else if (k === "save-send") save.mutateAsync().then(send);
+            if (k === "save") saveNow();
+            else if (k === "save-send") { if (!timeoutBlocks()) save.mutateAsync().then(send); }
             else if (k === "example") saveExample(result!);
             else if (k === "code") setShowCode(true);
             else if (k === "curl") curl();

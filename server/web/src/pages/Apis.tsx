@@ -1,14 +1,32 @@
 import { InboxOutlined, PlusOutlined, SearchOutlined } from "../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Divider, Form, Input, Layout, Modal, Radio, Segmented, Table, theme, Typography, Upload } from "../ui/kit";
-import { useEffect, useMemo, useState } from "react";
+import { Alert, App, Button, Divider, Form, Input, Layout, Modal, Radio, Segmented, Table, theme, Typography, Upload, type ColumnsType } from "../ui/kit";
+import { hiddenToFit, useContainerWidth } from "../ui/narrowTable";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, get, post, type ApiSummary, type Collection } from "../api";
 import { importFileError } from "./apiImport";
-import { Dot, PageHeader } from "../components/bits";
+import { Dot } from "../components/bits";
 import { compactNumber, timeAgo } from "../lib";
 
 const statusDot: Record<string, string> = { published: "var(--rq-ok)", draft: "var(--rq-text-muted)", deprecated: "var(--rq-warn)" };
+
+// Narrow panes: these columns hide first, in this order (least useful first), while the pinned ones stay.
+// PINNED_WIDTH is the Name floor plus Version, Status and Updated; DROP_WIDTHS are the widths of the rest.
+const PINNED_WIDTH = 200 + 96 + 120 + 112;
+const DROP_ORDER = ["requests", "p95", "owner", "errors", "endpoints"];
+const DROP_WIDTHS: Record<string, number> = { requests: 128, p95: 96, owner: 136, errors: 96, endpoints: 96 };
+
+/** Values of the hidden columns, for the name tooltip. */
+function hiddenText(a: ApiSummary, hidden: Set<string>): string[] {
+  const out: string[] = [];
+  if (hidden.has("endpoints")) out.push(`${a.endpoints} endpoints`);
+  if (hidden.has("requests") && a.calls24h) out.push(`${compactNumber(a.calls24h)} requests in 24h`);
+  if (hidden.has("p95") && a.p95Ms != null) out.push(`p95 ${Math.round(a.p95Ms)} ms`);
+  if (hidden.has("errors") && a.errorRate != null && a.calls24h) out.push(`${(a.errorRate * 100).toFixed(2)}% errors`);
+  if (hidden.has("owner")) out.push(`owner ${a.owner}`);
+  return out;
+}
 
 /** Opens an API: its first request in the Requests view. */
 function useOpenApi() {
@@ -23,6 +41,8 @@ function useOpenApi() {
 
 export default function Apis() {
   const { token } = theme.useToken();
+  const boxRef = useRef<HTMLDivElement>(null);
+  const boxWidth = useContainerWidth(boxRef);
   const openApi = useOpenApi();
   const [params, setParams] = useSearchParams();
   // The command palette opens an API with ?open=<id>.
@@ -49,22 +69,91 @@ export default function Apis() {
   const total = (list.data?.items ?? []).reduce((n, a) => n + a.endpoints, 0);
   const num = { textAlign: "right" as const, fontVariantNumeric: "tabular-nums" };
 
+  // Columns the width of the pane can hold; the rest hide, and their values go into the name tooltip.
+  // Below the pinned width (#653, 800 px) the columns can't fit: Version, Status and Updated move under the name.
+  const stacked = boxWidth !== undefined && boxWidth < PINNED_WIDTH;
+  const hidden = boxWidth === undefined ? new Set<string>() : stacked ? new Set([...DROP_ORDER, "version", "status", "updated"]) : hiddenToFit(DROP_WIDTHS, DROP_ORDER, PINNED_WIDTH, boxWidth);
+  const all: ColumnsType<ApiSummary> = [
+    {
+      title: "API",
+      ellipsis: true,
+      minWidth: 200,
+      tooltip: (a) => [a.name, a.description, ...hiddenText(a, hidden)].filter(Boolean).join(" — "),
+      render: (_, a) => (
+        <div>
+          <div style={{ fontWeight: 500, color: token.colorText }}>
+            {a.name}
+            {a.hasDraftChanges && a.status !== "draft" && (
+              <Typography.Text type="warning" style={{ fontSize: 12, marginLeft: 8, fontWeight: 400 }}>
+                unpublished changes
+              </Typography.Text>
+            )}
+          </div>
+          <div style={{ fontSize: 13, color: token.colorTextTertiary }}>{a.description}</div>
+          {stacked && (
+            <div style={{ fontSize: 12, color: token.colorTextSecondary, marginTop: 2, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span>{a.version}</span>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Dot color={statusDot[a.status]} />
+                {a.status[0].toUpperCase() + a.status.slice(1)}
+              </span>
+              <span>{timeAgo(a.updatedAt)}</span>
+            </div>
+          )}
+        </div>
+      ),
+    },
+    { key: "version", title: "Version", width: 96, render: (_, a) => <span style={{ fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 13, color: token.colorTextSecondary }}>{a.version}</span> },
+    {
+      key: "status",
+      title: "Status",
+      width: 120,
+      render: (_, a) => (
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 8, color: a.status === "published" ? token.colorText : token.colorTextSecondary }}>
+          <Dot color={statusDot[a.status]} />
+          {a.status[0].toUpperCase() + a.status.slice(1)}
+        </span>
+      ),
+    },
+    { key: "endpoints", title: "Endpoints", width: 96, align: "right", render: (_, a) => <span style={num}>{a.endpoints}</span> },
+    { key: "requests", title: "Requests · 24h", width: 128, align: "right", render: (_, a) => <span style={num}>{a.calls24h ? compactNumber(a.calls24h) : <Typography.Text type="secondary">—</Typography.Text>}</span> },
+    { key: "p95", title: "p95 latency", width: 96, align: "right", render: (_, a) => <span style={num}>{a.p95Ms != null ? `${Math.round(a.p95Ms)} ms` : <Typography.Text type="secondary">—</Typography.Text>}</span> },
+    {
+      key: "errors",
+      title: "Error rate",
+      width: 96,
+      align: "right",
+      render: (_, a) =>
+        a.errorRate != null && a.calls24h ? (
+          <span style={{ ...num, color: a.errorRate > 0.01 ? token.colorError : undefined }}>{(a.errorRate * 100).toFixed(2)}%</span>
+        ) : (
+          <Typography.Text type="secondary">—</Typography.Text>
+        ),
+    },
+    { key: "owner", title: "Owner", width: 136, render: (_, a) => <Typography.Text type="secondary">{a.owner}</Typography.Text> },
+    { key: "updated", title: "Updated", width: 112, render: (_, a) => <Typography.Text type="secondary">{timeAgo(a.updatedAt)}</Typography.Text> },
+  ];
+  const columns = all.filter((c) => !hidden.has(c.key ?? ""));
+
   return (
     <Layout.Content style={{ overflow: "auto", padding: "28px 40px 40px" }}>
-      <PageHeader
-        title="APIs"
-        subtitle={list.data ? `${counts.all ?? 0} APIs and ${total} endpoints${filter !== "all" ? " shown" : ""}` : " "}
-        extra={
-          <>
-            <Input prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />} placeholder="Search APIs" allowClear style={{ width: 260 }} value={q} onChange={(e) => setQ(e.target.value)} />
-            <Button onClick={() => setParams({ import: "1" })}>Import OpenAPI</Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setParams({ new: "1" })}>
-              New API
-            </Button>
-          </>
-        }
-      />
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
+      {/* Wraps at narrow panes (#653): the title keeps its width, the actions move to the next line. */}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12, marginBottom: 20 }}>
+        <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+          <Typography.Title level={3} style={{ margin: 0, fontWeight: 600 }}>
+            APIs
+          </Typography.Title>
+          <Typography.Text type="secondary">{list.data ? `${counts.all ?? 0} APIs and ${total} endpoints${filter !== "all" ? " shown" : ""}` : " "}</Typography.Text>
+        </div>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, minWidth: 0 }}>
+          <Input prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />} placeholder="Search APIs" allowClear style={{ width: 260, maxWidth: "100%" }} value={q} onChange={(e) => setQ(e.target.value)} />
+          <Button onClick={() => setParams({ import: "1" })}>Import OpenAPI</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => setParams({ new: "1" })}>
+            New API
+          </Button>
+        </div>
+      </div>
+      <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16 }}>
         <Segmented
           value={filter}
           onChange={(v) => setFilter(v as string)}
@@ -96,6 +185,7 @@ export default function Apis() {
           />
         </span>
       </div>
+      <div ref={boxRef}>
       <Table<ApiSummary>
         rowKey="id"
         loading={list.isLoading}
@@ -103,55 +193,9 @@ export default function Apis() {
         pagination={false}
         onRow={(a) => ({ onClick: () => openApi(a.id), style: { cursor: "pointer" } })}
         locale={{ emptyText: q ? `No APIs match “${q}”` : "No APIs here yet" }}
-        columns={[
-          {
-            title: "API",
-            ellipsis: true,
-            minWidth: 200,
-            tooltip: (a) => [a.name, a.description].filter(Boolean).join(" — "),
-            render: (_, a) => (
-              <div>
-                <div style={{ fontWeight: 500, color: token.colorText }}>
-                  {a.name}
-                  {a.hasDraftChanges && a.status !== "draft" && (
-                    <Typography.Text type="warning" style={{ fontSize: 12, marginLeft: 8, fontWeight: 400 }}>
-                      unpublished changes
-                    </Typography.Text>
-                  )}
-                </div>
-                <div style={{ fontSize: 13, color: token.colorTextTertiary }}>{a.description}</div>
-              </div>
-            ),
-          },
-          { title: "Version", width: 110, render: (_, a) => <span style={{ fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 13, color: token.colorTextSecondary }}>{a.version}</span> },
-          {
-            title: "Status",
-            width: 130,
-            render: (_, a) => (
-              <span style={{ display: "inline-flex", alignItems: "center", gap: 8, color: a.status === "published" ? token.colorText : token.colorTextSecondary }}>
-                <Dot color={statusDot[a.status]} />
-                {a.status[0].toUpperCase() + a.status.slice(1)}
-              </span>
-            ),
-          },
-          { title: "Endpoints", width: 100, align: "right", render: (_, a) => <span style={num}>{a.endpoints}</span> },
-          { title: "Requests · 24h", width: 150, align: "right", render: (_, a) => <span style={num}>{a.calls24h ? compactNumber(a.calls24h) : <Typography.Text type="secondary">—</Typography.Text>}</span> },
-          { title: "p95 latency", width: 120, align: "right", render: (_, a) => <span style={num}>{a.p95Ms != null ? `${Math.round(a.p95Ms)} ms` : <Typography.Text type="secondary">—</Typography.Text>}</span> },
-          {
-            title: "Error rate",
-            width: 110,
-            align: "right",
-            render: (_, a) =>
-              a.errorRate != null && a.calls24h ? (
-                <span style={{ ...num, color: a.errorRate > 0.01 ? token.colorError : undefined }}>{(a.errorRate * 100).toFixed(2)}%</span>
-              ) : (
-                <Typography.Text type="secondary">—</Typography.Text>
-              ),
-          },
-          { title: "Owner", width: 140, render: (_, a) => <Typography.Text type="secondary">{a.owner}</Typography.Text> },
-          { title: "Updated", width: 130, render: (_, a) => <Typography.Text type="secondary">{timeAgo(a.updatedAt)}</Typography.Text> },
-        ]}
+        columns={columns}
       />
+      </div>
       <NewApiModal open={params.get("new") === "1"} onClose={() => setParams({})} />
       <ImportModal open={params.get("import") === "1"} onClose={() => setParams({})} />
     </Layout.Content>
