@@ -5,7 +5,7 @@ import * as DM from "@radix-ui/react-dropdown-menu";
 import * as TT from "@radix-ui/react-tooltip";
 import { Loader2 } from "lucide-react";
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
-import { statusColor } from "../lib";
+import { statusColor, statusTextColor } from "../lib";
 import "./ui.css";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -289,7 +289,7 @@ export const Dot = ({ color, size = 7 }: { color: string; size?: number }) => <s
 export function Status({ status, text }: { status: number; text?: string }) {
   const color = statusColor(status);
   return (
-    <span className="rq-status" style={{ color }}>
+    <span className="rq-status" style={{ color: statusTextColor(status) }}>
       <Dot color={color} />
       {status === 0 ? "Error" : `${status}${text ? " " + text : ""}`}
     </span>
