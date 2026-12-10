@@ -291,7 +291,9 @@ pub fn parse_curl(cmd: &str) -> Result<RequestDoc> {
     if url.is_empty() {
         bail!("the curl command has no URL");
     }
-    if !url.contains("://") {
+    // A URL that starts with a {{variable}} gets its scheme from the variable
+    // (as the server does), so it is left alone.
+    if !url.starts_with("{{") && !url.contains("://") {
         url = format!("http://{url}");
     }
     if let Some((base, query)) = url.split_once('?') {
@@ -300,7 +302,7 @@ pub fn parse_curl(cmd: &str) -> Result<RequestDoc> {
             None => (query.to_string(), String::new()),
         };
         if !query.is_empty() {
-            for pair in query.split('&') {
+            for pair in query.split('&').filter(|p| !p.is_empty()) {
                 let (k, v, _) = cut(pair, '=');
                 params.push(kv(&unescape(k), &unescape(v)));
             }
@@ -928,6 +930,26 @@ pub fn export_postman(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The same cases as the server's cURL import (#565, #572).
+    #[test]
+    fn a_variable_url_keeps_its_scheme_from_the_variable() {
+        assert_eq!(
+            parse_curl("curl '{{base_url}}/post'").unwrap().url,
+            "{{base_url}}/post"
+        );
+        assert_eq!(
+            parse_curl("curl 'localhost:8080/x'").unwrap().url,
+            "http://localhost:8080/x"
+        );
+        assert_eq!(
+            parse_curl("curl 'https://x.test/y'").unwrap().url,
+            "https://x.test/y"
+        );
+        let r = parse_curl("curl '{{base_url}}/get?a=1&&b=2'").unwrap();
+        assert_eq!(r.url, "{{base_url}}/get");
+        assert_eq!(r.params.len(), 2, "an empty pair is skipped");
+    }
 
     #[test]
     fn folders_nested_deeper_than_one_level_are_reported_as_flattened() {
