@@ -4,9 +4,11 @@ import { methodColor, shortMethod, statusColor } from "../lib";
 
 export const mono: CSSProperties = { fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace" };
 
-export function Method({ method, size = 11, width = 34 }: { method: string; size?: number; width?: number | "auto" }) {
+// #508: the sidebar's method label (.rq-mlabel: 10 px, 800, tracked 0.08em) everywhere; only the
+// column width and the method colour are set here.
+export function Method({ method, width = 34 }: { method: string; width?: number | "auto" }) {
   return (
-    <span style={{ ...mono, fontSize: size, fontWeight: 600, color: methodColor[method] ?? "var(--rq-dim)", width, display: "inline-block", flexShrink: 0 }}>
+    <span className="rq-mlabel" style={{ color: methodColor[method] ?? "var(--rq-dim)", width, display: "inline-block", flexShrink: 0 }}>
       {shortMethod(method)}
     </span>
   );
@@ -16,7 +18,7 @@ export function StatusTag({ status, text }: { status: number; text?: string }) {
   // A dot and the status in its colour: quieter than a boxed badge.
   const color = statusColor(status);
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color, fontWeight: 500, fontVariantNumeric: "tabular-nums" }}>
+    <span className="rq-status" style={{ color }}>
       <Dot color={color} size={7} />
       {status === 0 ? "Error" : `${status}${text ? " " + text : ""}`}
     </span>
