@@ -64,7 +64,9 @@ actions!(
         ZoomReset,
         CheckForUpdates,
         OpenSettings,
-        Quit
+        Quit,
+        WsMenuNext,
+        WsMenuPrev
     ]
 );
 
@@ -155,6 +157,12 @@ fn on_quit(cx: &mut App) {
 }
 
 pub fn bind_keys(cx: &mut App) {
+    // Tab inside the workspace switcher cycles its rows (the window's own Tab
+    // would move focus out of the open menu). Bound to the menu's key context.
+    cx.bind_keys([
+        KeyBinding::new("tab", WsMenuNext, Some("WsMenu")),
+        KeyBinding::new("shift-tab", WsMenuPrev, Some("WsMenu")),
+    ]);
     let key = |mac: &'static str, other: &'static str| {
         if cfg!(target_os = "macos") {
             mac
@@ -266,6 +274,15 @@ enum RespTab {
     Tests,
     Cookies,
     Timeline,
+}
+
+/// A row of the workspace switcher menu, as its click does.
+#[derive(Clone)]
+enum WsRow {
+    Local,
+    Team(String),
+    SignIn,
+    New,
 }
 
 /// The one dropdown that can be open.
@@ -989,6 +1006,8 @@ pub struct RequaraApp {
     /// Keyboard focus for the workspace button and the menu's "This computer" row.
     ws_focus: FocusHandle,
     ws_local_focus: FocusHandle,
+    /// The switcher's other rows (team workspaces, sign-in, new), after "This computer".
+    ws_row_focus: Vec<FocusHandle>,
     #[allow(dead_code)]
     shot_send: Option<String>,
     /// Screenshot mode: keep the workspace menu scrolled to its last row.
@@ -1003,6 +1022,16 @@ pub struct RequaraApp {
     shot_ref: bool,
 
     _subs: Vec<Subscription>,
+}
+
+/// Moves the focus `step` rows along the switcher menu, wrapping at either end.
+fn cycle_ws_focus(rows: &[(FocusHandle, WsRow)], step: isize, window: &mut Window, cx: &mut App) {
+    let Some(ix) = rows.iter().position(|(h, _)| h.is_focused(window)) else {
+        return;
+    };
+    let n = rows.len() as isize;
+    let next = (ix as isize + step).rem_euclid(n) as usize;
+    window.focus(&rows[next].0, cx);
 }
 
 impl RequaraApp {
@@ -1111,6 +1140,7 @@ impl RequaraApp {
             ws_scroll: ScrollHandle::new(),
             ws_focus: cx.focus_handle().tab_stop(true),
             ws_local_focus: cx.focus_handle(),
+            ws_row_focus: Vec::new(),
             shot_send: None,
             shot_menu_end: false,
             #[cfg(feature = "screenshot")]
@@ -2038,6 +2068,32 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Runs a switcher row the way a click on it does. Rows that leave the menu
+    /// hand the focus back to the switcher button, so none is left on a row that
+    /// is no longer drawn.
+    fn run_ws_row(&mut self, row: WsRow, window: &mut Window, cx: &mut Context<Self>) {
+        match row {
+            // Signed in, "This computer" does nothing; signed out it is the current choice.
+            WsRow::Local if self.client.is_none() => self.close_ws_menu(window, cx),
+            WsRow::Local => {}
+            WsRow::Team(id) => {
+                self.switch_workspace(id, cx);
+                self.focus_ws_button_if_closed(window, cx);
+            }
+            WsRow::SignIn => self.open_sign_in(cx),
+            WsRow::New => {
+                self.menu = None;
+                self.ask_workspace_name(window, cx);
+            }
+        }
+    }
+
+    fn focus_ws_button_if_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu != Some(Menu::Workspace) {
+            window.focus(&self.ws_focus.clone(), cx);
+        }
+    }
+
     fn toggle_menu(&mut self, m: Menu, cx: &mut Context<Self>) {
         self.transfer.menu = None;
         self.menu = if self.menu == Some(m) { None } else { Some(m) };
@@ -2141,6 +2197,24 @@ impl RequaraApp {
                 .ready()
                 .is_some_and(|(me, _)| me.allow_workspace_creation);
         let current_id = self.current_workspace().map(|w| w.id.clone());
+        // Every row of the switcher menu, in order, with its focus handle.
+        let mut kinds = vec![WsRow::Local];
+        if signed_in {
+            kinds.extend(workspaces.iter().map(|w| WsRow::Team(w.id.clone())));
+        } else {
+            kinds.push(WsRow::SignIn);
+        }
+        if can_create {
+            kinds.push(WsRow::New);
+        }
+        while self.ws_row_focus.len() + 1 < kinds.len() {
+            let h = cx.focus_handle();
+            self.ws_row_focus.push(h);
+        }
+        let handles = std::iter::once(self.ws_local_focus.clone())
+            .chain(self.ws_row_focus.iter().cloned())
+            .take(kinds.len());
+        let rows: Vec<(FocusHandle, WsRow)> = handles.zip(kinds).collect();
         let ws_menu = div()
             .relative()
             .min_w_0()
@@ -2174,14 +2248,17 @@ impl RequaraApp {
                 )
                 // GPUI turns Enter/Space on the focused button into a click on key-up,
                 // so the keyboard goes through here too and closes the menu as it opens it.
+                // Escape on the button closes an open menu, as it does from a row.
+                .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                    if e.keystroke.key == "escape" && this.menu == Some(Menu::Workspace) {
+                        cx.stop_propagation();
+                        this.close_ws_menu(window, cx);
+                    }
+                }))
                 .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                     this.toggle_menu(Menu::Workspace, cx);
-                    // From the keyboard, signed out, focus moves onto "This computer".
-                    // Signed in that row does nothing, so focus stays on the button.
-                    if matches!(e, ClickEvent::Keyboard(_))
-                        && !signed_in
-                        && this.menu == Some(Menu::Workspace)
-                    {
+                    // From the keyboard, focus moves into the menu, onto "This computer".
+                    if matches!(e, ClickEvent::Keyboard(_)) && this.menu == Some(Menu::Workspace) {
                         window.focus(&this.ws_local_focus.clone(), cx);
                     }
                 })),
@@ -2219,60 +2296,97 @@ impl RequaraApp {
                                         .text_color(p.mute)
                                         .child("only you"),
                                 ),
-                            // A Tab stop only signed out, where choosing it does something.
-                            &self.ws_local_focus.clone().tab_stop(!signed_in),
+                            &rows[0].0.clone().tab_stop(true),
                         )
                         // Signed out it is the current choice: choosing it closes the menu.
                         .when(!signed_in, |row| {
                             row.on_click(
                                 cx.listener(|this, _, window, cx| this.close_ws_menu(window, cx)),
                             )
-                            .on_key_down(cx.listener(
-                                |this, e: &KeyDownEvent, window, cx| {
-                                    if switch_key(e.keystroke.key.as_str()) {
-                                        cx.stop_propagation();
-                                        this.close_ws_menu(window, cx);
-                                    }
-                                },
-                            ))
                         }),
                     )
                     .child(menu_label("Team workspaces", &p));
                 if signed_in {
-                    m = m.children(workspaces.into_iter().map(|w| {
+                    m = m.children(workspaces.into_iter().enumerate().map(|(i, w)| {
                         let id = w.id.clone();
-                        menu_item(SharedString::from(format!("ws-{}", w.id)), &p)
-                            .child(check(current_id.as_deref() == Some(w.id.as_str())))
-                            .child(div().flex_1().truncate().child(w.name.clone()))
-                            .child(
-                                div()
-                                    .text_size(fs_sm())
-                                    .text_color(p.mute)
-                                    .child(w.role.clone()),
-                            )
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.switch_workspace(id.clone(), cx)
-                            }))
+                        focus_ring_inset(
+                            menu_item(SharedString::from(format!("ws-{}", w.id)), &p)
+                                .role(Role::MenuItem)
+                                .child(check(current_id.as_deref() == Some(w.id.as_str())))
+                                .child(div().flex_1().truncate().child(w.name.clone()))
+                                .child(
+                                    div()
+                                        .text_size(fs_sm())
+                                        .text_color(p.mute)
+                                        .child(w.role.clone()),
+                                )
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.switch_workspace(id.clone(), cx);
+                                    this.focus_ws_button_if_closed(window, cx);
+                                })),
+                            &rows[i + 1].0.clone().tab_stop(true),
+                        )
                     }));
                 } else {
-                    m = m.child(
+                    m = m.child(focus_ring_inset(
                         menu_item("ws-sign-in", &p)
+                            .role(Role::MenuItem)
                             .child(check(false))
                             .child("Sign in to your organization…")
                             .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx))),
-                    );
+                        &rows[1].0.clone().tab_stop(true),
+                    ));
                 }
                 // As on the web: only for people the instance lets make workspaces.
                 if can_create {
-                    m = m.child(menu_sep(&p)).child(
+                    let ix = rows.len() - 1;
+                    m = m.child(menu_sep(&p)).child(focus_ring_inset(
                         menu_item("ws-new", &p)
+                            .role(Role::MenuItem)
                             .child(icon(IconName::Plus, 14., p.mute))
                             .child("New team workspace…")
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.ask_workspace_name(window, cx)
                             })),
-                    );
+                        &rows[ix].0.clone().tab_stop(true),
+                    ));
                 }
+                // Keys on any row: Enter and Space activate the focused row, Escape
+                // closes the menu. Tab is bound to the menu's key context (below).
+                let key_rows = rows.clone();
+                let next_rows = rows.clone();
+                let prev_rows = rows.clone();
+                m = m
+                    .key_context("WsMenu")
+                    .on_action(move |_: &WsMenuNext, window, cx| {
+                        cycle_ws_focus(&next_rows, 1, window, cx)
+                    })
+                    .on_action(move |_: &WsMenuPrev, window, cx| {
+                        cycle_ws_focus(&prev_rows, -1, window, cx)
+                    })
+                    // Captured, so Escape and Enter reach here before the focused row.
+                    .capture_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                        let key = e.keystroke.key.as_str();
+                        if key == "escape" {
+                            cx.stop_propagation();
+                            this.close_ws_menu(window, cx);
+                        } else if switch_key(key) {
+                            let Some((_, row)) =
+                                key_rows.iter().find(|(h, _)| h.is_focused(window))
+                            else {
+                                return;
+                            };
+                            cx.stop_propagation();
+                            this.run_ws_row(row.clone(), window, cx);
+                        }
+                    }))
+                    // A click outside the menu closes it; a click on the switcher button
+                    // is left to the button, which opens or closes the menu itself.
+                    .on_mouse_down_out(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                        if !this.ws_spot.get().contains(&e.position) {
+                            this.close_ws_menu(window, cx);
+                        }
+                    }));
                 d.child(deferred(m))
             });
         let brand = h_flex()
@@ -7251,18 +7365,119 @@ mod tests {
             let app = app.read(cx);
             assert!(app.menu == Some(super::Menu::Workspace));
             assert!(
-                app.ws_focus.is_focused(window),
-                "\"This computer\" does nothing signed in: focus stays on the button"
+                app.ws_local_focus.is_focused(window),
+                "focus moves into the menu, onto \"This computer\""
             );
         });
-        // Nor is the row a Tab stop.
-        cx.update(|window, cx| window.focus_next(cx));
-        cx.update(|window, cx| {
-            assert!(!app.read(cx).ws_local_focus.is_focused(window));
+        // Enter on that row does nothing signed in.
+        press("enter", &mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(
+                app.menu == Some(super::Menu::Workspace),
+                "Enter does nothing here"
+            )
         });
+        press("escape", &mut cx);
+        app.update(&mut cx, |app, _| assert!(app.menu.is_none()));
+    }
+
+    /// Tab cycles the switcher's rows in order; Enter on a team row switches to it.
+    #[gpui::test]
+    fn every_switcher_row_takes_the_keyboard(cx: &mut TestAppContext) {
+        let server = workspaces_server(2);
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
         focus_ws_button(&app, &mut cx);
         press("enter", &mut cx);
-        app.update(&mut cx, |app, _| assert!(app.menu.is_none()));
+        cx.update(|window, cx| {
+            assert!(
+                app.read(cx).ws_local_focus.is_focused(window),
+                "the local row"
+            );
+        });
+        press("tab", &mut cx);
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(
+                app.ws_row_focus[0].is_focused(window),
+                "the first team workspace"
+            );
+        });
+        press("tab", &mut cx);
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(
+                app.ws_row_focus[1].is_focused(window),
+                "the second team workspace"
+            );
+        });
+        // The last row wraps to the first: focus stays in the menu.
+        press("tab", &mut cx);
+        cx.update(|window, cx| {
+            assert!(
+                app.read(cx).ws_local_focus.is_focused(window),
+                "wraps to the first row"
+            );
+        });
+        press("shift-tab", &mut cx);
+        cx.update(|window, cx| {
+            let app = app.read(cx);
+            assert!(
+                app.ws_row_focus[1].is_focused(window),
+                "Shift+Tab goes back"
+            );
+        });
+        press("enter", &mut cx);
+        app.update(&mut cx, |app, _| {
+            // The switch itself goes to the server; the menu closing shows Enter ran the row.
+            assert!(app.menu.is_none(), "Enter on a team row closes the menu");
+        });
+        cx.update(|window, cx| {
+            assert!(
+                app.read(cx).ws_focus.is_focused(window),
+                "focus goes back to the button"
+            );
+        });
+    }
+
+    /// Escape from a row closes the menu; a click outside closes it too, and in
+    /// both cases focus goes back to the switcher button.
+    #[gpui::test]
+    fn escape_and_an_outside_click_close_the_switcher_and_return_focus(cx: &mut TestAppContext) {
+        let server = workspaces_server(2);
+        let (w, h) = WINDOW_SIZES[0];
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
+        focus_ws_button(&app, &mut cx);
+        press("enter", &mut cx);
+        press("tab", &mut cx);
+        press("escape", &mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.menu.is_none(), "Escape closes it")
+        });
+        cx.update(|window, cx| {
+            assert!(
+                app.read(cx).ws_focus.is_focused(window),
+                "Escape returns focus"
+            );
+        });
+
+        press("enter", &mut cx);
+        cx.update(|window, cx| {
+            assert!(app.read(cx).ws_local_focus.is_focused(window));
+        });
+        cx.simulate_click(
+            gpui::point(gpui::px(w - 30.), gpui::px(h - 30.)),
+            gpui::Modifiers::default(),
+        );
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.menu.is_none(), "an outside click closes it")
+        });
+        cx.update(|window, cx| {
+            assert!(
+                app.read(cx).ws_focus.is_focused(window),
+                "no focus is left on a row that is no longer drawn"
+            );
+        });
     }
 
     #[gpui::test]
