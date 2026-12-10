@@ -1,7 +1,7 @@
 name: CI
 
 # Every job runs on a GitHub-hosted runner: Linux jobs on ubuntu-24.04, the
-# desktop job on macos-15. Nothing here runs on a machine of ours.
+# desktop job on macos-15-intel. Nothing here runs on a machine of ours.
 #
 #   Changed folders ─┬─ Dependency vulnerabilities ─┐
 #                    ├─ Server API (Go) ────────────┤
