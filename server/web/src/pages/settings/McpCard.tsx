@@ -19,7 +19,33 @@ const EXPIRES = [
   { value: 30, label: "In 30 days" },
   { value: 365, label: "In 1 year" },
 ];
-const CLI_DOCS = "https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#collections-runner-monitors-and-the-cli";
+/** The server releases, which carry requara-cli: where "Install it" goes when the OS or CPU is unknown. */
+export const CLI_RELEASES = "https://github.com/anilcharles/Requara/releases?q=server-v&expanded=true";
+
+/**
+ * The requara-cli download for this computer (#407): the server's own /api/downloads file, which
+ * redirects to its release. Arm or Intel is read from the user agent, or from Chromium's
+ * userAgentData when it is given; a Mac in Firefox or Safari doesn't say, so it gets the releases page.
+ */
+export function cliDownloadUrl(ua: string, arch?: string): string {
+  const a = (arch ?? "").toLowerCase();
+  const file = (name: string) => `/api/downloads/requara-cli-${name}`;
+  if (/Windows/i.test(ua)) return file("windows-amd64.zip");
+  const cpu = a === "arm" || /aarch64|arm64/i.test(ua) ? "arm64" : a === "x86" || /x86_64|amd64|x64/i.test(ua) ? "amd64" : "";
+  if (/Mac OS X|Macintosh/i.test(ua) && arch) return cpu ? file(`darwin-${cpu}.tar.gz`) : CLI_RELEASES;
+  if (/Linux/i.test(ua) && !/Android/i.test(ua) && cpu) return file(`linux-${cpu}.tar.gz`);
+  return CLI_RELEASES;
+}
+
+type UAData = { getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string }> };
+function useCliDownloadUrl(): string {
+  const [arch, setArch] = useState<string | undefined>();
+  useEffect(() => {
+    const data = (navigator as Navigator & { userAgentData?: UAData }).userAgentData;
+    data?.getHighEntropyValues?.(["architecture"]).then((v) => setArch(v.architecture || undefined), () => {});
+  }, []);
+  return cliDownloadUrl(navigator.userAgent, arch);
+}
 
 export function mcpCommand(server: string, key: string) {
   return `claude mcp add requara -- requara-cli mcp --server ${server} --key ${key}`;
@@ -63,6 +89,7 @@ export function McpCard({ prefs }: { prefs: Prefs }) {
 
 function McpSetup() {
   const qc = useQueryClient();
+  const cliUrl = useCliDownloadUrl();
   const [scopes, setScopes] = useState(MCP_SCOPES.filter(([, c]) => c).map(([s]) => s));
   const [name, setName] = useState("Claude Code on laptop");
   const [days, setDays] = useState(90);
@@ -154,7 +181,7 @@ function McpSetup() {
           ) : (
             <div className="rq-mcp-muted" style={{ marginTop: 6 }}>
               Needs requara-cli.{" "}
-              <a href={CLI_DOCS} target="_blank" rel="noreferrer">
+              <a href={cliUrl} {...(cliUrl.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : { download: "" })}>
                 Install it
               </a>
             </div>
