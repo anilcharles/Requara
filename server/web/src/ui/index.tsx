@@ -4,7 +4,7 @@
 import * as DM from "@radix-ui/react-dropdown-menu";
 import * as TT from "@radix-ui/react-tooltip";
 import { Loader2 } from "lucide-react";
-import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
 import "./ui.css";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -276,6 +276,66 @@ export function Tooltip({ content, children, side = "bottom" }: { content: React
           {content}
         </TT.Content>
       </TT.Portal>
+    </TT.Root>
+  );
+}
+
+/**
+ * A table cell's text, cut with an ellipsis (#595). When the text is actually cut, the cell can be
+ * reached with Tab and shows the full text on focus, hover or tap; an uncut cell is not focusable and
+ * shows nothing extra. The text is in the DOM once, so screen readers hear it once: the tooltip is not
+ * linked with aria-describedby (Radix would add that link while the tooltip is open).
+ */
+export function CutText({ text }: { text: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  const [open, setOpen] = useState(false); // hover and keyboard focus, as Radix reports them
+  const [tapped, setTapped] = useState(false); // a tap on touch screens; Radix does not open on a tap
+  const touch = useRef(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => setCut(el.scrollWidth > el.clientWidth);
+    check();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(check) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", check);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", check);
+    };
+  }, [text]);
+  // Radix links the trigger to the open tooltip; drop the link so the text is not read twice.
+  useLayoutEffect(() => {
+    ref.current?.removeAttribute("aria-describedby");
+  });
+  return (
+    <TT.Root open={cut && (open || tapped)} onOpenChange={setOpen}>
+      <TT.Trigger asChild>
+        <div
+          ref={ref}
+          tabIndex={cut ? 0 : undefined}
+          onPointerDown={(e) => {
+            touch.current = e.pointerType === "touch";
+          }}
+          onClick={() => {
+            if (touch.current) setTapped((t) => !t);
+          }}
+          onBlur={() => setTapped(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setTapped(false);
+          }}
+        >
+          {text}
+        </div>
+      </TT.Trigger>
+      {cut && (
+        <TT.Portal>
+          <TT.Content className="rq-tooltip" side="top" sideOffset={6}>
+            {text}
+          </TT.Content>
+        </TT.Portal>
+      )}
     </TT.Root>
   );
 }

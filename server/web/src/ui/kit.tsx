@@ -25,7 +25,7 @@ import {
   type ReactNode,
   useId,
 } from "react";
-import { Button as KitButton, Menu as KitMenu, Tabs as KitTabs, Tooltip as KitTooltip, type MenuItem } from "./index";
+import { Button as KitButton, CutText, Menu as KitMenu, Tabs as KitTabs, Tooltip as KitTooltip, type MenuItem } from "./index";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const px = (v: number | string | undefined) => (typeof v === "number" ? `${v}px` : v);
@@ -1034,13 +1034,13 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
                       <td
                         key={c.key ?? ci}
                         colSpan={span}
-                        title={c.tooltip ? c.tooltip(r) : c.ellipsis ? (typeof out === "string" ? out : typeof v === "string" ? v : undefined) : undefined}
+                        title={c.tooltip ? c.tooltip(r) : undefined}
                         {...cellProps}
                         className={cx(c.ellipsis && "rq-td-ellipsis", cellProps.className)}
                         // One line per row (design/layout.md L6): cells don't wrap; the long free-text column ellipsizes.
                         style={{ textAlign: c.align, whiteSpace: "nowrap", ...(c.ellipsis ? { maxWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } : {}), ...cellProps.style }}
                       >
-                        {out as ReactNode}
+                        {c.ellipsis && typeof out === "string" ? <CutText text={out} /> : (out as ReactNode)}
                       </td>
                     );
                   })}
