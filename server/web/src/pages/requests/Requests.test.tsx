@@ -429,4 +429,35 @@ describe("request editor: Settings as a viewer or an editor", () => {
     expect(switches[0].getAttribute("aria-checked")).toBe("false");
     expect(await screen.findByText("Unsaved")).toBeTruthy();
   });
+
+  // #711: an out-of-range timeout is checked on blur and on Send, never while typing, and is not saved or sent.
+  it("shows the timeout error on blur, not while typing, and blocks Send", async () => {
+    const { timeout } = await openSignedIn(true);
+    fireEvent.change(timeout, { target: { value: "50" } });
+    expect(timeout.getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByText(/Enter 100 to 300000 ms/)).toBeNull();
+    fireEvent.blur(timeout);
+    expect(timeout.getAttribute("aria-invalid")).toBe("true");
+    expect(timeout.getAttribute("aria-describedby")).toBe("request-timeout-error");
+    expect(screen.getByText(/Enter 100 to 300000 ms/).id).toBe("request-timeout-error");
+    expect(timeout.value).toBe("50");
+    fireEvent.change(timeout, { target: { value: "1500" } });
+    expect(screen.queryByText(/Enter 100 to 300000 ms/)).toBeNull();
+    expect(timeout.getAttribute("aria-invalid")).toBeNull();
+  });
+
+  it("blocks Send with an out-of-range timeout and keeps the error on Settings", async () => {
+    const { timeout } = await openSignedIn(true);
+    fireEvent.change(timeout, { target: { value: "300001" } });
+    fireEvent.blur(timeout);
+    fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+    await waitFor(() => expect(screen.getByText(/Enter 100 to 300000 ms/)).toBeTruthy());
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByText(/Sending/)).toBeNull();
+    // Control: the same shortcut sends once the timeout is valid, so the blocked result above is the guard's doing.
+    fireEvent.change(timeout, { target: { value: "1500" } });
+    fireEvent.blur(timeout);
+    fireEvent.keyDown(window, { key: "Enter", metaKey: true });
+    expect(await screen.findByText(/Sending/)).toBeTruthy();
+  });
 });

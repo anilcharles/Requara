@@ -354,19 +354,20 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   // values; a typed value that is out of range waits in timeoutRaw and is checked on blur and on Send.
   const [timeoutRaw, setTimeoutRaw] = useState<number | null | undefined>(undefined);
   const [timeoutErr, setTimeoutErr] = useState(false);
-  useEffect(() => {
-    setTimeoutRaw(undefined);
-    setTimeoutErr(false);
-  }, [id]);
+  const timeoutCurrent = timeoutRaw === undefined ? (draft?.settings?.timeoutMs || null) : timeoutRaw;
+  // An out-of-range timeout blocks Send and Save: the Settings tab opens with the error (#547).
+  const timeoutBlocks = useCallback(() => {
+    if (!timeoutInvalid(timeoutCurrent)) return false;
+    setTab("settings");
+    setTimeoutErr(true);
+    return true;
+  }, [timeoutCurrent]);
+  const saveNow = useCallback(() => {
+    if (!timeoutBlocks()) save.mutate();
+  }, [timeoutBlocks, save]);
   const send = useCallback(async () => {
     if (!draft || sending) return;
-    const timeoutNow = timeoutRaw === undefined ? draft.settings?.timeoutMs || null : timeoutRaw;
-    if (timeoutInvalid(timeoutNow)) {
-      // An out-of-range timeout is not sent: the Settings tab shows why.
-      setTab("settings");
-      setTimeoutErr(true);
-      return;
-    }
+    if (timeoutBlocks()) return;
     setSending(true);
     setCancelledMs(null);
     const started = Date.now();
@@ -395,7 +396,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     } finally {
       setSending(false);
     }
-  }, [draft, sending, id, envs.data?.activeId, qc, message, timeoutRaw]);
+  }, [draft, sending, id, envs.data?.activeId, qc, message, timeoutBlocks]);
   // The Send slot (design/interaction.md section 6): Cancel replaces Send at once, with no
   // spinner; the spinner joins it only after 150 ms, so a quick response doesn't flash one.
   const sendProgress = useShownAfter(sending);
@@ -416,7 +417,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
       if (!(e.metaKey || e.ctrlKey)) return;
       if (e.key === "s") {
         e.preventDefault();
-        if (dirty) save.mutate();
+        if (dirty) saveNow();
       }
       if (e.key === "Enter" && prefs.sendWithCmdEnter !== false) {
         e.preventDefault();
@@ -425,7 +426,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [dirty, save, send, prefs.sendWithCmdEnter]);
+  }, [dirty, saveNow, send, prefs.sendWithCmdEnter]);
 
   if (saved.isError) return <Alert type="error" showIcon message="This request doesn't exist anymore." style={{ margin: 24 }} action={<Button onClick={() => nav("/requests")}>Open another</Button>} />;
   if (!draft) return <Spin style={{ margin: 40 }} />;
@@ -497,7 +498,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
               schema={draft.bodyMode === "json" ? schema : null}
               onChange={(body) => set({ body })}
               onSubmit={send}
-              onSave={() => dirty && save.mutate()}
+              onSave={() => dirty && saveNow()}
               readOnly={readOnly}
             />
           </div>
@@ -643,7 +644,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   const topBar = (
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
       <Breadcrumb style={{ flex: 1 }} items={[{ title: where?.api ?? "Requests" }, { title: where?.folder || "Scratch" }, { title: <Input variant="borderless" value={draft.name} onChange={(e) => set({ name: e.target.value })} style={{ fontWeight: 600, padding: 0, width: Math.max(120, draft.name.length * 8 + 20) }} /> }]} />
-      <Button disabled={!dirty || readOnly} loading={save.isPending} onClick={() => save.mutate()}>
+      <Button disabled={!dirty || readOnly} loading={save.isPending} onClick={() => saveNow()}>
         Save <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 4 }}>⌘S</Typography.Text>
       </Button>
     </div>
@@ -721,8 +722,8 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
               : []),
           ]}
           onSelect={(k) => {
-            if (k === "save") save.mutate();
-            else if (k === "save-send") save.mutateAsync().then(send);
+            if (k === "save") saveNow();
+            else if (k === "save-send") { if (!timeoutBlocks()) save.mutateAsync().then(send); }
             else if (k === "example") saveExample(result!);
             else if (k === "code") setShowCode(true);
             else if (k === "curl") curl();
