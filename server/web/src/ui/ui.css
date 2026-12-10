@@ -481,6 +481,10 @@ a { color: var(--rq-var); }
 .rq-tr-click:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: -2px; }
 .rq-tr-click:hover td, .rq-table tbody tr:hover td { background: color-mix(in srgb, var(--rq-hover) 60%, transparent); }
 .rq-tr-expanded td { background: var(--rq-raise); }
+/* #594: a pinned column stays at the right edge; below a 1100 px window the narrow-hidden columns go (their values are in the row). */
+.rq-col-pin-right { position: sticky; right: 0; z-index: 1; background: var(--rq-canvas); box-shadow: inset 1px 0 0 var(--rq-line); }
+.rq-table tbody tr:hover td.rq-col-pin-right { background: var(--rq-hover); }
+@media (max-width: 1099px) { .rq-col-narrow-hide { display: none; } }
 
 a.rq-btn { text-decoration: none; }
 

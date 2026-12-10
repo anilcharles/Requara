@@ -60,6 +60,7 @@ export default function AdminUsers() {
                   rowKey="id"
                   loading={users.isLoading}
                   dataSource={users.data ?? []}
+                  fixed
                   onRow={(u) => ({ onClick: () => setOpen(u.id), style: { cursor: "pointer" } })}
                   pagination={{ pageSize: 50, hideOnSinglePage: true }}
                   columns={[
@@ -84,6 +85,7 @@ export default function AdminUsers() {
                     { title: "Signs in with", dataIndex: "provider", render: (id: string) => providerName(id) },
                     {
                       title: "Status",
+                      width: 150,
                       render: (_, u) => (
                         <Space size={4}>
                           {u.isAdmin && <Tag color="purple">Admin</Tag>}
@@ -98,7 +100,7 @@ export default function AdminUsers() {
                       ),
                     },
                     { title: "Workspaces", dataIndex: "workspaces", width: 110 },
-                    { title: "Last sign-in", dataIndex: "lastLoginAt", render: (v: string) => timeAgo(v) },
+                    { title: "Last sign-in", dataIndex: "lastLoginAt", hideNarrow: true, render: (v: string) => timeAgo(v) },
                   ]}
                 />
               </>

@@ -278,10 +278,12 @@ function Tokens() {
         rowKey="id"
         loading={tokens.isLoading}
         dataSource={tokens.data ?? []}
+        fixed
+        expandable={{ expandedRowRender: (t: AdminToken) => <span>Created {timeAgo(t.createdAt)}{t.createdBy ? ` by ${t.createdBy}` : ""}</span> }}
         columns={[
           { title: "Name", dataIndex: "name", ellipsis: true, minWidth: 100 },
           { title: "Token", render: (_, t) => <span style={mono}>{`${t.prefix}…${t.last4}`}</span> },
-          { title: "Created", ellipsis: true, minWidth: 100, tooltip: (t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}`, render: (_, t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}` },
+          { title: "Created", ellipsis: true, minWidth: 100, hideNarrow: true, tooltip: (t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}`, render: (_, t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}` },
           { title: "Last used", dataIndex: "lastUsedAt", render: (v: string | null) => timeAgo(v) },
           {
             title: "Status",
@@ -297,6 +299,8 @@ function Tokens() {
           {
             title: "",
             align: "right",
+            width: 84,
+            pin: "right",
             render: (_, t) =>
               !t.revokedAt && (
                 <Popconfirm title={`Revoke ${t.name}?`} description="Anything using it stops working right away." okText="Revoke" okButtonProps={{ danger: true }} onConfirm={() => revoke.mutate(t.id)}>
