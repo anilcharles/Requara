@@ -1,4 +1,5 @@
 import { ExportOutlined, KeyOutlined, LeftOutlined, SlidersOutlined, UserOutlined } from "../ui/icons";
+import { CODE_FONTS, codeFontChoice } from "../components/codeFonts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Avatar, Button, Card, Checkbox, Descriptions, Form, Input, InputNumber, Layout, Modal, Segmented, Select, Space, Switch, Table, Tag, theme, Typography } from "../ui/kit";
 import dayjs from "dayjs";
@@ -177,7 +178,7 @@ function Preferences() {
           </Row>
           <Row label="Code font" last>
             <Space.Compact>
-              <Select value={prefs.codeFont ?? "JetBrains Mono Variable"} style={{ width: 170 }} onChange={(v) => setPrefs({ codeFont: v })} options={[{ value: "JetBrains Mono Variable", label: "Geist Mono" }, ...["JetBrains Mono", "Menlo", "SF Mono", "Fira Code", "Consolas"].map((f) => ({ value: f, label: f }))]} />
+              <Select value={codeFontChoice(prefs.codeFont)} style={{ width: 170 }} onChange={(v) => setPrefs({ codeFont: v })} options={CODE_FONTS} />
               <Select value={prefs.codeFontSize ?? 13} style={{ width: 80 }} onChange={(v) => setPrefs({ codeFontSize: v })} options={[12, 13, 14, 15, 16].map((n) => ({ value: n, label: `${n} px` }))} />
             </Space.Compact>
           </Row>

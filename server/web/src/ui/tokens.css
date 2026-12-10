@@ -21,10 +21,10 @@
   --rq-state-press: rgba(255, 255, 255, 0.09);
   /* text */
   --rq-text: #f2f2f4;
-  --rq-dim: #b8b8bf;
+  --rq-dim: #a1a1a9;
   --rq-side-mute: #c9c9cf; /* sidebar rows and section label (design sMute) */
   --rq-nav: #c9c9cf;
-  --rq-text-muted: #93939a;
+  --rq-text-muted: #8a8a93;
   --rq-icon: #93939a;
   --rq-unsaved: #93939a;
   --rq-syn-line-no: #8a8a93;
@@ -37,6 +37,7 @@
   --rq-focus: #3d8bff;
   /* status */
   --rq-ok: #4ade80;
+  --rq-ok-text: #4ade80; /* text on an OK tint; = --rq-ok in dark (#620) */
   --rq-warn: #e5a54b;
   --rq-err: #f87171;
   /* soft status tints (row and tag backgrounds) */
@@ -80,10 +81,10 @@
   --rq-state-hover: rgba(0, 0, 0, 0.04);
   --rq-state-press: rgba(0, 0, 0, 0.07);
   --rq-text: #0b0b0e;
-  --rq-dim: #2e2e35;
+  --rq-dim: #52525b;
   --rq-side-mute: #26262c;
   --rq-nav: #26262c;
-  --rq-text-muted: #5a5a63;
+  --rq-text-muted: #66666f;
   --rq-icon: #5a5a63;
   --rq-unsaved: #5a5a63;
   --rq-syn-line-no: #71717a;
@@ -94,6 +95,7 @@
   --rq-accent-text: #1d4ed8;
   --rq-focus: #1d4ed8;
   --rq-ok: #15803d;
+  --rq-ok-text: #166534; /* text on an OK tint: 5.97:1 on the 13% tint, AA (#620, color.md) */
   --rq-warn: #92400e;
   --rq-err: #b91c1c;
   --rq-accent-tag: rgba(29, 78, 216, 0.1);

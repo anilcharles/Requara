@@ -1,4 +1,5 @@
-import { Check, ChevronDown, Moon, MoreHorizontal, Plus, Search, Share2, SlidersHorizontal, Sun } from "lucide-react";
+import { Check, ChevronDown, MonitorDown, Moon, MoreHorizontal, Plus, Search, Share2, SlidersHorizontal, Sun } from "lucide-react";
+import { openInDesktop } from "./openInDesktop";
 import CookiesModal from "./Cookies";
 import { envDotColor, openSearch, toggleConsole } from "./topbar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,7 +21,7 @@ export function Logo({ size = 22 }: { size?: number }) {
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden>
       <rect width="64" height="64" rx="14.4" fill="#14161F" />
       <g transform="translate(32 32) scale(0.68) translate(-32 -32)">
-        <circle cx="32" cy="32" r="18" fill="none" stroke="#fff" strokeWidth="5.5" />
+        <circle cx="32" cy="32" r="18" fill="none" stroke="#fff" strokeWidth="5" />
         <circle cx="44.7" cy="19.3" r="9" fill="#14161F" />
         <circle cx="44.7" cy="19.3" r="5.5" fill="#3D8BFF" />
       </g>
@@ -130,6 +131,7 @@ export function SidebarUser() {
     qc.clear();
     location.assign(logoutUrl);
   };
+  const desktopItem: MenuItem = { key: "desktop", label: "Open in desktop app", icon: <MonitorDown /> };
   const items: MenuItem[] = [
     {
       type: "label",
@@ -149,9 +151,10 @@ export function SidebarUser() {
           { key: "/settings/preferences", label: "Preferences", end: "⌘," },
           ...(me.data?.isAdmin ? [{ type: "separator", key: "s2" }, { key: "/admin/overview", label: "Admin console" }] : []),
           { type: "separator", key: "s3" },
+          desktopItem,
           { key: "signout", label: "Sign out", danger: true },
         ]
-      : [{ key: "/settings/preferences", label: "Preferences", end: "⌘," }, { type: "separator", key: "s4" }, { key: "signin", label: "Sign in to your organization" }]) as MenuItem[]),
+      : [{ key: "/settings/preferences", label: "Preferences", end: "⌘," }, desktopItem, { type: "separator", key: "s4" }, { key: "signin", label: "Sign in to your organization" }]) as MenuItem[]),
   ];
   return (
     // Signed out, "Sign in" takes its own line under the name: beside it, the 232 px sidebar leaves the name about 50 px.
@@ -170,7 +173,7 @@ export function SidebarUser() {
           </button>
         }
         items={items}
-        onSelect={(k) => (k === "signout" ? signOut() : k === "signin" ? setSigningIn(true) : nav(k))}
+        onSelect={(k) => (k === "signout" ? signOut() : k === "signin" ? setSigningIn(true) : k === "desktop" ? openInDesktop() : nav(k))}
       />
       <IconButton label="Settings" icon={<SlidersHorizontal />} onClick={() => nav("/settings/preferences")} />
       {!signedIn && (

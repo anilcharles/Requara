@@ -49,12 +49,22 @@ export function prettyBody(body: string): { text: string; language: string } {
   return { text: body, language: "plaintext" };
 }
 
-export function statusTone(status: number): "success" | "warning" | "error" | "default" {
+// The one status colour rule (decision.md 8.6, color.md 7, #513): 2xx ok, 3xx dim, every 4xx amber
+// (404 included), 5xx and a failed send (0) red. Every place that shows a status uses this.
+export type StatusTone = "success" | "default" | "warning" | "error";
+export function statusTone(status: number): StatusTone {
   if (status === 0) return "error";
   if (status < 300) return "success";
   if (status < 400) return "default";
-  if (status < 500 && status !== 404) return "warning";
+  if (status < 500) return "warning";
   return "error";
 }
+const STATUS_TONE_COLOR: Record<StatusTone, string> = {
+  success: "var(--rq-ok)",
+  default: "var(--rq-dim)",
+  warning: "var(--rq-warn)",
+  error: "var(--rq-err)",
+};
+export const statusColor = (status: number) => STATUS_TONE_COLOR[statusTone(status)];
 
 export const pluralize = (n: number, one: string, many = one + "s") => `${n} ${n === 1 ? one : many}`;

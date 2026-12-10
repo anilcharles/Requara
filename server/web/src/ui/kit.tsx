@@ -16,6 +16,7 @@ import {
   useContext,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -73,20 +74,41 @@ let toasts: Toast[] = [];
 let toastId = 0;
 const toastSubs = new Set<() => void>();
 const emit = () => toastSubs.forEach((f) => f());
+// Each toast closes after its time. Hovering or focusing it pauses the count (#623 review).
+const toastTimers = new Map<number, { handle?: ReturnType<typeof setTimeout>; left: number; started: number }>();
+function closeToast(id: number) {
+  toastTimers.delete(id);
+  toasts = toasts.filter((t) => t.id !== id);
+  emit();
+}
+function startToast(id: number, ms: number) {
+  const t = toastTimers.get(id) ?? { left: ms, started: 0 };
+  t.started = Date.now();
+  t.handle = setTimeout(() => closeToast(id), t.left);
+  toastTimers.set(id, t);
+}
+function pauseToast(id: number) {
+  const t = toastTimers.get(id);
+  if (!t || t.handle === undefined) return;
+  clearTimeout(t.handle);
+  t.handle = undefined;
+  t.left = Math.max(0, t.left - (Date.now() - t.started));
+}
+function resumeToast(id: number) {
+  const t = toastTimers.get(id);
+  if (t && t.handle === undefined) startToast(id, t.left);
+}
 function addToast(kind: Toast["kind"], text: ReactNode, seconds = 3) {
   const id = ++toastId;
   toasts = [...toasts, { id, kind, text }];
   emit();
-  setTimeout(() => {
-    toasts = toasts.filter((t) => t.id !== id);
-    emit();
-  }, (kind === "error" ? seconds + 2 : seconds) * 1000);
+  startToast(id, (kind === "error" ? seconds + 2 : seconds) * 1000);
 }
 export const message = {
-  success: (t: ReactNode) => addToast("success", t),
-  error: (t: ReactNode) => addToast("error", t),
-  info: (t: ReactNode) => addToast("info", t),
-  warning: (t: ReactNode) => addToast("warning", t),
+  success: (t: ReactNode, seconds?: number) => addToast("success", t, seconds),
+  error: (t: ReactNode, seconds?: number) => addToast("error", t, seconds),
+  info: (t: ReactNode, seconds?: number) => addToast("info", t, seconds),
+  warning: (t: ReactNode, seconds?: number) => addToast("warning", t, seconds),
 };
 
 type ConfirmOpts = { title?: ReactNode; content?: ReactNode; okText?: ReactNode; cancelText?: ReactNode; okButtonProps?: { danger?: boolean }; onOk?: () => unknown; onCancel?: () => void };
@@ -108,7 +130,7 @@ function Toasts() {
   return (
     <div className="rq-toasts" role="status" aria-live="polite">
       {list.map((t) => (
-        <div key={t.id} className="rq-toast">
+        <div key={t.id} className="rq-toast" onMouseEnter={() => pauseToast(t.id)} onMouseLeave={() => resumeToast(t.id)} onFocus={() => pauseToast(t.id)} onBlur={() => resumeToast(t.id)}>
           {icon[t.kind]}
           <span>{t.text}</span>
         </div>
@@ -250,9 +272,10 @@ function Paragraph({ type, style, children, copyable, ...rest }: TextProps) {
     </p>
   );
 }
-function Link({ style, children, ...rest }: { [k: string]: any }) {
+// #633: .rq-link takes the kit's 2 px focus ring on :focus-visible (ui.css), not the browser's red one.
+function Link({ style, children, className, ...rest }: { [k: string]: any }) {
   return (
-    <a style={{ color: "var(--rq-var)", cursor: "pointer", textDecoration: "none", ...style }} {...rest}>
+    <a className={cx("rq-link", className)} style={{ color: "var(--rq-var)", cursor: "pointer", textDecoration: "none", ...style }} {...rest}>
       {children}
     </a>
   );
@@ -580,10 +603,13 @@ const TAG: Record<string, string> = {
   blue: "var(--rq-accent-text)", processing: "var(--rq-accent-text)", geekblue: "var(--rq-accent-text)", cyan: "var(--rq-m-patch)",
   purple: "var(--rq-m-patch)", default: "",
 };
+// #620: green tags draw their text in --rq-ok-text (AA on the tint in light); the tint stays --rq-ok.
+const TAG_TEXT: Record<string, string> = { green: "var(--rq-ok-text)", success: "var(--rq-ok-text)", lime: "var(--rq-ok-text)" };
 export function Tag({ color, children, style, title }: { [k: string]: any }) {
   const c = color ? (TAG[color] ?? color) : "";
+  const text = color ? (TAG_TEXT[color] ?? c) : "";
   return (
-    <span className="rq-tag" title={title} style={c ? { color: c, background: `color-mix(in srgb, ${c} 13%, transparent)`, ...style } : style}>
+    <span className="rq-tag" title={title} style={c ? { color: text, background: `color-mix(in srgb, ${c} 13%, transparent)`, ...style } : style}>
       {children}
     </span>
   );
@@ -809,6 +835,12 @@ export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText =
   );
 }
 export function Drawer({ open, title, onClose, width = 480, children, loading, extra, styles, classNames }: { [k: string]: any }) {
+  // #627: the element that had focus when the drawer opened (the table row, say) gets focus back on close.
+  // Read before Radix moves focus into the panel, so it is the opener, not the panel.
+  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (open) opener.current = document.activeElement as HTMLElement | null;
+  }, [open]);
   return (
     <Dialog.Root open={!!open} onOpenChange={(o) => !o && onClose?.()}>
       <Dialog.Portal>
@@ -822,6 +854,13 @@ export function Drawer({ open, title, onClose, width = 480, children, loading, e
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             (e.currentTarget as HTMLElement).focus();
+          }}
+          onCloseAutoFocus={(e) => {
+            const el = opener.current;
+            if (el?.isConnected) {
+              e.preventDefault();
+              el.focus();
+            }
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 12, height: 52, padding: "0 20px", borderBottom: "1px solid var(--rq-line)", flexShrink: 0 }}>
@@ -1009,7 +1048,13 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
               const isOpen = open.has(k);
               const can = expandable && (expandable.rowExpandable ? expandable.rowExpandable(r) : true);
               const main = (
-                <tr key={k} {...rp} className={cx(rp.onClick && "rq-tr-click", rp.className)}>
+                <tr
+                  key={k}
+                  // A row that opens something is a tab stop and opens on Enter or Space (#627: focus can come back to it).
+                  {...(rp.onClick ? { tabIndex: 0, onKeyDown: (e: React.KeyboardEvent<HTMLTableRowElement>) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); rp.onClick(e); } } } : {})}
+                  {...rp}
+                  className={cx(rp.onClick && "rq-tr-click", rp.className)}
+                >
                   {expandable && (
                     <td style={{ width: 28 }}>
                       {can && (
