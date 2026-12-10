@@ -1016,15 +1016,17 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
   const keyOf = (r: any, i: number) => String(typeof rowKey === "function" ? rowKey(r) : (r?.[rowKey as string] ?? i));
   const get = (r: any, di?: string | string[]) => (di === undefined ? undefined : Array.isArray(di) ? di.reduce((o, k) => o?.[k], r) : r?.[di]);
   const hide = pagination !== false && pagination?.hideOnSinglePage && pages <= 1;
+  // A fixed table never shrinks below its columns' floors (the columns that show in a narrow window), so it scrolls in its box instead of overprinting (#594).
+  const fixedMin = fixed ? cols.filter((c) => !c.hideNarrow).reduce((n, c) => n + (typeof c.width === "number" ? c.width : (c.minWidth ?? 0)), 0) : undefined;
   return (
     <div style={{ overflowX: "auto", ...style }}>
-      <table className={cx("rq-table", size === "small" && "rq-table--sm", size === "md" && "rq-table--md")} style={fixed ? { tableLayout: "fixed" } : undefined}>
+      <table className={cx("rq-table", size === "small" && "rq-table--sm", size === "md" && "rq-table--md")} style={fixed ? { tableLayout: "fixed", minWidth: fixedMin } : undefined}>
         {showHeader && (
           <thead>
             <tr>
               {expandable && <th style={{ width: 28 }} />}
               {cols.map((c, i) => (
-                <th key={c.key ?? i} className={colClass(c)} style={{ width: c.width, minWidth: fixed ? undefined : (c.minWidth ?? c.width), textAlign: c.align }}>
+                <th key={c.key ?? i} className={colClass(c)} style={{ width: fixed ? (c.width ?? c.minWidth) : c.width, minWidth: fixed ? undefined : (c.minWidth ?? c.width), textAlign: c.align, ...(fixed ? { overflow: "hidden" } : {}) }}>
                   {c.title}
                 </th>
               ))}
