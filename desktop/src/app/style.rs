@@ -1,7 +1,7 @@
 //! The web app's design system (server/web/src/ui/ui.css), for GPUI: the
-//! same colours in dark and light, Geist and Geist Mono at the same sizes,
-//! and the small pieces the web builds every screen from (rows, pill tabs,
-//! buttons, keyboard hints, menus).
+//! same colours in dark and light, Plus Jakarta Sans and JetBrains Mono at
+//! the same sizes, and the small pieces the web builds every screen from
+//! (rows, pill tabs, buttons, keyboard hints, menus).
 
 use gpui_kit::component::{ActiveTheme as _, Icon, Theme, ThemeMode, h_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -158,6 +158,9 @@ pub struct Pal {
     /// Label and icon on the accent fill (`--rq-on-accent`).
     pub on_accent: Hsla,
     /// Accent-coloured text and links (`--rq-accent-text`, also `--rq-var`).
+    pub accent_text: Hsla,
+    /// The translucent accent tint behind accent text and on drop zones
+    /// (`--rq-accent-soft`).
     pub accent_soft: Hsla,
     pub var: Hsla,
     pub ok: Hsla,
@@ -207,7 +210,8 @@ impl Pal {
             accent_hover: c(t.accent_hover),
             accent_press: c(t.accent_press),
             on_accent: c(t.on_accent),
-            accent_soft: c(t.accent_text),
+            accent_text: c(t.accent_text),
+            accent_soft: tokens::accent_soft(dark),
             var: c(t.syn_var),
             ok: c(t.ok),
             warn: c(t.warn),
@@ -595,7 +599,17 @@ pub enum Btn {
     Ghost,
 }
 
-/// A web-style button: 28px (36px when `large`), 13px medium text.
+/// The label weight of a button kind: `.rq-btn` is 500 and
+/// `.rq-btn--primary` 600 in the web kit.
+pub fn btn_weight(kind: Btn) -> FontWeight {
+    match kind {
+        Btn::Primary => FontWeight::SEMIBOLD,
+        Btn::Secondary | Btn::Ghost => FontWeight::MEDIUM,
+    }
+}
+
+/// A web-style button: 28px (36px when `large`), 13px text, weight per
+/// [`btn_weight`].
 pub fn btn(id: impl Into<ElementId>, kind: Btn, large: bool, p: &Pal) -> Stateful<Div> {
     let (bg, hover_bg, fg) = match kind {
         Btn::Primary => (p.accent, p.accent_hover, p.on_accent),
@@ -619,7 +633,7 @@ pub fn btn(id: impl Into<ElementId>, kind: Btn, large: bool, p: &Pal) -> Statefu
         })
         .bg(bg)
         .text_size(fs())
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(btn_weight(kind))
         .text_color(fg)
         .hover(move |d| {
             let d = d.bg(hover_bg);
@@ -646,7 +660,7 @@ pub fn btn_primary_disabled(id: impl Into<ElementId>, under: Hsla, p: &Pal) -> S
         .border_color(transparent_black())
         .bg(faded(p.accent, DISABLED, under))
         .text_size(fs())
-        .font_weight(FontWeight::MEDIUM)
+        .font_weight(btn_weight(Btn::Primary))
         .text_color(faded(p.on_accent, DISABLED, under))
         .cursor_default()
 }
@@ -755,6 +769,42 @@ impl MenuScroll {
     /// Use the caller's handle, to read or set how far the list is scrolled.
     pub fn track_scroll(mut self, handle: &ScrollHandle) -> Self {
         self.handle = Some(handle.clone());
+        self
+    }
+}
+
+impl MenuScroll {
+    /// Keys pressed on any row (the panel is their ancestor), in the capture
+    /// phase so they are seen before the window handles Tab itself.
+    pub fn capture_key_down(
+        mut self,
+        listener: impl Fn(&KeyDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.panel = self.panel.capture_key_down(listener);
+        self
+    }
+
+    /// Names the panel's key context, so its key bindings apply to the rows.
+    pub fn key_context(mut self, context: &'static str) -> Self {
+        self.panel = self.panel.key_context(context);
+        self
+    }
+
+    /// An action dispatched to a row inside the panel.
+    pub fn on_action<A: Action>(
+        mut self,
+        listener: impl Fn(&A, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.panel = self.panel.on_action(listener);
+        self
+    }
+
+    /// A mouse press outside the panel.
+    pub fn on_mouse_down_out(
+        mut self,
+        listener: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.panel = self.panel.on_mouse_down_out(listener);
         self
     }
 }
@@ -1305,6 +1355,18 @@ mod status_tests {
             assert_eq!(status_color(429, &p), p.warn);
             assert_eq!(status_color(499, &p), p.warn);
             assert_eq!(status_color(500, &p), p.err);
+        }
+    }
+
+    // `drop_target` is `accent_soft`: the web's `--rq-accent-soft`,
+    // rgba(61, 139, 255, 0.14) in both themes, never a solid colour.
+    #[test]
+    fn accent_soft_is_the_webs_translucent_tint() {
+        let web: gpui_kit::Hsla = gpui_kit::rgba(0x3D8BFF24).into();
+        for p in [Pal::dark(), Pal::light()] {
+            assert!(p.accent_soft.a < 1.0, "accent_soft must be translucent");
+            assert_eq!(p.accent_soft, web);
+            assert_ne!(p.accent_soft, p.accent_text);
         }
     }
 }

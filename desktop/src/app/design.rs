@@ -1074,67 +1074,72 @@ impl RequaraApp {
 
         // Style guide
         let lint_card = {
-            let (count, items, footer): (usize, Vec<AnyElement>, String) = match &d.lint {
-                Load::Ready(l) => {
-                    let serious = |s: &str| s == "error" || s == "warn";
-                    let warnings = l.issues.iter().filter(|i| serious(&i.severity)).count();
-                    let mut sorted: Vec<_> = l.issues.iter().collect();
-                    sorted.sort_by_key(|i| !serious(&i.severity));
-                    let items = sorted
-                        .into_iter()
-                        .take(6)
-                        .map(|w| {
-                            let color: Hsla = match w.severity.as_str() {
-                                "error" => rgb(tok().err).into(),
-                                "warn" => rgb(tok().warn).into(),
-                                _ => rgb(tok().text_muted).into(),
-                            };
-                            h_flex()
-                                .items_start()
-                                .py_2()
-                                .gap_2p5()
-                                .child(div().pt_1p5().child(dot(color, 6.)))
-                                .child(
-                                    v_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(div().text_sm().child(w.message.clone()))
-                                        .child(
-                                            div()
-                                                .text_xs()
-                                                .font_family(MONO)
-                                                .text_color(muted)
-                                                .truncate()
-                                                .child(w.rule.clone()),
-                                        ),
-                                )
-                                .into_any_element()
-                        })
-                        .collect();
-                    let more = l.issues.len().saturating_sub(6);
-                    (
-                        warnings,
-                        items,
-                        format!(
-                            "{} of {} rules passing{}",
-                            l.passed.len(),
-                            l.rules,
-                            if more > 0 {
-                                format!(" · {more} more findings")
-                            } else {
-                                String::new()
-                            }
-                        ),
-                    )
-                }
-                Load::Failed(e) => (0, vec![], e.clone()),
-                _ => (0, vec![], "Checking…".into()),
-            };
+            let (lint_tag, items, footer): (Option<(String, bool)>, Vec<AnyElement>, String) =
+                match &d.lint {
+                    Load::Ready(l) => {
+                        let serious = |s: &str| s == "error" || s == "warn";
+                        let errors = l.issues.iter().filter(|i| i.severity == "error").count();
+                        let warnings = l.issues.iter().filter(|i| i.severity == "warn").count();
+                        let mut sorted: Vec<_> = l.issues.iter().collect();
+                        sorted.sort_by_key(|i| !serious(&i.severity));
+                        let items = sorted
+                            .into_iter()
+                            .take(6)
+                            .map(|w| {
+                                let color: Hsla = match w.severity.as_str() {
+                                    "error" => rgb(tok().err).into(),
+                                    "warn" => rgb(tok().warn).into(),
+                                    _ => rgb(tok().text_muted).into(),
+                                };
+                                h_flex()
+                                    .items_start()
+                                    .py_2()
+                                    .gap_2p5()
+                                    .child(div().pt_1p5().child(dot(color, 6.)))
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(div().text_sm().child(w.message.clone()))
+                                            .child(
+                                                div()
+                                                    .text_xs()
+                                                    .font_family(MONO)
+                                                    .text_color(muted)
+                                                    .truncate()
+                                                    .child(w.rule.clone()),
+                                            ),
+                                    )
+                                    .into_any_element()
+                            })
+                            .collect();
+                        let more = l.issues.len().saturating_sub(6);
+                        (
+                            lint_tag_label(errors, warnings),
+                            items,
+                            format!(
+                                "{} of {} rules passing{}",
+                                l.passed.len(),
+                                l.rules,
+                                if more > 0 {
+                                    format!(" · {more} more findings")
+                                } else {
+                                    String::new()
+                                }
+                            ),
+                        )
+                    }
+                    Load::Failed(e) => (None, vec![], e.clone()),
+                    _ => (None, vec![], "Checking…".into()),
+                };
             card()
-                .child(card_title("Style guide".into()).child(if count > 0 {
-                    tag(format!("{count} warnings"), rgb(tok().warn).into())
-                } else {
-                    tag("Passing".into(), rgb(tok().ok).into())
+                .child(card_title("Style guide".into()).child(match lint_tag {
+                    // The colour is the worst finding: error when there is one.
+                    Some((text, is_error)) => {
+                        let color = if is_error { tok().err } else { tok().warn };
+                        tag(text, rgb(color).into())
+                    }
+                    None => tag("Passing".into(), rgb(tok().ok).into()),
                 }))
                 .child(
                     v_flex()
@@ -1174,7 +1179,7 @@ impl RequaraApp {
                         let (glyph, color): (&str, Hsla) = match ch.kind.as_str() {
                             "added" => ("+", rgb(tok().ok).into()),
                             "removed" => ("−", danger),
-                            _ => ("~", rgb(0xD46B08).into()),
+                            _ => ("~", rgb(tok().warn).into()),
                         };
                         h_flex()
                             .items_start()
@@ -1480,7 +1485,12 @@ impl RequaraApp {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(title)
         };
-        let required = || div().text_xs().text_color(rgb(0xD46B08)).child("required");
+        let required = || {
+            div()
+                .text_xs()
+                .text_color(rgb(tok().text_muted))
+                .child("required")
+        };
         let entry = |name: String,
                      kind: String,
                      is_required: bool,
@@ -1711,6 +1721,24 @@ impl RequaraApp {
 }
 
 /// "201" in green, "402" in amber, "500" in red.
+/// The style-guide tag for the lint counts: the errors and warnings named
+/// separately, and whether the worst finding is an error (so the error colour
+/// applies). `None` when there is nothing to report, which shows "Passing".
+fn lint_tag_label(errors: usize, warnings: usize) -> Option<(String, bool)> {
+    fn plural(n: usize, word: &str) -> String {
+        format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+    }
+    match (errors, warnings) {
+        (0, 0) => None,
+        (0, w) => Some((plural(w, "warning"), false)),
+        (e, 0) => Some((plural(e, "error"), true)),
+        (e, w) => Some((
+            format!("{}, {}", plural(e, "error"), plural(w, "warning")),
+            true,
+        )),
+    }
+}
+
 fn status_code_tag(status: &str) -> impl IntoElement {
     let color: Hsla = if status.starts_with('2') {
         rgb(tok().ok)
@@ -1730,4 +1758,28 @@ fn status_code_tag(status: &str) -> impl IntoElement {
         .text_xs()
         .font_family(MONO)
         .child(status.to_string())
+}
+
+#[cfg(test)]
+mod lint_tag_tests {
+    use super::lint_tag_label;
+
+    #[test]
+    fn errors_and_warnings_are_named_separately() {
+        assert_eq!(
+            lint_tag_label(2, 4),
+            Some(("2 errors, 4 warnings".into(), true))
+        );
+    }
+
+    #[test]
+    fn warnings_only_are_amber_and_errors_only_are_red() {
+        assert_eq!(lint_tag_label(0, 3), Some(("3 warnings".into(), false)));
+        assert_eq!(lint_tag_label(1, 0), Some(("1 error".into(), true)));
+    }
+
+    #[test]
+    fn no_errors_or_warnings_shows_no_tag() {
+        assert_eq!(lint_tag_label(0, 0), None);
+    }
 }

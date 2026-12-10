@@ -104,7 +104,7 @@ export default function AdminAudit() {
         <Input.Search allowClear placeholder="Search people, targets, details" onSearch={setQ} style={{ width: 280 }} />
       </Space>
       <Table
-        size="small"
+        size="md"
         rowKey="id"
         loading={events.isLoading}
         dataSource={rows}
