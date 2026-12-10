@@ -1,6 +1,6 @@
 import { App } from "../../ui/kit";
 import { Check, Clock, Copy, Download, Loader2, X } from "lucide-react";
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { SendResult } from "../../api";
 import CodeEditor from "../../components/CodeEditor";
 import { bytes, prettyBody } from "../../lib";
@@ -102,6 +102,21 @@ export default function ResponsePane({ result: raw, sending, cancelledMs = null,
   const dimmed = progress && !!result;
   const dim: CSSProperties = { opacity: dimmed ? 0.4 : 1, transition: dimmed ? "opacity var(--rq-dur-1)" : "none" };
   // Tabs hide an empty count (undefined or 0), so only a real one is wrapped.
+  // When the tab row is wider than its space, the head is marked so the row fades at its clipped edge (typography.md, tabs).
+  const headRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const head = headRef.current;
+    const tabsEl = head?.querySelector<HTMLElement>(".rq-tabs");
+    if (!head || !tabsEl || typeof ResizeObserver === "undefined") return;
+    const check = () => {
+      if (tabsEl.scrollWidth > tabsEl.clientWidth + 1) head.dataset.clip = "1";
+      else delete head.dataset.clip;
+    };
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(tabsEl);
+    return () => ro.disconnect();
+  });
   const count = (c: ReactNode) => (c === undefined || c === null || c === 0 ? c : <span data-testid="response-count" style={dim}>{c}</span>);
 
   const meta = progress ? (
@@ -240,7 +255,7 @@ export default function ResponsePane({ result: raw, sending, cancelledMs = null,
   return (
     <div className="rq-resp-pane" data-testid="response-pane" style={{ display: "flex", flexDirection: "column", height: "100%", padding: "0 24px 22px 24px" }}>
       {/* Tabs and the status share one row; the status wraps to its own row when the pane is too narrow. */}
-      <div className="rq-resp-head">
+      <div className="rq-resp-head" ref={headRef}>
         <Tabs
           label="Response"
           value={tab}
