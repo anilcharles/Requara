@@ -191,7 +191,7 @@ function Preferences() {
             <Switch checked={prefs.saveResponses !== false} onChange={(v) => setPrefs({ saveResponses: v })} />
           </Row>
           <Row label="Default timeout" last>
-            <InputNumber value={prefs.defaultTimeoutMs ?? 30000} min={1000} max={300000} step={1000} addonAfter="ms" style={{ width: 160 }} onChange={(v) => v && setPrefs({ defaultTimeoutMs: v })} />
+            <InputNumber value={prefs.defaultTimeoutMs ?? 30000} min={1000} max={300000} step={1000} suffix="ms" style={{ width: 160 }} onChange={(v) => v && setPrefs({ defaultTimeoutMs: v })} />
           </Row>
         </Card>
         <AgentCard card={card} />
