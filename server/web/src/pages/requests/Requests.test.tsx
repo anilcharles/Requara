@@ -20,6 +20,8 @@ vi.mock("../../personal/core", () => ({
   core: (op: string, input: unknown, signal?: AbortSignal) => core(op, input, signal),
   CoreError,
   warmCore: () => {},
+  engineStarted: () => true,
+  onEngineStarted: () => () => {},
   MOCK_BASE: "https://mock.requara.local",
 }));
 vi.mock("../../components/CodeEditor", () => ({
