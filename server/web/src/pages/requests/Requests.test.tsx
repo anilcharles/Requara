@@ -446,6 +446,19 @@ describe("request editor: Settings as a viewer or an editor", () => {
     expect(timeout.getAttribute("aria-invalid")).toBeNull();
   });
 
+  // #712: letters are kept in the field and are invalid, not a silent default.
+  it("keeps typed letters in the timeout and shows the error on blur", async () => {
+    const { timeout } = await openSignedIn(true);
+    fireEvent.change(timeout, { target: { value: "abc" } });
+    expect(timeout.value).toBe("abc");
+    fireEvent.blur(timeout);
+    expect(timeout.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText(/Enter 100 to 300000 ms/)).toBeTruthy();
+    fireEvent.change(timeout, { target: { value: "" } });
+    expect(timeout.value).toBe("");
+    expect(screen.queryByText(/Enter 100 to 300000 ms/)).toBeNull();
+  });
+
   it("blocks Send with an out-of-range timeout and keeps the error on Settings", async () => {
     const { timeout } = await openSignedIn(true);
     fireEvent.change(timeout, { target: { value: "300001" } });

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Breadcrumb, Button, Input, InputNumber, Layout, Space, Spin, Switch, theme, Typography } from "../../ui/kit";
+import { Alert, App, Breadcrumb, Button, Input, Layout, Space, Spin, Switch, theme, Typography } from "../../ui/kit";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { drafts, shownMethod, storeDraft, useDraftVersion } from "./drafts";
@@ -353,6 +353,8 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   // The request timeout (#547): 100 to 300000 ms, or empty for the default. The draft keeps only valid
   // values; a typed value that is out of range waits in timeoutRaw and is checked on blur and on Send.
   const [timeoutRaw, setTimeoutRaw] = useState<number | null | undefined>(undefined);
+  // What the field shows. A number input drops letters the browser rejects, so the field is text (#712): anything that is not a number is NaN and invalid.
+  const [timeoutText, setTimeoutText] = useState<string | undefined>(undefined);
   const [timeoutErr, setTimeoutErr] = useState(false);
   const timeoutCurrent = timeoutRaw === undefined ? (draft?.settings?.timeoutMs || null) : timeoutRaw;
   // An out-of-range timeout blocks Send and Save: the Settings tab opens with the error (#547).
@@ -550,19 +552,20 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             "Request timeout",
             "Empty uses your default from Preferences",
             <>
-              <InputNumber
+              <Input
                 id="request-timeout"
                 aria-label="Request timeout"
-                value={tVal}
-                min={100}
-                max={300000}
-                clamp={false}
+                inputMode="numeric"
+                value={timeoutText ?? (tVal === null ? "" : String(tVal))}
                 suffix="ms"
                 status={tErr ? "error" : undefined}
                 aria-describedby={tErr ? "request-timeout-error" : undefined}
                 placeholder={String(prefs.defaultTimeoutMs ?? 30000)}
                 readOnly={readOnly}
-                onChange={(v) => {
+                onChange={(e) => {
+                  const t = e.target.value;
+                  const v = t.trim() === "" ? null : Number(t);
+                  setTimeoutText(t);
                   setTimeoutRaw(v);
                   if (!timeoutInvalid(v)) {
                     setTimeoutErr(false);
