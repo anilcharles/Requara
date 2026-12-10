@@ -82,6 +82,25 @@ impl LocalUi {
 }
 
 impl RequaraApp {
+    /// Duplicate on a request: the copy takes what its tab shows, unsaved
+    /// edits included (#583); the original and its tab stay as they are.
+    pub(super) fn duplicate_local(
+        &mut self,
+        id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let shown = self
+            .editors
+            .iter()
+            .find(|e| e.origin == Origin::Local && e.id == id && e.is_dirty(cx))
+            .map(|e| e.to_doc(cx));
+        if let Some(copy) = self.ws_edit(cx, |w| w.duplicate_request(id, shown)) {
+            self.view = View::Requests;
+            self.open_local(&copy, window, cx);
+        }
+    }
+
     /// Signed out, the screens show the workspace on this computer.
     pub(super) fn refresh_local(&mut self) {
         if self.client.is_some() {
@@ -611,11 +630,7 @@ impl RequaraApp {
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.local.menu = None;
-                    let id = dup.clone();
-                    if let Some(copy) = this.ws_edit(cx, |w| w.duplicate_request(&id)) {
-                        this.view = View::Requests;
-                        this.open_local(&copy, window, cx);
-                    }
+                    this.duplicate_local(&dup, window, cx);
                 }))
                 .into_any_element(),
             menu_item(SharedString::from(format!("rm-move-{id}")), p)
