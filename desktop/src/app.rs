@@ -1584,28 +1584,39 @@ impl RequaraApp {
             match var("REQUARA_SHOT_OPEN") {
                 // Send once the team request has loaded (see render).
                 Some(id) => self.shot_send = Some(id),
-                None => {
-                    self.send_active(cx);
-                    // REQUARA_SHOT_CANCEL_AFTER=<secs>: cancel the send after that long,
-                    // through the same cancel the Send slot uses.
-                    if let Some(secs) =
-                        var("REQUARA_SHOT_CANCEL_AFTER").and_then(|v| v.parse::<u64>().ok())
-                    {
-                        cx.spawn(async move |this, cx| {
-                            cx.background_executor()
-                                .timer(std::time::Duration::from_secs(secs))
-                                .await;
-                            let _ = this.update(cx, |this, cx| this.cancel_active(cx));
-                        })
-                        .detach();
-                    }
-                }
+                // Sent from render (with a window, for REQUARA_SHOT_URL).
+                None => self.shot_send = self.editors.get(self.active).map(|e| e.id.clone()),
             }
         }
     }
 
     fn editor(&self) -> Option<&Editor> {
         self.editors.get(self.active)
+    }
+
+    /// Screenshot send of the active request. REQUARA_SHOT_URL=<url> sends to that
+    /// URL instead (e.g. a local slow server); REQUARA_SHOT_CANCEL_AFTER=<secs>
+    /// cancels it after that long, through the same cancel the Send slot uses.
+    #[cfg(feature = "screenshot")]
+    fn shot_send_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(url) = std::env::var("REQUARA_SHOT_URL").ok()
+            && let Some(input) = self.editor().map(|e| e.url.clone())
+        {
+            input.update(cx, |s, cx| s.set_value(url, window, cx));
+        }
+        self.send_active(cx);
+        if let Some(secs) = std::env::var("REQUARA_SHOT_CANCEL_AFTER")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+        {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(secs))
+                    .await;
+                let _ = this.update(cx, |this, cx| this.cancel_active(cx));
+            })
+            .detach();
+        }
     }
 
     // ----- opening, saving, sending -----
@@ -5641,7 +5652,7 @@ impl Render for RequaraApp {
         #[cfg(feature = "screenshot")]
         if self.shot_send.is_some() && self.editor().map(|e| &e.id) == self.shot_send.as_ref() {
             self.shot_send = None;
-            self.send_active(cx);
+            self.shot_send_now(window, cx);
         }
         if std::mem::take(&mut self.reload_org) {
             self.load_organization(cx);
