@@ -3036,9 +3036,12 @@ esac
                 fs::write(tools.join("has-identity"), "").unwrap();
                 fs::write(tools.join(switch), "").unwrap();
             }
-            let started = Instant::now();
+            // No elapsed-time limit here (#649): the mount and copy are not
+            // what the limit covers, and they slow down under load. A signing
+            // run that hangs is refused by its own limit; were it not, the fake
+            // codesign would finish and the install would succeed, and the
+            // unwrap_err below would fail.
             let e = install_dmg_using(&dmg, &target, &codesign, &security, limit).unwrap_err();
-            assert!(started.elapsed() < Duration::from_secs(20), "{switch}");
             assert!(e.is::<SignedDifferently>(), "{switch}: {e:#}");
             assert_eq!(e.to_string(), SIGNED_DIFFERENTLY);
             assert!(
@@ -3075,6 +3078,45 @@ esac
         let _ = fs::remove_dir_all(&dir);
     }
 
+    /// The guard for the by-hand install tests: whether `target` would land in
+    /// /Applications, however it is spelled (#605). The parent is canonicalized
+    /// because the target itself may not exist yet. If the parent can't be
+    /// resolved, the answer is yes.
+    #[cfg(test)]
+    fn is_under_applications(target: &Path) -> bool {
+        let parent = target.parent().unwrap_or(Path::new("/"));
+        let Ok(resolved) = fs::canonicalize(parent) else {
+            return true;
+        };
+        ["/Applications", "/System/Volumes/Data/Applications"]
+            .iter()
+            .any(|root| resolved.starts_with(root))
+    }
+
+    #[test]
+    fn the_guard_refuses_every_spelling_of_applications() {
+        let dir = scratch("guard");
+        assert!(!is_under_applications(&dir.join("Requara.app")));
+        // A relative path that climbs out of the scratch dir into /Applications.
+        let up = format!(
+            "{}/{}Applications/Requara.app",
+            dir.display(),
+            "../".repeat(40)
+        );
+        assert!(is_under_applications(Path::new(&up)));
+        // A symlink whose target is /Applications.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/Applications", dir.join("link")).unwrap();
+            assert!(is_under_applications(&dir.join("link/Requara.app")));
+        }
+        // The data-volume spelling.
+        assert!(is_under_applications(Path::new(
+            "/System/Volumes/Data/Applications/Requara.app"
+        )));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     /// #601, by hand with the real tools: installs the disk image at
     /// `REQUARA_REAL_DMG` over the app at `REQUARA_REAL_TARGET` (a scratch
     /// copy, never /Applications). Run with `--ignored`.
@@ -3084,7 +3126,10 @@ esac
     fn real_install_over_a_scratch_copy() {
         let dmg = PathBuf::from(std::env::var("REQUARA_REAL_DMG").unwrap());
         let target = PathBuf::from(std::env::var("REQUARA_REAL_TARGET").unwrap());
-        assert!(!target.starts_with("/Applications"));
+        assert!(
+            !is_under_applications(&target),
+            "refusing to install into /Applications"
+        );
         install_dmg(&dmg, &target).unwrap();
         assert!(signature_holds(CODESIGN, &target));
     }
@@ -3251,7 +3296,7 @@ esac
             panic!("set {ENV_TARGET} to a copy of the app, never the installed one");
         };
         assert!(
-            !target.starts_with("/Applications"),
+            !is_under_applications(&target),
             "refusing to replace an installed app"
         );
         let platform = Platform::current();
