@@ -163,7 +163,7 @@ export default function Runner() {
                 </div>
                 <div>
                   <div style={{ marginBottom: 4 }}>Delay</div>
-                  <InputNumber min={0} max={60000} step={100} value={delay} onChange={(v) => setDelay(v ?? 0)} addonAfter="ms" disabled={running} style={{ width: 140 }} />
+                  <InputNumber min={0} max={60000} step={100} value={delay} onChange={(v) => setDelay(v ?? 0)} suffix="ms" disabled={running} style={{ width: 140 }} />
                 </div>
               </Space>
               <div>

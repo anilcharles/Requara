@@ -69,15 +69,16 @@ export default function AdminUsers() {
                       minWidth: 140,
                       tooltip: (u) => [u.name, u.email].filter(Boolean).join(" · "),
                       render: (_, u) => (
-                        <Space>
-                          <Avatar size="small" style={{ fontSize: 11 }}>
+                        // One line (#642, layout/L6): "name · email" in a row that can shrink; the end of the line is an "…" (#625).
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                          <Avatar size="small" style={{ fontSize: 11, flexShrink: 0 }}>
                             {initials(u.name || u.email)}
                           </Avatar>
-                          <div>
-                            <div style={{ fontWeight: 500 }}>{u.name || u.email}</div>
-                            <div style={{ fontSize: 12, opacity: 0.6 }}>{u.email}</div>
+                          <div style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            <span style={{ fontWeight: 500 }}>{u.name || u.email}</span>
+                            {u.name && u.email && <span style={{ fontSize: 12, opacity: 0.6 }}>{` · ${u.email}`}</span>}
                           </div>
-                        </Space>
+                        </div>
                       ),
                     },
                     { title: "Signs in with", dataIndex: "provider", render: (id: string) => providerName(id) },
@@ -263,9 +264,14 @@ function UserDrawer({ id, onClose }: { id: string | null; onClose: () => void })
             </Descriptions.Item>
             <Descriptions.Item label="Signs in with">{u.provider}</Descriptions.Item>
             <Descriptions.Item label="Account id">
-              <Typography.Text copyable style={{ fontSize: 12 }}>
-                {u.id}
-              </Typography.Text>
+              {/* One line, as tall as the other rows: a long id shrinks with an ellipsis; the copy icon stays
+                  beside it (centred on the line, not growing it) and copies the full id. */}
+              <span style={{ display: "flex", alignItems: "center", minWidth: 0, height: "1lh" }}>
+                <Typography.Text ellipsis title={u.id} style={{ fontSize: 12 }}>
+                  {u.id}
+                </Typography.Text>
+                <Typography.Text copyable={{ text: u.id }} style={{ flexShrink: 0 }} />
+              </span>
             </Descriptions.Item>
             <Descriptions.Item label="Joined">{timeAgo(u.createdAt)}</Descriptions.Item>
             <Descriptions.Item label="Last sign-in">{timeAgo(u.lastLoginAt)}</Descriptions.Item>
@@ -277,14 +283,13 @@ function UserDrawer({ id, onClose }: { id: string | null; onClose: () => void })
           <Table
             size="small"
             pagination={false}
-            fixed
             rowKey="workspaceId"
             dataSource={detail.data?.memberships}
             locale={{ emptyText: "Not in any workspace" }}
             columns={[
-              { title: "Workspace", dataIndex: "name" },
-              // Role starts where "IP" starts in "Signed in on" below (160 + 140 px), so the column edges line up.
-              { title: "Role", dataIndex: "role", width: 300, render: (r: string) => roleLabel[r] },
+              // Kit table sizing: a long name ends in an ellipsis (full name on hover), Role keeps its own floor (#624).
+              { title: "Workspace", dataIndex: "name", ellipsis: true, minWidth: 120 },
+              { title: "Role", dataIndex: "role", minWidth: 72, render: (r: string) => roleLabel[r] },
             ]}
           />
           <Typography.Title level={5} style={{ marginTop: 24 }}>
@@ -293,25 +298,25 @@ function UserDrawer({ id, onClose }: { id: string | null; onClose: () => void })
           <Table
             size="small"
             pagination={false}
-            fixed
             rowKey={(s) => s.createdAt + s.device}
             dataSource={detail.data?.sessions}
             locale={{ emptyText: "No active sessions" }}
             columns={[
-              // Fixed layout keeps these widths whatever the data; Device takes the rest of the drawer.
+              // Kit table sizing: Device takes the spare width and ends in an ellipsis (#624).
               // A long IPv6 address is cut with an ellipsis, the full value in its title (#497).
-              { title: "Device", dataIndex: "device" },
+              { title: "Device", dataIndex: "device", ellipsis: true, minWidth: 120 },
               {
                 title: "IP",
                 dataIndex: "ip",
-                width: 160,
+                ellipsis: true,
+                minWidth: 120,
                 render: (v: string) => (
                   <span className="rq-mono" title={v} style={{ fontSize: 12, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {v}
                   </span>
                 ),
               },
-              { title: "Last seen", dataIndex: "lastSeenAt", width: 140, render: (v: string) => <span style={{ whiteSpace: "nowrap" }}>{timeAgo(v)}</span> },
+              { title: "Last seen", dataIndex: "lastSeenAt", ellipsis: true, minWidth: 96, render: (v: string) => timeAgo(v) },
             ]}
           />
           <Space style={{ marginTop: 24 }} wrap>
