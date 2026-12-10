@@ -339,7 +339,7 @@ export const Divider = ({ type, style, children }: { type?: "vertical"; style?: 
 
 export type InputRef = { focus: () => void; blur: () => void; input: HTMLInputElement | null };
 type InputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, "size" | "prefix"> & { prefix?: ReactNode; suffix?: ReactNode; allowClear?: boolean; variant?: string; size?: string; addonBefore?: ReactNode; addonAfter?: ReactNode; onPressEnter?: (e: React.KeyboardEvent<HTMLInputElement>) => void; status?: string; visibilityToggle?: boolean };
-const InputBase = forwardRef<InputRef, InputProps>(function Input({ prefix, suffix, allowClear, variant, size, addonBefore, addonAfter, onPressEnter, status, style, className, onKeyDown, value, onChange, ...rest }, ref) {
+const InputBase = forwardRef<InputRef, InputProps>(function Input({ prefix, suffix, allowClear, variant, size, addonBefore, addonAfter, onPressEnter, status, style, className, onKeyDown, value, onChange, readOnly, ...rest }, ref) {
   const el = useRef<HTMLInputElement>(null);
   useImperativeHandle(ref, () => ({ focus: () => el.current?.focus(), blur: () => el.current?.blur(), input: el.current }));
   const clear = allowClear && value ? (
@@ -348,11 +348,13 @@ const InputBase = forwardRef<InputRef, InputProps>(function Input({ prefix, suff
     </button>
   ) : null;
   const field = (
-    <span className={cx("rq-affix", variant === "borderless" && "rq-affix--bare", variant === "filled" && "rq-affix--filled", size === "large" && "rq-affix--lg", size === "small" && "rq-affix--sm", status === "error" && "rq-affix--err", className)} style={addonBefore || addonAfter ? { flex: 1 } : style}>
+    <span className={cx("rq-affix", variant === "borderless" && "rq-affix--bare", variant === "filled" && "rq-affix--filled", size === "large" && "rq-affix--lg", size === "small" && "rq-affix--sm", status === "error" && "rq-affix--err", readOnly && "rq-affix--readonly", className)} style={addonBefore || addonAfter ? { flex: 1 } : style}>
       {prefix && <span className="rq-affix-side">{prefix}</span>}
       <input
         ref={el}
         spellCheck={false}
+        readOnly={readOnly}
+        aria-invalid={status === "error" ? true : undefined}
         value={value ?? ""}
         onChange={onChange}
         onKeyDown={(e) => {
@@ -424,7 +426,7 @@ function SearchInput({ onSearch, ...rest }: InputProps & { onSearch?: (v: string
 }
 export const Input = Object.assign(InputBase, { Password, TextArea, Search: SearchInput });
 
-export function InputNumber({ id, value, onChange, min, max, step = 1, addonAfter, placeholder, style, disabled, readOnly }: { id?: string; value?: number | null; onChange?: (v: number | null) => void; min?: number; max?: number; step?: number; addonAfter?: ReactNode; placeholder?: string; style?: CSSProperties; disabled?: boolean; readOnly?: boolean }) {
+export function InputNumber({ id, value, onChange, min, max, step = 1, prefix, suffix, addonAfter, placeholder, style, disabled, readOnly, status, "aria-describedby": describedBy }: { id?: string; value?: number | null; onChange?: (v: number | null) => void; min?: number; max?: number; step?: number; prefix?: ReactNode; suffix?: ReactNode; addonAfter?: ReactNode; placeholder?: string; style?: CSSProperties; disabled?: boolean; readOnly?: boolean; status?: string; "aria-describedby"?: string }) {
   return (
     <InputBase
       id={id}
@@ -436,7 +438,11 @@ export function InputNumber({ id, value, onChange, min, max, step = 1, addonAfte
       placeholder={placeholder}
       disabled={disabled}
       readOnly={readOnly}
+      prefix={prefix}
+      suffix={suffix}
       addonAfter={addonAfter}
+      status={status}
+      aria-describedby={describedBy}
       style={style}
       onChange={(e) => {
         const t = e.target.value;
@@ -1223,6 +1229,13 @@ function FormItem({ name, label, rules, extra, tooltip, valuePropName = "value",
   const one = isValidElement(children) ? (children as ReactElement<any>) : null;
   const controlId: string | undefined = label && one ? (one.props.id ?? `rq-f${autoId.replace(/:/g, "")}`) : undefined;
   if (one && controlId && one.props.id === undefined) control = cloneElement(one, { id: controlId });
+  // #644: the error caption is the control's description, so a screen reader reads it with the field.
+  const captionId = `rq-msg${autoId.replace(/:/g, "")}`;
+  const described = err ? captionId : undefined;
+  if (described && one) {
+    const el = control as ReactElement<any>;
+    control = cloneElement(el, { "aria-describedby": [el.props["aria-describedby"], described].filter(Boolean).join(" ") });
+  }
   if (ctx && name && isValidElement(children)) {
     const el = control as ReactElement<any>;
     const store = ctx.form.__store;
@@ -1253,7 +1266,7 @@ function FormItem({ name, label, rules, extra, tooltip, valuePropName = "value",
         </label>
       )}
       {control}
-      {(err || help) && <div style={{ fontSize: 12, color: err ? "var(--rq-err)" : "var(--rq-mute)", marginTop: 5 }}>{err ?? help}</div>}
+      {(err || help) && <div id={err ? captionId : undefined} style={{ fontSize: 12, color: err ? "var(--rq-err)" : "var(--rq-mute)", marginTop: 5 }}>{err ?? help}</div>}
       {extra && !err && <div style={{ fontSize: 12, color: "var(--rq-mute)", marginTop: 5, lineHeight: 1.5 }}>{extra}</div>}
     </div>
   );
