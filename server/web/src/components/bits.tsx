@@ -1,4 +1,4 @@
-import { theme, Typography } from "../ui/kit";
+import { theme, Typography, titlePage } from "../ui/kit";
 import type { CSSProperties, ReactNode } from "react";
 import { methodColor, shortMethod, statusColor } from "../lib";
 
@@ -29,11 +29,11 @@ export function Dot({ color, size = 6 }: { color: string; size?: number }) {
   return <span style={{ width: size, height: size, borderRadius: size, background: color, display: "inline-block", flexShrink: 0 }} />;
 }
 
-export function PageHeader({ title, subtitle, extra, titleStyle }: { title: string; subtitle?: ReactNode; extra?: ReactNode; titleStyle?: CSSProperties }) {
+export function PageHeader({ title, subtitle, extra }: { title: string; subtitle?: ReactNode; extra?: ReactNode }) {
   return (
     <div style={{ display: "flex", alignItems: "flex-end", gap: 12, marginBottom: 20 }}>
       <div style={{ flex: 1, minWidth: 0 }}>
-        <Typography.Title level={3} style={{ margin: 0, fontWeight: 600, ...titleStyle }}>
+        <Typography.Title level={3} style={{ margin: 0, ...titlePage }}>
           {title}
         </Typography.Title>
         {subtitle && <Typography.Text type="secondary">{subtitle}</Typography.Text>}
