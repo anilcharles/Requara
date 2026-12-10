@@ -25,7 +25,7 @@ import ResponsePane, { useShownAfter } from "./ResponsePane";
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
 const TABS_KEY = "requara.openTabs";
 /** A request timeout in ms that the server can't use: out of 100 to 300000 (#547). Empty (null) is the default, not invalid. */
-const timeoutInvalid = (v: number | null) => v !== null && (!Number.isFinite(v) || v < 100 || v > 300000);
+const timeoutInvalid = (v: number | null) => v !== null && (!Number.isInteger(v) || v < 100 || v > 300000);
 
 function useOpenTabs(current?: string) {
   const [tabs, setTabs] = useState<string[]>(() => {
@@ -356,6 +356,12 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   const [timeoutRaw, setTimeoutRaw] = useState<number | null | undefined>(undefined);
   // What the field shows. A number input drops letters the browser rejects, so the field is text (#712): anything that is not a number is NaN and invalid.
   const [timeoutText, setTimeoutText] = useState<string | undefined>(undefined);
+  // The draft's timeout changing from outside the field (a reload, another edit) drops the typed text and raw value.
+  const draftTimeout = draft?.settings?.timeoutMs;
+  useEffect(() => {
+    setTimeoutText(undefined);
+    setTimeoutRaw(undefined);
+  }, [draftTimeout]);
   const [timeoutErr, setTimeoutErr] = useState(false);
   const timeoutCurrent = timeoutRaw === undefined ? (draft?.settings?.timeoutMs || null) : timeoutRaw;
   // An out-of-range timeout blocks Send and Save: the Settings tab opens with the error (#547).
@@ -565,7 +571,8 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
                 readOnly={readOnly}
                 onChange={(e) => {
                   const t = e.target.value;
-                  const v = t.trim() === "" ? null : Number(t);
+                  // Digits only: "12.5", "1e3" and "0x10" are not a timeout (#712).
+                  const v = t.trim() === "" ? null : /^\d+$/.test(t.trim()) ? Number(t.trim()) : NaN;
                   setTimeoutText(t);
                   setTimeoutRaw(v);
                   if (!timeoutInvalid(v)) {

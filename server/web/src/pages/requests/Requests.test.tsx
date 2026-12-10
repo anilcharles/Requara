@@ -459,6 +459,20 @@ describe("request editor: Settings as a viewer or an editor", () => {
     expect(screen.queryByText(/Enter 100 to 300000 ms/)).toBeNull();
   });
 
+  it("rejects a non-integer timeout, saves nothing, and a valid edit after the error writes it", async () => {
+    const { timeout } = await openSignedIn(true);
+    fireEvent.change(timeout, { target: { value: "12.5" } });
+    fireEvent.blur(timeout);
+    expect(timeout.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.queryByText("Unsaved")).toBeNull();
+    fireEvent.change(timeout, { target: { value: "500" } });
+    fireEvent.blur(timeout);
+    expect(screen.queryByText(/Enter 100 to 300000 ms/)).toBeNull();
+    expect(timeout.getAttribute("aria-invalid")).toBeNull();
+    expect(timeout.value).toBe("500");
+    expect(await screen.findByText("Unsaved")).toBeTruthy();
+  });
+
   it("blocks Send with an out-of-range timeout and keeps the error on Settings", async () => {
     const { timeout } = await openSignedIn(true);
     fireEvent.change(timeout, { target: { value: "300001" } });
