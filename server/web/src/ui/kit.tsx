@@ -16,6 +16,7 @@ import {
   useContext,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -820,6 +821,12 @@ export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText =
   );
 }
 export function Drawer({ open, title, onClose, width = 480, children, loading, extra, styles, classNames }: { [k: string]: any }) {
+  // #627: the element that had focus when the drawer opened (the table row, say) gets focus back on close.
+  // Read before Radix moves focus into the panel, so it is the opener, not the panel.
+  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (open) opener.current = document.activeElement as HTMLElement | null;
+  }, [open]);
   return (
     <Dialog.Root open={!!open} onOpenChange={(o) => !o && onClose?.()}>
       <Dialog.Portal>
@@ -833,6 +840,13 @@ export function Drawer({ open, title, onClose, width = 480, children, loading, e
           onOpenAutoFocus={(e) => {
             e.preventDefault();
             (e.currentTarget as HTMLElement).focus();
+          }}
+          onCloseAutoFocus={(e) => {
+            const el = opener.current;
+            if (el?.isConnected) {
+              e.preventDefault();
+              el.focus();
+            }
           }}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 12, height: 52, padding: "0 20px", borderBottom: "1px solid var(--rq-line)", flexShrink: 0 }}>
@@ -1020,7 +1034,13 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
               const isOpen = open.has(k);
               const can = expandable && (expandable.rowExpandable ? expandable.rowExpandable(r) : true);
               const main = (
-                <tr key={k} {...rp} className={cx(rp.onClick && "rq-tr-click", rp.className)}>
+                <tr
+                  key={k}
+                  // A row that opens something is a tab stop and opens on Enter or Space (#627: focus can come back to it).
+                  {...(rp.onClick ? { tabIndex: 0, onKeyDown: (e: React.KeyboardEvent<HTMLTableRowElement>) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); rp.onClick(e); } } } : {})}
+                  {...rp}
+                  className={cx(rp.onClick && "rq-tr-click", rp.className)}
+                >
                   {expandable && (
                     <td style={{ width: 28 }}>
                       {can && (
