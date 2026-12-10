@@ -10,7 +10,6 @@
           <div class="tier mid">
             <div class="att" id="n-adm"><h5><span class="k">secret</span> requara_admins</h5><p><code>admins.txt</code>: instance admin emails</p><span class="via">→ read by requara</span></div>
             <div class="node main" id="n-rq"><h4>requara <span class="port">:8080</span></h4><span class="img">ghcr.io/anilcharles/requara</span><p>One Go program serving the web UI, the API, sign-in and mock servers on one address. Settings come from <code>.env</code>.</p></div>
-            <div class="att" id="n-bak"><h5><span class="k">volume</span> backups</h5><p>A pg_dump before each upgrade that migrates the database; newest 5 kept</p><span class="via">← written by requara</span></div>
           </div>
           <div class="tier bot">
             <div class="node" id="n-pg"><h4>postgres</h4><span class="img">postgres:17</span><p>Workspaces, collections, environments, history, users and the audit log</p><div class="vol">pgdata</div><span class="via">↑ requara starts once it is healthy</span></div>
@@ -21,7 +20,6 @@
         <svg class="wires" id="wires" aria-hidden="true"><defs><marker id="ar" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 8 4 0 8z" class="ah"/></marker></defs></svg>
       </figure>
       <dl class="afacts rv">
-        <div><dt>Backups</dt><dd>Before an upgrade migrates the database, the server backs it up: <code>file</code>, <code>database</code>, <code>s3</code> or <code>sftp</code> (<code>REQUARA_BACKUP_METHOD</code>). If the backup fails, it doesn't migrate.</dd></div>
         <div><dt>Upgrade</dt><dd>Change <code>REQUARA_VERSION</code> in <code>.env</code>, then <code>docker compose pull &amp;&amp; docker compose up -d</code>.</dd></div>
         <div><dt>Sign-in</dt><dd>Providers are set in <code>.env</code>, so you add one without editing the Compose file.</dd></div>
         <div><dt>Admins</dt><dd>Listed in <code>admins.txt</code>. Nobody becomes admin from the browser.</dd></div>

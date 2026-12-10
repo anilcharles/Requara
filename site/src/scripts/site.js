@@ -66,7 +66,7 @@ const E=[
  {f:'n-rq',t:'n-pg',l:'once healthy',down:1},
  {f:'n-rq',t:'n-bao',l:'AppRole · BAO_ADDR',down:1},
  {f:'n-rq',t:'n-s3',l:'bodies',down:1},
- {f:'n-adm',t:'n-rq',side:1},{f:'n-rq',t:'n-bak',side:1}];
+ {f:'n-adm',t:'n-rq',side:1}];
 const ns='http://www.w3.org/2000/svg';
 function draw(){
  if(getComputedStyle(svg).display==='none')return;
