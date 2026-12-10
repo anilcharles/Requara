@@ -69,14 +69,14 @@ export default function AdminUsers() {
                       minWidth: 140,
                       tooltip: (u) => [u.name, u.email].filter(Boolean).join(" · "),
                       render: (_, u) => (
-                        // A plain flex row that can shrink: the text lines take the spare width and end in "…" (#625).
+                        // One line (#642, layout/L6): "name · email" in a row that can shrink; the end of the line is an "…" (#625).
                         <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
                           <Avatar size="small" style={{ fontSize: 11, flexShrink: 0 }}>
                             {initials(u.name || u.email)}
                           </Avatar>
-                          <div style={{ flex: 1, minWidth: 0 }}>
-                            <div style={{ fontWeight: 500 }}>{u.name || u.email}</div>
-                            <div style={{ fontSize: 12, opacity: 0.6 }}>{u.email}</div>
+                          <div style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            <span style={{ fontWeight: 500 }}>{u.name || u.email}</span>
+                            {u.name && u.email && <span style={{ fontSize: 12, opacity: 0.6 }}>{` · ${u.email}`}</span>}
                           </div>
                         </div>
                       ),
