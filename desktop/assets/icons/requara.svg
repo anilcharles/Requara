@@ -4,6 +4,6 @@
   <g transform="translate(32 32) scale(0.78) translate(-32 -32)">
     <circle cx="32" cy="32" r="17.5" fill="none" stroke="#FFFFFF" stroke-width="7"/>
     <circle cx="44.4" cy="19.6" r="10.5" fill="#14161F"/>
-    <circle cx="44.4" cy="19.6" r="6.5" fill="#4F46E5"/>
+    <circle cx="44.4" cy="19.6" r="6.5" fill="#3D8BFF"/>
   </g>
 </svg>

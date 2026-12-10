@@ -459,8 +459,11 @@ impl RequaraApp {
                                         .px_3()
                                         .overflow_hidden()
                                         .child(
+                                            // The label goes to its own line when it
+                                            // doesn't fit, like the web's wrapping text.
                                             h_flex()
-                                                .gap_2()
+                                                .flex_wrap()
+                                                .gap_x_2()
                                                 .child(
                                                     div()
                                                         .font_weight(FontWeight::MEDIUM)
