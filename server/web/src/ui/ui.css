@@ -100,7 +100,7 @@
   width: 100%;
   padding: 0 10px;
   border-radius: 7px;
-  border: 1px solid var(--rq-line);
+  border: 1px solid var(--rq-control-line);
   background: var(--rq-raise);
   color: var(--rq-text);
   font-family: inherit;
@@ -111,7 +111,7 @@
   transition: border-color 0.12s;
 }
 .rq-input::placeholder { color: var(--rq-mute); }
-.rq-input:focus { border-color: var(--rq-line2); }
+.rq-input:focus { border-color: var(--rq-focus); }
 .rq-input--bare { border-color: transparent; background: transparent; padding: 0; height: auto; }
 .rq-input--bare:focus { border-color: transparent; }
 .rq-mono { font-family: "JetBrains Mono Variable", ui-monospace, Menlo, monospace; }
@@ -297,7 +297,8 @@
   overflow: hidden;
 }
 .rq-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
-.rq-status { display: inline-flex; align-items: center; gap: 6px; font-weight: 500; font-variant-numeric: tabular-nums; }
+/* #508: status text (Status, StatusTag) is type.label, 12 / 16, 600, tabular, with its 7 px tone dot. */
+.rq-status { display: inline-flex; align-items: center; gap: 6px; font-family: "Plus Jakarta Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 12px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .rq-var-chip { color: var(--rq-var); background: var(--rq-accent-soft); border-radius: 4px; padding: 1px 3px; }
 
 /* ===== kit.tsx components ===== */
@@ -313,8 +314,8 @@ a { color: var(--rq-var); }
 
 /* inputs with prefix/suffix */
 .rq-affix {
-  display: inline-flex; align-items: center; gap: 6px; height: 30px; width: 100%; padding: 0 10px;
-  border-radius: 7px; border: 1px solid var(--rq-line2); background: var(--rq-raise); transition: border-color .12s;
+  display: inline-flex; align-items: center; gap: 6px; height: 28px; width: 100%; padding: 0 10px;
+  border-radius: 7px; border: 1px solid var(--rq-control-line); background: var(--rq-raise); transition: border-color .12s;
 }
 .rq-affix:focus-within { border-color: var(--rq-focus); }
 .rq-affix input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent; color: var(--rq-text); font: inherit; padding: 0; }
@@ -333,7 +334,7 @@ a { color: var(--rq-var); }
 .rq-addon-wrap > :last-child { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
 /* #574: an addon sits flush beside its field; the field keeps its own full border (and focus colour),
    the addon drops its border on the seam side so the seam is drawn once. */
-.rq-addon { display: inline-flex; flex: none; align-items: center; padding: 0 10px; color: var(--rq-mute); background: var(--rq-raise); border: 1px solid var(--rq-line2); font-size: 12px; white-space: nowrap; }
+.rq-addon { display: inline-flex; flex: none; align-items: center; padding: 0 10px; color: var(--rq-mute); background: var(--rq-raise); border: 1px solid var(--rq-control-line); font-size: 12px; white-space: nowrap; }
 .rq-addon:first-child { border-right: 0; }
 .rq-addon:last-child { border-left: 0; }
 /* #575: number fields show no native spin buttons (ArrowUp/ArrowDown still step the value). */
@@ -341,7 +342,7 @@ a { color: var(--rq-var); }
 .rq-affix input[type="number"]::-webkit-inner-spin-button,
 .rq-affix input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .rq-textarea {
-  width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--rq-line2); background: var(--rq-raise);
+  width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--rq-control-line); background: var(--rq-raise);
   color: var(--rq-text); font: inherit; line-height: 1.5; outline: none; resize: vertical;
 }
 .rq-textarea:focus { border-color: var(--rq-focus); }
@@ -354,8 +355,8 @@ a { color: var(--rq-var); }
 
 /* select */
 .rq-select {
-  display: inline-flex; align-items: center; gap: 8px; height: 30px; min-width: 120px; padding: 0 10px;
-  border-radius: 7px; border: 1px solid var(--rq-line2); background: var(--rq-raise); color: var(--rq-text);
+  display: inline-flex; align-items: center; gap: 8px; height: 28px; min-width: 120px; padding: 0 10px;
+  border-radius: 7px; border: 1px solid var(--rq-control-line); background: var(--rq-raise); color: var(--rq-text);
   font: inherit; cursor: pointer;
 }
 .rq-select:hover:not(:disabled) { background: var(--rq-hover); }
