@@ -169,8 +169,6 @@
   overflow-y: auto;
   --rq-fade-top: 0px;
   --rq-fade-bottom: 0px;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--rq-fade-top), #000 calc(100% - var(--rq-fade-bottom)), transparent 100%);
-  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--rq-fade-top), #000 calc(100% - var(--rq-fade-bottom)), transparent 100%);
   transition: --rq-fade-top 0.12s ease-out, --rq-fade-bottom 0.12s ease-out;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -333,7 +331,15 @@ a { color: var(--rq-var); }
 .rq-addon-wrap > .rq-affix, .rq-addon-wrap > .rq-input { border-radius: 0; min-width: 0; }
 .rq-addon-wrap > :first-child { border-top-left-radius: 7px; border-bottom-left-radius: 7px; }
 .rq-addon-wrap > :last-child { border-top-right-radius: 7px; border-bottom-right-radius: 7px; }
-.rq-addon { display: inline-flex; flex: none; align-items: center; padding: 0 10px; color: var(--rq-mute); background: var(--rq-raise); border: 1px solid var(--rq-line2); margin: 0 -1px; font-size: 12px; white-space: nowrap; }
+/* #574: an addon sits flush beside its field; the field keeps its own full border (and focus colour),
+   the addon drops its border on the seam side so the seam is drawn once. */
+.rq-addon { display: inline-flex; flex: none; align-items: center; padding: 0 10px; color: var(--rq-mute); background: var(--rq-raise); border: 1px solid var(--rq-line2); font-size: 12px; white-space: nowrap; }
+.rq-addon:first-child { border-right: 0; }
+.rq-addon:last-child { border-left: 0; }
+/* #575: number fields show no native spin buttons (ArrowUp/ArrowDown still step the value). */
+.rq-affix input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+.rq-affix input[type="number"]::-webkit-inner-spin-button,
+.rq-affix input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .rq-textarea {
   width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--rq-line2); background: var(--rq-raise);
   color: var(--rq-text); font: inherit; line-height: 1.5; outline: none; resize: vertical;
@@ -614,6 +620,13 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 @property --rq-fade-bottom { syntax: "<length>"; inherits: false; initial-value: 0px; }
 .rq-menu[data-fade-top] { --rq-fade-top: 24px; }
 .rq-menu[data-fade-bottom] { --rq-fade-bottom: 24px; }
+/* #579: a mask clips everything outside the border box, the shadow too, so the menu only
+   carries it while an edge fades; a menu that fits keeps its --rq-shadow. */
+.rq-menu[role="menu"][data-fade-top],
+.rq-menu[role="menu"][data-fade-bottom] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--rq-fade-top), #000 calc(100% - var(--rq-fade-bottom)), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--rq-fade-top), #000 calc(100% - var(--rq-fade-bottom)), transparent 100%);
+}
 @media (prefers-reduced-motion: reduce) { .rq-menu { transition: none; } }
 
 /* Settings › AI assistants: MCP access setup (design/proposals/2026-12-06-settings-mcp-beta.md) */

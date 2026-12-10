@@ -23,6 +23,7 @@ import {
   type CSSProperties,
   type ReactElement,
   type ReactNode,
+  useId,
 } from "react";
 import { Button as KitButton, Menu as KitMenu, Tabs as KitTabs, Tooltip as KitTooltip, type MenuItem } from "./index";
 
@@ -401,9 +402,10 @@ function SearchInput({ onSearch, ...rest }: InputProps & { onSearch?: (v: string
 }
 export const Input = Object.assign(InputBase, { Password, TextArea, Search: SearchInput });
 
-export function InputNumber({ value, onChange, min, max, step = 1, addonAfter, placeholder, style, disabled, readOnly }: { value?: number | null; onChange?: (v: number | null) => void; min?: number; max?: number; step?: number; addonAfter?: ReactNode; placeholder?: string; style?: CSSProperties; disabled?: boolean; readOnly?: boolean }) {
+export function InputNumber({ id, value, onChange, min, max, step = 1, addonAfter, placeholder, style, disabled, readOnly }: { id?: string; value?: number | null; onChange?: (v: number | null) => void; min?: number; max?: number; step?: number; addonAfter?: ReactNode; placeholder?: string; style?: CSSProperties; disabled?: boolean; readOnly?: boolean }) {
   return (
     <InputBase
+      id={id}
       type="number"
       value={value ?? ""}
       min={min}
@@ -432,7 +434,7 @@ export function InputNumber({ value, onChange, min, max, step = 1, addonAfter, p
 // ===== Select, Segmented, Radio, Checkbox, Switch =====
 
 type Opt = { value: any; label?: ReactNode; disabled?: boolean };
-export function Select({ value, onChange, options = [], placeholder, disabled, style, size, variant, loading, className, allowClear, emptyText = "Nothing to pick", emptyAction }: { emptyText?: ReactNode; emptyAction?: { label: ReactNode; icon?: ReactNode; onClick: () => void }; value?: any; onChange?: (value: any, option?: any) => void; options?: { value: any; label?: ReactNode; disabled?: boolean }[]; placeholder?: ReactNode; disabled?: boolean; style?: CSSProperties; size?: string; variant?: string; loading?: boolean; className?: string; status?: string; allowClear?: boolean; showSearch?: boolean; optionFilterProp?: string }) {
+export function Select({ id, value, onChange, options = [], placeholder, disabled, style, size, variant, loading, className, allowClear, emptyText = "Nothing to pick", emptyAction }: { id?: string; emptyText?: ReactNode; emptyAction?: { label: ReactNode; icon?: ReactNode; onClick: () => void }; value?: any; onChange?: (value: any, option?: any) => void; options?: { value: any; label?: ReactNode; disabled?: boolean }[]; placeholder?: ReactNode; disabled?: boolean; style?: CSSProperties; size?: string; variant?: string; loading?: boolean; className?: string; status?: string; allowClear?: boolean; showSearch?: boolean; optionFilterProp?: string }) {
   const opts = options as Opt[];
   const cur = opts.find((o) => o.value === value);
   return (
@@ -440,12 +442,15 @@ export function Select({ value, onChange, options = [], placeholder, disabled, s
       matchTrigger
       trigger={
         <button
+          id={id}
+          // #576: named by its Form.Item label (id-label) and then its value, so both are read out.
+          aria-labelledby={id ? `${id}-label ${id}-value` : undefined}
           type="button"
           disabled={disabled}
           className={cx("rq-select", size === "large" && "rq-select--lg", size === "small" && "rq-select--sm", variant === "borderless" && "rq-select--bare", className)}
           style={style}
         >
-          <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left", color: cur ? undefined : "var(--rq-mute)" }}>{cur ? (cur.label ?? String(cur.value)) : placeholder}</span>
+          <span id={id ? `${id}-value` : undefined} style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left", color: cur ? undefined : "var(--rq-mute)" }}>{cur ? (cur.label ?? String(cur.value)) : placeholder}</span>
           {loading ? <Loader2 size={12} className="rq-spin" /> : <ChevronDown size={12} color="var(--rq-mute)" />}
         </button>
       }
@@ -1174,6 +1179,7 @@ function FormRoot({ form, layout = "horizontal", initialValues, onFinish, requir
 }
 function FormItem({ name, label, rules, extra, tooltip, valuePropName = "value", children, style, help }: { [k: string]: any }) {
   const ctx = useContext(FormCtx);
+  const autoId = useId();
   const [, force] = useState(0);
   useEffect(() => {
     if (!ctx) return;
@@ -1187,8 +1193,13 @@ function FormItem({ name, label, rules, extra, tooltip, valuePropName = "value",
   const required = (rules as Rule[] | undefined)?.some((r) => r.required);
   const err = name && ctx ? ctx.form.__store.errors[name] : undefined;
   let control = children;
+  // #576: the label names its control. A single element child gets an id (its own, if it has one)
+  // and the label points at it; anything else keeps an unlinked label as before.
+  const one = isValidElement(children) ? (children as ReactElement<any>) : null;
+  const controlId: string | undefined = label && one ? (one.props.id ?? `rq-f${autoId.replace(/:/g, "")}`) : undefined;
+  if (one && controlId && one.props.id === undefined) control = cloneElement(one, { id: controlId });
   if (ctx && name && isValidElement(children)) {
-    const el = children as ReactElement<any>;
+    const el = control as ReactElement<any>;
     const store = ctx.form.__store;
     control = cloneElement(el, {
       [valuePropName]: store.values[name] ?? (valuePropName === "checked" ? false : el.props[valuePropName]),
@@ -1206,7 +1217,7 @@ function FormItem({ name, label, rules, extra, tooltip, valuePropName = "value",
   return (
     <div className="rq-form-item" style={{ marginBottom: 16, ...style }}>
       {label && (
-        <label style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6, fontSize: 12.5, color: "var(--rq-dim)" }}>
+        <label htmlFor={controlId} id={controlId ? `${controlId}-label` : undefined} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6, fontSize: 12.5, color: "var(--rq-dim)" }}>
           {label}
           {required && ctx?.requiredMark && <span style={{ color: "var(--rq-mute)" }}>·</span>}
           {tooltip && (

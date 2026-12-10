@@ -1,0 +1,9 @@
+---
+import DocsPage from '../../layouts/DocsPage.astro';
+import { SLUGS } from '../../docs';
+export function getStaticPaths() {
+  return Object.values(SLUGS).filter(Boolean).map(topic => ({ params: { topic } }));
+}
+const { topic } = Astro.params;
+---
+<DocsPage slug={topic} />

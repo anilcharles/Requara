@@ -7,13 +7,13 @@
   /* surfaces and lines */
   --rq-frame: #0f0f10;
   --rq-canvas: #171718;
-  --rq-raise: #212122;
+  --rq-raise: #1a1a1d;
   --rq-select: #2b2b2c;
-  --rq-popover: #1e1e20;
+  --rq-popover: #1c1c1f;
   --rq-hover: #1e1e1f;
   --rq-line: #262627;
   --rq-line2: #2e2e30;
-  --rq-control-line: #737379;
+  --rq-control-line: #66666f;
   --rq-sel-chrome: rgba(255, 255, 255, 0.09);
   --rq-sel-surf: rgba(255, 255, 255, 0.08);
   --rq-sel-press: rgba(255, 255, 255, 0.12);
@@ -67,13 +67,13 @@
 :root[data-theme="light"] {
   --rq-frame: #ecedf0;
   --rq-canvas: #ffffff;
-  --rq-raise: #f5f5f5;
+  --rq-raise: #f4f4f6;
   --rq-select: #ebebeb;
   --rq-popover: #ffffff;
   --rq-hover: #f0f0f1;
   --rq-line: #e6e6e6;
   --rq-line2: #d9d9df;
-  --rq-control-line: #737379;
+  --rq-control-line: #8a8a93;
   --rq-sel-chrome: #ffffff;
   --rq-sel-surf: rgba(0, 0, 0, 0.08);
   --rq-sel-press: rgba(0, 0, 0, 0.11);

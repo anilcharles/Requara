@@ -76,7 +76,7 @@
       <div class="cols rv">
         <div class="col"><h3><span>3.1</span>Web</h3><p>Open your server in a browser. Nothing to install on the client.</p></div>
         <div class="col"><h3><span>3.2</span>Desktop</h3><p>Native builds for four platforms, connected to your server or used alone.</p><a href="%BASE%download/">Download</a></div>
-        <div class="col"><h3><span>3.3</span>Self-host</h3><p>One image serves the API and the web UI. PostgreSQL keeps the data.</p><a href="%BASE%docs/#d-compose">Self-hosting guide</a></div>
+        <div class="col"><h3><span>3.3</span>Self-host</h3><p>One image serves the API and the web UI. PostgreSQL keeps the data.</p><a href="%BASE%docs/docker-compose/">Self-hosting guide</a></div>
       </div>
       <div class="rv" style="grid-column:3/13;margin-top:48px">
         <div class="seg" role="tablist" aria-label="Install method"><button role="tab" aria-selected="true" data-t="compose">Docker Compose</button><button role="tab" aria-selected="false" data-t="helm">Helm</button></div>
@@ -93,7 +93,7 @@
       <div class="num rv"><b>§ 4</b>Claude Code</div>
       <h2 class="display rv">Let Claude Code work in your workspace.</h2>
       <div class="body rv"><p>Turn on MCP access in Settings and add Requara to Claude Code with one command. Claude can then read and change your collections, environments and history with the API key you create for it. To let Claude send saved requests and run collections, tick <code>runs:write</code> when you create the key in the MCP access card. It is off by default.</p>
-        <p style="margin-top:12px"><a href="%BASE%docs/#d-mcp">Use Requara from Claude Code</a></p></div>
+        <p style="margin-top:12px"><a href="%BASE%docs/mcp/">Use Requara from Claude Code</a></p></div>
       <dl class="side rv"><dt>Turn on</dt><dd>Settings › Preferences › AI assistants</dd><dt>Key scopes</dt><dd>Read by default. Writes only when you tick them.</dd><dt>Secrets</dt><dd>By name only, never their value</dd></dl>
       <div class="rv" style="grid-column:3/13;margin-top:40px">
         <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div>
@@ -133,7 +133,7 @@
           </div>
         </div>
       </figure>
-      <p class="cap rv">The same phases appear in the response's Timeline tab. Every send is also kept in History. <a href="%BASE%docs/#d-console">Console docs</a></p>
+      <p class="cap rv">The same phases appear in the response's Timeline tab. Every send is also kept in History. <a href="%BASE%docs/console/">Console docs</a></p>
     </div>
   </section>
 
@@ -143,7 +143,7 @@
       <h2 class="display rv">Run the same tests in CI</h2>
       <div class="cli-l rv"><p class="lead">Run a collection in the app's Runner with a data file, or from a terminal with <code>requara-cli</code>. It runs on your server, prints each request and test, writes JUnit for your CI, and sets the exit code.</p>
         <div class="ex"><div><b>0</b>every test passed</div><div><b>1</b>a test failed or a request errored</div><div><b>2</b>wrong flags or can't reach the server</div></div>
-        <p class="cap"><a href="%BASE%docs/#d-cli">Command line docs</a></p></div>
+        <p class="cap"><a href="%BASE%docs/cli/">Command line docs</a></p></div>
       <div class="cli-r rv">
         <div class="term" role="img" aria-label="Terminal running requara-cli on the Users API: one test fails, exit code 1"><div class="bar"><i></i><i></i><i></i><span>terminal</span></div><pre><span class="c">$</span> requara-cli run <span class="s">"Users API"</span> --env Staging
 <span class="s">✓</span> GET List users  200  474ms
