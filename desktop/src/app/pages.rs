@@ -316,55 +316,71 @@ impl RequaraApp {
             _ => (String::new(), Default::default()),
         };
 
-        let filters = h_flex().gap_1().children(
-            [
-                ("all", "All"),
-                ("published", "Published"),
-                ("draft", "Draft"),
-                ("deprecated", "Deprecated"),
-            ]
-            .map(|(value, label)| {
-                let text = match counts.get(value) {
-                    Some(n) => format!("{label}  {n}"),
-                    None => label.to_string(),
-                };
-                let b = Button::new(SharedString::from(format!("f-{value}")))
-                    .small()
-                    .label(text)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.pages.api_filter = value;
-                        cx.notify();
-                    }));
-                if p.api_filter == value {
-                    b.outline()
-                } else {
-                    b.ghost()
-                }
-            }),
-        );
-        let sorts = h_flex()
-            .gap_1()
-            .child(div().text_sm().text_color(muted).child("Sort by"))
+        // One joined group, like the web's Segmented control.
+        let filters = h_flex()
+            .p_0p5()
+            .gap_0p5()
+            .rounded_md()
+            .border_1()
+            .border_color(border)
             .children(
                 [
-                    (Sort::Updated, "Last updated"),
-                    (Sort::Name, "Name"),
-                    (Sort::Traffic, "Traffic"),
+                    ("all", "All"),
+                    ("published", "Published"),
+                    ("draft", "Draft"),
+                    ("deprecated", "Deprecated"),
                 ]
-                .map(|(sort, label)| {
-                    let b = Button::new(SharedString::from(format!("s-{label}")))
+                .map(|(value, label)| {
+                    let text = match counts.get(value) {
+                        Some(n) => format!("{label}  {n}"),
+                        None => label.to_string(),
+                    };
+                    let b = Button::new(SharedString::from(format!("f-{value}")))
                         .small()
-                        .label(label)
+                        .label(text)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.pages.api_sort = sort;
+                            this.pages.api_filter = value;
                             cx.notify();
                         }));
-                    if p.api_sort == sort {
+                    if p.api_filter == value {
                         b.outline()
                     } else {
                         b.ghost()
                     }
                 }),
+            );
+        let sorts = h_flex()
+            .gap_2()
+            .items_center()
+            .child(div().text_sm().text_color(muted).child("Sort by"))
+            .child(
+                h_flex()
+                    .p_0p5()
+                    .gap_0p5()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(border)
+                    .children(
+                        [
+                            (Sort::Updated, "Last updated"),
+                            (Sort::Name, "Name"),
+                            (Sort::Traffic, "Traffic"),
+                        ]
+                        .map(|(sort, label)| {
+                            let b = Button::new(SharedString::from(format!("s-{label}")))
+                                .small()
+                                .label(label)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.pages.api_sort = sort;
+                                    cx.notify();
+                                }));
+                            if p.api_sort == sort {
+                                b.outline()
+                            } else {
+                                b.ghost()
+                            }
+                        }),
+                    ),
             );
 
         let head = |label: &'static str, w: f32, right: bool| {
