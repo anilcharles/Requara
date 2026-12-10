@@ -73,8 +73,9 @@ let measureCtx: CanvasRenderingContext2D | null = null;
 function titleWidth(text: string): number {
   measureCtx ??= document.createElement("canvas").getContext("2d");
   if (!measureCtx) return text.length * 14;
-  measureCtx.font = `800 24px ${getComputedStyle(document.body).fontFamily}`;
-  return Math.ceil(measureCtx.measureText(text).width - 0.6 * text.length + 4);
+  // The title-page token: 600 20 px, tracking -0.4 px (tokens.css).
+  measureCtx.font = `600 20px ${getComputedStyle(document.body).fontFamily}`;
+  return Math.ceil(measureCtx.measureText(text).width - 0.4 * text.length + 4);
 }
 
 /** The breadcrumb: the API or collection, then the folder; "Scratch" when neither exists. */
@@ -685,11 +686,12 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             <span style={{ display: "inline-flex" }}>
               <TextInput
                 bare
+                className="rq-t-title-page"
                 value={draft.name}
                 disabled={!!readOnly}
                 onChange={(e) => set({ name: e.target.value })}
                 aria-label="Request name"
-                style={{ fontSize: 24, fontWeight: 800, letterSpacing: -0.6, lineHeight: 1.2, height: 32, minWidth: 0, width: titleWidth(draft.name) }}
+                style={{ height: 32, minWidth: 0, width: titleWidth(draft.name) }}
               />
             </span>
             {/* Saved or Unsaved, beside the title (C15). Unsaved is neutral, never warning. */}

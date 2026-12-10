@@ -132,3 +132,10 @@
   --rq-dur-1: 100ms; /* hover, press, colour, row background, menu exit */
   --rq-spin-period: 800ms; /* spinner only, linear infinite */
 }
+/* Type token title-page (design/typography.md section 3): the request name. */
+:root {
+  --rq-fs-title-page: 20px;
+  --rq-lh-title-page: 26px;
+  --rq-fw-title-page: 600;
+  --rq-track-title-page: -0.4px;
+}
