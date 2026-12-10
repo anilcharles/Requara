@@ -186,7 +186,7 @@ python3 dev/scripts/e2e_desktop_signin.py http://localhost:18080   # the server'
 claude mcp add requara -- requara-cli mcp --server http://localhost:8080 --key rk_…
 ```
 
-Instead of `--server` and `--key` you can set `REQUARA_URL` and `REQUARA_API_KEY`; `--workspace` (or `REQUARA_WORKSPACE`) picks a workspace other than your current one. Each change is recorded in the audit log as you, marked MCP; secret values never leave the server. More on the website's [Docs page](https://anilcharles.github.io/Requara/docs/#d-mcp).
+Instead of `--server` and `--key` you can set `REQUARA_URL` and `REQUARA_API_KEY`; `--workspace` (or `REQUARA_WORKSPACE`) picks a workspace other than your current one. Each change is recorded in the audit log as you, marked MCP; secret values never leave the server. More on the website's [Docs page](https://anilcharles.github.io/Requara/docs/mcp/).
 
 ## Releases
 
