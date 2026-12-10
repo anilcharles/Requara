@@ -212,6 +212,14 @@ Instead of `--server` and `--key` you can set `REQUARA_URL` and `REQUARA_API_KEY
 
 After the first server release, make the `server` GHCR package public (Package settings → Change visibility) so customers can pull it.
 
+## Install the desktop app
+
+Download the installer for your system from the [latest desktop release](https://github.com/anilcharles/requara/releases). The installers aren't signed with a publisher certificate yet, so your system asks you to confirm before the first run. These steps are temporary and go away once signing is in place.
+
+- **macOS** (`.dmg`, Apple silicon or Intel): drag Requara to Applications. Then, in Terminal, run `xattr -dr com.apple.quarantine /Applications/Requara.app` (the app isn't signed with an Apple Developer ID yet), and open Requara from Applications. The `.dmg` has the same note.
+- **Windows** (`requara_<version>_x64-setup.exe`): SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
+- **Linux**: the AppImage (`chmod +x requara_<version>_x86_64.AppImage`, then run it), the `.deb` (`sudo apt install ./requara_<version>_amd64.deb`), or the `.tar.gz` (extract it and run the `requara` binary).
+
 ## Beta channel
 
 Betas are early builds of the next version. They can have bugs, so stable stays the default for everyone. A beta is versioned `X.Y.Z-beta.N`.
