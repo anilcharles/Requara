@@ -5,6 +5,7 @@ import * as DM from "@radix-ui/react-dropdown-menu";
 import * as TT from "@radix-ui/react-tooltip";
 import { Loader2 } from "lucide-react";
 import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { statusColor } from "../lib";
 import "./ui.css";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -351,12 +352,9 @@ export function CutText({ text, children }: { text?: string; children?: ReactNod
 
 export const Dot = ({ color, size = 7 }: { color: string; size?: number }) => <span className="rq-dot" style={{ background: color, width: size, height: size }} />;
 
-const STATUS_COLOR = { ok: "var(--rq-ok)", warn: "var(--rq-warn)", err: "var(--rq-err)", none: "var(--rq-mute)" };
-
-/** "● 200 OK" in the status's colour. */
+/** "● 200 OK" in the status's colour (the rule in lib.ts, #513). */
 export function Status({ status, text }: { status: number; text?: string }) {
-  const tone = status === 0 ? "err" : status < 300 ? "ok" : status < 400 ? "warn" : status < 600 ? "err" : "none";
-  const color = STATUS_COLOR[tone];
+  const color = statusColor(status);
   return (
     <span className="rq-status" style={{ color }}>
       <Dot color={color} />

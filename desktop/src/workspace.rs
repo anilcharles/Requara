@@ -546,11 +546,13 @@ impl Workspace {
     }
 
     /// A copy named "<name> copy" right after the request, in the same
-    /// folder. Returns the copy's id.
-    pub fn duplicate_request(&mut self, id: &str) -> Result<String> {
+    /// folder. `shown` is what its open tab shows, unsaved edits included
+    /// (#583): the copy takes that, and the saved request stays as it is.
+    /// Returns the copy's id.
+    pub fn duplicate_request(&mut self, id: &str, shown: Option<RequestDoc>) -> Result<String> {
         for list in self.lists_mut() {
             if let Some(i) = list.iter().position(|r| r.id == id) {
-                let mut copy = list[i].clone();
+                let mut copy = shown.unwrap_or_else(|| list[i].clone());
                 copy.id = new_id("local");
                 copy.name = format!("{} copy", copy.name);
                 let new = copy.id.clone();
@@ -764,7 +766,9 @@ impl Workspace {
     /// Applies an edit of the Environments table, as the server's PATCH does.
     pub fn patch_variables(&mut self, env: &str, p: &VariablesPatch) -> Result<Vec<api::Variable>> {
         let e = self.env_mut(env).context("no such environment")?;
-        let vars = &mut e.variables;
+        // On a copy: a refused patch changes nothing, as on the server.
+        let mut copy = e.variables.clone();
+        let vars = &mut copy;
         vars.retain(|v| !p.remove.contains(&v.key));
         for (from, to) in &p.rename {
             if from != to && vars.iter().any(|v| &v.key == to) {
@@ -782,6 +786,21 @@ impl Workspace {
             .chain(p.secrets.iter().map(|(k, v)| (k, (v, "secret"))))
             .chain(p.script.iter().map(|(k, v)| (k, (v, "script"))));
         let values: HashMap<&String, (&String, &str)> = values.collect();
+        // An empty secret keeps a stored secret's value; anything else (a new
+        // key, or a variable that wasn't a secret) is refused, as the server
+        // answers 400 with this message (#581).
+        let mut empty: Vec<&String> = p
+            .secrets
+            .iter()
+            .filter(|(_, v)| v.is_empty())
+            .map(|(k, _)| k)
+            .collect();
+        empty.sort();
+        for k in empty {
+            if !vars.iter().any(|v| &v.key == k && v.kind == "secret") {
+                bail!("Give the secret {k} a value");
+            }
+        }
         let mut keys: Vec<&String> = p.order.iter().collect();
         keys.extend(values.keys().filter(|k| !p.order.contains(k)));
         for k in keys {
@@ -790,7 +809,7 @@ impl Workspace {
             };
             match vars.iter_mut().find(|v| &v.key == k) {
                 Some(v) => {
-                    // Made a secret without typing a value: it keeps the one it had.
+                    // A secret sent empty keeps the value it has.
                     if !(*kind == "secret" && value.is_empty()) {
                         v.value = (*value).clone();
                     }
@@ -809,6 +828,7 @@ impl Workspace {
                 v.enabled = *on;
             }
         }
+        e.variables = copy;
         self.variables(env)
     }
 
@@ -1244,13 +1264,58 @@ mod tests {
         // Sends use the real value; History masks only the secret one.
         assert_eq!(ws.active_values()["token"], "s3cr3t-value");
         assert_eq!(ws.active_secrets(), ["s3cr3t-value"]);
-        // Saved again with the secret left blank (as the table sends a
-        // default made secret): the stored value stays.
+        // The secret saved again blank: its stored value stays.
         let mut p = VariablesPatch::default();
-        p.secrets.insert("base_url".into(), String::new());
+        p.secrets.insert("token".into(), String::new());
         ws.patch_variables(&e, &p).unwrap();
-        assert_eq!(ws.active_values()["base_url"], "https://x.test");
-        assert_eq!(ws.active_secrets().len(), 2);
+        assert_eq!(ws.active_values()["token"], "s3cr3t-value");
+    }
+
+    /// The server's answers (#581, checked against a running server):
+    /// a default made secret with no value, or a new secret with no value,
+    /// is refused with 400 "Give the secret <key> a value" and nothing
+    /// changes; a secret made default with no value is stored empty.
+    #[test]
+    fn empty_secrets_are_refused_and_empty_defaults_stored_as_the_server_does() {
+        let mut ws = Workspace::fresh();
+        let e = ws.create_environment("Local");
+        ws.select_environment(Some(e.clone()));
+        let mut p = VariablesPatch::default();
+        p.set.insert("host".into(), "a.example".into());
+        p.secrets.insert("token".into(), "abc".into());
+        ws.patch_variables(&e, &p).unwrap();
+
+        // A default made secret, nothing typed: refused, nothing changes.
+        let mut p = VariablesPatch::default();
+        p.secrets.insert("host".into(), String::new());
+        p.set.insert("other".into(), "x".into());
+        let err = ws.patch_variables(&e, &p).unwrap_err();
+        assert_eq!(err.to_string(), "Give the secret host a value");
+        let listed = ws.variables(&e).unwrap();
+        assert_eq!(listed.len(), 2, "the rest of the patch isn't applied");
+        let host = listed.iter().find(|v| v.key == "host").unwrap();
+        assert_eq!(
+            (host.kind.as_str(), host.value.as_str()),
+            ("default", "a.example")
+        );
+
+        // A new secret with no value: refused.
+        let mut p = VariablesPatch::default();
+        p.secrets.insert("newkey".into(), String::new());
+        let err = ws.patch_variables(&e, &p).unwrap_err();
+        assert_eq!(err.to_string(), "Give the secret newkey a value");
+        assert!(!ws.variables(&e).unwrap().iter().any(|v| v.key == "newkey"));
+
+        // A secret made default with no value: stored as an empty default.
+        let mut p = VariablesPatch::default();
+        p.set.insert("token".into(), String::new());
+        let listed = ws.patch_variables(&e, &p).unwrap();
+        let token = listed.iter().find(|v| v.key == "token").unwrap();
+        assert_eq!(
+            (token.kind.as_str(), token.value.as_str(), token.has_value),
+            ("default", "", false)
+        );
+        assert_eq!(ws.active_values()["token"], "");
     }
 
     #[test]
@@ -1280,7 +1345,7 @@ mod tests {
         let c = ws.collections[0].id.clone();
         let f = ws.create_folder(&c, "v1").unwrap();
         let first = ws.collections[0].requests[0].id.clone();
-        let copy = ws.duplicate_request(&first).unwrap();
+        let copy = ws.duplicate_request(&first, None).unwrap();
         let names: Vec<_> = ws.collections[0]
             .requests
             .iter()
@@ -1299,7 +1364,24 @@ mod tests {
         assert_eq!(ws.collections[0].requests.len(), 2);
         assert!(ws.collections[0].folders[0].requests.is_empty());
         assert!(ws.move_request(&copy, Some("nope")).is_err());
-        assert!(ws.duplicate_request("nope").is_err());
+        assert!(ws.duplicate_request("nope", None).is_err());
+    }
+
+    #[test]
+    fn duplicating_a_request_with_unsaved_edits_copies_the_edits() {
+        let mut ws = Workspace::fresh();
+        let first = ws.collections[0].requests[0].clone();
+        let mut shown = first.clone();
+        shown.url = "https://edited.test".into();
+        shown.name = "Edited name".into();
+        let copy = ws.duplicate_request(&first.id, Some(shown)).unwrap();
+        let reqs = &ws.collections[0].requests;
+        assert_eq!(reqs.len(), 2);
+        assert_eq!(reqs[0], first, "the saved request is unchanged");
+        assert_eq!(reqs[1].id, copy);
+        assert_ne!(copy, first.id);
+        assert_eq!(reqs[1].url, "https://edited.test");
+        assert_eq!(reqs[1].name, "Edited name copy");
     }
 
     #[test]

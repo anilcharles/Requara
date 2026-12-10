@@ -28,6 +28,11 @@ export function sendingText(elapsedMs: number): string {
   return elapsedMs < 1000 ? "Sending…" : `Sending… ${(Math.floor(elapsedMs / 100) / 10).toFixed(1)} s`;
 }
 
+/** The meta text after Cancel (design/interaction.md section 6): "Cancelled after 3.2 s." */
+export function cancelledText(elapsedMs: number): string {
+  return `Cancelled after ${(Math.floor(elapsedMs / 100) / 10).toFixed(1)} s.`;
+}
+
 /** Milliseconds since `active` turned true, ticking every 100 ms; 0 and no timer while inactive. */
 function useElapsed(active: boolean): number {
   const [elapsed, setElapsed] = useState(0);
@@ -69,7 +74,7 @@ function downloadText(text: string) {
   URL.revokeObjectURL(url);
 }
 
-export default function ResponsePane({ result: raw, sending, showTests }: { result: SendResult | null; sending: boolean; onSaveExample?: (r: SendResult) => void; showTests?: boolean }) {
+export default function ResponsePane({ result: raw, sending, cancelledMs = null, showTests }: { result: SendResult | null; sending: boolean; cancelledMs?: number | null; onSaveExample?: (r: SendResult) => void; showTests?: boolean }) {
   // A request that didn't complete (bad URL, unreachable host, CORS) has no
   // response headers or timeline; older servers and history send null for them.
   const result = useMemo(
@@ -103,6 +108,8 @@ export default function ResponsePane({ result: raw, sending, showTests }: { resu
     <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--rq-dim)", fontVariantNumeric: "tabular-nums" }}>
       <Loader2 className="rq-spin" size={14} aria-hidden /> {sendingText(elapsed)}
     </span>
+  ) : cancelledMs !== null && !sending ? (
+    <span style={{ color: "var(--rq-dim)", fontVariantNumeric: "tabular-nums" }}>{cancelledText(cancelledMs)}</span>
   ) : result ? (
     <>
       <Status status={result.status} text={result.statusText} />

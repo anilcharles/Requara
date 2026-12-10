@@ -15,14 +15,14 @@ const columns = [{ title: "URL", dataIndex: "url" }];
 const rows = [{ key: "1", url: "https://example.test" }];
 
 describe("Table sizes", () => {
-  it('size "md" is the spec table: 32 px header and rows', () => {
+  it('size "md" is the spec table: 28 px header in 600, 32 px rows', () => {
     const { container } = render(<Table columns={columns} dataSource={rows} size="md" />);
     expect(container.querySelector("table")!.classList.contains("rq-table--md")).toBe(true);
     expect(screen.getByRole("columnheader", { name: "URL" })).toBeTruthy();
-    expect(rule(".rq-table--md th")).toContain("height: 32px");
-    expect(rule(".rq-table--md th")).toContain("font-weight: 500");
-    expect(rule(".rq-table--md td")).toContain("height: 32px");
-    expect(rule(".rq-table--md td")).toContain("padding: 0 12px");
+    expect(rule(".rq-table th")).toContain("height: 28px");
+    expect(rule(".rq-table th")).toContain("font-weight: 600");
+    expect(rule(".rq-table td")).toContain("height: 32px");
+    expect(rule(".rq-table td")).toContain("padding: 0 12px");
   });
 
   it('Ant\'s old size "middle" keeps the default rows', () => {
