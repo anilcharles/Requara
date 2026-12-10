@@ -10,8 +10,12 @@ printf "waiting for Keycloak"; until curl -sf http://localhost:8081/realms/acme/
 # A Keycloak that already has the realm doesn't re-read the realm file: add the
 # local UI ports it lists (5173-5179) to the running one. Nothing is removed.
 python3 dev/scripts/keycloak-ports.py
+# Realm files added after this Keycloak first started (fieldline) aren't imported
+# by it: create the missing ones. Realms it has stay as they are.
+python3 dev/scripts/keycloak-realms.py
 echo
-echo "Keycloak   http://localhost:8081  (admin/admin; realm acme, user alex.chen / requara-dev)"
+echo "Keycloak   http://localhost:8081  (admin/admin; realm acme, user alex.chen / requara-dev;"
+echo "                                    realm fieldline, user dana.okafor@fieldline.example / requara-dev)"
 echo "OpenBao    http://localhost:8200  (root token: root, or sign in with OIDC; data in .dev/openbao)"
 echo "S3         http://localhost:9000  (SeaweedFS; requara / requara-dev-s3)"
 echo "Mailpit    http://localhost:8025"
