@@ -1,11 +1,8 @@
 name: Release
 
-# Runs on the two self-hosted runners on the Mac (label "speklo"; see the top
-# of ci.yml and dev/ci-runner.md), except the desktop installers a Mac can't
-# build (Intel Mac, Windows, Linux), which use GitHub-hosted runners.
-# The image build runs on "requara-2" like every Docker job, so it never
-# overlaps CI's image build. The Apple silicon desktop build runs on
-# "requara-1", which has the warm cargo build folder and cargo-packager.
+# Every job runs on a GitHub-hosted runner (see ci.yml). Each desktop installer
+# is built on its own platform's runner: macOS (Apple silicon and Intel),
+# Windows and Linux.
 #
 # Every push to main runs release-please. It keeps a release PR open per
 # product (server, desktop). Merging one creates that product's tag and
@@ -37,7 +34,7 @@ permissions: {}
 
 jobs:
   release-please:
-    runs-on: [self-hosted, speklo]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       pull-requests: write
@@ -76,7 +73,7 @@ jobs:
   server-images:
     needs: release-please
     if: needs.release-please.outputs.server == 'true'
-    runs-on: [self-hosted, speklo, requara-2] # every Docker job runs here, so one at a time
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
@@ -84,17 +81,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { ref: "${{ needs.release-please.outputs.server_tag }}" }
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
-      # The same persistent builder as CI (see ci.yml), so a release reuses its
-      # cache instead of compiling everything in a new builder.
+      # The default builder; its layers are kept in GitHub's cache between releases.
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-        with:
-          name: requara-ci
-          use: false
-          cleanup: false
-          buildkitd-config-inline: |
-            [worker.oci]
-              gc = true
-              maxUsedSpace = "10GB"
       - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
@@ -119,7 +107,8 @@ jobs:
             org.opencontainers.image.title=Requara server
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
-          builder: requara-ci
+          cache-from: type=gha,scope=server-release
+          cache-to: type=gha,mode=max,scope=server-release
           context: server
           platforms: linux/amd64,linux/arm64
           push: true
@@ -155,7 +144,7 @@ jobs:
 
   server-bundle:
     needs: [release-please, server-images]
-    runs-on: [self-hosted, speklo]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -181,7 +170,7 @@ jobs:
         run: gh release upload "${{ needs.release-please.outputs.server_tag }}" server/requara-selfhost-*.tar.gz --clobber
 
   # ---------- server: requara-cli binaries, built from the same tag ----------
-  # Five platforms, pure Go (CGO off), so one Mac builds them all. The files
+  # Five platforms, pure Go (CGO off), so one Linux runner builds them all. The files
   # have no version in their names. Don't link them via releases/latest/download:
   # "latest" is often a desktop release, which has none. The server redirects
   # /api/downloads/<file> to releases/download/server-v<its version>/<file>
@@ -189,7 +178,7 @@ jobs:
   server-cli:
     needs: release-please
     if: needs.release-please.outputs.server == 'true'
-    runs-on: [self-hosted, speklo]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -198,7 +187,7 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: server/api/go.mod
-          cache: false # modules and the build cache are already on the runner's disk
+          cache-dependency-path: server/api/go.sum
       - name: Build requara-cli for each platform
         working-directory: server/api
         run: |
@@ -218,11 +207,11 @@ jobs:
               tar czf "$out/$name.tar.gz" -C "$dir" "requara-cli$exe"
             fi
           done
-          # The binary for this Mac must run; the others can't run here.
-          if [ "$(uname -m)" = arm64 ]; then
-            "$stage/requara-cli-darwin-arm64/requara-cli" --help >/dev/null
+          # The binary for this machine must run; the others can't run here.
+          if [ "$(uname -m)" = x86_64 ]; then
+            "$stage/requara-cli-linux-amd64/requara-cli" --help >/dev/null
           fi
-          (cd "$out" && shasum -a 256 requara-cli-* > requara-cli-checksums.txt)
+          (cd "$out" && sha256sum requara-cli-* > requara-cli-checksums.txt)
           ls -l "$out"
       - name: Attach to the release
         env:
@@ -236,7 +225,7 @@ jobs:
   # Replaces the CLI-only requara-cli-checksums.txt written by server-cli.
   server-checksums:
     needs: [release-please, server-bundle, server-cli]
-    runs-on: [self-hosted, speklo]
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
@@ -251,8 +240,8 @@ jobs:
             --pattern 'requara-cli-*.tar.gz' --pattern 'requara-cli-*.zip' --pattern 'requara-selfhost-*.tar.gz'
           cd "$dir"
           ls requara-selfhost-*.tar.gz >/dev/null
-          shasum -a 256 requara-cli-*.tar.gz requara-cli-*.zip requara-selfhost-*.tar.gz > requara-cli-checksums.txt
-          shasum -a 256 -c requara-cli-checksums.txt
+          sha256sum requara-cli-*.tar.gz requara-cli-*.zip requara-selfhost-*.tar.gz > requara-cli-checksums.txt
+          sha256sum -c requara-cli-checksums.txt
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" requara-cli-checksums.txt --clobber
 
   # ---------- desktop: installers on the release ----------
@@ -263,10 +252,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { runner: '["self-hosted","speklo","requara-1"]', self_hosted: true, name: macOS (Apple silicon) }
-          - { runner: '"macos-15-intel"', self_hosted: false, name: macOS (Intel) }
-          - { runner: '"windows-latest"', self_hosted: false, name: Windows }
-          - { runner: '"ubuntu-22.04"', self_hosted: false, name: Linux }
+          - { runner: '"macos-15"', name: macOS (Apple silicon) }
+          - { runner: '"macos-15-intel"', name: macOS (Intel) }
+          - { runner: '"windows-latest"', name: Windows }
+          - { runner: '"ubuntu-22.04"', name: Linux }
     name: Desktop · ${{ matrix.name }}
     runs-on: ${{ fromJSON(matrix.runner) }}
     permissions:
@@ -275,23 +264,15 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { ref: "${{ needs.release-please.outputs.desktop_tag }}" }
-      # The self-hosted runner uses its installed Rust; no toolchain changes there.
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        if: ${{ !matrix.self_hosted }}
         with: { toolchain: stable }
-      # Only on GitHub-hosted runners: on the self-hosted Mac its cleanup deletes
-      # the machine's own programs from ~/.cargo/bin.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        if: ${{ !matrix.self_hosted }}
         with: { workspaces: desktop }
       - name: Linux libraries for GPUI and the keychain
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libdbus-1-dev
-      - name: cargo-packager (into the runner's folder, never the machine's ~/.cargo)
-        run: |
-          tools="$RUNNER_TOOL_CACHE/cargo-tools"
-          echo "$tools/bin" >> "$GITHUB_PATH"
-          PATH="$tools/bin:$PATH" command -v cargo-packager >/dev/null || cargo install --locked --root "$tools" cargo-packager
+      - name: cargo-packager
+        run: command -v cargo-packager >/dev/null || cargo install --locked cargo-packager
       # cargo-packager downloads AppRun once, saves it as 0764 and copies it into
       # the AppImage. appimagetool now refuses an AppRun that not everyone can
       # run (it needs 0755), so put it in cargo-packager's folder first, with
@@ -324,7 +305,7 @@ jobs:
     if: >-
       github.event_name == 'push' &&
       (contains(needs.release-please.outputs.server_tag, '-beta.') || contains(needs.release-please.outputs.desktop_tag, '-beta.'))
-    runs-on: [self-hosted, speklo]
+    runs-on: ubuntu-24.04
     permissions:
       actions: write # gh workflow run pages.yml
     steps:
