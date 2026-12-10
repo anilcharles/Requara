@@ -1071,6 +1071,8 @@ pub struct RequaraApp {
     tab_focus: Vec<FocusHandle>,
     /// The response tabs' scroll position: they scroll when the meta takes room (#531).
     resp_tabs_scroll: ScrollHandle,
+    /// Whether response tabs are cut off on the right, as measured in the last frame.
+    resp_tabs_cut: std::rc::Rc<std::cell::Cell<bool>>,
     ws_scroll: ScrollHandle,
     /// Keyboard focus for the workspace button and the menu's "This computer" row.
     ws_focus: FocusHandle,
@@ -1211,6 +1213,7 @@ impl RequaraApp {
             tabs_seen: Default::default(),
             tab_focus: (0..6).map(|_| cx.focus_handle().tab_stop(true)).collect(),
             resp_tabs_scroll: ScrollHandle::new(),
+            resp_tabs_cut: Default::default(),
             ws_scroll: ScrollHandle::new(),
             ws_focus: cx.focus_handle().tab_stop(true),
             ws_local_focus: cx.focus_handle(),
@@ -3584,6 +3587,26 @@ impl RequaraApp {
     }
 
     /// An invisible child that records whether the grant row fits its parent.
+    /// Records in `cut` whether a scroll strip hides tabs past its right edge,
+    /// as of this frame, and asks for another frame when that changes.
+    fn measure_cut(
+        scroll: &ScrollHandle,
+        cut: &std::rc::Rc<std::cell::Cell<bool>>,
+    ) -> impl IntoElement + use<> {
+        let (scroll, cut) = (scroll.clone(), cut.clone());
+        canvas(
+            move |_, window, _| {
+                let now = scroll.max_offset().x + scroll.offset().x > px(0.5);
+                if cut.replace(now) != now {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
     /// Records in `narrow` whether the request pane is under 480 px wide (#546).
     fn measure_pane(narrow: &std::rc::Rc<std::cell::Cell<bool>>) -> impl IntoElement + use<> {
         let narrow = narrow.clone();
@@ -5171,13 +5194,18 @@ impl RequaraApp {
                 move |this| set(this, RespTab::Timeline),
             ));
         // The strip fades over its right 24 px while tabs are cut off there (#597's fade).
-        let strip_room = self.resp_tabs_scroll.max_offset().x + self.resp_tabs_scroll.offset().x;
         let strip = div()
             .relative()
             .flex_1()
             .min_w_0()
             .child(tab_pills)
-            .when(strip_room > px(0.5), |d| d.child(tab_fade(false, p.canvas)));
+            .child(Self::measure_cut(
+                &self.resp_tabs_scroll,
+                &self.resp_tabs_cut,
+            ))
+            .when(self.resp_tabs_cut.get(), |d| {
+                d.child(tab_fade(false, p.canvas))
+            });
         let tabs = h_flex()
             .w_full()
             .min_w_0()
