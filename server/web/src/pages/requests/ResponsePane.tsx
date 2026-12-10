@@ -24,7 +24,8 @@ const note: CSSProperties = { padding: "10px 0", fontSize: 12, color: "var(--rq-
 const Quiet = ({ children }: { children: ReactNode }) => <div style={{ padding: "48px 0", textAlign: "center", color: "var(--rq-mute)" }}>{children}</div>;
 
 /** The in-flight meta text: "Sending…", plus the elapsed time from 1 s on ("Sending… 3.2 s"). */
-export function sendingText(elapsedMs: number): string {
+export function sendingText(elapsedMs: number, startingEngine = false): string {
+  if (startingEngine) return "Starting the engine…";
   return elapsedMs < 1000 ? "Sending…" : `Sending… ${(Math.floor(elapsedMs / 100) / 10).toFixed(1)} s`;
 }
 
@@ -74,7 +75,7 @@ function downloadText(text: string) {
   URL.revokeObjectURL(url);
 }
 
-export default function ResponsePane({ result: raw, sending, cancelledMs = null, showTests }: { result: SendResult | null; sending: boolean; cancelledMs?: number | null; onSaveExample?: (r: SendResult) => void; showTests?: boolean }) {
+export default function ResponsePane({ result: raw, sending, startingEngine = false, cancelledMs = null, showTests }: { result: SendResult | null; sending: boolean; startingEngine?: boolean; cancelledMs?: number | null; onSaveExample?: (r: SendResult) => void; showTests?: boolean }) {
   // A request that didn't complete (bad URL, unreachable host, CORS) has no
   // response headers or timeline; older servers and history send null for them.
   const result = useMemo(
@@ -106,7 +107,7 @@ export default function ResponsePane({ result: raw, sending, cancelledMs = null,
 
   const meta = progress ? (
     <span style={{ display: "inline-flex", alignItems: "center", gap: 6, color: "var(--rq-dim)", fontVariantNumeric: "tabular-nums" }}>
-      <Loader2 className="rq-spin" size={14} aria-hidden /> {sendingText(elapsed)}
+      <Loader2 className="rq-spin" size={14} aria-hidden /> {sendingText(elapsed, startingEngine)}
     </span>
   ) : cancelledMs !== null && !sending ? (
     <span style={{ color: "var(--rq-dim)", fontVariantNumeric: "tabular-nums" }}>{cancelledText(cancelledMs)}</span>

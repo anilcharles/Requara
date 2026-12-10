@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Breadcrumb, Button, Input, InputNumber, Layout, Space, Spin, Switch, theme, Typography } from "../../ui/kit";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { drafts, shownMethod, storeDraft, useDraftVersion } from "./drafts";
 import { api, get, personalActive, post, put, type Field, type OperationDetail, type RequestDoc, type SendResult } from "../../api";
@@ -13,6 +13,7 @@ import { BinaryEditor, FormDataEditor } from "../../components/FormDataEditor";
 import { useExamples } from "./Examples";
 import WebSocketPanel from "./WebSocket";
 import { methodColor } from "../../lib";
+import { engineStarted, onEngineStarted } from "../../personal/core";
 import { useCollections } from "../../shell/Layouts";
 import { useEnvironments, useMe, usePrefs } from "../../shell/session";
 import { Button as UIButton, IconButton, Menu, Tabs, TextInput } from "../../ui";
@@ -346,6 +347,8 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   });
 
   const [sending, setSending] = useState(false);
+  // The personal workspace's engine loads on first use; a send that waits for it says so (#491).
+  const engineUp = useSyncExternalStore(onEngineStarted, engineStarted);
   // How long the last send ran before Cancel stopped it; null once another send starts (#473).
   const [cancelledMs, setCancelledMs] = useState<number | null>(null);
   const send = useCallback(async () => {
@@ -742,7 +745,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           <div style={{ width: 1, background: "var(--rq-line)" }} />
         </div>
         <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-          <ResponsePane showTests={!!draft.postScript?.trim()} result={result} sending={sending} cancelledMs={cancelledMs} onSaveExample={readOnly ? undefined : (r) => saveExample(r)} />
+          <ResponsePane showTests={!!draft.postScript?.trim()} result={result} sending={sending} startingEngine={sending && personalActive() && !engineUp} cancelledMs={cancelledMs} onSaveExample={readOnly ? undefined : (r) => saveExample(r)} />
         </div>
       </div>
     </div>

@@ -3,6 +3,17 @@
 // stays responsive. It downloads once (about 16 MB) and is then cached.
 let worker: Worker | null = null;
 let nextId = 1;
+let started = false;
+const listeners = new Set<() => void>();
+
+/** True once the engine has loaded in this page. */
+export const engineStarted = () => started;
+
+/** Calls fn when the engine has loaded; returns the unsubscribe (for useSyncExternalStore). */
+export function onEngineStarted(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
 const pending = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
 
 export class CoreError extends Error {
@@ -14,10 +25,15 @@ export class CoreError extends Error {
 function start(): Worker {
   if (worker) return worker;
   worker = new Worker("/core/worker.js");
-  worker.onmessage = (e: MessageEvent<{ id: number; ok?: unknown; err?: { status: number; message: string } }>) => {
-    const p = pending.get(e.data.id);
+  worker.onmessage = (e: MessageEvent<{ started?: true; id?: number; ok?: unknown; err?: { status: number; message: string } }>) => {
+    if (e.data.started) {
+      started = true;
+      listeners.forEach((fn) => fn());
+      return;
+    }
+    const p = pending.get(e.data.id!);
     if (!p) return;
-    pending.delete(e.data.id);
+    pending.delete(e.data.id!);
     if (e.data.err) p.reject(new CoreError(e.data.err.status, e.data.err.message));
     else p.resolve(e.data.ok);
   };
