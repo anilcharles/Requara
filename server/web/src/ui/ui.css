@@ -86,8 +86,9 @@
 }
 .rq-tab:hover { background: var(--rq-state-hover); color: var(--rq-text); }
 :is(.rq-canvas, .rq-surface) .rq-tab:hover { background: var(--rq-hover); }
-/* Selected pill: fill, weight 600 and a 1 px ring; never colour alone (O4). */
-.rq-tab[aria-selected="true"] { background: var(--rq-sel-chrome); color: var(--rq-text); font-weight: 600; box-shadow: none; }
+/* Selected pill: fill, weight 600 and a 1 px --rq-control-line ring, both themes; never colour alone (O4, #498).
+   The ring is inset, so the 2 px focus outline outside the pill stays distinct. */
+.rq-tab[aria-selected="true"] { background: var(--rq-sel-chrome); color: var(--rq-text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--rq-control-line); }
 :is(.rq-canvas, .rq-surface) .rq-tab[aria-selected="true"] { background: var(--rq-sel-surf); }
 .rq-tabs--sm .rq-tab { height: 28px; padding: 0 10px; }
 .rq-count { font-size: 11px; color: var(--rq-mute); }
@@ -500,7 +501,7 @@ a.rq-btn { text-decoration: none; }
 .rq-urlbar-divider { width: 1px; height: 20px; background: var(--rq-line2); flex-shrink: 0; }
 .rq-field .rq-send { height: 30px; margin: 0 5px 0 0; padding: 0 14px; border-radius: 8px; flex-shrink: 0; }
 .rq-field .rq-send svg { width: 14px; height: 14px; }
-.rq-tabs--sm .rq-tab[aria-selected="true"] { box-shadow: none; background: var(--rq-sel-surf); }
+.rq-tabs--sm .rq-tab[aria-selected="true"] { box-shadow: inset 0 0 0 1px var(--rq-control-line); background: var(--rq-sel-surf); }
 .rq-userbtn { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--rq-text); font: inherit; cursor: pointer; text-align: left; }
 .rq-userbtn:hover { background: var(--rq-state-hover); }
 .rq-avatar { width: 26px; height: 26px; border-radius: 50%; background: var(--rq-select); color: var(--rq-accent-text); display: grid; place-items: center; font-size: 11px; font-weight: 600; flex-shrink: 0; }
@@ -516,7 +517,7 @@ a.rq-btn { text-decoration: none; }
 
 /* Light theme: the active sidebar row and the active open-request tab are white raised pills with a shadow ring. */
 :root[data-theme="light"] .rq-row[aria-current="page"] { background: #ffffff; box-shadow: 0 0 0 1px var(--rq-line2), 0 1px 2px rgba(0, 0, 0, 0.06); }
-:root[data-theme="light"] .rq-tabwrap--on { background: #ffffff; box-shadow: 0 0 0 1px var(--rq-line2), 0 1px 2px rgba(0, 0, 0, 0.06); }
+:root[data-theme="light"] .rq-tabwrap--on { background: #ffffff; box-shadow: inset 0 0 0 1px var(--rq-control-line); }
 
 /* Workspace mark: an accent tile with the initial. */
 /* The Requara icon in the sidebar header, as shipped in public/favicon.svg. */
@@ -588,8 +589,8 @@ aside .rq-row { font-size: 13.5px; }
 :root[data-theme="light"] { --rq-tab-hover-solid: #e3e4e7; --rq-tab-on-solid: #ffffff; }
 .rq-tabwrap { position: relative; height: 31px; padding-right: 0; }
 .rq-tabwrap .rq-tab { height: 31px; padding: 0 12px; }
-.rq-tabwrap--on { background: var(--rq-sel-chrome); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06); }
-:root[data-theme="light"] .rq-tabwrap--on { background: #ffffff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.08); }
+.rq-tabwrap--on { background: var(--rq-sel-chrome); box-shadow: inset 0 0 0 1px var(--rq-control-line); }
+:root[data-theme="light"] .rq-tabwrap--on { background: #ffffff; box-shadow: inset 0 0 0 1px var(--rq-control-line); }
 .rq-tabwrap .rq-tabclose { position: absolute; right: 4px; top: 4px; width: 23px !important; height: 23px !important; border-radius: 6px; display: none; background: var(--rq-tab-hover-solid); }
 .rq-tabwrap--on .rq-tabclose { background: var(--rq-tab-on-solid); }
 .rq-tabwrap:hover .rq-tabclose, .rq-tabwrap:focus-within .rq-tabclose, .rq-tabwrap--dirty .rq-tabclose { display: grid; place-items: center; }
