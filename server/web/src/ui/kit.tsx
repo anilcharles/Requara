@@ -427,10 +427,15 @@ function SearchInput({ onSearch, ...rest }: InputProps & { onSearch?: (v: string
 }
 export const Input = Object.assign(InputBase, { Password, TextArea, Search: SearchInput });
 
-export function InputNumber({ id, value, onChange, min, max, step = 1, prefix, suffix, addonAfter, placeholder, style, disabled, readOnly, status, "aria-describedby": describedBy }: { id?: string; value?: number | null; onChange?: (v: number | null) => void; min?: number; max?: number; step?: number; prefix?: ReactNode; suffix?: ReactNode; addonAfter?: ReactNode; placeholder?: string; style?: CSSProperties; disabled?: boolean; readOnly?: boolean; status?: string; "aria-describedby"?: string }) {
+// clamp (default true) keeps a value inside min and max as it is typed and on blur; clamp={false}
+// lets the page show an out-of-range value and its own error (#547). onBlur runs after the clamp.
+export function InputNumber({ id, value, onChange, min, max, step = 1, prefix, suffix, addonAfter, placeholder, style, className, disabled, readOnly, status, clamp = true, onBlur, "aria-label": ariaLabel, "aria-invalid": ariaInvalid, "aria-describedby": describedBy }: { id?: string; value?: number | null; onChange?: (v: number | null) => void; min?: number; max?: number; step?: number; prefix?: ReactNode; suffix?: ReactNode; addonAfter?: ReactNode; placeholder?: string; style?: CSSProperties; className?: string; disabled?: boolean; readOnly?: boolean; status?: string; clamp?: boolean; onBlur?: (e: React.FocusEvent<HTMLInputElement>) => void; "aria-label"?: string; "aria-invalid"?: boolean; "aria-describedby"?: string }) {
   return (
     <InputBase
       id={id}
+      className={className}
+      aria-label={ariaLabel}
+      {...(ariaInvalid !== undefined ? { "aria-invalid": ariaInvalid } : {})}
       type="number"
       value={value ?? ""}
       min={min}
@@ -450,11 +455,12 @@ export function InputNumber({ id, value, onChange, min, max, step = 1, prefix, s
         if (t === "") return onChange?.(null);
         let n = Number(t);
         if (Number.isNaN(n)) return;
-        if (max !== undefined) n = Math.min(max, n);
+        if (clamp && max !== undefined) n = Math.min(max, n);
         onChange?.(n);
       }}
-      onBlur={() => {
-        if (min !== undefined && typeof value === "number" && value < min) onChange?.(min);
+      onBlur={(e) => {
+        if (clamp && min !== undefined && typeof value === "number" && value < min) onChange?.(min);
+        onBlur?.(e);
       }}
     />
   );
@@ -463,7 +469,7 @@ export function InputNumber({ id, value, onChange, min, max, step = 1, prefix, s
 // ===== Select, Segmented, Radio, Checkbox, Switch =====
 
 type Opt = { value: any; label?: ReactNode; disabled?: boolean };
-export function Select({ id, value, onChange, options = [], placeholder, disabled, style, size, variant, loading, className, allowClear, emptyText = "Nothing to pick", emptyAction }: { id?: string; emptyText?: ReactNode; emptyAction?: { label: ReactNode; icon?: ReactNode; onClick: () => void }; value?: any; onChange?: (value: any, option?: any) => void; options?: { value: any; label?: ReactNode; disabled?: boolean }[]; placeholder?: ReactNode; disabled?: boolean; style?: CSSProperties; size?: string; variant?: string; loading?: boolean; className?: string; status?: string; allowClear?: boolean; showSearch?: boolean; optionFilterProp?: string }) {
+export function Select({ id, value, onChange, options = [], placeholder, disabled, style, size, variant, loading, className, allowClear, emptyText = "Nothing to pick", emptyAction, status, "aria-describedby": describedBy }: { id?: string; emptyText?: ReactNode; emptyAction?: { label: ReactNode; icon?: ReactNode; onClick: () => void }; value?: any; onChange?: (value: any, option?: any) => void; options?: { value: any; label?: ReactNode; disabled?: boolean }[]; placeholder?: ReactNode; disabled?: boolean; style?: CSSProperties; size?: string; variant?: string; loading?: boolean; className?: string; status?: string; allowClear?: boolean; showSearch?: boolean; optionFilterProp?: string; "aria-describedby"?: string }) {
   const opts = options as Opt[];
   const cur = opts.find((o) => o.value === value);
   return (
@@ -474,6 +480,8 @@ export function Select({ id, value, onChange, options = [], placeholder, disable
           id={id}
           // #576: named by its Form.Item label (id-label) and then its value, so both are read out.
           aria-labelledby={id ? `${id}-label ${id}-value` : undefined}
+          aria-invalid={status === "error" ? true : undefined}
+          aria-describedby={describedBy}
           type="button"
           disabled={disabled}
           className={cx("rq-select", size === "large" && "rq-select--lg", size === "small" && "rq-select--sm", variant === "borderless" && "rq-select--bare", className)}
