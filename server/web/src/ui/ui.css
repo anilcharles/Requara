@@ -475,6 +475,8 @@ a { color: var(--rq-var); }
 .rq-td-ellipsis div { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .rq-table--sm td { box-sizing: border-box; height: 28px; padding: 0 12px; }
 .rq-tr-click { cursor: pointer; }
+/* type.body line height in table cells (13 / 18, #509) */
+.rq-table td { line-height: 18px; }
 /* A clickable row is a tab stop; the ring sits inside the row so the row background can't hide it. */
 .rq-tr-click:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: -2px; }
 .rq-tr-click:hover td, .rq-table tbody tr:hover td { background: color-mix(in srgb, var(--rq-hover) 60%, transparent); }
