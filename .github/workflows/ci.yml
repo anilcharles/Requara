@@ -4,7 +4,7 @@ name: CI
 #
 # Pull requests run only quick checks (seconds to about a minute):
 #   Secret scan; Server API (Go): gofmt, go vet; Server web UI (React): type-check;
-#   Desktop (macOS): cargo fmt; Dependency vulnerabilities: govulncheck, npm audit.
+#   Desktop (macOS): cargo fmt; Dependency vulnerabilities: govulncheck, npm audit, cargo audit.
 # Pushes to main also build the server's Docker image. The release itself
 # (images, desktop installers, CLI) is built by release.yml.
 #
@@ -114,12 +114,24 @@ jobs:
         with:
           go-version-file: server/api/go.mod
           cache-dependency-path: server/api/go.sum
+      # Tool versions are pinned so a run is repeatable; bump them by hand.
+      # cargo-audit (0.23.0) comes as a prebuilt binary, nothing is compiled.
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-audit@0.23.0
+      # govulncheck (v1.11.0) is built with the Go cache from setup-go above.
       - name: Go (govulncheck)
         working-directory: server/api
-        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
       - name: Web (npm audit)
         working-directory: server/web
         run: npm audit --audit-level=moderate
+      - name: Desktop (cargo audit)
+        working-directory: desktop
+        run: cargo audit
 
   image:
     name: Docker image
