@@ -1042,7 +1042,7 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
                         style={{ textAlign: c.align, whiteSpace: "nowrap", ...(c.ellipsis ? { maxWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } : {}), ...cellProps.style }}
                       >
                         {c.ellipsis ? (
-                          <CutText text={c.tooltip ? c.tooltip(r) : typeof out === "string" ? out : typeof v === "string" ? v : undefined}>{out as ReactNode}</CutText>
+                          <CutText text={c.tooltip ? c.tooltip(r) : typeof out === "string" ? out : undefined}>{out as ReactNode}</CutText>
                         ) : (
                           (out as ReactNode)
                         )}

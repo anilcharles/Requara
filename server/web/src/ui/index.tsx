@@ -291,7 +291,8 @@ export function CutText({ text, children }: { text?: string; children?: ReactNod
   const [cut, setCut] = useState(false);
   // The full text: the given text, or what the cell shows when it is an element (#595 review).
   const [domText, setDomText] = useState("");
-  const full = text ?? domText;
+  // A cell with several text nodes (bold and plain) shows its whole text, whitespace collapsed.
+  const full = text ?? domText.replace(/\s+/g, " ").trim();
   const [open, setOpen] = useState(false); // hover and keyboard focus, as Radix reports them
   const [tapped, setTapped] = useState(false); // a tap on touch screens; Radix does not open on a tap
   const touch = useRef(false);
