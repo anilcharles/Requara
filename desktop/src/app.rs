@@ -1584,7 +1584,22 @@ impl RequaraApp {
             match var("REQUARA_SHOT_OPEN") {
                 // Send once the team request has loaded (see render).
                 Some(id) => self.shot_send = Some(id),
-                None => self.send_active(cx),
+                None => {
+                    self.send_active(cx);
+                    // REQUARA_SHOT_CANCEL_AFTER=<secs>: cancel the send after that long,
+                    // through the same cancel the Send slot uses.
+                    if let Some(secs) =
+                        var("REQUARA_SHOT_CANCEL_AFTER").and_then(|v| v.parse::<u64>().ok())
+                    {
+                        cx.spawn(async move |this, cx| {
+                            cx.background_executor()
+                                .timer(std::time::Duration::from_secs(secs))
+                                .await;
+                            let _ = this.update(cx, |this, cx| this.cancel_active(cx));
+                        })
+                        .detach();
+                    }
+                }
             }
         }
     }
