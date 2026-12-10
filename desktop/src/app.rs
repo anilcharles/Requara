@@ -5057,9 +5057,14 @@ impl RequaraApp {
                             .id("resp-status")
                             .min_w_0()
                             .max_w(px(STATUS_MAX_W))
+                            // Clipped to its width, so a long text can't paint over the tabs.
+                            .overflow_hidden()
                             .child(
                                 status_label(r.status, &r.status_text, &p)
-                                    .font_weight(FontWeight::SEMIBOLD),
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .flex_shrink(1.)
+                                    .min_w_0()
+                                    .max_w_full(),
                             )
                             .tooltip({
                                 let full =
