@@ -391,6 +391,8 @@ pub fn apply_brand(cx: &mut App) {
         c.button_danger = p.err;
         c.button_danger_hover = p.err.opacity(0.85);
         c.button_danger_active = p.err;
+        c.danger_foreground = p.on_accent;
+        c.button_danger_foreground = p.on_accent;
         c.success = p.ok;
         c.success_hover = p.ok;
         c.success_active = p.ok;
