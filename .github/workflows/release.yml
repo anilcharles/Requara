@@ -248,8 +248,8 @@ jobs:
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" requara-cli-checksums.txt --clobber
 
   # ---------- desktop: installers on the release ----------
-  # The desktop matrix. Apple silicon is on macos-14 (also arm64): macos-15 had no
-  # capacity for a hosted job (#734). A run by hand can name one installer with
+  # The desktop matrix. Apple silicon is on macos-latest (arm64): macos-14 is retired
+  # and macos-15 had no capacity (#734, #736). A run by hand can name one installer with
   # `only` to rebuild just that file; a push, or an empty `only`, builds all four.
   desktop-plan:
     needs: release-please
@@ -263,7 +263,7 @@ jobs:
         env:
           ONLY: ${{ inputs.only }}
         run: |
-          all='[{"runner":"macos-14","name":"macOS (Apple silicon)","key":"macos-arm64"},{"runner":"macos-15-intel","name":"macOS (Intel)","key":"macos-intel"},{"runner":"windows-latest","name":"Windows","key":"windows"},{"runner":"ubuntu-22.04","name":"Linux","key":"linux"}]'
+          all='[{"runner":"macos-latest","name":"macOS (Apple silicon)","key":"macos-arm64"},{"runner":"macos-15-intel","name":"macOS (Intel)","key":"macos-intel"},{"runner":"windows-latest","name":"Windows","key":"windows"},{"runner":"ubuntu-22.04","name":"Linux","key":"linux"}]'
           case "$ONLY" in
             "") matrix="$all" ;;
             macos-arm64|macos-intel|windows|linux)
