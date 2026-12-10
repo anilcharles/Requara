@@ -1034,13 +1034,18 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
                       <td
                         key={c.key ?? ci}
                         colSpan={span}
-                        title={c.tooltip ? c.tooltip(r) : undefined}
+                        // An ellipsis cell gets its full text from CutText, not a native title (#595).
+                        title={c.tooltip && !c.ellipsis ? c.tooltip(r) : undefined}
                         {...cellProps}
                         className={cx(c.ellipsis && "rq-td-ellipsis", cellProps.className)}
                         // One line per row (design/layout.md L6): cells don't wrap; the long free-text column ellipsizes.
                         style={{ textAlign: c.align, whiteSpace: "nowrap", ...(c.ellipsis ? { maxWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } : {}), ...cellProps.style }}
                       >
-                        {c.ellipsis && typeof out === "string" ? <CutText text={out} /> : (out as ReactNode)}
+                        {c.ellipsis ? (
+                          <CutText text={c.tooltip ? c.tooltip(r) : typeof out === "string" ? out : typeof v === "string" ? v : undefined}>{out as ReactNode}</CutText>
+                        ) : (
+                          (out as ReactNode)
+                        )}
                       </td>
                     );
                   })}

@@ -286,16 +286,22 @@ export function Tooltip({ content, children, side = "bottom" }: { content: React
  * shows nothing extra. The text is in the DOM once, so screen readers hear it once: the tooltip is not
  * linked with aria-describedby (Radix would add that link while the tooltip is open).
  */
-export function CutText({ text }: { text: string }) {
+export function CutText({ text, children }: { text?: string; children?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const [cut, setCut] = useState(false);
+  // The full text: the given text, or what the cell shows when it is an element (#595 review).
+  const [domText, setDomText] = useState("");
+  const full = text ?? domText;
   const [open, setOpen] = useState(false); // hover and keyboard focus, as Radix reports them
   const [tapped, setTapped] = useState(false); // a tap on touch screens; Radix does not open on a tap
   const touch = useRef(false);
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const check = () => setCut(el.scrollWidth > el.clientWidth);
+    const check = () => {
+      setCut(el.scrollWidth > el.clientWidth);
+      setDomText(el.textContent ?? "");
+    };
     check();
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(check) : null;
     ro?.observe(el);
@@ -304,7 +310,7 @@ export function CutText({ text }: { text: string }) {
       ro?.disconnect();
       window.removeEventListener("resize", check);
     };
-  }, [text]);
+  }, [text, children]);
   // Radix links the trigger to the open tooltip; drop the link so the text is not read twice.
   useLayoutEffect(() => {
     ref.current?.removeAttribute("aria-describedby");
@@ -326,13 +332,13 @@ export function CutText({ text }: { text: string }) {
             if (e.key === "Escape") setTapped(false);
           }}
         >
-          {text}
+          {children ?? text}
         </div>
       </TT.Trigger>
       {cut && (
         <TT.Portal>
           <TT.Content className="rq-tooltip" side="top" sideOffset={6}>
-            {text}
+            {full}
           </TT.Content>
         </TT.Portal>
       )}
