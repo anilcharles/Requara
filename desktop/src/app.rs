@@ -502,6 +502,8 @@ struct Editor {
     cancelled_after: Option<std::time::Duration>,
     /// The Send slot while it is Cancel: Esc cancels when it has the focus.
     cancel_focus: FocusHandle,
+    /// Closes the connection of the send in flight.
+    abort: Option<local::Abort>,
     resp_tab: RespTab,
     saving: bool,
     notice: Option<String>,
@@ -763,6 +765,7 @@ impl Editor {
             sent_at: None,
             cancelled_after: None,
             cancel_focus: cx.focus_handle(),
+            abort: None,
             resp_tab: RespTab::Body,
             saving: false,
             notice: None,
@@ -1742,6 +1745,8 @@ impl RequaraApp {
         let seq = e.send_seq;
         e.sent_at = Some(std::time::Instant::now());
         e.cancelled_after = None;
+        let abort = local::Abort::default();
+        e.abort = Some(abort.clone());
         self.menu = None;
         match e.origin {
             Origin::Local => {
@@ -1771,7 +1776,7 @@ impl RequaraApp {
                 cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_executor()
-                        .spawn(async move { local::send(&filled) })
+                        .spawn(async move { local::send_cancellable(&filled, &abort) })
                         .await;
                     let _ = this.update(cx, |this, cx| {
                         // Cancelled (or superseded) sends write nothing: no history, no console.
@@ -1805,7 +1810,7 @@ impl RequaraApp {
                     .unwrap_or_default();
                 self.fetch(
                     cx,
-                    move |c| c.send(&doc, env.as_deref()),
+                    move |c| c.send_cancellable(&doc, env.as_deref(), &abort),
                     move |this, r| {
                         if !this.send_awaited(&id, seq) {
                             return;
@@ -1834,6 +1839,9 @@ impl RequaraApp {
         };
         if !e.result.is_loading() {
             return;
+        }
+        if let Some(abort) = e.abort.take() {
+            abort.cancel();
         }
         e.cancelled_after = Some(e.sent_at.map(|t| t.elapsed()).unwrap_or_default());
         e.sent_at = None;

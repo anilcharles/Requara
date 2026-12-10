@@ -6148,6 +6148,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "dirs 7.0.0",
+ "futures",
  "gpui-kit",
  "image",
  "jiff",
@@ -6163,6 +6164,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "tokio",
  "url",
 ]
 
