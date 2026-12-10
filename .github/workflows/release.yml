@@ -28,6 +28,11 @@ on:
         description: Existing release to rebuild, e.g. server-v0.1.1 or desktop-v0.1.1
         required: true
         type: string
+      only:
+        description: "Desktop only: rebuild just one installer (macos-arm64, macos-intel, windows, linux); empty builds all four"
+        required: false
+        default: ""
+        type: string
 
 # Least privilege: nothing by default, each job asks for what it needs.
 permissions: {}
@@ -243,19 +248,39 @@ jobs:
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" requara-cli-checksums.txt --clobber
 
   # ---------- desktop: installers on the release ----------
-  desktop:
+  # The desktop matrix. Apple silicon is on macos-14 (also arm64): macos-15 had no
+  # capacity for a hosted job (#734). A run by hand can name one installer with
+  # `only` to rebuild just that file; a push, or an empty `only`, builds all four.
+  desktop-plan:
     needs: release-please
+    if: needs.release-please.outputs.desktop == 'true'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          all='[{"runner":"macos-14","name":"macOS (Apple silicon)","key":"macos-arm64"},{"runner":"macos-15-intel","name":"macOS (Intel)","key":"macos-intel"},{"runner":"windows-latest","name":"Windows","key":"windows"},{"runner":"ubuntu-22.04","name":"Linux","key":"linux"}]'
+          case "$ONLY" in
+            "") matrix="$all" ;;
+            macos-arm64|macos-intel|windows|linux)
+              matrix="$(jq -c --arg k "$ONLY" '[.[] | select(.key == $k)]' <<<"$all")" ;;
+            *) echo "::error::only must be empty, macos-arm64, macos-intel, windows or linux"; exit 1 ;;
+          esac
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: [release-please, desktop-plan]
     if: needs.release-please.outputs.desktop == 'true'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { runner: '"macos-15"', name: macOS (Apple silicon) }
-          - { runner: '"macos-15-intel"', name: macOS (Intel) }
-          - { runner: '"windows-latest"', name: Windows }
-          - { runner: '"ubuntu-22.04"', name: Linux }
+        include: ${{ fromJSON(needs.desktop-plan.outputs.matrix) }}
     name: Desktop · ${{ matrix.name }}
-    runs-on: ${{ fromJSON(matrix.runner) }}
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
     defaults: { run: { working-directory: desktop, shell: bash } }
