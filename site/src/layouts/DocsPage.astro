@@ -1,0 +1,57 @@
+---
+// One Docs topic page (#615): shared side nav with search, the topic, and an "On this page" rail.
+import Site from '../layouts/Site.astro';
+import { topics, SLUGS, NOTES } from '../docs';
+interface Props { slug: string }
+const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
+const all = topics(base);
+const i = all.findIndex(t => t.slug === Astro.props.slug);
+const t = all[i], prev = all[i - 1], next = all[i + 1];
+const url = (s: string) => base + 'docs/' + (s ? s + '/' : '');
+const groups = [...new Set(all.map(x => x.group))];
+const index = JSON.stringify(all.map(x => [url(x.slug), x.text.toLowerCase()]));
+const anchors = JSON.stringify(Object.fromEntries(Object.entries(SLUGS).map(([k, v]) => [k, url(v)])));
+const edit = 'https://github.com/anilcharles/Requara/blob/main/site/src/content/docs.html';
+---
+<Site title={t.nav + ' — Requara Docs'} current="docs">
+<main id="docs">
+  <div class="docs">
+    <div class="g">
+      <aside class="dnav" aria-label="Documentation" tabindex="-1">
+        <input class="dsearch" id="dsearch" type="search" placeholder="Search docs" aria-label="Search docs" autocomplete="off">
+        <button class="dtoggle" id="dtoggle" aria-expanded="false"><span id="dcur">{t.nav}</span><span aria-hidden="true">+</span></button>
+        <nav>
+          {groups.map(g => (<Fragment><h5>{g}</h5>{all.filter(x => x.group === g).map(x => (<a href={url(x.slug)} aria-current={x === t ? 'page' : undefined}>{x.nav}</a>))}</Fragment>))}
+          <p class="dnone" id="dnone" hidden>No pages match.</p>
+          <p class="sr" id="dcount" role="status" aria-live="polite"></p>
+        </nav>
+      </aside>
+      <article class="dmain">
+        <div class="kicker" style="margin-bottom:16px">Docs · {t.group}</div>
+        <h1 class="display" id="top">{t.title.replace(/<[^>]+>/g, '')}</h1>
+        <details class="otp-m">
+          <summary>On this page</summary>
+          <a href="#top">{t.nav}</a>
+          {t.h3.map(h => <a href={'#' + h.id}>{h.text}</a>)}
+          <a href={edit}>Edit this page</a>
+        </details>
+        <Fragment set:html={t.html} />
+        <p class="dsrc">Source: <code>{t.source}</code></p>
+        <nav class="dpn" aria-label="Previous and next">
+          <span>{prev && <a href={url(prev.slug)}>←&nbsp;{prev.nav}</a>}</span>
+          <span>{next && <a href={url(next.slug)}>{next.nav}&nbsp;→</a>}</span>
+        </nav>
+      </article>
+      <aside class="dside otp" aria-label="On this page">
+        <b>On this page</b>
+        <a href="#top">{t.nav}</a>
+        {t.h3.map(h => <a href={'#' + h.id}>{h.text}</a>)}
+        <a class="edit" href={edit}>Edit this page</a>
+        <div class="notes" set:html={NOTES} />
+      </aside>
+    </div>
+  </div>
+  <script type="application/json" id="dindex" set:html={index}></script>
+  <script type="application/json" id="danchors" set:html={anchors}></script>
+</main>
+</Site>
