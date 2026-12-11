@@ -380,6 +380,12 @@ enum Dialog {
     Preferences,
     /// The data folder is closed: the stranded beta data dialog (see `updater`).
     Return,
+    /// Mocks › New mock server (`pages.rs`).
+    NewMock,
+    /// Mocks › a mock server's settings.
+    MockSettings(String),
+    /// Mocks › delete a mock server.
+    DeleteMock(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -389,7 +389,10 @@ impl RequaraApp {
             | Dialog::Example(_)
             | Dialog::Import
             | Dialog::Update
-            | Dialog::Return => {}
+            | Dialog::Return
+            | Dialog::NewMock
+            | Dialog::MockSettings(_)
+            | Dialog::DeleteMock(_) => {}
             Dialog::Preferences => {}
         }
         self.dialog = Some(d);
@@ -397,6 +400,8 @@ impl RequaraApp {
     }
 
     pub(super) fn close_dialog(&mut self, cx: &mut Context<Self>) {
+        self.pages.mock_form = None;
+        self.pages.mock_error = None;
         // An update being installed keeps its dialog until it is done.
         if self.update_dialog_locked() {
             return;
@@ -451,6 +456,8 @@ impl RequaraApp {
                 Dialog::Update => (120., self.render_update_dialog(&p, window, cx)),
                 Dialog::Preferences => (90., self.render_preferences(&p, cx)),
                 Dialog::Return => (140., self.render_return(&p, window, cx)),
+                Dialog::NewMock | Dialog::MockSettings(_) => (90., self.render_mock_form(&p, cx)),
+                Dialog::DeleteMock(id) => (70., self.render_mock_delete(&id, &p, cx)),
             }
         };
         // Every dialog dims per theme, as the web's ui.css: black at 55% dark, 25% light.
