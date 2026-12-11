@@ -6055,8 +6055,8 @@ impl Render for RequaraApp {
             View::Environments => self.render_environments(cx),
             // So does History: signed out, it lists the sends from this computer.
             View::History => self.render_history(cx),
-            _ if !signed_in => self.render_needs_sign_in(cx),
             View::Apis => self.render_apis(cx),
+            _ if !signed_in => self.render_needs_sign_in(cx),
             View::Mocks => self.render_mocks(cx),
             View::Monitors => self.render_monitors(cx),
             View::Design => self.render_design(cx),
