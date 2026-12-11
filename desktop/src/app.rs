@@ -1178,6 +1178,9 @@ pub struct RequaraApp {
     /// Whether the request pane is under 480 px wide, as measured in the last
     /// frame: the timeout setting then stacks under its label (#546).
     pane_narrow: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Whether the response tab row is under 480 px wide, as measured in the last
+    /// frame: the response size text then drops out first (layout.md R21).
+    resp_narrow: std::rc::Rc<std::cell::Cell<bool>>,
     /// The request tabs' scroll position; the selected tab is kept in view (#597).
     tabs_scroll: ScrollHandle,
     /// The tab index last scrolled into view.
@@ -1314,6 +1317,7 @@ impl RequaraApp {
             env_spot: Spot::default(),
             grants_fit: Default::default(),
             pane_narrow: Default::default(),
+            resp_narrow: Default::default(),
             tabs_scroll: ScrollHandle::new(),
             tabs_seen: Default::default(),
             tab_focus: (0..6).map(|_| cx.focus_handle().tab_stop(true)).collect(),
@@ -5471,12 +5475,12 @@ impl RequaraApp {
                             .child(icon(IconName::Clock, 13., p.dim))
                             .child(format!("{} ms", r.duration_ms)),
                     )
-                    .child(
+                    .children((!self.resp_narrow.get()).then(|| {
                         div()
                             .flex_none()
                             .text_color(p.dim)
-                            .child(bytes(r.size_bytes)),
-                    )
+                            .child(bytes(r.size_bytes))
+                    }))
                     .child(
                         icon_btn("copy-response", IconName::Copy, 21., &p)
                             .flex_none()
@@ -5588,9 +5592,11 @@ impl RequaraApp {
                 d.child(tab_fade(false, p.canvas))
             });
         let tabs = h_flex()
+            .relative()
             .w_full()
             .min_w_0()
             .items_center()
+            .child(Self::measure_pane(&self.resp_narrow))
             .child(strip)
             .child(
                 h_flex()
