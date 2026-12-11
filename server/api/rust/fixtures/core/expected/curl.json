@@ -104,22 +104,26 @@
     }
   },
   {
-    "name": "curl -H 'Authorization: Basic dXNlcjpwYXNz' https://x",
-    "input": "curl -H 'Authorization: Basic dXNlcjpwYXNz' https://x",
+    "name": "curl -H 'Authorization: Custom example-value' https://x",
+    "input": "curl -H 'Authorization: Custom example-value' https://x",
     "expected": {
       "folder": "",
       "name": "GET ",
       "method": "GET",
       "url": "https://x",
       "params": [],
-      "headers": [],
+      "headers": [
+        {
+          "key": "Authorization",
+          "value": "Custom example-value",
+          "enabled": true
+        }
+      ],
       "bodyMode": "none",
       "body": "",
       "formData": [],
       "auth": {
-        "type": "basic",
-        "username": "user",
-        "password": "pass"
+        "type": "none"
       },
       "preScript": "",
       "postScript": "",

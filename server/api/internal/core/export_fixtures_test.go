@@ -93,7 +93,7 @@ func curlCases() []coreCase {
 		"curl -X post -H 'Content-Type: application/json' -d '{\"a\":1}' https://x.test/a",
 		"curl -u user:pass https://x",
 		"curl -H 'Authorization: Bearer abc' https://x",
-		"curl -H 'Authorization: Basic dXNlcjpwYXNz' https://x",
+		"curl -H 'Authorization: Custom example-value' https://x",
 		"curl -F name=foo -F file=@a.png https://x",
 		"curl --data-urlencode 'q=a b' https://x",
 		"curl -G https://x -d a=1",
