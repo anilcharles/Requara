@@ -30,7 +30,10 @@ PARITY = REPO / "server/api/rust/parity"
 
 # Stands in for every path parameter and wildcard of a route.
 SAMPLE = "parity-sample"
-KEEP_HEADERS = ["content-type", "cache-control", "x-content-type-options", "location"]
+KEEP_HEADERS = [
+    "content-type", "cache-control", "x-content-type-options", "location",
+    "accept-ranges", "content-range", "content-encoding", "vary",
+]
 UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?")
 
