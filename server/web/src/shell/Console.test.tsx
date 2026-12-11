@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { TooltipProvider } from "../ui";
 import ConsoleDock from "./Console";
@@ -40,11 +40,15 @@ describe("Esc closes the console", () => {
     expect(document.activeElement).toBe(bar());
   });
 
-  it("does not close while the search field has a value (Esc is for the field)", () => {
+  it("clears a search field that has text first, and closes on the next Esc", () => {
     renderDock();
     fireEvent.change(search(), { target: { value: "users" } });
     fireEvent.keyDown(search(), { key: "Escape" });
+    expect(search().value).toBe("");
     expect(bar().getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(search(), { key: "Escape" });
+    expect(bar().getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(bar());
   });
 
   it("does nothing when the console is already closed", () => {
@@ -52,5 +56,23 @@ describe("Esc closes the console", () => {
     renderDock();
     fireEvent.keyDown(bar(), { key: "Escape" });
     expect(bar().getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+describe("the console opens and closes from the ⋯ menu and ⌥⌘C, in step with the bar", () => {
+  it("the More menu event (requara:console) toggles the console and aria-expanded", () => {
+    renderDock();
+    act(() => window.dispatchEvent(new Event("requara:console")));
+    expect(bar().getAttribute("aria-expanded")).toBe("false");
+    act(() => window.dispatchEvent(new Event("requara:console")));
+    expect(bar().getAttribute("aria-expanded")).toBe("true");
+  });
+
+  it("⌥⌘C toggles the console and aria-expanded", () => {
+    renderDock();
+    fireEvent.keyDown(window, { code: "KeyC", metaKey: true, altKey: true });
+    expect(bar().getAttribute("aria-expanded")).toBe("false");
+    fireEvent.keyDown(window, { code: "KeyC", metaKey: true, altKey: true });
+    expect(bar().getAttribute("aria-expanded")).toBe("true");
   });
 });

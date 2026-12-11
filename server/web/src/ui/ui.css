@@ -777,3 +777,11 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
    accent text token, since #3d8bff on the light chip is under 4.5:1 for text (#1d4ed8 passes). */
 .rq-console-toggle[aria-expanded="true"] { color: var(--rq-accent); }
 [data-theme="light"] .rq-console-toggle[aria-expanded="true"] { color: var(--rq-accent-text); }
+
+/* Console toolbar count (Console.tsx): the full count from 1440 px (the toolbar's content is 1184 px there, so the
+   switch is at 1183 px); narrower, the short form "N requests". Never cut mid-word. */
+.rq-console-count-short { display: none; }
+@container (max-width: 1183px) {
+  .rq-console-count-full { display: none; }
+  .rq-console-count-short { display: inline; }
+}

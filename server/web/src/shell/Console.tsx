@@ -123,13 +123,15 @@ export default function ConsoleDock() {
     window.addEventListener("mouseup", up);
   };
 
-  // Esc closes the console when focus is inside it and returns focus to the bar button. A text field
-  // that still has a value keeps Esc for itself (the search field clears on Esc).
+  // Esc, with focus inside the console: a search field with text is cleared first; otherwise Esc closes the
+  // console and returns focus to the bar button.
   const onDockKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "Escape" || !open) return;
-    const t = e.target;
-    if (t instanceof HTMLInputElement && t.value !== "") return;
     e.preventDefault();
+    if (e.target instanceof HTMLInputElement && e.target.value !== "") {
+      setQ("");
+      return;
+    }
     setOpen(false);
     barButton.current?.focus();
   };
@@ -143,8 +145,8 @@ export default function ConsoleDock() {
       {open && (
         <div style={{ height, display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div onMouseDown={startDrag} style={{ height: 5, marginTop: -3, cursor: "row-resize", flexShrink: 0 }} />
-          <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 12px 6px", flexShrink: 0 }}>
-            <Typography.Text strong style={{ marginRight: 8 }}>
+          <div className="rq-console-toolbar" style={{ display: "flex", alignItems: "center", gap: 8, padding: "0 12px 6px", flexShrink: 0, containerType: "inline-size" }}>
+            <Typography.Text strong style={{ marginRight: 8, flexShrink: 0 }}>
               Console
             </Typography.Text>
             <Input
@@ -154,12 +156,14 @@ export default function ConsoleDock() {
               placeholder="Search URLs, status codes and logs"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              style={{ width: 280 }}
+              // Narrow windows: the count switches to its short form (ui.css), then the search field shrinks to 160 px at most.
+              style={{ flex: "0 1 280px", minWidth: 160 }}
             />
             <Segmented
               size="small"
               value={filter}
               onChange={(v) => setFilter(v as Filter)}
+              style={{ flexShrink: 0 }}
               options={[
                 { value: "all", label: "All" },
                 { value: "network", label: "Network" },
@@ -168,14 +172,18 @@ export default function ConsoleDock() {
               ]}
             />
             <div style={{ flex: 1 }} />
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {entries.length} {entries.length === 1 ? "request" : "requests"} this session
-            </Typography.Text>
+            {/* The full count from 1440 px; below that (a container query in ui.css) the short form, never cut mid-word. */}
+            <Tooltip title={`${entries.length} ${entries.length === 1 ? "request" : "requests"} this session`}>
+              <Typography.Text type="secondary" style={{ fontSize: 12, flexShrink: 0, whiteSpace: "nowrap" }}>
+                <span className="rq-console-count-full">{entries.length} {entries.length === 1 ? "request" : "requests"} this session</span>
+                <span className="rq-console-count-short">{entries.length} {entries.length === 1 ? "request" : "requests"}</span>
+              </Typography.Text>
+            </Tooltip>
             <Tooltip title="Clear console">
-              <Button size="small" type="text" icon={<ClearOutlined />} aria-label="Clear console" onClick={() => (clearConsole(), setExpanded(new Set()), setSeen(0))} />
+              <Button size="small" type="text" icon={<ClearOutlined />} aria-label="Clear console" style={{ flexShrink: 0 }} onClick={() => (clearConsole(), setExpanded(new Set()), setSeen(0))} />
             </Tooltip>
             <Tooltip title="Close (⌥⌘C)">
-              <Button size="small" type="text" icon={<CloseOutlined />} aria-label="Close console" onClick={() => setOpen(false)} />
+              <Button size="small" type="text" icon={<CloseOutlined />} aria-label="Close console" style={{ flexShrink: 0 }} onClick={() => setOpen(false)} />
             </Tooltip>
           </div>
           <div
