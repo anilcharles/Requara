@@ -109,7 +109,7 @@ pub async fn oauth2_token(
         "" | "manual" => Ok(substitute(&a.token, vars)),
         "authorization_code" => {
             let tok = substitute(&a.token, vars);
-            let fresh = a.expires_at == 0 || now < a.expires_at - 30;
+            let fresh = a.expires_at == 0 || now < a.expires_at.saturating_sub(30);
             if !tok.is_empty() && fresh {
                 return Ok(tok);
             }
@@ -193,9 +193,9 @@ async fn cached_token(
     }
     let ts = request_token(client, a, vars, f, now).await?;
     let expires = if ts.expires_at > 0 {
-        ts.expires_at - 30
+        ts.expires_at.saturating_sub(30)
     } else {
-        now + 300 - 30
+        now.saturating_add(300 - 30)
     };
     TOKEN_CACHE
         .lock()
@@ -309,11 +309,18 @@ pub async fn request_token(
         .map(|r| String::from_utf8_lossy(r.as_bytes()).into_owned())
         .unwrap_or_else(|| status.canonical_reason().unwrap_or("").to_string());
     let status_line = format!("{} {reason}", status.as_u16());
-    let body = resp
-        .bytes()
-        .await
-        .map_err(|e| format!("OAuth 2.0 token request failed: {e}"))?;
-    let body = &body[..body.len().min(1 << 20)];
+    // Read in chunks and stop at the 1 MB Go reads; a body that fails partway
+    // keeps the bytes that arrived, as Go parses what it got.
+    let mut resp = resp;
+    let mut body: Vec<u8> = Vec::new();
+    while body.len() < (1 << 20) {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => body.extend_from_slice(&chunk),
+            Ok(None) | Err(_) => break,
+        }
+    }
+    body.truncate(1 << 20);
+    let body = &body[..];
 
     let (mut tok, mut jerr) = read_token_fields(body);
     if jerr && status.as_u16() < 400 {
@@ -353,7 +360,7 @@ pub async fn request_token(
         expires_at: 0,
     };
     if tok.expires_in > 0 {
-        ts.expires_at = now + tok.expires_in;
+        ts.expires_at = now.saturating_add(tok.expires_in);
     }
     Ok(ts)
 }
@@ -1274,3 +1281,14 @@ fn split_params(s: &str) -> Vec<String> {
 #[cfg(test)]
 #[path = "auth_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod float_tests {
+    /// Go reads a payload number to the nearest float64 and signs its shortest
+    /// form; serde_json needs float_roundtrip to read the same value.
+    #[test]
+    fn long_decimals_read_to_the_nearest_float_as_go_does() {
+        let v: serde_json::Value = serde_json::from_str(r#"{"x":10.10684250284138794}"#).unwrap();
+        assert_eq!(v["x"].as_f64(), Some(10.106842502841388));
+    }
+}
