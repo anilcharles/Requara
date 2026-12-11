@@ -46,11 +46,6 @@ if [ "${1:-}" = "--running" ]; then
   running_copies "$app/Contents/MacOS/requara"
   exit 0
 fi
-for pid in $(running_copies "$app/Contents/MacOS/requara"); do
-  kill "$pid" 2>/dev/null || true
-done
-sleep 1
-
 cd "$here"
 
 # The app's version is the crate's (release-please keeps it in Cargo.toml).
@@ -67,8 +62,20 @@ if [ -z "$identity" ]; then
   identity="$(security find-identity -v -p codesigning 2>/dev/null | awk '/Apple Development/ {print $2; exit}')"
 fi
 
-# Build the bundle: keep the Info.plist of an existing install, except for its
-# version, which is set to the crate's on every run.
+# The bundle is built in a folder of its own and swapped in at the end (below).
+# Writing into the installed bundle in place rewrites the pages of a copy that
+# is still running from it, and the kernel kills that copy (Invalid Page,
+# #747). A rename swaps whole folders instead, so a running copy keeps the old
+# files. Nothing is copied into the installed bundle before the swap.
+final_app="$app"
+staging="$app_dir/.Requara.staging.$$.app"
+trap 'rm -rf "$staging"' EXIT
+rm -rf "$staging"
+mkdir -p "$staging/Contents"
+# Keep the Info.plist of an existing install, except for its version, which is
+# set to the crate's on every run.
+[ -f "$final_app/Contents/Info.plist" ] && cp "$final_app/Contents/Info.plist" "$staging/Contents/Info.plist"
+app="$staging"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp target/release/requara "$app/Contents/MacOS/requara"
 if [ ! -f "$app/Contents/Info.plist" ]; then
@@ -109,3 +116,17 @@ else
 fi
 codesign --verify --deep --strict "$app"
 codesign -dv "$app" 2>&1 | grep -E "Authority|TeamIdentifier|Signature" || true
+
+# Quit the copies still running from the installed app, then swap the new
+# bundle in. The old folder is removed only after the new one is in place.
+for pid in $(running_copies "$final_app/Contents/MacOS/requara"); do
+  kill "$pid" 2>/dev/null || true
+done
+sleep 1
+rm -rf "$final_app.old"
+[ -e "$final_app" ] && mv "$final_app" "$final_app.old"
+mv "$staging" "$final_app"
+rm -rf "$final_app.old"
+trap - EXIT
+codesign --verify --deep --strict "$final_app"
+echo "installed $final_app"
