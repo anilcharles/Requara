@@ -179,8 +179,13 @@ pub struct Pal {
 app_global!(DARK_MODE: std::sync::atomic::AtomicBool = true);
 
 /// The raw tokens of the current theme.
+/// Whether the app is in dark mode (the flag `tok()` reads).
+pub fn is_dark() -> bool {
+    with_global!(DARK_MODE, |d| d.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 pub fn tok() -> &'static Tokens {
-    if with_global!(DARK_MODE, |d| d.load(std::sync::atomic::Ordering::Relaxed)) {
+    if is_dark() {
         &tokens::DARK
     } else {
         &tokens::LIGHT
@@ -553,6 +558,126 @@ pub fn pill_tab(
                 .text_color(p.mute)
                 .child(c)
         }))
+}
+
+/// The web's `Segmented` box (`.rq-segmented`): padding 2, radius 8, the
+/// raise fill and a 1 px `--rq-line` edge. Its pills are [`seg_tab`]s.
+pub fn seg_group(p: &Pal) -> Div {
+    h_flex()
+        .flex_none()
+        .p(px(2.))
+        .gap(px(4.))
+        .rounded(px(8.))
+        .bg(p.raise)
+        .border_1()
+        .border_color(p.line)
+}
+
+/// A pill in a [`seg_group`] on the canvas (`.rq-tabs--sm .rq-tab` as
+/// measured in the web, 26 high in the 32 px box): padding 0 10, radius 8,
+/// 13 px. Selected is `--rq-sel-surf`, weight 700 and a 1 px
+/// `--rq-control-line` ring; the rest are dim, weight 500, with the canvas
+/// hover. `count` follows the label in 12 px muted text.
+pub fn seg_tab(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    count: Option<String>,
+    selected: bool,
+    p: &Pal,
+) -> Stateful<Div> {
+    let (hover, text) = (p.hover, p.text);
+    h_flex()
+        .id(id)
+        .flex_none()
+        .h(px(26.))
+        .px(px(10.))
+        .gap(px(3.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(if selected {
+            p.control_line
+        } else {
+            transparent_black()
+        })
+        .text_size(fs())
+        .font_weight(if selected {
+            FontWeight::BOLD
+        } else {
+            FontWeight::MEDIUM
+        })
+        .text_color(if selected { p.text } else { p.dim })
+        .when(selected, |d| d.bg(p.sel))
+        .when(!selected, |d| {
+            d.cursor_pointer()
+                .hover(move |d| d.bg(hover).text_color(text))
+        })
+        .child(label.into())
+        .children(count.map(|c| {
+            div()
+                .text_size(fs_sm())
+                .font_weight(FontWeight::NORMAL)
+                .text_color(p.mute)
+                .child(c)
+        }))
+}
+
+/// A choice in a full-width two-way switch inside a dialog (the web's
+/// `Radio.Button` in a `.rq-segmented`): 24 high, 12 px, padding 0 12,
+/// radius 8, sharing the row. Selected is the hover fill with a 1 px
+/// `--rq-line2` ring and weight 600.
+pub fn seg_radio(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    selected: bool,
+    p: &Pal,
+) -> Stateful<Div> {
+    let (hover, text) = (p.state_hover, p.text);
+    h_flex()
+        .id(id)
+        .flex_1()
+        .min_w_0()
+        .justify_center()
+        .h(px(24.))
+        .px(px(12.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(if selected {
+            p.line2
+        } else {
+            transparent_black()
+        })
+        .text_size(fs_sm())
+        .font_weight(if selected {
+            FontWeight::SEMIBOLD
+        } else {
+            FontWeight::MEDIUM
+        })
+        .text_color(if selected { p.text } else { p.dim })
+        .when(selected, |d| d.bg(p.hover))
+        .when(!selected, |d| {
+            d.cursor_pointer()
+                .hover(move |d| d.bg(hover).text_color(text))
+        })
+        .child(label.into())
+}
+
+/// A form label above its field (`.rq-form-label` in the web's dialogs):
+/// 12.5 px, dim.
+pub fn field_label(text: impl Into<SharedString>, p: &Pal) -> Div {
+    div()
+        .text_size(px(12.5))
+        .text_color(p.dim)
+        .child(text.into())
+}
+
+/// A grey loading bar (`.skel` in the proposal): 10 high, radius 4, the
+/// `--rq-select` fill.
+pub fn skel(width: Length) -> Div {
+    div()
+        .h(px(10.))
+        .w(width)
+        .rounded(px(4.))
+        .bg(rgb(tok().select))
 }
 
 /// A request or response sub-tab (design: padding 5px 10px, radius 8, the
