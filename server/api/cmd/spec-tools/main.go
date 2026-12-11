@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
 
@@ -36,12 +37,15 @@ func main() {
 }
 
 func run(args []string, stdin io.Reader, stdout io.Writer) error {
-	if len(args) != 1 || (args[0] != "lint" && args[0] != "diff") {
-		return errors.New("usage: spec-tools lint|diff, reading stdin and writing JSON to stdout")
+	if len(args) != 1 || !knownCommand(args[0]) {
+		return errors.New("usage: spec-tools lint|diff|saml-authn|saml-finish|saml-metadata, reading stdin and writing to stdout")
 	}
 	in, err := io.ReadAll(stdin)
 	if err != nil {
 		return fmt.Errorf("read input: %w", err)
+	}
+	if strings.HasPrefix(args[0], "saml-") {
+		return runSAML(args[0], in, stdout)
 	}
 	if args[0] == "lint" {
 		return writeJSON(stdout, spec.Lint(in))
@@ -60,6 +64,14 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 type diffInput struct {
 	Published json.RawMessage `json:"published"`
 	Draft     json.RawMessage `json:"draft"`
+}
+
+func knownCommand(c string) bool {
+	switch c {
+	case "lint", "diff", "saml-authn", "saml-finish", "saml-metadata":
+		return true
+	}
+	return false
 }
 
 func decodeDiffInput(in []byte) (*openapi3.T, *openapi3.T, error) {
