@@ -451,9 +451,10 @@ struct KvRow {
     enabled: bool,
 }
 
-/// The narrowest the response status gets; below the text's full width it is cut
-/// with an ellipsis.
+/// The response status is at least this wide and at most STATUS_MAX_W; a longer
+/// text is cut with an ellipsis, as the web does ("500 Inte…" at 1180 px).
 const STATUS_MIN_W: f32 = 72.;
+const STATUS_MAX_W: f32 = 80.;
 
 /// A response from a local send or from the organization's server.
 struct Resp {
@@ -5452,6 +5453,7 @@ impl RequaraApp {
                             // (never less than STATUS_MIN_W) and cuts its text.
                             .flex_1()
                             .min_w(px(STATUS_MIN_W))
+                            .max_w(px(STATUS_MAX_W))
                             // Clipped to its width, so a long text can't paint over the tabs.
                             .overflow_hidden()
                             .child(
