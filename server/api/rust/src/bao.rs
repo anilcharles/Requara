@@ -122,10 +122,109 @@ struct KvOuter {
     data: HashMap<String, serde_json::Value>,
 }
 
+/// The Go client's environment lookup (openbao api ReadBaoVariable): BAO_<x>
+/// when it is set, even to "", else VAULT_<x>. "" counts as unset.
+fn bao_var(env: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<String> {
+    let v = match env(name) {
+        Some(v) => v,
+        None => env(&name.replacen("BAO_", "VAULT_", 1))?,
+    };
+    (!v.is_empty()).then_some(v)
+}
+
+/// Go's strconv.ParseBool.
+fn parse_bool(v: &str) -> Option<bool> {
+    match v {
+        "1" | "t" | "T" | "TRUE" | "true" | "True" => Some(true),
+        "0" | "f" | "F" | "FALSE" | "false" | "False" => Some(false),
+        _ => None,
+    }
+}
+
+/// BAO_CLIENT_TIMEOUT as parseutil.ParseDurationSecond reads it: a bare number
+/// is seconds, else a number with an s, m or h unit.
+fn parse_timeout(v: &str) -> Option<std::time::Duration> {
+    let v = v.trim();
+    let (num, mult) = match v.char_indices().last()? {
+        (i, 's') => (&v[..i], 1),
+        (i, 'm') => (&v[..i], 60),
+        (i, 'h') => (&v[..i], 3600),
+        _ => (v, 1),
+    };
+    let n: u64 = num.parse().ok()?;
+    Some(std::time::Duration::from_secs(n * mult))
+}
+
+/// Settings the Go client (openbao api DefaultConfig) reads that change how it
+/// connects, and that the Rust server does not implement yet: refused at start-up
+/// rather than ignored.
+const UNSUPPORTED: &[&str] = &[
+    "BAO_CAPATH",
+    "BAO_CLIENT_CERT",
+    "BAO_CLIENT_CERT_BYTES",
+    "BAO_CLIENT_KEY",
+    "BAO_CLIENT_KEY_BYTES",
+    "BAO_TLS_SERVER_NAME",
+    "BAO_SRV_LOOKUP",
+    "BAO_AGENT_ADDR",
+    "BAO_PROXY_ADDR",
+    "BAO_HTTP_PROXY",
+];
+
+/// The HTTP client for OpenBao, set up as the Go client sets itself up from the
+/// environment: a 60 s timeout (BAO_CLIENT_TIMEOUT), the system's trusted
+/// certificates or only those of BAO_CACERT / BAO_CACERT_BYTES, BAO_SKIP_VERIFY,
+/// and BAO_NAMESPACE. The VAULT_ names are read too, as in Go.
+fn http_client(env: &dyn Fn(&str) -> Option<String>) -> Result<reqwest::Client> {
+    if let Some(name) = UNSUPPORTED.iter().find(|n| bao_var(env, n).is_some()) {
+        bail!("{name} is not supported by the Rust server yet; unset it or use the Go server");
+    }
+    let mut b = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60));
+    if let Some(v) = bao_var(env, "BAO_CLIENT_TIMEOUT") {
+        b = b.timeout(parse_timeout(&v).context("could not parse \"BAO_CLIENT_TIMEOUT\"")?);
+    }
+    let pem = match (bao_var(env, "BAO_CACERT"), bao_var(env, "BAO_CACERT_BYTES")) {
+        (Some(path), _) => Some((
+            "BAO_CACERT",
+            std::fs::read(&path).with_context(|| format!("BAO_CACERT {path}"))?,
+        )),
+        (None, Some(bytes)) => Some(("BAO_CACERT_BYTES", bytes.into_bytes())),
+        (None, None) => None,
+    };
+    if let Some((name, pem)) = pem {
+        // As in Go, a CA file replaces the system's certificates.
+        let certs = reqwest::Certificate::from_pem_bundle(&pem)
+            .with_context(|| format!("{name}: not PEM"))?;
+        if certs.is_empty() {
+            bail!("{name}: no certificates found");
+        }
+        b = b.tls_built_in_root_certs(false);
+        for c in certs {
+            b = b.add_root_certificate(c);
+        }
+    }
+    let skip_verify = bao_var(env, "BAO_SKIP_VERIFY")
+        .map(|v| parse_bool(&v).context("could not parse BAO_SKIP_VERIFY"))
+        .transpose()?;
+    if skip_verify == Some(true) {
+        b = b.danger_accept_invalid_certs(true);
+    }
+    if let Some(ns) = bao_var(env, "BAO_NAMESPACE") {
+        let mut h = reqwest::header::HeaderMap::new();
+        h.insert(
+            "X-Vault-Namespace",
+            ns.parse()
+                .context("BAO_NAMESPACE: not a valid header value")?,
+        );
+        b = b.default_headers(h);
+    }
+    b.build().context("openbao http client")
+}
+
 impl Client {
     /// Signs in with AppRole (auth/approle/login).
     pub async fn login(addr: &str, role_id: &str, secret_id: &str) -> Result<Client> {
-        let http = reqwest::Client::new();
+        let http = http_client(&|n| std::env::var(n).ok())?;
         let addr = addr.trim_end_matches('/').to_string();
         let resp = http
             .post(format!("{addr}/v1/auth/approle/login"))
@@ -176,5 +275,72 @@ impl Client {
                 (k, text)
             })
             .collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let map: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        move |n| map.get(n).cloned()
+    }
+
+    #[test]
+    fn bao_names_win_over_vault_names_as_in_go() {
+        let e = env(&[("VAULT_NAMESPACE", "v"), ("BAO_SKIP_VERIFY", "")]);
+        assert_eq!(bao_var(&e, "BAO_NAMESPACE").as_deref(), Some("v"));
+        let e = env(&[("VAULT_NAMESPACE", "v"), ("BAO_NAMESPACE", "b")]);
+        assert_eq!(bao_var(&e, "BAO_NAMESPACE").as_deref(), Some("b"));
+        // An empty BAO_ value hides the VAULT_ one and counts as unset.
+        let e = env(&[("VAULT_NAMESPACE", "v"), ("BAO_NAMESPACE", "")]);
+        assert_eq!(bao_var(&e, "BAO_NAMESPACE"), None);
+    }
+
+    #[test]
+    fn values_parse_as_in_go() {
+        assert_eq!(parse_bool("True"), Some(true));
+        assert_eq!(parse_bool("0"), Some(false));
+        assert_eq!(parse_bool("yes"), None);
+        assert_eq!(
+            parse_timeout("30"),
+            Some(std::time::Duration::from_secs(30))
+        );
+        assert_eq!(
+            parse_timeout("2m"),
+            Some(std::time::Duration::from_secs(120))
+        );
+        assert_eq!(parse_timeout("soon"), None);
+    }
+
+    #[test]
+    fn the_client_is_built_from_the_environment() {
+        assert!(http_client(&env(&[])).is_ok());
+        assert!(
+            http_client(&env(&[
+                ("BAO_SKIP_VERIFY", "true"),
+                ("BAO_NAMESPACE", "team"),
+                ("BAO_CLIENT_TIMEOUT", "5"),
+            ]))
+            .is_ok()
+        );
+        for bad in [
+            ("BAO_SKIP_VERIFY", "maybe"),
+            ("BAO_CLIENT_TIMEOUT", "soon"),
+            ("BAO_CACERT", "/nonexistent/ca.pem"),
+            ("BAO_CACERT_BYTES", "not a certificate"),
+            ("BAO_CLIENT_CERT", "/x.pem"),
+            ("VAULT_CAPATH", "/etc/ssl"),
+        ] {
+            let err = http_client(&env(&[bad])).unwrap_err();
+            assert!(
+                format!("{err:#}").contains(&bad.0.replace("VAULT_", "BAO_")),
+                "{bad:?}: {err:#}"
+            );
+        }
     }
 }

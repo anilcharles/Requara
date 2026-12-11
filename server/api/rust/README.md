@@ -24,8 +24,10 @@ a 404 until its phase lands. The Go server is unchanged and still serves everyth
 - **Parity harness**: `dev/scripts/route_diff.py` sends each claimed route to both servers and
   compares status, headers that matter, Set-Cookie names and body (IDs and timestamps normalised).
   Unclaimed routes are reported as `missing`.
-- **Strangler proxy (dev only)**: `dev/scripts/strangler_proxy.py` sends a route to Rust when
-  `parity/claims.json` lists it, and everything else to Go.
+- **Strangler proxy (dev only)**: `dev/scripts/strangler_proxy.py` matches each request to its
+  pattern in `parity/routes.json` the way chi does (fixed segment before `{param}` before `*`) and
+  sends it to Rust when `parity/claims.json` lists that method and pattern; everything else goes
+  to Go. Claims are route patterns, e.g. `{"method": "GET", "path": "/api/requests/{id}"}`.
 - **Browser core and CLI/agent**: stay Go (`cmd/requara-wasm`, `cmd/requara-cli`, `cmd/requara-agent`)
   until their phase (#789).
 
@@ -97,6 +99,14 @@ The Rust server reads the same environment variables as the Go server, with the 
 `REQUARA_BACKUP_METHOD`, `REQUARA_BACKUP_DIR`, `REQUARA_BACKUP_KEEP`, and the OpenBao settings
 `BAO_ADDR`, `BAO_ROLE_ID` / `BAO_ROLE_ID_FILE`, `BAO_SECRET_ID` / `BAO_SECRET_ID_FILE`.
 
+The OpenBao client is set up as the Go client is (`VAULT_` names read too): a 60 s timeout
+(`BAO_CLIENT_TIMEOUT`), the system's trusted certificates or only those in `BAO_CACERT` /
+`BAO_CACERT_BYTES`, `BAO_SKIP_VERIFY` and `BAO_NAMESPACE`. These are refused at start-up until
+ported: `BAO_CAPATH`, `BAO_CLIENT_CERT(_BYTES)`, `BAO_CLIENT_KEY(_BYTES)`, `BAO_TLS_SERVER_NAME`,
+`BAO_SRV_LOOKUP`, `BAO_AGENT_ADDR`, `BAO_PROXY_ADDR`, `BAO_HTTP_PROXY`. Not read (no effect on
+whether it connects): `BAO_MAX_RETRIES` (Go retries a failed call twice; Rust doesn't),
+`BAO_RATE_LIMIT`, `BAO_WRAP_TTL`, `BAO_MFA`, `BAO_DISABLE_REDIRECTS`.
+
 From OpenBao it reads `secret/requara/<env>/postgres` (`url`). Not yet read, because the routes
 that use them are not ported: `s3`, `smtp`, `session`, `admins`, the sign-in providers, and the
 backup keys for `s3` and `sftp`.
@@ -110,3 +120,6 @@ backup keys for `s3` and `sftp`.
 - `REQUARA_BACKUP_METHOD=s3` and `sftp` are refused by the Rust server.
 - Listening: `:8080` binds IPv4 (`0.0.0.0`) only, not IPv6 as Go does.
 - OpenBao tokens are not renewed: the server reads its secrets once at start-up.
+- The database setting must be a `postgres://` URL. Go's pgx also reads a libpq `key=value`
+  string; the Rust server refuses one at start-up with a message saying so.
+- Routes follow chi, not axum, for methods: `HEAD` on a GET route is chi's 405 (`Allow: GET`).

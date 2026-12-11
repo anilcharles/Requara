@@ -235,3 +235,48 @@ async fn a_missing_older_migration_stops_it_as_goose_does() {
     );
     drop_db(&name).await;
 }
+
+#[tokio::test]
+async fn the_version_table_is_found_on_the_search_path_not_only_in_public() {
+    let Some((url, name)) = fresh_db("schema").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    // The database's own schema comes first, as with a "$user" schema.
+    let mut conn = PgConnection::connect(&url).await.unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE SCHEMA app; ALTER DATABASE \"{name}\" SET search_path = app, public"
+    )))
+    .execute(&mut conn)
+    .await
+    .unwrap();
+    let _ = conn.close().await;
+
+    migrate_to(&url, 5).await;
+    let mut conn = PgConnection::connect(&url).await.unwrap();
+    let schema: String = sqlx::query_scalar(
+        "SELECT table_schema::text FROM information_schema.tables WHERE table_name = 'goose_db_version'",
+    )
+    .fetch_one(&mut conn)
+    .await
+    .unwrap();
+    assert_eq!(schema, "app");
+    assert_eq!(migrate::schema_version(&mut conn).await.unwrap(), Some(5));
+    let _ = conn.close().await;
+
+    // The older schema is seen (and backed up), and a second start changes nothing.
+    let stub = Stub {
+        fail: false,
+        calls: Default::default(),
+    };
+    db::start(&url, Some(&stub)).await.unwrap().close().await;
+    assert_eq!(stub.calls.lock().unwrap().len(), 1);
+    db::start(&url, Some(&stub)).await.unwrap().close().await;
+    assert_eq!(
+        stub.calls.lock().unwrap().len(),
+        1,
+        "current schema: no backup"
+    );
+    assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6]);
+    drop_db(&name).await;
+}

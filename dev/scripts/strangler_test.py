@@ -31,13 +31,37 @@ class RouteDiff(unittest.TestCase):
 
 
 class Strangler(unittest.TestCase):
-    CLAIMED = {("GET", "/healthz")}
+    ROUTES = {
+        ("GET", "/healthz"),
+        ("GET", "/api/me"),
+        ("GET", "/api/requests/{id}"),
+        ("GET", "/api/requests/export"),
+        ("POST", "/api/requests/{id}/send"),
+        ("GET", "/mock/{slug}/*"),
+    }
+    CLAIMED = {("GET", "/healthz"), ("GET", "/api/requests/{id}"), ("GET", "/mock/{slug}/*")}
+
+    def choose(self, method, path):
+        return strangler_proxy.choose(method, path, self.CLAIMED, self.ROUTES)
 
     def test_claimed_routes_go_to_rust_and_the_rest_to_go(self):
-        self.assertEqual(strangler_proxy.choose("GET", "/healthz", self.CLAIMED), "rust")
-        self.assertEqual(strangler_proxy.choose("GET", "/healthz?x=1", self.CLAIMED), "rust")
-        self.assertEqual(strangler_proxy.choose("POST", "/healthz", self.CLAIMED), "go", "claims are by method")
-        self.assertEqual(strangler_proxy.choose("GET", "/api/me", self.CLAIMED), "go")
+        self.assertEqual(self.choose("GET", "/healthz"), "rust")
+        self.assertEqual(self.choose("GET", "/healthz?x=1"), "rust")
+        self.assertEqual(self.choose("POST", "/healthz"), "go", "claims are by method")
+        self.assertEqual(self.choose("HEAD", "/healthz"), "go")
+        self.assertEqual(self.choose("GET", "/api/me"), "go")
+        self.assertEqual(self.choose("GET", "/nowhere"), "go")
+
+    def test_claims_are_route_patterns(self):
+        self.assertEqual(self.choose("GET", "/api/requests/6f1c2a4e-2b7d-4c1a-9e0f-1a2b3c4d5e6f"), "rust")
+        self.assertEqual(self.choose("GET", "/api/requests/abc?x=1"), "rust")
+        self.assertEqual(self.choose("GET", "/api/requests/export"), "go", "a fixed segment wins over {id}, as in chi")
+        self.assertEqual(self.choose("GET", "/api/requests/"), "go", "{id} needs a value")
+        self.assertEqual(self.choose("GET", "/api/requests/a/b"), "go")
+        self.assertEqual(self.choose("POST", "/api/requests/abc/send"), "go")
+        self.assertEqual(self.choose("GET", "/mock/shop/v1/items"), "rust", "* takes the rest")
+        self.assertEqual(self.choose("GET", "/mock/shop/"), "rust", "* may be empty")
+        self.assertEqual(self.choose("GET", "/mock/shop"), "go")
 
     def test_chunked_and_plain_bodies_are_read(self):
         class H:

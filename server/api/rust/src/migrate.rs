@@ -266,9 +266,10 @@ pub async fn schema_version(conn: &mut PgConnection) -> Result<Option<i64>> {
     Ok(v.filter(|v| *v != 0))
 }
 
+/// Looked up by search_path, where the unqualified CREATE TABLE puts it, as goose does.
 async fn table_exists(conn: &mut PgConnection) -> Result<bool> {
     Ok(
-        sqlx::query_scalar("SELECT to_regclass('public.goose_db_version') IS NOT NULL")
+        sqlx::query_scalar("SELECT to_regclass('goose_db_version') IS NOT NULL")
             .fetch_one(&mut *conn)
             .await?,
     )

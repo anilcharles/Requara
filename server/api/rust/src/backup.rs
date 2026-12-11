@@ -289,10 +289,19 @@ fn quote_ident(s: &str) -> String {
     format!("\"{}\"", s.replace('"', "\"\"").replace('\0', ""))
 }
 
-/// The URL without its password, and the password (for PGPASSWORD).
+/// The URL without its password, and the password (for PGPASSWORD), decoded
+/// from its percent-escapes as Go's url.User.Password() does.
 fn strip_password(db_url: &str) -> Result<(String, Option<String>)> {
     let mut u = url::Url::parse(db_url).context("database url")?;
-    let password = u.password().map(str::to_string);
+    let password = u
+        .password()
+        .map(|p| {
+            percent_encoding::percent_decode_str(p)
+                .decode_utf8()
+                .map(|p| p.into_owned())
+        })
+        .transpose()
+        .context("database url: password is not valid UTF-8")?;
     if password.is_some() {
         let _ = u.set_password(None);
     }
@@ -402,5 +411,12 @@ mod tests {
         let (url, pw) = strip_password("postgres://u:secret@h:5432/db").unwrap();
         assert_eq!(pw.as_deref(), Some("secret"));
         assert!(!url.contains("secret"));
+        let (url, pw) = strip_password("postgres://u:p%40ss%2Fw%25@h/db").unwrap();
+        assert_eq!(
+            pw.as_deref(),
+            Some("p@ss/w%"),
+            "escapes are decoded for PGPASSWORD"
+        );
+        assert_eq!(url, "postgres://u@h/db");
     }
 }

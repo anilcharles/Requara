@@ -1,5 +1,6 @@
-//! The routes the Rust server claims exist in parity/routes.json (the list the
-//! Go router generates), and the router answers each claimed route.
+//! The routes the Rust server claims (route patterns, as in parity/routes.json,
+//! the list the Go router generates) exist there, and the router answers each
+//! claimed route with its parameters filled in.
 
 use std::path::PathBuf;
 
@@ -21,6 +22,35 @@ fn read(name: &str) -> Vec<Route> {
     serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
+/// Claims are route patterns (GET /api/requests/{id}); each {param} and * is
+/// filled with the sample value dev/scripts/route_diff.py's concrete() uses.
+fn concrete(pattern: &str) -> String {
+    pattern
+        .split('/')
+        .map(|seg| {
+            if seg == "*" || (seg.starts_with('{') && seg.ends_with('}')) {
+                "parity-sample"
+            } else {
+                seg
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+#[test]
+fn patterns_are_filled_like_route_diff() {
+    assert_eq!(concrete("/healthz"), "/healthz");
+    assert_eq!(
+        concrete("/api/requests/{id}/send"),
+        "/api/requests/parity-sample/send"
+    );
+    assert_eq!(
+        concrete("/mock/{slug}/*"),
+        "/mock/parity-sample/parity-sample"
+    );
+}
+
 #[test]
 fn every_claimed_route_is_in_the_go_route_list() {
     let all = read("routes.json");
@@ -39,14 +69,9 @@ fn every_claimed_route_is_in_the_go_route_list() {
 #[tokio::test]
 async fn the_router_answers_every_claimed_route() {
     for c in read("claims.json") {
-        assert!(
-            !c.path.contains('{') && !c.path.contains('*'),
-            "claims use concrete paths: {}",
-            c.path
-        );
         let req = Request::builder()
             .method(c.method.as_str())
-            .uri(c.path.as_str())
+            .uri(concrete(&c.path))
             .body(Body::empty())
             .unwrap();
         let resp = requara_server::app::router().oneshot(req).await.unwrap();
