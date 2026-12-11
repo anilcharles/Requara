@@ -1653,7 +1653,6 @@ impl RequaraApp {
                     kind: "oidc".into(),
                     product: product.into(),
                     product_name: product_name.into(),
-                    ..Default::default()
                 };
                 self.sign_in = SignIn::Choose {
                     server: "https://requara.fieldline.example".into(),
@@ -6114,8 +6113,9 @@ impl Render for RequaraApp {
                                 .overflow_hidden()
                                 .child(page),
                         )
-                        // The console docks in the main column, under the card.
-                        .children(self.console.open.then_some(console)),
+                        // The console docks in the main column, under the card. Its bottom
+                        // bar stays when the console is closed (#771, as the web #767).
+                        .child(console),
                 ),
             )
             .children(publish)
