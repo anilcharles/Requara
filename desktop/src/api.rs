@@ -238,7 +238,7 @@ pub struct ApiList {
     pub counts: std::collections::HashMap<String, i64>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryItem {
     pub id: String,
