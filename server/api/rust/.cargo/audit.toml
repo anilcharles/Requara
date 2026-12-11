@@ -8,4 +8,11 @@ ignore = [
   # https://github.com/anilcharles/Requara/issues/804#issuecomment-7635342637
   # Follow-up: replace or upgrade rsa when a fixed version exists.
   "RUSTSEC-2023-0071",
+  # Planner decision for #804 (same as #801): unmaintained, no fixed version, none a vulnerability.
+  # RUSTSEC-2026-0543: chrono 0.4.46, a direct dependency. Replacing it is a follow-up issue.
+  "RUSTSEC-2026-0543",
+  # RUSTSEC-2026-0441: pin-utils 0.1.1, via aws-smithy-http and aws-smithy-types (aws-sigv4).
+  "RUSTSEC-2026-0441",
+  # RUSTSEC-2024-0449: unsafe-libyaml 0.2.11, via serde_yaml_ng.
+  "RUSTSEC-2024-0449",
 ]
