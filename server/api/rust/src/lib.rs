@@ -8,4 +8,8 @@ pub mod backup;
 pub mod bao;
 pub mod config;
 pub mod db;
+pub mod events;
+pub mod jobs;
 pub mod migrate;
+pub mod river;
+pub mod storage;
