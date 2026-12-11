@@ -532,6 +532,47 @@ impl Workspace {
         ))
     }
 
+    /// The chosen parts of a local collection as Postman v2.1 JSON, for a
+    /// partial move (#541): the top-level requests and the folders (with their
+    /// requests) whose ids are listed. `None` when there is no such collection.
+    pub fn export_postman_part(
+        &self,
+        id: &str,
+        requests: &[String],
+        folders: &[String],
+    ) -> Option<Result<String>> {
+        let c = self.collections.iter().find(|c| c.id == id)?;
+        let top: Vec<RequestDoc> = c
+            .requests
+            .iter()
+            .filter(|r| requests.contains(&r.id))
+            .cloned()
+            .collect();
+        let parts: Vec<(String, Vec<RequestDoc>)> = c
+            .folders
+            .iter()
+            .filter(|f| folders.contains(&f.id))
+            .map(|f| (f.name.clone(), f.requests.clone()))
+            .collect();
+        Some(crate::imports::export_postman(&c.name, &top, &parts))
+    }
+
+    /// Removes the chosen parts (see [`export_postman_part`]) from a local
+    /// collection, and the collection too once nothing is left in it.
+    pub fn remove_part(&mut self, id: &str, requests: &[String], folders: &[String]) {
+        if let Some(c) = self.collections.iter_mut().find(|c| c.id == id) {
+            c.requests.retain(|r| !requests.contains(&r.id));
+            c.folders.retain(|f| !folders.contains(&f.id));
+        }
+        if self
+            .collections
+            .iter()
+            .any(|c| c.id == id && c.requests.is_empty() && c.folders.is_empty())
+        {
+            self.delete_collection(id);
+        }
+    }
+
     /// Replaces the request with the same id where it is, or adds it to the
     /// first collection.
     pub fn put_request(&mut self, doc: RequestDoc) {
@@ -968,6 +1009,42 @@ mod tests {
     }
 
     // ----- store -----
+
+    #[test]
+    fn a_partial_move_takes_only_the_ticked_parts_and_the_empty_collection_goes() {
+        let mut ws = Workspace::empty();
+        let c = ws.create_collection("Users");
+        let f = ws.create_folder(&c, "Admin").unwrap();
+        ws.add_request(
+            &Place {
+                collection: c.clone(),
+                folder: None,
+            },
+            doc("r1", "List"),
+        )
+        .unwrap();
+        ws.add_request(
+            &Place {
+                collection: c.clone(),
+                folder: Some(f.clone()),
+            },
+            doc("r2", "Ban"),
+        )
+        .unwrap();
+        // The export has only the ticked top-level request.
+        let part = ws
+            .export_postman_part(&c, &["r1".to_string()], &[])
+            .unwrap()
+            .unwrap();
+        assert!(part.contains("List") && !part.contains("Ban"));
+        // Removing only it leaves the folder, and the collection stays.
+        ws.remove_part(&c, &["r1".to_string()], &[]);
+        assert!(ws.collections[0].requests.is_empty());
+        assert_eq!(ws.collections[0].folders.len(), 1);
+        // Moving the folder (with its request) leaves nothing, so the collection goes.
+        ws.remove_part(&c, &[], &[f.clone()]);
+        assert!(ws.collections.is_empty(), "an empty collection is removed");
+    }
 
     #[test]
     fn create_rename_and_delete_each_kind() {

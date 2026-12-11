@@ -1,6 +1,7 @@
 //! The "Move to {org}…" dialog for a collection on this computer (#541, spec
 //! design/proposals/2026-12-11-desktop-move-to-org.md). The move itself is in
 //! `crate::move_org`: send first, remove the local copy only after that.
+//! Every item starts ticked; an unticked one stays on this Mac.
 
 use super::*;
 use crate::move_org::{self, MoveError};
@@ -8,7 +9,7 @@ use crate::move_org::{self, MoveError};
 /// Where the move dialog is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum MoveStep {
-    /// The question, with Cancel focused first and Move.
+    /// The checklist, with Cancel and Move.
     Confirm,
     /// Sending to the organization; nothing can be cancelled or closed.
     Moving,
@@ -16,13 +17,43 @@ pub(super) enum MoveStep {
     Failed(String),
 }
 
-/// The move dialog's state: which collection, and the organization it goes to.
+/// One row of the checklist: a request at the top of the collection, or a
+/// folder (with its requests).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct MoveItem {
+    pub(super) id: String,
+    pub(super) name: String,
+    pub(super) folder: bool,
+    pub(super) checked: bool,
+}
+
+/// The move dialog's state.
 #[derive(Clone, Debug)]
 pub(super) struct MoveOrg {
     pub(super) collection: String,
     pub(super) name: String,
     pub(super) org: String,
+    pub(super) items: Vec<MoveItem>,
     pub(super) step: MoveStep,
+}
+
+impl MoveOrg {
+    /// The ids of the ticked requests and folders: (requests, folders).
+    pub(super) fn chosen(&self) -> (Vec<String>, Vec<String>) {
+        let pick = |folder: bool| {
+            self.items
+                .iter()
+                .filter(|i| i.checked && i.folder == folder)
+                .map(|i| i.id.clone())
+                .collect::<Vec<_>>()
+        };
+        (pick(false), pick(true))
+    }
+
+    /// Whether every item is ticked: the whole collection moves.
+    pub(super) fn all_chosen(&self) -> bool {
+        !self.items.is_empty() && self.items.iter().all(|i| i.checked)
+    }
 }
 
 /// The sentence the spec requires before Move: the secret values travel.
@@ -30,6 +61,11 @@ pub(super) fn secrets_line(org: &str) -> String {
     format!(
         "Secret values are sent to {org} in this move. Nothing is deleted from this Mac until the move succeeds."
     )
+}
+
+/// The line that says a move is partial, when some items are unticked.
+pub(super) fn partial_line(org: &str) -> String {
+    format!("Only the ticked items move to {org}. The others stay on this Mac.")
 }
 
 impl RequaraApp {
@@ -42,12 +78,29 @@ impl RequaraApp {
             .org_name
             .clone()
             .unwrap_or_else(|| "your organization".into());
+        let items = c
+            .requests
+            .iter()
+            .map(|r| MoveItem {
+                id: r.id.clone(),
+                name: r.name.clone(),
+                folder: false,
+                checked: true,
+            })
+            .chain(c.folders.iter().map(|f| MoveItem {
+                id: f.id.clone(),
+                name: f.name.clone(),
+                folder: true,
+                checked: true,
+            }))
+            .collect();
         self.transfer.menu = None;
         self.menu = None;
         self.move_org = Some(MoveOrg {
             collection: collection.to_string(),
             name: c.name.clone(),
             org,
+            items,
             step: MoveStep::Confirm,
         });
         cx.notify();
@@ -66,7 +119,18 @@ impl RequaraApp {
         cx.notify();
     }
 
-    /// Move: send the collection, then remove the copy on this Mac.
+    /// Ticks or unticks one row of the checklist.
+    pub(super) fn toggle_move_item(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(m) = self.move_org.as_mut()
+            && m.step == MoveStep::Confirm
+            && let Some(item) = m.items.get_mut(index)
+        {
+            item.checked = !item.checked;
+        }
+        cx.notify();
+    }
+
+    /// Move: send the ticked items, then remove them from this Mac.
     pub(super) fn start_move_org(&mut self, cx: &mut Context<Self>) {
         let Some(state) = self.move_org.clone() else {
             return;
@@ -74,17 +138,25 @@ impl RequaraApp {
         if state.step != MoveStep::Confirm {
             return;
         }
+        let (reqs, folders) = state.chosen();
         let fail = |this: &mut Self, why: String, cx: &mut Context<Self>| {
             if let Some(m) = this.move_org.as_mut() {
                 m.step = MoveStep::Failed(why);
             }
             cx.notify();
         };
+        if reqs.is_empty() && folders.is_empty() {
+            fail(self, "Tick at least one item to move.".into(), cx);
+            return;
+        }
         let Some(client) = self.client.clone() else {
             fail(self, "Sign in to an organization first.".into(), cx);
             return;
         };
-        let postman = match self.ws.export_postman(&state.collection) {
+        let postman = match self
+            .ws
+            .export_postman_part(&state.collection, &reqs, &folders)
+        {
             Some(Ok(p)) => p,
             Some(Err(e)) => {
                 fail(
@@ -118,7 +190,7 @@ impl RequaraApp {
                     // The copy on this Mac goes only now, after the organization has it.
                     let id = state.collection.clone();
                     let removed = this.ws_edit(cx, move |w| {
-                        w.delete_collection(&id);
+                        w.remove_part(&id, &reqs, &folders);
                         Ok(())
                     });
                     if removed.is_some() {
@@ -178,20 +250,16 @@ impl RequaraApp {
         .detach();
     }
 
-    /// The move dialog. Its three steps: the question, sending, and the failure.
+    /// The move dialog: the checklist, sending, or the failure.
     pub(super) fn render_move_org(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
         let Some(state) = self.move_org.clone() else {
             return div().into_any_element();
         };
         let title = format!("Move {} to {}", state.name, state.org);
-        let empty = self
-            .ws
-            .collections
-            .iter()
-            .find(|c| c.id == state.collection)
-            .is_none_or(|c| {
-                c.requests.is_empty() && c.folders.iter().all(|f| f.requests.is_empty())
-            });
+        let (reqs, folders) = state.chosen();
+        let any_chosen = !reqs.is_empty() || !folders.is_empty();
+        let empty = state.items.is_empty();
+        let moving = state.step == MoveStep::Moving;
         let mut body = v_flex().w_full().gap(px(12.)).child(
             h_flex()
                 .justify_between()
@@ -205,10 +273,8 @@ impl RequaraApp {
                 .child(
                     btn("move-org-close", Btn::Ghost, false, p)
                         .child("Close")
-                        .when(state.step == MoveStep::Moving, |d| {
-                            d.opacity(DISABLED).cursor_default()
-                        })
-                        .when(state.step != MoveStep::Moving, |d| {
+                        .when(moving, |d| d.opacity(DISABLED).cursor_default())
+                        .when(!moving, |d| {
                             d.on_click(cx.listener(|this, _, _, cx| this.cancel_move_org(cx)))
                         }),
                 ),
@@ -229,6 +295,15 @@ impl RequaraApp {
                             .text_color(p.dim)
                             .child(secrets_line(&state.org)),
                     );
+                    if !state.all_chosen() {
+                        body = body.child(
+                            div()
+                                .text_size(fs())
+                                .text_color(p.dim)
+                                .child(partial_line(&state.org)),
+                        );
+                    }
+                    body = body.child(self.move_checklist(&state, p, cx));
                 }
                 body = body.child(
                     h_flex()
@@ -240,16 +315,16 @@ impl RequaraApp {
                                 .child("Cancel")
                                 .on_click(cx.listener(|this, _, _, cx| this.cancel_move_org(cx))),
                         )
-                        .child(if empty {
+                        .child(if any_chosen {
                             btn("move-org-go", Btn::Primary, false, p)
                                 .child("Move")
-                                .opacity(DISABLED)
-                                .cursor_default()
+                                .on_click(cx.listener(|this, _, _, cx| this.start_move_org(cx)))
                                 .into_any_element()
                         } else {
                             btn("move-org-go", Btn::Primary, false, p)
                                 .child("Move")
-                                .on_click(cx.listener(|this, _, _, cx| this.start_move_org(cx)))
+                                .opacity(DISABLED)
+                                .cursor_default()
                                 .into_any_element()
                         }),
                 );
@@ -299,5 +374,40 @@ impl RequaraApp {
             }
         }
         dialog(440., p).child(body).into_any_element()
+    }
+
+    /// The checklist: one row per request and folder, each ticked or not.
+    fn move_checklist(&self, state: &MoveOrg, p: &Pal, cx: &Context<Self>) -> Div {
+        let mut list = v_flex()
+            .w_full()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.line2)
+            .overflow_hidden();
+        for (i, item) in state.items.iter().enumerate() {
+            let label = if item.folder {
+                format!("{} (folder)", item.name)
+            } else {
+                item.name.clone()
+            };
+            list = list.child(
+                h_flex()
+                    .id(SharedString::from(format!("move-item-{i}")))
+                    .h(px(28.))
+                    .px(px(8.))
+                    .gap(px(8.))
+                    .items_center()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(p.hover))
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_move_item(i, cx)))
+                    .child(checkbox(
+                        SharedString::from(format!("move-check-{i}")),
+                        item.checked,
+                        p,
+                    ))
+                    .child(div().text_size(fs()).text_color(p.text).child(label)),
+            );
+        }
+        list
     }
 }
