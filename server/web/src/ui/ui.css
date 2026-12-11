@@ -114,7 +114,8 @@
 .rq-input::placeholder { color: var(--rq-mute); }
 .rq-input:focus { border-color: var(--rq-text); }
 .rq-input--bare { border-color: transparent; background: transparent; padding: 0; height: auto; }
-.rq-input--bare:focus { border-color: transparent; }
+/* A bare input has no border of its own (its cell is the box); its focus edge is a 1 px inset text-colour line (option N). */
+.rq-input--bare:focus { border-color: transparent; box-shadow: inset 0 0 0 1px var(--rq-text); }
 .rq-mono { font-family: "JetBrains Mono Variable", ui-monospace, Menlo, monospace; }
 
 /* URL bar: method, address and Send as one field. */

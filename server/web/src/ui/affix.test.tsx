@@ -24,6 +24,12 @@ describe("affix field style", () => {
     expect(r).not.toContain("outline");
   });
 
+  it("gives a bare input (table cells, the request title) a 1 px text-colour focus edge, since it has no border", () => {
+    const r = rule(".rq-input--bare:focus");
+    expect(r).toContain("box-shadow: inset 0 0 0 1px var(--rq-text)");
+    expect(r).not.toContain("outline");
+  });
+
   it("changes the border to --rq-dim on hover", () => {
     expect(rule(".rq-affix:hover")).toContain("border-color: var(--rq-dim)");
   });
