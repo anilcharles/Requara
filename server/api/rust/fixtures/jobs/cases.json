@@ -1,0 +1,110 @@
+{
+  "args": [
+    {
+      "kind": "email",
+      "args": {
+        "to": "ada@example.test",
+        "subject": "Hello",
+        "body": "First line\nSecond line ✓"
+      }
+    },
+    {
+      "kind": "api_published",
+      "args": {
+        "workspace_id": "ws",
+        "api_name": "Payments API",
+        "version": "v2.5.0",
+        "changes": [
+          "Added capture"
+        ],
+        "docs_url": "https://requara.test/docs/payments"
+      }
+    },
+    {
+      "kind": "api_published",
+      "args": {
+        "workspace_id": "ws",
+        "api_name": "Orders",
+        "version": "v1.0.0",
+        "changes": null,
+        "docs_url": ""
+      }
+    }
+  ],
+  "envelope_from": [
+    {
+      "from": "Requara \u003cno-reply@requara.test\u003e",
+      "want": "no-reply@requara.test"
+    },
+    {
+      "from": "no-reply@requara.test",
+      "want": "no-reply@requara.test"
+    },
+    {
+      "from": "Requara \u003ca@requara.test\u003e spare",
+      "want": "a@requara.test\u003e spare"
+    },
+    {
+      "from": "\u003c\u003e",
+      "want": ""
+    }
+  ],
+  "messages": [
+    {
+      "name": "plain",
+      "from": "Requara \u003cno-reply@requara.test\u003e",
+      "to": "ada@example.test",
+      "subject": "Hello",
+      "body": "First line\nSecond line ✓",
+      "now": "2026-12-11T10:00:00+01:00",
+      "want": "From: Requara \u003cno-reply@requara.test\u003e\r\nTo: ada@example.test\r\nSubject: Hello\r\nContent-Type: text/plain; charset=utf-8\r\nDate: Fri, 11 Dec 2026 10:00:00 +0100\r\n\r\nFirst line\nSecond line ✓"
+    },
+    {
+      "name": "empty body",
+      "from": "no-reply@requara.test",
+      "to": "ada@example.test",
+      "subject": "",
+      "body": "",
+      "now": "2026-12-11T10:00:00+01:00",
+      "want": "From: no-reply@requara.test\r\nTo: ada@example.test\r\nSubject: \r\nContent-Type: text/plain; charset=utf-8\r\nDate: Fri, 11 Dec 2026 10:00:00 +0100\r\n\r\n"
+    },
+    {
+      "name": "dot lines",
+      "from": "no-reply@requara.test",
+      "to": "ada@example.test",
+      "subject": "Dots",
+      "body": ".starts with a dot\r\n..\n",
+      "now": "2026-12-11T10:00:00+01:00",
+      "want": "From: no-reply@requara.test\r\nTo: ada@example.test\r\nSubject: Dots\r\nContent-Type: text/plain; charset=utf-8\r\nDate: Fri, 11 Dec 2026 10:00:00 +0100\r\n\r\n.starts with a dot\r\n..\n"
+    }
+  ],
+  "published": [
+    {
+      "name": "two changes",
+      "args": {
+        "workspace_id": "ws",
+        "api_name": "Payments API",
+        "version": "v2.5.0",
+        "changes": [
+          "Added capture",
+          "New 402 response"
+        ],
+        "docs_url": "https://requara.test/docs/payments"
+      },
+      "subject": "Payments API v2.5.0 published",
+      "body": "Payments API v2.5.0 is live.\n\nChanges:\n- Added capture\n- New 402 response\n\nDocs: https://requara.test/docs/payments\n"
+    },
+    {
+      "name": "no changes",
+      "args": {
+        "workspace_id": "ws",
+        "api_name": "Orders",
+        "version": "v1.0.0",
+        "changes": null,
+        "docs_url": "https://requara.test/docs/orders"
+      },
+      "subject": "Orders v1.0.0 published",
+      "body": "Orders v1.0.0 is live.\n\nChanges:\n- \n\nDocs: https://requara.test/docs/orders\n"
+    }
+  ]
+}

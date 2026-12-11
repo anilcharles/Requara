@@ -4,7 +4,7 @@
 use anyhow::{Context, Result, bail};
 use sqlx::{PgPool, postgres::PgPoolOptions};
 
-use crate::{backup, migrate};
+use crate::{backup, migrate, river};
 
 /// Backs up (when the backup method is set and the schema is older), opens the
 /// pool and applies the migrations. Returns the pool.
@@ -22,6 +22,11 @@ pub async fn start(db_url: &str, backup: Option<&dyn backup::Saver>) -> Result<P
     if let Err(e) = migrate::up(&pool, &migrations).await {
         pool.close().await;
         return Err(e);
+    }
+    // River's job tables, as the Go server's start-up makes them (internal/db/db.go).
+    if let Err(e) = river::migrate(&pool).await {
+        pool.close().await;
+        return Err(e.context("river migrate"));
     }
     Ok(pool)
 }

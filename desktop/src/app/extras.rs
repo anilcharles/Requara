@@ -108,6 +108,8 @@ pub(super) struct Extras {
     invite_role: &'static str,
     member_menu: Option<String>,
     share_error: Option<String>,
+    /// Focus handles of the Share dialog's controls, by id (#821).
+    share_focus: HashMap<String, FocusHandle>,
 
     code_lang: Lang,
 
@@ -198,6 +200,7 @@ impl Extras {
             invite_role: "editor",
             member_menu: None,
             share_error: None,
+            share_focus: HashMap::new(),
             code_lang: Lang::Curl,
             cookies: Load::Idle,
             monitors: Load::Idle,
@@ -232,6 +235,11 @@ impl Extras {
         self.examples.clear();
         self.naming_example = None;
     }
+}
+
+/// Whether Invite is enabled: an owner with an email typed (the web's rule, #821).
+fn invite_enabled(is_owner: bool, email: &str) -> bool {
+    is_owner && !email.trim().is_empty()
 }
 
 fn role_label(role: &str) -> &'static str {
@@ -456,7 +464,7 @@ impl RequaraApp {
         } else {
             match self.dialog.clone()? {
                 Dialog::Search => (96., self.render_search(&p, cx)),
-                Dialog::Share => (90., self.render_share(&p, cx)),
+                Dialog::Share => (108., self.render_share(&p, window, cx)),
                 Dialog::Code => (70., self.render_code(&p, cx)),
                 Dialog::Cookies => (70., self.render_cookies(&p, cx)),
                 Dialog::Example(id) => (70., self.render_example(&id, &p, cx)),
@@ -791,26 +799,118 @@ impl RequaraApp {
         );
     }
 
-    fn render_share(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+    /// Screenshot runs: focus the Share dialog's email field, then press the
+    /// keys in REQUARA_SHOT_KEYS (tab, shift-tab) after an f13 that shows focus rings.
+    #[cfg(feature = "screenshot")]
+    pub(super) fn shot_share_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = std::env::var("REQUARA_SHOT_KEYS").unwrap_or_default();
+        let focus = self.extras.invite_email.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        let mut presses = Vec::new();
+        if let Ok(ks) = Keystroke::parse("f13") {
+            presses.push(ks);
+        }
+        for k in keys.split(',') {
+            let name: &'static str = match k.trim() {
+                "tab" => "tab",
+                "shift-tab" => "shift-tab",
+                _ => continue,
+            };
+            if let Ok(ks) = Keystroke::parse(name) {
+                presses.push(ks);
+            }
+        }
+        for ks in presses {
+            window.defer(cx, move |window, cx| {
+                window.dispatch_keystroke(ks, cx);
+            });
+        }
+    }
+
+    /// The focus handle of a Share control, made on first use. Every control
+    /// in the dialog is a tab stop, so the keyboard reaches it (#821).
+    fn share_handle(&mut self, id: &str, cx: &mut Context<Self>) -> FocusHandle {
+        self.extras
+            .share_focus
+            .entry(id.to_string())
+            .or_insert_with(|| cx.focus_handle().tab_stop(true))
+            .clone()
+    }
+
+    /// Enter or Space runs `run`, as a click does (the keyboard's press).
+    fn press_on_key(
+        el: Stateful<Div>,
+        cx: &mut Context<Self>,
+        run: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> Stateful<Div> {
+        el.on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+            if switch_key(e.keystroke.key.as_str()) {
+                cx.stop_propagation();
+                run(this, cx);
+            }
+        }))
+    }
+
+    fn toggle_member_menu(&mut self, key: String, cx: &mut Context<Self>) {
+        self.extras.member_menu = if self.extras.member_menu.as_deref() == Some(key.as_str()) {
+            None
+        } else {
+            Some(key)
+        };
+        cx.notify();
+    }
+
+    fn copy_share_link(&mut self, cx: &mut Context<Self>) {
+        let server = self
+            .client
+            .as_ref()
+            .map(|c| c.base().to_string())
+            .unwrap_or_default();
+        cx.write_to_clipboard(ClipboardItem::new_string(server));
+        self.toast("Link copied", cx);
+    }
+
+    fn render_share(&mut self, p: &Pal, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let me = self.me.ready().map(|(m, _)| m.clone());
         let is_owner = self.is_owner();
         let my_email = me.as_ref().map(|m| m.email.clone()).unwrap_or_default();
         let ws_name = self.current_workspace().map(|w| w.name.clone());
         let role = self.extras.invite_role;
         let role_menu_open = self.menu == Some(Menu::NewItem);
-        let palette = [
-            (0x3d8bff, 0.18),
-            (0x5EC8D8, 0.18),
-            (0xe5a54b, 0.18),
-            (0x4ade80, 0.18),
-        ];
+        // Invite is enabled only for an owner with an email typed, as on the web (#821).
+        let can_invite =
+            invite_enabled(is_owner, self.extras.invite_email.read(cx).value().as_ref());
+
+        let role_focus = self.share_handle("share-role", cx);
+        let invite_focus = self.share_handle("share-invite", cx);
+        let copy_focus = self.share_handle("share-copy", cx);
+        let done_focus = self.share_handle("share-done", cx);
+        let close_focus = self.share_handle("share-close", cx);
+        let mut invite_menu_focus = vec![];
+        for r in ["owner", "editor", "viewer"] {
+            invite_menu_focus.push(self.share_handle(&format!("share-inv-{r}"), cx));
+        }
+
+        // Per person: the role control and its four menu items, each a tab stop.
+        let members: Vec<Member> = match &self.extras.members {
+            Load::Ready(ms) => ms.clone(),
+            _ => vec![],
+        };
+        let mut member_focus: Vec<(FocusHandle, Vec<FocusHandle>)> = vec![];
+        for m in &members {
+            let key = format!("{}|{}", m.user_id, m.email);
+            let control = self.share_handle(&format!("share-role-{key}"), cx);
+            let mut items = vec![];
+            for r in ["owner", "editor", "viewer", "remove"] {
+                items.push(self.share_handle(&format!("share-set-{key}-{r}"), cx));
+            }
+            member_focus.push((control, items));
+        }
 
         let people: AnyElement = match &self.extras.members {
             Load::Ready(ms) => v_flex()
                 .gap(px(12.))
                 .children(ms.iter().enumerate().map(|(i, m)| {
-                    let (c, a) = palette[i % palette.len()];
-                    let color: Hsla = rgb(c).into();
                     let name = if m.name.is_empty() {
                         m.email.clone()
                     } else {
@@ -820,35 +920,37 @@ impl RequaraApp {
                     let key = format!("{}|{}", m.user_id, m.email);
                     let open = self.extras.member_menu.as_deref() == Some(key.as_str());
                     let editable = is_owner && !you;
+                    let (control_focus, item_focus) = member_focus[i].clone();
                     let control: AnyElement =
                         if editable {
                             let k2 = key.clone();
+                            let trigger = focus_ring(
+                                btn(
+                                    SharedString::from(format!("role-{key}")),
+                                    Btn::Ghost,
+                                    false,
+                                    p,
+                                )
+                                .child(role_label(&m.role))
+                                .child(icon(
+                                    IconName::ChevronDown,
+                                    12.,
+                                    p.mute,
+                                )),
+                                &control_focus,
+                                p.popover,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| this.toggle_member_menu(k2.clone(), cx),
+                            ));
+                            let k3 = key.clone();
+                            let trigger = Self::press_on_key(trigger, cx, move |this, cx| {
+                                this.toggle_member_menu(k3.clone(), cx)
+                            });
                             div()
                                 .relative()
                                 .h(px(28.))
-                                .child(
-                                    btn(
-                                        SharedString::from(format!("role-{key}")),
-                                        Btn::Ghost,
-                                        false,
-                                        p,
-                                    )
-                                    .child(role_label(&m.role))
-                                    .child(icon(IconName::ChevronDown, 12., p.mute))
-                                    .on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            this.extras.member_menu =
-                                                if this.extras.member_menu.as_deref()
-                                                    == Some(k2.as_str())
-                                                {
-                                                    None
-                                                } else {
-                                                    Some(k2.clone())
-                                                };
-                                            cx.notify();
-                                        },
-                                    )),
-                                )
+                                .child(trigger)
                                 .when(open, |d| {
                                     d.child(deferred(
                                         menu(p)
@@ -869,22 +971,37 @@ impl RequaraApp {
                                                         },
                                                     ),
                                                 ]
-                                                .map(|(r, label)| {
+                                                .into_iter()
+                                                .enumerate()
+                                                .map(|(n, (r, label))| {
                                                     let m = m.clone();
-                                                    menu_item(
-                                                        SharedString::from(format!(
-                                                            "set-{key}-{r}"
-                                                        )),
-                                                        p,
+                                                    let m2 = m.clone();
+                                                    let el = focus_ring_inset(
+                                                        menu_item(
+                                                            SharedString::from(format!(
+                                                                "set-{key}-{r}"
+                                                            )),
+                                                            p,
+                                                        )
+                                                        .when(r == "remove", |d| {
+                                                            d.text_color(p.err)
+                                                        })
+                                                        .child(div().flex_1().child(label))
+                                                        .when(r == m.role, |d| {
+                                                            d.child(icon(
+                                                                IconName::Check,
+                                                                13.,
+                                                                p.mute,
+                                                            ))
+                                                        }),
+                                                        &item_focus[n],
                                                     )
-                                                    .when(r == "remove", |d| d.text_color(p.err))
-                                                    .child(div().flex_1().child(label))
-                                                    .when(r == m.role, |d| {
-                                                        d.child(icon(IconName::Check, 13., p.mute))
-                                                    })
                                                     .on_click(cx.listener(move |this, _, _, cx| {
                                                         this.change_member(m.clone(), r, cx)
-                                                    }))
+                                                    }));
+                                                    Self::press_on_key(el, cx, move |this, cx| {
+                                                        this.change_member(m2.clone(), r, cx)
+                                                    })
                                                 }),
                                             ),
                                     ))
@@ -904,8 +1021,8 @@ impl RequaraApp {
                                 .flex_none()
                                 .justify_center()
                                 .rounded_full()
-                                .bg(color.opacity(a))
-                                .text_color(color)
+                                .bg(faded(p.accent, 0.14, p.raise))
+                                .text_color(p.accent_text)
                                 .text_size(fs_sm())
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(initials(&name)),
@@ -959,84 +1076,155 @@ impl RequaraApp {
                 .into_any_element(),
         };
 
-        let server = self
-            .client
-            .as_ref()
-            .map(|c| c.base().to_string())
-            .unwrap_or_default();
+        // Email, role and Invite form one joined group: one 1 px outline, square
+        // inside corners and dividers between them (the web's joined invite row, #821).
+        let divider = || div().w(px(1.)).h_full().flex_none().bg(p.line2);
+        let role_trigger = focus_ring(
+            btn("invite-role", Btn::Ghost, false, p)
+                .h_full()
+                .w(px(110.))
+                .rounded(px(0.))
+                .border_0()
+                .child(div().flex_1().child(role_label(role)))
+                .child(icon(IconName::ChevronDown, 12., p.mute)),
+            &role_focus,
+            p.popover,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::NewItem, cx)));
+        let role_trigger = Self::press_on_key(role_trigger, cx, |this, cx| {
+            this.toggle_menu(Menu::NewItem, cx)
+        });
+        let role_control =
+            div()
+                .relative()
+                .h_full()
+                .flex_none()
+                .child(role_trigger)
+                .when(role_menu_open && is_owner, |d| {
+                    d.child(deferred(
+                        menu(p)
+                            .top(px(32. + MENU_GAP))
+                            .right_0()
+                            .w(px(150.))
+                            .children(
+                                [
+                                    ("owner", "Owner"),
+                                    ("editor", "Can edit"),
+                                    ("viewer", "Can view"),
+                                ]
+                                .into_iter()
+                                .enumerate()
+                                .map(|(n, (r, label))| {
+                                    let el = focus_ring_inset(
+                                        menu_item(SharedString::from(format!("inv-{r}")), p)
+                                            .child(div().flex_1().child(label))
+                                            .when(r == role, |d| {
+                                                d.child(icon(IconName::Check, 13., p.mute))
+                                            }),
+                                        &invite_menu_focus[n],
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.extras.invite_role = r;
+                                        this.menu = None;
+                                        cx.notify();
+                                    }));
+                                    Self::press_on_key(el, cx, move |this, cx| {
+                                        this.extras.invite_role = r;
+                                        this.menu = None;
+                                        cx.notify();
+                                    })
+                                }),
+                            ),
+                    ))
+                });
+        let invite = if can_invite {
+            let el = focus_ring(
+                btn("invite", Btn::Primary, false, p)
+                    .h_full()
+                    .rounded_l(px(0.))
+                    .rounded_r(px(7.))
+                    .border_0()
+                    .child("Invite"),
+                &invite_focus,
+                p.popover,
+            )
+            .on_click(cx.listener(|this, _, _, cx| this.invite(cx)));
+            Self::press_on_key(el, cx, |this, cx| this.invite(cx)).into_any_element()
+        } else {
+            btn_primary_disabled("invite", p.popover, p)
+                .h_full()
+                .rounded_l(px(0.))
+                .rounded_r(px(7.))
+                .border_0()
+                .child("Invite")
+                .into_any_element()
+        };
+        let email_field = div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .px(px(10.))
+            .flex()
+            .items_center()
+            .child(
+                Input::new(&self.extras.invite_email)
+                    .appearance(false)
+                    .disabled(!is_owner),
+            );
+        // The email field has no own focus style (appearance off), so the group takes
+        // the same 2 px ring as the other controls while the field has focus (#821).
+        let email_focused = self
+            .extras
+            .invite_email
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window);
+        let ring = |color: Hsla, spread: f32| BoxShadow {
+            color,
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(spread),
+            inset: false,
+        };
+        let group = h_flex()
+            .flex_none()
+            .when(email_focused, |d| {
+                d.shadow(vec![ring(rgb(tok().focus).into(), 4.), ring(p.popover, 2.)])
+            })
+            .h(px(32.))
+            .w_full()
+            .rounded(px(8.))
+            .border_1()
+            .border_color(p.line2)
+            .bg(p.raise)
+            .child(email_field)
+            .child(divider())
+            .child(role_control)
+            .child(divider())
+            .child(invite);
+
+        let copy_link = focus_ring(
+            btn("copy-link", Btn::Secondary, false, p).child("Copy link"),
+            &copy_focus,
+            p.popover,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.copy_share_link(cx)));
+        let copy_link = Self::press_on_key(copy_link, cx, |this, cx| this.copy_share_link(cx));
+        let done = focus_ring(
+            btn("share-done", Btn::Primary, false, p).child("Done"),
+            &done_focus,
+            p.popover,
+        )
+        .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx)));
+        let done = Self::press_on_key(done, cx, |this, cx| this.close_dialog(cx));
+
         dialog(520., p)
-            .child(
-                dialog_title(
-                    ws_name.map_or("Share workspace".to_string(), |n| format!("Share {n}")),
-                    p,
-                )
-                .child(self.close_button(p, cx)),
-            )
-            .child(
-                h_flex()
-                    .gap(px(8.))
-                    .child(
-                        div()
-                            .flex_1()
-                            .opacity(if is_owner { 1. } else { 0.5 })
-                            .child(Input::new(&self.extras.invite_email).disabled(!is_owner)),
-                    )
-                    .child(
-                        div()
-                            .relative()
-                            .h(px(28.))
-                            .child(
-                                btn("invite-role", Btn::Secondary, false, p)
-                                    .w(px(110.))
-                                    .child(div().flex_1().child(role_label(role)))
-                                    .child(icon(IconName::ChevronDown, 12., p.mute))
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.toggle_menu(Menu::NewItem, cx)
-                                    })),
-                            )
-                            .when(role_menu_open && is_owner, |d| {
-                                d.child(deferred(
-                                    menu(p)
-                                        .top(px(28. + MENU_GAP))
-                                        .right_0()
-                                        .w(px(150.))
-                                        .children(
-                                            [
-                                                ("owner", "Owner"),
-                                                ("editor", "Can edit"),
-                                                ("viewer", "Can view"),
-                                            ]
-                                            .map(
-                                                |(r, label)| {
-                                                    menu_item(
-                                                        SharedString::from(format!("inv-{r}")),
-                                                        p,
-                                                    )
-                                                    .child(div().flex_1().child(label))
-                                                    .when(r == role, |d| {
-                                                        d.child(icon(IconName::Check, 13., p.mute))
-                                                    })
-                                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                                        this.extras.invite_role = r;
-                                                        this.menu = None;
-                                                        cx.notify();
-                                                    }))
-                                                },
-                                            ),
-                                        ),
-                                ))
-                            }),
-                    )
-                    .child(
-                        if is_owner {
-                            btn("invite", Btn::Primary, false, p)
-                                .on_click(cx.listener(|this, _, _, cx| this.invite(cx)))
-                        } else {
-                            btn_primary_disabled("invite", p.popover, p)
-                        }
-                        .child("Invite"),
-                    ),
-            )
+            .relative()
+            .child(dialog_title(
+                ws_name.map_or("Share workspace".to_string(), |n| format!("Share {n}")),
+                p,
+            ))
+            .child(group)
             .when(!is_owner, |d| {
                 d.child(
                     div()
@@ -1070,19 +1258,21 @@ impl RequaraApp {
                     .mt(px(6.))
                     .gap(px(8.))
                     .justify_end()
-                    .child(
-                        btn("copy-link", Btn::Secondary, false, p)
-                            .child("Copy link")
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(server.clone()));
-                                this.toast("Link copied", cx);
-                            })),
-                    )
-                    .child(
-                        btn("share-done", Btn::Primary, false, p)
-                            .child("Done")
-                            .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
-                    ),
+                    .child(copy_link)
+                    .child(done),
+            )
+            // Last in the tree, so Tab reaches Close after Done, as on the web.
+            // Placed at the title row's top right, where the dialog title's close sat.
+            .child(
+                div()
+                    .absolute()
+                    .top(px(16.))
+                    .right(px(18.))
+                    .child(Self::press_on_key(
+                        focus_ring(self.close_button(p, cx), &close_focus, p.popover),
+                        cx,
+                        |this, cx| this.close_dialog(cx),
+                    )),
             )
             .into_any_element()
     }
@@ -2975,5 +3165,19 @@ mod tests {
             snippet(&d, Lang::Curl),
             "curl -X GET 'https://x.test/ping?q=a%26b%3Dc%2Fd'"
         );
+    }
+}
+
+#[cfg(test)]
+mod share_tests {
+    use super::invite_enabled;
+
+    #[test]
+    fn invite_needs_an_owner_and_an_email() {
+        assert!(invite_enabled(true, "ana@example.com"));
+        assert!(invite_enabled(true, "  ana@example.com  "));
+        assert!(!invite_enabled(true, ""));
+        assert!(!invite_enabled(true, "   "));
+        assert!(!invite_enabled(false, "ana@example.com"));
     }
 }

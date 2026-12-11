@@ -4,7 +4,7 @@ Shared by the web app (`server/web`) and the desktop app (`desktop/`). Keep one 
 
 | File | Provider | Source | Licence / terms |
 | --- | --- | --- | --- |
-| `google.svg` | Google | The "G" from Google's Sign-in branding kit (`signin-assets.zip`, linked from developers.google.com/identity/branding-guidelines). Taken from the kit's button sample and cropped to the G; the button background and outline are removed. | Google's branding guidelines: use the standard colour G on white, do not change its colour or size ratio. |
+| `google.svg` | Google | The standard four-colour "G" from Google's sign-in branding (the flat G, four paths with the brand colours #4285F4 #34A853 #FBBC05 #EA4335, no mask, filter or foreignObject, so every renderer draws it the same). | Google's branding guidelines: use the standard colour G on white, do not change its colour or size ratio. |
 | `microsoft.svg` | Microsoft, and ADFS (Microsoft) | Official "MS-SymbolLockup" logo from learn.microsoft.com (Sign in with Microsoft branding guidelines). | Microsoft's branding guidelines: do not alter the logo. |
 | `github.svg` | GitHub | Octocat mark, Simple Icons (`simple-icons` 16.40.0, `github`). Monochrome, `fill="currentColor"`: draw it in the theme's text colour (dark on light, white on dark). | Simple Icons: CC0 1.0. The mark is GitHub's trademark; use it only to name the provider. |
 | `gitlab.svg` | GitLab | Simple Icons (`gitlab`), fill `#FC6D26`. | Simple Icons: CC0 1.0. Trademark of GitLab Inc. |
