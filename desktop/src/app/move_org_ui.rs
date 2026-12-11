@@ -189,11 +189,16 @@ impl RequaraApp {
                 Ok(server_id) => {
                     // The copy on this Mac goes only now, after the organization has it.
                     let id = state.collection.clone();
-                    let removed = this.ws_edit(cx, move |w| {
+                    // All or nothing: if the save fails, the local collection is put back as it was.
+                    let removed = this.ws.change_or_undo(|w| {
                         w.remove_part(&id, &reqs, &folders);
                         Ok(())
                     });
-                    if removed.is_some() {
+                    this.refresh_local();
+                    if let Err(e) = &removed {
+                        this.toast_error(format!("Couldn't save on this computer: {e:#}"), cx);
+                    }
+                    if removed.is_ok() {
                         this.move_org = None;
                         cx.notify();
                     } else {
@@ -209,9 +214,9 @@ impl RequaraApp {
     /// The move failed before the local copy was removed: say what is left.
     fn move_org_failed(&mut self, e: MoveError, org: &str, cx: &mut Context<Self>) {
         let text = match e {
-            MoveError::Unchanged(why) => {
-                format!("The move didn't start: {why}. Nothing changed.")
-            }
+            MoveError::Unchanged(why) => format!(
+                "The move didn't finish: {why}. This Mac is unchanged. If the organization already has a copy of this collection, check there before you try again, so it isn't made twice."
+            ),
             MoveError::RolledBack(why) => {
                 format!("The move was undone ({why}). Nothing changed on this Mac or on {org}.")
             }
@@ -266,7 +271,8 @@ impl RequaraApp {
                 .items_center()
                 .child(
                     div()
-                        .text_size(px(16.))
+                        .text_size(px(18.))
+                        .line_height(px(24.))
                         .font_weight(FontWeight::BOLD)
                         .child(title),
                 )
@@ -373,7 +379,13 @@ impl RequaraApp {
                 );
             }
         }
-        dialog(440., p).child(body).into_any_element()
+        // The spec's 24 px padding and 16 px gaps; the shared dialog helper uses
+        // 18 px, which is the web's .rq-dialog vertical padding (see the PR).
+        dialog(440., p)
+            .p(px(24.))
+            .gap(px(16.))
+            .child(body)
+            .into_any_element()
     }
 
     /// The checklist: one row per request and folder, each ticked or not.

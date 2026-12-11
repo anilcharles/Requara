@@ -1581,10 +1581,39 @@ impl RequaraApp {
             self.design.shot_publish();
         }
         // The move-to-organization dialog on the first local collection (#541).
+        // REQUARA_SHOT_MOVE=moving or failed shows that step; REQUARA_SHOT_ORG
+        // names the organization; REQUARA_SHOT_SIGNED_IN signs the shot in (no
+        // network); REQUARA_SHOT_MENU opens the collection's menu instead.
+        if var("REQUARA_SHOT_SIGNED_IN").is_some() {
+            self.client = Client::new("http://127.0.0.1:9", Some("shot".into())).ok();
+        }
+        if let Some(org) = var("REQUARA_SHOT_ORG") {
+            self.org_name = Some(org);
+        }
+        if var("REQUARA_SHOT_MENU").is_some()
+            && let Some(id) = self.ws.collections.first().map(|c| c.id.clone())
+        {
+            self.transfer.menu = Some(id);
+        }
         if var("REQUARA_SHOT_MOVE").is_some()
             && let Some(id) = self.ws.collections.first().map(|c| c.id.clone())
         {
             self.open_move_org(&id, cx);
+            match var("REQUARA_SHOT_MOVE").as_deref() {
+                Some("moving") => {
+                    if let Some(m) = self.move_org.as_mut() {
+                        m.step = move_org_ui::MoveStep::Moving;
+                    }
+                }
+                Some("failed") => {
+                    if let Some(m) = self.move_org.as_mut() {
+                        m.step = move_org_ui::MoveStep::Failed(
+                            "The move didn't finish: the server said no. This Mac is unchanged. If the organization already has a copy of this collection, check there before you try again, so it isn't made twice.".into(),
+                        );
+                    }
+                }
+                _ => {}
+            }
         }
         if let Some(c) = var("REQUARA_SHOT_CONSOLE") {
             if c == "seed" {

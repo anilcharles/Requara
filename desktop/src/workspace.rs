@@ -918,6 +918,25 @@ impl Workspace {
         self.saved()?;
         Ok(v)
     }
+
+    /// Like [`change`], but all or nothing: when the save fails, the workspace
+    /// is put back as it was, so what is on screen matches what is on disk
+    /// (#541: a move must not remove local items the disk still has).
+    pub fn change_or_undo<T>(&mut self, change: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        let before = self.clone();
+        let v = match change(self) {
+            Ok(v) => v,
+            Err(e) => {
+                *self = before;
+                return Err(e);
+            }
+        };
+        if let Err(e) = self.saved() {
+            *self = before;
+            return Err(e);
+        }
+        Ok(v)
+    }
 }
 
 /// `{{name}}` replaced by its value; names not in `vars` stay as written.
@@ -1009,6 +1028,32 @@ mod tests {
     }
 
     // ----- store -----
+
+    #[test]
+    fn a_failed_save_puts_the_local_collection_back() {
+        let mut ws = Workspace::empty();
+        let c = ws.create_collection("Users");
+        ws.add_request(
+            &Place {
+                collection: c.clone(),
+                folder: None,
+            },
+            doc("r1", "List"),
+        )
+        .unwrap();
+        // A read-only workspace refuses to save, so the save fails after the change.
+        ws.read_only = true;
+        let r = ws.change_or_undo(|w| {
+            w.remove_part(&c, &["r1".to_string()], &[]);
+            Ok(())
+        });
+        assert!(r.is_err(), "the save was refused");
+        assert_eq!(
+            ws.collections[0].requests.len(),
+            1,
+            "the local item is still there"
+        );
+    }
 
     #[test]
     fn a_partial_move_takes_only_the_ticked_parts_and_the_empty_collection_goes() {
