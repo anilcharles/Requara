@@ -103,6 +103,73 @@ fn note(icon_name: IconName, tint: Hsla, head: String, rest: &'static str, p: &P
 }
 
 impl RequaraApp {
+    /// Moves the focus into the panel when it opens: the address field, so
+    /// typing starts at once. Escape closes the panel from anywhere in it.
+    pub(super) fn sign_in_focus_at_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.sign_in_focus_due) {
+            return;
+        }
+        // An opening by the person starts with an empty address (#765); a link does not touch it.
+        let clear = std::mem::take(&mut self.sign_in_clear_due);
+        if matches!(self.sign_in, SignIn::Closed) {
+            return;
+        }
+        if clear {
+            self.server_input
+                .update(cx, |s, cx| s.set_value("", window, cx));
+        }
+        #[cfg(feature = "screenshot")]
+        {
+            // A shot can put the focus on Close (0) or Continue (2), then
+            // press real keys (REQUARA_SHOT_KEYS=tab,tab or escape). The focus
+            // ring shows only after a key press no binding uses (f13), as Tab does.
+            let target = match std::env::var("REQUARA_SHOT_FOCUS").as_deref() {
+                Ok("continue") => Some(focus_at(self, 2, cx)),
+                Ok("close") => Some(focus_at(self, 0, cx)),
+                _ => None,
+            };
+            let keys = std::env::var("REQUARA_SHOT_KEYS").unwrap_or_default();
+            let focused = target.is_some();
+            if let Some(handle) = target {
+                window.focus(&handle, cx);
+            }
+            if focused || !keys.is_empty() {
+                let mut presses = Vec::new();
+                if let Ok(ks) = Keystroke::parse("f13") {
+                    presses.push(ks);
+                }
+                for k in keys.split(',') {
+                    // Only the keys a shot needs (parse takes a 'static name).
+                    let name: &'static str = match k.trim() {
+                        "tab" => "tab",
+                        "shift-tab" => "shift-tab",
+                        "escape" => "escape",
+                        "enter" => "enter",
+                        _ => continue,
+                    };
+                    if let Ok(ks) = Keystroke::parse(name) {
+                        presses.push(ks);
+                    }
+                }
+                for ks in presses {
+                    window.defer(cx, move |window, cx| {
+                        window.dispatch_keystroke(ks, cx);
+                    });
+                }
+            }
+            if focused {
+                return;
+            }
+        }
+        // The address field on the address step; Close on every other step.
+        let target = if matches!(self.sign_in, SignIn::Server { .. }) {
+            self.server_input.read(cx).focus_handle(cx)
+        } else {
+            focus_at(self, 0, cx)
+        };
+        window.focus(&target, cx);
+    }
+
     /// The panel, or the switch confirmation, while sign-in is open.
     pub(super) fn render_sign_in(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if matches!(self.sign_in, SignIn::Closed) {
@@ -118,6 +185,12 @@ impl RequaraApp {
             deferred(
                 div()
                     .id("sign-in-backdrop")
+                    .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                        if e.keystroke.key == "escape" {
+                            this.close_sign_in(cx);
+                            cx.stop_propagation();
+                        }
+                    }))
                     .absolute()
                     .top_0()
                     .left_0()
@@ -287,26 +360,39 @@ impl RequaraApp {
     fn address_body(&mut self, back: Option<String>, p: &Pal, cx: &mut Context<Self>) -> Div {
         let mut body = v_flex().w_full().gap(px(12.));
         if back.is_none() {
+            // The chip and its full stop stay together, so no line starts with punctuation.
             body = body.child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
+                v_flex()
+                    .gap(px(4.))
                     .text_size(fs())
                     .text_color(p.dim)
-                    .child("Open your organization's Requara in the browser and choose ")
                     .child(
                         h_flex()
-                            .h(px(20.))
-                            .px(px(6.))
-                            .gap(px(4.))
+                            .flex_wrap()
                             .items_center()
-                            .rounded(px(6.))
-                            .bg(p.raise)
-                            .text_color(p.text)
-                            .child(icon(IconName::Monitor, 12., p.dim))
-                            .child("Open in desktop app"),
+                            .gap(px(4.))
+                            .child("Open your organization's Requara in the browser, then choose")
+                            .child(
+                                h_flex()
+                                    .flex_none()
+                                    .gap(px(2.))
+                                    .items_center()
+                                    .child(
+                                        h_flex()
+                                            .h(px(20.))
+                                            .px(px(6.))
+                                            .gap(px(4.))
+                                            .items_center()
+                                            .rounded(px(6.))
+                                            .bg(p.raise)
+                                            .text_color(p.text)
+                                            .child(icon(IconName::Monitor, 12., p.dim))
+                                            .child("Open in desktop app"),
+                                    )
+                                    .child("."),
+                            ),
                     )
-                    .child(". Requara opens here with your sign-in options."),
+                    .child("Requara opens here with your sign-in options."),
             );
             body = body.child(
                 h_flex()
@@ -331,17 +417,26 @@ impl RequaraApp {
             .child(muted("Your admin can tell you the address.", p));
         body = body.child(field);
         let submit = focus_at(self, 2, cx);
-        let action = act_btn(
-            btn("check-server", Btn::Primary, false, p).child(if checking {
-                "Checking…"
-            } else {
-                "Continue"
-            }),
-            &submit,
-            p.popover,
-            cx,
-            |this, _, cx| this.check_server(cx),
-        );
+        // Nothing to check until an address is typed: Continue is disabled.
+        let empty = self.server_input.read(cx).value().trim().is_empty();
+        let action = if empty {
+            btn_primary_disabled("check-server", p.popover, p)
+                .role(Role::Button)
+                .aria_description("Type an address first.")
+                .child("Continue")
+        } else {
+            act_btn(
+                btn("check-server", Btn::Primary, false, p).child(if checking {
+                    "Checking…"
+                } else {
+                    "Continue"
+                }),
+                &submit,
+                p.popover,
+                cx,
+                |this, _, cx| this.check_server(cx),
+            )
+        };
         let mut row = h_flex().w_full().items_center().justify_end().gap(px(8.));
         if let Some(server) = back {
             let back_focus = focus_at(self, 1, cx);

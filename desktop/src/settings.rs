@@ -213,7 +213,9 @@ pub fn normalize_server_url(input: &str) -> Option<String> {
     if s.is_empty() {
         return None;
     }
-    let s = if s.starts_with("http://") || s.starts_with("https://") {
+    // The scheme is read in any letter case: "HTTP://host" is an http address.
+    let lower = s.to_ascii_lowercase();
+    let s = if lower.starts_with("http://") || lower.starts_with("https://") {
         s.to_string()
     } else {
         // A server on this machine is a local test one, which has no TLS.
@@ -222,10 +224,11 @@ pub fn normalize_server_url(input: &str) -> Option<String> {
         format!("{}://{s}", if local { "http" } else { "https" })
     };
     let s = s.trim_end_matches('/').to_string();
-    url::Url::parse(&s)
+    let url = url::Url::parse(&s)
         .ok()
         .filter(|u| u.host_str().is_some_and(|h| !h.is_empty()))?;
-    Some(s)
+    // The parser lowercases the scheme and the host.
+    Some(url.as_str().trim_end_matches('/').to_string())
 }
 
 #[cfg(test)]
@@ -350,6 +353,20 @@ mod tests {
         let s = Settings::load_from(&path);
         assert_eq!(s.zoom, Some(90));
         assert_eq!(s.server_url, None);
+    }
+
+    /// A server saved by an earlier build, in the spelling it was saved with,
+    /// loads unchanged: the session is looked up under that same string, so a
+    /// newer normaliser never signs an existing user out (#765).
+    #[test]
+    fn a_saved_server_loads_in_the_spelling_it_was_saved_with() {
+        let (_dir, path) = file();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, br#"{"server_url":"https://Req.Example.com:443"}"#).unwrap();
+        assert_eq!(
+            Settings::load_from(&path).server_url.as_deref(),
+            Some("https://Req.Example.com:443")
+        );
     }
 
     #[test]
@@ -641,5 +658,18 @@ mod tests {
         );
         assert_eq!(n(""), None);
         assert_eq!(n("https://"), None);
+    }
+
+    #[test]
+    fn the_scheme_is_read_in_any_letter_case() {
+        assert_eq!(n("HTTP://Host").as_deref(), Some("http://host"));
+        assert_eq!(
+            n("Https://x.example/").as_deref(),
+            Some("https://x.example")
+        );
+        assert_eq!(
+            n("HTTPS://requara.acme.example").as_deref(),
+            Some("https://requara.acme.example")
+        );
     }
 }
