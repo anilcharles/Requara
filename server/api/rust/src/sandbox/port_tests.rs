@@ -376,15 +376,16 @@ fn send_request_limits() {
 }
 
 /// Two runs at once: the second must not be stopped by the first one's limit.
-/// (The first run times out at its 2 s; the second starts 0.3 s later and runs
-/// for 1.8 s, so it finishes after the first run's limit has passed.)
+/// The slow run times out at its 2 s limit. The busy run starts after 1 s and
+/// runs for 1.2 s, so it is still going when the slow run's limit passes. With
+/// one shared engine that tick would stop it; with one engine per run it does not.
 #[test]
 fn parallel_runs_do_not_cut_each_other() {
     let slow = thread::spawn(|| run_ok("while (true) {}", Input::default()));
-    thread::sleep(Duration::from_millis(300));
+    thread::sleep(Duration::from_millis(1000));
     let busy = thread::spawn(|| {
         run_ok(
-            "const t = Date.now(); while (Date.now() - t < 1800) {} console.log('done');",
+            "const t = Date.now(); while (Date.now() - t < 1200) {} console.log('done');",
             Input::default(),
         )
     });
@@ -396,4 +397,19 @@ fn parallel_runs_do_not_cut_each_other() {
         "the second run was stopped by the first one's limit"
     );
     assert_eq!(busy.logs, vec!["done".to_string()]);
+}
+
+/// The async wrapper: a run on the blocking pool, so a script of up to 2 s never
+/// holds an async worker thread.
+#[tokio::test]
+async fn async_run_gives_the_same_output() {
+    let out = super::run::run_async(
+        "console.log('a', 1); pm.environment.set('k', 'v');".to_string(),
+        Input::default(),
+    )
+    .await
+    .expect("run");
+    assert_eq!(out.error, "");
+    assert_eq!(out.logs, vec!["a 1".to_string()]);
+    assert_eq!(out.env.get("k").map(String::as_str), Some("v"));
 }
