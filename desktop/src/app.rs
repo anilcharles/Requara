@@ -451,8 +451,9 @@ struct KvRow {
     enabled: bool,
 }
 
-/// The widest the response status text may be before it is cut with an ellipsis.
-const STATUS_MAX_W: f32 = 110.;
+/// The response status box is at least this wide. Above that it takes the spare room
+/// (no maximum), and its text is cut with an ellipsis only when the tabs need the room.
+const STATUS_MIN_W: f32 = 72.;
 
 /// A response from a local send or from the organization's server.
 struct Resp {
@@ -5441,22 +5442,23 @@ impl RequaraApp {
                 h_flex()
                     .gap(px(8.))
                     .items_center()
-                    .flex_none()
+                    .flex_grow(1.)
+                    .flex_shrink_0()
                     .whitespace_nowrap()
                     .text_size(px(12.5))
                     .child(
                         div()
                             .id("resp-status")
-                            .min_w_0()
-                            .max_w(px(STATUS_MAX_W))
-                            // Clipped to its width, so a long text can't paint over the tabs.
+                            // As the web's .rq-status: it takes the spare room (never less
+                            // than STATUS_MIN_W) and is clipped, so its text can't paint
+                            // over the tabs.
+                            .flex_grow(1.)
+                            .flex_shrink(1.)
+                            .min_w(px(STATUS_MIN_W))
                             .overflow_hidden()
                             .child(
-                                status_label(r.status, &r.status_text, &p)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .flex_shrink(1.)
-                                    .min_w_0()
-                                    .max_w_full(),
+                                status_label_fill(r.status, &r.status_text, &p)
+                                    .font_weight(FontWeight::SEMIBOLD),
                             )
                             .tooltip({
                                 let full =
@@ -5469,21 +5471,30 @@ impl RequaraApp {
                     )
                     .child(
                         h_flex()
+                            .flex_none()
                             .gap(px(4.))
                             .text_color(p.dim)
                             .child(icon(IconName::Clock, 13., p.dim))
                             .child(format!("{} ms", r.duration_ms)),
                     )
-                    .child(div().text_color(p.dim).child(bytes(r.size_bytes)))
-                    .child(icon_btn("copy-response", IconName::Copy, 21., &p).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(body.clone()));
-                            this.toast("Response copied", cx);
-                        }),
-                    ))
                     .child(
-                        icon_btn("download-response", IconName::Download, 21., &p).on_click(
-                            cx.listener(move |this, _, _, cx| {
+                        div()
+                            .flex_none()
+                            .text_color(p.dim)
+                            .child(bytes(r.size_bytes)),
+                    )
+                    .child(
+                        icon_btn("copy-response", IconName::Copy, 21., &p)
+                            .flex_none()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(body.clone()));
+                                this.toast("Response copied", cx);
+                            })),
+                    )
+                    .child(
+                        icon_btn("download-response", IconName::Download, 21., &p)
+                            .flex_none()
+                            .on_click(cx.listener(move |this, _, _, cx| {
                                 let dir = dirs::download_dir().or_else(dirs::home_dir);
                                 let msg = match dir.map(|d| d.join("response.txt")) {
                                     Some(path) => {
@@ -5495,8 +5506,7 @@ impl RequaraApp {
                                     None => "No folder to save to".to_string(),
                                 };
                                 this.toast(msg, cx);
-                            }),
-                        ),
+                            })),
                     )
                     .into_any_element()
             }
@@ -5571,7 +5581,9 @@ impl RequaraApp {
         // The strip fades over its right 24 px while tabs are cut off there (#597's fade).
         let strip = div()
             .relative()
-            .flex_1()
+            // The tabs give up room first (and scroll); the meta keeps its parts.
+            .flex_grow(0.)
+            .flex_shrink(1.)
             .min_w_0()
             .child(tab_pills)
             .child(Self::measure_cut(
@@ -5586,7 +5598,14 @@ impl RequaraApp {
             .min_w_0()
             .items_center()
             .child(strip)
-            .child(h_flex().flex_none().ml_auto().pl(px(8.)).child(meta));
+            .child(
+                h_flex()
+                    .flex_grow(1.)
+                    .flex_shrink_0()
+                    .justify_end()
+                    .pl(px(8.))
+                    .child(meta),
+            );
 
         let empty = |text: &str| {
             div()
