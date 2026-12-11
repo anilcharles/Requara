@@ -112,6 +112,82 @@ fn act_btn(
         }))
 }
 
+fn help(text: impl Into<SharedString>, p: &Pal) -> Div {
+    div().text_size(fs()).text_color(p.mute).child(text.into())
+}
+
+/// The MCP scopes the card offers, and whether a new key starts with each one.
+/// `runs:write` starts off (the web's default).
+pub(super) const MCP_SCOPES: [(&str, bool); 6] = [
+    ("collections:read", true),
+    ("collections:write", false),
+    ("environments:read", true),
+    ("environments:write", false),
+    ("history:read", true),
+    ("runs:write", false),
+];
+
+/// The key expiry choices: days and the label.
+pub(super) const MCP_EXPIRES: [(i64, &str); 3] =
+    [(90, "In 90 days"), (30, "In 30 days"), (365, "In 1 year")];
+
+/// The releases page: where "Install it" goes for a system without a download.
+pub(super) const CLI_RELEASES: &str =
+    "https://github.com/anilcharles/Requara/releases?q=server-v&expanded=true";
+
+/// The state of the AI assistants card: the setup's fields and its key.
+pub(super) struct McpState {
+    /// The scopes ticked for the next key.
+    pub(super) scopes: Vec<String>,
+    /// Expiry in days.
+    pub(super) days: i64,
+    /// The key name field, made when the switch first turns on.
+    pub(super) name: Option<Entity<InputState>>,
+    subs: Vec<Subscription>,
+    /// The key just made: the command shows it, once.
+    pub(super) created: Option<crate::api::CreatedKey>,
+    pub(super) busy: bool,
+    pub(super) error: Option<String>,
+    pub(super) copied: bool,
+}
+
+impl Default for McpState {
+    fn default() -> Self {
+        Self {
+            scopes: vec![],
+            days: 90,
+            name: None,
+            subs: vec![],
+            created: None,
+            busy: false,
+            error: None,
+            copied: false,
+        }
+    }
+}
+
+/// The command that adds the MCP server to Claude Code.
+pub(super) fn mcp_command(server: &str, key: &str) -> String {
+    format!("claude mcp add requara -- requara-cli mcp --server {server} --key {key}")
+}
+
+/// The requara-cli download for a system, from the server's own download
+/// files (as the web's `cliDownloadUrl`). A system with none goes to the releases page.
+pub(super) fn cli_download_url(server: &str, os: &str, arch: &str) -> String {
+    let cpu = match arch {
+        "aarch64" => "arm64",
+        "x86_64" => "amd64",
+        _ => "",
+    };
+    let file = |name: String| format!("{server}/api/downloads/requara-cli-{name}");
+    match os {
+        "windows" => file("windows-amd64.zip".into()),
+        "macos" if !cpu.is_empty() => file(format!("darwin-{cpu}.tar.gz")),
+        "linux" if !cpu.is_empty() => file(format!("linux-{cpu}.tar.gz")),
+        _ => CLI_RELEASES.to_string(),
+    }
+}
+
 impl RequaraApp {
     /// The stranded-data dialog: beta data couldn't be put back, so the
     /// data folder is closed until Requara quits. Quit and the folder.
@@ -298,6 +374,7 @@ impl RequaraApp {
                 ),
         );
 
+        let mcp = self.render_mcp_card(p, cx);
         let updates = card("Updates", p).child(
             row(true, p)
                 .child(
@@ -350,9 +427,367 @@ impl RequaraApp {
                             .overflow_y_scroll()
                             .gap(px(16.))
                             .child(appearance)
-                            .child(updates),
+                            .child(updates)
+                            .child(mcp),
                     ),
             )
             .into_any_element()
+    }
+    /// Turns MCP access on or off for the signed-in person. On: the setup
+    /// opens, with its key name field made now (it needs the window).
+    fn toggle_mcp(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.client.is_none() {
+            return;
+        }
+        if on {
+            if self.mcp.name.is_none() {
+                let name = text_input(
+                    "Claude Code on laptop",
+                    "Claude Code on laptop",
+                    &mut self.mcp.subs,
+                    window,
+                    cx,
+                );
+                self.mcp.name = Some(name);
+            }
+            if self.mcp.scopes.is_empty() {
+                self.mcp.scopes = MCP_SCOPES
+                    .iter()
+                    .filter(|(_, on)| *on)
+                    .map(|(s, _)| s.to_string())
+                    .collect();
+            }
+        }
+        // Show the change now; put it back if the server refuses.
+        if let Load::Ready((me, _)) = &mut self.me {
+            me.prefs.mcp_access = on;
+        }
+        self.mcp.error = None;
+        self.fetch(
+            cx,
+            move |c| c.set_mcp_access(on),
+            move |this, r| {
+                if let Err(e) = r {
+                    let _ = e;
+                    // Only if no newer toggle has changed it since.
+                    if let Load::Ready((me, _)) = &mut this.me
+                        && me.prefs.mcp_access == on
+                    {
+                        me.prefs.mcp_access = !on;
+                    }
+                    this.mcp.error =
+                        Some("Couldn't save. Check your connection and try again.".into());
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    fn toggle_mcp_scope(&mut self, scope: &str, cx: &mut Context<Self>) {
+        let scope = scope.to_string();
+        if let Some(i) = self.mcp.scopes.iter().position(|s| *s == scope) {
+            self.mcp.scopes.remove(i);
+        } else {
+            self.mcp.scopes.push(scope);
+        }
+        cx.notify();
+    }
+
+    /// Makes the key for the MCP command. The web's wording for a refusal.
+    fn create_mcp_key(&mut self, cx: &mut Context<Self>) {
+        if self.mcp.busy || self.mcp.scopes.is_empty() {
+            return;
+        }
+        let name = self
+            .mcp
+            .name
+            .as_ref()
+            .map(|n| n.read(cx).value().trim().to_string())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "Claude Code on laptop".into());
+        let (scopes, days) = (self.mcp.scopes.clone(), self.mcp.days);
+        self.mcp.busy = true;
+        self.mcp.error = None;
+        self.fetch(
+            cx,
+            move |c| c.create_key(&name, &scopes, days),
+            |this, r| {
+                this.mcp.busy = false;
+                match r {
+                    Ok(key) => this.mcp.created = Some(key),
+                    Err(_) => {
+                        this.mcp.error = Some(
+                            "Couldn't create the key. You may not have permission to create API keys; ask your admin."
+                                .into(),
+                        )
+                    }
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    /// The AI assistants card: the MCP access switch, and the setup under it
+    /// while it is on.
+    fn render_mcp_card(&self, p: &Pal, cx: &mut Context<Self>) -> Div {
+        let signed_in = self.client.is_some();
+        let on = matches!(&self.me, Load::Ready((me, _)) if me.prefs.mcp_access);
+        let text = if signed_in {
+            "Let Claude Code and other MCP clients read and change your collections, environments and history with an API key."
+        } else {
+            "MCP access needs a server sign-in. Sign in to your organization to turn it on."
+        };
+        let toggle = switch(
+            "pref-mcp-access",
+            "MCP access",
+            on,
+            &self.updater.mcp_switch,
+            p.popover,
+            p,
+        );
+        let toggle = if signed_in {
+            toggle
+                .on_click(cx.listener(move |this, _, window, cx| this.toggle_mcp(!on, window, cx)))
+                .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                    if switch_key(e.keystroke.key.as_str()) {
+                        cx.stop_propagation();
+                        this.toggle_mcp(!on, window, cx);
+                    }
+                }))
+        } else {
+            toggle
+        };
+        let mut body = v_flex().child(
+            row(false, p)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(2.))
+                        .child(label("MCP access"))
+                        .child(help(text, p)),
+                )
+                .child(toggle),
+        );
+        if let Some(e) = self.mcp.error.clone() {
+            body = body.child(
+                div()
+                    .px_5()
+                    .pb_2()
+                    .text_sm()
+                    .text_color(rgb(tok().err))
+                    .child(e),
+            );
+        }
+        if on && signed_in {
+            body = body.child(self.render_mcp_setup(p, cx));
+        }
+        card("AI assistants", p).child(body)
+    }
+
+    /// The two steps under the switch: make a key, then run the command.
+    fn render_mcp_setup(&self, p: &Pal, cx: &mut Context<Self>) -> Div {
+        let server = self
+            .client
+            .as_ref()
+            .map(|c| c.base().to_string())
+            .unwrap_or_default();
+        let key = self
+            .mcp
+            .created
+            .as_ref()
+            .map(|k| k.key.clone())
+            .unwrap_or_else(|| "<key>".into());
+        let command = mcp_command(&server, &key);
+        let cli = cli_download_url(&server, std::env::consts::OS, std::env::consts::ARCH);
+        let s = &self.mcp;
+
+        let step = |n: &'static str, title: &'static str| {
+            h_flex()
+                .gap_3()
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(20.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(p.line2)
+                        .text_xs()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(n),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+        };
+
+        let mut first = v_flex()
+            .gap_2()
+            .pl(px(32.))
+            .child(step("1", "Create an API key for it"));
+        if let Some(created) = &s.created {
+            first = first.child(div().text_sm().text_color(p.mute).child(format!(
+                "Key created: {} · {}",
+                created.api_key.name,
+                created.api_key.scopes.join(" · ")
+            )));
+        } else {
+            let mut scopes = v_flex().gap_1p5();
+            for (scope, _) in MCP_SCOPES {
+                let checked = s.scopes.iter().any(|x| x == scope);
+                let scope_name = scope.to_string();
+                scopes = scopes.child(
+                    h_flex()
+                        .gap_2()
+                        .text_sm()
+                        .child(checkbox(format!("mcp-scope-{scope}"), checked, p).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.toggle_mcp_scope(&scope_name, cx)
+                            }),
+                        ))
+                        .child(div().font_family(MONO).child(scope)),
+                );
+            }
+            let mut days = h_flex().gap_1p5();
+            for (d, text) in MCP_EXPIRES {
+                let picked = s.days == d;
+                days = days.child(
+                    btn(
+                        format!("mcp-days-{d}"),
+                        if picked { Btn::Primary } else { Btn::Secondary },
+                        false,
+                        p,
+                    )
+                    .child(text)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.mcp.days = d;
+                        cx.notify();
+                    })),
+                );
+            }
+            first = first.child(scopes).child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .children(
+                        s.name
+                            .clone()
+                            .map(|n| div().w(px(220.)).child(Input::new(&n))),
+                    )
+                    .child(days)
+                    .child(
+                        btn("mcp-create-key", Btn::Primary, false, p)
+                            .when(s.busy || s.scopes.is_empty(), |d| d.opacity(0.5))
+                            .child(if s.busy { "Creating…" } else { "Create key" })
+                            .on_click(cx.listener(|this, _, _, cx| this.create_mcp_key(cx))),
+                    ),
+            );
+        }
+
+        let copied = s.copied;
+        let mut second = v_flex()
+            .gap_2()
+            .pl(px(32.))
+            .child(step("2", "Run this in a terminal"))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(p.line2)
+                    .bg(p.raise)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_family(MONO)
+                            .text_xs()
+                            .child(command.clone()),
+                    )
+                    .child(
+                        btn("mcp-copy", Btn::Secondary, false, p)
+                            .child(if copied { "Copied" } else { "Copy" })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
+                                this.mcp.copied = true;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        second = if s.created.is_some() {
+            second.child(div().text_sm().text_color(rgb(tok().warn)).child(
+                "Copy it now. The key won't be shown again; if you lose it, create a new one.",
+            ))
+        } else {
+            second.child(
+                h_flex()
+                    .gap_1()
+                    .text_sm()
+                    .text_color(p.mute)
+                    .child("Needs requara-cli.")
+                    .child(
+                        // A button, so it takes the keyboard and shows its focus ring.
+                        Button::new("mcp-install")
+                            .ghost()
+                            .small()
+                            .label("Install it")
+                            .on_click(move |_, _, _| {
+                                let _ = open::that_detached(&cli);
+                            }),
+                    ),
+            )
+        };
+
+        v_flex()
+            .gap_5()
+            .px_5()
+            .py_4()
+            .border_t_1()
+            .border_color(p.line)
+            .child(first)
+            .child(second)
+    }
+}
+
+#[cfg(test)]
+mod mcp_tests {
+    use super::{CLI_RELEASES, cli_download_url, mcp_command};
+
+    #[test]
+    fn the_command_names_this_server_and_the_key() {
+        assert_eq!(
+            mcp_command("https://requara.example", "rq_key"),
+            "claude mcp add requara -- requara-cli mcp --server https://requara.example --key rq_key"
+        );
+    }
+
+    #[test]
+    fn each_system_gets_its_own_download_and_others_the_releases_page() {
+        let s = "https://requara.example";
+        assert_eq!(
+            cli_download_url(s, "macos", "aarch64"),
+            "https://requara.example/api/downloads/requara-cli-darwin-arm64.tar.gz"
+        );
+        assert_eq!(
+            cli_download_url(s, "macos", "x86_64"),
+            "https://requara.example/api/downloads/requara-cli-darwin-amd64.tar.gz"
+        );
+        assert_eq!(
+            cli_download_url(s, "linux", "x86_64"),
+            "https://requara.example/api/downloads/requara-cli-linux-amd64.tar.gz"
+        );
+        assert_eq!(
+            cli_download_url(s, "windows", "x86_64"),
+            "https://requara.example/api/downloads/requara-cli-windows-amd64.zip"
+        );
+        assert_eq!(cli_download_url(s, "freebsd", "x86_64"), CLI_RELEASES);
+        assert_eq!(cli_download_url(s, "linux", "riscv64"), CLI_RELEASES);
     }
 }

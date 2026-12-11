@@ -432,6 +432,12 @@ impl RequaraApp {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        // A key made in Settings is shown once: any dialog that replaces
+        // Settings (or closes it) forgets it, so it is not shown on reopen.
+        if self.dialog != Some(Dialog::Preferences) {
+            self.mcp.created = None;
+            self.mcp.copied = false;
+        }
         let p = pal(cx);
         let (top, body): (f32, AnyElement) = if self.local.naming.is_some() {
             (140., self.render_local_name(&p, cx))

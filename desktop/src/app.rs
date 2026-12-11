@@ -1115,6 +1115,8 @@ pub struct RequaraApp {
     transfer: transfer::Transfer,
     /// The in-app update: the sidebar row and its dialog.
     updater: updater::Updater,
+    /// The MCP access card's state (`preferences.rs`).
+    mcp: preferences::McpState,
     /// Set when the workspace changed: reload everything on the next frame.
     reload_org: bool,
     /// Screenshot mode: the dialog or menu to open once the window exists.
@@ -1262,6 +1264,7 @@ impl RequaraApp {
             extras,
             transfer,
             updater,
+            mcp: preferences::McpState::default(),
             reload_org: false,
             shot_dialog: None,
             ws_spot: Spot::default(),
@@ -1545,6 +1548,8 @@ impl RequaraApp {
             _ => View::Requests,
         };
         self.open_view(view, cx);
+        #[cfg(feature = "screenshot")]
+        self.shot_history();
         // A team request by id, e.g. to show it sent.
         if let Some(id) = var("REQUARA_SHOT_OPEN") {
             self.open_team(
