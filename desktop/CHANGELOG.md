@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.1.7](https://github.com/anilcharles/Requara/compare/desktop-v0.1.6...desktop-v0.1.7) (2026-12-11)
+
+
+### Features
+
+* **desktop:** APIs list matches the web, with Import OpenAPI ([#725](https://github.com/anilcharles/Requara/issues/725)) ([de3d959](https://github.com/anilcharles/Requara/commit/de3d9593dcb1a1a97a2298f6b7b225f52850620d))
+* **desktop:** cancel a send in flight, as the web does ([#474](https://github.com/anilcharles/Requara/issues/474)) ([#761](https://github.com/anilcharles/Requara/issues/761)) ([c31540d](https://github.com/anilcharles/Requara/commit/c31540deb2dc3ca79f7e05762915d4fe0dec2b49))
+* **desktop:** history matches the web: filters, wrap at 1024 px, menus, cell geometry ([#756](https://github.com/anilcharles/Requara/issues/756)) ([a8a3999](https://github.com/anilcharles/Requara/commit/a8a3999fca182a5ac7e5db4b78515acee7d3c8cc))
+* **desktop:** MCP access in Settings matches the web: switch, key setup and the command ([#755](https://github.com/anilcharles/Requara/issues/755)) ([a5d518f](https://github.com/anilcharles/Requara/commit/a5d518f3ba682070ff3231c5fcaa477da8527147))
+* **desktop:** mock servers ([#749](https://github.com/anilcharles/Requara/issues/749)) ([9b86348](https://github.com/anilcharles/Requara/commit/9b8634801a18b5d3e73158ed870f7cf67e08bc67))
+* **desktop:** move a local collection to the organization ([#758](https://github.com/anilcharles/Requara/issues/758)) ([6ea40a3](https://github.com/anilcharles/Requara/commit/6ea40a3e27932163aa90f8c714442783a26ade99))
+* **desktop:** request screen matches the web: Settings tab, scrolling tabs, timeout under 480 px, response meta, keyboard tabs ([#726](https://github.com/anilcharles/Requara/issues/726)) ([f566dd1](https://github.com/anilcharles/Requara/commit/f566dd13ef164b1eeb1ef92c24b7cd39a249e309))
+* **desktop:** sign-in opens on the organization's sign-in options ([#750](https://github.com/anilcharles/Requara/issues/750)) ([6b45138](https://github.com/anilcharles/Requara/commit/6b45138ffd0ffcc6f30feb124a73785cd22fbfb9))
+
+
+### Bug Fixes
+
+* **desktop:** empty Environments card and layout fixes ([#757](https://github.com/anilcharles/Requara/issues/757)) ([4847ead](https://github.com/anilcharles/Requara/commit/4847ead9e01c4178421e3f0059f06f25f9ec7966))
+* **desktop:** install by swapping the bundle in, not writing into it ([#751](https://github.com/anilcharles/Requara/issues/751)) ([ab3e847](https://github.com/anilcharles/Requara/commit/ab3e84734713c6bf8613b91a06a1b54a2e93b564))
+* **desktop:** muted text takes the web's --rq-text-muted values ([#754](https://github.com/anilcharles/Requara/issues/754)) ([cfb3d64](https://github.com/anilcharles/Requara/commit/cfb3d643672bae99156a7ae61aea7a0a5a405b20))
+* **desktop:** page titles match the web ([#753](https://github.com/anilcharles/Requara/issues/753)) ([ab8be2e](https://github.com/anilcharles/Requara/commit/ab8be2ed487df4cf8714e359500b448c2cfa1518))
+* **desktop:** sign-in provider buttons centre their mark and label, as the web does ([#760](https://github.com/anilcharles/Requara/issues/760)) ([1b990ae](https://github.com/anilcharles/Requara/commit/1b990ae8a5fbf9c2522a04267defafaf08b0dc0a))
+* **desktop:** the script-error notice sits 12 px above the body, as on the web ([#759](https://github.com/anilcharles/Requara/issues/759)) ([5fffc79](https://github.com/anilcharles/Requara/commit/5fffc79c5223b506ae27c89ad06d8a488137a297))
+
 ## [0.1.6](https://github.com/anilcharles/Requara/compare/desktop-v0.1.6-beta.4...desktop-v0.1.6) (2026-12-10)
 
 
