@@ -5,7 +5,9 @@
 //! Each helper is checked against the outputs the Go code gives, in
 //! fixtures/runner/helpers.json (written by server/api/internal/runner/export_fixtures_test.go).
 
+pub mod auth;
 pub mod helpers;
+pub mod json_tree;
 pub mod query;
 pub mod redact;
 pub mod scheme;

@@ -1,0 +1,101 @@
+[
+  {
+    "authUrl": "https://auth.example.com/authorize",
+    "clientId": "cid",
+    "scope": "openid profile",
+    "audience": "https://api.example.com",
+    "pkce": "S256",
+    "redirectUri": "http://127.0.0.1:4321/callback",
+    "state": "st8",
+    "verifier": "ver1fier",
+    "out": "https://auth.example.com/authorize?audience=https%3A%2F%2Fapi.example.com\u0026client_id=cid\u0026code_challenge=o-ItohVsgtfOKuxuIPHFkJzjSM1Pd2jdj5BiCJlteH8\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%3A4321%2Fcallback\u0026response_type=code\u0026scope=openid+profile\u0026state=st8"
+  },
+  {
+    "authUrl": "https://auth.example.com/authorize?prompt=login\u0026scope=old",
+    "clientId": "cid",
+    "scope": "read",
+    "audience": "",
+    "pkce": "plain",
+    "redirectUri": "https://app.example/cb",
+    "state": "s",
+    "verifier": "plainv",
+    "out": "https://auth.example.com/authorize?client_id=cid\u0026code_challenge=plainv\u0026code_challenge_method=plain\u0026prompt=login\u0026redirect_uri=https%3A%2F%2Fapp.example%2Fcb\u0026response_type=code\u0026scope=read\u0026state=s"
+  },
+  {
+    "authUrl": "https://auth.example.com/authorize",
+    "clientId": "cid",
+    "scope": "",
+    "audience": "",
+    "pkce": "",
+    "redirectUri": "http://x/cb",
+    "state": "s",
+    "verifier": "",
+    "out": "https://auth.example.com/authorize?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2Fx%2Fcb\u0026response_type=code\u0026state=s"
+  },
+  {
+    "authUrl": "https://auth.example.com/authorize",
+    "clientId": "cid",
+    "scope": "",
+    "audience": "",
+    "pkce": "off",
+    "redirectUri": "http://x/cb",
+    "state": "s",
+    "verifier": "v",
+    "out": "https://auth.example.com/authorize?client_id=cid\u0026redirect_uri=http%3A%2F%2Fx%2Fcb\u0026response_type=code\u0026state=s"
+  },
+  {
+    "authUrl": "HTTPS://Idp.Example:443/Authorize?x=1#frag",
+    "clientId": "cid",
+    "scope": "",
+    "audience": "",
+    "pkce": "",
+    "redirectUri": "http://x/cb",
+    "state": "s",
+    "verifier": "",
+    "out": "https://Idp.Example:443/Authorize?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2Fx%2Fcb\u0026response_type=code\u0026state=s\u0026x=1#frag"
+  },
+  {
+    "authUrl": "https://idp.example?x=1",
+    "clientId": "cid",
+    "scope": "",
+    "audience": "",
+    "pkce": "",
+    "redirectUri": "http://x/cb",
+    "state": "s",
+    "verifier": "",
+    "out": "https://idp.example?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2Fx%2Fcb\u0026response_type=code\u0026state=s\u0026x=1"
+  },
+  {
+    "authUrl": "https://idp.example/a/../b/./c",
+    "clientId": "cid",
+    "scope": "",
+    "audience": "",
+    "pkce": "",
+    "redirectUri": "http://x/cb",
+    "state": "s",
+    "verifier": "",
+    "out": "https://idp.example/a/../b/./c?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2Fx%2Fcb\u0026response_type=code\u0026state=s"
+  },
+  {
+    "authUrl": "not a url",
+    "clientId": "cid",
+    "scope": "",
+    "audience": "",
+    "pkce": "",
+    "redirectUri": "http://x/cb",
+    "state": "s",
+    "verifier": "",
+    "error": "OAuth 2.0: set the authorization URL, for example https://auth.example.com/authorize"
+  },
+  {
+    "authUrl": "https://auth.example.com/authorize",
+    "clientId": "",
+    "scope": "",
+    "audience": "",
+    "pkce": "",
+    "redirectUri": "http://x/cb",
+    "state": "s",
+    "verifier": "",
+    "error": "OAuth 2.0: set the client ID"
+  }
+]

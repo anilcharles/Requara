@@ -1,0 +1,287 @@
+[
+  {
+    "name": "client credentials, basic auth",
+    "grant": "client_credentials",
+    "auth": {
+      "type": "",
+      "grantType": "client_credentials",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "cid",
+      "clientSecret": "s3cret",
+      "scope": "read"
+    },
+    "reply": "ok",
+    "request": {
+      "form": "grant_type=client_credentials",
+      "authorization": "Basic Y2lkOnMzY3JldA==",
+      "contentType": "application/x-www-form-urlencoded",
+      "accept": "application/json"
+    },
+    "tokens": {
+      "accessToken": "tok-1",
+      "refreshToken": "ref-1",
+      "tokenType": "Bearer",
+      "scope": "read",
+      "idToken": "idt"
+    }
+  },
+  {
+    "name": "client id and secret in the body",
+    "grant": "client_credentials",
+    "auth": {
+      "type": "",
+      "grantType": "client_credentials",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "cid",
+      "clientSecret": "s3cret",
+      "clientAuth": "body"
+    },
+    "reply": "ok",
+    "request": {
+      "form": "client_id=cid\u0026client_secret=s3cret\u0026grant_type=client_credentials",
+      "authorization": "",
+      "contentType": "application/x-www-form-urlencoded",
+      "accept": "application/json"
+    },
+    "tokens": {
+      "accessToken": "tok-1",
+      "refreshToken": "ref-1",
+      "tokenType": "Bearer",
+      "scope": "read",
+      "idToken": "idt"
+    }
+  },
+  {
+    "name": "public client sends its id in the body",
+    "grant": "password",
+    "auth": {
+      "type": "",
+      "username": "ana",
+      "password": "p\u0026ss=",
+      "grantType": "password",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "pub id"
+    },
+    "reply": "ok",
+    "request": {
+      "form": "client_id=pub+id\u0026grant_type=password",
+      "authorization": "",
+      "contentType": "application/x-www-form-urlencoded",
+      "accept": "application/json"
+    },
+    "tokens": {
+      "accessToken": "tok-1",
+      "refreshToken": "ref-1",
+      "tokenType": "Bearer",
+      "scope": "read",
+      "idToken": "idt"
+    }
+  },
+  {
+    "name": "form answer",
+    "grant": "client_credentials",
+    "auth": {
+      "type": "",
+      "grantType": "client_credentials",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "cid",
+      "clientSecret": "x"
+    },
+    "reply": "form",
+    "request": {
+      "form": "grant_type=client_credentials",
+      "authorization": "Basic Y2lkOng=",
+      "contentType": "application/x-www-form-urlencoded",
+      "accept": "application/json"
+    },
+    "tokens": {
+      "accessToken": "tok-form",
+      "tokenType": "bearer",
+      "scope": "read"
+    }
+  },
+  {
+    "name": "denied",
+    "grant": "client_credentials",
+    "auth": {
+      "type": "",
+      "grantType": "client_credentials",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "cid",
+      "clientSecret": "bad"
+    },
+    "reply": "denied",
+    "request": {
+      "form": "grant_type=client_credentials",
+      "authorization": "Basic Y2lkOmJhZA==",
+      "contentType": "application/x-www-form-urlencoded",
+      "accept": "application/json"
+    },
+    "error": "OAuth 2.0 token request: invalid_client bad secret"
+  },
+  {
+    "name": "error without description",
+    "grant": "refresh_token",
+    "auth": {
+      "type": "",
+      "grantType": "client_credentials",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "cid",
+      "clientSecret": "x"
+    },
+    "reply": "no-desc",
+    "request": {
+      "form": "grant_type=refresh_token",
+      "authorization": "Basic Y2lkOng=",
+      "contentType": "application/x-www-form-urlencoded",
+      "accept": "application/json"
+    },
+    "error": "OAuth 2.0 token request: invalid_grant"
+  },
+  {
+    "name": "server error, plain body",
+    "grant": "client_credentials",
+    "auth": {
+      "type": "",
+      "grantType": "client_credentials",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "cid",
+      "clientSecret": "x"
+    },
+    "reply": "plain-500",
+    "request": {
+      "form": "grant_type=client_credentials",
+      "authorization": "Basic Y2lkOng=",
+      "contentType": "application/x-www-form-urlencoded",
+      "accept": "application/json"
+    },
+    "error": "OAuth 2.0 token request: 500 Internal Server Error"
+  },
+  {
+    "name": "no access_token",
+    "grant": "client_credentials",
+    "auth": {
+      "type": "",
+      "grantType": "client_credentials",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "cid",
+      "clientSecret": "x"
+    },
+    "reply": "empty",
+    "request": {
+      "form": "grant_type=client_credentials",
+      "authorization": "Basic Y2lkOng=",
+      "contentType": "application/x-www-form-urlencoded",
+      "accept": "application/json"
+    },
+    "error": "OAuth 2.0 token request: 200 OK"
+  },
+  {
+    "name": "answer that is not JSON or form",
+    "grant": "client_credentials",
+    "auth": {
+      "type": "",
+      "grantType": "client_credentials",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "cid",
+      "clientSecret": "x"
+    },
+    "reply": "garbage",
+    "request": {
+      "form": "grant_type=client_credentials",
+      "authorization": "Basic Y2lkOng=",
+      "contentType": "application/x-www-form-urlencoded",
+      "accept": "application/json"
+    },
+    "error": "OAuth 2.0 token request: 200 OK"
+  },
+  {
+    "name": "authorization code with PKCE",
+    "exchange": true,
+    "auth": {
+      "type": "",
+      "grantType": "authorization_code",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "cid",
+      "pkce": "S256"
+    },
+    "code": "abc",
+    "verifier": "ver",
+    "redirectUri": "http://127.0.0.1/cb",
+    "reply": "ok",
+    "request": {
+      "form": "client_id=cid\u0026code=abc\u0026code_verifier=ver\u0026grant_type=authorization_code\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb",
+      "authorization": "",
+      "contentType": "application/x-www-form-urlencoded",
+      "accept": "application/json"
+    },
+    "tokens": {
+      "accessToken": "tok-1",
+      "refreshToken": "ref-1",
+      "tokenType": "Bearer",
+      "scope": "read",
+      "idToken": "idt"
+    }
+  },
+  {
+    "name": "authorization code without a code",
+    "exchange": true,
+    "auth": {
+      "type": "",
+      "grantType": "authorization_code",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "cid"
+    },
+    "redirectUri": "http://127.0.0.1/cb",
+    "reply": "ok",
+    "request": {
+      "form": "",
+      "authorization": "",
+      "contentType": "",
+      "accept": ""
+    },
+    "error": "OAuth 2.0: the sign-in page didn't send a code"
+  },
+  {
+    "name": "keys match ignoring case",
+    "grant": "client_credentials",
+    "auth": {
+      "type": "",
+      "grantType": "client_credentials",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "cid",
+      "clientSecret": "x"
+    },
+    "reply": "upper",
+    "request": {
+      "form": "grant_type=client_credentials",
+      "authorization": "Basic Y2lkOng=",
+      "contentType": "application/x-www-form-urlencoded",
+      "accept": "application/json"
+    },
+    "tokens": {
+      "accessToken": "tok-up",
+      "tokenType": "bearer",
+      "scope": "read"
+    }
+  },
+  {
+    "name": "a field of the wrong type",
+    "grant": "client_credentials",
+    "auth": {
+      "type": "",
+      "grantType": "client_credentials",
+      "tokenUrl": "https://idp.example.test/oauth/token",
+      "clientId": "cid",
+      "clientSecret": "x"
+    },
+    "reply": "typed",
+    "request": {
+      "form": "grant_type=client_credentials",
+      "authorization": "Basic Y2lkOng=",
+      "contentType": "application/x-www-form-urlencoded",
+      "accept": "application/json"
+    },
+    "error": "OAuth 2.0 token request: 200 OK"
+  }
+]
