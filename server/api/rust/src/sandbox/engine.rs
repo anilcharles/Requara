@@ -20,7 +20,7 @@ use std::{
 use anyhow::{Context as _, Result, anyhow, bail};
 use wasmtime::StoreLimits;
 use wasmtime::{Config, Engine, Instance, Linker, Memory, Module, Store, Val, ValType};
-use wasmtime_wasi::{DirPerms, FilePerms, WasiCtxBuilder, p1::WasiP1Ctx};
+use wasmtime_wasi::{FsPerms, WasiCtxBuilder, p1::WasiP1Ctx};
 
 /// What a run's store holds: the WASI context and the second memory guard (the
 /// wasmtime store limit, besides the memory maximum set on the module).
@@ -117,7 +117,7 @@ pub fn eval(code: &str) -> std::result::Result<String, EvalError> {
     let c = compiled().map_err(EvalError::Start)?;
     let root = empty_root().map_err(|e| EvalError::Start(format!("start sandbox: {e}")))?;
     let mut wasi = WasiCtxBuilder::new();
-    wasi.preopened_dir(&root, "/", DirPerms::READ, FilePerms::READ)
+    wasi.preopened_dir(&root, "/", FsPerms::ReadOnly)
         .map_err(|e| EvalError::Start(format!("start sandbox: {e:#}")))?;
     // Each run has its own engine, so the epoch its timer ticks belongs to this
     // run alone: a shared engine would let one run's limit stop another run.
@@ -187,7 +187,7 @@ impl Qjs<'_> {
         let ty = func.ty(&*self.store);
         let mut results: Vec<Val> = ty.results().map(|t| zero(&t)).collect::<Result<_>>()?;
         func.call(&mut *self.store, args, &mut results)
-            .with_context(|| format!("failed to call {name}"))?;
+            .map_err(|e| anyhow!("failed to call {name}: {e:?}"))?;
         match results.first() {
             Some(v) => raw(v),
             None => Ok(0),
@@ -260,7 +260,7 @@ fn run_in(store: &mut Store<Host>, engine: &Engine, module: &Module, code: &str)
                 ft.clone(),
                 move |_, _, out| {
                     for (slot, t) in out.iter_mut().zip(&results) {
-                        *slot = zero(t)?;
+                        *slot = zero(t).map_err(|e| wasmtime::Error::msg(format!("{e:#}")))?;
                     }
                     Ok(())
                 },
