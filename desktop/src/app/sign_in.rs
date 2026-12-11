@@ -306,7 +306,7 @@ impl RequaraApp {
                             .child(icon(IconName::Monitor, 12., p.dim))
                             .child("Open in desktop app"),
                     )
-                    .child(". Requara opens here with your sign-in options."),
+                    .child("; Requara then opens here with your sign-in options."),
             );
             body = body.child(
                 h_flex()
@@ -331,17 +331,23 @@ impl RequaraApp {
             .child(muted("Your admin can tell you the address.", p));
         body = body.child(field);
         let submit = focus_at(self, 2, cx);
-        let action = act_btn(
-            btn("check-server", Btn::Primary, false, p).child(if checking {
-                "Checking…"
-            } else {
-                "Continue"
-            }),
-            &submit,
-            p.popover,
-            cx,
-            |this, _, cx| this.check_server(cx),
-        );
+        // Nothing to check until an address is typed: Continue is disabled.
+        let empty = self.server_input.read(cx).value().trim().is_empty();
+        let action = if empty {
+            btn_primary_disabled("check-server", p.popover, p).child("Continue")
+        } else {
+            act_btn(
+                btn("check-server", Btn::Primary, false, p).child(if checking {
+                    "Checking…"
+                } else {
+                    "Continue"
+                }),
+                &submit,
+                p.popover,
+                cx,
+                |this, _, cx| this.check_server(cx),
+            )
+        };
         let mut row = h_flex().w_full().items_center().justify_end().gap(px(8.));
         if let Some(server) = back {
             let back_focus = focus_at(self, 1, cx);
