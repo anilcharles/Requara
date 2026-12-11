@@ -205,6 +205,10 @@ pub fn bind_keys(cx: &mut App) {
 
 /// The meta line after Cancel (design/interaction.md section 6): "Cancelled after 3.2 s.",
 /// the time to one decimal, rounded down like the web.
+/// The Send slot's width, shared by Send and Cancel (#474). Measured from the
+/// web's slot at 100%.
+const SEND_SLOT_W: f32 = 76.;
+
 pub fn cancelled_text(took: std::time::Duration) -> String {
     let tenths = took.as_millis() / 100;
     format!("Cancelled after {}.{} s.", tenths / 10, tenths % 10)
@@ -4842,22 +4846,35 @@ impl RequaraApp {
         let cancel_focus = e.cancel_focus.clone();
         // Send: #3D8BFF at rest, padding 8px 18px, radius 8, white label (ruling).
         let white: Hsla = rgb(0xFFFFFF).into();
-        let send = h_flex()
+        // The slot keeps one width and place: Cancel takes Send's place (#474). Cancel is
+        // secondary: a 1 px control line and the text colour, no fill.
+        let slot = h_flex()
             .id("send")
             .flex_none()
             .h(px(32.))
-            .px(px(18.))
+            .w(px(SEND_SLOT_W))
+            .justify_center()
             .gap(px(8.))
             .rounded(px(8.))
-            .bg(p.accent)
-            .hover(|d| d.bg(p.accent_hover))
-            .active(|d| d.bg(p.accent_press))
             .cursor_pointer()
-            .text_color(white)
             .font_weight(FontWeight::BOLD)
-            .child(icon(IconName::Send, 14., white))
-            .track_focus(&cancel_focus)
-            .child(if sending { "Cancel" } else { "Send" })
+            .track_focus(&cancel_focus);
+        let send = if sending {
+            slot.border_1()
+                .border_color(p.control_line)
+                .text_color(p.text)
+                .hover(|d| d.bg(p.hover))
+                .child(icon(IconName::Send, 14., p.text))
+                .child("Cancel")
+        } else {
+            slot.bg(p.accent)
+                .hover(|d| d.bg(p.accent_hover))
+                .active(|d| d.bg(p.accent_press))
+                .text_color(white)
+                .child(icon(IconName::Send, 14., white))
+                .child("Send")
+        };
+        let send = send
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
                 // Esc cancels only while Cancel itself has the focus.
                 if sending && e.keystroke.key == "escape" {
