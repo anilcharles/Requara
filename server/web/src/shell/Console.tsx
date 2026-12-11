@@ -123,13 +123,15 @@ export default function ConsoleDock() {
     window.addEventListener("mouseup", up);
   };
 
-  // Esc closes the console when focus is inside it and returns focus to the bar button. A text field
-  // that still has a value keeps Esc for itself (the search field clears on Esc).
+  // Esc, with focus inside the console: a search field with text is cleared first; otherwise Esc closes the
+  // console and returns focus to the bar button.
   const onDockKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key !== "Escape" || !open) return;
-    const t = e.target;
-    if (t instanceof HTMLInputElement && t.value !== "") return;
     e.preventDefault();
+    if (e.target instanceof HTMLInputElement && e.target.value !== "") {
+      setQ("");
+      return;
+    }
     setOpen(false);
     barButton.current?.focus();
   };
