@@ -2,9 +2,16 @@
 # Build context: server/
 #
 # One image, one Go program: it serves the API, sign-in, mock servers and the
-# web UI from the same origin. The server is memory-safe Go on a slim Debian
-# base; the only other program is pg_dump, which backs the database up before
-# a migration (REQUARA_BACKUP_METHOD=file).
+# web UI from the same origin. The default target (requara, the last stage) is
+# the Go server, the image every release ships.
+#
+# The Rust rewrite (#668) builds from the same file as a second target, for
+# testing only until the switch-over (#788):
+#   docker build --target requara-rs -t requara-rs:dev --build-context branding=../branding .
+# It has the same base, user, paths, env and entrypoint; only /requara differs.
+# The server is memory-safe Go on a slim Debian base; the only other program is
+# pg_dump, which backs the database up before a migration
+# (REQUARA_BACKUP_METHOD=file).
 #
 # Downloaded packages and compiled Go packages go into BuildKit cache mounts.
 # A builder that keeps its state (CI's, or your own machine's) then fetches
@@ -37,6 +44,11 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/anilcharles/requara/server/api/internal/api.Version=${VERSION}" \
       -o /out/requara ./cmd/requara
+# The OpenAPI lint and diff helper (vacuum, oasdiff) the Rust server runs as a
+# child process; only the Rust image ships it (see requara-rs below).
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+      -ldflags "-s -w" -o /out/spec-tools ./cmd/spec-tools
 
 # 3. The personal workspace's engine: the same Go code compiled to
 #    WebAssembly, which the web app runs in the browser (cmd/requara-wasm).
@@ -51,10 +63,44 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
  && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" /out/core/ \
  && gzip -9 -k /out/core/requara-core.wasm
 
-# 4. The image: the Go binary, the built UI, and pg_dump from the PostgreSQL
+# 3b. The Rust server (server/api/rust), cross-compiled for the target
+#     platform like the Go one: the build runs on the runner's architecture and
+#     links with Debian's cross gcc when the target differs. bookworm, the same
+#     Debian as the image, so the binary needs no newer glibc than it has.
+#     build.rs embeds ../internal/db/migrations, so they keep that layout.
+FROM --platform=$BUILDPLATFORM rust:1.100-slim-bookworm AS api-rs
+ARG TARGETARCH
+RUN set -eux; \
+    case "$TARGETARCH" in \
+      amd64) triple=x86_64-unknown-linux-gnu; gnu=x86_64-linux-gnu; deb=amd64 ;; \
+      arm64) triple=aarch64-unknown-linux-gnu; gnu=aarch64-linux-gnu; deb=arm64 ;; \
+      *) echo "unsupported TARGETARCH $TARGETARCH" >&2; exit 1 ;; \
+    esac; \
+    echo "$triple" > /rust-target; \
+    if [ "$deb" != "$(dpkg --print-architecture)" ]; then \
+      apt-get update; \
+      apt-get install -y --no-install-recommends "gcc-$gnu" "libc6-dev-$deb-cross"; \
+      rm -rf /var/lib/apt/lists/*; \
+      rustup target add "$triple"; \
+      upper=$(echo "$triple" | tr 'a-z-' 'A-Z_'); lower=$(echo "$triple" | tr '-' '_'); \
+      { echo "export CARGO_TARGET_${upper}_LINKER=$gnu-gcc"; echo "export CC_${lower}=$gnu-gcc"; } > /rust-env; \
+    else \
+      : > /rust-env; \
+    fi
+WORKDIR /src
+COPY api/internal/db/migrations ./internal/db/migrations
+COPY api/rust ./rust
+WORKDIR /src/rust
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/rust/target,sharing=locked \
+    set -eux; . /rust-env; triple=$(cat /rust-target); \
+    CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release --locked --target "$triple"; \
+    mkdir -p /out; cp "target/$triple/release/requara-server" /out/requara
+
+# 4. The image: the server binary, the built UI, and pg_dump from the PostgreSQL
 #    apt repository, the same major version as the bundled postgres:17
 #    (pg_dump refuses a newer server). Debian, not Alpine (see step 1).
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim AS runtime
 ARG PG_MAJOR=17
 RUN set -eux; \
     apt-get update; \
@@ -71,7 +117,6 @@ RUN set -eux; \
     groupadd -g 65532 nonroot; \
     useradd -u 65532 -g 65532 -d /home/nonroot -m -s /usr/sbin/nologin nonroot; \
     install -d -o 65532 -g 65532 -m 700 /var/lib/requara/backups
-COPY --from=api /out/requara /requara
 COPY --from=web /web/dist /web
 COPY --from=core /out/core/ /web/core/
 ENV REQUARA_ENV=prod \
@@ -84,3 +129,13 @@ VOLUME /var/lib/requara/backups
 EXPOSE 8080
 USER 65532:65532
 ENTRYPOINT ["/requara"]
+
+# 5. The Rust server image (testing only until #788): docker build --target requara-rs.
+FROM runtime AS requara-rs
+COPY --from=api-rs /out/requara /requara
+COPY --from=api /out/spec-tools /usr/local/bin/spec-tools
+ENV REQUARA_SPEC_TOOLS=/usr/local/bin/spec-tools
+
+# 6. The Go server image: the default target, so it stays the last stage.
+FROM runtime AS requara
+COPY --from=api /out/requara /requara
