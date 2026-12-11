@@ -108,8 +108,8 @@ mod tests {
         }
     }
 
-    /// The memory cap is not in runs.json: on a slow run it is the time limit that
-    /// stops the script first, so only the fact that the script stops is checked.
+    /// The memory cap is not in runs.json. The script must stop on the cap itself
+    /// ("out of memory"), not on the time limit.
     #[test]
     fn memory_cap_stops_a_script() {
         let got = run::run(
@@ -117,11 +117,7 @@ mod tests {
             Input::default(),
         )
         .expect("run");
-        assert!(
-            got.error == "out of memory" || got.error == "script timed out after 2s",
-            "{}",
-            got.error
-        );
+        assert_eq!(got.error, "out of memory");
     }
 
     fn group_list(all: &Value) -> Vec<Value> {

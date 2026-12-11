@@ -13,9 +13,13 @@ pub type Vars = BTreeMap<String, String>;
 /// What a pre-request script can read and change.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Request {
+    #[serde(default, deserialize_with = "nullable")]
     pub method: String,
+    #[serde(default, deserialize_with = "nullable")]
     pub url: String,
+    #[serde(default, deserialize_with = "nullable")]
     pub headers: Vars,
+    #[serde(default, deserialize_with = "nullable")]
     pub body: String,
 }
 
@@ -31,9 +35,13 @@ pub struct Response {
 /// Postman's variable scopes, narrowest last.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Scopes {
+    #[serde(default, deserialize_with = "nullable")]
     pub globals: Vars,
+    #[serde(default, deserialize_with = "nullable")]
     pub collection: Vars,
+    #[serde(default, deserialize_with = "nullable")]
     pub environment: Vars,
+    #[serde(default, deserialize_with = "nullable")]
     pub data: Vars,
 }
 
@@ -49,9 +57,13 @@ pub struct Info {
 /// One pm.sendRequest call.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct SubRequest {
+    #[serde(default, deserialize_with = "nullable")]
     pub method: String,
+    #[serde(default, deserialize_with = "nullable")]
     pub url: String,
+    #[serde(default, deserialize_with = "nullable")]
     pub headers: Vars,
+    #[serde(default, deserialize_with = "nullable")]
     pub body: String,
 }
 
@@ -71,9 +83,11 @@ pub struct SubResponse {
 /// What a run is given (Input in Go).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Input {
+    #[serde(default)]
     pub request: Request,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub response: Option<Response>,
+    #[serde(default, deserialize_with = "nullable")]
     pub env: Vars,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scopes: Option<Scopes>,
@@ -96,14 +110,27 @@ pub struct TestResult {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Output {
+    #[serde(default)]
     pub request: Request,
     #[serde(default, deserialize_with = "nullable")]
     pub env: Vars,
-    #[serde(default, skip_serializing_if = "Vars::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vars::is_empty",
+        deserialize_with = "nullable"
+    )]
     pub globals: Vars,
-    #[serde(default, skip_serializing_if = "Vars::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vars::is_empty",
+        deserialize_with = "nullable"
+    )]
     pub collection: Vars,
-    #[serde(default, skip_serializing_if = "Vars::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "Vars::is_empty",
+        deserialize_with = "nullable"
+    )]
     pub local: Vars,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending: Option<SubRequest>,

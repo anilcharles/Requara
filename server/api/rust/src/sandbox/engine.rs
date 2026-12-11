@@ -53,6 +53,9 @@ pub enum EvalError {
     TimedOut,
     /// The script threw, or the engine failed; the text is what Go reports.
     Failed(String),
+    /// The sandbox could not start (no engine, no empty root). Go returns this
+    /// as an error of the run, not as the script's own error.
+    Start(String),
 }
 
 /// qjs.wasm compiled once, as bytes wasmtime can load into any engine with the same config.
@@ -67,7 +70,7 @@ fn config() -> Config {
 }
 
 static COMPILED: OnceLock<std::result::Result<Compiled, String>> = OnceLock::new();
-static EMPTY_ROOT: OnceLock<std::result::Result<PathBuf, String>> = OnceLock::new();
+static EMPTY_ROOT: OnceLock<std::result::Result<tempfile::TempDir, String>> = OnceLock::new();
 
 fn compiled() -> std::result::Result<&'static Compiled, String> {
     COMPILED
@@ -86,16 +89,22 @@ fn compiled() -> std::result::Result<&'static Compiled, String> {
 }
 
 /// An empty directory nobody can write to, mounted as the script's "/" (sandbox.go's emptyRoot).
+/// A fresh, uniquely named directory (as Go's MkdirTemp makes one), so a
+/// symlink or directory planted at a predictable path is never used.
 pub(crate) fn empty_root() -> std::result::Result<PathBuf, String> {
     EMPTY_ROOT
         .get_or_init(|| {
-            let dir = std::env::temp_dir().join(format!("requara-sandbox-{}", std::process::id()));
-            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            fs::set_permissions(&dir, fs::Permissions::from_mode(0o500))
+            let dir = tempfile::Builder::new()
+                .prefix("requara-sandbox-")
+                .tempdir()
+                .map_err(|e| e.to_string())?;
+            fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o500))
                 .map_err(|e| e.to_string())?;
             Ok(dir)
         })
-        .clone()
+        .as_ref()
+        .map(|d| d.path().to_path_buf())
+        .map_err(Clone::clone)
 }
 
 /// Compiles the module once, outside any script's time limit (sandbox.go's warm).
@@ -105,19 +114,19 @@ pub fn warm() {
 
 /// Evaluates code in a fresh QuickJS runtime and returns the string it evaluates to.
 pub fn eval(code: &str) -> std::result::Result<String, EvalError> {
-    let c = compiled().map_err(EvalError::Failed)?;
-    let root = empty_root().map_err(|e| EvalError::Failed(format!("start sandbox: {e}")))?;
+    let c = compiled().map_err(EvalError::Start)?;
+    let root = empty_root().map_err(|e| EvalError::Start(format!("start sandbox: {e}")))?;
     let mut wasi = WasiCtxBuilder::new();
     wasi.preopened_dir(&root, "/", DirPerms::READ, FilePerms::READ)
-        .map_err(|e| EvalError::Failed(format!("start sandbox: {e:#}")))?;
+        .map_err(|e| EvalError::Start(format!("start sandbox: {e:#}")))?;
     // Each run has its own engine, so the epoch its timer ticks belongs to this
     // run alone: a shared engine would let one run's limit stop another run.
     let engine =
-        Engine::new(&config()).map_err(|e| EvalError::Failed(format!("start sandbox: {e:#}")))?;
+        Engine::new(&config()).map_err(|e| EvalError::Start(format!("start sandbox: {e:#}")))?;
     // SAFETY: the bytes were produced by wasmtime's serialize from this same
     // module and config, in this process.
     let module = unsafe { Module::deserialize(&engine, &c.precompiled) }
-        .map_err(|e| EvalError::Failed(format!("start sandbox: {e:#}")))?;
+        .map_err(|e| EvalError::Start(format!("start sandbox: {e:#}")))?;
     let limits = wasmtime::StoreLimitsBuilder::new()
         .memory_size(WASM_PAGES as usize * (64 << 10))
         .build();
@@ -199,6 +208,9 @@ impl Qjs<'_> {
     /// A C string (malloc'd, NUL-terminated) for text, as fastschema/qjs writes it.
     fn new_string(&mut self, text: &str) -> Result<u64> {
         let ptr = self.call("malloc", &[Val::I32((text.len() + 1) as i32)])?;
+        if ptr == 0 {
+            bail!("out of memory");
+        }
         self.memory
             .write(&mut *self.store, ptr as usize, text.as_bytes())?;
         self.memory
@@ -300,8 +312,14 @@ fn run_in(store: &mut Store<Host>, engine: &Engine, module: &Module, code: &str)
     )? as u32
         != 0;
     if has_exception || is_error {
-        let exc = q.call("JS_GetException", &[Val::I32(ctx as i32)])?;
-        bail!("{}", q.read_text(ctx, exc)?);
+        // A thrown exception is taken from the context; an Error value returned
+        // without one is the value itself (Go reports "Error: x" for it).
+        let thrown = if has_exception {
+            q.call("JS_GetException", &[Val::I32(ctx as i32)])?
+        } else {
+            value
+        };
+        bail!("{}", q.read_text(ctx, thrown)?);
     }
     q.read_text(ctx, value)
 }

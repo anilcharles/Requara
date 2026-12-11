@@ -125,14 +125,9 @@ fn memory_limit_stops_scripts() {
         "new ArrayBuffer(64 << 20);",
     ] {
         let out = run_ok(script, Input::default());
-        // "out of memory" is the cap stopping the script; "timed out" would be the
-        // time limit. No elapsed bound: how long the cap takes depends on the build
-        // (a debug build of wasmtime is slower than Go's).
-        assert!(
-            out.error == "out of memory" || out.error == "script timed out after 2s",
-            "{script}: {}",
-            out.error
-        );
+        // "out of memory" is the cap stopping the script. A time-limit stop would
+        // hide a missing cap, so it is not accepted here.
+        assert_eq!(out.error, "out of memory", "{script}");
     }
 }
 
