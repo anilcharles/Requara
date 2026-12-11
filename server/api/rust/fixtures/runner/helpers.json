@@ -1,0 +1,786 @@
+{
+  "withScheme": [
+    {
+      "in": "api.example.com/users",
+      "out": "https://api.example.com/users"
+    },
+    {
+      "in": "example.com:8443?a=1",
+      "out": "https://example.com:8443?a=1"
+    },
+    {
+      "in": "localhost:8080/health",
+      "out": "http://localhost:8080/health"
+    },
+    {
+      "in": "LOCALHOST",
+      "out": "http://LOCALHOST"
+    },
+    {
+      "in": "127.0.0.1:3000",
+      "out": "http://127.0.0.1:3000"
+    },
+    {
+      "in": "[::1]:8080/x",
+      "out": "http://[::1]:8080/x"
+    },
+    {
+      "in": "printer.local/status",
+      "out": "http://printer.local/status"
+    },
+    {
+      "in": "user:pw@localhost/x",
+      "out": "http://user:pw@localhost/x"
+    },
+    {
+      "in": "notlocal.com",
+      "out": "https://notlocal.com"
+    },
+    {
+      "in": "http://example.com",
+      "out": "http://example.com"
+    },
+    {
+      "in": "https://localhost",
+      "out": "https://localhost"
+    },
+    {
+      "in": "  example.com  ",
+      "out": "https://example.com"
+    },
+    {
+      "in": "",
+      "out": ""
+    },
+    {
+      "in": "[::1]/x",
+      "out": "http://[::1]/x"
+    },
+    {
+      "in": "[::1",
+      "out": "http://[::1"
+    },
+    {
+      "in": "a:b:c/x",
+      "out": "https://a:b:c/x"
+    },
+    {
+      "in": "[fe80::1]x",
+      "out": "https://[fe80::1]x"
+    },
+    {
+      "in": "api.example.com/a?b=c@localhost",
+      "out": "https://api.example.com/a?b=c@localhost"
+    }
+  ],
+  "substitute": [
+    {
+      "in": "{{base}}/get?q={{q}}",
+      "vars": {
+        "a.b-c": "dot",
+        "base": "https://x",
+        "q": "1",
+        "spaced": "ok",
+        "x": "1"
+      },
+      "out": "https://x/get?q=1"
+    },
+    {
+      "in": "{{ spaced }}",
+      "vars": {
+        "a.b-c": "dot",
+        "base": "https://x",
+        "q": "1",
+        "spaced": "ok",
+        "x": "1"
+      },
+      "out": "ok"
+    },
+    {
+      "in": "{{missing}}",
+      "vars": {
+        "a.b-c": "dot",
+        "base": "https://x",
+        "q": "1",
+        "spaced": "ok",
+        "x": "1"
+      },
+      "out": "{{missing}}"
+    },
+    {
+      "in": "{{a.b-c}}",
+      "vars": {
+        "a.b-c": "dot",
+        "base": "https://x",
+        "q": "1",
+        "spaced": "ok",
+        "x": "1"
+      },
+      "out": "dot"
+    },
+    {
+      "in": "{{ bad name }}",
+      "vars": {
+        "a.b-c": "dot",
+        "base": "https://x",
+        "q": "1",
+        "spaced": "ok",
+        "x": "1"
+      },
+      "out": "{{ bad name }}"
+    },
+    {
+      "in": "{{ x }}{{x}}",
+      "vars": {
+        "a.b-c": "dot",
+        "base": "https://x",
+        "q": "1",
+        "spaced": "ok",
+        "x": "1"
+      },
+      "out": "11"
+    },
+    {
+      "in": "no variables here",
+      "vars": {
+        "a.b-c": "dot",
+        "base": "https://x",
+        "q": "1",
+        "spaced": "ok",
+        "x": "1"
+      },
+      "out": "no variables here"
+    },
+    {
+      "in": "{{}}",
+      "vars": {
+        "a.b-c": "dot",
+        "base": "https://x",
+        "q": "1",
+        "spaced": "ok",
+        "x": "1"
+      },
+      "out": "{{}}"
+    },
+    {
+      "in": "{{base",
+      "vars": {
+        "a.b-c": "dot",
+        "base": "https://x",
+        "q": "1",
+        "spaced": "ok",
+        "x": "1"
+      },
+      "out": "{{base"
+    },
+    {
+      "in": "{{ base }}}",
+      "vars": {
+        "a.b-c": "dot",
+        "base": "https://x",
+        "q": "1",
+        "spaced": "ok",
+        "x": "1"
+      },
+      "out": "https://x}"
+    },
+    {
+      "in": "{{\tbase\n}}",
+      "vars": {
+        "a.b-c": "dot",
+        "base": "https://x",
+        "q": "1",
+        "spaced": "ok",
+        "x": "1"
+      },
+      "out": "https://x"
+    }
+  ],
+  "wireQuery": [
+    {
+      "in": "a b",
+      "out": "a%20b"
+    },
+    {
+      "in": "q=\"x\"",
+      "out": "q=%22x%22"
+    },
+    {
+      "in": "<tag>",
+      "out": "%3Ctag%3E"
+    },
+    {
+      "in": "it's",
+      "out": "it%27s"
+    },
+    {
+      "in": "é",
+      "out": "%C3%A9"
+    },
+    {
+      "in": "%20 already",
+      "out": "%20%20already"
+    },
+    {
+      "in": "tab\there",
+      "out": "tab%09here"
+    },
+    {
+      "in": "xy",
+      "out": "x%7Fy"
+    },
+    {
+      "in": "plain=1&x=2",
+      "out": "plain=1&x=2"
+    },
+    {
+      "in": "100%",
+      "out": "100%"
+    },
+    {
+      "in": "a+b",
+      "out": "a+b"
+    },
+    {
+      "in": "",
+      "out": ""
+    }
+  ],
+  "controlsEncoded": [
+    {
+      "in": "a\tb",
+      "out": "a%09b"
+    },
+    {
+      "in": "",
+      "out": "%7F"
+    },
+    {
+      "in": "é\u0001",
+      "out": "é%01"
+    },
+    {
+      "in": "clean",
+      "out": "clean"
+    },
+    {
+      "in": "x\u2028y",
+      "out": "x\u2028y"
+    }
+  ],
+  "encodePathControls": [
+    {
+      "in": "https://h.example/pa\tth?x",
+      "out": "https://h.example/pa%09th?x"
+    },
+    {
+      "in": "https://h\tost/x",
+      "out": "https://h\tost/x"
+    },
+    {
+      "in": "noscheme/a\tb",
+      "out": "noscheme/a%09b"
+    },
+    {
+      "in": "https://h.example",
+      "out": "https://h.example"
+    },
+    {
+      "in": "https://h/a/b",
+      "out": "https://h/a/b%7F"
+    },
+    {
+      "in": "https://h/a\u0001/b/\tc",
+      "out": "https://h/a%01/b/%09c"
+    }
+  ],
+  "splitURL": [
+    {
+      "in": "https://h/p?q=1#frag",
+      "base": "https://h/p",
+      "query": "q=1",
+      "fragment": "frag"
+    },
+    {
+      "in": "https://h/p#f?x",
+      "base": "https://h/p",
+      "query": "",
+      "fragment": "f?x"
+    },
+    {
+      "in": "https://h?a=1?b",
+      "base": "https://h",
+      "query": "a=1?b",
+      "fragment": ""
+    },
+    {
+      "in": "plain",
+      "base": "plain",
+      "query": "",
+      "fragment": ""
+    },
+    {
+      "in": "a#b#c",
+      "base": "a",
+      "query": "",
+      "fragment": "b#c"
+    },
+    {
+      "in": "",
+      "base": "",
+      "query": "",
+      "fragment": ""
+    },
+    {
+      "in": "?x",
+      "base": "",
+      "query": "x",
+      "fragment": ""
+    }
+  ],
+  "unsendableAsWritten": [
+    {
+      "base": "https://h/a b",
+      "query": "",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has a space in it, which can't be sent. Write it encoded (%20), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "https://h/é",
+      "query": "",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has the character é in it, which can't be sent. Write it encoded (%C3%A9), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "https://h/x",
+      "query": "a\"b",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has the character \" in it, which can't be sent. Write it encoded (%22), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "https://h/x",
+      "query": "a#b",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has the character # in it, which can't be sent. Write it encoded (%23), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "https://h/x",
+      "query": "a=1&b=2",
+      "out": ""
+    },
+    {
+      "base": "https://h/x",
+      "query": "tab\tx",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has a control character (\\t) in it, which can't be sent. Write it encoded (%09), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "https://h/x",
+      "query": "a%20b",
+      "out": ""
+    },
+    {
+      "base": "https://h/x",
+      "query": "café",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has the character é in it, which can't be sent. Write it encoded (%C3%A9), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "https://h/ok",
+      "query": "q=1",
+      "out": ""
+    },
+    {
+      "base": "https://h/x\u0001",
+      "query": "",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has a control character (\\x01) in it, which can't be sent. Write it encoded (%01), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "https://h/a b",
+      "query": "",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has the character   in it, which can't be sent. Write it encoded (%C2%A0), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "https://h/x",
+      "query": "a<b",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has the character < in it, which can't be sent. Write it encoded (%3C), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "https://h/x",
+      "query": "a'b",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has the character ' in it, which can't be sent. Write it encoded (%27), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "https://h/x",
+      "query": "",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has a control character (\\x7f) in it, which can't be sent. Write it encoded (%7F), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "https://h/x",
+      "query": "x",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has a control character (\\u0085) in it, which can't be sent. Write it encoded (%C2%85), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "https://h/x",
+      "query": "a\nb",
+      "out": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has a control character (\\n) in it, which can't be sent. Write it encoded (%0A), or turn the setting on in the request's Settings tab."
+    },
+    {
+      "base": "",
+      "query": "",
+      "out": ""
+    }
+  ],
+  "queryDecode": [
+    {
+      "in": "a%20b",
+      "out": "a b"
+    },
+    {
+      "in": "a+b",
+      "out": "a b"
+    },
+    {
+      "in": "100%",
+      "out": "100%"
+    },
+    {
+      "in": "%41%42",
+      "out": "AB"
+    },
+    {
+      "in": "%zz",
+      "out": "%zz"
+    },
+    {
+      "in": "é",
+      "out": "é"
+    },
+    {
+      "in": "x%2",
+      "out": "x%2"
+    },
+    {
+      "in": "a%2Bb",
+      "out": "a+b"
+    },
+    {
+      "in": "%",
+      "out": "%"
+    }
+  ],
+  "queryHas": [
+    {
+      "raw": "a=1&b=2",
+      "key": "a",
+      "value": "1",
+      "out": true
+    },
+    {
+      "raw": "a=1",
+      "key": "a",
+      "value": "1",
+      "out": true
+    },
+    {
+      "raw": "a=%31",
+      "key": "a",
+      "value": "1",
+      "out": true
+    },
+    {
+      "raw": "x=1&x=2",
+      "key": "x",
+      "value": "2",
+      "out": true
+    },
+    {
+      "raw": "",
+      "key": "a",
+      "value": "",
+      "out": false
+    },
+    {
+      "raw": "a",
+      "key": "a",
+      "value": "",
+      "out": true
+    },
+    {
+      "raw": "a=1+2",
+      "key": "a",
+      "value": "1 2",
+      "out": true
+    },
+    {
+      "raw": "a=b=c",
+      "key": "a",
+      "value": "b=c",
+      "out": true
+    },
+    {
+      "raw": "a=%zz",
+      "key": "a",
+      "value": "%zz",
+      "out": true
+    }
+  ],
+  "queryHasWritten": [
+    {
+      "raw": "a=1",
+      "key": "a",
+      "value": "1",
+      "out": true
+    },
+    {
+      "raw": "a=%31",
+      "key": "a",
+      "value": "1",
+      "out": false
+    },
+    {
+      "raw": "a",
+      "key": "a",
+      "value": "",
+      "out": true
+    },
+    {
+      "raw": "a=",
+      "key": "a",
+      "value": "",
+      "out": true
+    },
+    {
+      "raw": "a",
+      "key": "a",
+      "value": "x",
+      "out": false
+    },
+    {
+      "raw": "",
+      "key": "",
+      "value": "",
+      "out": true
+    },
+    {
+      "raw": "a=1&a=1",
+      "key": "a",
+      "value": "1",
+      "out": true
+    }
+  ],
+  "appendQuery": [
+    {
+      "raw": "",
+      "pair": "a=1",
+      "out": "a=1"
+    },
+    {
+      "raw": "a=1",
+      "pair": "b=2",
+      "out": "a=1&b=2"
+    },
+    {
+      "raw": "a=1&",
+      "pair": "b=2",
+      "out": "a=1&b=2"
+    },
+    {
+      "raw": "a=1&&",
+      "pair": "b=2",
+      "out": "a=1&&b=2"
+    }
+  ],
+  "setQuery": [
+    {
+      "raw": "a=1&b=2&a=3",
+      "pair": "a=9",
+      "key": "a",
+      "mode": "written",
+      "out": "a=9&b=2"
+    },
+    {
+      "raw": "b=2",
+      "pair": "a=9",
+      "key": "a",
+      "mode": "written",
+      "out": "b=2&a=9"
+    },
+    {
+      "raw": "",
+      "pair": "a=9",
+      "key": "a",
+      "mode": "written",
+      "out": "a=9"
+    },
+    {
+      "raw": "a=1&&b=2",
+      "pair": "a=9",
+      "key": "a",
+      "mode": "written",
+      "out": "a=9&&b=2"
+    },
+    {
+      "raw": "%61=1&b=2",
+      "pair": "a=9",
+      "key": "a",
+      "mode": "written",
+      "out": "%61=1&b=2&a=9"
+    },
+    {
+      "raw": "%61=1&b=2",
+      "pair": "a=9",
+      "key": "a",
+      "mode": "decoded",
+      "out": "a=9&b=2"
+    },
+    {
+      "raw": "a=1&a=2",
+      "pair": "a=9",
+      "key": "b",
+      "mode": "decoded",
+      "out": "a=1&a=2&a=9"
+    }
+  ],
+  "redactor": [
+    {
+      "secrets": [
+        "secret-token-123",
+        "abc",
+        "1234"
+      ],
+      "in": "Bearer secret-token-123 abc 1234",
+      "out": "Bearer •••••••• abc ••••••••"
+    },
+    {
+      "secrets": [
+        "abcd",
+        "abcdefgh"
+      ],
+      "in": "abcdefgh abcd",
+      "out": "•••••••• ••••••••"
+    },
+    {
+      "secrets": [
+        "tok-long-value"
+      ],
+      "in": "nothing here",
+      "out": "nothing here"
+    },
+    {
+      "secrets": null,
+      "in": "plain",
+      "out": "plain"
+    }
+  ],
+  "responseMasker": [
+    {
+      "secrets": [
+        "s3cr3t-value"
+      ],
+      "in": "token s3cr3t-value here",
+      "out": "token •••••••• here"
+    },
+    {
+      "secrets": [
+        "s3cr3t-value"
+      ],
+      "in": "xs3cr3t-valuex",
+      "out": "xs3cr3t-valuex"
+    },
+    {
+      "secrets": [
+        "a\"b-long-secret"
+      ],
+      "in": "{\"k\":\"a\\\"b-long-secret\"}",
+      "out": "{\"k\":\"••••••••\"}"
+    },
+    {
+      "secrets": [
+        "a b/c-long"
+      ],
+      "in": "q=a+b%2Fc-long and a%20b%2Fc-long",
+      "out": "q=•••••••• and ••••••••"
+    },
+    {
+      "secrets": [
+        "x/y-secret-1"
+      ],
+      "in": "x\\/y-secret-1 and x/y-secret-1",
+      "out": "•••••••• and ••••••••"
+    },
+    {
+      "secrets": [
+        "<tag>&val-long"
+      ],
+      "in": "\\u003ctag\\u003e\\u0026val-long",
+      "out": "••••••••"
+    },
+    {
+      "secrets": [
+        "short"
+      ],
+      "in": "short value",
+      "out": "short value"
+    },
+    {
+      "secrets": [
+        "tok\u2028long"
+      ],
+      "in": "tok\\u2028long",
+      "out": "••••••••"
+    },
+    {
+      "secrets": [
+        "ab\tcd-long"
+      ],
+      "in": "ab\\tcd-long",
+      "out": "••••••••"
+    },
+    {
+      "secrets": [
+        "nothing-to-find"
+      ],
+      "in": "plain text",
+      "out": "plain text"
+    }
+  ],
+  "replaceToken": [
+    {
+      "s": "a abc abcd",
+      "tok": "abc",
+      "with": "X",
+      "out": "a X abcd"
+    },
+    {
+      "s": "xabc abc",
+      "tok": "abc",
+      "with": "X",
+      "out": "xabc X"
+    },
+    {
+      "s": "abc_ abc",
+      "tok": "abc",
+      "with": "X",
+      "out": "abc_ X"
+    },
+    {
+      "s": "-abc-",
+      "tok": "abc",
+      "with": "X",
+      "out": "-X-"
+    },
+    {
+      "s": "abcabc",
+      "tok": "abc",
+      "with": "X",
+      "out": "abcabc"
+    },
+    {
+      "s": "a.b.",
+      "tok": ".b",
+      "with": "X",
+      "out": "aX."
+    },
+    {
+      "s": "héabc abc",
+      "tok": "abc",
+      "with": "X",
+      "out": "héX X"
+    }
+  ]
+}
