@@ -1432,6 +1432,12 @@ impl RequaraApp {
     #[cfg(feature = "screenshot")]
     fn shot_apply_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        // The sign-in address field, as typed in (REQUARA_SHOT_TYPED), for the
+        // address-step shot (#765).
+        if let Some(address) = var("REQUARA_SHOT_TYPED") {
+            self.server_input
+                .update(cx, |s, cx| s.set_value(address, window, cx));
+        }
         // A request to a given URL, then the send (for the response screenshots).
         if let Some(url) = var("REQUARA_SHOT_URL")
             && let Some(input) = self.editors.get(self.active).map(|e| e.url.clone())
