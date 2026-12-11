@@ -6,6 +6,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/anilcharles/requara/server/api/internal/auth"
 )
 
 // fixtureProvider is the test identity provider configured by its certificate
@@ -23,9 +26,16 @@ func fixtureProvider(t *testing.T) map[string]any {
 
 func finish(t *testing.T, provider map[string]any, form string, requestID string) (samlClaimsOut, error) {
 	t.Helper()
-	in, _ := json.Marshal(map[string]any{"provider": provider, "requestId": requestID, "form": form, "now": fixtureNow})
+	at, err := time.Parse(time.RFC3339, fixtureNow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prev := finishOptions
+	finishOptions = func(o *auth.SAMLOptions) { o.Now = at }
+	defer func() { finishOptions = prev }()
+	in, _ := json.Marshal(map[string]any{"provider": provider, "requestId": requestID, "form": form})
 	var out bytes.Buffer
-	err := run([]string{"saml-finish"}, bytes.NewReader(in), &out)
+	err = run([]string{"saml-finish"}, bytes.NewReader(in), &out)
 	var cl samlClaimsOut
 	if err == nil {
 		if e := json.Unmarshal(out.Bytes(), &cl); e != nil {

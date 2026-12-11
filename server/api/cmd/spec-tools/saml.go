@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/anilcharles/requara/server/api/internal/auth"
 	"github.com/anilcharles/requara/server/api/internal/config"
@@ -53,17 +52,13 @@ func (p samlProviderIn) config() config.AuthProvider {
 	return cfg
 }
 
-func (p samlProviderIn) options(now string) (auth.SAMLOptions, error) {
-	o := auth.SAMLOptions{Frontend: p.Frontend, IdPMetadata: []byte(p.IdPMetadataXML)}
-	if now != "" {
-		t, err := time.Parse(time.RFC3339, now)
-		if err != nil {
-			return o, fmt.Errorf("now: %w", err)
-		}
-		o.Now = t
-	}
-	return o, nil
+func (p samlProviderIn) options() auth.SAMLOptions {
+	return auth.SAMLOptions{Frontend: p.Frontend, IdPMetadata: []byte(p.IdPMetadataXML)}
 }
+
+// finishOptions lets the tests fix the clock for the signed-response fixtures.
+// Nothing in the input can set the time: production leaves this function alone.
+var finishOptions = func(*auth.SAMLOptions) {}
 
 type samlAuthnInput struct {
 	Provider   samlProviderIn `json:"provider"`
@@ -81,10 +76,6 @@ type samlFinishInput struct {
 	// Form is the body the identity provider posted to the ACS URL, as sent
 	// (application/x-www-form-urlencoded: SAMLResponse and RelayState).
 	Form string `json:"form"`
-	// Now, optional RFC 3339 time to check the response at. The Rust server
-	// leaves it out; the fixtures in the tests need it, since a response is
-	// only valid for a short time after it is issued.
-	Now string `json:"now"`
 }
 
 // samlClaimsOut mirrors auth.Claims with camelCase names.
@@ -111,10 +102,7 @@ func runSAML(cmd string, in []byte, stdout io.Writer) error {
 		if err := json.Unmarshal(in, &req); err != nil {
 			return fmt.Errorf("saml-authn input: %w", err)
 		}
-		o, err := req.Provider.options("")
-		if err != nil {
-			return err
-		}
+		o := req.Provider.options()
 		u, id, err := auth.SAMLAuthURL(ctx, req.Provider.config(), o, req.RelayState)
 		if err != nil {
 			return err
@@ -125,10 +113,8 @@ func runSAML(cmd string, in []byte, stdout io.Writer) error {
 		if err := json.Unmarshal(in, &req); err != nil {
 			return fmt.Errorf("saml-finish input: %w", err)
 		}
-		o, err := req.Provider.options(req.Now)
-		if err != nil {
-			return err
-		}
+		o := req.Provider.options()
+		finishOptions(&o)
 		r, err := http.NewRequest(http.MethodPost, req.Provider.Frontend+"/auth/saml/"+req.Provider.ID+"/acs", strings.NewReader(req.Form))
 		if err != nil {
 			return err
@@ -148,10 +134,7 @@ func runSAML(cmd string, in []byte, stdout io.Writer) error {
 		if err := json.Unmarshal(in, &req); err != nil {
 			return fmt.Errorf("saml-metadata input: %w", err)
 		}
-		o, err := req.options("")
-		if err != nil {
-			return err
-		}
+		o := req.options()
 		md, err := auth.SAMLMetadata(ctx, req.config(), o)
 		if err != nil {
 			return err
