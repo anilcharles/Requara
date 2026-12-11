@@ -360,26 +360,39 @@ impl RequaraApp {
     fn address_body(&mut self, back: Option<String>, p: &Pal, cx: &mut Context<Self>) -> Div {
         let mut body = v_flex().w_full().gap(px(12.));
         if back.is_none() {
+            // The chip and its full stop stay together, so no line starts with punctuation.
             body = body.child(
-                h_flex()
-                    .flex_wrap()
-                    .items_center()
+                v_flex()
+                    .gap(px(4.))
                     .text_size(fs())
                     .text_color(p.dim)
-                    .child("Open your organization's Requara in the browser and choose ")
                     .child(
                         h_flex()
-                            .h(px(20.))
-                            .px(px(6.))
-                            .gap(px(4.))
+                            .flex_wrap()
                             .items_center()
-                            .rounded(px(6.))
-                            .bg(p.raise)
-                            .text_color(p.text)
-                            .child(icon(IconName::Monitor, 12., p.dim))
-                            .child("Open in desktop app"),
+                            .gap(px(4.))
+                            .child("Open your organization's Requara in the browser, then choose")
+                            .child(
+                                h_flex()
+                                    .flex_none()
+                                    .gap(px(2.))
+                                    .items_center()
+                                    .child(
+                                        h_flex()
+                                            .h(px(20.))
+                                            .px(px(6.))
+                                            .gap(px(4.))
+                                            .items_center()
+                                            .rounded(px(6.))
+                                            .bg(p.raise)
+                                            .text_color(p.text)
+                                            .child(icon(IconName::Monitor, 12., p.dim))
+                                            .child("Open in desktop app"),
+                                    )
+                                    .child("."),
+                            ),
                     )
-                    .child("; Requara then opens here with your sign-in options."),
+                    .child("Requara opens here with your sign-in options."),
             );
             body = body.child(
                 h_flex()
