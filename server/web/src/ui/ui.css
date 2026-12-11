@@ -696,7 +696,7 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 .rq-mcp-form .rq-affix, .rq-mcp-form .rq-select { height: 28px; border: 1px solid var(--rq-control-line); border-radius: 6px; background: var(--rq-field); padding: 0 8px; }
 .rq-mcp-form .rq-select { min-width: 0; width: auto; }
 .rq-mcp-form .rq-affix:focus-within { border-color: var(--rq-text); }
-.rq-mcp-form .rq-select:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
+.rq-mcp-form .rq-select:focus-visible { border-color: var(--rq-text); outline: none; }
 .rq-mcp-cmd { display: flex; align-items: flex-start; gap: 8px; background: var(--rq-canvas); border: 1px solid var(--rq-line2); border-radius: 8px; padding: 8px 8px 8px 12px; }
 .rq-mcp-cmd code { flex: 1; min-width: 0; font-family: "JetBrains Mono Variable", ui-monospace, Menlo, monospace; font-size: 12.5px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--rq-dim); }
 .rq-mcp-cmd code b { font-weight: 400; color: var(--rq-accent-text); }
