@@ -6,4 +6,5 @@ useDefault = true
 description = "Throwaway credentials: local dev stack, and JWT test vectors signed with made-up secrets"
 paths = [
   '''^dev/''',
+  '''^server/api/rust/fixtures/runner/auth-jwt\.json$''',
 ]
