@@ -75,8 +75,10 @@ pub fn undo_send(server: &dyn OrgServer, server_id: &str, why: &str) -> MoveErro
     }
 }
 
-/// Both steps in order, for one thread: send, remove the local copy with
-/// `remove_local`, and undo the send if that fails.
+/// Both steps in order, on one thread, as the tests check them: send, remove
+/// the local copy with `remove_local`, and undo the send if that fails. The
+/// app runs the two steps itself, the second on the UI thread.
+#[cfg(test)]
 pub fn move_collection(
     server: &dyn OrgServer,
     postman: &str,

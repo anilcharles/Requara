@@ -35,6 +35,7 @@ mod console;
 mod design;
 mod extras;
 mod local_ws;
+mod move_org_ui;
 mod pages;
 mod preferences;
 mod sign_in;
@@ -1095,6 +1096,8 @@ pub struct RequaraApp {
     sign_in_error: Option<String>,
     /// The focus handles of the sign-in panel, in tab order (see `app/sign_in.rs`).
     sign_in_focus: Vec<FocusHandle>,
+    /// The "Move to {org}…" dialog for a local collection (#541).
+    move_org: Option<move_org_ui::MoveOrg>,
     /// The organization the server named, for the sign-in titles.
     org_name: Option<String>,
     me: Load<(Me, Vec<Workspace>)>,
@@ -1247,6 +1250,7 @@ impl RequaraApp {
             sign_in_attempt: 0,
             sign_in_error: None,
             sign_in_focus: Vec::new(),
+            move_org: None,
             org_name: None,
             me: Load::Idle,
             envs: Load::Idle,

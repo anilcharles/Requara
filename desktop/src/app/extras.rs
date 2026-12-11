@@ -437,6 +437,8 @@ impl RequaraApp {
             (140., self.render_local_name(&p, cx))
         } else if self.local.moving.is_some() {
             (140., self.render_move(&p, cx))
+        } else if self.move_org.is_some() {
+            (90., self.render_move_org(&p, cx))
         } else if self.extras.new_ws.is_some() {
             (140., self.render_new_workspace(&p, cx))
         } else if self.extras.naming_example.is_some() {
