@@ -23,25 +23,9 @@ pub struct Settings {
     /// When GitHub was last asked for a newer version (Unix seconds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_checked: Option<i64>,
-    /// "Beta updates": also offer beta releases. `None` (never switched)
-    /// follows the installed copy: a beta gets betas, a stable copy doesn't.
-    /// Written only when the person flips the switch or returns to stable.
-    /// Turning it off never downgrades (a beta copy waits for a newer stable).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub update_betas: Option<bool>,
-    /// "Return to stable" finished: the stable version and when its data
-    /// was backed up, for the line in Settings after the restart.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub update_returned: Option<Returned>,
     /// Keys this build doesn't know (a newer version's): kept when saving.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Returned {
-    pub version: String,
-    pub taken: i64,
 }
 
 /// The folder the app keeps its settings and this computer's requests in.
@@ -162,18 +146,9 @@ impl Settings {
     /// it is and the change is not saved: a person's settings are never
     /// replaced with defaults.
     ///
-    /// Nothing is written while Return to stable runs or the data folder is
-    /// closed ([`crate::writes`]).
+    /// Nothing is written while the data folder is closed ([`crate::writes`]).
     pub fn update(change: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
         crate::writes::check()?;
-        let p = path().ok_or_else(|| anyhow::anyhow!("no config directory on this system"))?;
-        Self::update_at(&p, change)
-    }
-
-    /// Return to stable's own change to the restored settings (Beta updates
-    /// off, the note for the next start): the one write allowed while it runs.
-    pub fn update_for_return(change: impl FnOnce(&mut Settings)) -> anyhow::Result<()> {
-        crate::writes::check_for_return()?;
         let p = path().ok_or_else(|| anyhow::anyhow!("no config directory on this system"))?;
         Self::update_at(&p, change)
     }
@@ -401,35 +376,14 @@ mod tests {
     }
 
     #[test]
-    fn old_beta_setting_files_still_load() {
+    fn an_old_beta_switch_in_the_file_still_loads() {
         let dir = std::env::temp_dir().join(format!("requara-betas-old-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("settings.json");
-        std::fs::write(&p, r#"{"zoom":100}"#).unwrap();
-        assert_eq!(Settings::load_from(&p).update_betas, None, "missing key");
-        std::fs::write(&p, r#"{"update_betas":true}"#).unwrap();
-        assert_eq!(Settings::load_from(&p).update_betas, Some(true));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn beta_updates_are_off_by_default_and_kept() {
-        let dir = std::env::temp_dir().join(format!("requara-betas-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let p = dir.join("settings.json");
-        Settings::update_at(&p, |s| s.zoom = Some(100)).unwrap();
-        assert_eq!(
-            Settings::load_from(&p).update_betas,
-            None,
-            "unset by default"
-        );
-        let raw = std::fs::read_to_string(&p).unwrap();
-        assert!(!raw.contains("update_betas"), "unset is not written");
-        Settings::update_at(&p, |s| s.update_betas = Some(true)).unwrap();
-        assert_eq!(Settings::load_from(&p).update_betas, Some(true), "kept");
-        Settings::update_at(&p, |s| s.update_betas = Some(false)).unwrap();
-        assert_eq!(Settings::load_from(&p).update_betas, Some(false));
+        std::fs::write(&p, r#"{"zoom":110,"update_betas":true}"#).unwrap();
+        let s = Settings::load_from(&p);
+        assert_eq!(s.zoom, Some(110));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

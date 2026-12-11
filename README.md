@@ -220,6 +220,8 @@ Download the installer for your system from the [latest desktop release](https:/
 - **Windows** (`requara_<version>_x64-setup.exe`): SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
 - **Linux**: the AppImage (`chmod +x requara_<version>_x86_64.AppImage`, then run it), the `.deb` (`sudo apt install ./requara_<version>_amd64.deb`), or the `.tar.gz` (extract it and run the `requara` binary).
 
+The app checks GitHub for a newer stable release when it starts and once a day, and offers it in the sidebar. There is no beta channel, so betas are never offered.
+
 ## Rolling back
 
 Releases are stable versions only (there is no beta channel). `rollback-stable.yml` points `latest` back at an earlier stable server version and marks newer stable releases as pre-releases, so the update check and the website offer the rolled-back version. Maintainers run it by hand; it runs in the `production` GitHub environment, so the owner approves each run. Nothing is deleted.

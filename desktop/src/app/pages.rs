@@ -2,9 +2,11 @@
 //! Environments and Mock servers.
 
 use super::*;
-use crate::api::{ApiList, HistoryItem, Mock, MockCall, Variable, is_conflict};
+use crate::api::{ApiList, Client, HistoryItem, Mock, MockCall, Variable, is_conflict};
 use crate::time;
 use crate::varpatch::{VarEdit, VariablesPatch, variables_patch};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sort {
@@ -42,6 +44,21 @@ pub(super) struct Pages {
     api_filter: &'static str,
     api_sort: Sort,
     api_search: Entity<InputState>,
+    // The New API dialog, as the web's Create an API modal.
+    new_api_open: bool,
+    new_api_name: Entity<InputState>,
+    new_api_url: Entity<InputState>,
+    new_api_version: Entity<InputState>,
+    new_api_template: bool,
+    new_api_error: Option<String>,
+    new_api_busy: bool,
+    // The Import OpenAPI dialog, as the web's import modal: a file or a URL.
+    import_api_open: bool,
+    import_api_url: Entity<InputState>,
+    /// The chosen file: its name and its bytes.
+    import_api_file: Option<(String, Vec<u8>)>,
+    import_api_error: Option<String>,
+    import_api_busy: bool,
 
     // History
     history: Load<Vec<HistoryItem>>,
@@ -70,6 +87,34 @@ pub(super) struct Pages {
     // Mock servers
     pub(super) mocks: Load<Vec<Mock>>,
     mock_calls: Load<Vec<MockCall>>,
+    /// The live calls stream is connected.
+    mock_live: bool,
+    /// Which sign-in the live feed serves (see `Client::session_key`).
+    mock_feed_session: Option<u64>,
+    /// The live feed's generation: a newer feed bumps it, and the older
+    /// thread and its task stop.
+    mock_feed_gen: Arc<AtomicU64>,
+    /// The New mock server / settings dialog's fields, while it is open.
+    pub(super) mock_form: Option<MockForm>,
+    /// The APIs the New mock server dialog picks from.
+    mock_apis: Load<ApiList>,
+    mock_saving: bool,
+    pub(super) mock_error: Option<String>,
+}
+
+/// The fields of the mock server dialog. `editing` is the mock being changed;
+/// None is a new mock server.
+pub(super) struct MockForm {
+    editing: Option<String>,
+    /// The API picked for a new mock server: id and label.
+    api: Option<(String, String)>,
+    api_menu: bool,
+    name: Entity<InputState>,
+    latency: Entity<InputState>,
+    error_rate: Entity<InputState>,
+    /// Held so the Enter subscriptions live as long as the form.
+    #[allow(dead_code)]
+    subs: Vec<Subscription>,
 }
 
 impl Pages {
@@ -83,6 +128,18 @@ impl Pages {
             api_filter: "all",
             api_sort: Sort::Updated,
             api_search: text_input("Search APIs", "", subs, window, cx),
+            new_api_open: false,
+            new_api_name: text_input("Ledger API", "", subs, window, cx),
+            new_api_url: text_input("https://api.acme.dev/ledger", "", subs, window, cx),
+            new_api_version: text_input("v1.0.0", "v1.0.0", subs, window, cx),
+            new_api_template: false,
+            new_api_error: None,
+            new_api_busy: false,
+            import_api_open: false,
+            import_api_url: text_input("https://example.com/openapi.yaml", "", subs, window, cx),
+            import_api_file: None,
+            import_api_error: None,
+            import_api_busy: false,
             history: Load::Idle,
             history_search: text_input("Filter by URL or status", "", subs, window, cx),
             history_open: None,
@@ -101,6 +158,13 @@ impl Pages {
             shot_env: None,
             mocks: Load::Idle,
             mock_calls: Load::Idle,
+            mock_live: false,
+            mock_feed_session: None,
+            mock_feed_gen: Arc::new(AtomicU64::new(0)),
+            mock_form: None,
+            mock_apis: Load::Idle,
+            mock_saving: false,
+            mock_error: None,
         }
     }
 
@@ -126,6 +190,10 @@ impl Pages {
         self.env_notice = None;
         self.mocks = Load::Idle;
         self.mock_calls = Load::Idle;
+        self.mock_form = None;
+        self.mock_apis = Load::Idle;
+        self.mock_saving = false;
+        self.mock_error = None;
     }
 }
 
@@ -187,6 +255,14 @@ fn edits(rows: &[VarRow], cx: &App) -> Vec<VarEdit> {
 
 /// What saving would send: only what differs from `vars`, the list the rows
 /// were loaded from. Two rows with the same name are an error.
+/// Whether text is a full http or https URL, as the web's url rule asks.
+fn is_full_url(text: &str) -> bool {
+    ["http://", "https://"].iter().any(|scheme| {
+        text.strip_prefix(scheme)
+            .is_some_and(|rest| !rest.is_empty() && !rest.contains(char::is_whitespace))
+    })
+}
+
 fn patch(vars: &[Variable], rows: &[VarRow], cx: &App) -> Result<VariablesPatch, String> {
     variables_patch(vars, &edits(rows, cx))
 }
@@ -316,55 +392,71 @@ impl RequaraApp {
             _ => (String::new(), Default::default()),
         };
 
-        let filters = h_flex().gap_1().children(
-            [
-                ("all", "All"),
-                ("published", "Published"),
-                ("draft", "Draft"),
-                ("deprecated", "Deprecated"),
-            ]
-            .map(|(value, label)| {
-                let text = match counts.get(value) {
-                    Some(n) => format!("{label}  {n}"),
-                    None => label.to_string(),
-                };
-                let b = Button::new(SharedString::from(format!("f-{value}")))
-                    .small()
-                    .label(text)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.pages.api_filter = value;
-                        cx.notify();
-                    }));
-                if p.api_filter == value {
-                    b.outline()
-                } else {
-                    b.ghost()
-                }
-            }),
-        );
-        let sorts = h_flex()
-            .gap_1()
-            .child(div().text_sm().text_color(muted).child("Sort by"))
+        // One joined group, like the web's Segmented control.
+        let filters = h_flex()
+            .p_0p5()
+            .gap_0p5()
+            .rounded_md()
+            .border_1()
+            .border_color(border)
             .children(
                 [
-                    (Sort::Updated, "Last updated"),
-                    (Sort::Name, "Name"),
-                    (Sort::Traffic, "Traffic"),
+                    ("all", "All"),
+                    ("published", "Published"),
+                    ("draft", "Draft"),
+                    ("deprecated", "Deprecated"),
                 ]
-                .map(|(sort, label)| {
-                    let b = Button::new(SharedString::from(format!("s-{label}")))
+                .map(|(value, label)| {
+                    let text = match counts.get(value) {
+                        Some(n) => format!("{label}  {n}"),
+                        None => label.to_string(),
+                    };
+                    let b = Button::new(SharedString::from(format!("f-{value}")))
                         .small()
-                        .label(label)
+                        .label(text)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.pages.api_sort = sort;
+                            this.pages.api_filter = value;
                             cx.notify();
                         }));
-                    if p.api_sort == sort {
+                    if p.api_filter == value {
                         b.outline()
                     } else {
                         b.ghost()
                     }
                 }),
+            );
+        let sorts = h_flex()
+            .gap_2()
+            .items_center()
+            .child(div().text_sm().text_color(muted).child("Sort by"))
+            .child(
+                h_flex()
+                    .p_0p5()
+                    .gap_0p5()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(border)
+                    .children(
+                        [
+                            (Sort::Updated, "Last updated"),
+                            (Sort::Name, "Name"),
+                            (Sort::Traffic, "Traffic"),
+                        ]
+                        .map(|(sort, label)| {
+                            let b = Button::new(SharedString::from(format!("s-{label}")))
+                                .small()
+                                .label(label)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.pages.api_sort = sort;
+                                    cx.notify();
+                                }));
+                            if p.api_sort == sort {
+                                b.outline()
+                            } else {
+                                b.ghost()
+                            }
+                        }),
+                    ),
             );
 
         let head = |label: &'static str, w: f32, right: bool| {
@@ -389,7 +481,7 @@ impl RequaraApp {
             .child(head("p95 latency", 108., true))
             .child(head("Error rate", 96., true))
             .child(head("Owner", 124., false))
-            .child(head("Updated", 140., false));
+            .child(head("Updated", 160., false));
 
         let body: AnyElement = match &p.apis {
             Load::Ready(list) => {
@@ -447,7 +539,8 @@ impl RequaraApp {
                             }
                             h_flex()
                                 .id(SharedString::from(format!("api-{}", a.id)))
-                                .min_h(px(64.))
+                                // One line when the API has no description, two when it has one.
+                                .min_h(px(if a.description.is_empty() { 33. } else { 64. }))
                                 .py_2()
                                 .border_t_1()
                                 .border_color(border)
@@ -466,6 +559,7 @@ impl RequaraApp {
                                                 .gap_x_2()
                                                 .child(
                                                     div()
+                                                        .flex_shrink_0()
                                                         .font_weight(FontWeight::MEDIUM)
                                                         .child(a.name.clone()),
                                                 )
@@ -474,6 +568,9 @@ impl RequaraApp {
                                                     |d| {
                                                         d.child(
                                                             div()
+                                                                .min_w_0()
+                                                                .flex_shrink_1()
+                                                                .truncate()
                                                                 .text_xs()
                                                                 .text_color(rgb(tok().warn))
                                                                 .child("unpublished changes"),
@@ -537,7 +634,7 @@ impl RequaraApp {
                                 )
                                 .child(
                                     div()
-                                        .w(px(140.))
+                                        .w(px(160.))
                                         .flex_none()
                                         .px_3()
                                         .text_sm()
@@ -556,7 +653,7 @@ impl RequaraApp {
             other => status(other, "Loading APIs…", muted, t.danger).into_any_element(),
         };
 
-        v_flex()
+        let page = v_flex()
             .id("apis")
             .size_full()
             .px_10()
@@ -566,7 +663,32 @@ impl RequaraApp {
             .overflow_y_scrollbar()
             .child(
                 page_header("APIs", &subtitle, muted)
-                    .child(div().w(px(260.)).child(Input::new(&p.api_search))),
+                    .child(div().w(px(260.)).child(Input::new(&p.api_search)))
+                    .child(
+                        Button::new("import-api")
+                            .outline()
+                            .label("Import OpenAPI")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_import_api(window, cx);
+                            })),
+                    )
+                    .child(Button::new("new-api").primary().label("New API").on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.pages.new_api_open = true;
+                            this.pages.new_api_error = None;
+                            this.pages.new_api_template = false;
+                            this.pages
+                                .new_api_name
+                                .update(cx, |s, cx| s.set_value("", window, cx));
+                            this.pages
+                                .new_api_url
+                                .update(cx, |s, cx| s.set_value("", window, cx));
+                            this.pages
+                                .new_api_version
+                                .update(cx, |s, cx| s.set_value("v1.0.0", window, cx));
+                            cx.notify();
+                        }),
+                    )),
             )
             .child(h_flex().justify_between().child(filters).child(sorts))
             .child(
@@ -577,8 +699,411 @@ impl RequaraApp {
                     .overflow_hidden()
                     .child(header)
                     .child(body),
-            )
+            );
+        // The dialogs sit over the page while they're open.
+        let dialog = p.new_api_open.then(|| self.render_new_api(cx));
+        let import = p.import_api_open.then(|| self.render_import_api(cx));
+        div()
+            .relative()
+            .size_full()
+            .child(page)
+            .children(dialog)
+            .children(import)
             .into_any_element()
+    }
+
+    fn open_import_api(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pages.import_api_open = true;
+        self.pages.import_api_file = None;
+        self.pages.import_api_error = None;
+        self.pages
+            .import_api_url
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        cx.notify();
+    }
+
+    /// Asks for an OpenAPI file in the system panel. Too large is refused here,
+    /// with the web's message, before it is read.
+    fn choose_import_api_file(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |this, cx| this.take_import_api_file(&path, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn take_import_api_file(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        let p = &mut self.pages;
+        p.import_api_error = None;
+        let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        if size > crate::api::MAX_IMPORT_FILE {
+            p.import_api_file = None;
+            p.import_api_error = Some(crate::api::IMPORT_TOO_LARGE.into());
+        } else {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            match std::fs::read(path) {
+                Ok(data) => {
+                    // It can grow between the size check and the read, so the bytes are checked too.
+                    if data.len() as u64 > crate::api::MAX_IMPORT_FILE {
+                        p.import_api_file = None;
+                        p.import_api_error = Some(crate::api::IMPORT_TOO_LARGE.into());
+                    } else {
+                        // A chosen file is sent in place of the URL.
+                        p.import_api_file = Some((name, data));
+                    }
+                }
+                Err(e) => {
+                    p.import_api_file = None;
+                    p.import_api_error = Some(format!("Couldn't read the file: {e}"));
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The web's Import OpenAPI dialog: a file or a URL, then Import.
+    fn render_import_api(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let (border, bg, danger, muted) = (t.border, t.background, t.danger, t.muted_foreground);
+        let p = &self.pages;
+        let busy = p.import_api_busy;
+
+        let file_row = match &p.import_api_file {
+            Some((name, _)) => h_flex()
+                .gap_2()
+                .justify_between()
+                .child(div().text_sm().font_family(MONO).child(name.clone()))
+                .child(
+                    Button::new("import-api-remove")
+                        .ghost()
+                        .small()
+                        .label("Remove")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pages.import_api_file = None;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+            None => v_flex()
+                .gap_1()
+                .items_center()
+                .p_4()
+                .rounded_md()
+                .border_1()
+                .border_dashed()
+                .border_color(border)
+                .child(
+                    div()
+                        .text_sm()
+                        .child("Choose an OpenAPI 3.x or Swagger 2.0 file"),
+                )
+                .child(
+                    div().text_xs().text_color(muted).child(
+                        "YAML or JSON, up to 10 MB. Requara creates the collection and docs.",
+                    ),
+                )
+                .child(
+                    Button::new("import-api-choose")
+                        .outline()
+                        .small()
+                        .label("Choose file…")
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_import_api_file(cx))),
+                )
+                .into_any_element(),
+        };
+
+        let card = v_flex()
+            .w(px(520.))
+            .p_6()
+            .gap_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Import OpenAPI"),
+            )
+            .child(file_row)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child("or import from a URL"),
+            )
+            .child(Input::new(&p.import_api_url))
+            .children(
+                p.import_api_error
+                    .clone()
+                    .map(|e| div().text_sm().text_color(danger).child(e)),
+            )
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("import-api-cancel")
+                            .outline()
+                            .label("Cancel")
+                            // Once sent, the import finishes and opens its API; it can't be cancelled.
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.pages.import_api_open = false;
+                                this.pages.import_api_file = None;
+                                this.pages.import_api_error = None;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("import-api-go")
+                            .primary()
+                            .label("Import")
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.submit_import_api(cx))),
+                    ),
+            );
+
+        div()
+            .absolute()
+            .inset_0()
+            .bg(hsla(0., 0., 0., 0.4))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(card)
+            .into_any_element()
+    }
+
+    /// Imports the chosen file, or else the URL, as the web's import dialog does,
+    /// then opens the new API in Design.
+    fn submit_import_api(&mut self, cx: &mut Context<Self>) {
+        if self.pages.import_api_busy {
+            return;
+        }
+        let file = self.pages.import_api_file.clone();
+        let url = self
+            .pages
+            .import_api_url
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        if file.is_none() && url.is_empty() {
+            return;
+        }
+        self.pages.import_api_error = None;
+        self.pages.import_api_busy = true;
+        cx.notify();
+        self.fetch_then(
+            cx,
+            move |c| match file {
+                Some((name, data)) => c.import_api_file(&name, &data),
+                None => c.import_api_url(&url),
+            },
+            |this, r, cx| {
+                this.pages.import_api_busy = false;
+                match r {
+                    Ok(done) => {
+                        this.pages.import_api_open = false;
+                        this.pages.import_api_file = None;
+                        // The list reloads when it's opened next.
+                        this.pages.apis = Load::Idle;
+                        this.set_toast(format!(
+                            "Imported {} with {} endpoints",
+                            done.name, done.operations
+                        ));
+                        this.open_view(View::Design, cx);
+                        this.open_design(done.id, None, cx);
+                    }
+                    Err(e) => this.pages.import_api_error = Some(e),
+                }
+            },
+        );
+    }
+
+    /// The web's Create an API dialog: name, base URL, version, and where to start.
+    fn render_new_api(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let (border, bg, danger) = (t.border, t.background, t.danger);
+        let p = &self.pages;
+        let busy = p.new_api_busy;
+        let template = p.new_api_template;
+
+        let start = |id: &'static str, label: &'static str, value: bool| {
+            let b = Button::new(id).label(label).small();
+            let b = if template == value {
+                b.primary()
+            } else {
+                b.outline()
+            };
+            b.on_click(cx.listener(move |this, _, _, cx| {
+                this.pages.new_api_template = value;
+                cx.notify();
+            }))
+        };
+
+        let field = |label: &'static str, input: &Entity<InputState>| {
+            v_flex()
+                .gap_1()
+                .child(div().text_sm().child(label))
+                .child(Input::new(input))
+        };
+
+        let card = v_flex()
+            .w(px(520.))
+            .p_6()
+            .gap_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Create an API"),
+            )
+            .child(field("Name", &p.new_api_name))
+            .child(field("Base URL", &p.new_api_url))
+            .child(field("Version", &p.new_api_version))
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(div().text_sm().child("Start from"))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(start("new-api-blank", "Blank", false))
+                            .child(start("new-api-template", "REST resource template", true)),
+                    ),
+            )
+            .children(
+                p.new_api_error
+                    .clone()
+                    .map(|e| div().text_sm().text_color(danger).child(e)),
+            )
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("new-api-cancel")
+                            .outline()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.pages.new_api_open = false;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("new-api-create")
+                            .primary()
+                            .label("Create API")
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.submit_new_api(cx))),
+                    ),
+            );
+
+        div()
+            .absolute()
+            .inset_0()
+            .bg(hsla(0., 0., 0., 0.4))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(card)
+            .into_any_element()
+    }
+
+    /// Validates the dialog the way the web's form does, then creates the API and
+    /// opens it in Design.
+    fn submit_new_api(&mut self, cx: &mut Context<Self>) {
+        if self.pages.new_api_busy {
+            return;
+        }
+        let name = self.pages.new_api_name.read(cx).value().trim().to_string();
+        let base = self.pages.new_api_url.read(cx).value().trim().to_string();
+        let version = self
+            .pages
+            .new_api_version
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        let template = self.pages.new_api_template;
+        if name.is_empty() {
+            self.pages.new_api_error = Some("Give it a name".into());
+            cx.notify();
+            return;
+        }
+        if !base.is_empty() && !is_full_url(&base) {
+            self.pages.new_api_error = Some("Enter a full URL".into());
+            cx.notify();
+            return;
+        }
+        self.pages.new_api_error = None;
+        self.pages.new_api_busy = true;
+        cx.notify();
+        self.fetch_then(
+            cx,
+            move |c| c.create_api(&name, &base, &version, template),
+            |this, r, cx| {
+                this.pages.new_api_busy = false;
+                match r {
+                    Ok(id) => {
+                        this.pages.new_api_open = false;
+                        // The list reloads when it's opened next.
+                        this.pages.apis = Load::Idle;
+                        this.open_view(View::Design, cx);
+                        this.open_design(id, None, cx);
+                    }
+                    Err(e) => this.pages.new_api_error = Some(e),
+                }
+            },
+        );
+    }
+
+    /// `fetch`, but the callback also gets the context, so it can change the view.
+    fn fetch_then<T: Send + 'static>(
+        &mut self,
+        cx: &mut Context<Self>,
+        work: impl FnOnce(&Client) -> anyhow::Result<T> + Send + 'static,
+        done: impl FnOnce(&mut Self, Result<T, String>, &mut Context<Self>) + 'static,
+    ) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { work(&client) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Err(e) if crate::api::is_unauthorized(&e) => {
+                        this.signed_out(Some(format!("{e}")), cx)
+                    }
+                    Err(e) => done(this, Err(format!("{e:#}")), cx),
+                    Ok(v) => done(this, Ok(v), cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     // ----- History -----
@@ -1430,6 +1955,7 @@ impl RequaraApp {
     // ----- Mock servers -----
 
     fn load_mocks(&mut self, cx: &mut Context<Self>) {
+        self.start_mock_feed(cx);
         self.fetch(
             cx,
             |c| c.mocks(),
@@ -1440,6 +1966,502 @@ impl RequaraApp {
             |c| c.mock_calls(),
             |this, r| this.pages.mock_calls = r.map_or_else(Load::Failed, Load::Ready),
         );
+    }
+
+    /// Starts the live calls stream for the current sign-in. A thread reads the
+    /// server's stream and reconnects after a drop, backing off while it can't
+    /// connect; a task moves what it reads onto the page. A new sign-in starts
+    /// a new feed, and the older thread and task stop.
+    fn start_mock_feed(&mut self, cx: &mut Context<Self>) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        let session = client.session_key();
+        if self.pages.mock_feed_session == Some(session) {
+            return;
+        }
+        self.pages.mock_feed_session = Some(session);
+        let generation = self.pages.mock_feed_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let current = self.pages.mock_feed_gen.clone();
+        let (tx, rx) = std::sync::mpsc::channel::<crate::api::MockFeed>();
+        let thread_current = current.clone();
+        std::thread::spawn(move || {
+            let mut failures: u32 = 0;
+            loop {
+                if thread_current.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                let connected = std::cell::Cell::new(false);
+                let started = std::time::Instant::now();
+                let _ = client.mock_call_feed(|feed| {
+                    if matches!(feed, crate::api::MockFeed::Live(true)) {
+                        connected.set(true);
+                    }
+                    thread_current.load(Ordering::SeqCst) == generation && tx.send(feed).is_ok()
+                });
+                if thread_current.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                // A stream that stayed up for a few seconds (it ran, or hit its
+                // one-minute limit) reconnects at once. One that closed straight
+                // away counts as a failure, so it backs off like one that never connected.
+                if connected.get() && started.elapsed() >= std::time::Duration::from_secs(5) {
+                    failures = 0;
+                    continue;
+                }
+                if tx.send(crate::api::MockFeed::Live(false)).is_err() {
+                    return;
+                }
+                // Back off while it can't connect: 6, 12, 24, 48, then 60 s.
+                failures = failures.saturating_add(1);
+                std::thread::sleep(std::time::Duration::from_secs(
+                    (3u64 << failures.min(5)).min(60),
+                ));
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(200))
+                    .await;
+                if current.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                let feeds: Vec<crate::api::MockFeed> = rx.try_iter().collect();
+                let alive = this.update(cx, |this, cx| {
+                    if !feeds.is_empty() {
+                        // Calls made while the stream was between connections were not
+                        // sent: each (re)connection reloads the list.
+                        let connected = feeds
+                            .iter()
+                            .any(|f| matches!(f, crate::api::MockFeed::Live(true)));
+                        this.apply_mock_feed(feeds);
+                        if connected {
+                            this.fetch(
+                                cx,
+                                |c| c.mock_calls(),
+                                |this, r| {
+                                    this.pages.mock_calls = r.map_or_else(Load::Failed, Load::Ready)
+                                },
+                            );
+                        }
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn apply_mock_feed(&mut self, feeds: Vec<crate::api::MockFeed>) {
+        for feed in feeds {
+            match feed {
+                crate::api::MockFeed::Live(on) => self.pages.mock_live = on,
+                crate::api::MockFeed::Call(call) => {
+                    if let Load::Ready(calls) = &mut self.pages.mock_calls {
+                        calls.insert(0, call.clone());
+                        calls.truncate(50);
+                    }
+                    if let Load::Ready(mocks) = &mut self.pages.mocks
+                        && let Some(m) = mocks.iter_mut().find(|m| m.name == call.mock_name)
+                    {
+                        m.calls_today += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The New mock server dialog, empty, with the APIs to pick from.
+    fn open_new_mock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.client.is_none() {
+            return;
+        }
+        let form = self.mock_form_with(None, "", "0", "0", window, cx);
+        self.open_mock_form(form, Dialog::NewMock, cx);
+        self.pages.mock_apis = Load::Loading;
+        self.fetch(
+            cx,
+            |c| c.apis(),
+            |this, r| this.pages.mock_apis = r.map_or_else(Load::Failed, Load::Ready),
+        );
+    }
+
+    /// The settings dialog for a mock server, filled in from the page.
+    fn open_mock_settings(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(m) = self
+            .pages
+            .mocks
+            .ready()
+            .and_then(|ms| ms.iter().find(|m| m.id == id))
+            .cloned()
+        else {
+            return;
+        };
+        let form = self.mock_form_with(
+            Some(id.clone()),
+            &m.name,
+            &m.latency_ms.to_string(),
+            &m.error_rate.to_string(),
+            window,
+            cx,
+        );
+        self.open_mock_form(form, Dialog::MockSettings(id), cx);
+    }
+
+    fn open_delete_mock(&mut self, id: String, cx: &mut Context<Self>) {
+        self.pages.mock_error = None;
+        self.dialog = Some(Dialog::DeleteMock(id));
+        cx.notify();
+    }
+
+    fn mock_form_with(
+        &mut self,
+        editing: Option<String>,
+        name: &str,
+        latency: &str,
+        error_rate: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> MockForm {
+        let mut subs = vec![];
+        let name = text_input("Payments sandbox", name, &mut subs, window, cx);
+        let latency = text_input("0", latency, &mut subs, window, cx);
+        let error_rate = text_input("0", error_rate, &mut subs, window, cx);
+        // Enter in any field saves, as the web's form does.
+        for input in [&name, &latency, &error_rate] {
+            subs.push(cx.subscribe(input, |this, _, e: &InputEvent, cx| {
+                if matches!(e, InputEvent::PressEnter { .. }) {
+                    this.save_mock_form(cx);
+                }
+            }));
+        }
+        MockForm {
+            editing,
+            api: None,
+            api_menu: false,
+            name,
+            latency,
+            error_rate,
+            subs,
+        }
+    }
+
+    fn open_mock_form(&mut self, form: MockForm, dialog: Dialog, cx: &mut Context<Self>) {
+        self.pages.mock_form = Some(form);
+        self.pages.mock_error = None;
+        self.dialog = Some(dialog);
+        cx.notify();
+    }
+
+    /// Creates the mock server, or saves its settings, and reloads the list.
+    fn save_mock_form(&mut self, cx: &mut Context<Self>) {
+        if self.pages.mock_saving {
+            return;
+        }
+        let Some(form) = self.pages.mock_form.as_ref() else {
+            return;
+        };
+        let name = form.name.read(cx).value().trim().to_string();
+        let latency = form.latency.read(cx).value().trim().parse::<i64>();
+        let error_rate = form.error_rate.read(cx).value().trim().parse::<i64>();
+        let editing = form.editing.clone();
+        let api = form.api.clone();
+        let (Ok(latency), Ok(error_rate)) = (latency, error_rate) else {
+            self.pages.mock_error =
+                Some("Enter whole numbers for the latency and the error rate.".into());
+            cx.notify();
+            return;
+        };
+        if editing.is_none() && api.is_none() {
+            self.pages.mock_error = Some("Pick the API to mock".into());
+            cx.notify();
+            return;
+        }
+        if !(0..=10000).contains(&latency) {
+            self.pages.mock_error = Some("Added latency is 0 to 10000 ms.".into());
+            cx.notify();
+            return;
+        }
+        if !(0..=100).contains(&error_rate) {
+            self.pages.mock_error = Some("Error injection is 0 to 100%.".into());
+            cx.notify();
+            return;
+        }
+        self.pages.mock_saving = true;
+        self.pages.mock_error = None;
+        self.fetch(
+            cx,
+            move |c| {
+                match &editing {
+                    Some(id) => c.update_mock(id, &name, latency, error_rate)?,
+                    None => {
+                        let api_id = api.map(|a| a.0).unwrap_or_default();
+                        c.create_mock(&api_id, &name, latency, error_rate)?
+                    }
+                }
+                c.mocks()
+            },
+            |this, r| {
+                this.pages.mock_saving = false;
+                match r {
+                    Ok(mocks) => {
+                        this.pages.mocks = Load::Ready(mocks);
+                        this.pages.mock_form = None;
+                        this.dialog = None;
+                    }
+                    Err(e) => this.pages.mock_error = Some(e),
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    /// Deletes a mock server, then reloads the list and the calls.
+    fn delete_mock(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.pages.mock_saving {
+            return;
+        }
+        self.pages.mock_saving = true;
+        self.pages.mock_error = None;
+        self.fetch(
+            cx,
+            move |c| {
+                c.delete_mock(&id)?;
+                Ok((c.mocks()?, c.mock_calls()?))
+            },
+            |this, r| {
+                this.pages.mock_saving = false;
+                match r {
+                    Ok((mocks, calls)) => {
+                        this.pages.mocks = Load::Ready(mocks);
+                        this.pages.mock_calls = Load::Ready(calls);
+                        this.dialog = None;
+                    }
+                    Err(e) => this.pages.mock_error = Some(e),
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    /// The New mock server and Mock server settings dialog.
+    pub(super) fn render_mock_form(&self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let Some(form) = self.pages.mock_form.as_ref() else {
+            return dialog(400., p)
+                .child("This mock server is gone.")
+                .into_any_element();
+        };
+        let creating = form.editing.is_none();
+        let saving = self.pages.mock_saving;
+        let label = |text: &str| {
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(text.to_string())
+        };
+        let mut body = dialog(480., p)
+            .child(dialog_title(
+                if creating {
+                    "New mock server"
+                } else {
+                    "Mock server settings"
+                },
+                p,
+            ))
+            .child(self.close_button(p, cx));
+        if creating {
+            body = body.child(
+                v_flex()
+                    .gap_1p5()
+                    .child(label("API"))
+                    .child(self.mock_api_picker(form, p, cx)),
+            );
+        }
+        body = body
+            .child(v_flex().gap_1p5().child(label("Name")).child(Input::new(&form.name)))
+            .child(
+                h_flex()
+                    .gap_4()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap_1p5()
+                            .child(label("Added latency (ms)"))
+                            .child(Input::new(&form.latency)),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap_1p5()
+                            .child(label("Error injection (%)"))
+                            .child(Input::new(&form.error_rate)),
+                    ),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(p.mute)
+                    .child("Latency is the delay added before each mock response. Error injection is the share of calls that get a 500."),
+            );
+        if let Some(e) = self.pages.mock_error.clone() {
+            body = body.child(div().text_sm().text_color(rgb(tok().err)).child(e));
+        }
+        body.child(
+            h_flex()
+                .justify_end()
+                .gap_2()
+                .child(
+                    Button::new("mock-cancel")
+                        .outline()
+                        .label("Cancel")
+                        .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+                )
+                .child(
+                    Button::new("mock-save")
+                        .primary()
+                        .label(if creating { "Create" } else { "Save" })
+                        .disabled(saving)
+                        .on_click(cx.listener(|this, _, _, cx| this.save_mock_form(cx))),
+                ),
+        )
+        .into_any_element()
+    }
+
+    /// The API a new mock server is for: a field that opens the list of APIs.
+    fn mock_api_picker(&self, form: &MockForm, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let shown = form
+            .api
+            .as_ref()
+            .map(|a| a.1.clone())
+            .unwrap_or_else(|| "Pick an API".into());
+        let mut picker = v_flex().child(
+            h_flex()
+                .id("mock-api")
+                .h(px(32.))
+                .px(px(11.))
+                .gap(px(8.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(p.line2)
+                .text_sm()
+                .text_color(if form.api.is_some() { p.text } else { p.mute })
+                .child(div().flex_1().min_w_0().truncate().child(shown))
+                .child(icon(IconName::ChevronDown, 12., p.mute))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(f) = this.pages.mock_form.as_mut() {
+                        f.api_menu = !f.api_menu;
+                    }
+                    cx.notify();
+                })),
+        );
+        if form.api_menu {
+            let rows: Vec<AnyElement> = match &self.pages.mock_apis {
+                Load::Ready(list) if list.items.is_empty() => vec![
+                    div()
+                        .p_2()
+                        .text_sm()
+                        .text_color(p.mute)
+                        .child("No APIs yet. Create one first.")
+                        .into_any_element(),
+                ],
+                Load::Ready(list) => list
+                    .items
+                    .iter()
+                    .map(|a| {
+                        let (id, label) = (a.id.clone(), format!("{} {}", a.name, a.version));
+                        let shown = label.clone();
+                        menu_item(SharedString::from(format!("mock-api-{}", a.id)), p)
+                            .child(div().truncate().child(shown))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(f) = this.pages.mock_form.as_mut() {
+                                    f.api = Some((id.clone(), label.clone()));
+                                    f.api_menu = false;
+                                }
+                                cx.notify();
+                            }))
+                            .into_any_element()
+                    })
+                    .collect(),
+                Load::Failed(e) => vec![
+                    div()
+                        .p_2()
+                        .text_sm()
+                        .text_color(rgb(tok().err))
+                        .child(e.clone())
+                        .into_any_element(),
+                ],
+                _ => vec![
+                    div()
+                        .p_2()
+                        .text_sm()
+                        .text_color(p.mute)
+                        .child("Loading APIs…")
+                        .into_any_element(),
+                ],
+            };
+            picker = picker.child(
+                v_flex()
+                    .mt_1()
+                    .p_1()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.line2)
+                    .children(rows),
+            );
+        }
+        picker.into_any_element()
+    }
+
+    /// Delete confirmation for a mock server.
+    pub(super) fn render_mock_delete(
+        &self,
+        id: &str,
+        p: &Pal,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let name = self
+            .pages
+            .mocks
+            .ready()
+            .and_then(|ms| ms.iter().find(|m| m.id == id))
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| "this mock server".into());
+        let id = id.to_string();
+        let saving = self.pages.mock_saving;
+        let mut body = dialog(440., p)
+            .child(dialog_title(format!("Delete {name}?"), p))
+            .child(self.close_button(p, cx))
+            .child(div().text_sm().text_color(p.mute).child(
+                "Its URL stops working and its call history is deleted too. This can't be undone.",
+            ));
+        if let Some(e) = self.pages.mock_error.clone() {
+            body = body.child(div().text_sm().text_color(rgb(tok().err)).child(e));
+        }
+        body.child(
+            h_flex()
+                .justify_end()
+                .gap_2()
+                .child(
+                    Button::new("mock-delete-cancel")
+                        .outline()
+                        .label("Cancel")
+                        .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+                )
+                .child(
+                    Button::new("mock-delete-ok")
+                        .danger()
+                        .label("Delete")
+                        .disabled(saving)
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.delete_mock(id.clone(), cx)),
+                        ),
+                ),
+        )
+        .into_any_element()
     }
 
     fn toggle_mock(&mut self, id: String, enabled: bool, cx: &mut Context<Self>) {
@@ -1477,156 +2499,199 @@ impl RequaraApp {
         let (muted, border) = (t.muted_foreground, t.border);
         let p = &self.pages;
 
-        let cards: AnyElement =
-            match &p.mocks {
-                Load::Ready(m) if m.is_empty() => div()
-                    .py_10()
-                    .text_center()
-                    .text_sm()
-                    .text_color(muted)
-                    .child("No mock servers yet")
-                    .into_any_element(),
-                Load::Ready(mocks) => h_flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_4()
-                    .children(mocks.iter().map(|m| {
-                        let id = m.id.clone();
-                        let faded = if m.enabled { t.foreground } else { muted };
-                        let stat = |label: &'static str, value: String| {
-                            v_flex()
-                                .flex_1()
-                                .child(div().text_xs().text_color(muted).child(label))
+        let cards: AnyElement = match &p.mocks {
+            Load::Ready(m) if m.is_empty() => div()
+                .py_10()
+                .text_center()
+                .text_sm()
+                .text_color(muted)
+                .child("No mock servers yet")
+                .into_any_element(),
+            Load::Ready(mocks) => h_flex()
+                .flex_wrap()
+                .items_start()
+                .gap_4()
+                .children(mocks.iter().map(|m| {
+                    let id = m.id.clone();
+                    let faded = if m.enabled { t.foreground } else { muted };
+                    let stat = |label: &'static str, value: String| {
+                        v_flex()
+                            .flex_1()
+                            .child(div().text_xs().text_color(muted).child(label))
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(faded)
+                                    .child(value),
+                            )
+                    };
+                    v_flex()
+                        .w(px(360.))
+                        .p_5()
+                        .gap_3p5()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(border)
+                        .child(
+                            h_flex()
+                                .items_start()
+                                .gap_2()
+                                .child(
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .truncate()
+                                                .child(m.name.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(muted)
+                                                .child(format!("{} {}", m.api_name, m.api_version)),
+                                        ),
+                                )
+                                .child({
+                                    let settings_id = m.id.clone();
+                                    icon_btn(
+                                        format!("mock-settings-{}", m.id),
+                                        IconName::Settings,
+                                        16.,
+                                        &pl,
+                                    )
+                                    .tooltip(|window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(
+                                            "Mock server settings",
+                                        )
+                                        .build(window, cx)
+                                    })
+                                    .on_click(cx.listener(
+                                        move |this, _, window, cx| {
+                                            this.open_mock_settings(settings_id.clone(), window, cx)
+                                        },
+                                    ))
+                                })
+                                .child({
+                                    let delete_id = m.id.clone();
+                                    icon_btn(
+                                        format!("mock-delete-{}", m.id),
+                                        IconName::Trash,
+                                        16.,
+                                        &pl,
+                                    )
+                                    .tooltip(|window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(
+                                            "Delete mock server",
+                                        )
+                                        .build(window, cx)
+                                    })
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.open_delete_mock(delete_id.clone(), cx)
+                                        },
+                                    ))
+                                })
+                                .child({
+                                    let key = format!("mock-{}", m.id);
+                                    let on = m.enabled;
+                                    let id2 = id.clone();
+                                    switch(
+                                        SharedString::from(key.clone()),
+                                        format!("Enable {}", m.name),
+                                        on,
+                                        &handles[&key],
+                                        pl.canvas,
+                                        &pl,
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.toggle_mock(id.clone(), !on, cx)
+                                    }))
+                                    .on_key_down(cx.listener(
+                                        move |this, e: &KeyDownEvent, _, cx| {
+                                            if switch_key(e.keystroke.key.as_str()) {
+                                                cx.stop_propagation();
+                                                this.toggle_mock(id2.clone(), !on, cx)
+                                            }
+                                        },
+                                    ))
+                                }),
+                        )
+                        .child({
+                            let url = m.url.clone();
+                            h_flex()
+                                .px_2p5()
+                                .py_1p5()
+                                .gap_2()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(border)
+                                .bg(t.muted)
                                 .child(
                                     div()
-                                        .text_lg()
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_xs()
+                                        .font_family(MONO)
                                         .text_color(faded)
-                                        .child(value),
+                                        .child(
+                                            m.url
+                                                .trim_start_matches("https://")
+                                                .trim_start_matches("http://")
+                                                .to_string(),
+                                        ),
                                 )
-                        };
-                        v_flex()
-                            .w(px(360.))
-                            .p_5()
-                            .gap_3p5()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(border)
-                            .child(
-                                h_flex()
-                                    .items_start()
-                                    .gap_2()
-                                    .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .child(
-                                                div()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .truncate()
-                                                    .child(m.name.clone()),
-                                            )
-                                            .child(div().text_sm().text_color(muted).child(
-                                                format!("{} {}", m.api_name, m.api_version),
-                                            )),
-                                    )
-                                    .child({
-                                        let key = format!("mock-{}", m.id);
-                                        let on = m.enabled;
-                                        let id2 = id.clone();
-                                        switch(
-                                            SharedString::from(key.clone()),
-                                            format!("Enable {}", m.name),
-                                            on,
-                                            &handles[&key],
-                                            pl.canvas,
-                                            &pl,
-                                        )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.toggle_mock(id.clone(), !on, cx)
-                                        }))
-                                        .on_key_down(
-                                            cx.listener(move |this, e: &KeyDownEvent, _, cx| {
-                                                if switch_key(e.keystroke.key.as_str()) {
-                                                    cx.stop_propagation();
-                                                    this.toggle_mock(id2.clone(), !on, cx)
-                                                }
-                                            }),
-                                        )
-                                    }),
-                            )
-                            .child({
-                                let url = m.url.clone();
-                                h_flex()
-                                    .px_2p5()
-                                    .py_1p5()
-                                    .gap_2()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(border)
-                                    .bg(t.muted)
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_xs()
-                                            .font_family(MONO)
-                                            .text_color(faded)
-                                            .child(
-                                                m.url
-                                                    .trim_start_matches("https://")
-                                                    .trim_start_matches("http://")
-                                                    .to_string(),
-                                            ),
-                                    )
-                                    .child(
-                                        Button::new(SharedString::from(format!("copy-{}", m.id)))
-                                            .ghost()
-                                            .xsmall()
-                                            .label("Copy")
-                                            .on_click(move |_, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    url.clone(),
-                                                ))
-                                            }),
-                                    )
-                            })
-                            .child(
-                                h_flex()
-                                    .child(stat("Calls today", m.calls_today.to_string()))
-                                    .child(stat(
-                                        "Added latency",
-                                        if m.latency_ms > 0 {
-                                            format!("{} ms", m.latency_ms)
-                                        } else {
-                                            "—".into()
-                                        },
-                                    ))
-                                    .child(stat("Error injection", format!("{}%", m.error_rate))),
-                            )
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .child(dot(
-                                        if m.enabled {
-                                            rgb(tok().ok).into()
-                                        } else {
-                                            rgb(tok().text_muted).into()
-                                        },
-                                        6.,
-                                    ))
-                                    .child(div().text_sm().text_color(muted).child(if m.enabled {
-                                        "Running"
+                                .child(
+                                    Button::new(SharedString::from(format!("copy-{}", m.id)))
+                                        .ghost()
+                                        .xsmall()
+                                        .label("Copy")
+                                        .on_click(move |_, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                url.clone(),
+                                            ))
+                                        }),
+                                )
+                        })
+                        .child(
+                            h_flex()
+                                .child(stat("Calls today", m.calls_today.to_string()))
+                                .child(stat(
+                                    "Added latency",
+                                    if m.latency_ms > 0 {
+                                        format!("{} ms", m.latency_ms)
                                     } else {
-                                        "Stopped"
-                                    })),
-                            )
-                    }))
-                    .into_any_element(),
-                other => status(other, "Loading mock servers…", muted, t.danger).into_any_element(),
-            };
+                                        "—".into()
+                                    },
+                                ))
+                                .child(stat("Error injection", format!("{}%", m.error_rate))),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .child(dot(
+                                    if m.enabled {
+                                        rgb(tok().ok).into()
+                                    } else {
+                                        rgb(tok().text_muted).into()
+                                    },
+                                    6.,
+                                ))
+                                .child(div().text_sm().text_color(muted).child(if m.enabled {
+                                    "Running"
+                                } else {
+                                    "Stopped"
+                                })),
+                        )
+                }))
+                .into_any_element(),
+            other => status(other, "Loading mock servers…", muted, t.danger).into_any_element(),
+        };
 
+        let live = p.mock_live;
         let calls: AnyElement = match &p.mock_calls {
             Load::Ready(c) if c.is_empty() => div()
                 .py_8()
@@ -1685,11 +2750,23 @@ impl RequaraApp {
             .pb_8()
             .gap_5()
             .overflow_y_scrollbar()
-            .child(page_header(
-                "Mock servers",
-                "Serve example responses from your specs. Send Prefer: code=402 to get a specific documented response.",
-                muted,
-            ))
+            .child(
+                page_header(
+                    "Mock servers",
+                    "Serve example responses from your specs. Send Prefer: code=402 to get a specific documented response.",
+                    muted,
+                )
+                .when(self.client.is_some(), |d| {
+                    d.child(
+                        Button::new("new-mock")
+                            .primary()
+                            .label("New mock server")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_new_mock(window, cx)
+                            })),
+                    )
+                }),
+            )
             .child(cards)
             .child(
                 v_flex()
@@ -1704,9 +2781,11 @@ impl RequaraApp {
                             .border_b_1()
                             .border_color(border)
                             .child(div().font_weight(FontWeight::SEMIBOLD).child("Recent mock calls"))
-                            .child(Button::new("refresh-calls").outline().small().label("Refresh").on_click(cx.listener(
-                                |this, _, _, cx| this.load_mocks(cx),
-                            ))),
+                            .child(if live {
+                                tag("Live", rgb(tok().ok).into())
+                            } else {
+                                tag_plain("Reconnecting", &pl)
+                            }),
                     )
                     .child(calls),
             )
