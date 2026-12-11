@@ -94,7 +94,7 @@ mod update_check_tests {
 
 /// Sets the UI zoom (percent), saves it and redraws every window.
 ///
-/// Not while Return to stable runs or the data folder is closed.
+/// Not while the data folder is closed.
 pub fn set_zoom(percent: u32, cx: &mut App) {
     if crate::writes::closed() {
         return;
@@ -149,9 +149,6 @@ impl Global for MainApp {}
 /// never closes by itself: once nothing is left to decide, the quit ends
 /// the app; with a team tab to decide, the unsaved-changes strip shows.
 pub fn on_close_request(cx: &mut App) -> bool {
-    if crate::writes::returning() {
-        return false;
-    }
     match cx.try_global::<MainApp>().and_then(|m| m.0.upgrade()) {
         Some(app) => {
             app.update(cx, |app, cx| app.quit(cx));
@@ -162,11 +159,8 @@ pub fn on_close_request(cx: &mut App) -> bool {
 }
 
 /// Quit: through the window's save-or-ask path ([`RequaraApp::quit`]), never
-/// straight out. Not while Return to stable runs: it restarts the app itself.
+/// straight out.
 fn on_quit(cx: &mut App) {
-    if crate::writes::returning() {
-        return;
-    }
     match cx.try_global::<MainApp>().and_then(|m| m.0.upgrade()) {
         Some(app) => app.update(cx, |app, cx| app.quit(cx)),
         None => cx.quit(),
@@ -345,7 +339,7 @@ enum Dialog {
     Update,
     /// Settings › Preferences (see `preferences.rs`).
     Preferences,
-    /// Settings › Return to stable: the warning and the progress.
+    /// The data folder is closed: the stranded beta data dialog (see `updater`).
     Return,
 }
 
@@ -1135,16 +1129,6 @@ impl RequaraApp {
         let extras = extras::Extras::new(&mut subs, window, cx);
         let transfer = transfer::Transfer::new(&mut subs, window, cx);
         let updater = updater::Updater::new(&settings, cx);
-        for (row, handle) in [&updater.reveal_focus, &updater.back_focus]
-            .into_iter()
-            .enumerate()
-        {
-            subs.push(
-                cx.on_focus(handle, window, move |this: &mut Self, window, cx| {
-                    this.reveal_pref_row(row, window, cx)
-                }),
-            );
-        }
         let mut this = Self {
             settings,
             view: View::Requests,
@@ -1474,8 +1458,7 @@ impl RequaraApp {
         // only open then (`pending_open`), so setting them here would be lost.
         self.shot_editor = true;
         // An update state: available, package, downloading, installing, ready,
-        // failed, checking, uptodate, checkfailed; "row-…" for the sidebar row alone,
-        // "…-betasoff" with Beta updates turned off.
+        // failed, checking, uptodate, checkfailed; "row-…" for the sidebar row alone.
         if let Some(state) = var("REQUARA_SHOT_UPDATE") {
             self.shot_update(&state);
         }
@@ -1861,10 +1844,6 @@ impl RequaraApp {
     /// with edits asks first, with the same strip as closing it. Quits once
     /// nothing is left to decide.
     fn quit(&mut self, cx: &mut Context<Self>) {
-        // Not while Return to stable runs: it restarts the app itself.
-        if crate::writes::returning() {
-            return;
-        }
         let local: Vec<RequestDoc> = self
             .editors
             .iter()
@@ -5551,27 +5530,6 @@ impl Render for RequaraApp {
                         window.dispatch_keystroke(k, cx);
                     }
                 }
-                "preferences-focus" => {
-                    // The switch with its keyboard focus ring: focus it, then
-                    // a key press no binding uses puts the window in keyboard
-                    // mode, as Tab would.
-                    self.open_dialog(Dialog::Preferences, window, cx);
-                    window.focus(&self.updater.beta_switch.clone(), cx);
-                    if let Ok(k) = Keystroke::parse("f13") {
-                        window.dispatch_keystroke(k, cx);
-                    }
-                }
-                d if d.starts_with("preferences-onbeta")
-                    || d.starts_with("return-")
-                    || d == "preferences-returned" =>
-                {
-                    self.shot_beta_safety(d, window, cx);
-                }
-                "preferences-beta" => {
-                    // In memory only: screenshot mode writes no settings.
-                    self.settings.update_betas = Some(true);
-                    self.open_dialog(Dialog::Preferences, window, cx);
-                }
                 "new" => self.menu = Some(Menu::NewItem),
                 d if d.starts_with("local-menu:") || d.starts_with("local-name:") => {
                     self.shot_local(d, window, cx)
@@ -5781,8 +5739,7 @@ impl Render for RequaraApp {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &SaveRequest, _, cx| {
-                // Nothing is saved (or marked saved) while Return to stable
-                // runs or the data folder is closed.
+                // Nothing is saved (or marked saved) while the data folder is closed.
                 if this.view == View::Requests && !crate::writes::closed() {
                     this.save_active(cx);
                 }
