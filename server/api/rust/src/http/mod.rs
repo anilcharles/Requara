@@ -1,0 +1,10 @@
+//! Shared request plumbing for the route groups (#797): who is calling, the
+//! workspace, guards, error and body helpers, and the audit writer. Ports
+//! internal/api/server.go (identify, authenticate, keyAllows, the guards and
+//! the helpers) and audit.go (audit). Route groups import from here.
+
+pub mod audit;
+pub mod body;
+pub mod errors;
+pub mod guards;
+pub mod identify;
