@@ -348,6 +348,9 @@ impl RequaraApp {
         // The bottom bar: the `</>` toggle, then the shortcut on the right.
         let toggle = h_flex()
             .id("console-toggle")
+            .role(Role::Button)
+            .aria_label("Console")
+            .aria_expanded(c.open)
             .h(px(24.))
             .px(px(11.))
             .gap(px(4.))
@@ -391,7 +394,7 @@ impl RequaraApp {
             .px(px(8.))
             .gap(px(4.))
             .when(c.open, |el| el.border_t_1().border_color(border))
-            .child(ring(toggle, &c.focus[0]))
+            .child(ring(toggle, &c.focus[0]).test_support())
             .child(div().flex_1())
             .child(div().text_size(px(11.)).text_color(p.dim).child(
                 if cfg!(target_os = "macos") {
@@ -765,13 +768,21 @@ impl RequaraApp {
             .border_color(p.line)
             .bg(t.background)
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
-                if e.keystroke.key == "escape" && this.console.search.read(cx).value().is_empty() {
+                if e.keystroke.key != "escape" {
+                    return;
+                }
+                // As the web: a search field with text clears on Escape and keeps the console open.
+                let search = this.console.search.clone();
+                let in_search = search.read(cx).focus_handle(cx).is_focused(window);
+                if in_search && !search.read(cx).value().is_empty() {
+                    search.update(cx, |s, cx| s.set_value("", window, cx));
+                } else {
                     this.console.toggle();
                     let bar = this.console.focus[0].clone();
                     window.focus(&bar, cx);
-                    cx.stop_propagation();
-                    cx.notify();
                 }
+                cx.stop_propagation();
+                cx.notify();
             }))
             .child(
                 v_flex()
@@ -986,11 +997,14 @@ impl RequaraApp {
 mod tests {
     use super::super::tests::{frame, open};
     use super::{Filter, Load, MAX_ENTRIES, RequaraApp, RequestDoc};
-    use gpui_kit::{self as gpui, Keystroke, TestAppContext};
+    use gpui_kit::Focusable as _;
+    use gpui_kit::test::TestQueryExt as _;
+    use gpui_kit::{self as gpui, Keystroke, Role, TestAppContext, VisualTestContext};
 
-    /// A search with text keeps Escape: the console stays open.
+    /// In the search field, Escape clears its text and keeps the console open;
+    /// with the search empty, Escape closes the console from the search too.
     #[gpui::test]
-    fn escape_keeps_the_console_open_while_the_search_has_text(cx: &mut TestAppContext) {
+    fn escape_in_the_search_clears_it_then_closes_the_console(cx: &mut TestAppContext) {
         let (app, mut cx) = open(vec![], cx);
         app.update(&mut cx, |app, _| app.console.toggle());
         frame(&mut cx);
@@ -1003,8 +1017,9 @@ mod tests {
         });
         frame(&mut cx);
         cx.update(|window, cx| {
-            let bar = app.read(cx).console.focus[0].clone();
-            window.focus(&bar, cx);
+            let search = app.read(cx).console.search.clone();
+            let field = search.read(cx).focus_handle(cx);
+            window.focus(&field, cx);
         });
         let stroke = Keystroke::parse("escape").unwrap();
         cx.simulate_event(gpui::KeyDownEvent {
@@ -1014,8 +1029,26 @@ mod tests {
         });
         cx.simulate_event(gpui::KeyUpEvent { keystroke: stroke });
         frame(&mut cx);
+        app.update(&mut cx, |app, cx| {
+            assert!(app.console.open, "the first Escape keeps the console open");
+            assert_eq!(
+                app.console.search.read(cx).value(),
+                "",
+                "and clears the search"
+            );
+        });
+        // Now the search is empty: Escape closes the console and returns to the bar.
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: Keystroke::parse("escape").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: Keystroke::parse("escape").unwrap(),
+        });
+        frame(&mut cx);
         app.update(&mut cx, |app, _| {
-            assert!(app.console.open, "a search with text keeps Escape")
+            assert!(!app.console.open, "the second Escape closes it")
         });
     }
 
@@ -1045,6 +1078,55 @@ mod tests {
             bar.is_focused(window)
         });
         assert!(on_bar, "the focus is back on the bar");
+    }
+
+    /// The bar is a button named "Console" that reports whether the console is open.
+    #[gpui::test]
+    fn the_bar_is_a_button_that_reports_whether_the_console_is_open(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        frame(&mut cx);
+        assert_eq!(bar_state(&mut cx), (Some(Role::Button), Some(false)));
+        app.update(&mut cx, |app, _| app.console.toggle());
+        frame(&mut cx);
+        assert_eq!(bar_state(&mut cx), (Some(Role::Button), Some(true)));
+    }
+
+    /// The bar's role, and whether the console is expanded, as the frame reports them.
+    fn bar_state(cx: &mut VisualTestContext) -> (Option<Role>, Option<bool>) {
+        cx.update(|window, _| {
+            let bar = window.find_by_label("Console");
+            (bar.role(), bar.expanded())
+        })
+    }
+
+    /// With the focus on a filter inside the open console, Escape closes it and
+    /// puts the focus back on the bar.
+    #[gpui::test]
+    fn escape_from_inside_the_open_console_returns_the_focus_to_the_bar(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, _| app.console.toggle());
+        frame(&mut cx);
+        cx.update(|window, cx| {
+            let filter = app.read(cx).console.focus[1].clone();
+            window.focus(&filter, cx);
+        });
+        frame(&mut cx);
+        let inside = cx.update(|window, cx| app.read(cx).console.focus[1].is_focused(window));
+        assert!(inside, "the focus starts on a filter in the console");
+        let stroke = Keystroke::parse("escape").unwrap();
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: stroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui::KeyUpEvent { keystroke: stroke });
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(!app.console.open, "Escape closes the console")
+        });
+        let on_bar = cx.update(|window, cx| app.read(cx).console.focus[0].is_focused(window));
+        assert!(on_bar, "the focus is back on the bar");
+        assert_eq!(bar_state(&mut cx), (Some(Role::Button), Some(false)));
     }
 
     fn failed(app: &mut RequaraApp) {
