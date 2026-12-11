@@ -54,6 +54,7 @@ var specEdits = map[string]struct {
 }{
 	"payments.yaml": {"POST /v2/charges", 3, Field{Name: "capture", Type: "boolean", Description: "Capture immediately. Defaults to true"}},
 	"nested.yaml":   {"POST /orders", 1, Field{Name: "gift_wrap", Type: "boolean"}},
+	"refbody.yaml":  {"POST /items", 0, Field{Name: "sku", Type: "string"}},
 }
 
 func buildSpecFixture(name string, raw []byte) (specFixture, error) {

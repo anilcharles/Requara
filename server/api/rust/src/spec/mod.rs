@@ -5,12 +5,19 @@
 //! Not ported here: Lint (vacuum) and change detection (oasdiff). They stay in Go
 //! until a follow-up issue decides how to port them.
 //!
+//! Where Go's result depends on map iteration order, this port uses a fixed order
+//! instead: the several examples or media types of a response (sorted by name, Go
+//! picks at random), and the route for a mock request when two paths have the same
+//! number of parameters (sorted by path). These are not parity bugs: Go's output
+//! there is not stable from run to run.
+//!
 //! A document is kept as a serde_json Value. Local $ref pointers are followed when
 //! read, as kin-openapi does, and are never inlined into the document.
 
 pub mod gojson;
 mod parse;
 mod samples;
+pub mod sidecar;
 mod swagger;
 
 use serde::{Deserialize, Serialize};
@@ -223,13 +230,7 @@ pub fn find<'a>(spec: &'a Spec, key: &str) -> Result<(&'a Value, &'a Value), Str
 
 /// The operation for a key, for editing. None when there is no such operation.
 pub fn operation_mut<'a>(spec: &'a mut Spec, key: &str) -> Option<&'a mut Value> {
-    let (method, path) = split_key(key)?;
-    let escaped = path.replace('~', "~0").replace('/', "~1");
-    let pointer = if FIXED_METHODS.contains(&method.as_str()) {
-        format!("/paths/{}/{}", escaped, method.to_lowercase())
-    } else {
-        format!("/paths/{}/additionalOperations/{}", escaped, method)
-    };
+    let pointer = operation_pointer(key)?;
     spec.root_mut().pointer_mut(&pointer)
 }
 
@@ -425,8 +426,8 @@ fn materialize(nodes: &[Node], idx: usize) -> Value {
     Value::Object(m)
 }
 
-/// Replaces the JSON request-body schema of an operation with fields.
-pub fn set_fields(op: &mut Value, fields: &[Field]) -> Result<(), String> {
+/// The schema for a field list, as the request body schema is written.
+fn build_schema(fields: &[Field]) -> Result<Value, String> {
     let mut nodes = vec![Node {
         object: true,
         schema: Map::from_iter([("type".to_string(), json!("object"))]),
@@ -484,20 +485,61 @@ pub fn set_fields(op: &mut Value, fields: &[Field]) -> Result<(), String> {
             stack.push(idx);
         }
     }
-    let root = materialize(&nodes, 0);
-    let Some(obj) = op.as_object_mut() else {
-        return Err("operation is not an object".into());
-    };
-    let rb = obj
-        .entry("requestBody")
-        .or_insert_with(|| json!({"required": true}));
-    if rb.get("$ref").is_some() {
-        return Err("a request body given as $ref is not supported by the Rust port yet".into());
+    Ok(materialize(&nodes, 0))
+}
+
+/// The JSON pointer of an operation: /paths/{path}/{method}.
+fn operation_pointer(key: &str) -> Option<String> {
+    let (method, path) = split_key(key)?;
+    let escaped = path.replace('~', "~0").replace('/', "~1");
+    Some(if FIXED_METHODS.contains(&method.as_str()) {
+        format!("/paths/{}/{}", escaped, method.to_lowercase())
+    } else {
+        format!("/paths/{}/additionalOperations/{}", escaped, method)
+    })
+}
+
+/// Replaces the JSON request-body schema of an operation with fields. As in Go, a
+/// request body given as $ref is edited where it is defined, so every operation
+/// that shares it changes too.
+pub fn set_fields(spec: &mut Spec, key: &str, fields: &[Field]) -> Result<(), String> {
+    let root = build_schema(fields)?;
+    let unknown = || format!("unknown operation {}", gojson::quote(key));
+    let op_ptr = operation_pointer(key).ok_or_else(unknown)?;
+    if !spec.root().pointer(&op_ptr).is_some_and(Value::is_object) {
+        return Err(unknown());
     }
-    let Some(rb) = rb.as_object_mut() else {
-        return Err("requestBody is not an object".into());
+    let ref_target = spec
+        .root()
+        .pointer(&format!("{op_ptr}/requestBody"))
+        .and_then(|rb| rb.get("$ref"))
+        .and_then(Value::as_str)
+        .and_then(|r| r.strip_prefix('#'))
+        .filter(|p| spec.root().pointer(p).is_some_and(Value::is_object))
+        .map(String::from);
+    let target = match ref_target {
+        Some(p) => p,
+        None => {
+            let op = spec
+                .root_mut()
+                .pointer_mut(&op_ptr)
+                .and_then(Value::as_object_mut)
+                .ok_or_else(unknown)?;
+            let inline = op
+                .get("requestBody")
+                .is_some_and(|rb| rb.is_object() && rb.get("$ref").is_none());
+            if !inline {
+                op.insert("requestBody".into(), json!({"required": true}));
+            }
+            format!("{op_ptr}/requestBody")
+        }
     };
-    let content = rb.entry("content").or_insert_with(|| json!({}));
+    let body = spec
+        .root_mut()
+        .pointer_mut(&target)
+        .and_then(Value::as_object_mut)
+        .ok_or_else(|| "requestBody is not an object".to_string())?;
+    let content = body.entry("content").or_insert_with(|| json!({}));
     let Some(content) = content.as_object_mut() else {
         return Err("requestBody.content is not an object".into());
     };
@@ -789,7 +831,6 @@ mod tests {
 
     #[test]
     fn set_fields_rejects_duplicates_and_orphans() {
-        let mut op = json!({});
         let dup = vec![
             Field {
                 name: "a".into(),
@@ -802,10 +843,7 @@ mod tests {
                 ..Field::default()
             },
         ];
-        assert_eq!(
-            set_fields(&mut op, &dup).unwrap_err(),
-            "field \"a\" appears twice"
-        );
+        assert_eq!(build_schema(&dup).unwrap_err(), "field \"a\" appears twice");
         let orphan = vec![Field {
             name: "x".into(),
             kind: "string".into(),
@@ -813,7 +851,7 @@ mod tests {
             ..Field::default()
         }];
         assert_eq!(
-            set_fields(&mut op, &orphan).unwrap_err(),
+            build_schema(&orphan).unwrap_err(),
             "field \"x\" is nested under nothing"
         );
         let blank = vec![Field {
@@ -821,10 +859,7 @@ mod tests {
             kind: "string".into(),
             ..Field::default()
         }];
-        assert_eq!(
-            set_fields(&mut op, &blank).unwrap_err(),
-            "field 1 has no name"
-        );
+        assert_eq!(build_schema(&blank).unwrap_err(), "field 1 has no name");
     }
 
     #[test]

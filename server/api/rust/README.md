@@ -40,7 +40,7 @@ a 404 until its phase lands. The Go server is unchanged and still serves everyth
 | `src/migrate.rs` | goose-compatible migration runner |
 | `src/backup.rs` | Backup before an older schema is migrated |
 | `src/db.rs` | Start-up: backup, pool, migrations |
-| `src/spec/` | OpenAPI parsing, operations, request fields, examples and code samples (#802). Lint and change detection stay in Go |
+| `src/spec/` | OpenAPI parsing, operations, request fields, examples and code samples (#802). Lint and change detection call the Go sidecar (`sidecar.rs`, env `REQUARA_SPEC_TOOLS`) |
 | `fixtures/spec/` | Inputs and Go outputs the spec port is checked against (written by `internal/spec/export_fixtures_test.go`) |
 | `src/app.rs` | Router: `/healthz`, and the Go-style 404 |
 | `build.rs` | Embeds `../internal/db/migrations/*.sql` |

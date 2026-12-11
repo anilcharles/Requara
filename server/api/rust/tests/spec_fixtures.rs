@@ -49,6 +49,15 @@ fn edit_for(name: &str) -> Option<(&'static str, usize, Field)> {
                 ..Field::default()
             },
         )),
+        "refbody.yaml" => Some((
+            "POST /items",
+            0,
+            Field {
+                name: "sku".into(),
+                kind: "string".into(),
+                ..Field::default()
+            },
+        )),
         "nested.yaml" => Some((
             "POST /orders",
             1,
@@ -89,8 +98,7 @@ fn build(name: &str, raw: &[u8]) -> Result<Fixture, String> {
         edited.push(new_field);
         edited.extend_from_slice(&before[at..]);
         {
-            let op = spec::operation_mut(&mut doc, key).ok_or("no operation")?;
-            spec::set_fields(op, &edited)?;
+            spec::set_fields(&mut doc, key, &edited)?;
         }
         let published = spec::parse(raw)?;
         let published_fields = {
