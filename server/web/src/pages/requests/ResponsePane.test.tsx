@@ -99,3 +99,13 @@ describe("ResponsePane while sending", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe("sendingText while the engine starts (#491)", () => {
+  it("says the engine is starting, whatever the elapsed time", () => {
+    expect(sendingText(0, true)).toBe("Starting the engine…");
+    expect(sendingText(5000, true)).toBe("Starting the engine…");
+  });
+  it("says Sending once the engine is up", () => {
+    expect(sendingText(0, false)).toBe("Sending…");
+  });
+});

@@ -12,6 +12,13 @@ vi.mock("../personal/core", () => ({
   MOCK_BASE: "https://mock.requara.local",
 }));
 
+// The theme a signed-out visitor chose lives in this browser (#727). Tests set it through this holder.
+const local = vi.hoisted(() => ({ prefs: {} as Record<string, unknown> }));
+vi.mock("../personal/backend", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../personal/backend")>()),
+  loadPrefs: async () => local.prefs,
+}));
+
 // api.ts remembers whether the server was offline, so each test loads it (and session.tsx) fresh.
 async function load() {
   vi.resetModules();
@@ -115,5 +122,48 @@ describe("PrefsProvider: back from an outage in My workspace", () => {
     await online();
     await tick(60_000);
     expect(t.meCalls()).toBe(before);
+  });
+});
+
+describe("PrefsProvider: /signin keeps the theme the visitor chose (#727)", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    window.history.pushState({}, "", "/signin");
+    local.prefs = {};
+  });
+  afterEach(() => {
+    window.history.pushState({}, "", "/");
+    document.documentElement.removeAttribute("data-theme");
+  });
+
+  async function renderSignIn() {
+    const m = await load();
+    const Probe = () => <span>{m.usePrefs().isDark ? "dark" : "light"}</span>;
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <m.PrefsProvider>
+          <Probe />
+        </m.PrefsProvider>
+      </QueryClientProvider>,
+    );
+    await settle();
+  }
+
+  it("a signed-out visitor who chose light sees light on /signin", async () => {
+    local.prefs = { theme: "light" };
+    await renderSignIn();
+    expect(document.documentElement.dataset.theme).toBe("light");
+  });
+
+  it("a signed-out visitor who chose dark sees dark on /signin", async () => {
+    local.prefs = { theme: "dark" };
+    await renderSignIn();
+    expect(document.documentElement.dataset.theme).toBe("dark");
+  });
+
+  it("a visitor who has not chosen a theme gets the default (dark)", async () => {
+    await renderSignIn();
+    expect(document.documentElement.dataset.theme).toBe("dark");
   });
 });

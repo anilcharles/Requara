@@ -781,9 +781,31 @@ fn query_api_key(req: &RequestDoc) -> Option<(&str, &str)> {
 /// the signed JWT, the AWS secret key, the Digest password) is masked where
 /// the endpoint echoes it back: the response headers, the body and the error.
 /// The request that goes out carries the real values.
+/// Stops a send in flight (the Cancel button): the connection closes and the
+/// send ends with an error. Clones share the one stop.
+#[derive(Clone, Default)]
+pub struct Abort(std::sync::Arc<tokio::sync::Notify>);
+
+impl Abort {
+    pub fn cancel(&self) {
+        self.0.notify_one();
+    }
+
+    /// Resolves once [`Abort::cancel`] has been called.
+    pub(crate) async fn cancelled(&self) {
+        self.0.notified().await
+    }
+}
+
+#[cfg(test)]
 pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
+    send_cancellable(req, &Abort::default())
+}
+
+/// [`send`], but `abort` closes the connection at once.
+pub fn send_cancellable(req: &RequestDoc, abort: &Abort) -> Result<LocalResponse> {
     let mut secrets = Vec::new();
-    let result = send_unmasked(req, &mut secrets);
+    let result = send_unmasked(req, &mut secrets, abort);
     let mask = crate::mask::response_masker(&secrets);
     match result {
         Ok(mut res) => {
@@ -805,7 +827,11 @@ pub fn send(req: &RequestDoc) -> Result<LocalResponse> {
 
 /// `send` before masking; `secrets` gets each secret value the send used, as
 /// `secretValues` grows in the server's runner.
-fn send_unmasked(req: &RequestDoc, secrets: &mut Vec<String>) -> Result<LocalResponse> {
+fn send_unmasked(
+    req: &RequestDoc,
+    secrets: &mut Vec<String>,
+    abort: &Abort,
+) -> Result<LocalResponse> {
     let mut url = send_url(req)?;
     // OAuth 2.0 and JWT: the token is got (or signed) before the request goes.
     let a = &req.auth;
@@ -850,7 +876,7 @@ fn send_unmasked(req: &RequestDoc, secrets: &mut Vec<String>) -> Result<LocalRes
         .and_then(|v| v.as_u64())
         .filter(|ms| *ms > 0)
         .unwrap_or(30_000);
-    let mut builder = reqwest::blocking::Client::builder()
+    let mut builder = reqwest::Client::builder()
         .user_agent(concat!("Requara-Desktop/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_millis(timeout_ms));
     if !flag("followRedirects") {
@@ -954,42 +980,58 @@ fn send_unmasked(req: &RequestDoc, secrets: &mut Vec<String>) -> Result<LocalRes
     };
 
     let started = Instant::now();
-    let mut res = build(None)
-        .send()
-        .with_context(|| format!("Couldn't reach {url}"))?;
-    // HTTP Digest: answer the server's challenge and send again.
-    if a.kind == "digest" && res.status() == reqwest::StatusCode::UNAUTHORIZED {
-        let challenge = res
-            .headers()
-            .get("www-authenticate")
-            .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
-            .unwrap_or_default();
-        let uri = &url[url::Position::BeforePath..url::Position::AfterQuery];
-        let authz = crate::sigauth::digest_authorization(
-            &challenge,
-            method.as_str(),
-            uri,
-            &a.username,
-            &a.password,
-            &crate::sigauth::cnonce(),
-        )?;
-        drop(res);
-        res = build(Some(&authz))
+    // The exchange runs on a small runtime of its own, so that Cancel can drop
+    // it, which closes the connection (#684).
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let exchange = async {
+        let mut res = build(None)
             .send()
+            .await
             .with_context(|| format!("Couldn't reach {url}"))?;
-    }
-    let status = res.status();
-    let headers: Vec<(String, String)> = res
-        .headers()
-        .iter()
-        .map(|(k, v)| {
-            (
-                k.to_string(),
-                String::from_utf8_lossy(v.as_bytes()).into_owned(),
-            )
-        })
-        .collect();
-    let bytes = res.bytes()?;
+        // HTTP Digest: answer the server's challenge and send again.
+        if a.kind == "digest" && res.status() == reqwest::StatusCode::UNAUTHORIZED {
+            let challenge = res
+                .headers()
+                .get("www-authenticate")
+                .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
+                .unwrap_or_default();
+            let uri = &url[url::Position::BeforePath..url::Position::AfterQuery];
+            let authz = crate::sigauth::digest_authorization(
+                &challenge,
+                method.as_str(),
+                uri,
+                &a.username,
+                &a.password,
+                &crate::sigauth::cnonce(),
+            )?;
+            drop(res);
+            res = build(Some(&authz))
+                .send()
+                .await
+                .with_context(|| format!("Couldn't reach {url}"))?;
+        }
+        let status = res.status();
+        let headers: Vec<(String, String)> = res
+            .headers()
+            .iter()
+            .map(|(k, v)| {
+                (
+                    k.to_string(),
+                    String::from_utf8_lossy(v.as_bytes()).into_owned(),
+                )
+            })
+            .collect();
+        let bytes = res.bytes().await?;
+        Ok::<_, anyhow::Error>((status, headers, bytes))
+    };
+    let (status, headers, bytes) = runtime.block_on(async {
+        match futures::future::select(Box::pin(exchange), Box::pin(abort.cancelled())).await {
+            futures::future::Either::Left((done, _)) => done,
+            futures::future::Either::Right(_) => bail!("Cancelled"),
+        }
+    })?;
     let duration_ms = started.elapsed().as_millis();
     let text = String::from_utf8_lossy(&bytes).into_owned();
     // Pretty-print JSON so it's readable.
@@ -2192,6 +2234,49 @@ mod tests {
             e.to_string(),
             format!("Couldn't reach http://127.0.0.1:{port}/x")
         );
+    }
+
+    #[test]
+    fn cancel_closes_the_connection_at_once() {
+        // A server that reads the request and never answers; it records when the
+        // client closes the connection (a read that returns 0).
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (closed_tx, closed_rx) = std::sync::mpsc::channel();
+        // Signals once the request has arrived, so the test cancels only then.
+        let (arrived_tx, arrived_rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf);
+            let _ = arrived_tx.send(());
+            let n = s.read(&mut buf).unwrap_or(0);
+            let _ = closed_tx.send(n);
+        });
+        let abort = Abort::default();
+        let stop = abort.clone();
+        let sender = std::thread::spawn(move || {
+            send_cancellable(
+                &RequestDoc {
+                    url: format!("http://127.0.0.1:{port}/slow"),
+                    ..RequestDoc::new_local("t")
+                },
+                &abort,
+            )
+        });
+        // Cancel once the server has the request, not after a fixed sleep.
+        arrived_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the request reached the server");
+        let cancelled_at = Instant::now();
+        stop.cancel();
+        assert_eq!(
+            closed_rx.recv_timeout(Duration::from_secs(1)).unwrap(),
+            0,
+            "the server saw the client disconnect"
+        );
+        assert!(cancelled_at.elapsed() < Duration::from_secs(1));
+        assert!(sender.join().unwrap().is_err());
     }
 
     // ----- behaviour that open issues define and main doesn't have yet -----

@@ -14,7 +14,8 @@ const DESIGN_METHODS: [&str; 5] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 
 struct FieldRow {
     name: Entity<InputState>,
-    description: Entity<InputState>,
+    /// Wraps long text inside its column, growing up to eight lines.
+    description: Entity<TextareaState>,
     /// "a, b, c" when the field is an enum.
     options: Entity<InputState>,
     kind: String,
@@ -167,7 +168,21 @@ fn field_row(
     let options = f.options.clone().unwrap_or_default();
     FieldRow {
         name: design_input("name", &f.name, subs, window, cx),
-        description: design_input("Description", &f.description, subs, window, cx),
+        description: {
+            let value = f.description.clone();
+            let e = cx.new(|cx| {
+                TextareaState::new(window, cx)
+                    .auto_grow(1, 8)
+                    .placeholder("Description")
+                    .default_value(value)
+            });
+            subs.push(cx.subscribe(&e, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.design_touched(cx);
+                }
+            }));
+            e
+        },
         options: design_input("value, other", &options.join(", "), subs, window, cx),
         kind: if f.kind.is_empty() {
             "string".into()
@@ -845,11 +860,8 @@ impl RequaraApp {
             } else {
                 f.kind.clone()
             };
-            let type_color: Hsla = if f.kind == "object" {
-                rgb(tok().accent_text).into()
-            } else {
-                rgb(tok().accent_hover).into()
-            };
+            // Type labels are text: accent_text in both themes (accent_hover is for fills).
+            let type_color: Hsla = rgb(tok().accent_text).into();
             h_flex()
                 .px_4()
                 .py_1p5()
@@ -952,8 +964,7 @@ impl RequaraApp {
                         .flex_1()
                         .min_w(px(110.))
                         .child(
-                            Input::new(&f.description)
-                                .small()
+                            Textarea::new(&f.description)
                                 .appearance(false)
                                 .disabled(!can_edit),
                         )
@@ -1602,7 +1613,7 @@ impl RequaraApp {
             )
             .children(d.notice.clone().map(|n| div().mt_3().text_sm().text_color(muted).child(n)));
 
-        // The code panels are always dark, like the web app's.
+        // The code panels follow the theme, like the rest of the app (planner decision, 2026-12-09).
         let mut langs: Vec<String> = op.samples.keys().cloned().collect();
         langs.sort_by_key(|l| l != "cURL"); // cURL first, like the web app
         let lang = if langs.contains(&d.docs_lang) {
@@ -1626,19 +1637,19 @@ impl RequaraApp {
             v_flex()
                 .rounded_lg()
                 .overflow_hidden()
-                .bg(rgb(0x141414))
+                .bg(rgb(tok().canvas))
                 .child(
                     h_flex()
                         .h(px(44.))
                         .px_4()
                         .gap_4()
-                        .bg(rgb(0x1F1F1F))
+                        .bg(rgb(tok().raise))
                         .child(
                             div()
                                 .flex_1()
                                 .text_sm()
                                 .font_weight(FontWeight::MEDIUM)
-                                .text_color(rgb(0xD9D9D9))
+                                .text_color(rgb(tok().text))
                                 .child(title),
                         )
                         .children(tabs.into_iter().map(|tab| {
@@ -1648,11 +1659,11 @@ impl RequaraApp {
                                 .id(SharedString::from(format!("{title}-{tab}")))
                                 .text_sm()
                                 .text_color(if on {
-                                    rgb(tok().accent_hover)
+                                    rgb(tok().accent_text)
                                 } else {
                                     rgb(tok().text_muted)
                                 })
-                                .hover(|el| el.text_color(rgb(tok().accent_hover)))
+                                .hover(|el| el.text_color(rgb(tok().accent_text)))
                                 .child(tab)
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     if is_lang {
@@ -1669,7 +1680,7 @@ impl RequaraApp {
                         .p_4()
                         .text_xs()
                         .font_family(MONO)
-                        .text_color(rgb(0xD9D9D9))
+                        .text_color(rgb(tok().text))
                         .child(code),
                 )
         };

@@ -112,12 +112,12 @@ range and any free API port, and tell each side about the other:
 ```
 
 - `.dev/` (the server's OpenBao credentials) is made by `dev-up.sh` in the checkout it was run
-  from. A server started from a git worktree of that checkout finds them there by itself (it
-  asks git where the main checkout is, and logs the files it read). Where it can't (a separate
-  clone, or `dev-up.sh` was run in a worktree), it stops and says so; point it at them:
-  `BAO_ROLE_ID_FILE=/path/to/checkout/.dev/approle-role-id` and
-  `BAO_SECRET_ID_FILE=/path/to/checkout/.dev/approle-secret-id`. Those two always win over the
-  automatic lookup.
+  from. A server started from a git worktree of that checkout takes the role id from there, and
+  logs the file it read. The secret id is never taken from another checkout: each worktree
+  needs its own. Run `./dev/scripts/bao-bootstrap.sh` in the worktree (it adds one secret id to
+  the shared AppRole and writes it to that worktree's `.dev/`; the existing secret ids and the
+  running servers are not touched). Where a worktree can't do that, point the server at files
+  with `BAO_SECRET_ID_FILE` (and `BAO_ROLE_ID_FILE`), or set `BAO_SECRET_ID` and `BAO_ROLE_ID`.
 - Both copies use the same dev database and the same sign-in session (a browser keeps one
   cookie per host, whatever the port).
 - A UI port outside 5173 to 5179: `python3 dev/scripts/keycloak-ports.py http://localhost:6001`
@@ -208,51 +208,21 @@ Instead of `--server` and `--key` you can set `REQUARA_URL` and `REQUARA_API_KEY
 
 - `fix: …` → patch, `feat: …` → minor, `feat!: …` → major (0.x: one level lower)
 - Changes under `server/` release the server; changes under `desktop/` release the desktop app. Each only when its own files change.
-- Merging a release PR tags it (`server-v0.3.0`, `desktop-v0.2.1`) and the release workflow builds and attaches what that product ships.
+- Merging a release PR tags it (`server-v0.3.0`, `desktop-v0.2.1`) and the release workflow builds and attaches what that product ships. Each release is a normal stable version, built from main.
 
 After the first server release, make the `server` GHCR package public (Package settings → Change visibility) so customers can pull it.
 
-## Beta channel
+## Install the desktop app
 
-Betas are early builds of the next version. They can have bugs, so stable stays the default for everyone. A beta is versioned `X.Y.Z-beta.N`.
+Download the installer for your system from the [latest desktop release](https://github.com/anilcharles/requara/releases). The installers aren't signed with a publisher certificate yet, so your system asks you to confirm before the first run. These steps are temporary and go away once signing is in place.
 
-### How betas are published
+- **macOS** (`.dmg`, Apple silicon or Intel): drag Requara to Applications. Then, in Terminal, run `xattr -dr com.apple.quarantine /Applications/Requara.app` (the app isn't signed with an Apple Developer ID yet), and open Requara from Applications. The `.dmg` has the same note.
+- **Windows** (`requara_<version>_x64-setup.exe`): SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
+- **Linux**: the AppImage (`chmod +x requara_<version>_x86_64.AppImage`, then run it), the `.deb` (`sudo apt install ./requara_<version>_amd64.deb`), or the `.tar.gz` (extract it and run the `requara` binary).
 
-Each product has its own release PR from release-please, and a beta is a release PR merged like any other. With `"prerelease": true` and `"versioning": "prerelease"` in `release-please-config.json`, each release PR bumps the beta number (`X.Y.Z-beta.N` to `X.Y.Z-beta.N+1`). Merging it creates a pre-release tag, `server-vX.Y.Z-beta.N` or `desktop-vX.Y.Z-beta.N`, and the release workflow builds it:
+## Rolling back
 
-- **Server:** the image `ghcr.io/anilcharles/requara:X.Y.Z-beta.N` and the `beta` tag, which always points at the newest beta. `latest` is not touched.
-- **Desktop:** the installers for macOS, Windows and Linux on that release.
-
-The beta website is rebuilt when a beta is published.
-
-### Opting in
-
-**Desktop.** Settings › Preferences › Updates, switch on **Beta updates**. It is off by default and takes effect at the next update check. Turning it off never downgrades: a beta copy stays until a newer stable release is out.
-
-Before the first beta installs (the first one after a stable version), the app copies your local data into a backup folder in its data folder, and the install stops if the backup fails. Only one backup is kept. Preferences shows when it was taken and how big it is.
-
-**Server.** Pull the beta by setting the image tag in `.env`, then upgrade:
-
-```sh
-# in .env
-REQUARA_VERSION=beta
-
-docker compose pull && docker compose up -d
-```
-
-`REQUARA_VERSION=latest` (the default) stays on stable. A beta that has to migrate the database backs it up first, as described in [`server/deploy/README.md`](server/deploy/README.md#backups-before-upgrades).
-
-### Going back to stable
-
-**Desktop.** Settings › Preferences › Updates › **Return to stable**. It asks you to confirm, then puts back the data from the backup, turns Beta updates off and restarts the app. Requests, collections, environments and history you added or changed since the backup go back to how they were. Anything already synced to your server stays there. The backup folder can be opened in Finder from the same row. If the backup is missing, the row says so: you can still install the stable version, but your beta data may not open in it.
-
-**Server.** Before a migration, the server backs up the database and logs `database backup taken`, with where the backup is and how to restore it. To go from `beta` back to `latest`:
-
-1. Stop Requara (`docker compose stop`).
-2. If the beta migrated the database, restore the backup as described in [`server/deploy/README.md`](server/deploy/README.md#backups-before-upgrades). A stable version can't run against a newer schema.
-3. Set `REQUARA_VERSION=latest` in `.env` (or a stable version, such as `0.8.1`), then `docker compose pull && docker compose up -d`.
-
-**Maintainers only.** `promote-stable.yml` turns a beta into the stable release, and `rollback-stable.yml` points `latest` back at an earlier stable version and marks newer stable releases as pre-releases. Both run in the `production` GitHub environment, so the owner approves each run. Nothing is deleted.
+Releases are stable versions only (there is no beta channel). `rollback-stable.yml` points `latest` back at an earlier stable server version and marks newer stable releases as pre-releases, so the update check and the website offer the rolled-back version. Maintainers run it by hand; it runs in the `production` GitHub environment, so the owner approves each run. Nothing is deleted.
 
 ## The desktop app and the server
 

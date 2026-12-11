@@ -1,12 +1,56 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Avatar, Button, Descriptions, Drawer, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, theme, Tooltip, Typography } from "../../ui/kit";
-import { useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { del, get, post, type AdminInvite, type AdminUser, type AdminUserDetail, type AdminWorkspace } from "../../api";
 import { PageHeader } from "../../components/bits";
 import { timeAgo } from "../../lib";
 import { initials } from "../../shell/Header";
 import { useMe } from "../../shell/session";
 import { useServerInfo } from "./Admin";
+
+const tagWhole = { flexShrink: 0, whiteSpace: "nowrap" };
+
+// The Status cell shows Admin and the state tag whole, then as many optional tags (SCIM, unverified email) as fit.
+// The rest fold into one "+n" tag whose title and accessible name list them (#594). The column is a fixed width,
+// so one measurement per row is enough; the row remounts when its tags change.
+function StatusTags({ u }: { u: AdminUser }) {
+  const optional: { label: string; node: ReactElement }[] = [];
+  if (u.directoryActive !== null) {
+    const label = u.directoryActive ? "SCIM" : "SCIM: deactivated";
+    optional.push({ label, node: <Tag key="scim" style={tagWhole}>{label}</Tag> });
+  }
+  if (!u.emailVerified) {
+    optional.push({
+      label: "Unverified email",
+      node: (
+        <Tooltip key="unverified" title="The sign-in provider didn't confirm this email address">
+          <span style={{ flexShrink: 0, display: "inline-flex" }}>
+            <Tag color="warning" style={tagWhole}>Unverified email</Tag>
+          </span>
+        </Tooltip>
+      ),
+    });
+  }
+  const [fit, setFit] = useState(optional.length);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el && fit > 0 && el.scrollWidth > el.clientWidth + 0.5) setFit(fit - 1);
+  });
+  const hidden = optional.slice(fit).map((o) => o.label);
+  return (
+    <div ref={box} style={{ display: "flex", alignItems: "center", gap: 4, minWidth: 0, maxWidth: "100%", overflow: "hidden" }}>
+      {u.isAdmin && <Tag color="purple" style={tagWhole}>Admin</Tag>}
+      {u.disabledAt ? <Tag color="error" style={tagWhole}>Deactivated</Tag> : <Tag color="success" style={tagWhole}>Active</Tag>}
+      {optional.slice(0, fit).map((o) => o.node)}
+      {hidden.length > 0 && (
+        <Tag title={hidden.join(", ")} aria-label={`${hidden.length} more: ${hidden.join(", ")}`} style={tagWhole}>
+          +{hidden.length}
+        </Tag>
+      )}
+    </div>
+  );
+}
 
 const roleLabel: Record<string, string> = { owner: "Owner", editor: "Can edit", viewer: "Can view" };
 
@@ -41,8 +85,8 @@ export default function AdminUsers() {
             label: `People${users.data ? ` (${users.data.length})` : ""}`,
             children: (
               <>
-                <Space style={{ marginBottom: 12 }}>
-                  <Input.Search allowClear placeholder="Search name or email" onSearch={setQ} style={{ width: 280 }} />
+                <Space wrap style={{ marginBottom: 12, maxWidth: "100%" }}>
+                  <Input.Search allowClear placeholder="Search name or email" onSearch={setQ} style={{ width: 280, maxWidth: "100%" }} />
                   <Select
                     value={status}
                     onChange={setStatus}
@@ -60,6 +104,7 @@ export default function AdminUsers() {
                   rowKey="id"
                   loading={users.isLoading}
                   dataSource={users.data ?? []}
+                  fixed
                   onRow={(u) => ({ onClick: () => setOpen(u.id), style: { cursor: "pointer" } })}
                   pagination={{ pageSize: 50, hideOnSinglePage: true }}
                   columns={[
@@ -69,35 +114,26 @@ export default function AdminUsers() {
                       minWidth: 140,
                       tooltip: (u) => [u.name, u.email].filter(Boolean).join(" · "),
                       render: (_, u) => (
-                        <Space>
-                          <Avatar size="small" style={{ fontSize: 11 }}>
+                        // One line (#642, layout/L6): "name · email" in a row that can shrink; the end of the line is an "…" (#625).
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                          <Avatar size="small" style={{ fontSize: 11, flexShrink: 0 }}>
                             {initials(u.name || u.email)}
                           </Avatar>
-                          <div>
-                            <div style={{ fontWeight: 500 }}>{u.name || u.email}</div>
-                            <div style={{ fontSize: 12, opacity: 0.6 }}>{u.email}</div>
+                          <div style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            <span style={{ fontWeight: 500 }}>{u.name || u.email}</span>
+                            {u.name && u.email && <span style={{ fontSize: 12, opacity: 0.6 }}>{` · ${u.email}`}</span>}
                           </div>
-                        </Space>
+                        </div>
                       ),
                     },
-                    { title: "Signs in with", dataIndex: "provider", render: (id: string) => providerName(id) },
+                    { title: "Signs in with", dataIndex: "provider", hideNarrow: true, render: (id: string) => providerName(id) },
                     {
                       title: "Status",
-                      render: (_, u) => (
-                        <Space size={4}>
-                          {u.isAdmin && <Tag color="purple">Admin</Tag>}
-                          {u.disabledAt ? <Tag color="error">Deactivated</Tag> : <Tag color="success">Active</Tag>}
-                          {u.directoryActive !== null && <Tag>{u.directoryActive ? "SCIM" : "SCIM: deactivated"}</Tag>}
-                          {!u.emailVerified && (
-                            <Tooltip title="The sign-in provider didn't confirm this email address">
-                              <Tag color="warning">Unverified email</Tag>
-                            </Tooltip>
-                          )}
-                        </Space>
-                      ),
+                      width: 196,
+                      render: (_, u) => <StatusTags key={`${u.id}-${u.directoryActive}-${u.emailVerified}-${u.disabledAt ?? ""}-${u.isAdmin}`} u={u} />,
                     },
                     { title: "Workspaces", dataIndex: "workspaces", width: 110 },
-                    { title: "Last sign-in", dataIndex: "lastLoginAt", render: (v: string) => timeAgo(v) },
+                    { title: "Last sign-in", dataIndex: "lastLoginAt", hideNarrow: true, render: (v: string) => timeAgo(v) },
                   ]}
                 />
               </>
@@ -282,14 +318,13 @@ function UserDrawer({ id, onClose }: { id: string | null; onClose: () => void })
           <Table
             size="small"
             pagination={false}
-            fixed
             rowKey="workspaceId"
             dataSource={detail.data?.memberships}
             locale={{ emptyText: "Not in any workspace" }}
             columns={[
-              { title: "Workspace", dataIndex: "name" },
-              // Role starts where "IP" starts in "Signed in on" below (160 + 140 px), so the column edges line up.
-              { title: "Role", dataIndex: "role", width: 300, render: (r: string) => roleLabel[r] },
+              // Kit table sizing: a long name ends in an ellipsis (full name on hover), Role keeps its own floor (#624).
+              { title: "Workspace", dataIndex: "name", ellipsis: true, minWidth: 120 },
+              { title: "Role", dataIndex: "role", minWidth: 72, render: (r: string) => roleLabel[r] },
             ]}
           />
           <Typography.Title level={5} style={{ marginTop: 24 }}>
@@ -298,25 +333,25 @@ function UserDrawer({ id, onClose }: { id: string | null; onClose: () => void })
           <Table
             size="small"
             pagination={false}
-            fixed
             rowKey={(s) => s.createdAt + s.device}
             dataSource={detail.data?.sessions}
             locale={{ emptyText: "No active sessions" }}
             columns={[
-              // Fixed layout keeps these widths whatever the data; Device takes the rest of the drawer.
+              // Kit table sizing: Device takes the spare width and ends in an ellipsis (#624).
               // A long IPv6 address is cut with an ellipsis, the full value in its title (#497).
-              { title: "Device", dataIndex: "device" },
+              { title: "Device", dataIndex: "device", ellipsis: true, minWidth: 120 },
               {
                 title: "IP",
                 dataIndex: "ip",
-                width: 160,
+                ellipsis: true,
+                minWidth: 120,
                 render: (v: string) => (
                   <span className="rq-mono" title={v} style={{ fontSize: 12, display: "block", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {v}
                   </span>
                 ),
               },
-              { title: "Last seen", dataIndex: "lastSeenAt", width: 140, render: (v: string) => <span style={{ whiteSpace: "nowrap" }}>{timeAgo(v)}</span> },
+              { title: "Last seen", dataIndex: "lastSeenAt", ellipsis: true, minWidth: 96, render: (v: string) => timeAgo(v) },
             ]}
           />
           <Space style={{ marginTop: 24 }} wrap>

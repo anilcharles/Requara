@@ -347,11 +347,23 @@ impl RequaraApp {
                 };
                 let count = c.requests.len();
                 let name = c.name.clone();
+                // Folders nested deeper than one level are kept as one folder "A / B";
+                // the summary says so, so nothing is lost without a word.
+                let flattened = match (c.flattened.len(), c.flattened_requests) {
+                    (0, _) => String::new(),
+                    (1, n) => format!(
+                        " The folder \"{}\" was nested deeper than one level and was flattened into one level ({n} requests).",
+                        c.flattened[0]
+                    ),
+                    (f, n) => format!(
+                        " {f} folders nested deeper than one level were flattened into one level ({n} requests)."
+                    ),
+                };
                 let done = self.ws_edit(cx, |w| w.import(c));
                 if let Some(id) = done {
                     self.dialog = None;
                     self.tree_open.insert(format!("c{id}"), true);
-                    self.set_toast(format!("Imported {name} with {count} requests"));
+                    self.set_toast(format!("Imported {name} with {count} requests.{flattened}"));
                 }
             }
         }

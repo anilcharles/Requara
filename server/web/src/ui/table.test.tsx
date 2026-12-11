@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Table } from "./kit";
 import { TooltipProvider } from "./index";
@@ -69,5 +69,28 @@ describe("Table column widths (#467)", () => {
     expect(a.classList.contains("rq-td-ellipsis")).toBe(true);
     expect(b.style.whiteSpace).toBe("nowrap");
     expect(b.title).toBe("full");
+  });
+});
+
+// #627: a row that opens something is a tab stop and opens on Enter or Space.
+describe("clickable rows", () => {
+  const rows = [{ id: "a", name: "first" }];
+  const columns = [{ title: "Name", dataIndex: "name" }];
+
+  it("are tab stops and open on Enter or Space", () => {
+    const opened: string[] = [];
+    render(<Table rowKey="id" dataSource={rows} columns={columns} pagination={false} onRow={(r: any) => ({ onClick: () => opened.push(r.id) })} />);
+    const tr = screen.getByText("first").closest("tr") as HTMLElement;
+    expect(tr.getAttribute("tabindex")).toBe("0");
+    fireEvent.keyDown(tr, { key: "Enter" });
+    fireEvent.keyDown(tr, { key: " " });
+    fireEvent.keyDown(tr, { key: "a" });
+    expect(opened).toEqual(["a", "a"]);
+  });
+
+  it("rows without a click handler are not tab stops", () => {
+    render(<Table rowKey="id" dataSource={rows} columns={columns} pagination={false} />);
+    const tr = screen.getByText("first").closest("tr") as HTMLElement;
+    expect(tr.hasAttribute("tabindex")).toBe(false);
   });
 });

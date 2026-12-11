@@ -13,7 +13,7 @@
   --rq-hover: #1e1e1f;
   --rq-line: #262627;
   --rq-line2: #2e2e30;
-  --rq-control-line: #66666f;
+  --rq-control-line: #737379;
   --rq-sel-chrome: rgba(255, 255, 255, 0.09);
   --rq-sel-surf: rgba(255, 255, 255, 0.08);
   --rq-sel-press: rgba(255, 255, 255, 0.12);
@@ -74,7 +74,7 @@
   --rq-hover: #f0f0f1;
   --rq-line: #e6e6e6;
   --rq-line2: #d9d9df;
-  --rq-control-line: #8a8a93;
+  --rq-control-line: #737379;
   --rq-sel-chrome: #ffffff;
   --rq-sel-surf: rgba(0, 0, 0, 0.08);
   --rq-sel-press: rgba(0, 0, 0, 0.11);
@@ -131,4 +131,15 @@
 :root {
   --rq-dur-1: 100ms; /* hover, press, colour, row background, menu exit */
   --rq-spin-period: 800ms; /* spinner only, linear infinite */
+}
+/* Type token title-page (design/typography.md section 3): the request name. */
+:root {
+  --rq-fs-title-page: 20px;
+  --rq-lh-title-page: 26px;
+  --rq-fw-title-page: 600;
+  --rq-track-title-page: -0.4px;
+}
+/* The fade at a clipped tab row (typography.md, tabs). */
+:root {
+  --rq-fade-tabs: 24px;
 }

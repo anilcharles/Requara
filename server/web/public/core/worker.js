@@ -10,11 +10,16 @@ const ready = new Promise((resolve, reject) => {
     .then(({ instance }) => go.run(instance))
     .catch(reject);
 });
+// Tell the page when the engine is up, so a send that waits for it can say so (#491).
+ready.then(() => self.postMessage({ started: true }), () => {});
 
 self.onmessage = async (e) => {
   const { id, op, input } = e.data;
   try {
-    await ready;
+    await ready.catch((err) => {
+      const why = err?.message || String(err);
+      throw { status: 503, message: `Requara's engine couldn't load in this browser (${why}). Reload the page to try again.` };
+    });
     const out = await self.requaraCore.call(op, JSON.stringify(input));
     self.postMessage({ id, ok: JSON.parse(out) });
   } catch (err) {

@@ -6,7 +6,7 @@ const BETA=/\/beta\/$/.test(B);
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in','drawn');io.unobserve(e.target)}}),{threshold:.15});
 $$('.rv').forEach(el=>{const sib=[...el.parentElement.children].filter(x=>x.classList.contains('rv'));el.style.setProperty('--i',Math.min(sib.indexOf(el),5));io.observe(el)});
-$$('.sec,.close,.anat,.facts').forEach(el=>io.observe(el));
+$$('.sec,.close,.facts').forEach(el=>io.observe(el));
 
 /* theme follows the system; dark unless the system asks for light */
 const LQ=matchMedia('(prefers-color-scheme: light)');
@@ -25,7 +25,7 @@ LQ.addEventListener('change',applyTheme);
 if(hv){
   const PAUSE='<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="1" width="3.5" height="12"/><rect x="8.5" y="1" width="3.5" height="12"/></svg>',PLAY='<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1l10 6-10 6z"/></svg>';
   const setPP=()=>{const p=hv.paused;pp.innerHTML=p?PLAY:PAUSE;pp.setAttribute('aria-label',p?'Play video':'Pause video')};
-  if(RM){hv.pause();hv.hidden=true;pp.parentElement.hidden=true;poster=document.createElement('img');poster.className='poster';poster.src=hv.poster;poster.alt='The Requara web app with the List users response from Production';hv.after(poster)}
+  if(RM){hv.pause();hv.hidden=true;pp.parentElement.hidden=true;poster=document.createElement('img');poster.className='poster';poster.src=hv.poster;poster.alt='The Requara web app with the Create shipment response: 201 Created on Staging';hv.after(poster)}
   applyTheme();
   if(!RM){hv.dataset.started='1';hv.play().catch(()=>{}).finally(setPP)}
   pp.onclick=()=>{hv.paused?hv.play():hv.pause();setTimeout(setPP,30)};
@@ -56,12 +56,40 @@ if(dnav){
   $('#dtoggle').onclick=e=>{const d=$('.dnav'),o=d.classList.toggle('open');e.currentTarget.setAttribute('aria-expanded',o);e.currentTarget.lastChild.textContent=o?'−':'+';if(o)moveInd($('.dnav a[aria-current]'))};
 }
 
-/* anatomy: composed line by line when it scrolls into view */
-const spec=$('#spec');
-if(spec){const rows=[...spec.querySelectorAll('li')];const wait=ms=>new Promise(r=>setTimeout(r,ms));
-  async function compose(){for(const r of rows){if(r.classList.contains('res')&&!r.previousElementSibling.classList.contains('res'))await wait(500);r.classList.add('in');await wait(r.classList.contains('gap')?120:220)}}
-  if(RM)rows.forEach(r=>r.classList.add('in'));
-  else document.fonts.ready.then(()=>{const o=new IntersectionObserver(es=>{if(es[0].isIntersecting){o.disconnect();compose()}},{threshold:.4});o.observe(spec)});}
+/* Compose diagram (#334): wires drawn from the nodes' boxes; hidden at phone width, where each node says its link */
+const fig=$('#arch'),svg=$('#wires');
+if(fig&&svg){
+const E=[
+ {f:'n-cli',t:'n-rq',l:'HTTPS · port 8080',up:0},
+ {f:'n-idp',t:'n-rq',l:'sign-in',up:1},
+ {f:'n-api',t:'n-rq',l:'requests, monitors',up:1},
+ {f:'n-rq',t:'n-pg',l:'once healthy',down:1},
+ {f:'n-rq',t:'n-bao',l:'AppRole · BAO_ADDR',down:1},
+ {f:'n-rq',t:'n-s3',l:'bodies',down:1},
+ {f:'n-adm',t:'n-rq',side:1},{f:'n-rq',t:'n-bak',side:1}];
+const ns='http://www.w3.org/2000/svg';
+function draw(){
+ if(getComputedStyle(svg).display==='none')return;
+ const o=fig.getBoundingClientRect();
+ const R=id=>{const r=document.getElementById(id).getBoundingClientRect();return{l:r.left-o.left,r:r.right-o.left,t:r.top-o.top,b:r.bottom-o.top,cx:(r.left+r.right)/2-o.left,cy:(r.top+r.bottom)/2-o.top}};
+ [...svg.querySelectorAll('path.w,path.d,text')].forEach(n=>n.remove());
+ const add=(tag,at,txt)=>{const n=document.createElementNS(ns,tag);for(const k in at)n.setAttribute(k,at[k]);if(txt)n.textContent=txt;svg.appendChild(n);return n};
+ const rq=R('n-rq');
+ E.forEach(e=>{
+  const a=R(e.f),b=R(e.t);
+  if(e.side){const y=rq.cy;const x1=e.f==='n-rq'?a.r:a.r,x2=e.f==='n-rq'?b.l:b.l;add('path',{class:'d',d:`M${x1} ${y}H${x2}`});return}
+  if(e.down){
+   const ym=(a.b+b.t)/2,x1=a.cx+(b.cx-a.cx)*0.18;
+   add('path',{class:'w',d:`M${x1} ${a.b}V${ym}H${b.cx}V${b.t-1}`,'marker-end':'url(#ar)'});
+   const rt=b.cx>o.width*0.66;add('text',{x:rt?b.cx-8:b.cx+8,y:b.t-10,'text-anchor':rt?'end':'start'},e.l);return}
+  // top tier to/from requara
+  const ym=a.b+34,x2=rq.cx+(a.cx-rq.cx)*0.18;
+  add('path',{class:'w',d:`M${a.cx} ${a.b+1}V${ym}H${x2}V${rq.t-1}`,[e.up?'marker-start':'marker-end']:'url(#ar)'});
+  const rt2=a.cx>o.width*0.66;add('text',{x:rt2?a.cx-8:a.cx+8,y:a.b+20,'text-anchor':rt2?'end':'start'},e.l);
+ });
+}
+new ResizeObserver(draw).observe(fig);document.fonts?.ready.then(draw);
+}
 
 /* newest stable desktop-v* release from the GitHub API, cached for the session (rate limit) */
 async function latestDesktop(fresh){
