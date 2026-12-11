@@ -1602,7 +1602,7 @@ impl RequaraApp {
             match var("REQUARA_SHOT_MOVE").as_deref() {
                 Some("moving") => {
                     if let Some(m) = self.move_org.as_mut() {
-                        m.step = move_org_ui::MoveStep::Moving;
+                        m.step = crate::app::move_org_ui::MoveStep::Moving;
                     }
                 }
                 Some("failed") => {
@@ -7949,6 +7949,54 @@ mod tests {
                 app.read(cx).ws_focus.is_focused(window),
                 "focus goes back to the button"
             );
+        });
+    }
+
+    /// Escape closes the move dialog from its own focus, except while the move
+    /// is sending (#541).
+    #[gpui::test]
+    fn escape_closes_the_move_dialog_except_while_it_sends(cx: &mut TestAppContext) {
+        let server = workspaces_server(1);
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
+        app.update(&mut cx, |app, cx| {
+            let id = app.ws.collections.first().map(|c| c.id.clone());
+            let id = id.expect("the fresh workspace has a collection");
+            app.open_move_org(&id, cx);
+        });
+        frame(&mut cx);
+        let close = app.read_with(&cx, |app, _| {
+            app.move_org
+                .as_ref()
+                .expect("the dialog is open")
+                .close
+                .clone()
+        });
+        cx.update(|window, cx| window.focus(&close, cx));
+        frame(&mut cx);
+
+        // While the move sends, Escape does nothing.
+        app.update(&mut cx, |app, _| {
+            if let Some(m) = app.move_org.as_mut() {
+                m.step = crate::app::move_org_ui::MoveStep::Moving;
+            }
+        });
+        press("escape", &mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.move_org.is_some(), "Escape is ignored while it sends")
+        });
+
+        // Otherwise Escape closes it.
+        app.update(&mut cx, |app, _| {
+            if let Some(m) = app.move_org.as_mut() {
+                m.step = crate::app::move_org_ui::MoveStep::Confirm;
+            }
+        });
+        frame(&mut cx);
+        cx.update(|window, cx| window.focus(&close, cx));
+        frame(&mut cx);
+        press("escape", &mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.move_org.is_none(), "Escape closes the dialog")
         });
     }
 
