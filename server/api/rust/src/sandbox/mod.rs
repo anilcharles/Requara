@@ -6,7 +6,9 @@
 //! Each part is checked against the Go outputs in fixtures/sandbox.
 
 pub mod code;
+pub mod engine;
 pub mod gojson;
+pub mod run;
 pub mod types;
 pub mod wasmlimit;
 
@@ -24,7 +26,11 @@ mod tests {
 
     use serde_json::Value;
 
-    use super::{clean_err, code, gojson, types::Input, wasmlimit};
+    use super::{
+        clean_err, code, gojson, run,
+        types::{Input, Output, SubRequest, SubResponse},
+        wasmlimit,
+    };
 
     const FIXTURES: &str = include_str!("../../fixtures/sandbox/helpers.json");
 
@@ -57,6 +63,67 @@ mod tests {
             .iter()
             .map(|x| format!("{x:02x}"))
             .collect()
+    }
+
+    const RUNS: &str = include_str!("../../fixtures/sandbox/runs.json");
+
+    fn canned_answer(_: SubRequest) -> SubResponse {
+        SubResponse {
+            status: 200,
+            status_text: "OK".into(),
+            headers: [("content-type".to_string(), "text/plain".to_string())]
+                .into_iter()
+                .collect(),
+            body: "pong".into(),
+            time: 5,
+            error: String::new(),
+        }
+    }
+
+    #[test]
+    fn runs_match_go() {
+        let all: Value = serde_json::from_str(RUNS).expect("runs.json parses");
+        let cases = group_list(&all);
+        assert!(!cases.is_empty());
+        for c in &cases {
+            let input: Input = serde_json::from_value(c["input"].clone()).expect("input");
+            let want: Output = serde_json::from_value(c["output"].clone()).expect("output");
+            let script = text(c, "script");
+            let got = if c["send"].as_bool().unwrap() {
+                let mut canned = canned_answer;
+                let sender: &mut run::Sender<'_> = &mut canned;
+                run::run_with(script, input, Some(sender))
+            } else {
+                run::run_with(script, input, None)
+            };
+            let mut got = got.expect("run");
+            let mut want = want;
+            // Test durations are wall-clock time, so they can't match between runs.
+            for t in got.tests.iter_mut().chain(want.tests.iter_mut()) {
+                t.ms = 0;
+            }
+            assert_eq!(got, want, "{}", text(c, "name"));
+        }
+    }
+
+    /// The memory cap is not in runs.json: on a slow run it is the time limit that
+    /// stops the script first, so only the fact that the script stops is checked.
+    #[test]
+    fn memory_cap_stops_a_script() {
+        let got = run::run(
+            "var a = []; for (;;) { a.push('x'.repeat(1000000)); }",
+            Input::default(),
+        )
+        .expect("run");
+        assert!(
+            got.error == "out of memory" || got.error == "script timed out after 2s",
+            "{}",
+            got.error
+        );
+    }
+
+    fn group_list(all: &Value) -> Vec<Value> {
+        all.as_array().expect("runs.json is a list").clone()
     }
 
     #[test]

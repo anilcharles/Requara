@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
@@ -201,5 +202,109 @@ func TestExportSandboxFixtures(t *testing.T) {
 	}
 	if !bytes.Equal(wantPrelude, prel) {
 		t.Fatal("rust/fixtures/sandbox/prelude.js is out of date: run with -update")
+	}
+}
+
+// Whole runs, as the Rust engine must reproduce them (#801): the Go output of
+// RunWith for a set of scripts, in rust/fixtures/sandbox/runs.json.
+type sbRunSpec struct {
+	name   string
+	script string
+	in     Input
+	send   bool // true: sbCanned answers pm.sendRequest; false: no sender
+}
+
+type sbRunFixture struct {
+	Name   string          `json:"name"`
+	Script string          `json:"script"`
+	Input  json.RawMessage `json:"input"`
+	Send   bool            `json:"send"`
+	Output json.RawMessage `json:"output"`
+}
+
+// sbCanned is the sender both sides use: every pm.sendRequest gets this answer.
+func sbCanned(ctx context.Context, r SubRequest) SubResponse {
+	return SubResponse{Status: 200, StatusText: "OK", Headers: map[string]string{"content-type": "text/plain"}, Body: "pong", Time: 5}
+}
+
+func sbRunSpecs() []sbRunSpec {
+	plain := Input{Request: Request{Method: "GET", URL: "https://x.example/a", Headers: map[string]string{}}, Env: map[string]string{"b": "2"}, Info: Info{RequestName: "r"}}
+	scoped := Input{
+		Request: Request{Method: "POST", URL: "https://x.example/p", Headers: map[string]string{}, Body: "{}"},
+		Env:     map[string]string{"e": "1"},
+		Scopes:  &Scopes{Globals: map[string]string{"g": "gv"}, Collection: map[string]string{"c": "cv"}, Environment: map[string]string{"e": "1"}, Data: map[string]string{"d": "dv"}},
+		Info:    Info{RequestName: "scoped", RequestID: "id-1", Iteration: 1},
+	}
+	resp := Input{
+		Request:  Request{Method: "GET", URL: "https://x.example/r", Headers: map[string]string{}},
+		Response: &Response{Status: 201, Headers: map[string]string{"content-type": "application/json"}, Body: `{"id":7,"token":"abcdef123"}`, Time: 40},
+		Env:      map[string]string{},
+	}
+	return []sbRunSpec{
+		{name: "set an environment variable", script: `pm.environment.set('a', '1');`, in: plain},
+		{name: "tests and expect", script: `tests['ok'] = 1 + 1 === 2;
+pm.test('adds', () => pm.expect(2).to.equal(2));
+pm.test('fails', () => pm.expect(1).to.equal(2));`, in: resp},
+		{name: "a thrown error", script: `throw new Error('boom');`, in: plain},
+		{name: "a syntax error", script: `let x = ;`, in: plain},
+		{name: "an endless loop times out", script: `while (true) {}`, in: plain},
+		{name: "logs and scopes", script: `console.log('hi', 1, {a: 1});
+pm.globals.set('g2', 'v');
+pm.collectionVariables.set('c2', 'w');
+pm.environment.set('e2', 'x');`, in: scoped},
+		{name: "pm.sendRequest with a sender", script: `pm.sendRequest('https://x.example/ping', function (err, res) { pm.environment.set('pong', res.text()); pm.test('ok', () => pm.expect(res.code).to.equal(200)); });`, in: plain, send: true},
+		{name: "pm.sendRequest without a sender", script: `pm.sendRequest('https://x.example/ping', function () {});`, in: plain},
+		{name: "request headers are changed", script: `pm.request.headers.add({key: 'X-A', value: '1'});`, in: plain},
+		{name: "an empty script", script: `   `, in: plain},
+	}
+}
+
+func TestExportSandboxRuns(t *testing.T) {
+	var fixtures []sbRunFixture
+	for _, s := range sbRunSpecs() {
+		in, err := json.Marshal(s.in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var send Sender
+		if s.send {
+			send = sbCanned
+		}
+		out, err := RunWith(context.Background(), s.script, s.in, send)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range out.Tests {
+			out.Tests[i].Ms = 0 // wall-clock time: not part of the fixture
+		}
+		outJSON, err := json.Marshal(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fixtures = append(fixtures, sbRunFixture{Name: s.name, Script: s.script, Input: in, Send: s.send, Output: outJSON})
+	}
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(fixtures); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(sandboxFixtureDir, "runs.json")
+	if *updateSandboxFixtures {
+		if err := os.MkdirAll(sandboxFixtureDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("%v (write it with -update)", err)
+	}
+	if !bytes.Equal(want, buf.Bytes()) {
+		t.Fatal("rust/fixtures/sandbox/runs.json is out of date: run with -update")
 	}
 }

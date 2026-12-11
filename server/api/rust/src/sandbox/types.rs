@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// How many pm.sendRequest calls one script may make.
 pub const MAX_SUB_REQUESTS: usize = 10;
@@ -97,7 +97,7 @@ pub struct TestResult {
 #[serde(rename_all = "camelCase")]
 pub struct Output {
     pub request: Request,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub env: Vars,
     #[serde(default, skip_serializing_if = "Vars::is_empty")]
     pub globals: Vars,
@@ -107,10 +107,19 @@ pub struct Output {
     pub local: Vars,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending: Option<SubRequest>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub tests: Vec<TestResult>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "nullable")]
     pub logs: Vec<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub error: String,
+}
+
+/// A JSON null reads as the empty value: Go's nil slices and maps encode as null.
+fn nullable<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
 }
