@@ -75,7 +75,7 @@ export default function ShareModal({ open, onClose }: { open: boolean; onClose: 
           onChange={(e) => setEmail(e.target.value)}
           onPressEnter={() => email && invite.mutate()}
         />
-        <Select value={role} onChange={setRole} disabled={!isOwner} style={{ width: 120 }} options={[{ value: "owner", label: "Owner" }, { value: "editor", label: "Can edit" }, { value: "viewer", label: "Can view" }]} />
+        <Select className="rq-share-role" value={role} onChange={setRole} disabled={!isOwner} style={{ width: 120 }} options={[{ value: "owner", label: "Owner" }, { value: "editor", label: "Can edit" }, { value: "viewer", label: "Can view" }]} />
         <Button type="primary" disabled={!isOwner || !email} loading={invite.isPending} onClick={() => invite.mutate()}>
           Invite
         </Button>
