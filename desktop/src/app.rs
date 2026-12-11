@@ -2256,13 +2256,13 @@ impl RequaraApp {
     pub(super) fn open_server_link(&mut self, server: String, cx: &mut Context<Self>) {
         self.menu = None;
         self.sign_in_error = None;
-        self.sign_in_focus_due = true;
         // Already signed in to this server: nothing to sign in to.
         if self.client.is_some()
             && !signin::needs_switch(self.settings.server_url.as_deref(), &server)
         {
             return;
         }
+        self.sign_in_focus_due = true;
         if signin::needs_switch(self.settings.server_url.as_deref(), &server) {
             self.sign_in = SignIn::Switch { server };
             cx.notify();
@@ -6481,6 +6481,34 @@ mod tests {
             cx.debug_bounds("url-view").is_none(),
             "the view gave way to the input"
         );
+    }
+
+    /// A link to the server already signed in to opens nothing, and takes no focus.
+    #[gpui::test]
+    fn a_link_to_the_signed_in_server_opens_nothing(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, _| {
+            app.settings.server_url = Some("http://127.0.0.1:9".into());
+            app.client = Some(Client::new("http://127.0.0.1:9", Some("tok".into())).unwrap());
+        });
+        app.update(&mut cx, |app, cx| {
+            app.open_server_link("http://127.0.0.1:9".into(), cx)
+        });
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(matches!(app.sign_in, SignIn::Closed), "no panel opens");
+            assert!(
+                !app.sign_in_focus_due,
+                "no focus is left waiting for a panel"
+            );
+        });
+        let in_panel = cx.update(|window, cx| {
+            app.read(cx)
+                .sign_in_focus
+                .iter()
+                .any(|h| h.is_focused(window))
+        });
+        assert!(!in_panel, "the focus stays where it was");
     }
 
     /// A link's sign-in opens with the focus in the panel, so Escape closes it.

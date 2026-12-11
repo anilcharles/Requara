@@ -110,7 +110,11 @@ impl RequaraApp {
             return;
         }
         // An opening by the person starts with an empty address (#765); a link does not touch it.
-        if std::mem::take(&mut self.sign_in_clear_due) {
+        let clear = std::mem::take(&mut self.sign_in_clear_due);
+        if matches!(self.sign_in, SignIn::Closed) {
+            return;
+        }
+        if clear {
             self.server_input
                 .update(cx, |s, cx| s.set_value("", window, cx));
         }
