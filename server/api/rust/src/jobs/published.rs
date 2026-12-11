@@ -23,14 +23,17 @@ pub fn body(a: &PublishedArgs) -> String {
     )
 }
 
-/// Queues one email for each member who wants it. Each email is its own job, as in Go.
+/// Queues one email for each member who wants it. Each email is its own job, as in Go, but
+/// the member list and every insert share one transaction: a failure part way leaves nothing
+/// queued, so the retry does not send the first members the email a second time.
 pub async fn run(pool: &PgPool, a: &PublishedArgs) -> Result<()> {
+    let mut tx = pool.begin().await?;
     let emails: Vec<String> = sqlx::query_scalar(
         "SELECT u.email FROM members m JOIN users u ON u.id = m.user_id \
          WHERE m.workspace_id = $1::text::uuid AND COALESCE((u.prefs->>'notifyPublished')::bool, true)",
     )
     .bind(&a.workspace_id)
-    .fetch_all(pool)
+    .fetch_all(&mut *tx)
     .await?;
     let (subject, body) = (subject(a), body(a));
     for to in emails {
@@ -39,8 +42,9 @@ pub async fn run(pool: &PgPool, a: &PublishedArgs) -> Result<()> {
             subject: subject.clone(),
             body: body.clone(),
         };
-        queue::insert(pool, KIND_EMAIL, &args).await?;
+        queue::insert(&mut *tx, KIND_EMAIL, &args).await?;
     }
+    tx.commit().await?;
     Ok(())
 }
 
