@@ -18,12 +18,32 @@ describe("affix field style", () => {
     expect(r).toContain("border: 1px solid var(--rq-control-line)");
   });
 
-  it("shows a 2 px focus outline at 2 px offset, raised above an addon, with no transition, on focus-within", () => {
+  it("shows focus as a 1 px text-colour edge, with no outline ring (option N, 2026-12-11)", () => {
     const r = rule(".rq-affix:focus-within");
-    expect(r).toContain("outline: 2px solid var(--rq-focus)");
-    expect(r).toContain("outline-offset: 2px");
-    expect(r).toContain("z-index: 1");
-    expect(r).toContain("transition: none");
+    expect(r).toContain("border-color: var(--rq-text)");
+    expect(r).not.toContain("outline");
+  });
+
+  it("gives a bare input (table cells, the request title) a 1 px text-colour focus edge, since it has no border", () => {
+    const r = rule(".rq-input--bare:focus");
+    expect(r).toContain("box-shadow: inset 0 0 0 1px var(--rq-text)");
+    expect(r).not.toContain("outline");
+  });
+
+  it("gives a borderless field (Input variant borderless, env and form-data cells) the same 1 px inset focus edge", () => {
+    const r = rule(".rq-affix--bare:focus-within");
+    expect(r).toContain("box-shadow: inset 0 0 0 1px var(--rq-text)");
+    expect(r).not.toContain("outline");
+  });
+
+  it("gives every select the 1 px text-colour focus edge, a borderless one the inset edge, and no ring", () => {
+    expect(rule(".rq-select:focus-visible")).toContain("border-color: var(--rq-text)");
+    expect(rule(".rq-select:focus-visible")).toContain("outline: none");
+    expect(rule(".rq-select--bare:focus-visible")).toContain("box-shadow: inset 0 0 0 1px var(--rq-text)");
+  });
+
+  it("leaves the command palette search without an inner focus edge (planner decision, #769)", () => {
+    expect(rule(".rq-affix--bare.rq-palette-search:focus-within")).toContain("box-shadow: none");
   });
 
   it("changes the border to --rq-dim on hover", () => {

@@ -502,7 +502,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
         ) : draft.bodyMode === "binary" ? (
           <BinaryEditor file={draft.bodyFile} onChange={(bodyFile) => set({ bodyFile })} readOnly={!!readOnly} />
         ) : (
-          <div style={{ flex: 1, minHeight: 160, border: "1px solid var(--rq-line)", borderRadius: 8, overflow: "hidden" }}>
+          <div className="rq-editor-box" style={{ flex: 1, minHeight: 160, borderRadius: 8, overflow: "hidden" }}>
             <CodeEditor
               path={`requara://request/${id}.json`}
               language={draft.bodyMode === "json" || draft.bodyMode === "graphql" ? "json" : "plaintext"}
@@ -525,7 +525,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           <Tabs size="sm" label="Script" value={scriptTab} onChange={setScriptTab} items={[{ key: "pre", label: "Before request" }, { key: "post", label: "After response" }]} />
           <span style={{ fontSize: 12, color: "var(--rq-mute)" }}>{scriptTab === "pre" ? "pm.request, pm.variables, pm.sendRequest" : "pm.response, pm.test, pm.expect"} · sandboxed, 2 s</span>
         </div>
-        <div style={{ flex: 1, minHeight: 160, border: "1px solid var(--rq-line)", borderRadius: 8, overflow: "hidden" }}>
+        <div className="rq-editor-box" style={{ flex: 1, minHeight: 160, borderRadius: 8, overflow: "hidden" }}>
           <CodeEditor path={`requara://script/${id}-${scriptTab}.js`} language="javascript" value={draft[key]} onChange={(v) => set({ [key]: v })} onSubmit={send} readOnly={readOnly} />
         </div>
       </div>

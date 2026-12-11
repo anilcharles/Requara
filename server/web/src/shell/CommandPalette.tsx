@@ -62,6 +62,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
           ref={input}
           autoFocus
           variant="borderless"
+          className="rq-palette-search"
           placeholder="Jump to a page, request or API…"
           value={q}
           onChange={(e) => setQ(e.target.value)}
