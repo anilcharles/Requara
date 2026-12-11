@@ -5455,6 +5455,7 @@ impl RequaraApp {
                             .flex_grow(1.)
                             .flex_shrink(1.)
                             .min_w(px(72.))
+                            .overflow_hidden()
                             .child(
                                 status_label_fill(r.status, &r.status_text, &p)
                                     .font_weight(FontWeight::SEMIBOLD),
