@@ -30,6 +30,18 @@ describe("affix field style", () => {
     expect(r).not.toContain("outline");
   });
 
+  it("gives a borderless field (Input variant borderless, env and form-data cells) the same 1 px inset focus edge", () => {
+    const r = rule(".rq-affix--bare:focus-within");
+    expect(r).toContain("box-shadow: inset 0 0 0 1px var(--rq-text)");
+    expect(r).not.toContain("outline");
+  });
+
+  it("gives every select the 1 px text-colour focus edge, a borderless one the inset edge, and no ring", () => {
+    expect(rule(".rq-select:focus-visible")).toContain("border-color: var(--rq-text)");
+    expect(rule(".rq-select:focus-visible")).toContain("outline: none");
+    expect(rule(".rq-select--bare:focus-visible")).toContain("box-shadow: inset 0 0 0 1px var(--rq-text)");
+  });
+
   it("changes the border to --rq-dim on hover", () => {
     expect(rule(".rq-affix:hover")).toContain("border-color: var(--rq-dim)");
   });
