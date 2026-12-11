@@ -1917,12 +1917,12 @@ impl RequaraApp {
                 // empty state, and a line that says where to add one.
                 v_flex()
                     .items_center()
-                    .gap_1()
-                    .py_10()
+                    .py_8()
                     .px_6()
                     .rounded_lg()
                     .border_1()
                     .border_color(border)
+                    .child(icon(IconName::Inbox, 22., muted).opacity(0.7).mb_2())
                     .child(
                         div()
                             .text_sm()
