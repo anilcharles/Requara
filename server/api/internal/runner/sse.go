@@ -31,8 +31,10 @@ func isEventStream(contentType string) bool {
 // stream, the events and why it stopped ("closed", "timeout", "limit") —
 // a stream ending at the timeout isn't an error.
 func readEvents(ctx context.Context, body io.Reader, start time.Time) (raw []byte, events []SSEEvent, ended string, err error) {
+	// buf holds the bytes of the lines parsed so far. Bytes bufio reads ahead are not
+	// counted, so an event read before the limit is kept.
 	var buf bytes.Buffer
-	r := bufio.NewReaderSize(io.TeeReader(io.LimitReader(body, maxBody+1), &buf), 64<<10)
+	r := bufio.NewReaderSize(io.LimitReader(body, maxBody+1), 64<<10)
 	var cur SSEEvent
 	var data []string
 	hasData := false
@@ -46,6 +48,7 @@ func readEvents(ctx context.Context, body io.Reader, start time.Time) (raw []byt
 	}
 	for {
 		line, rerr := r.ReadString('\n')
+		buf.WriteString(line)
 		line = strings.TrimRight(line, "\r\n")
 		if line == "" && rerr == nil {
 			dispatch()

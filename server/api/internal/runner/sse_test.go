@@ -1,9 +1,12 @@
 package runner
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -43,4 +46,54 @@ func TestServerSentEvents(t *testing.T) {
 	if time.Since(start) > 3*time.Second {
 		t.Fatal("the timeout should end the stream")
 	}
+}
+
+// Bytes bufio reads ahead are not counted toward the limit: once parsed, a stream
+// under the limit keeps every event, including those near the end of the limit.
+func TestSSEKeepsEventsWhenReadAheadIsNearTheLimit(t *testing.T) {
+	const eventSize = 4096
+	target := maxBody - 100 // the parsed events end this many bytes short of the limit
+	var sb strings.Builder
+	n := 0
+	for target-sb.Len() >= 2*eventSize {
+		sb.WriteString("data: " + strings.Repeat("d", eventSize-8) + "\n\n")
+		n++
+	}
+	switch r := target - sb.Len(); {
+	case r >= 9:
+		sb.WriteString("data: " + strings.Repeat("d", r-8) + "\n\n")
+		n++
+	case r >= 3:
+		sb.WriteString(":" + strings.Repeat("c", r-2) + "\n")
+	default:
+		sb.WriteString(strings.Repeat("\n", r))
+	}
+	// Comment lines after the events carry the stream past the limit.
+	sb.WriteString(strings.Repeat(":"+strings.Repeat("p", 98)+"\n", 12))
+
+	// Small reads, so the read-ahead grows in steps that do not line up with the limit.
+	body := &smallReads{s: sb.String(), n: 1000}
+	_, events, ended, err := readEvents(context.Background(), body, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ended != "limit" || len(events) != n {
+		t.Fatalf("ended %q with %d events, want limit with %d", ended, len(events), n)
+	}
+}
+
+// smallReads returns its text n bytes at a time.
+type smallReads struct {
+	s string
+	n int
+}
+
+func (r *smallReads) Read(p []byte) (int, error) {
+	if r.s == "" {
+		return 0, io.EOF
+	}
+	k := min(len(p), r.n, len(r.s))
+	copy(p, r.s[:k])
+	r.s = r.s[k:]
+	return k, nil
 }
