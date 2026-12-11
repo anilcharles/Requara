@@ -154,6 +154,17 @@ fn hex4(s: Option<&[u8]>) -> Option<u32> {
     Some(n)
 }
 
+/// Runs f on a thread with a stack big enough for the deepest tree parse allows
+/// (10000 levels), since serde's drop of a deep Value recurses.
+pub fn on_big_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(f)
+        .expect("a thread for JSON")
+        .join()
+        .unwrap_or_else(|e| std::panic::resume_unwind(e))
+}
+
 /// Parses checked JSON text into a Value.
 pub fn parse(data: &[u8]) -> Result<Value, String> {
     let mut p = Cursor { data, i: 0 };

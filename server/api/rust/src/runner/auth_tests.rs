@@ -461,3 +461,27 @@ fn jwt_payload_accepts_what_go_accepts() {
     let err = jwt_sign("HS256", "k", r#"{"n":1e400}"#, 1).unwrap_err();
     assert!(err.contains("cannot unmarshal number 1e400"), "{err}");
 }
+
+#[test]
+fn token_answer_that_is_deep_or_invalid_json() {
+    // 10000 levels: Go accepts it (the token is read), and a stack overflow must not happen.
+    let deep = format!(
+        r#"{{"x":{}1{},"access_token":"ok"}}"#,
+        "[".repeat(9999),
+        "]".repeat(9999)
+    );
+    assert!(deep.len() > 4096);
+    let (tok, bad) = read_token_fields(deep.as_bytes());
+    assert_eq!(tok.access_token, "ok");
+    assert!(!bad);
+    // Text Go's scanner refuses is not a token answer.
+    for text in [
+        r#"{"access_token":"x"]"#,
+        r#"{"access_token":"x" "b":1}"#,
+        r#"{"access_token":"x"} junk"#,
+    ] {
+        let (tok, bad) = read_token_fields(text.as_bytes());
+        assert!(bad, "{text}");
+        assert!(tok.access_token.is_empty(), "{text}");
+    }
+}

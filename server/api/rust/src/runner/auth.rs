@@ -221,6 +221,19 @@ struct RawToken {
 /// empty, and a field of the wrong type is reported (the second value) while
 /// the others are still read. Text that isn't JSON reports too.
 fn read_token_fields(body: &[u8]) -> (RawToken, bool) {
+    // Go's scanner runs first: text it refuses is not a token answer.
+    if json_syntax(body).is_err() {
+        return (RawToken::default(), true);
+    }
+    // A deep tree is dropped recursively, so a large answer is read on a big stack.
+    if body.len() > 4096 {
+        let owned = body.to_vec();
+        return super::json_tree::on_big_stack(move || read_token_fields_checked(&owned));
+    }
+    read_token_fields_checked(body)
+}
+
+fn read_token_fields_checked(body: &[u8]) -> (RawToken, bool) {
     let m = match super::json_tree::parse(body) {
         Ok(Value::Object(m)) => m,
         Ok(Value::Null) => return (RawToken::default(), false),
@@ -563,13 +576,11 @@ fn parse_query_strict(body: &[u8]) -> Option<RawQuery> {
 pub fn jwt_sign(alg: &str, secret: &str, payload: &str, now: i64) -> Result<String, String> {
     // The payload can nest up to 10000 levels, as Go allows, and the marshal and
     // drop of such a tree recurse; a worker thread's stack is too small for that.
+    if payload.len() <= 4096 {
+        return jwt_sign_on_this_thread(alg, secret, payload, now);
+    }
     let (alg, secret, payload) = (alg.to_string(), secret.to_string(), payload.to_string());
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(move || jwt_sign_on_this_thread(&alg, &secret, &payload, now))
-        .map_err(|e| format!("JWT: {e}"))?
-        .join()
-        .unwrap_or_else(|_| Err("JWT: signing failed".into()))
+    super::json_tree::on_big_stack(move || jwt_sign_on_this_thread(&alg, &secret, &payload, now))
 }
 
 fn jwt_sign_on_this_thread(
