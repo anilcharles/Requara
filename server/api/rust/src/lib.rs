@@ -15,4 +15,5 @@ pub mod migrate;
 pub mod river;
 pub mod runner;
 pub mod spec;
+pub mod static_files;
 pub mod storage;

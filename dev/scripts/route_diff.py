@@ -9,7 +9,12 @@ A route the Rust server does not claim (server/api/rust/parity/claims.json) is
 reported as "missing", not as a failure, until its phase is merged. A claimed
 route that differs from Go fails the run (exit 1).
 
+The web UI is checked too: the paths in server/api/rust/parity/static_paths.json
+(and, with --static-dir, every file of the build) must answer the same on both
+servers. Both must be started with REQUARA_STATIC_DIR set to the same build.
+
   python3 dev/scripts/route_diff.py --go http://localhost:8080 --rust http://localhost:8090
+  python3 dev/scripts/route_diff.py --go ... --rust ... --static-dir server/web/dist
 """
 
 import argparse
@@ -18,14 +23,17 @@ import json
 import re
 import sys
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 REPO = Path(__file__).resolve().parents[2]
 PARITY = REPO / "server/api/rust/parity"
 
 # Stands in for every path parameter and wildcard of a route.
 SAMPLE = "parity-sample"
-KEEP_HEADERS = ["content-type", "cache-control", "x-content-type-options", "location"]
+KEEP_HEADERS = [
+    "content-type", "cache-control", "x-content-type-options", "location",
+    "accept-ranges", "content-range", "content-encoding", "vary",
+]
 UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?")
 
@@ -73,12 +81,26 @@ def load(name):
         return json.load(f)
 
 
+def static_list(spec_path, build_dir):
+    """(method, path) of the web UI checks: the listed paths, and every file of build_dir."""
+    with open(spec_path, encoding="utf-8") as f:
+        spec = json.load(f)
+    out = [(p["method"], p["path"]) for p in spec["paths"]]
+    if build_dir:
+        root = Path(build_dir)
+        for f in sorted(p for p in root.rglob("*") if p.is_file()):
+            out.append(("GET", "/" + quote(f.relative_to(root).as_posix())))
+    return out
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--go", default="http://localhost:8080", help="the Go server")
     ap.add_argument("--rust", default="http://localhost:8090", help="the Rust server")
     ap.add_argument("--routes", default=str(PARITY / "routes.json"))
     ap.add_argument("--claims", default=str(PARITY / "claims.json"))
+    ap.add_argument("--static", default=str(PARITY / "static_paths.json"), help="the web UI paths to compare")
+    ap.add_argument("--static-dir", help="also compare every file of this web build (the one both servers serve)")
     args = ap.parse_args(argv)
 
     with open(args.routes, encoding="utf-8") as f:
@@ -92,6 +114,21 @@ def main(argv=None):
         print(f"claims not in the route list: {unknown}", file=sys.stderr)
         return 2
 
+    def check(label, method, path):
+        """Compares one request on both servers; returns True when they match."""
+        try:
+            go = send(args.go, method, path)
+            rust = send(args.rust, method, path)
+        except OSError as e:
+            print(f"diff    {label}  (connection: {e})")
+            return False
+        field = compare(go, rust)
+        if field is None:
+            print(f"match   {label}")
+            return True
+        print(f"diff    {label}  ({field}: go={go[field]!r} rust={rust[field]!r})"[:400])
+        return False
+
     failed = 0
     counts = {"match": 0, "diff": 0, "missing": 0}
     for r in routes:
@@ -101,25 +138,23 @@ def main(argv=None):
             counts["missing"] += 1
             print(f"missing {label}")
             continue
-        path = concrete(r["path"])
-        try:
-            go = send(args.go, r["method"], path)
-            rust = send(args.rust, r["method"], path)
-        except OSError as e:
-            failed += 1
-            counts["diff"] += 1
-            print(f"diff    {label}  (connection: {e})")
-            continue
-        field = compare(go, rust)
-        if field is None:
+        if check(label, r["method"], concrete(r["path"])):
             counts["match"] += 1
-            print(f"match   {label}")
         else:
             failed += 1
             counts["diff"] += 1
-            print(f"diff    {label}  ({field}: go={go[field]!r} rust={rust[field]!r})"[:400])
 
     print(f"\n{counts['match']} match, {counts['diff']} diff, {counts['missing']} missing (not ported yet)")
+
+    print("\nweb UI:")
+    web = {"match": 0, "diff": 0}
+    for method, path in static_list(args.static, args.static_dir):
+        if check(f"{method:<6} {path}", method, path):
+            web["match"] += 1
+        else:
+            failed += 1
+            web["diff"] += 1
+    print(f"{web['match']} match, {web['diff']} diff")
     return 1 if failed else 0
 
 
