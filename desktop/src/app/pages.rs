@@ -1508,6 +1508,7 @@ impl RequaraApp {
                     return;
                 }
                 let connected = std::cell::Cell::new(false);
+                let started = std::time::Instant::now();
                 let _ = client.mock_call_feed(|feed| {
                     if matches!(feed, crate::api::MockFeed::Live(true)) {
                         connected.set(true);
@@ -1517,8 +1518,10 @@ impl RequaraApp {
                 if thread_current.load(Ordering::SeqCst) != generation {
                     return;
                 }
-                if connected.get() {
-                    // A stream that ran, or hit its one-minute limit, reconnects at once.
+                // A stream that stayed up for a few seconds (it ran, or hit its
+                // one-minute limit) reconnects at once. One that closed straight
+                // away counts as a failure, so it backs off like one that never connected.
+                if connected.get() && started.elapsed() >= std::time::Duration::from_secs(5) {
                     failures = 0;
                     continue;
                 }
@@ -1543,7 +1546,21 @@ impl RequaraApp {
                 let feeds: Vec<crate::api::MockFeed> = rx.try_iter().collect();
                 let alive = this.update(cx, |this, cx| {
                     if !feeds.is_empty() {
+                        // Calls made while the stream was between connections were not
+                        // sent: each (re)connection reloads the list.
+                        let connected = feeds
+                            .iter()
+                            .any(|f| matches!(f, crate::api::MockFeed::Live(true)));
                         this.apply_mock_feed(feeds);
+                        if connected {
+                            this.fetch(
+                                cx,
+                                |c| c.mock_calls(),
+                                |this, r| {
+                                    this.pages.mock_calls = r.map_or_else(Load::Failed, Load::Ready)
+                                },
+                            );
+                        }
                         cx.notify();
                     }
                 });
