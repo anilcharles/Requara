@@ -1068,18 +1068,20 @@ pub const TONE_BG: f32 = 0.14;
 /// colour, weight 500, tabular digits, no box.
 pub fn status_label(status: i64, text: &str, p: &Pal) -> Div {
     let color = status_color(status, p);
+    // The text gives way with an ellipsis when the room is short (the full text is
+    // in the response's tooltip); the dot never does.
     h_flex()
-        .flex_none()
+        .min_w_0()
         .gap(px(6.))
         .font_weight(FontWeight::MEDIUM)
         .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
         .text_color(color)
         .child(div().flex_none().size(px(7.)).rounded_full().bg(color))
-        .child(if status == 0 {
+        .child(div().min_w_0().truncate().child(if status == 0 {
             "Error".to_string()
         } else {
             format!("{status} {text}").trim().to_string()
-        })
+        }))
 }
 
 /// A 14px checkbox like the browser's native one in the design (Main.dc.html:
@@ -1220,56 +1222,9 @@ pub fn focus_ring_inset(el: Stateful<Div>, handle: &FocusHandle) -> Stateful<Div
     })
 }
 
-/// The destructive confirm button's fill (#DC2626) and its hover (#B91C1C),
-/// with white 13/600 text (4.8:1). A value of its own: the kit has no
-/// destructive primary (design/proposals/2026-12-07-beta-safety.md).
-pub const DANGER_FILL: u32 = 0xDC2626;
-pub const DANGER_HOVER: u32 = 0xB91C1C;
-
-/// The solid red confirm button ("Return to stable").
-pub fn danger_btn(id: impl Into<ElementId>) -> Stateful<Div> {
-    let hover: Hsla = rgb(DANGER_HOVER).into();
-    h_flex()
-        .id(id)
-        .flex_none()
-        .justify_center()
-        .h(px(28.))
-        .px(px(11.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(rgb(DANGER_FILL))
-        .bg(rgb(DANGER_FILL))
-        .text_size(fs())
-        .font_weight(FontWeight::SEMIBOLD)
-        .text_color(white())
-        .cursor_pointer()
-        .hover(move |d| d.bg(hover).border_color(hover))
-}
-
-/// A kit button outlined in `--rq-err` ("Return to stable now…").
-pub fn danger_outline_btn(id: impl Into<ElementId>, dark: bool, p: &Pal) -> Stateful<Div> {
-    let tint = p.err.opacity(if dark { 0.12 } else { 0.08 });
-    h_flex()
-        .id(id)
-        .flex_none()
-        .justify_center()
-        .h(px(28.))
-        .px(px(11.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(p.err)
-        .text_size(fs())
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(p.err)
-        .cursor_pointer()
-        .hover(move |d| d.bg(tint))
-}
-
 /// Which note a [`msg_row`] is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Msg {
-    Ok,
-    Warn,
     Err,
 }
 
@@ -1277,8 +1232,6 @@ pub enum Msg {
 /// on the kind's tint (12% dark, 8% light), radius 8, padding 8/12, 13 px.
 pub fn msg_row(kind: Msg, text: impl IntoElement, dark: bool, p: &Pal) -> Div {
     let (color, mark) = match kind {
-        Msg::Ok => (p.ok, "✓"),
-        Msg::Warn => (p.warn, "!"),
         Msg::Err => (p.err, "!"),
     };
     h_flex()
@@ -1299,44 +1252,6 @@ pub fn msg_row(kind: Msg, text: impl IntoElement, dark: bool, p: &Pal) -> Div {
                 .child(mark),
         )
         .child(div().flex_1().min_w_0().child(text))
-}
-
-/// The path box: the path in JetBrains Mono 12/18 `--rq-dim`, wrapping, on
-/// `--rq-canvas` with a 1 px `--rq-line2` edge, a small button on the right.
-pub fn path_box(path: impl Into<SharedString>, button: impl IntoElement, p: &Pal) -> Div {
-    h_flex()
-        .w_full()
-        .items_start()
-        .gap(px(8.))
-        .mt(px(6.))
-        .pl(px(10.))
-        .pr(px(6.))
-        .py(px(6.))
-        .rounded(px(8.))
-        .border_1()
-        .border_color(p.line2)
-        .bg(p.canvas)
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .pt(px(3.))
-                .font_family(MONO)
-                .text_size(px(12.))
-                .line_height(px(18.))
-                .text_color(p.dim)
-                .child(path.into()),
-        )
-        .child(button)
-}
-
-/// The kit's small (24 px) button.
-pub fn small_btn(id: impl Into<ElementId>, p: &Pal) -> Stateful<Div> {
-    btn(id, Btn::Secondary, false, p)
-        .h(px(24.))
-        .px(px(8.))
-        .rounded(px(6.))
-        .text_size(px(12.))
 }
 
 #[cfg(test)]

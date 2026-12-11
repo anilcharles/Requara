@@ -239,7 +239,7 @@ impl History {
         self.entries.clear();
     }
 
-    /// Writes nothing while Return to stable runs or the data folder is closed.
+    /// Writes nothing while the data folder is closed.
     pub fn save(&self) -> Result<()> {
         crate::writes::check()?;
         let dir = crate::settings::config_dir().context("no config directory on this system")?;
