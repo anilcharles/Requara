@@ -354,16 +354,10 @@ func runOnce(ctx context.Context, script string, in Input) (*Output, error) {
 	if strings.TrimSpace(script) == "" {
 		return &Output{Request: in.Request, Env: map[string]string{}}, nil
 	}
-	raw, err := json.Marshal(in)
+	code, err := buildCode(script, in)
 	if err != nil {
 		return nil, err
 	}
-	lit, _ := json.Marshal(string(raw)) // a JS string literal holding the JSON
-	pre := strings.ReplaceAll(prelude, "__MAX_SUB__", strconv.Itoa(MaxSubRequests))
-	code := strings.Replace(pre, "__INPUT__", string(lit), 1) +
-		"\ntry { (function () {\n" + script + "\n})(); } catch (e) { if (e !== __PENDING) __out.error = String((e && e.message) || e); }\n" +
-		"Object.keys(tests).forEach((k) => __out.tests.push({ name: k, pass: !!tests[k], ms: 0, error: tests[k] ? undefined : \"failed\" }));\nJSON.stringify(__out);"
-
 	dir, err := emptyRoot()
 	if err != nil {
 		return nil, fmt.Errorf("start sandbox: %w", err)
@@ -387,6 +381,22 @@ func runOnce(ctx context.Context, script string, in Input) (*Output, error) {
 		out.Env = map[string]string{}
 	}
 	return &out, nil
+}
+
+// buildCode is the JavaScript run for one script: the prelude with the input
+// in it, the script, then the report of its results as JSON.
+func buildCode(script string, in Input) (string, error) {
+	raw, err := json.Marshal(in)
+	if err != nil {
+		return "", err
+	}
+	lit, _ := json.Marshal(string(raw)) // a JS string literal holding the JSON
+	pre := strings.ReplaceAll(prelude, "__MAX_SUB__", strconv.Itoa(MaxSubRequests))
+	code := strings.Replace(pre, "__INPUT__", string(lit), 1) +
+		"\ntry { (function () {\n" + script + "\n})(); } catch (e) { if (e !== __PENDING) __out.error = String((e && e.message) || e); }\n" +
+		"Object.keys(tests).forEach((k) => __out.tests.push({ name: k, pass: !!tests[k], ms: 0, error: tests[k] ? undefined : \"failed\" }));\nJSON.stringify(__out);"
+
+	return code, nil
 }
 
 // eval runs code in a fresh runtime. The qjs library panics when the deadline
