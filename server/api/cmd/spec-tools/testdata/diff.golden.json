@@ -1,0 +1,1 @@
+[{"kind":"removed","text":"API path removed without deprecation","operation":"GET /pets/{id}","breaking":true},{"kind":"added","text":"added the new optional `query` request parameter `limit`","operation":"GET /pets","breaking":false},{"kind":"added","text":"endpoint added","operation":"POST /pets","breaking":false}]
