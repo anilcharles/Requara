@@ -1,9 +1,8 @@
 name: Website
 
-# Builds the product website (site/, Astro) and deploys it to GitHub Pages in one
-# artifact: stable at https://anilcharles.github.io/Requara/ and beta at
-# https://anilcharles.github.io/Requara/beta/. Each tree is built from the commit
-# of its newest release (.github/scripts/build-pages.sh logs the tag and commit).
+# Builds the product website (site/, Astro) and deploys it to GitHub Pages at
+# https://anilcharles.github.io/Requara/. The site is built from the commit of
+# the newest stable release (.github/scripts/build-pages.sh logs the tag and commit).
 # Runs on a GitHub-hosted Linux runner, like the other workflows.
 on:
   pull_request:
@@ -24,18 +23,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      # Full history and tags: each tree is built from its release tag's commit.
+      # Full history and tags: the site is built from its release tag's commit.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
-      - name: Build stable and beta
+      - name: Build the stable site
         env:
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/build-pages.sh "$RUNNER_TEMP/pages"
-      # The built trees are packed into the artifact (name github-pages, file
+      # The built site is packed into the artifact (name github-pages, file
       # artifact.tar) that deploy-pages reads.
       - name: Pack the site for Pages
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

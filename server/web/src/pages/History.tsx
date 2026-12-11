@@ -49,7 +49,7 @@ export default function History() {
     <div style={{ padding: "28px 32px 32px" }}>
       <PageHeader
         title="History"
-        subtitle="Requests you sent from this workspace. Secrets are redacted before they're stored."
+        subtitle="Requests you sent from this workspace. Variables marked Secret and auth credentials are redacted before they're stored. Secrets typed straight into headers, the query or the body are not, and neither are short values."
         extra={
           <Button
             disabled={!list.data?.length}

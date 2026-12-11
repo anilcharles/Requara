@@ -511,10 +511,10 @@ impl RequaraApp {
                                         .px_3()
                                         .overflow_hidden()
                                         .child(
-                                            // The name keeps its width; the label ends in an
-                                            // ellipsis when the column is too narrow for it.
+                                            // The label goes to its own line when it
+                                            // doesn't fit, like the web's wrapping text.
                                             h_flex()
-                                                .min_w_0()
+                                                .flex_wrap()
                                                 .gap_x_2()
                                                 .child(
                                                     div()
