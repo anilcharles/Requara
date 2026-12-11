@@ -1211,7 +1211,8 @@ impl RequaraApp {
             .flex_none()
             .child(trigger)
             .when(open, |d| {
-                d.child(
+                // Deferred, so the menu paints over the table below the row.
+                d.child(deferred(
                     menu(&pal)
                         .top(px(36.))
                         .left_0()
@@ -1241,7 +1242,7 @@ impl RequaraApp {
                                     cx.notify();
                                 }))
                         })),
-                )
+                ))
             })
             .into_any_element()
     }
