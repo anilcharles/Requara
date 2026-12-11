@@ -39,7 +39,7 @@ on:
         default: ""
         type: string
       rust:
-        description: "Server: also dry-run the Rust server image build (#787). It builds both platforms and pushes nothing."
+        description: "Dry run of the Rust server image (#787) from the branch this runs on: builds both platforms, publishes nothing. Ignores tag and the other inputs. Needs the workflow file on that branch."
         required: false
         default: false
         type: boolean
@@ -68,7 +68,7 @@ jobs:
           manifest-file: .release-please-manifest.json
       # Run by hand: rebuild the release named by the tag, which must exist.
       - id: manual
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.rust
         env:
           TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -157,18 +157,18 @@ jobs:
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           helm push "$RUNNER_TEMP/requara-$VERSION.tgz" "oci://ghcr.io/$owner/charts"
 
-  # Dry run of the Rust server image (#787): both platforms, nothing pushed. Only
-  # when a person runs this workflow with rust=true. Publishing waits for the
-  # switch-over (#788); until then the release ships the Go image only.
+  # Dry run of the Rust server image (#787): both platforms, nothing published.
+  # Only when a person runs this workflow with rust=true; it builds the branch
+  # the run is on. release-please does nothing in that run (its manual step is
+  # skipped), so no Go release jobs run either. Publishing waits for the
+  # switch-over (#788).
   server-rust-dry-run:
-    needs: release-please
-    if: needs.release-please.outputs.server == 'true' && inputs.rust
+    if: github.event_name == 'workflow_dispatch' && inputs.rust
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with: { ref: "${{ needs.release-please.outputs.server_tag }}" }
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6

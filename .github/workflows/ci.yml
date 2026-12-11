@@ -181,8 +181,18 @@ jobs:
           push: false
           cache-from: type=gha,scope=server-image
           cache-to: type=gha,mode=max,scope=server-image
-      # The Rust server image for testing (#787). Same file, same base; only
-      # the server binary differs. Not pushed, and not required for the Go one.
+
+  # The Rust server image for testing (#787). Same file and base as the Go
+  # image; only the server binary differs. Main only, not pushed, and not one
+  # of the checks the rules for main require.
+  image-rs:
+    name: Docker image (Rust, testing)
+    timeout-minutes: 45
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: server

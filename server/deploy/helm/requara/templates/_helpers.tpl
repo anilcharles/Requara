@@ -51,7 +51,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
      Rust image isn't published yet, so rust needs image.tag set. */}}
 {{- define "requara.imageTag" -}}
 {{- if eq (include "requara.server" .) "rust" -}}
-{{- required "image.server=rust needs image.repository and image.tag of a Rust image (see server/deploy/README.md, \"Trying the Rust server\")" .Values.image.tag -}}
+{{- if or (not .Values.image.tag) (eq .Values.image.repository "ghcr.io/anilcharles/requara") -}}
+{{- fail "image.server=rust needs image.repository (not the Go default) and image.tag of a Rust image (see server/deploy/README.md, \"Trying the Rust server\")" -}}
+{{- end -}}
+{{- .Values.image.tag -}}
 {{- else -}}
 {{- .Values.image.tag | default .Chart.AppVersion -}}
 {{- end -}}
