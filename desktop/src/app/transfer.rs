@@ -481,6 +481,34 @@ impl RequaraApp {
                     }))
                     .into_any_element(),
             );
+            // #541: the move to the organization. Disabled, with the hint, while signed out.
+            let signed_in = self.client.is_some();
+            let org = self
+                .org_name
+                .clone()
+                .unwrap_or_else(|| "organization".into());
+            let mut mv = menu_item(SharedString::from(format!("cm-move-org-{}", c.id)), p).child(
+                if signed_in {
+                    format!("Move to {org}…")
+                } else {
+                    "Move to organization…".to_string()
+                },
+            );
+            if signed_in {
+                let mid = c.id.clone();
+                mv = mv.on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.open_move_org(&mid, cx)
+                }));
+            } else {
+                mv = mv.opacity(DISABLED).cursor_default().child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(p.mute)
+                        .child("Sign in to an organization first"),
+                );
+            }
+            items.push(mv.into_any_element());
             items.push(
                 menu_item(SharedString::from(format!("cm-export-false-{}", c.id)), p)
                     .child("Export (Postman v2.1)")
