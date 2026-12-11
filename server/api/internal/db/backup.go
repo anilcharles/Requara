@@ -49,10 +49,12 @@ func LatestVersion() (int64, error) {
 }
 
 // SchemaVersion returns the database's goose version; ok is false for a
-// fresh database that has never been migrated.
+// fresh database that has never been migrated. Like goose, it finds the
+// version table through the connection's search_path, so a table that
+// lives outside public is still seen.
 func SchemaVersion(ctx context.Context, conn *pgx.Conn) (version int64, ok bool, err error) {
 	var exists bool
-	if err := conn.QueryRow(ctx, `SELECT to_regclass('public.goose_db_version') IS NOT NULL`).Scan(&exists); err != nil {
+	if err := conn.QueryRow(ctx, `SELECT to_regclass('goose_db_version') IS NOT NULL`).Scan(&exists); err != nil {
 		return 0, false, err
 	}
 	if !exists {
