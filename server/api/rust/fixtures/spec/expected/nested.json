@@ -1,0 +1,312 @@
+{
+  "baseURL": "",
+  "operations": [
+    {
+      "key": "POST /orders",
+      "method": "POST",
+      "path": "/orders",
+      "summary": "Create an order",
+      "description": "",
+      "operationId": "createOrder",
+      "tag": "Orders",
+      "deprecated": true
+    },
+    {
+      "key": "GET /orders",
+      "method": "GET",
+      "path": "/orders",
+      "summary": "List orders",
+      "description": "",
+      "operationId": "listOrders",
+      "tag": "Orders",
+      "deprecated": false
+    },
+    {
+      "key": "GET /orders/{id}",
+      "method": "GET",
+      "path": "/orders/{id}",
+      "summary": "No tag",
+      "description": "",
+      "operationId": "getOrder",
+      "tag": "General",
+      "deprecated": false
+    },
+    {
+      "key": "GET /ops/ping",
+      "method": "GET",
+      "path": "/ops/ping",
+      "summary": "Tag not declared at the top",
+      "description": "",
+      "operationId": "",
+      "tag": "Ping",
+      "deprecated": false
+    }
+  ],
+  "ops": [
+    {
+      "key": "POST /orders",
+      "fields": [
+        {
+          "name": "lines",
+          "type": "array",
+          "required": true,
+          "description": "",
+          "depth": 0
+        },
+        {
+          "name": "currency",
+          "type": "string",
+          "enum": [
+            "usd",
+            "eur"
+          ],
+          "required": true,
+          "description": "ISO code",
+          "depth": 0
+        },
+        {
+          "name": "shipping",
+          "type": "object",
+          "required": false,
+          "description": "",
+          "depth": 0
+        },
+        {
+          "name": "address",
+          "type": "object",
+          "required": false,
+          "description": "",
+          "depth": 1
+        },
+        {
+          "name": "city",
+          "type": "string",
+          "required": false,
+          "description": "",
+          "depth": 2
+        },
+        {
+          "name": "deep",
+          "type": "object",
+          "required": false,
+          "description": "",
+          "depth": 2
+        },
+        {
+          "name": "level4",
+          "type": "string",
+          "required": false,
+          "description": "",
+          "depth": 3
+        },
+        {
+          "name": "when",
+          "type": "string",
+          "format": "date-time",
+          "required": false,
+          "description": "",
+          "depth": 2
+        },
+        {
+          "name": "zip",
+          "type": "string",
+          "format": "uuid",
+          "required": false,
+          "description": "",
+          "depth": 2
+        },
+        {
+          "name": "note",
+          "type": "string",
+          "required": false,
+          "description": "Free text <b>& more",
+          "depth": 0
+        }
+      ],
+      "requestExample": "{\n  \"lines\": [\n    {\n      \"gift\": false,\n      \"qty\": 1,\n      \"sku\": \"sku_9\"\n    }\n  ],\n  \"currency\": \"usd\",\n  \"shipping\": {\n    \"address\": {\n      \"city\": \"string\",\n      \"deep\": {\n        \"level4\": \"string\"\n      },\n      \"when\": \"2026-11-13T09:12:00Z\",\n      \"zip\": \"3fa85f64-5717-4562-b3fc-2c963f66afa6\"\n    }\n  },\n  \"note\": \"string\"\n}",
+      "responses": [
+        {
+          "status": "201",
+          "description": "Created",
+          "example": "{\n  \"id\": \"ord_3\",\n  \"total\": 0,\n  \"currency\": \"usd\",\n  \"lines\": []\n}"
+        },
+        {
+          "status": "422",
+          "description": "Invalid",
+          "example": ""
+        }
+      ],
+      "params": [],
+      "samples": {
+        "Node": "const res = await fetch(\"/orders\", {\n  method: \"POST\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n    \"Content-Type\": \"application/json\",\n  },\n  body: JSON.stringify({\n    \"lines\": [\n      {\n        \"gift\": false,\n        \"qty\": 1,\n        \"sku\": \"sku_9\"\n      }\n    ],\n    \"currency\": \"usd\",\n    \"shipping\": {\n      \"address\": {\n        \"city\": \"string\",\n        \"deep\": {\n          \"level4\": \"string\"\n        },\n        \"when\": \"2026-11-13T09:12:00Z\",\n        \"zip\": \"3fa85f64-5717-4562-b3fc-2c963f66afa6\"\n      }\n    },\n    \"note\": \"string\"\n  }),\n});\nconst createOrder = await res.json();",
+        "Python": "import os, requests\n\nres = requests.post(\n    \"/orders\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n    json={\n        \"lines\": [{\"gift\":False,\"qty\":1,\"sku\":\"sku_9\"}],\n        \"currency\": \"usd\",\n        \"shipping\": {\"address\":{\"city\":\"string\",\"deep\":{\"level4\":\"string\"},\"when\":\"2026-11-13T09:12:00Z\",\"zip\":\"3fa85f64-5717-4562-b3fc-2c963f66afa6\"}},\n        \"note\": \"string\",\n    },\n)\ncreateOrder = res.json()",
+        "cURL": "curl -X POST /orders \\\n  -H \"Authorization: Bearer $ACME_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"currency\":\"usd\",\"lines\":[{\"gift\":false,\"qty\":1,\"sku\":\"sku_9\"}],\"note\":\"string\",\"shipping\":{\"address\":{\"city\":\"string\",\"deep\":{\"level4\":\"string\"},\"when\":\"2026-11-13T09:12:00Z\",\"zip\":\"3fa85f64-5717-4562-b3fc-2c963f66afa6\"}}}'"
+      }
+    },
+    {
+      "key": "GET /orders",
+      "fields": [],
+      "requestExample": "",
+      "responses": [
+        {
+          "status": "200",
+          "description": "Orders",
+          "example": "[\n  {\n    \"id\": \"ord_1\",\n    \"total\": 1.5\n  },\n  {\n    \"id\": \"ord_2\",\n    \"total\": 0\n  }\n]"
+        }
+      ],
+      "params": [
+        {
+          "name": "status",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": "Filter by status"
+        }
+      ],
+      "samples": {
+        "Node": "const res = await fetch(\"/orders\", {\n  method: \"GET\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n  },\n});\nconst listOrders = await res.json();",
+        "Python": "import os, requests\n\nres = requests.get(\n    \"/orders\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n)\nlistOrders = res.json()",
+        "cURL": "curl -X GET /orders \\\n  -H \"Authorization: Bearer $ACME_KEY\""
+      }
+    },
+    {
+      "key": "GET /orders/{id}",
+      "fields": [],
+      "requestExample": "",
+      "responses": [
+        {
+          "status": "default",
+          "description": "Anything",
+          "example": ""
+        }
+      ],
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "string",
+          "required": true,
+          "description": "Order ID"
+        }
+      ],
+      "samples": {
+        "Node": "const res = await fetch(\"/orders/{id}\", {\n  method: \"GET\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n  },\n});\nconst getOrder = await res.json();",
+        "Python": "import os, requests\n\nres = requests.get(\n    \"/orders/{id}\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n)\ngetOrder = res.json()",
+        "cURL": "curl -X GET /orders/{id} \\\n  -H \"Authorization: Bearer $ACME_KEY\""
+      }
+    },
+    {
+      "key": "GET /ops/ping",
+      "fields": [],
+      "requestExample": "",
+      "responses": [
+        {
+          "status": "204",
+          "description": "Pong",
+          "example": ""
+        }
+      ],
+      "params": [],
+      "samples": {
+        "Node": "const res = await fetch(\"/ops/ping\", {\n  method: \"GET\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n  },\n});\nconst get = await res.json();",
+        "Python": "import os, requests\n\nres = requests.get(\n    \"/ops/ping\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n)\nget = res.json()",
+        "cURL": "curl -X GET /ops/ping \\\n  -H \"Authorization: Bearer $ACME_KEY\""
+      }
+    }
+  ],
+  "edit": {
+    "operation": "POST /orders",
+    "fields": [
+      {
+        "name": "lines",
+        "type": "array",
+        "required": true,
+        "description": "",
+        "depth": 0
+      },
+      {
+        "name": "gift_wrap",
+        "type": "boolean",
+        "required": false,
+        "description": "",
+        "depth": 0,
+        "new": true
+      },
+      {
+        "name": "currency",
+        "type": "string",
+        "enum": [
+          "usd",
+          "eur"
+        ],
+        "required": true,
+        "description": "ISO code",
+        "depth": 0
+      },
+      {
+        "name": "shipping",
+        "type": "object",
+        "required": false,
+        "description": "",
+        "depth": 0
+      },
+      {
+        "name": "address",
+        "type": "object",
+        "required": false,
+        "description": "",
+        "depth": 1
+      },
+      {
+        "name": "city",
+        "type": "string",
+        "required": false,
+        "description": "",
+        "depth": 2
+      },
+      {
+        "name": "deep",
+        "type": "object",
+        "required": false,
+        "description": "",
+        "depth": 2
+      },
+      {
+        "name": "level4",
+        "type": "string",
+        "required": false,
+        "description": "",
+        "depth": 3
+      },
+      {
+        "name": "when",
+        "type": "string",
+        "format": "date-time",
+        "required": false,
+        "description": "",
+        "depth": 2
+      },
+      {
+        "name": "zip",
+        "type": "string",
+        "format": "uuid",
+        "required": false,
+        "description": "",
+        "depth": 2
+      },
+      {
+        "name": "note",
+        "type": "string",
+        "required": false,
+        "description": "Free text <b>& more",
+        "depth": 0
+      }
+    ],
+    "requestExample": "{\n  \"lines\": [\n    \"string\"\n  ],\n  \"gift_wrap\": false,\n  \"currency\": \"usd\",\n  \"shipping\": {\n    \"address\": {\n      \"city\": \"string\",\n      \"deep\": {\n        \"level4\": \"string\"\n      },\n      \"when\": \"2026-11-13T09:12:00Z\",\n      \"zip\": \"3fa85f64-5717-4562-b3fc-2c963f66afa6\"\n    }\n  },\n  \"note\": \"string\"\n}",
+    "samples": {
+      "Node": "const res = await fetch(\"/orders\", {\n  method: \"POST\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n    \"Content-Type\": \"application/json\",\n  },\n  body: JSON.stringify({\n    \"lines\": [\n      \"string\"\n    ],\n    \"gift_wrap\": false,\n    \"currency\": \"usd\",\n    \"shipping\": {\n      \"address\": {\n        \"city\": \"string\",\n        \"deep\": {\n          \"level4\": \"string\"\n        },\n        \"when\": \"2026-11-13T09:12:00Z\",\n        \"zip\": \"3fa85f64-5717-4562-b3fc-2c963f66afa6\"\n      }\n    },\n    \"note\": \"string\"\n  }),\n});\nconst createOrder = await res.json();",
+      "Python": "import os, requests\n\nres = requests.post(\n    \"/orders\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n    json={\n        \"lines\": [\"string\"],\n        \"gift_wrap\": False,\n        \"currency\": \"usd\",\n        \"shipping\": {\"address\":{\"city\":\"string\",\"deep\":{\"level4\":\"string\"},\"when\":\"2026-11-13T09:12:00Z\",\"zip\":\"3fa85f64-5717-4562-b3fc-2c963f66afa6\"}},\n        \"note\": \"string\",\n    },\n)\ncreateOrder = res.json()",
+      "cURL": "curl -X POST /orders \\\n  -H \"Authorization: Bearer $ACME_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"currency\":\"usd\",\"gift_wrap\":false,\"lines\":[\"string\"],\"note\":\"string\",\"shipping\":{\"address\":{\"city\":\"string\",\"deep\":{\"level4\":\"string\"},\"when\":\"2026-11-13T09:12:00Z\",\"zip\":\"3fa85f64-5717-4562-b3fc-2c963f66afa6\"}}}'"
+    }
+  }
+}
