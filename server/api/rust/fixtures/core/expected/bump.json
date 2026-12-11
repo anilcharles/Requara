@@ -1,0 +1,74 @@
+[
+  {
+    "name": "v1.2.3",
+    "input": {
+      "version": "v1.2.3",
+      "changes": null
+    },
+    "expected": "v1.2.4"
+  },
+  {
+    "name": "1.2",
+    "input": {
+      "version": "1.2",
+      "changes": [
+        {
+          "breaking": false,
+          "kind": "added"
+        }
+      ]
+    },
+    "expected": "v1.3.0"
+  },
+  {
+    "name": "v1.2.3-beta",
+    "input": {
+      "version": "v1.2.3-beta",
+      "changes": [
+        {
+          "breaking": true,
+          "kind": "changed"
+        }
+      ]
+    },
+    "expected": "v2.0.0"
+  },
+  {
+    "name": "",
+    "input": {
+      "version": "",
+      "changes": null
+    },
+    "expected": "v0.0.1"
+  },
+  {
+    "name": "v2.9.9",
+    "input": {
+      "version": "v2.9.9",
+      "changes": [
+        {
+          "breaking": false,
+          "kind": "removed"
+        },
+        {
+          "breaking": false,
+          "kind": "added"
+        }
+      ]
+    },
+    "expected": "v2.10.0"
+  },
+  {
+    "name": "v0.4.x",
+    "input": {
+      "version": "v0.4.x",
+      "changes": [
+        {
+          "breaking": false,
+          "kind": "changed"
+        }
+      ]
+    },
+    "expected": "v0.4.1"
+  }
+]

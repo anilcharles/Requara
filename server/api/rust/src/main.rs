@@ -2,8 +2,6 @@
 //!   cd server/api && cargo run --manifest-path rust/Cargo.toml
 //! It reads the same settings as the Go server and listens on REQUARA_ADDR.
 
-use std::path::PathBuf;
-
 use anyhow::{Context, Result};
 use requara_server::{app, backup, config, db};
 use tokio::net::TcpListener;
@@ -33,11 +31,7 @@ async fn run() -> Result<()> {
         .await
         .with_context(|| format!("listen on {addr}"))?;
     tracing::info!(addr = %addr, app = %cfg.frontend_url, "requara listening (rust)");
-    let static_dir = cfg.static_dir.as_ref().map(PathBuf::from);
-    if let Some(dir) = &static_dir {
-        tracing::info!(dir = %dir.display(), "serving the web UI");
-    }
-    axum::serve(listener, app::router_with(static_dir))
+    axum::serve(listener, app::router())
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     tracing::info!("requara shutting down");

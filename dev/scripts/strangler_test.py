@@ -63,19 +63,6 @@ class Strangler(unittest.TestCase):
         self.assertEqual(self.choose("GET", "/mock/shop/"), "rust", "* may be empty")
         self.assertEqual(self.choose("GET", "/mock/shop"), "go")
 
-    def test_the_web_ui_goes_to_rust_only_when_rust_serves_it(self):
-        self.assertEqual(strangler_proxy.choose("GET", "/apis/123", self.CLAIMED, self.ROUTES), "go")
-        self.assertEqual(strangler_proxy.choose("GET", "/apis/123", self.CLAIMED, self.ROUTES, True), "rust")
-        self.assertEqual(strangler_proxy.choose("HEAD", "/", self.CLAIMED, self.ROUTES, True), "rust")
-        self.assertEqual(strangler_proxy.choose("POST", "/", self.CLAIMED, self.ROUTES, True), "go")
-
-    def test_api_paths_are_never_the_web_ui(self):
-        choose = lambda m, p: strangler_proxy.choose(m, p, self.CLAIMED, self.ROUTES, True)
-        self.assertEqual(choose("GET", "/api/me"), "go", "a route of another method is still an API path")
-        self.assertEqual(choose("GET", "/api/requests/abc/send"), "go")
-        self.assertEqual(choose("GET", "/mock/shop/v1"), "rust", "the mock route is claimed")
-        self.assertEqual(choose("GET", "/api/me/"), "rust", "a trailing slash is not the route")
-
     def test_chunked_and_plain_bodies_are_read(self):
         class H:
             def __init__(self, headers, raw):

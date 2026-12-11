@@ -1,0 +1,82 @@
+[
+  {
+    "name": "version ",
+    "input": "",
+    "expected": "v1.0.0"
+  },
+  {
+    "name": "version  2 ",
+    "input": " 2 ",
+    "expected": "v2"
+  },
+  {
+    "name": "version v1",
+    "input": "v1",
+    "expected": "v1"
+  },
+  {
+    "name": "version 1.2",
+    "input": "1.2",
+    "expected": "v1.2"
+  },
+  {
+    "name": "version   ",
+    "input": "  ",
+    "expected": "v1.0.0"
+  },
+  {
+    "name": "sentence Creates a ch",
+    "input": "Creates a charge. More text",
+    "expected": "Creates a charge"
+  },
+  {
+    "name": "sentence First line\ns",
+    "input": "First line\nsecond",
+    "expected": "First line"
+  },
+  {
+    "name": "sentence   padded  ",
+    "input": "  padded  ",
+    "expected": "padded"
+  },
+  {
+    "name": "sentence aaaaaaaaaaaa",
+    "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa…"
+  },
+  {
+    "name": "sentence éééééé",
+    "input": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééx",
+    "expected": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\ufffd…"
+  },
+  {
+    "name": "sentence ab.ab.ab.ab.",
+    "input": "ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.ab.",
+    "expected": "ab"
+  },
+  {
+    "name": "slug Orders API: ",
+    "input": "Orders API: v2!",
+    "expected": "orders-api-v2"
+  },
+  {
+    "name": "slug   --x--  ",
+    "input": "  --x--  ",
+    "expected": "x"
+  },
+  {
+    "name": "slug ",
+    "input": "",
+    "expected": "untitled"
+  },
+  {
+    "name": "slug Ünïcode",
+    "input": "Ünïcode",
+    "expected": "n-code"
+  },
+  {
+    "name": "slug long-long-lo",
+    "input": "long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-long-",
+    "expected": "long-long-long-long-long-long-long-long-long-long-long-long"
+  }
+]

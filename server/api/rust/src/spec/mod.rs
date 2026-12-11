@@ -25,6 +25,7 @@ use serde_json::{Map, Value, json};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+pub(crate) use parse::validate as validate_spec;
 pub use parse::{blank, parse};
 pub use samples::samples;
 
@@ -204,7 +205,7 @@ fn compare_ops(a: &Operation, b: &Operation, rank: &HashMap<String, usize>) -> O
         .then_with(|| method_rank(&a.method).cmp(&method_rank(&b.method)))
 }
 
-fn path_item_operation<'a>(item: &'a Value, method: &str) -> Option<&'a Value> {
+pub fn path_item_operation<'a>(item: &'a Value, method: &str) -> Option<&'a Value> {
     if FIXED_METHODS.contains(&method) {
         return get(item, &method.to_lowercase()).filter(|o| o.is_object());
     }
@@ -719,7 +720,7 @@ pub fn responses(spec: &Spec, op: &Value) -> Vec<ResponseInfo> {
     out
 }
 
-fn response_example(spec: &Spec, r: &Value) -> String {
+pub fn response_example(spec: &Spec, r: &Value) -> String {
     let Some(content) = get(r, "content").and_then(Value::as_object) else {
         return String::new();
     };
