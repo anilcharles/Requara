@@ -221,3 +221,90 @@ mod tests {
         assert_eq!(body["data"], "{\"info\":{}}");
     }
 }
+
+/// Against a running dev server (#541): a throwaway collection with a secret
+/// moves into the organization the key belongs to, and a move with a bad
+/// address changes nothing. Run by hand with `REQUARA_LIVE_SERVER` and
+/// `REQUARA_LIVE_KEY` (an API key, kept out of the repo); the local workspace
+/// is in memory and saved only to a temp folder, never the app's data.
+#[cfg(test)]
+mod live {
+    use super::*;
+    use crate::api::Client;
+    use crate::local::{Auth, RequestDoc};
+    use crate::workspace::{Place, Workspace};
+
+    const SECRET: &str = "live-secret-7f3a";
+
+    fn throwaway() -> (Workspace, String) {
+        let mut ws = Workspace::default();
+        let c = ws.create_collection("Move e2e");
+        let mut r = RequestDoc {
+            id: "live-r1".into(),
+            name: "Secret request".into(),
+            method: "GET".into(),
+            url: "https://example.test/x".into(),
+            ..Default::default()
+        };
+        r.auth = Auth {
+            kind: "basic".into(),
+            username: "ana".into(),
+            password: SECRET.into(),
+            ..Default::default()
+        };
+        ws.add_request(
+            &Place {
+                collection: c.clone(),
+                folder: None,
+            },
+            r,
+        )
+        .unwrap();
+        (ws, c)
+    }
+
+    #[test]
+    #[ignore]
+    fn a_live_move_moves_the_collection_and_the_secret_and_a_bad_address_changes_nothing() {
+        let server = std::env::var("REQUARA_LIVE_SERVER").expect("REQUARA_LIVE_SERVER");
+        let key = std::env::var("REQUARA_LIVE_KEY").expect("REQUARA_LIVE_KEY");
+        let client = Client::new(&server, Some(key.clone())).unwrap();
+        let (mut ws, c) = throwaway();
+        let postman = ws.export_postman(&c).unwrap().unwrap();
+
+        // 1. A bad address: the move stops before anything is removed locally.
+        let bad = Client::new("http://127.0.0.1:9", Some(key.clone())).unwrap();
+        let before = ws.collections.clone();
+        let err = send(&bad, &postman).unwrap_err();
+        assert!(matches!(err, MoveError::Unchanged(_)), "{err:?}");
+        assert_eq!(ws.collections, before, "nothing changed locally");
+
+        // 2. The real move: the organization takes the collection, the local
+        // copy goes (saved to a temp folder only).
+        let server_id = send(&client, &postman).expect("the move to the dev server");
+        let dir = std::env::temp_dir().join(format!("requara-live-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        ws.remove_part(&c, &["live-r1".to_string()], &[]);
+        ws.save_to(&dir).unwrap();
+        assert!(ws.collections.is_empty(), "the local copy is gone");
+
+        // 3. The organization has the collection and the secret value.
+        let exported = client.export_collection(&server_id, false).expect("export");
+        let text = String::from_utf8_lossy(&exported);
+        assert!(text.contains("Move e2e"), "the collection name arrived");
+        let has_secret = text.contains(SECRET);
+        println!(
+            "LIVE: collection {server_id} on the server; secret value present in export: {has_secret}"
+        );
+        assert!(
+            has_secret,
+            "the secret value arrived (or the export redacts it: see the PR)"
+        );
+
+        // 4. Remove the test collection on the server again.
+        client
+            .delete_collection(&server_id)
+            .expect("delete the test collection");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
