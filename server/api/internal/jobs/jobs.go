@@ -40,19 +40,36 @@ type emailWorker struct {
 	addr, from string
 }
 
-func (w *emailWorker) Work(ctx context.Context, job *river.Job[EmailArgs]) error {
-	msg := "From: " + w.from + "\r\nTo: " + job.Args.To + "\r\nSubject: " + job.Args.Subject +
-		"\r\nContent-Type: text/plain; charset=utf-8\r\nDate: " + time.Now().Format(time.RFC1123Z) + "\r\n\r\n" + job.Args.Body
-	from := w.from
+// message is the raw mail the email worker sends. now is its Date header.
+func message(from, to, subject, body string, now time.Time) []byte {
+	return []byte("From: " + from + "\r\nTo: " + to + "\r\nSubject: " + subject +
+		"\r\nContent-Type: text/plain; charset=utf-8\r\nDate: " + now.Format(time.RFC1123Z) + "\r\n\r\n" + body)
+}
+
+// envelopeFrom is the address the mail is sent from: the one inside <…> when the From has one.
+func envelopeFrom(from string) string {
 	if i := strings.Index(from, "<"); i >= 0 {
-		from = strings.Trim(from[i:], "<>")
+		return strings.Trim(from[i:], "<>")
 	}
-	return smtp.SendMail(w.addr, nil, from, []string{job.Args.To}, []byte(msg))
+	return from
+}
+
+func (w *emailWorker) Work(ctx context.Context, job *river.Job[EmailArgs]) error {
+	msg := message(w.from, job.Args.To, job.Args.Subject, job.Args.Body, time.Now())
+	return smtp.SendMail(w.addr, nil, envelopeFrom(w.from), []string{job.Args.To}, msg)
 }
 
 type publishedWorker struct {
 	river.WorkerDefaults[PublishedArgs]
 	pool *pgxpool.Pool
+}
+
+// publishedSubject and publishedBody are the text of the email sent for a published API.
+func publishedSubject(a PublishedArgs) string { return a.APIName + " " + a.Version + " published" }
+
+func publishedBody(a PublishedArgs) string {
+	return fmt.Sprintf("%s %s is live.\n\nChanges:\n- %s\n\nDocs: %s\n",
+		a.APIName, a.Version, strings.Join(a.Changes, "\n- "), a.DocsURL)
 }
 
 func (w *publishedWorker) Work(ctx context.Context, job *river.Job[PublishedArgs]) error {
@@ -68,10 +85,9 @@ func (w *publishedWorker) Work(ctx context.Context, job *river.Job[PublishedArgs
 		return err
 	}
 	client := river.ClientFromContext[pgx.Tx](ctx)
-	body := fmt.Sprintf("%s %s is live.\n\nChanges:\n- %s\n\nDocs: %s\n",
-		job.Args.APIName, job.Args.Version, strings.Join(job.Args.Changes, "\n- "), job.Args.DocsURL)
+	subject, body := publishedSubject(job.Args), publishedBody(job.Args)
 	for _, e := range emails {
-		if _, err := client.Insert(ctx, EmailArgs{To: e, Subject: job.Args.APIName + " " + job.Args.Version + " published", Body: body}, nil); err != nil {
+		if _, err := client.Insert(ctx, EmailArgs{To: e, Subject: subject, Body: body}, nil); err != nil {
 			return err
 		}
 	}

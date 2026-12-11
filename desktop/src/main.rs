@@ -131,6 +131,10 @@ impl AssetSource for AppAssets {
                     .into(),
             ));
         }
+        // The sign-in providers' logos, from branding/provider-logos (#799).
+        if let Some(bytes) = signin::logo_asset(path) {
+            return Ok(Some(bytes.into()));
+        }
         if let Some(bytes) = ExtraIcons.load(path)? {
             return Ok(Some(bytes));
         }

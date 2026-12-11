@@ -38,6 +38,11 @@ on:
         required: false
         default: ""
         type: string
+      rust:
+        description: "Dry run of the Rust server image (#787) from the branch this runs on: builds both platforms, publishes nothing. Ignores tag and the other inputs. Needs the workflow file on that branch."
+        required: false
+        default: false
+        type: boolean
 
 # Least privilege: nothing by default, each job asks for what it needs.
 permissions: {}
@@ -63,7 +68,7 @@ jobs:
           manifest-file: .release-please-manifest.json
       # Run by hand: rebuild the release named by the tag, which must exist.
       - id: manual
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' && !inputs.rust
         env:
           TAG: ${{ inputs.tag }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -151,6 +156,31 @@ jobs:
           helm package "$chart" --version "$VERSION" --app-version "$VERSION" -d "$RUNNER_TEMP"
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           helm push "$RUNNER_TEMP/requara-$VERSION.tgz" "oci://ghcr.io/$owner/charts"
+
+  # Dry run of the Rust server image (#787): both platforms, nothing published.
+  # Only when a person runs this workflow with rust=true; it builds the branch
+  # the run is on. release-please does nothing in that run (its manual step is
+  # skipped), so no Go release jobs run either. Publishing waits for the
+  # switch-over (#788).
+  server-rust-dry-run:
+    if: github.event_name == 'workflow_dispatch' && inputs.rust
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          cache-from: type=gha,scope=server-rust
+          cache-to: type=gha,mode=max,scope=server-rust
+          context: server
+          target: requara-rs
+          build-contexts: |
+            branding=${{ github.workspace }}/branding
+          platforms: linux/amd64,linux/arm64
+          push: false
 
   server-bundle:
     needs: [release-please, server-images]
