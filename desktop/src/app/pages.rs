@@ -71,6 +71,8 @@ pub(super) struct Pages {
     api_filter: &'static str,
     api_sort: Sort,
     api_search: Entity<InputState>,
+    // Where the APIs table was drawn last frame: its width picks the columns to hide (#653).
+    api_table: Spot,
     // The New API dialog (`Dialog::NewApi`), as the web's Create an API modal.
     new_api_name: Entity<InputState>,
     new_api_url: Entity<InputState>,
@@ -162,6 +164,7 @@ impl Pages {
             apis: Load::Idle,
             api_filter: "all",
             api_sort: Sort::Updated,
+            api_table: Spot::default(),
             api_search: text_input("Search APIs", "", subs, window, cx),
             new_api_name: text_input("Ledger API", "", subs, window, cx),
             new_api_url: text_input("https://api.acme.dev/ledger", "", subs, window, cx),
@@ -478,16 +481,42 @@ impl RequaraApp {
             );
 
         // The columns, in the web's order: name, then fixed widths (some right-aligned).
-        const COLS: [(&str, f32, bool); 8] = [
-            ("Version", 96., false),
-            ("Status", 124., false),
-            ("Endpoints", 96., true),
-            ("Requests · 24h", 128., true),
-            ("p95 latency", 108., true),
-            ("Error rate", 96., true),
-            ("Owner", 124., false),
-            ("Updated", 160., false),
+        // Key, label, width, right-aligned.
+        const COLS: [(&str, &str, f32, bool); 8] = [
+            ("version", "Version", 96., false),
+            ("status", "Status", 120., false),
+            ("endpoints", "Endpoints", 96., true),
+            ("requests", "Requests · 24h", 128., true),
+            ("p95", "p95 latency", 96., true),
+            ("errors", "Error rate", 96., true),
+            ("owner", "Owner", 136., false),
+            ("updated", "Updated", 136., false),
         ];
+        // A narrow table hides columns first, least useful first, until the rest fit the
+        // width the table was drawn at last frame (the web's hiddenToFit, #653). At 1024 px
+        // the web drops Requests, p95, Owner and Error rate.
+        const NAME_MIN: f32 = 200.;
+        // The width the pinned columns need; below it Version, Status and Updated stack under the name.
+        const PINNED: f32 = NAME_MIN + 96. + 120. + 136.;
+        const DROP_ORDER: [&str; 5] = ["requests", "p95", "owner", "errors", "endpoints"];
+        let table_w = f32::from(p.api_table.get().size.width);
+        // Below the pinned width the web stacks Version, Status and Updated under the name (#653).
+        let stacked = table_w > 0. && table_w < PINNED;
+        let mut hidden: Vec<&str> = Vec::new();
+        if stacked {
+            hidden.extend(["version", "status", "updated"]);
+            hidden.extend(DROP_ORDER);
+        } else if table_w > 0. {
+            let mut total = NAME_MIN + COLS.iter().map(|c| c.2).sum::<f32>();
+            for key in DROP_ORDER {
+                if total <= table_w {
+                    break;
+                }
+                hidden.push(key);
+                total -= COLS.iter().find(|c| c.0 == key).map_or(0., |c| c.2);
+            }
+        }
+        let shown = |key: &str| !hidden.contains(&key);
         let cell = |w: f32, right: bool| {
             h_flex()
                 .w(px(w))
@@ -504,10 +533,11 @@ impl RequaraApp {
             .text_size(fs_sm())
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(pl.mute)
-            .child(div().flex_1().min_w(px(220.)).px(px(12.)).child("API"))
+            .child(div().flex_1().min_w(px(NAME_MIN)).px(px(12.)).child("API"))
             .children(
                 COLS.iter()
-                    .map(|&(label, w, right)| cell(w, right).child(label)),
+                    .filter(|c| shown(c.0))
+                    .map(|&(_, label, w, right)| cell(w, right).child(label)),
             );
 
         let body: AnyElement = match &p.apis {
@@ -552,6 +582,14 @@ impl RequaraApp {
                             if let Some(f) = status.get_mut(0..1) {
                                 f.make_ascii_uppercase();
                             }
+                            let meta = h_flex()
+                                .gap_2()
+                                .text_sm()
+                                .text_color(pl.mute)
+                                .child(div().font_family(MONO).child(a.version.clone()))
+                                .child(dot(status_color, 6.))
+                                .child(div().text_color(status_text).child(status.clone()))
+                                .child(time::ago(&a.updated_at));
                             let hover = pl.hover;
                             h_flex()
                                 .id(SharedString::from(format!("api-{}", a.id)))
@@ -565,9 +603,10 @@ impl RequaraApp {
                                 .child(
                                     v_flex()
                                         .flex_1()
-                                        .min_w(px(220.))
+                                        .min_w(px(NAME_MIN))
                                         .px(px(12.))
                                         .overflow_hidden()
+                                        .when(stacked, |d| d.child(meta))
                                         .child(
                                             // The label goes to its own line when it
                                             // doesn't fit, like the web's wrapping text.
@@ -603,48 +642,64 @@ impl RequaraApp {
                                                 .child(a.description.clone()),
                                         ),
                                 )
-                                .child(
-                                    cell(96., false)
-                                        .text_sm()
-                                        .font_family(MONO)
-                                        .text_color(pl.mute)
-                                        .child(a.version.clone()),
-                                )
-                                .child(
-                                    cell(124., false)
-                                        .gap_2()
-                                        .text_sm()
-                                        .child(dot(status_color, 6.))
-                                        .child(div().text_color(status_text).child(status)),
-                                )
-                                .child(num(96.).child(a.endpoints.to_string()))
-                                .child(if a.calls_24h > 0 {
-                                    num(128.).child(time::compact(a.calls_24h))
-                                } else {
-                                    num(128.).child(dash())
+                                .when(shown("version"), |d| {
+                                    d.child(
+                                        cell(96., false)
+                                            .text_sm()
+                                            .font_family(MONO)
+                                            .text_color(pl.mute)
+                                            .child(a.version.clone()),
+                                    )
                                 })
-                                .child(match a.p95_ms {
-                                    Some(ms) => num(108.).child(format!("{} ms", ms.round())),
-                                    None => num(108.).child(dash()),
+                                .when(shown("status"), |d| {
+                                    d.child(
+                                        cell(120., false)
+                                            .gap_2()
+                                            .text_sm()
+                                            .child(dot(status_color, 6.))
+                                            .child(div().text_color(status_text).child(status)),
+                                    )
                                 })
-                                .child(match a.error_rate.filter(|_| a.calls_24h > 0) {
-                                    Some(rate) => num(96.)
-                                        .when(rate > 0.01, |d| d.text_color(pl.err))
-                                        .child(format!("{:.2}%", rate * 100.)),
-                                    None => num(96.).child(dash()),
+                                .when(shown("endpoints"), |d| {
+                                    d.child(num(96.).child(a.endpoints.to_string()))
                                 })
-                                .child(
-                                    cell(124., false)
-                                        .text_sm()
-                                        .text_color(pl.mute)
-                                        .child(div().truncate().child(a.owner.clone())),
-                                )
-                                .child(
-                                    cell(160., false)
-                                        .text_sm()
-                                        .text_color(pl.mute)
-                                        .child(time::ago(&a.updated_at)),
-                                )
+                                .when(shown("requests"), |d| {
+                                    d.child(if a.calls_24h > 0 {
+                                        num(128.).child(time::compact(a.calls_24h))
+                                    } else {
+                                        num(128.).child(dash())
+                                    })
+                                })
+                                .when(shown("p95"), |d| {
+                                    d.child(match a.p95_ms {
+                                        Some(ms) => num(108.).child(format!("{} ms", ms.round())),
+                                        None => num(108.).child(dash()),
+                                    })
+                                })
+                                .when(shown("errors"), |d| {
+                                    d.child(match a.error_rate.filter(|_| a.calls_24h > 0) {
+                                        Some(rate) => num(96.)
+                                            .when(rate > 0.01, |d| d.text_color(pl.err))
+                                            .child(format!("{:.2}%", rate * 100.)),
+                                        None => num(96.).child(dash()),
+                                    })
+                                })
+                                .when(shown("owner"), |d| {
+                                    d.child(
+                                        cell(136., false)
+                                            .text_sm()
+                                            .text_color(pl.mute)
+                                            .child(div().truncate().child(a.owner.clone())),
+                                    )
+                                })
+                                .when(shown("updated"), |d| {
+                                    d.child(
+                                        cell(136., false)
+                                            .text_sm()
+                                            .text_color(pl.mute)
+                                            .child(time::ago(&a.updated_at)),
+                                    )
+                                })
                                 // The API opens in Design, as in the web app.
                                 .on_click(cx.listener(move |this, _, _, cx| {
                                     this.open_view(View::Design, cx);
@@ -694,13 +749,13 @@ impl RequaraApp {
                             .child(skel(relative(0.7).into())),
                     )
                     .child(bar(96., false, relative(0.6).into()))
-                    .child(bar(124., false, relative(0.6).into()))
+                    .child(bar(120., false, relative(0.6).into()))
                     .child(bar(96., true, px(24.).into()))
                     .child(bar(128., true, px(48.).into()))
-                    .child(bar(108., true, px(40.).into()))
                     .child(bar(96., true, px(40.).into()))
-                    .child(bar(124., false, relative(0.7).into()))
-                    .child(bar(160., false, relative(0.6).into()))
+                    .child(bar(96., true, px(40.).into()))
+                    .child(bar(136., false, relative(0.7).into()))
+                    .child(bar(136., false, relative(0.6).into()))
                     .into_any_element()
             }
         };
@@ -771,7 +826,13 @@ impl RequaraApp {
                     .child(filters)
                     .child(sorts),
             )
-            .child(v_flex().child(header).child(body))
+            .child(
+                v_flex()
+                    .relative()
+                    .child(mark_spot(&p.api_table))
+                    .child(header)
+                    .child(body),
+            )
             .into_any_element()
     }
 
