@@ -355,6 +355,20 @@ mod tests {
         assert_eq!(s.server_url, None);
     }
 
+    /// A server saved by an earlier build, in the spelling it was saved with,
+    /// loads unchanged: the session is looked up under that same string, so a
+    /// newer normaliser never signs an existing user out (#765).
+    #[test]
+    fn a_saved_server_loads_in_the_spelling_it_was_saved_with() {
+        let (_dir, path) = file();
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, br#"{"server_url":"https://Req.Example.com:443"}"#).unwrap();
+        assert_eq!(
+            Settings::load_from(&path).server_url.as_deref(),
+            Some("https://Req.Example.com:443")
+        );
+    }
+
     #[test]
     fn a_corrupt_file_gives_the_defaults_without_panicking() {
         let (_dir, path) = file();
