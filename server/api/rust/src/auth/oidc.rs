@@ -12,7 +12,7 @@ use std::{
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use openidconnect::{
-    ClientId, IdTokenVerifier, IssuerUrl, JsonWebKeySetUrl, Nonce,
+    ClientId, IdTokenVerifier, IssuerUrl, JsonWebKey, JsonWebKeySetUrl, Nonce,
     core::{CoreIdToken, CoreJsonWebKey, CoreJsonWebKeySet},
 };
 use serde_json::{Map, Value};
@@ -30,6 +30,8 @@ struct Discovered {
     token_endpoint: String,
     userinfo_endpoint: Option<String>,
     end_session: String,
+    jwks_uri: String,
+    kids: Vec<String>,
     verifier: IdTokenVerifier<'static, CoreJsonWebKey>,
 }
 
@@ -173,10 +175,34 @@ impl OidcProvider {
                 .unwrap_or_default()
                 .to_string()
         };
-        let jwks_uri = JsonWebKeySetUrl::new(text("jwks_uri")).map_err(|e| e.to_string())?;
-        let jwks: CoreJsonWebKeySet = CoreJsonWebKeySet::fetch_async(&jwks_uri, &self.http)
+        let jwks_uri = text("jwks_uri");
+        let (verifier, kids) = self.verifier(&jwks_uri).await?;
+        let userinfo = text("userinfo_endpoint");
+        Ok(Discovered {
+            auth_endpoint: text("authorization_endpoint"),
+            token_endpoint: text("token_endpoint"),
+            userinfo_endpoint: (!userinfo.is_empty()).then_some(userinfo),
+            end_session: text("end_session_endpoint"),
+            jwks_uri,
+            kids,
+            verifier,
+        })
+    }
+
+    /// The ID token verifier for the keys at jwks_uri, and the key ids they hold.
+    async fn verifier(
+        &self,
+        jwks_uri: &str,
+    ) -> Result<(IdTokenVerifier<'static, CoreJsonWebKey>, Vec<String>), String> {
+        let uri = JsonWebKeySetUrl::new(jwks_uri.to_string()).map_err(|e| e.to_string())?;
+        let jwks: CoreJsonWebKeySet = CoreJsonWebKeySet::fetch_async(&uri, &self.http)
             .await
             .map_err(|e| e.to_string())?;
+        let kids = jwks
+            .keys()
+            .iter()
+            .filter_map(|k| k.key_id().map(|id| id.as_str().to_string()))
+            .collect();
         let issuer_url = IssuerUrl::new(self.cfg.issuer.clone()).map_err(|e| e.to_string())?;
         let verifier = IdTokenVerifier::new_public_client(
             ClientId::new(self.cfg.client_id.clone()),
@@ -184,14 +210,26 @@ impl OidcProvider {
             jwks,
         )
         .require_issuer_match(!self.cfg.skip_issuer_check);
-        let userinfo = text("userinfo_endpoint");
-        Ok(Discovered {
-            auth_endpoint: text("authorization_endpoint"),
-            token_endpoint: text("token_endpoint"),
-            userinfo_endpoint: (!userinfo.is_empty()).then_some(userinfo),
-            end_session: text("end_session_endpoint"),
+        Ok((verifier, kids))
+    }
+
+    /// Fetches the keys again (a token signed with a key the cache lacks: a
+    /// rotation), as go-oidc's remote key set does.
+    async fn refresh_keys(&self, d: &Discovered) -> Result<Arc<Discovered>, String> {
+        let (verifier, kids) = self.verifier(&d.jwks_uri).await?;
+        let fresh = Arc::new(Discovered {
+            auth_endpoint: d.auth_endpoint.clone(),
+            token_endpoint: d.token_endpoint.clone(),
+            userinfo_endpoint: d.userinfo_endpoint.clone(),
+            end_session: d.end_session.clone(),
+            jwks_uri: d.jwks_uri.clone(),
+            kids,
             verifier,
-        })
+        });
+        if let Ok(mut g) = self.discovered.write() {
+            *g = Some(fresh.clone());
+        }
+        Ok(fresh)
     }
 
     /// The authorize URL the browser is sent to (PKCE, the nonce, a login hint).
@@ -245,6 +283,13 @@ impl OidcProvider {
             .filter(|s| !s.is_empty())
             .ok_or_else(|| format!("{name} sent no id_token"))?;
 
+        let mut d = d;
+        if let Some(kid) = token_kid(&raw)
+            && !d.kids.contains(&kid)
+            && let Ok(fresh) = self.refresh_keys(&d).await
+        {
+            d = fresh;
+        }
         let id = CoreIdToken::from_str(&raw).map_err(|e| format!("verify {name} id_token: {e}"))?;
         // The signature, audience, expiry and issuer are checked here; the nonce
         // is compared below, with the Go server's message.
@@ -318,6 +363,14 @@ impl OidcProvider {
         }
         format!("{end}?{}", query::encode(&v))
     }
+}
+
+/// The key id in a compact JWT's header, if it has one.
+fn token_kid(raw: &str) -> Option<String> {
+    let head = raw.split('.').next()?;
+    let bytes = URL_SAFE_NO_PAD.decode(head).ok()?;
+    let v: Value = serde_json::from_slice(&bytes).ok()?;
+    v.get("kid")?.as_str().map(str::to_string)
 }
 
 /// The claims of a compact JWT's payload (already verified by the caller).

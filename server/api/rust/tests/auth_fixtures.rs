@@ -316,6 +316,9 @@ mod oidc {
         jwks: Arc<Value>,
         id_token: Option<String>,
         userinfo: Option<Value>,
+        /// Answer the first JWKS request with no keys (a key the cache lacks).
+        empty_first_jwks: bool,
+        jwks_calls: Arc<std::sync::atomic::AtomicUsize>,
     }
 
     /// The fake identity provider: discovery (issuer https://idp.test, the other
@@ -353,7 +356,16 @@ mod oidc {
                         }
                         json_body(res)
                     }
-                    "/jwks" => json_body((*f.jwks).clone()),
+                    "/jwks" => {
+                        let n = f
+                            .jwks_calls
+                            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        if f.empty_first_jwks && n == 0 {
+                            json_body(json!({"keys": []}))
+                        } else {
+                            json_body((*f.jwks).clone())
+                        }
+                    }
                     "/userinfo" => match &f.userinfo {
                         Some(v) => json_body(v.clone()),
                         None => StatusCode::NOT_FOUND.into_response(),
@@ -400,6 +412,8 @@ mod oidc {
                 jwks: jwks.clone(),
                 id_token: c.id_token.clone(),
                 userinfo: c.userinfo.clone().map(Value::Object),
+                empty_first_jwks: false,
+                jwks_calls: Default::default(),
             })
             .await;
             let p = provider(&base, c);
@@ -428,6 +442,8 @@ mod oidc {
             jwks,
             id_token: None,
             userinfo: None,
+            empty_first_jwks: false,
+            jwks_calls: Default::default(),
         })
         .await;
         let default_case = Case {
@@ -477,5 +493,38 @@ mod oidc {
             };
             assert_eq!(p.logout_url(&c.id_token, &c.return_to), c.url, "{}", c.name);
         }
+    }
+
+    /// The provider's keys change: the first key set has no key for the token's
+    /// kid, so the sign-in fetches the keys again and accepts the token.
+    #[tokio::test]
+    async fn oidc_refetches_keys_for_an_unknown_kid() {
+        let file: File = serde_json::from_str(&fixture("oidc.json")).unwrap();
+        let case = file
+            .cases
+            .iter()
+            .find(|c| c.name == "ID token and userinfo map to the claims")
+            .unwrap();
+        let calls: Arc<std::sync::atomic::AtomicUsize> = Default::default();
+        let base = fake_oidc(Fake {
+            jwks: Arc::new(file.jwks.clone()),
+            id_token: case.id_token.clone(),
+            userinfo: None,
+            empty_first_jwks: true,
+            jwks_calls: calls.clone(),
+        })
+        .await;
+        let p = provider(&base, case);
+        let st = LoginState {
+            state: "st".into(),
+            nonce: "nonce-1".into(),
+            verifier: "v".repeat(43),
+        };
+        let (cl, _) = p
+            .exchange("the-code", &st)
+            .await
+            .expect("the token is accepted after the refetch");
+        assert_eq!(cl.subject, "u1");
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     }
 }
