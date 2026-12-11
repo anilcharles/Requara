@@ -120,6 +120,8 @@ backup keys for `s3` and `sftp`.
 - `REQUARA_BACKUP_METHOD=s3` and `sftp` are refused by the Rust server.
 - Listening: `:8080` binds IPv4 (`0.0.0.0`) only, not IPv6 as Go does.
 - OpenBao tokens are not renewed: the server reads its secrets once at start-up.
-- The database setting must be a `postgres://` URL. Go's pgx also reads a libpq `key=value`
-  string; the Rust server refuses one at start-up with a message saying so.
+- The database setting may be a `postgres://` URL or a libpq `key=value` string, as with Go's pgx.
+  The `key=value` form is turned into a URL at start-up; it takes `host` (one host, or a socket
+  directory), `port`, `user`, `password`, `dbname`, `sslmode`, `sslrootcert`, `sslcert`, `sslkey`,
+  `application_name`, `options` and `hostaddr`. Other keys, and several hosts, are refused.
 - Routes follow chi, not axum, for methods: `HEAD` on a GET route is chi's 405 (`Allow: GET`).

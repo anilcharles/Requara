@@ -280,3 +280,22 @@ async fn the_version_table_is_found_on_the_search_path_not_only_in_public() {
     assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6]);
     drop_db(&name).await;
 }
+
+#[tokio::test]
+async fn a_key_value_database_setting_starts_like_a_url() {
+    let Some((url, name)) = fresh_db("dsn").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    let u = url::Url::parse(&url).unwrap();
+    let dsn = format!(
+        "host={} port={} user={} password='{}' dbname={name}",
+        u.host_str().unwrap(),
+        u.port().unwrap_or(5432),
+        u.username(),
+        u.password().unwrap_or_default()
+    );
+    db::start(&dsn, None).await.unwrap().close().await;
+    assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6]);
+    drop_db(&name).await;
+}
