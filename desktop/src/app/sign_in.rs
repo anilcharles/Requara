@@ -109,6 +109,9 @@ impl RequaraApp {
         if !std::mem::take(&mut self.sign_in_focus_due) {
             return;
         }
+        // Every opening starts with an empty address, whatever was typed before (#765).
+        self.server_input
+            .update(cx, |s, cx| s.set_value("", window, cx));
         #[cfg(feature = "screenshot")]
         {
             // A shot can put the focus on Close (0) or Continue (2), then
