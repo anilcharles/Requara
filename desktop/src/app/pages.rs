@@ -36,6 +36,33 @@ struct VarRow {
     enabled: bool,
 }
 
+/// Which History filter's menu is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum HistoryMenu {
+    Method,
+    Status,
+    Env,
+}
+
+/// Whether a History row passes the three filters (`None` is "All").
+/// A status filter is "2xx" to "5xx", or "error" for a send that failed.
+fn history_matches(
+    h: &HistoryItem,
+    method: Option<&str>,
+    status: Option<&str>,
+    env: Option<&str>,
+) -> bool {
+    method.is_none_or(|m| h.method.eq_ignore_ascii_case(m))
+        && status.is_none_or(|s| match s {
+            "error" => h.status == 0,
+            class => class
+                .strip_suffix("xx")
+                .and_then(|d| d.parse::<i64>().ok())
+                .is_some_and(|d| h.status / 100 == d),
+        })
+        && env.is_none_or(|e| h.env_name == e)
+}
+
 pub(super) struct Pages {
     // APIs
     apis: Load<ApiList>,
@@ -52,6 +79,11 @@ pub(super) struct Pages {
     history_request: Option<String>,
     history_tab: RespTab,
     confirm_clear: bool,
+    /// The three filters: None is "All".
+    history_method: Option<String>,
+    history_status: Option<String>,
+    history_env: Option<String>,
+    history_menu: Option<HistoryMenu>,
 
     // Environments
     env_selected: Option<String>,
@@ -90,6 +122,10 @@ impl Pages {
             history_request: None,
             history_tab: RespTab::Body,
             confirm_clear: false,
+            history_method: None,
+            history_status: None,
+            history_env: None,
+            history_menu: None,
             env_selected: None,
             env_vars: Load::Idle,
             env_rows: None,
@@ -658,6 +694,9 @@ impl RequaraApp {
     }
 
     pub(super) fn render_history(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let method_select = self.history_select(HistoryMenu::Method, cx);
+        let status_select = self.history_select(HistoryMenu::Status, cx);
+        let env_select = self.history_select(HistoryMenu::Env, cx);
         let t = cx.theme();
         let (muted, border) = (t.muted_foreground, t.border);
         let p = &self.pages;
@@ -723,10 +762,16 @@ impl RequaraApp {
                 let shown: Vec<_> = items
                     .iter()
                     .filter(|h| {
-                        q.is_empty()
+                        (q.is_empty()
                             || format!("{} {} {}", h.url, h.status, h.method)
                                 .to_lowercase()
-                                .contains(&q)
+                                .contains(&q))
+                            && history_matches(
+                                h,
+                                p.history_method.as_deref(),
+                                p.history_status.as_deref(),
+                                p.history_env.as_deref(),
+                            )
                     })
                     .collect();
                 if shown.is_empty() {
@@ -796,11 +841,33 @@ impl RequaraApp {
                                 .child(div().w(px(110.)).flex_none().child(if h.status > 0 {
                                     status_tag(h.status, "").into_any_element()
                                 } else {
-                                    div()
+                                    // The error text shows on hover, as the web's tooltip does.
+                                    h_flex()
+                                        .id(SharedString::from(format!("h-err-{}", h.id)))
+                                        .gap(px(6.))
                                         .text_sm()
                                         .text_color(t.danger)
-                                        .truncate()
-                                        .child(h.error.clone())
+                                        .child(
+                                            div()
+                                                .flex_none()
+                                                .size(px(7.))
+                                                .rounded_full()
+                                                .bg(t.danger),
+                                        )
+                                        .child("Failed")
+                                        .tooltip({
+                                            let tip = if h.error.is_empty() {
+                                                "Failed".to_string()
+                                            } else {
+                                                h.error.clone()
+                                            };
+                                            move |window, cx| {
+                                                gpui_kit::component::tooltip::Tooltip::new(
+                                                    tip.clone(),
+                                                )
+                                                .build(window, cx)
+                                            }
+                                        })
                                         .into_any_element()
                                 }))
                                 .child(
@@ -853,30 +920,41 @@ impl RequaraApp {
                 page_header(
                     "History",
                     if self.client.is_none() {
-                        "Requests you sent from this computer. Secrets are redacted."
+                        "Requests you sent from this computer. Variables marked Secret and auth credentials are redacted before they're stored. Secrets typed straight into headers, the query or the body are not, and neither are short values."
                     } else {
-                        "Requests you sent from this workspace. Secrets are redacted before they're stored."
+                        "Requests you sent from this workspace. Variables marked Secret and auth credentials are redacted before they're stored. Secrets typed straight into headers, the query or the body are not, and neither are short values."
                     },
                     muted,
                 )
                 .child(clear),
             )
-            .child(div().w(px(320.)).child(Input::new(&p.history_search)))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(div().w(px(320.)).child(Input::new(&p.history_search)))
+                    .child(method_select)
+                    .child(status_select)
+                    .child(env_select),
+            )
             .child(list);
 
         // The response of the selected entry, in a panel on the right.
         let detail = p.history_open.as_ref().map(|(_, method, url)| {
             let request = p.history_request.clone();
             v_flex()
-                .w(px(560.))
-                .h_full()
-                .flex_none()
+                .absolute()
+                .top_0()
+                .bottom_0()
+                .right_0()
+                .w(px(720.))
+                .shadow_lg()
                 .border_l_1()
                 .border_color(border)
                 .bg(t.background)
                 .child(
                     h_flex()
-                        .h(px(56.))
+                        .min_h(px(56.))
                         .flex_none()
                         .px_6()
                         .gap_3()
@@ -887,7 +965,6 @@ impl RequaraApp {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
                                 .font_family(MONO)
                                 .text_sm()
                                 .child(url.clone()),
@@ -937,10 +1014,134 @@ impl RequaraApp {
                 ))
         });
 
-        h_flex()
+        div()
+            .relative()
             .size_full()
-            .child(main)
+            .child(h_flex().size_full().child(main))
             .children(detail)
+            .into_any_element()
+    }
+
+    /// One History filter: the web's borderless Select with its menu.
+    fn history_select(&self, kind: HistoryMenu, cx: &mut Context<Self>) -> AnyElement {
+        let p = &self.pages;
+        let pal = pal(cx);
+        let envs: Vec<String> = self
+            .envs
+            .ready()
+            .map(|e| {
+                e.items
+                    .iter()
+                    .filter(|e| !e.is_global)
+                    .map(|e| e.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        // (label, value): a None value is the "All" row.
+        let (current, width, options): (String, f32, Vec<(String, Option<String>)>) = match kind {
+            HistoryMenu::Method => (
+                p.history_method
+                    .clone()
+                    .unwrap_or_else(|| "All methods".into()),
+                140.,
+                std::iter::once(("All methods".to_string(), None))
+                    .chain(
+                        ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+                            .into_iter()
+                            .map(|m| (m.to_string(), Some(m.to_string()))),
+                    )
+                    .collect(),
+            ),
+            HistoryMenu::Status => (
+                match p.history_status.as_deref() {
+                    None => "All statuses".into(),
+                    Some("error") => "Failed to send".into(),
+                    Some(s) => s.to_string(),
+                },
+                140.,
+                std::iter::once(("All statuses".to_string(), None))
+                    .chain(
+                        ["2xx", "3xx", "4xx", "5xx"]
+                            .into_iter()
+                            .map(|c| (c.to_string(), Some(c.to_string()))),
+                    )
+                    .chain(std::iter::once((
+                        "Failed to send".to_string(),
+                        Some("error".to_string()),
+                    )))
+                    .collect(),
+            ),
+            HistoryMenu::Env => (
+                p.history_env
+                    .clone()
+                    .unwrap_or_else(|| "All environments".into()),
+                160.,
+                std::iter::once(("All environments".to_string(), None))
+                    .chain(envs.into_iter().map(|n| (n.clone(), Some(n))))
+                    .collect(),
+            ),
+        };
+        let open = p.history_menu == Some(kind);
+        let (id, selected) = match kind {
+            HistoryMenu::Method => ("hf-method", p.history_method.clone()),
+            HistoryMenu::Status => ("hf-status", p.history_status.clone()),
+            HistoryMenu::Env => ("hf-env", p.history_env.clone()),
+        };
+        let trigger = h_flex()
+            .id(id)
+            .w(px(width))
+            .h(px(32.))
+            .px(px(11.))
+            .gap(px(8.))
+            .rounded(px(8.))
+            .border_1()
+            .border_color(pal.line2)
+            .text_sm()
+            .text_color(pal.text)
+            .hover(|d| d.bg(pal.hover))
+            .child(div().flex_1().min_w_0().truncate().child(current))
+            .child(icon(IconName::ChevronDown, 12., pal.mute))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.pages.history_menu = if open { None } else { Some(kind) };
+                cx.notify();
+            }));
+        div()
+            .relative()
+            .flex_none()
+            .child(trigger)
+            .when(open, |d| {
+                d.child(
+                    menu(&pal)
+                        .top(px(36.))
+                        .left_0()
+                        .min_w(px(width))
+                        .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                            this.pages.history_menu = None;
+                            cx.notify();
+                        }))
+                        .children(options.into_iter().map(|(label, value)| {
+                            let chosen = value == selected;
+                            let item_id = format!("{id}-{label}");
+                            menu_item(SharedString::from(item_id), &pal)
+                                .justify_between()
+                                .child(div().truncate().child(label))
+                                .when(chosen, |d| d.child(icon(IconName::Check, 14., pal.accent)))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    match kind {
+                                        HistoryMenu::Method => {
+                                            this.pages.history_method = value.clone()
+                                        }
+                                        HistoryMenu::Status => {
+                                            this.pages.history_status = value.clone()
+                                        }
+                                        HistoryMenu::Env => this.pages.history_env = value.clone(),
+                                    }
+                                    this.pages.history_menu = None;
+                                    cx.notify();
+                                }))
+                        })),
+                )
+            })
             .into_any_element()
     }
 
@@ -1815,5 +2016,78 @@ mod tests {
             app.env_saved("e2", Err("boom".into()));
             assert_eq!(app.pages.env_notice.as_deref(), Some("Couldn't save: boom"));
         });
+    }
+}
+
+#[cfg(test)]
+mod history_filter_tests {
+    use super::history_matches;
+    use crate::api::HistoryItem;
+
+    fn item(method: &str, status: i64, env: &str) -> HistoryItem {
+        HistoryItem {
+            id: "h".into(),
+            method: method.into(),
+            url: "https://example.test".into(),
+            status,
+            env_name: env.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn no_filter_keeps_every_row() {
+        assert!(history_matches(&item("GET", 200, ""), None, None, None));
+        assert!(history_matches(&item("GET", 0, "QA"), None, None, None));
+    }
+
+    #[test]
+    fn method_and_environment_must_match_exactly() {
+        let h = item("POST", 201, "QA");
+        assert!(history_matches(&h, Some("POST"), None, None));
+        assert!(!history_matches(&h, Some("GET"), None, None));
+        assert!(history_matches(&h, None, None, Some("QA")));
+        assert!(!history_matches(&h, None, None, Some("Prod")));
+    }
+
+    #[test]
+    fn status_classes_and_failed_sends() {
+        assert!(history_matches(
+            &item("GET", 404, ""),
+            None,
+            Some("4xx"),
+            None
+        ));
+        assert!(!history_matches(
+            &item("GET", 404, ""),
+            None,
+            Some("5xx"),
+            None
+        ));
+        assert!(!history_matches(
+            &item("GET", 0, ""),
+            None,
+            Some("2xx"),
+            None
+        ));
+        assert!(history_matches(
+            &item("GET", 0, ""),
+            None,
+            Some("error"),
+            None
+        ));
+        assert!(!history_matches(
+            &item("GET", 500, ""),
+            None,
+            Some("error"),
+            None
+        ));
+    }
+
+    #[test]
+    fn filters_combine() {
+        let h = item("GET", 500, "QA");
+        assert!(history_matches(&h, Some("GET"), Some("5xx"), Some("QA")));
+        assert!(!history_matches(&h, Some("GET"), Some("2xx"), Some("QA")));
     }
 }
