@@ -5612,7 +5612,6 @@ impl RequaraApp {
                     .flex_grow(1.)
                     .flex_shrink_0()
                     .justify_end()
-                    .pl(px(8.))
                     .child(meta),
             );
 
