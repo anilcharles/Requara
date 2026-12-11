@@ -12,7 +12,11 @@ fn fixture(name: &str) -> String {
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
     // oidc.json is stored with "~" for "." (the Go writer does this), so that
     // secret scanners do not read its signed tokens as JWTs.
-    if name == "oidc.json" { text.replace('~', ".") } else { text }
+    if name == "oidc.json" {
+        text.replace('~', ".")
+    } else {
+        text
+    }
 }
 
 #[derive(Deserialize)]
