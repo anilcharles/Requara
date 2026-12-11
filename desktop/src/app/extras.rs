@@ -146,7 +146,7 @@ pub(super) struct Extras {
 }
 
 impl Extras {
-    /// Closes the forms drawn over the dialogs (Return to stable holds the window).
+    /// Closes the forms drawn over the dialogs (the stranded-data dialog holds the window).
     pub(super) fn drop_overlays(&mut self) {
         self.new_ws = None;
         self.naming_example = None;
@@ -365,7 +365,7 @@ impl RequaraApp {
     // ----- dialogs -----
 
     pub(super) fn open_dialog(&mut self, d: Dialog, window: &mut Window, cx: &mut Context<Self>) {
-        // Return to stable holds the window while it runs or the data is aside.
+        // The stranded-data dialog holds the window until Requara quits.
         if updater::Back::holds(&self.updater.back) {
             return;
         }
@@ -389,19 +389,24 @@ impl RequaraApp {
             | Dialog::Example(_)
             | Dialog::Import
             | Dialog::Update
-            | Dialog::Return => {}
-            Dialog::Preferences => self.find_stable(cx),
+            | Dialog::Return
+            | Dialog::NewMock
+            | Dialog::MockSettings(_)
+            | Dialog::DeleteMock(_) => {}
+            Dialog::Preferences => {}
         }
         self.dialog = Some(d);
         cx.notify();
     }
 
     pub(super) fn close_dialog(&mut self, cx: &mut Context<Self>) {
+        self.pages.mock_form = None;
+        self.pages.mock_error = None;
         // An update being installed keeps its dialog until it is done.
         if self.update_dialog_locked() {
             return;
         }
-        // Return to stable goes back to Settings, and can't be left while it runs.
+        // The stranded-data dialog can't be left until Requara quits.
         if self.dialog == Some(Dialog::Return) {
             if !updater::Back::holds(&self.updater.back) {
                 self.updater.back = None;
@@ -451,6 +456,8 @@ impl RequaraApp {
                 Dialog::Update => (120., self.render_update_dialog(&p, window, cx)),
                 Dialog::Preferences => (90., self.render_preferences(&p, cx)),
                 Dialog::Return => (140., self.render_return(&p, window, cx)),
+                Dialog::NewMock | Dialog::MockSettings(_) => (90., self.render_mock_form(&p, cx)),
+                Dialog::DeleteMock(id) => (70., self.render_mock_delete(&id, &p, cx)),
             }
         };
         // Every dialog dims per theme, as the web's ui.css: black at 55% dark, 25% light.
