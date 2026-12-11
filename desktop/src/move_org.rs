@@ -263,6 +263,23 @@ mod live {
         (ws, c)
     }
 
+    /// Deletes the test collection on the server, and the temp folder, when the
+    /// test ends: also when an assertion fails part-way.
+    struct Cleanup {
+        client: Client,
+        server_id: Option<String>,
+        dir: std::path::PathBuf,
+    }
+
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            if let Some(id) = self.server_id.take() {
+                let _ = self.client.delete_collection(&id);
+            }
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
     #[test]
     #[ignore]
     fn a_live_move_moves_the_collection_and_the_secret_and_a_bad_address_changes_nothing() {
@@ -281,9 +298,15 @@ mod live {
 
         // 2. The real move: the organization takes the collection, the local
         // copy goes (saved to a temp folder only).
-        let server_id = send(&client, &postman).expect("the move to the dev server");
         let dir = std::env::temp_dir().join(format!("requara-live-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
+        let mut cleanup = Cleanup {
+            client: client.clone(),
+            server_id: None,
+            dir: dir.clone(),
+        };
+        let server_id = send(&client, &postman).expect("the move to the dev server");
+        cleanup.server_id = Some(server_id.clone());
         ws.remove_part(&c, &["live-r1".to_string()], &[]);
         ws.save_to(&dir).unwrap();
         assert!(ws.collections.is_empty(), "the local copy is gone");
@@ -301,10 +324,7 @@ mod live {
             "the secret value arrived (or the export redacts it: see the PR)"
         );
 
-        // 4. Remove the test collection on the server again.
-        client
-            .delete_collection(&server_id)
-            .expect("delete the test collection");
-        let _ = std::fs::remove_dir_all(&dir);
+        // 4. The test collection is removed by `cleanup` when the test ends.
+        drop(cleanup);
     }
 }

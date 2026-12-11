@@ -31,6 +31,8 @@ pub(super) struct MoveItem {
 /// The move dialog's state.
 #[derive(Clone, Debug)]
 pub(super) struct MoveOrg {
+    /// The header's Close, which takes the focus (Tab) and works with Enter or Space.
+    pub(super) close: FocusHandle,
     pub(super) collection: String,
     pub(super) name: String,
     pub(super) org: String,
@@ -106,7 +108,9 @@ impl RequaraApp {
             .collect();
         self.transfer.menu = None;
         self.menu = None;
+        let close = cx.focus_handle().tab_stop(true);
         self.move_org = Some(MoveOrg {
+            close,
             collection: collection.to_string(),
             name: c.name.clone(),
             org,
@@ -286,14 +290,24 @@ impl RequaraApp {
                         .font_weight(FontWeight::BOLD)
                         .child(title),
                 )
-                .child(
-                    btn("move-org-close", Btn::Ghost, false, p)
+                .child({
+                    let close = btn("move-org-close", Btn::Ghost, false, p)
                         .child("Close")
-                        .when(moving, |d| d.opacity(DISABLED).cursor_default())
-                        .when(!moving, |d| {
-                            d.on_click(cx.listener(|this, _, _, cx| this.cancel_move_org(cx)))
-                        }),
-                ),
+                        .when(moving, |d| d.opacity(DISABLED).cursor_default());
+                    if moving {
+                        close.into_any_element()
+                    } else {
+                        focus_ring(close.role(Role::Button), &state.close, p.popover)
+                            .on_click(cx.listener(|this, _, _, cx| this.cancel_move_org(cx)))
+                            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                                if switch_key(e.keystroke.key.as_str()) {
+                                    cx.stop_propagation();
+                                    this.cancel_move_org(cx);
+                                }
+                            }))
+                            .into_any_element()
+                    }
+                }),
         );
         match &state.step {
             MoveStep::Confirm => {
