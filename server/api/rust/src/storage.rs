@@ -1,6 +1,7 @@
 //! S3-compatible object storage (internal/storage/s3.go): large response bodies are kept
 //! here (SeaweedFS locally) so the Postgres rows stay small. Requests are signed with SigV4
-//! (headers, path-style addressing) as the Go client signs them.
+//! (headers, path-style addressing) as the Go client signs them. As minio-go does, the bucket's
+//! region is looked up first and used for signing; the signed URL and Host are the ones sent.
 
 use std::time::SystemTime;
 
@@ -15,18 +16,18 @@ use aws_sigv4::{
 };
 use reqwest::{Method, StatusCode};
 
-const REGION: &str = "us-east-1";
+const DEFAULT_REGION: &str = "us-east-1";
 const SERVICE: &str = "s3";
 
 pub struct S3 {
     http: reqwest::Client,
     /// scheme://host:port, no trailing slash.
     base: String,
-    /// host:port, as it is signed.
-    host: String,
     bucket: String,
     access: String,
     secret: String,
+    /// The bucket's region, as minio-go finds it (GetBucketLocation).
+    region: String,
 }
 
 impl S3 {
@@ -49,19 +50,22 @@ impl S3 {
             .timeout(std::time::Duration::from_secs(60))
             .build()
             .context("http client")?;
-        let s = Self {
+        let mut s = Self {
             http,
             base,
-            host: endpoint.to_string(),
             bucket: bucket.to_string(),
             access: access.to_string(),
             secret: secret.to_string(),
+            region: DEFAULT_REGION.to_string(),
         };
-        let (status, body) = s.send(Method::HEAD, None, Vec::new(), None).await?;
+        // The location is asked in the default region, as minio-go does.
+        let (status, body) = s
+            .send(Method::GET, None, Some("location"), Vec::new(), None)
+            .await?;
         match status {
-            st if st.is_success() => {}
+            st if st.is_success() => s.region = location_region(&body),
             StatusCode::NOT_FOUND => {
-                let (st, body) = s.send(Method::PUT, None, Vec::new(), None).await?;
+                let (st, body) = s.send(Method::PUT, None, None, Vec::new(), None).await?;
                 if !st.is_success() {
                     bail!("make bucket {bucket}: {}", describe(st, &body));
                 }
@@ -72,8 +76,14 @@ impl S3 {
     }
 
     pub async fn put(&self, key: &str, body: &[u8], content_type: &str) -> Result<()> {
+        // minio-go sends application/octet-stream when no content type is given.
+        let ct = if content_type.is_empty() {
+            "application/octet-stream"
+        } else {
+            content_type
+        };
         let (st, resp) = self
-            .send(Method::PUT, Some(key), body.to_vec(), Some(content_type))
+            .send(Method::PUT, Some(key), None, body.to_vec(), Some(ct))
             .await?;
         if !st.is_success() {
             bail!("put {key}: {}", describe(st, &resp));
@@ -82,7 +92,9 @@ impl S3 {
     }
 
     pub async fn get(&self, key: &str) -> Result<Vec<u8>> {
-        let (st, body) = self.send(Method::GET, Some(key), Vec::new(), None).await?;
+        let (st, body) = self
+            .send(Method::GET, Some(key), None, Vec::new(), None)
+            .await?;
         if !st.is_success() {
             bail!("get {key}: {}", describe(st, &body));
         }
@@ -92,7 +104,7 @@ impl S3 {
     /// Deleting what is not there is not an error (S3 answers 204 either way).
     pub async fn delete(&self, key: &str) -> Result<()> {
         let (st, body) = self
-            .send(Method::DELETE, Some(key), Vec::new(), None)
+            .send(Method::DELETE, Some(key), None, Vec::new(), None)
             .await?;
         if !st.is_success() {
             bail!("delete {key}: {}", describe(st, &body));
@@ -100,34 +112,48 @@ impl S3 {
         Ok(())
     }
 
-    /// One signed request to the bucket, or to one of its objects.
+    /// One signed request to the bucket (or to one of its objects, with a query string).
+    /// The URL is parsed once: the signature covers that URL and that Host, and reqwest
+    /// sends exactly them.
     async fn send(
         &self,
         method: Method,
         key: Option<&str>,
+        query: Option<&str>,
         body: Vec<u8>,
         content_type: Option<&str>,
     ) -> Result<(StatusCode, Vec<u8>)> {
-        let path = match key {
-            Some(k) => format!("/{}/{}", self.bucket, encode_key(k)),
-            None => format!("/{}", self.bucket),
+        let mut raw = format!("{}/{}", self.base, self.bucket);
+        if let Some(k) = key {
+            check_key(k)?;
+            raw.push('/');
+            raw.push_str(&encode_key(k));
+        }
+        if let Some(q) = query {
+            raw.push('?');
+            raw.push_str(q);
+        }
+        let url = url::Url::parse(&raw).context("storage url")?;
+        let host = match (url.host_str(), url.port()) {
+            (Some(h), Some(p)) => format!("{h}:{p}"),
+            (Some(h), None) => h.to_string(),
+            (None, _) => bail!("storage endpoint has no host"),
         };
-        let url = format!("{}{path}", self.base);
 
         let identity = Credentials::new(&self.access, &self.secret, None, None, "requara").into();
         let mut settings = SigningSettings::default();
         settings.payload_checksum_kind = PayloadChecksumKind::XAmzSha256;
         settings.percent_encoding_mode = PercentEncodingMode::Single;
-        let params = V4Params::builder()
+        let params: aws_sigv4::http_request::SigningParams = V4Params::builder()
             .identity(&identity)
-            .region(REGION)
+            .region(&self.region)
             .name(SERVICE)
             .time(SystemTime::now())
             .settings(settings)
             .build()
             .context("signing parameters")?
             .into();
-        let headers = [("host", self.host.as_str())];
+        let headers = [("host", host.as_str())];
         let signable = SignableRequest::new(
             method.as_str(),
             url.as_str(),
@@ -137,7 +163,7 @@ impl S3 {
         .context("signable request")?;
         let (instructions, _) = sign(signable, &params).context("sign")?.into_parts();
 
-        let mut req = self.http.request(method, &url);
+        let mut req = self.http.request(method, url);
         for (name, value) in instructions.headers() {
             req = req.header(name, value);
         }
@@ -151,6 +177,24 @@ impl S3 {
     }
 }
 
+/// The region in a GetBucketLocation answer. An empty constraint is us-east-1; the legacy
+/// "EU" is eu-west-1, as minio-go maps it.
+fn location_region(body: &[u8]) -> String {
+    let text = String::from_utf8_lossy(body);
+    let region = match (
+        text.find("<LocationConstraint"),
+        text.find("</LocationConstraint>"),
+    ) {
+        (Some(a), Some(b)) if a < b => text[a..b].rsplit('>').next().unwrap_or_default().trim(),
+        _ => "",
+    };
+    match region {
+        "" => DEFAULT_REGION.to_string(),
+        "EU" => "eu-west-1".to_string(),
+        other => other.to_string(),
+    }
+}
+
 /// An S3 error for a log or an error text: the status and the error code from the XML body.
 fn describe(status: StatusCode, body: &[u8]) -> String {
     let text = String::from_utf8_lossy(body);
@@ -158,6 +202,15 @@ fn describe(status: StatusCode, body: &[u8]) -> String {
         (Some(a), Some(b)) if a < b => format!("{status} {}", &text[a + 6..b]),
         _ => status.to_string(),
     }
+}
+
+/// A key with a "." or ".." segment cannot be sent: the URL parser would resolve it, so the
+/// signed path and the sent path would differ. Keys this server writes never have one.
+fn check_key(key: &str) -> Result<()> {
+    if key.split('/').any(|seg| seg == "." || seg == "..") {
+        bail!("object key {key:?} has a . or .. path segment, which S3 paths cannot carry here");
+    }
+    Ok(())
 }
 
 /// An object key as S3 wants it in the path: unreserved characters and / stay, the rest is
@@ -424,6 +477,36 @@ mod tests {
             S3::new("127.0.0.1:1", "a", "b", "requara", false)
                 .await
                 .is_err()
+        );
+    }
+}
+
+#[cfg(test)]
+mod key_and_region_tests {
+    use super::*;
+
+    #[test]
+    fn dot_segments_are_refused_and_other_keys_pass() {
+        assert!(check_key("a/../b").is_err());
+        assert!(check_key("./x").is_err());
+        assert!(check_key("history/7c1f9d0e").is_ok());
+        assert!(check_key("history/a.b..c").is_ok());
+    }
+
+    #[test]
+    fn location_answers_map_to_regions_as_minio_does() {
+        assert_eq!(location_region(b""), "us-east-1");
+        assert_eq!(
+            location_region(br#"<?xml version="1.0"?><LocationConstraint xmlns="x">eu-west-1</LocationConstraint>"#),
+            "eu-west-1"
+        );
+        assert_eq!(
+            location_region(b"<LocationConstraint>EU</LocationConstraint>"),
+            "eu-west-1"
+        );
+        assert_eq!(
+            location_region(b"<LocationConstraint></LocationConstraint>"),
+            "us-east-1"
         );
     }
 }

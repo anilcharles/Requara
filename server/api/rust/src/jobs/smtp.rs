@@ -216,7 +216,16 @@ async fn reply<S: AsyncRead + Unpin>(io: &mut BufReader<S>) -> Result<(u16, Vec<
         if line.len() < 3 {
             bail!("smtp reply is not a reply");
         }
-        let code: u16 = line[..3].parse().context("smtp reply code")?;
+        let digits = line
+            .as_bytes()
+            .get(..3)
+            .filter(|d| d.iter().all(u8::is_ascii_digit));
+        let Some(digits) = digits else {
+            bail!("smtp reply does not start with a three-digit code");
+        };
+        let code = digits
+            .iter()
+            .fold(0u16, |c, d| c * 10 + u16::from(d - b'0'));
         let more = line.as_bytes().get(3) == Some(&b'-');
         lines.push(line.get(4..).unwrap_or_default().to_string());
         if !more {

@@ -118,7 +118,8 @@ func TestExportFixtures(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The River tables the Rust tests create: the pgx driver's main-line migrations, in order.
+	// The River migrations the Rust server runs (src/river.rs), copied byte for byte from
+	// River's main line: the same files the Go server's migrator runs.
 	dir, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/riverqueue/river/riverdriver/riverpgxv5").Output()
 	if err != nil {
 		t.Fatalf("go list river: %v", err)
@@ -127,17 +128,19 @@ func TestExportFixtures(t *testing.T) {
 	if err != nil || len(ups) == 0 {
 		t.Fatalf("River's main migrations not found: %v", err)
 	}
-	var schema strings.Builder
+	riverDir := filepath.Join("..", "..", "rust", "river", "migrations")
+	if err := os.MkdirAll(riverDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, up := range ups {
 		sql, err := os.ReadFile(up)
 		if err != nil {
 			t.Fatal(err)
 		}
-		schema.WriteString("-- " + filepath.Base(up) + "\n")
-		schema.Write(sql)
-		schema.WriteString("\n")
+		if err := os.WriteFile(filepath.Join(riverDir, filepath.Base(up)), sql, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := os.WriteFile(filepath.Join(fixtureDir, "river_schema.sql"), []byte(schema.String()), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	// The old single-file copy is no longer read by anything.
+	_ = os.Remove(filepath.Join(fixtureDir, "river_schema.sql"))
 }

@@ -8,6 +8,7 @@ use std::time::Duration;
 use requara_server::{
     db,
     jobs::{self, EmailArgs, PublishedArgs, Smtp, queue},
+    migrate,
 };
 use sqlx::{Connection, PgConnection, PgPool};
 use tokio::{
@@ -16,7 +17,6 @@ use tokio::{
     sync::mpsc,
 };
 
-const RIVER_SCHEMA: &str = include_str!("../fixtures/jobs/river_schema.sql");
 const FROM: &str = "Requara <no-reply@requara.test>";
 
 /// A fresh, empty database on the test server, and its URL. None when no test server is set.
@@ -59,11 +59,8 @@ async fn drop_db(db_name: &str) {
 /// A database with Requara's tables and River's, as the Go server leaves it.
 async fn migrated(name: &str) -> Option<(PgPool, String, String)> {
     let (url, db_name) = fresh_db(name).await?;
+    // db::start also runs River's migrations, as the Go server's start-up does.
     let pool = db::start(&url, None).await.unwrap();
-    sqlx::raw_sql(sqlx::AssertSqlSafe(RIVER_SCHEMA.to_string()))
-        .execute(&pool)
-        .await
-        .unwrap();
     Some((pool, url, db_name))
 }
 
@@ -410,7 +407,11 @@ async fn start_needs_the_river_tables() {
         eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
         return;
     };
-    let pool = db::start(&url, None).await.unwrap(); // Requara's tables only
+    let pool = PgPool::connect(&url).await.unwrap();
+    // Requara's goose tables only: no River tables.
+    migrate::up(&pool, &migrate::embedded().unwrap())
+        .await
+        .unwrap();
     let err = jobs::start(
         pool.clone(),
         Smtp {
@@ -422,6 +423,85 @@ async fn start_needs_the_river_tables() {
     .err()
     .expect("start should fail without the job tables");
     assert!(err.to_string().contains("river_job"), "{err}");
+    pool.close().await;
+    drop_db(&db_name).await;
+}
+
+#[tokio::test]
+async fn river_migrations_are_recorded_once() {
+    let Some((pool, _url, db_name)) = migrated("riverrec").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    requara_server::river::migrate(&pool).await.unwrap();
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM river_migration")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 8, "each River migration is recorded once");
+    pool.close().await;
+    drop_db(&db_name).await;
+}
+
+#[tokio::test]
+async fn stuck_jobs_are_taken_back_and_old_finished_ones_cleaned() {
+    let Some((pool, _url, db_name)) = migrated("rescue").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    let args = EmailArgs {
+        to: "ada@example.test".into(),
+        subject: "s".into(),
+        body: "b".into(),
+    };
+    let stuck = queue::insert(&pool, jobs::args::KIND_EMAIL, &args)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE river_job SET state = 'running', attempt = 1, attempted_at = now() - interval '2 hours' WHERE id = $1")
+        .bind(stuck)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let taken = queue::rescue_stuck(&pool, queue::STUCK_AFTER)
+        .await
+        .unwrap();
+    assert_eq!(taken, 1);
+    let state: String = sqlx::query_scalar("SELECT state::text FROM river_job WHERE id = $1")
+        .bind(stuck)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "retryable");
+
+    let old = queue::insert(&pool, jobs::args::KIND_EMAIL, &args)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE river_job SET state = 'completed', finalized_at = now() - interval '2 days' WHERE id = $1")
+        .bind(old)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let fresh = queue::insert(&pool, jobs::args::KIND_EMAIL, &args)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE river_job SET state = 'completed', finalized_at = now() WHERE id = $1")
+        .bind(fresh)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(queue::clean(&pool).await.unwrap(), 1);
+    let left: Vec<i64> =
+        sqlx::query_scalar("SELECT id FROM river_job WHERE id IN ($1, $2) ORDER BY id")
+            .bind(old)
+            .bind(fresh)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        left,
+        vec![fresh],
+        "only the job finished two days ago is removed"
+    );
     pool.close().await;
     drop_db(&db_name).await;
 }

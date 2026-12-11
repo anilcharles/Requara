@@ -5,7 +5,7 @@
 //! discarded after the last attempt. Errors are appended to the job's errors list.
 
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
 use chrono::{Local, Utc};
@@ -27,6 +27,10 @@ use super::{
 pub const QUEUE: &str = "default";
 /// The most jobs run at once (River's MaxWorkers for the default queue).
 pub const MAX_WORKERS: usize = 5;
+/// How often the rescuer and the cleaner run (River's maintenance runs about once a minute).
+const MAINTENANCE: Duration = Duration::from_secs(60);
+/// A job still running after this is taken back (River's RescueStuckJobsAfter default).
+pub const STUCK_AFTER: Duration = Duration::from_secs(60 * 60);
 /// How often the client looks for new jobs.
 const POLL: Duration = Duration::from_millis(500);
 /// River's default MaxAttempts.
@@ -86,10 +90,20 @@ async fn run(pool: PgPool, smtp: Smtp, mut stop: watch::Receiver<bool>) {
     let slots = Arc::new(Semaphore::new(MAX_WORKERS));
     let client_id = format!("requara-rs-{}", uuid::Uuid::new_v4());
     let mut tick = tokio::time::interval(POLL);
+    let mut last_maintenance: Option<Instant> = None;
     loop {
         tokio::select! {
             _ = stop.changed() => break,
             _ = tick.tick() => {}
+        }
+        if last_maintenance.is_none_or(|t| t.elapsed() >= MAINTENANCE) {
+            last_maintenance = Some(Instant::now());
+            if let Err(e) = rescue_stuck(&pool, STUCK_AFTER).await {
+                tracing::warn!(error = %format!("{e:#}"), "rescuing stuck jobs");
+            }
+            if let Err(e) = clean(&pool).await {
+                tracing::warn!(error = %format!("{e:#}"), "cleaning finished jobs");
+            }
         }
         if let Err(e) = promote(&pool).await {
             tracing::warn!(error = %format!("{e:#}"), "moving due retries to available");
@@ -123,6 +137,43 @@ async fn run(pool: PgPool, smtp: Smtp, mut stop: watch::Receiver<bool>) {
 
 /// Moves retryable and scheduled jobs that are due to available (River's maintenance does
 /// this too; doing it again is harmless).
+/// Takes back jobs left in 'running' after a crash or a worker that never returned: they are
+/// retried, discarded when no attempt is left, or cancelled when a cancel was asked for
+/// (River's rescuer does the same). Returns how many were taken back.
+pub async fn rescue_stuck(pool: &PgPool, after: Duration) -> Result<u64> {
+    let n = sqlx::query(
+        "UPDATE river_job SET \
+           state = CASE WHEN metadata ? 'cancel_attempted_at' THEN 'cancelled' \
+                        WHEN attempt >= max_attempts THEN 'discarded' ELSE 'retryable' END::river_job_state, \
+           finalized_at = CASE WHEN metadata ? 'cancel_attempted_at' OR attempt >= max_attempts \
+                               THEN now() ELSE NULL END, \
+           scheduled_at = now(), \
+           errors = array_append(COALESCE(errors, '{}'), jsonb_build_object( \
+             'at', now()::text, 'attempt', attempt, \
+             'error', 'rescued: the job was still running after the rescue period', 'trace', '')) \
+         WHERE state = 'running' AND attempted_at < now() - make_interval(secs => $1::float8)",
+    )
+    .bind(after.as_secs_f64())
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(n)
+}
+
+/// Deletes finished jobs past River's retention: completed and cancelled after a day,
+/// discarded after a week. A thousand rows at most per run. Returns how many were deleted.
+pub async fn clean(pool: &PgPool) -> Result<u64> {
+    let n = sqlx::query(
+        "DELETE FROM river_job WHERE id IN (SELECT id FROM river_job WHERE \
+           (state IN ('completed', 'cancelled') AND finalized_at < now() - interval '24 hours') OR \
+           (state = 'discarded' AND finalized_at < now() - interval '7 days') LIMIT 1000)",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected();
+    Ok(n)
+}
+
 async fn promote(pool: &PgPool) -> Result<()> {
     sqlx::query(
         "UPDATE river_job SET state = 'available' \
@@ -194,7 +245,7 @@ async fn work(pool: &PgPool, smtp: &Smtp, job: &Job) -> Result<()> {
 }
 
 async fn complete(pool: &PgPool, id: i64) -> Result<()> {
-    sqlx::query("UPDATE river_job SET state = 'completed', finalized_at = now() WHERE id = $1")
+    sqlx::query("UPDATE river_job SET state = 'completed', finalized_at = now() WHERE id = $1 AND state = 'running'")
         .bind(id)
         .execute(pool)
         .await?;
@@ -214,7 +265,7 @@ async fn fail(pool: &PgPool, job: &Job, message: &str) -> Result<()> {
     if job.attempt >= job.max_attempts {
         sqlx::query(
             "UPDATE river_job SET state = 'discarded', finalized_at = now(), \
-             errors = array_append(COALESCE(errors, '{}'), $2::text::jsonb) WHERE id = $1",
+             errors = array_append(COALESCE(errors, '{}'), $2::text::jsonb) WHERE id = $1 AND state = 'running'",
         )
         .bind(job.id)
         .bind(attempt_error)
@@ -223,7 +274,7 @@ async fn fail(pool: &PgPool, job: &Job, message: &str) -> Result<()> {
     } else {
         sqlx::query(
             "UPDATE river_job SET state = 'retryable', scheduled_at = now() + make_interval(secs => $3::float8), \
-             errors = array_append(COALESCE(errors, '{}'), $2::text::jsonb) WHERE id = $1",
+             errors = array_append(COALESCE(errors, '{}'), $2::text::jsonb) WHERE id = $1 AND state = 'running'",
         )
         .bind(job.id)
         .bind(attempt_error)
