@@ -816,8 +816,8 @@ impl RequaraApp {
                                 .min_h(px(46.))
                                 // The web's table at 1024 px, measured in Firefox: six cells,
                                 // no gaps, each 12 px padding on both sides inside its width
-                                // (Time 72, Method 72, URL 244 of the 708 px table, Status 110,
-                                // Duration 90, Environment 120).
+                                // (Time 72, Method 72, URL 239 of the 708 px table, Status 110,
+                                // Duration 90, Environment 125).
                                 .gap_0()
                                 .border_t_1()
                                 .border_color(border)
@@ -895,7 +895,7 @@ impl RequaraApp {
                                 )
                                 .child(
                                     div()
-                                        .w(px(120.))
+                                        .w(px(125.))
                                         .flex_none()
                                         .px(px(12.))
                                         .text_right()
