@@ -70,6 +70,31 @@ pub(super) struct Pages {
     // Mock servers
     pub(super) mocks: Load<Vec<Mock>>,
     mock_calls: Load<Vec<MockCall>>,
+    /// The live calls stream is connected.
+    mock_live: bool,
+    /// The stream thread is running (started once per run).
+    mock_feed_on: bool,
+    /// The New mock server / settings dialog's fields, while it is open.
+    pub(super) mock_form: Option<MockForm>,
+    /// The APIs the New mock server dialog picks from.
+    mock_apis: Load<ApiList>,
+    mock_saving: bool,
+    pub(super) mock_error: Option<String>,
+}
+
+/// The fields of the mock server dialog. `editing` is the mock being changed;
+/// None is a new mock server.
+pub(super) struct MockForm {
+    editing: Option<String>,
+    /// The API picked for a new mock server: id and label.
+    api: Option<(String, String)>,
+    api_menu: bool,
+    name: Entity<InputState>,
+    latency: Entity<InputState>,
+    error_rate: Entity<InputState>,
+    /// Held so the Enter subscriptions live as long as the form.
+    #[allow(dead_code)]
+    subs: Vec<Subscription>,
 }
 
 impl Pages {
@@ -101,6 +126,12 @@ impl Pages {
             shot_env: None,
             mocks: Load::Idle,
             mock_calls: Load::Idle,
+            mock_live: false,
+            mock_feed_on: false,
+            mock_form: None,
+            mock_apis: Load::Idle,
+            mock_saving: false,
+            mock_error: None,
         }
     }
 
@@ -126,6 +157,10 @@ impl Pages {
         self.env_notice = None;
         self.mocks = Load::Idle;
         self.mock_calls = Load::Idle;
+        self.mock_form = None;
+        self.mock_apis = Load::Idle;
+        self.mock_saving = false;
+        self.mock_error = None;
     }
 }
 
@@ -1430,6 +1465,7 @@ impl RequaraApp {
     // ----- Mock servers -----
 
     fn load_mocks(&mut self, cx: &mut Context<Self>) {
+        self.start_mock_feed(cx);
         self.fetch(
             cx,
             |c| c.mocks(),
@@ -1440,6 +1476,455 @@ impl RequaraApp {
             |c| c.mock_calls(),
             |this, r| this.pages.mock_calls = r.map_or_else(Load::Failed, Load::Ready),
         );
+    }
+
+    /// Starts the live calls stream once per run. A thread reads the server's
+    /// stream and reconnects after a drop; this task moves what it reads onto
+    /// the page. The thread ends when the page is gone.
+    fn start_mock_feed(&mut self, cx: &mut Context<Self>) {
+        if self.pages.mock_feed_on {
+            return;
+        }
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        self.pages.mock_feed_on = true;
+        let (tx, rx) = std::sync::mpsc::channel::<crate::api::MockFeed>();
+        std::thread::spawn(move || {
+            loop {
+                let _ = client.mock_call_feed(|feed| tx.send(feed).is_ok());
+                if tx.send(crate::api::MockFeed::Live(false)).is_err() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_secs(3));
+            }
+        });
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(200))
+                    .await;
+                let feeds: Vec<crate::api::MockFeed> = rx.try_iter().collect();
+                let alive = this.update(cx, |this, cx| {
+                    if !feeds.is_empty() {
+                        this.apply_mock_feed(feeds);
+                        cx.notify();
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn apply_mock_feed(&mut self, feeds: Vec<crate::api::MockFeed>) {
+        for feed in feeds {
+            match feed {
+                crate::api::MockFeed::Live(on) => self.pages.mock_live = on,
+                crate::api::MockFeed::Call(call) => {
+                    if let Load::Ready(calls) = &mut self.pages.mock_calls {
+                        calls.insert(0, call.clone());
+                        calls.truncate(50);
+                    }
+                    if let Load::Ready(mocks) = &mut self.pages.mocks
+                        && let Some(m) = mocks.iter_mut().find(|m| m.name == call.mock_name)
+                    {
+                        m.calls_today += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    /// The New mock server dialog, empty, with the APIs to pick from.
+    fn open_new_mock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.client.is_none() {
+            return;
+        }
+        let form = self.mock_form_with(None, "", "0", "0", window, cx);
+        self.open_mock_form(form, Dialog::NewMock, cx);
+        self.pages.mock_apis = Load::Loading;
+        self.fetch(
+            cx,
+            |c| c.apis(),
+            |this, r| this.pages.mock_apis = r.map_or_else(Load::Failed, Load::Ready),
+        );
+    }
+
+    /// The settings dialog for a mock server, filled in from the page.
+    fn open_mock_settings(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(m) = self
+            .pages
+            .mocks
+            .ready()
+            .and_then(|ms| ms.iter().find(|m| m.id == id))
+            .cloned()
+        else {
+            return;
+        };
+        let form = self.mock_form_with(
+            Some(id.clone()),
+            &m.name,
+            &m.latency_ms.to_string(),
+            &m.error_rate.to_string(),
+            window,
+            cx,
+        );
+        self.open_mock_form(form, Dialog::MockSettings(id), cx);
+    }
+
+    fn open_delete_mock(&mut self, id: String, cx: &mut Context<Self>) {
+        self.pages.mock_error = None;
+        self.dialog = Some(Dialog::DeleteMock(id));
+        cx.notify();
+    }
+
+    fn mock_form_with(
+        &mut self,
+        editing: Option<String>,
+        name: &str,
+        latency: &str,
+        error_rate: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> MockForm {
+        let mut subs = vec![];
+        let name = text_input("Payments sandbox", name, &mut subs, window, cx);
+        let latency = text_input("0", latency, &mut subs, window, cx);
+        let error_rate = text_input("0", error_rate, &mut subs, window, cx);
+        // Enter in any field saves, as the web's form does.
+        for input in [&name, &latency, &error_rate] {
+            subs.push(cx.subscribe(input, |this, _, e: &InputEvent, cx| {
+                if matches!(e, InputEvent::PressEnter { .. }) {
+                    this.save_mock_form(cx);
+                }
+            }));
+        }
+        MockForm {
+            editing,
+            api: None,
+            api_menu: false,
+            name,
+            latency,
+            error_rate,
+            subs,
+        }
+    }
+
+    fn open_mock_form(&mut self, form: MockForm, dialog: Dialog, cx: &mut Context<Self>) {
+        self.pages.mock_form = Some(form);
+        self.pages.mock_error = None;
+        self.dialog = Some(dialog);
+        cx.notify();
+    }
+
+    /// Creates the mock server, or saves its settings, and reloads the list.
+    fn save_mock_form(&mut self, cx: &mut Context<Self>) {
+        if self.pages.mock_saving {
+            return;
+        }
+        let Some(form) = self.pages.mock_form.as_ref() else {
+            return;
+        };
+        let name = form.name.read(cx).value().trim().to_string();
+        let latency = form.latency.read(cx).value().trim().parse::<i64>();
+        let error_rate = form.error_rate.read(cx).value().trim().parse::<i64>();
+        let editing = form.editing.clone();
+        let api = form.api.clone();
+        let (Ok(latency), Ok(error_rate)) = (latency, error_rate) else {
+            self.pages.mock_error =
+                Some("Enter whole numbers for the latency and the error rate.".into());
+            cx.notify();
+            return;
+        };
+        if editing.is_none() && api.is_none() {
+            self.pages.mock_error = Some("Pick the API to mock".into());
+            cx.notify();
+            return;
+        }
+        if !(0..=10000).contains(&latency) {
+            self.pages.mock_error = Some("Added latency is 0 to 10000 ms.".into());
+            cx.notify();
+            return;
+        }
+        if !(0..=100).contains(&error_rate) {
+            self.pages.mock_error = Some("Error injection is 0 to 100%.".into());
+            cx.notify();
+            return;
+        }
+        self.pages.mock_saving = true;
+        self.pages.mock_error = None;
+        self.fetch(
+            cx,
+            move |c| {
+                match &editing {
+                    Some(id) => c.update_mock(id, &name, latency, error_rate)?,
+                    None => {
+                        let api_id = api.map(|a| a.0).unwrap_or_default();
+                        c.create_mock(&api_id, &name, latency, error_rate)?
+                    }
+                }
+                c.mocks()
+            },
+            |this, r| {
+                this.pages.mock_saving = false;
+                match r {
+                    Ok(mocks) => {
+                        this.pages.mocks = Load::Ready(mocks);
+                        this.pages.mock_form = None;
+                        this.dialog = None;
+                    }
+                    Err(e) => this.pages.mock_error = Some(e),
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    /// Deletes a mock server, then reloads the list and the calls.
+    fn delete_mock(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.pages.mock_saving {
+            return;
+        }
+        self.pages.mock_saving = true;
+        self.pages.mock_error = None;
+        self.fetch(
+            cx,
+            move |c| {
+                c.delete_mock(&id)?;
+                Ok((c.mocks()?, c.mock_calls()?))
+            },
+            |this, r| {
+                this.pages.mock_saving = false;
+                match r {
+                    Ok((mocks, calls)) => {
+                        this.pages.mocks = Load::Ready(mocks);
+                        this.pages.mock_calls = Load::Ready(calls);
+                        this.dialog = None;
+                    }
+                    Err(e) => this.pages.mock_error = Some(e),
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    /// The New mock server and Mock server settings dialog.
+    pub(super) fn render_mock_form(&self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let Some(form) = self.pages.mock_form.as_ref() else {
+            return dialog(400., p)
+                .child("This mock server is gone.")
+                .into_any_element();
+        };
+        let creating = form.editing.is_none();
+        let saving = self.pages.mock_saving;
+        let label = |text: &str| {
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(text.to_string())
+        };
+        let mut body = dialog(480., p)
+            .child(dialog_title(
+                if creating {
+                    "New mock server"
+                } else {
+                    "Mock server settings"
+                },
+                p,
+            ))
+            .child(self.close_button(p, cx));
+        if creating {
+            body = body.child(
+                v_flex()
+                    .gap_1p5()
+                    .child(label("API"))
+                    .child(self.mock_api_picker(form, p, cx)),
+            );
+        }
+        body = body
+            .child(v_flex().gap_1p5().child(label("Name")).child(Input::new(&form.name)))
+            .child(
+                h_flex()
+                    .gap_4()
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap_1p5()
+                            .child(label("Added latency (ms)"))
+                            .child(Input::new(&form.latency)),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap_1p5()
+                            .child(label("Error injection (%)"))
+                            .child(Input::new(&form.error_rate)),
+                    ),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(p.mute)
+                    .child("Latency is the delay added before each mock response. Error injection is the share of calls that get a 500."),
+            );
+        if let Some(e) = self.pages.mock_error.clone() {
+            body = body.child(div().text_sm().text_color(rgb(tok().err)).child(e));
+        }
+        body.child(
+            h_flex()
+                .justify_end()
+                .gap_2()
+                .child(
+                    Button::new("mock-cancel")
+                        .outline()
+                        .label("Cancel")
+                        .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+                )
+                .child(
+                    Button::new("mock-save")
+                        .primary()
+                        .label(if creating { "Create" } else { "Save" })
+                        .disabled(saving)
+                        .on_click(cx.listener(|this, _, _, cx| this.save_mock_form(cx))),
+                ),
+        )
+        .into_any_element()
+    }
+
+    /// The API a new mock server is for: a field that opens the list of APIs.
+    fn mock_api_picker(&self, form: &MockForm, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let shown = form
+            .api
+            .as_ref()
+            .map(|a| a.1.clone())
+            .unwrap_or_else(|| "Pick an API".into());
+        let mut picker = v_flex().child(
+            h_flex()
+                .id("mock-api")
+                .h(px(32.))
+                .px(px(11.))
+                .gap(px(8.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(p.line2)
+                .text_sm()
+                .text_color(if form.api.is_some() { p.text } else { p.mute })
+                .child(div().flex_1().min_w_0().truncate().child(shown))
+                .child(icon(IconName::ChevronDown, 12., p.mute))
+                .on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(f) = this.pages.mock_form.as_mut() {
+                        f.api_menu = !f.api_menu;
+                    }
+                    cx.notify();
+                })),
+        );
+        if form.api_menu {
+            let rows: Vec<AnyElement> = match &self.pages.mock_apis {
+                Load::Ready(list) if list.items.is_empty() => vec![
+                    div()
+                        .p_2()
+                        .text_sm()
+                        .text_color(p.mute)
+                        .child("No APIs yet. Create one first.")
+                        .into_any_element(),
+                ],
+                Load::Ready(list) => list
+                    .items
+                    .iter()
+                    .map(|a| {
+                        let (id, label) = (a.id.clone(), format!("{} {}", a.name, a.version));
+                        let shown = label.clone();
+                        menu_item(SharedString::from(format!("mock-api-{}", a.id)), p)
+                            .child(div().truncate().child(shown))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if let Some(f) = this.pages.mock_form.as_mut() {
+                                    f.api = Some((id.clone(), label.clone()));
+                                    f.api_menu = false;
+                                }
+                                cx.notify();
+                            }))
+                            .into_any_element()
+                    })
+                    .collect(),
+                Load::Failed(e) => vec![
+                    div()
+                        .p_2()
+                        .text_sm()
+                        .text_color(rgb(tok().err))
+                        .child(e.clone())
+                        .into_any_element(),
+                ],
+                _ => vec![
+                    div()
+                        .p_2()
+                        .text_sm()
+                        .text_color(p.mute)
+                        .child("Loading APIs…")
+                        .into_any_element(),
+                ],
+            };
+            picker = picker.child(
+                v_flex()
+                    .mt_1()
+                    .p_1()
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(p.line2)
+                    .children(rows),
+            );
+        }
+        picker.into_any_element()
+    }
+
+    /// Delete confirmation for a mock server.
+    pub(super) fn render_mock_delete(
+        &self,
+        id: &str,
+        p: &Pal,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let name = self
+            .pages
+            .mocks
+            .ready()
+            .and_then(|ms| ms.iter().find(|m| m.id == id))
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| "this mock server".into());
+        let id = id.to_string();
+        let saving = self.pages.mock_saving;
+        let mut body = dialog(440., p)
+            .child(dialog_title(format!("Delete {name}?"), p))
+            .child(self.close_button(p, cx))
+            .child(div().text_sm().text_color(p.mute).child(
+                "Its URL stops working and its call history is deleted too. This can't be undone.",
+            ));
+        if let Some(e) = self.pages.mock_error.clone() {
+            body = body.child(div().text_sm().text_color(rgb(tok().err)).child(e));
+        }
+        body.child(
+            h_flex()
+                .justify_end()
+                .gap_2()
+                .child(
+                    Button::new("mock-delete-cancel")
+                        .outline()
+                        .label("Cancel")
+                        .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+                )
+                .child(
+                    Button::new("mock-delete-ok")
+                        .danger()
+                        .label("Delete")
+                        .disabled(saving)
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.delete_mock(id.clone(), cx)),
+                        ),
+                ),
+        )
+        .into_any_element()
     }
 
     fn toggle_mock(&mut self, id: String, enabled: bool, cx: &mut Context<Self>) {
@@ -1477,156 +1962,199 @@ impl RequaraApp {
         let (muted, border) = (t.muted_foreground, t.border);
         let p = &self.pages;
 
-        let cards: AnyElement =
-            match &p.mocks {
-                Load::Ready(m) if m.is_empty() => div()
-                    .py_10()
-                    .text_center()
-                    .text_sm()
-                    .text_color(muted)
-                    .child("No mock servers yet")
-                    .into_any_element(),
-                Load::Ready(mocks) => h_flex()
-                    .flex_wrap()
-                    .items_start()
-                    .gap_4()
-                    .children(mocks.iter().map(|m| {
-                        let id = m.id.clone();
-                        let faded = if m.enabled { t.foreground } else { muted };
-                        let stat = |label: &'static str, value: String| {
-                            v_flex()
-                                .flex_1()
-                                .child(div().text_xs().text_color(muted).child(label))
+        let cards: AnyElement = match &p.mocks {
+            Load::Ready(m) if m.is_empty() => div()
+                .py_10()
+                .text_center()
+                .text_sm()
+                .text_color(muted)
+                .child("No mock servers yet")
+                .into_any_element(),
+            Load::Ready(mocks) => h_flex()
+                .flex_wrap()
+                .items_start()
+                .gap_4()
+                .children(mocks.iter().map(|m| {
+                    let id = m.id.clone();
+                    let faded = if m.enabled { t.foreground } else { muted };
+                    let stat = |label: &'static str, value: String| {
+                        v_flex()
+                            .flex_1()
+                            .child(div().text_xs().text_color(muted).child(label))
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(faded)
+                                    .child(value),
+                            )
+                    };
+                    v_flex()
+                        .w(px(360.))
+                        .p_5()
+                        .gap_3p5()
+                        .rounded_lg()
+                        .border_1()
+                        .border_color(border)
+                        .child(
+                            h_flex()
+                                .items_start()
+                                .gap_2()
+                                .child(
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(
+                                            div()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .truncate()
+                                                .child(m.name.clone()),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_sm()
+                                                .text_color(muted)
+                                                .child(format!("{} {}", m.api_name, m.api_version)),
+                                        ),
+                                )
+                                .child({
+                                    let settings_id = m.id.clone();
+                                    icon_btn(
+                                        format!("mock-settings-{}", m.id),
+                                        IconName::Settings,
+                                        16.,
+                                        &pl,
+                                    )
+                                    .tooltip(|window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(
+                                            "Mock server settings",
+                                        )
+                                        .build(window, cx)
+                                    })
+                                    .on_click(cx.listener(
+                                        move |this, _, window, cx| {
+                                            this.open_mock_settings(settings_id.clone(), window, cx)
+                                        },
+                                    ))
+                                })
+                                .child({
+                                    let delete_id = m.id.clone();
+                                    icon_btn(
+                                        format!("mock-delete-{}", m.id),
+                                        IconName::Trash,
+                                        16.,
+                                        &pl,
+                                    )
+                                    .tooltip(|window, cx| {
+                                        gpui_kit::component::tooltip::Tooltip::new(
+                                            "Delete mock server",
+                                        )
+                                        .build(window, cx)
+                                    })
+                                    .on_click(cx.listener(
+                                        move |this, _, _, cx| {
+                                            this.open_delete_mock(delete_id.clone(), cx)
+                                        },
+                                    ))
+                                })
+                                .child({
+                                    let key = format!("mock-{}", m.id);
+                                    let on = m.enabled;
+                                    let id2 = id.clone();
+                                    switch(
+                                        SharedString::from(key.clone()),
+                                        format!("Enable {}", m.name),
+                                        on,
+                                        &handles[&key],
+                                        pl.canvas,
+                                        &pl,
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.toggle_mock(id.clone(), !on, cx)
+                                    }))
+                                    .on_key_down(cx.listener(
+                                        move |this, e: &KeyDownEvent, _, cx| {
+                                            if switch_key(e.keystroke.key.as_str()) {
+                                                cx.stop_propagation();
+                                                this.toggle_mock(id2.clone(), !on, cx)
+                                            }
+                                        },
+                                    ))
+                                }),
+                        )
+                        .child({
+                            let url = m.url.clone();
+                            h_flex()
+                                .px_2p5()
+                                .py_1p5()
+                                .gap_2()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(border)
+                                .bg(t.muted)
                                 .child(
                                     div()
-                                        .text_lg()
-                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .flex_1()
+                                        .min_w_0()
+                                        .truncate()
+                                        .text_xs()
+                                        .font_family(MONO)
                                         .text_color(faded)
-                                        .child(value),
+                                        .child(
+                                            m.url
+                                                .trim_start_matches("https://")
+                                                .trim_start_matches("http://")
+                                                .to_string(),
+                                        ),
                                 )
-                        };
-                        v_flex()
-                            .w(px(360.))
-                            .p_5()
-                            .gap_3p5()
-                            .rounded_lg()
-                            .border_1()
-                            .border_color(border)
-                            .child(
-                                h_flex()
-                                    .items_start()
-                                    .gap_2()
-                                    .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .child(
-                                                div()
-                                                    .font_weight(FontWeight::SEMIBOLD)
-                                                    .truncate()
-                                                    .child(m.name.clone()),
-                                            )
-                                            .child(div().text_sm().text_color(muted).child(
-                                                format!("{} {}", m.api_name, m.api_version),
-                                            )),
-                                    )
-                                    .child({
-                                        let key = format!("mock-{}", m.id);
-                                        let on = m.enabled;
-                                        let id2 = id.clone();
-                                        switch(
-                                            SharedString::from(key.clone()),
-                                            format!("Enable {}", m.name),
-                                            on,
-                                            &handles[&key],
-                                            pl.canvas,
-                                            &pl,
-                                        )
-                                        .on_click(cx.listener(move |this, _, _, cx| {
-                                            this.toggle_mock(id.clone(), !on, cx)
-                                        }))
-                                        .on_key_down(
-                                            cx.listener(move |this, e: &KeyDownEvent, _, cx| {
-                                                if switch_key(e.keystroke.key.as_str()) {
-                                                    cx.stop_propagation();
-                                                    this.toggle_mock(id2.clone(), !on, cx)
-                                                }
-                                            }),
-                                        )
-                                    }),
-                            )
-                            .child({
-                                let url = m.url.clone();
-                                h_flex()
-                                    .px_2p5()
-                                    .py_1p5()
-                                    .gap_2()
-                                    .rounded_md()
-                                    .border_1()
-                                    .border_color(border)
-                                    .bg(t.muted)
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .text_xs()
-                                            .font_family(MONO)
-                                            .text_color(faded)
-                                            .child(
-                                                m.url
-                                                    .trim_start_matches("https://")
-                                                    .trim_start_matches("http://")
-                                                    .to_string(),
-                                            ),
-                                    )
-                                    .child(
-                                        Button::new(SharedString::from(format!("copy-{}", m.id)))
-                                            .ghost()
-                                            .xsmall()
-                                            .label("Copy")
-                                            .on_click(move |_, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    url.clone(),
-                                                ))
-                                            }),
-                                    )
-                            })
-                            .child(
-                                h_flex()
-                                    .child(stat("Calls today", m.calls_today.to_string()))
-                                    .child(stat(
-                                        "Added latency",
-                                        if m.latency_ms > 0 {
-                                            format!("{} ms", m.latency_ms)
-                                        } else {
-                                            "—".into()
-                                        },
-                                    ))
-                                    .child(stat("Error injection", format!("{}%", m.error_rate))),
-                            )
-                            .child(
-                                h_flex()
-                                    .gap_2()
-                                    .child(dot(
-                                        if m.enabled {
-                                            rgb(tok().ok).into()
-                                        } else {
-                                            rgb(tok().text_muted).into()
-                                        },
-                                        6.,
-                                    ))
-                                    .child(div().text_sm().text_color(muted).child(if m.enabled {
-                                        "Running"
+                                .child(
+                                    Button::new(SharedString::from(format!("copy-{}", m.id)))
+                                        .ghost()
+                                        .xsmall()
+                                        .label("Copy")
+                                        .on_click(move |_, _, cx| {
+                                            cx.write_to_clipboard(ClipboardItem::new_string(
+                                                url.clone(),
+                                            ))
+                                        }),
+                                )
+                        })
+                        .child(
+                            h_flex()
+                                .child(stat("Calls today", m.calls_today.to_string()))
+                                .child(stat(
+                                    "Added latency",
+                                    if m.latency_ms > 0 {
+                                        format!("{} ms", m.latency_ms)
                                     } else {
-                                        "Stopped"
-                                    })),
-                            )
-                    }))
-                    .into_any_element(),
-                other => status(other, "Loading mock servers…", muted, t.danger).into_any_element(),
-            };
+                                        "—".into()
+                                    },
+                                ))
+                                .child(stat("Error injection", format!("{}%", m.error_rate))),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .child(dot(
+                                    if m.enabled {
+                                        rgb(tok().ok).into()
+                                    } else {
+                                        rgb(tok().text_muted).into()
+                                    },
+                                    6.,
+                                ))
+                                .child(div().text_sm().text_color(muted).child(if m.enabled {
+                                    "Running"
+                                } else {
+                                    "Stopped"
+                                })),
+                        )
+                }))
+                .into_any_element(),
+            other => status(other, "Loading mock servers…", muted, t.danger).into_any_element(),
+        };
 
+        let live = p.mock_live;
         let calls: AnyElement = match &p.mock_calls {
             Load::Ready(c) if c.is_empty() => div()
                 .py_8()
@@ -1685,11 +2213,23 @@ impl RequaraApp {
             .pb_8()
             .gap_5()
             .overflow_y_scrollbar()
-            .child(page_header(
-                "Mock servers",
-                "Serve example responses from your specs. Send Prefer: code=402 to get a specific documented response.",
-                muted,
-            ))
+            .child(
+                page_header(
+                    "Mock servers",
+                    "Serve example responses from your specs. Send Prefer: code=402 to get a specific documented response.",
+                    muted,
+                )
+                .when(self.client.is_some(), |d| {
+                    d.child(
+                        Button::new("new-mock")
+                            .primary()
+                            .label("New mock server")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_new_mock(window, cx)
+                            })),
+                    )
+                }),
+            )
             .child(cards)
             .child(
                 v_flex()
@@ -1704,9 +2244,11 @@ impl RequaraApp {
                             .border_b_1()
                             .border_color(border)
                             .child(div().font_weight(FontWeight::SEMIBOLD).child("Recent mock calls"))
-                            .child(Button::new("refresh-calls").outline().small().label("Refresh").on_click(cx.listener(
-                                |this, _, _, cx| this.load_mocks(cx),
-                            ))),
+                            .child(if live {
+                                tag("Live", rgb(tok().ok).into())
+                            } else {
+                                tag_plain("Reconnecting", &pl)
+                            }),
                     )
                     .child(calls),
             )

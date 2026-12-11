@@ -347,6 +347,12 @@ enum Dialog {
     Preferences,
     /// Settings › Return to stable: the warning and the progress.
     Return,
+    /// Mocks › New mock server (`pages.rs`).
+    NewMock,
+    /// Mocks › a mock server's settings.
+    MockSettings(String),
+    /// Mocks › delete a mock server.
+    DeleteMock(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

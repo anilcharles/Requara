@@ -259,6 +259,24 @@ pub struct Variable {
     pub has_value: bool,
 }
 
+/// What the mock calls stream reports (see `Client::mock_call_feed`).
+#[derive(Debug)]
+pub enum MockFeed {
+    /// The stream is connected (true) or has dropped (false).
+    Live(bool),
+    Call(MockCall),
+}
+
+/// One stream line as a mock call: `data: {"type":"mock_call","data":{...}}`.
+/// Comments, pings and other event types give None.
+pub fn parse_mock_event(line: &str) -> Option<MockCall> {
+    let v: Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
+    if v.get("type")?.as_str()? != "mock_call" {
+        return None;
+    }
+    serde_json::from_value(v.get("data")?.clone()).ok()
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MockCall {
@@ -1004,6 +1022,75 @@ impl Client {
         Ok(())
     }
 
+    /// Makes a mock server for `api_id` (the web's `POST /api/mocks`).
+    pub fn create_mock(
+        &self,
+        api_id: &str,
+        name: &str,
+        latency_ms: i64,
+        error_rate: i64,
+    ) -> Result<()> {
+        let _: Value = self.post(
+            "/api/mocks",
+            json!({ "apiId": api_id, "name": name, "latencyMs": latency_ms, "errorRate": error_rate }),
+        )?;
+        Ok(())
+    }
+
+    /// Changes a mock server's name, latency and error rate.
+    pub fn update_mock(
+        &self,
+        id: &str,
+        name: &str,
+        latency_ms: i64,
+        error_rate: i64,
+    ) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::PATCH,
+            &format!("/api/mocks/{id}"),
+            json!({ "name": name, "latencyMs": latency_ms, "errorRate": error_rate }),
+        )?;
+        Ok(())
+    }
+
+    /// Deletes a mock server; its recorded calls go with it.
+    pub fn delete_mock(&self, id: &str) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::DELETE,
+            &format!("/api/mocks/{id}"),
+            json!({}),
+        )?;
+        Ok(())
+    }
+
+    /// Live mock calls from `GET /api/mocks/stream` (Server-Sent Events). It
+    /// reports `Live(true)` once connected, then each call, until the stream
+    /// ends or `on_feed` returns false. It blocks: run it on its own thread.
+    pub fn mock_call_feed(&self, mut on_feed: impl FnMut(MockFeed) -> bool) -> Result<()> {
+        let res = self
+            .request_builder(reqwest::Method::GET, "/api/mocks/stream")
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+            // The client's 60 s limit is for ordinary requests; this one lasts as long as the app.
+            .timeout(Duration::from_secs(24 * 60 * 60))
+            .send()
+            .map_err(connect_error)?;
+        if !res.status().is_success() {
+            return Err(anyhow!("the mock calls stream answered {}", res.status()));
+        }
+        if !on_feed(MockFeed::Live(true)) {
+            return Ok(());
+        }
+        use std::io::BufRead as _;
+        for line in std::io::BufReader::new(res).lines() {
+            if let Some(call) = parse_mock_event(&line?)
+                && !on_feed(MockFeed::Call(call))
+            {
+                break;
+            }
+        }
+        Ok(())
+    }
+
     pub fn collections(&self) -> Result<Vec<Collection>> {
         self.get("/api/collections")
     }
@@ -1200,6 +1287,19 @@ fn encode(s: &str) -> String {
 mod tests {
     use super::*;
     use crate::testutil::{Reply, TestServer};
+
+    #[test]
+    fn a_stream_line_is_a_mock_call_and_other_lines_are_not() {
+        let line = r#"data: {"type":"mock_call","data":{"id":"c1","method":"GET","path":"/pets","status":200,"mockName":"Pets sandbox","createdAt":"2026-12-11T10:00:00Z"}}"#;
+        let call = parse_mock_event(line).expect("a mock call");
+        assert_eq!(call.path, "/pets");
+        assert_eq!(call.mock_name, "Pets sandbox");
+        assert_eq!(call.status, 200);
+        assert!(parse_mock_event(": ping").is_none());
+        assert!(parse_mock_event("").is_none());
+        assert!(parse_mock_event(r#"data: {"type":"other","data":{}}"#).is_none());
+        assert!(parse_mock_event("data: not json").is_none());
+    }
 
     fn version(api: u32) -> ServerVersion {
         ServerVersion {
