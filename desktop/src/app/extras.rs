@@ -464,7 +464,7 @@ impl RequaraApp {
         } else {
             match self.dialog.clone()? {
                 Dialog::Search => (96., self.render_search(&p, cx)),
-                Dialog::Share => (108., self.render_share(&p, cx)),
+                Dialog::Share => (108., self.render_share(&p, window, cx)),
                 Dialog::Code => (70., self.render_code(&p, cx)),
                 Dialog::Cookies => (70., self.render_cookies(&p, cx)),
                 Dialog::Example(id) => (70., self.render_example(&id, &p, cx)),
@@ -870,7 +870,7 @@ impl RequaraApp {
         self.toast("Link copied", cx);
     }
 
-    fn render_share(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+    fn render_share(&mut self, p: &Pal, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let me = self.me.ready().map(|(m, _)| m.clone());
         let is_owner = self.is_owner();
         let my_email = me.as_ref().map(|m| m.email.clone()).unwrap_or_default();
@@ -1171,8 +1171,26 @@ impl RequaraApp {
                     .appearance(false)
                     .disabled(!is_owner),
             );
+        // The email field has no own focus style (appearance off), so the group takes
+        // the same 2 px ring as the other controls while the field has focus (#821).
+        let email_focused = self
+            .extras
+            .invite_email
+            .read(cx)
+            .focus_handle(cx)
+            .is_focused(window);
+        let ring = |color: Hsla, spread: f32| BoxShadow {
+            color,
+            offset: point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(spread),
+            inset: false,
+        };
         let group = h_flex()
             .flex_none()
+            .when(email_focused, |d| {
+                d.shadow(vec![ring(rgb(tok().focus).into(), 4.), ring(p.popover, 2.)])
+            })
             .h(px(32.))
             .w_full()
             .rounded(px(8.))
