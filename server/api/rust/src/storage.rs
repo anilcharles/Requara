@@ -58,12 +58,20 @@ impl S3 {
             secret: secret.to_string(),
             region: DEFAULT_REGION.to_string(),
         };
-        // The location is asked in the default region, as minio-go does.
+        // The location is asked in the default region, as minio-go does. A key that may see the
+        // bucket but not its location (403) keeps the default region; the bucket's existence is
+        // then checked with a HEAD, as the Go server does.
         let (status, body) = s
             .send(Method::GET, None, Some("location"), Vec::new(), None)
             .await?;
+        if status.is_success() {
+            s.region = location_region(&body);
+        } else if status != StatusCode::FORBIDDEN && status != StatusCode::NOT_FOUND {
+            bail!("bucket {bucket}: {}", describe(status, &body));
+        }
+        let (status, body) = s.send(Method::HEAD, None, None, Vec::new(), None).await?;
         match status {
-            st if st.is_success() => s.region = location_region(&body),
+            st if st.is_success() => {}
             StatusCode::NOT_FOUND => {
                 let (st, body) = s.send(Method::PUT, None, None, Vec::new(), None).await?;
                 if !st.is_success() {

@@ -1,7 +1,13 @@
 //! River's job-queue tables (River v0.51.2, its main line), created the way River's own migrator
 //! creates them: each up migration runs in one transaction and is recorded in river_migration,
-//! so the Go server's migrator sees the same schema and skips what is done. Both servers may
-//! start in either order; a lock serialises the migrations.
+//! so the Go server's migrator sees the same schema and skips what is done.
+//!
+//! Rust instances serialise on an advisory lock. Go's migrator takes no lock, so a Go and a Rust
+//! server that start together on a fresh database can collide on one migration: one of them
+//! fails inside its transaction, which rolls back. A failed migration is therefore retried,
+//! re-checking what is applied, so the server that lost the race finds the migration done.
+
+use std::time::Duration;
 
 use anyhow::Result;
 use sqlx::PgPool;
@@ -53,22 +59,40 @@ pub const MIGRATIONS: &[Migration] = &[
 /// River's placeholder for the schema name; the default schema is written as nothing.
 const SCHEMA_TEMPLATE: &str = "/* TEMPLATE: schema */";
 
-/// Applies every River migration the database does not have yet.
+/// Applies every River migration the database does not have yet. A migration that fails (for
+/// example because the Go server ran it at the same moment) is retried a few times.
 pub async fn migrate(pool: &PgPool) -> Result<()> {
+    const ATTEMPTS: u64 = 5;
     for m in MIGRATIONS {
-        let mut tx = pool.begin().await?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtext('requara-river-migrate'))")
+        let mut attempt = 1;
+        loop {
+            match apply(pool, m).await {
+                Ok(()) => break,
+                Err(e) if attempt < ATTEMPTS => {
+                    tracing::warn!(version = m.version, attempt, error = %format!("{e:#}"), "river migration failed, retrying");
+                    tokio::time::sleep(Duration::from_millis(200 * attempt)).await;
+                    attempt += 1;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn apply(pool: &PgPool, m: &Migration) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('requara-river-migrate'))")
+        .execute(&mut *tx)
+        .await?;
+    if !applied(&mut tx, m.version).await? {
+        let sql = m.sql.replace(SCHEMA_TEMPLATE, "");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
             .execute(&mut *tx)
             .await?;
-        if !applied(&mut tx, m.version).await? {
-            let sql = m.sql.replace(SCHEMA_TEMPLATE, "");
-            sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
-                .execute(&mut *tx)
-                .await?;
-            record(&mut tx, m.version).await?;
-        }
-        tx.commit().await?;
+        record(&mut tx, m.version).await?;
     }
+    tx.commit().await?;
     Ok(())
 }
 

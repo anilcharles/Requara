@@ -505,3 +505,32 @@ async fn stuck_jobs_are_taken_back_and_old_finished_ones_cleaned() {
     pool.close().await;
     drop_db(&db_name).await;
 }
+
+#[tokio::test]
+async fn concurrent_river_migrations_both_finish() {
+    let Some((url, db_name)) = fresh_db("concurrent").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    let goose = PgPool::connect(&url).await.unwrap();
+    migrate::up(&goose, &migrate::embedded().unwrap())
+        .await
+        .unwrap();
+    goose.close().await;
+    let p1 = PgPool::connect(&url).await.unwrap();
+    let p2 = PgPool::connect(&url).await.unwrap();
+    let (a, b) = tokio::join!(
+        requara_server::river::migrate(&p1),
+        requara_server::river::migrate(&p2)
+    );
+    a.unwrap();
+    b.unwrap();
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM river_migration")
+        .fetch_one(&p1)
+        .await
+        .unwrap();
+    assert_eq!(n, 8);
+    p1.close().await;
+    p2.close().await;
+    drop_db(&db_name).await;
+}
