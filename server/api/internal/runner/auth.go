@@ -424,6 +424,14 @@ func signAWS(req *http.Request, body []byte, accessKey, secretKey, sessionToken,
 // digestAuthorization answers a WWW-Authenticate: Digest challenge (RFC 7616,
 // MD5 and SHA-256, qop=auth).
 func digestAuthorization(challenge, method, uri, username, password string) (string, error) {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return digestWithCnonce(challenge, method, uri, username, password, hex.EncodeToString(b))
+}
+
+// digestWithCnonce is digestAuthorization with the client nonce given, so the
+// answer can be checked byte for byte (the Rust port's fixtures do that).
+func digestWithCnonce(challenge, method, uri, username, password, cnonce string) (string, error) {
 	params := map[string]string{}
 	rest, ok := strings.CutPrefix(strings.TrimSpace(challenge), "Digest ")
 	if !ok {
@@ -445,9 +453,6 @@ func digestAuthorization(challenge, method, uri, username, password string) (str
 	sum := func(s string) string { x := h(); x.Write([]byte(s)); return hex.EncodeToString(x.Sum(nil)) }
 	ha1 := sum(username + ":" + params["realm"] + ":" + password)
 	ha2 := sum(method + ":" + uri)
-	b := make([]byte, 8)
-	_, _ = rand.Read(b)
-	cnonce := hex.EncodeToString(b)
 	nc := "00000001"
 	var response string
 	qop := ""

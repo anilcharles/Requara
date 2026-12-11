@@ -6,6 +6,12 @@ rust-version = "1.88"
 
 [dependencies]
 anyhow = "1.0.105"
+base64 = "0.22"
+hex = "0.4"
+hmac = "0.13"
+md-5 = "0.11"
+rand = "0.9"
+sha2 = "0.11"
 axum = "0.8.9"
 chrono = "0.4.46"
 futures = "0.3.34"

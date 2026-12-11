@@ -1,0 +1,66 @@
+[
+  {
+    "raw": "",
+    "canonical": ""
+  },
+  {
+    "raw": "a=%zz\u0026b=1",
+    "canonical": "a=%25zz\u0026b=1"
+  },
+  {
+    "raw": "a=50%\u0026b=%4",
+    "canonical": "a=50%25\u0026b=%254"
+  },
+  {
+    "raw": "a=1;c=2\u0026b=1",
+    "canonical": "a=1%3Bc%3D2\u0026b=1"
+  },
+  {
+    "raw": "a;b=1",
+    "canonical": "a%3Bb=1"
+  },
+  {
+    "raw": "b=2\u0026a=1\u0026b=1\u0026a=%20x\u0026b=10",
+    "canonical": "a=%20x\u0026a=1\u0026b=1\u0026b=10\u0026b=2"
+  },
+  {
+    "raw": "flag\u0026a=1",
+    "canonical": "a=1\u0026flag="
+  },
+  {
+    "raw": "a=\u0026b",
+    "canonical": "a=\u0026b="
+  },
+  {
+    "raw": "q=a%20b\u0026e=%2f\u0026u=%C3%A9",
+    "canonical": "e=%2F\u0026q=a%20b\u0026u=%C3%A9"
+  },
+  {
+    "raw": "q=a+b\u0026p=1%2B1",
+    "canonical": "p=1%2B1\u0026q=a%20b"
+  },
+  {
+    "raw": "k=A-z_0.9~\u0026r=/x:y*,!(')@$",
+    "canonical": "k=A-z_0.9~\u0026r=%2Fx%3Ay%2A%2C%21%28%27%29%40%24"
+  },
+  {
+    "raw": "a=b=c",
+    "canonical": "a=b%3Dc"
+  },
+  {
+    "raw": "a=1\u0026\u0026b=2\u0026",
+    "canonical": "a=1\u0026b=2"
+  },
+  {
+    "raw": "a-b=1\u0026a=2",
+    "canonical": "a=2\u0026a-b=1"
+  },
+  {
+    "raw": "b=1\u0026B=2\u0026%7A=3\u0026a%20=4",
+    "canonical": "B=2\u0026a%20=4\u0026b=1\u0026z=3"
+  },
+  {
+    "raw": "Action=ListUsers\u0026Version=2010-05-08",
+    "canonical": "Action=ListUsers\u0026Version=2010-05-08"
+  }
+]
