@@ -31,31 +31,67 @@ pub async fn start(db_url: &str, backup: Option<&dyn backup::Saver>) -> Result<P
 /// the second is turned into the first here, so the pool, pg_dump and the
 /// backup all get a URL. Values are never echoed in errors (one is the password).
 pub fn to_url(setting: &str) -> Result<String> {
+    build(setting, &|path| std::path::Path::new(path).is_dir())
+}
+
+/// The socket directories pgx tries, in its order, when the setting names no host.
+const SOCKET_DIRS: [&str; 3] = ["/var/run/postgresql", "/private/tmp", "/tmp"];
+
+/// The first socket directory that exists, as pgx's defaultHost checks it (the
+/// directory, not the socket file).
+fn default_socket_dir(exists: &dyn Fn(&str) -> bool) -> Option<&'static str> {
+    SOCKET_DIRS.into_iter().find(|dir| exists(dir))
+}
+
+/// True for a leading "scheme://" (letters, digits, + - .), as in a URL.
+fn is_url_setting(s: &str) -> bool {
+    match s.split_once("://") {
+        Some((scheme, _)) => {
+            scheme
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphabetic())
+                && scheme
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        }
+        None => false,
+    }
+}
+
+fn build(setting: &str, socket_exists: &dyn Fn(&str) -> bool) -> Result<String> {
     let setting = setting.trim();
-    if let Some((scheme, _)) = setting.split_once("://") {
-        if matches!(scheme, "postgres" | "postgresql") {
+    if is_url_setting(setting) {
+        if setting.starts_with("postgres://") || setting.starts_with("postgresql://") {
             return Ok(setting.to_string());
         }
-        bail!("the database setting is a {scheme}:// URL; use postgres:// or key=value");
+        // The scheme is not echoed either: a URL in this setting may hold a password.
+        bail!(
+            "the database setting is a URL with a scheme the Rust server does not read; use postgres:// or key=value"
+        );
     }
     let pairs = parse_dsn(setting)?;
     let mut url = url::Url::parse("postgres://localhost").expect("base url");
     let mut query: Vec<(String, String)> = Vec::new();
+    let mut host: Option<String> = None;
+    let mut port: Option<u16> = None;
+    let mut host_given = false;
     for (key, value) in pairs {
+        if key == "host" {
+            host_given = true;
+        }
         match key.as_str() {
             "host" if value.contains(',') => {
                 bail!("the database setting lists several hosts; the Rust server takes one")
             }
             // A socket directory goes in the query, as sqlx reads it.
             "host" if value.starts_with('/') => query.push((key, value)),
-            "host" => url
-                .set_host(Some(&value))
-                .map_err(|_| anyhow::anyhow!("the database setting's host is not valid"))?,
+            "host" => host = Some(value),
             "port" => {
-                let port: u16 = value
-                    .parse()
-                    .map_err(|_| anyhow::anyhow!("the database setting's port is not a number"))?;
-                let _ = url.set_port(Some(port));
+                port =
+                    Some(value.parse().map_err(|_| {
+                        anyhow::anyhow!("the database setting's port is not a number")
+                    })?);
             }
             "user" => {
                 let _ = url.set_username(&value);
@@ -73,8 +109,42 @@ pub fn to_url(setting: &str) -> Result<String> {
             ),
         }
     }
+    match host {
+        // An IPv6 address goes in brackets, as in a URL.
+        Some(h) => {
+            let h = if h.contains(':') && !h.starts_with('[') {
+                format!("[{h}]")
+            } else {
+                h
+            };
+            url.set_host(Some(&h))
+                .map_err(|_| anyhow::anyhow!("the database setting's host is not valid"))?
+        }
+        // No host: pgx tries the local socket before TCP localhost.
+        None if !host_given => {
+            if let Some(dir) = default_socket_dir(socket_exists) {
+                query.push(("host".to_string(), dir.to_string()));
+            }
+        }
+        None => {}
+    }
+    if let Some(port) = port {
+        let _ = url.set_port(Some(port));
+    }
     if !query.is_empty() {
-        url.query_pairs_mut().extend_pairs(query);
+        // Percent-encoded, not form-encoded: pg_dump (libpq) reads a '+' as a plus.
+        let q = query
+            .iter()
+            .map(|(k, v)| {
+                format!(
+                    "{}={}",
+                    percent_encoding::utf8_percent_encode(k, percent_encoding::NON_ALPHANUMERIC),
+                    percent_encoding::utf8_percent_encode(v, percent_encoding::NON_ALPHANUMERIC)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("&");
+        url.set_query(Some(&q));
     }
     Ok(url.to_string())
 }
@@ -174,5 +244,77 @@ mod tests {
             let err = to_url(bad).unwrap_err();
             assert!(!format!("{err:#}").contains("hunter2"), "{bad}: {err:#}");
         }
+    }
+
+    #[test]
+    fn a_password_with_a_scheme_like_text_is_kept() {
+        let url = to_url("host=db dbname=x password=ab://cd").unwrap();
+        let parsed = url::Url::parse(&url).unwrap();
+        let pw = percent_encoding::percent_decode_str(parsed.password().unwrap())
+            .decode_utf8()
+            .unwrap();
+        assert_eq!(pw, "ab://cd");
+        assert_eq!(parsed.host_str(), Some("db"));
+    }
+
+    #[test]
+    fn other_schemes_are_refused_without_echoing_them() {
+        let err = to_url("mysql://u:hunter2@h/db").unwrap_err();
+        assert!(!format!("{err:#}").contains("hunter2"));
+        assert!(!format!("{err:#}").contains("mysql"));
+    }
+
+    #[test]
+    fn an_ipv6_host_is_bracketed() {
+        let url = to_url("host=::1 port=5433 dbname=app").unwrap();
+        let parsed = url::Url::parse(&url).unwrap();
+        assert_eq!(parsed.host_str(), Some("[::1]"));
+        assert_eq!(parsed.port(), Some(5433));
+        assert_eq!(
+            to_url("host=[::1] dbname=app").unwrap(),
+            url::Url::parse(&to_url("host=::1 dbname=app").unwrap())
+                .unwrap()
+                .to_string()
+        );
+    }
+
+    #[test]
+    fn no_host_uses_the_first_socket_directory_that_exists_as_pgx_does() {
+        let only_tmp = |p: &str| p == "/tmp";
+        assert_eq!(default_socket_dir(&only_tmp), Some("/tmp"));
+        let both = |p: &str| p == "/tmp" || p == "/private/tmp";
+        assert_eq!(default_socket_dir(&both), Some("/private/tmp"));
+        let url = build("dbname=app", &only_tmp).unwrap();
+        let parsed = url::Url::parse(&url).unwrap();
+        let host = parsed
+            .query_pairs()
+            .find(|(k, _)| k == "host")
+            .map(|(_, v)| v.into_owned());
+        assert_eq!(host, Some("/tmp".to_string()));
+        // No socket directory at all: localhost over TCP, as pgx does.
+        assert!(!build("dbname=app", &|_| false).unwrap().contains("host="));
+    }
+
+    #[test]
+    fn query_values_keep_spaces_as_percent_escapes() {
+        let url =
+            to_url("host=db dbname=app options='-c search_path=app' application_name='my app'")
+                .unwrap();
+        assert!(!url.contains('+'), "{url}");
+        let parsed = url::Url::parse(&url).unwrap();
+        let options = parsed
+            .query_pairs()
+            .find(|(k, _)| k == "options")
+            .unwrap()
+            .1
+            .into_owned();
+        assert_eq!(options, "-c search_path=app");
+        let app = parsed
+            .query_pairs()
+            .find(|(k, _)| k == "application_name")
+            .unwrap()
+            .1
+            .into_owned();
+        assert_eq!(app, "my app");
     }
 }

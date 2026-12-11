@@ -141,18 +141,56 @@ fn parse_bool(v: &str) -> Option<bool> {
     }
 }
 
-/// BAO_CLIENT_TIMEOUT as parseutil.ParseDurationSecond reads it: a bare number
-/// is seconds, else a number with an s, m or h unit.
-fn parse_timeout(v: &str) -> Option<std::time::Duration> {
+/// BAO_CLIENT_TIMEOUT as parseutil.ParseDurationSecond reads it, in seconds: a
+/// whole number, a whole number of days ("2d"), or Go's duration syntax
+/// ("500ms", "1m30s", "1.5s"), with an optional sign. The caller treats zero
+/// and below as no timeout, as Go's http.Client does.
+fn parse_timeout(v: &str) -> Option<f64> {
     let v = v.trim();
-    let (num, mult) = match v.char_indices().last()? {
-        (i, 's') => (&v[..i], 1),
-        (i, 'm') => (&v[..i], 60),
-        (i, 'h') => (&v[..i], 3600),
-        _ => (v, 1),
+    if v.is_empty() {
+        return None;
+    }
+    let (sign, body) = match v.strip_prefix('-') {
+        Some(rest) => (-1.0, rest),
+        None => (1.0, v.strip_prefix('+').unwrap_or(v)),
     };
-    let n: u64 = num.parse().ok()?;
-    Some(std::time::Duration::from_secs(n * mult))
+    let is_whole = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    if is_whole(body) {
+        return Some(sign * body.parse::<f64>().ok()?);
+    }
+    if let Some(days) = body.strip_suffix('d') {
+        if !is_whole(days) {
+            return None;
+        }
+        return Some(sign * days.parse::<f64>().ok()? * 86400.0);
+    }
+    let mut rest = body;
+    let mut total = 0f64;
+    while !rest.is_empty() {
+        let num_len = rest
+            .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .unwrap_or(rest.len());
+        if num_len == 0 {
+            return None;
+        }
+        let num: f64 = rest[..num_len].parse().ok()?;
+        rest = &rest[num_len..];
+        let unit_len = rest
+            .find(|c: char| c.is_ascii_digit() || c == '.')
+            .unwrap_or(rest.len());
+        let secs = match &rest[..unit_len] {
+            "ns" => 1e-9,
+            "us" | "\u{b5}s" | "\u{3bc}s" => 1e-6,
+            "ms" => 1e-3,
+            "s" => 1.0,
+            "m" => 60.0,
+            "h" => 3600.0,
+            _ => return None,
+        };
+        total += num * secs;
+        rest = &rest[unit_len..];
+    }
+    Some(sign * total)
 }
 
 /// Settings the Go client (openbao api DefaultConfig) reads that change how it
@@ -179,9 +217,17 @@ fn http_client(env: &dyn Fn(&str) -> Option<String>) -> Result<reqwest::Client> 
     if let Some(name) = UNSUPPORTED.iter().find(|n| bao_var(env, n).is_some()) {
         bail!("{name} is not supported by the Rust server yet; unset it or use the Go server");
     }
-    let mut b = reqwest::Client::builder().timeout(std::time::Duration::from_secs(60));
-    if let Some(v) = bao_var(env, "BAO_CLIENT_TIMEOUT") {
-        b = b.timeout(parse_timeout(&v).context("could not parse \"BAO_CLIENT_TIMEOUT\"")?);
+    // Go's http.Client: a timeout of zero or less means none. The default is 60 s.
+    let timeout = match bao_var(env, "BAO_CLIENT_TIMEOUT") {
+        Some(v) => parse_timeout(&v).context("could not parse \"BAO_CLIENT_TIMEOUT\"")?,
+        None => 60.0,
+    };
+    let mut b = reqwest::Client::builder();
+    if timeout > 0.0 {
+        b = b.timeout(
+            std::time::Duration::try_from_secs_f64(timeout)
+                .context("could not parse \"BAO_CLIENT_TIMEOUT\"")?,
+        );
     }
     let pem = match (bao_var(env, "BAO_CACERT"), bao_var(env, "BAO_CACERT_BYTES")) {
         (Some(path), _) => Some((
@@ -303,23 +349,33 @@ mod tests {
 
     #[test]
     fn values_parse_as_in_go() {
+        let secs = |v: &str| parse_timeout(v).map(|s| (s * 1e6).round() / 1e6);
+        assert_eq!(secs("30"), Some(30.0));
+        assert_eq!(secs("0"), Some(0.0));
+        assert_eq!(secs("2m"), Some(120.0));
+        assert_eq!(secs("500ms"), Some(0.5));
+        assert_eq!(secs("1m30s"), Some(90.0));
+        assert_eq!(secs("1.5s"), Some(1.5));
+        assert_eq!(secs("2d"), Some(172800.0));
+        assert_eq!(secs("-1s"), Some(-1.0));
+        assert_eq!(secs("+5"), Some(5.0));
+        // Go refuses a day count that is not a whole number on its own, and days mixed with other units.
+        assert_eq!(secs("1d2h"), None);
+        assert_eq!(secs("1.5d"), None);
+        assert_eq!(secs("1.5"), None);
+        assert_eq!(secs("1x"), None);
+        assert_eq!(secs("soon"), None);
+        assert_eq!(secs(""), None);
         assert_eq!(parse_bool("True"), Some(true));
         assert_eq!(parse_bool("0"), Some(false));
         assert_eq!(parse_bool("yes"), None);
-        assert_eq!(
-            parse_timeout("30"),
-            Some(std::time::Duration::from_secs(30))
-        );
-        assert_eq!(
-            parse_timeout("2m"),
-            Some(std::time::Duration::from_secs(120))
-        );
-        assert_eq!(parse_timeout("soon"), None);
     }
 
     #[test]
     fn the_client_is_built_from_the_environment() {
         assert!(http_client(&env(&[])).is_ok());
+        // Zero means no timeout, as in Go: not a timeout of zero, which would fail every request.
+        assert!(http_client(&env(&[("BAO_CLIENT_TIMEOUT", "0")])).is_ok());
         assert!(
             http_client(&env(&[
                 ("BAO_SKIP_VERIFY", "true"),
