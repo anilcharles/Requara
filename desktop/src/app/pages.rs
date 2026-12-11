@@ -420,7 +420,21 @@ impl RequaraApp {
         let p = &self.pages;
         let q = p.api_search.read(cx).value().to_lowercase();
 
-        let (subtitle, counts) = match &p.apis {
+        // Signed out there is no organization list: the page shows the empty table, as the web does.
+        let signed_out = self.client.is_none();
+        let no_apis = Load::Ready(ApiList {
+            items: Vec::new(),
+            counts: ["all", "published", "draft", "deprecated"]
+                .into_iter()
+                .map(|k| (k.to_string(), 0))
+                .collect(),
+        });
+        let apis = if self.client.is_none() {
+            &no_apis
+        } else {
+            &p.apis
+        };
+        let (subtitle, counts) = match apis {
             Load::Ready(l) => (
                 format!(
                     "{} APIs and {} endpoints{}",
@@ -542,7 +556,7 @@ impl RequaraApp {
                     .map(|&(_, label, w, right)| cell(w, right).child(label)),
             );
 
-        let body: AnyElement = match &p.apis {
+        let body: AnyElement = match apis {
             Load::Ready(list) => {
                 let mut rows: Vec<_> = list
                     .items
@@ -824,19 +838,38 @@ impl RequaraApp {
                         pl.mute,
                     )),
                 ))
-                .child(
+                .child(if signed_out {
+                    btn("import-api", Btn::Secondary, false, &pl)
+                        .opacity(DISABLED)
+                        .cursor_default()
+                        .child("Import OpenAPI")
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_CREATE)
+                                .build(window, cx)
+                        })
+                } else {
                     btn("import-api", Btn::Secondary, false, &pl)
                         .child("Import OpenAPI")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_import_api(window, cx);
-                        })),
-                )
-                .child(
+                        }))
+                })
+                .child(if signed_out {
+                    btn("new-api", Btn::Primary, false, &pl)
+                        .opacity(DISABLED)
+                        .cursor_default()
+                        .child(icon(IconName::Plus, 14., pl.on_accent))
+                        .child("New API")
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_CREATE)
+                                .build(window, cx)
+                        })
+                } else {
                     btn("new-api", Btn::Primary, false, &pl)
                         .child(icon(IconName::Plus, 14., pl.on_accent))
                         .child("New API")
-                        .on_click(cx.listener(|this, _, window, cx| this.open_new_api(window, cx))),
-                );
+                        .on_click(cx.listener(|this, _, window, cx| this.open_new_api(window, cx)))
+                });
         let head = h_flex()
             .flex_wrap()
             .items_end()
@@ -3353,33 +3386,27 @@ const CELL_INSET: f32 = 1.;
 
 /// The Create an API form's own messages, shown under their field (the web's
 /// form rules).
+/// Shown on the create buttons while signed out: a new API needs the organization's server.
+const SIGN_IN_TO_CREATE: &str = "Sign in to create APIs";
 const NAME_REQUIRED: &str = "Give it a name";
 const URL_INVALID: &str = "Enter a full URL";
 
 /// The APIs table with no rows: the web's "No APIs here yet", or no match for
 /// the search.
 fn apis_empty(q: &str, p: &Pal) -> Div {
-    let state = v_flex()
-        .items_center()
-        .gap(px(4.))
-        .px(px(16.))
-        .py(px(32.))
+    let text = if q.is_empty() {
+        "No APIs here yet".to_string()
+    } else {
+        format!("No APIs match “{q}”")
+    };
+    h_flex()
+        .px(px(12.))
+        .py(px(10.))
         .border_b_1()
         .border_color(p.line)
         .text_size(fs())
-        .text_color(p.mute);
-    if q.is_empty() {
-        state
-            .child(
-                div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(p.text)
-                    .child("No APIs here yet"),
-            )
-            .child("Create one, or import an OpenAPI file to start.")
-    } else {
-        state.child(format!("No APIs match “{q}”"))
-    }
+        .text_color(p.text)
+        .child(text)
 }
 
 /// An error note in a dialog, like the web's `<Alert type="error" showIcon>`:

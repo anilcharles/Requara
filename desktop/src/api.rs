@@ -230,7 +230,7 @@ pub struct ApiItem {
     pub error_rate: Option<f64>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct ApiList {
     #[serde(default)]
     pub items: Vec<ApiItem>,
