@@ -1,0 +1,243 @@
+[
+  {
+    "name": "https://acme.okta.com/oauth2/default",
+    "urls": [
+      "https://acme.okta.com/oauth2/default"
+    ],
+    "product": {
+      "id": "okta",
+      "name": "Okta"
+    }
+  },
+  {
+    "name": "https://acme.okta-emea.com",
+    "urls": [
+      "https://acme.okta-emea.com"
+    ],
+    "product": {
+      "id": "okta",
+      "name": "Okta"
+    }
+  },
+  {
+    "name": "https://x.auth0.com",
+    "urls": [
+      "https://x.auth0.com"
+    ],
+    "product": {
+      "id": "auth0",
+      "name": "Auth0"
+    }
+  },
+  {
+    "name": "https://login.microsoftonline.com/t/v2.0",
+    "urls": [
+      "https://login.microsoftonline.com/t/v2.0"
+    ],
+    "product": {
+      "id": "microsoft",
+      "name": "Microsoft Entra ID"
+    }
+  },
+  {
+    "name": "https://sts.windows.net/t/",
+    "urls": [
+      "https://sts.windows.net/t/"
+    ],
+    "product": {
+      "id": "microsoft",
+      "name": "Microsoft Entra ID"
+    }
+  },
+  {
+    "name": "https://acme.ciamlogin.com/",
+    "urls": [
+      "https://acme.ciamlogin.com/"
+    ],
+    "product": {
+      "id": "microsoft",
+      "name": "Microsoft Entra ID"
+    }
+  },
+  {
+    "name": "https://accounts.google.com",
+    "urls": [
+      "https://accounts.google.com"
+    ],
+    "product": {
+      "id": "google",
+      "name": "Google"
+    }
+  },
+  {
+    "name": "https://gitlab.com",
+    "urls": [
+      "https://gitlab.com"
+    ],
+    "product": {
+      "id": "gitlab",
+      "name": "GitLab"
+    }
+  },
+  {
+    "name": "https://idp.example.com/application/o/app/",
+    "urls": [
+      "https://idp.example.com/application/o/app/"
+    ],
+    "product": {
+      "id": "authentik",
+      "name": "authentik"
+    }
+  },
+  {
+    "name": "https://acme.zitadel.cloud",
+    "urls": [
+      "https://acme.zitadel.cloud"
+    ],
+    "product": {
+      "id": "zitadel",
+      "name": "ZITADEL"
+    }
+  },
+  {
+    "name": "https://acme.onelogin.com",
+    "urls": [
+      "https://acme.onelogin.com"
+    ],
+    "product": {
+      "id": "onelogin",
+      "name": "OneLogin"
+    }
+  },
+  {
+    "name": "https://acme.jumpcloud.com",
+    "urls": [
+      "https://acme.jumpcloud.com"
+    ],
+    "product": {
+      "id": "jumpcloud",
+      "name": "JumpCloud"
+    }
+  },
+  {
+    "name": "https://acme.pingone.com",
+    "urls": [
+      "https://acme.pingone.com"
+    ],
+    "product": {
+      "id": "ping",
+      "name": "Ping Identity"
+    }
+  },
+  {
+    "name": "https://cognito-idp.eu-west-1.amazonaws.com/pool",
+    "urls": [
+      "https://cognito-idp.eu-west-1.amazonaws.com/pool"
+    ],
+    "product": {
+      "id": "cognito",
+      "name": "Amazon Cognito"
+    }
+  },
+  {
+    "name": "https://sso.example.com/adfs/ls",
+    "urls": [
+      "https://sso.example.com/adfs/ls"
+    ],
+    "product": {
+      "id": "adfs",
+      "name": "AD FS"
+    }
+  },
+  {
+    "name": "https://sso.example.com/dex",
+    "urls": [
+      "https://sso.example.com/dex"
+    ],
+    "product": {
+      "id": "dex",
+      "name": "Dex"
+    }
+  },
+  {
+    "name": "https://casdoor.example.com",
+    "urls": [
+      "https://casdoor.example.com"
+    ],
+    "product": {
+      "id": "casdoor",
+      "name": "Casdoor"
+    }
+  },
+  {
+    "name": "https://fusionauth.example.com",
+    "urls": [
+      "https://fusionauth.example.com"
+    ],
+    "product": {
+      "id": "fusionauth",
+      "name": "FusionAuth"
+    }
+  },
+  {
+    "name": "http://localhost:8081/realms/acme",
+    "urls": [
+      "http://localhost:8081/realms/acme"
+    ],
+    "product": {
+      "id": "keycloak",
+      "name": "Keycloak"
+    }
+  },
+  {
+    "name": "https://idp.example.com/",
+    "urls": [
+      "https://idp.example.com/"
+    ],
+    "product": {
+      "id": "",
+      "name": ""
+    }
+  },
+  {
+    "name": "",
+    "urls": [
+      ""
+    ],
+    "product": {
+      "id": "",
+      "name": ""
+    }
+  },
+  {
+    "name": "not a url ",
+    "urls": [
+      "not a url "
+    ],
+    "product": {
+      "id": "",
+      "name": ""
+    }
+  },
+  {
+    "name": "localhost:8081/realms/acme",
+    "urls": [
+      "localhost:8081/realms/acme"
+    ],
+    "product": {
+      "id": "",
+      "name": ""
+    }
+  },
+  {
+    "name": "https://idp.example.com/foo https://acme.okta.com",
+    "urls": [
+      "https://idp.example.com/foo",
+      "https://acme.okta.com"
+    ],
+    "product": {
+      "id": "okta",
+      "name": "Okta"
+    }
+  }
+]

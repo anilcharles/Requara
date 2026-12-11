@@ -1,0 +1,266 @@
+{
+  "jwks": {
+    "keys": [
+      {
+        "use": "sig",
+        "kty": "RSA",
+        "kid": "k1",
+        "alg": "RS256",
+        "n": "23R6RPE5F3_sVXNYmVUTxPbsTIcO35KulqDmQQO7u6m-_GpAvBzCV5V1I_gkhAQe-GMAo6pmDdP3y_QwopTZr-fnbZEeg6ZfvQ3HECYyi4r79DCg2i7V8LuVGlxOuySqA4_a40MRCyyjHo94TRIX78JbcQesxKkxqW_OrDkj_hFnvrgDV5H48ODPmb4xTvTS_hwERsnWiq4MSyNFD98VjLFdOfK0Cctu1eFYTOaSfGHkpc6C9DnmqOjQP3wOM8R9jNeaQM_BHSp7cUmvMPmcMu2xDGAx8yhxY01WrLjfOb8Kh9D1oXOB6Ahihkaej8Nsaftti08i9j_4nqVf40qTNw",
+        "e": "AQAB"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "ID token and userinfo map to the claims",
+      "skip_issuer_check": false,
+      "trust_email": false,
+      "roles_claims": [
+        "roles",
+        "realm_access.roles"
+      ],
+      "groups_claims": [
+        "groups"
+      ],
+      "token_claims": {
+        "email": "ann@acme.dev",
+        "email_verified": true,
+        "family_name": "Lee",
+        "given_name": "Ann",
+        "groups": [
+          "eng",
+          "eng"
+        ],
+        "name": "Ann Lee",
+        "nonce": "nonce-1",
+        "preferred_username": "ann",
+        "roles": [
+          "api-designer"
+        ],
+        "sub": "u1"
+      },
+      "id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImsxIiwidHlwIjoiSldUIn0.eyJhdWQiOiJjaWQiLCJlbWFpbCI6ImFubkBhY21lLmRldiIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlLCJleHAiOjQxMDI0NDQ4MDAsImZhbWlseV9uYW1lIjoiTGVlIiwiZ2l2ZW5fbmFtZSI6IkFubiIsImdyb3VwcyI6WyJlbmciLCJlbmciXSwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJodHRwczovL2lkcC50ZXN0IiwibmFtZSI6IkFubiBMZWUiLCJub25jZSI6Im5vbmNlLTEiLCJwcmVmZXJyZWRfdXNlcm5hbWUiOiJhbm4iLCJyb2xlcyI6WyJhcGktZGVzaWduZXIiXSwic3ViIjoidTEifQ.jIn_uz5WsLrZXpvHYHTI0dsx5O-6rYHyKHHXDDhzKBFhfPP7oIqXfjTl8f3PPPCFj3dPqt8ebX4kpPSXcfmQfMgoEIMIcvZVWXSN_DpTAnOO0cb8iPsefGEtRhE5CtRsB97rlaTDUOeJkwcV01VRB20g_xfsWlwU2iAawVCchHiXWK75rK2_Yusuk4RXw-yGWTyI43RbkRdAoZYfgnwZeOaydQuqP2_7te7YFhiieC0kihUS7kGziaG4Bj55fClzH5B36Sq_ltcuqieLrASn5f8S0bnLrCfaLoinbEb1Uujz_qVe5Oj9DUkH4A16qdN4ZBCKggpewtx9_Dn7ITc9zg",
+      "userinfo": {
+        "groups": [
+          "admins"
+        ],
+        "picture": "x"
+      },
+      "claims": {
+        "subject": "u1",
+        "email": "ann@acme.dev",
+        "name": "Ann Lee",
+        "username": "ann",
+        "given_name": "Ann",
+        "family_name": "Lee",
+        "roles": [
+          "api-designer"
+        ],
+        "groups": [
+          "eng"
+        ],
+        "email_verified": true
+      }
+    },
+    {
+      "name": "email from userinfo when the ID token has none",
+      "skip_issuer_check": false,
+      "trust_email": false,
+      "roles_claims": null,
+      "groups_claims": [
+        "groups"
+      ],
+      "token_claims": {
+        "nonce": "nonce-1",
+        "preferred_username": "bob",
+        "sub": "u2"
+      },
+      "id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImsxIiwidHlwIjoiSldUIn0.eyJhdWQiOiJjaWQiLCJleHAiOjQxMDI0NDQ4MDAsImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiaHR0cHM6Ly9pZHAudGVzdCIsIm5vbmNlIjoibm9uY2UtMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImJvYiIsInN1YiI6InUyIn0.A2Ad-8_i972H3pP1jAK4Ba4zqqrj4o-HJZli_MA_uQjVC88e6GDNgchM25ijefWqfGjv9DLbvhZkIcKWpy0RvaSbcFe2HHF5fvr7OaGcsQbnAdopMU9NgfRAdZv_eQ2C8lVLx7umNSlE39cbGsIcoJ9mz0uY0P91YCX3kfa5aFLLCBH4yU9hXnNv33wxy9rmpmoE_Wd_GsDzS4tWjlAsFl42BA5bz7EfkTEp3_eRXci1J_8C4oEWe4lKoHfyQ-Am5zQdcYBPJynY3kJ0JTJ0lYV_wTVTINPT9m3x7coefI8Ml9_3ADlFW5V5De_2B87Vq5A_HvC-FtPHeKWlAhmqXg",
+      "userinfo": {
+        "email": "bob@acme.dev",
+        "email_verified": true
+      },
+      "claims": {
+        "subject": "u2",
+        "email": "bob@acme.dev",
+        "name": "",
+        "username": "bob",
+        "given_name": "",
+        "family_name": "",
+        "roles": [],
+        "groups": [],
+        "email_verified": true
+      }
+    },
+    {
+      "name": "unverified email is refused",
+      "skip_issuer_check": false,
+      "trust_email": false,
+      "roles_claims": null,
+      "groups_claims": [
+        "groups"
+      ],
+      "token_claims": {
+        "email": "ann@acme.dev",
+        "email_verified": false,
+        "family_name": "Lee",
+        "given_name": "Ann",
+        "groups": [
+          "eng",
+          "eng"
+        ],
+        "name": "Ann Lee",
+        "nonce": "nonce-1",
+        "preferred_username": "ann",
+        "roles": [
+          "api-designer"
+        ],
+        "sub": "u1"
+      },
+      "id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImsxIiwidHlwIjoiSldUIn0.eyJhdWQiOiJjaWQiLCJlbWFpbCI6ImFubkBhY21lLmRldiIsImVtYWlsX3ZlcmlmaWVkIjpmYWxzZSwiZXhwIjo0MTAyNDQ0ODAwLCJmYW1pbHlfbmFtZSI6IkxlZSIsImdpdmVuX25hbWUiOiJBbm4iLCJncm91cHMiOlsiZW5nIiwiZW5nIl0sImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiaHR0cHM6Ly9pZHAudGVzdCIsIm5hbWUiOiJBbm4gTGVlIiwibm9uY2UiOiJub25jZS0xIiwicHJlZmVycmVkX3VzZXJuYW1lIjoiYW5uIiwicm9sZXMiOlsiYXBpLWRlc2lnbmVyIl0sInN1YiI6InUxIn0.ZyHB2SGvrudDFvZZ1qy7PcMcskx-PTycazPtmhx2TcPwNOE1wAhmTH7ZiAsrQ_huvLhPusR1dbZjLrQ5Q3XGsr_QwUoONf1Mvx4IDo_7Dmcp28Dkjn12Uum9XzjH60L9v_5Pje8KEOrrKrRMyYlnS6r6WYH7fptJBY7iXEmIr0svYyAzpJNq1ID_CcY-N1FEiGiUo6BnYvY4x31Jlmhl0hYKTqeqwygH8kB094OZaBHlAYkROhWoH1zVMc0-6F8ChYLjMIP6Uhjt-67qrDmT8Qy2LkyqdIKWtPYRtCNKG1eL8GS-gPNihj9Bg5n5Fad7RRtQz5D2AaDr3pc-nKwgiQ",
+      "userinfo": null,
+      "error": "verify your email address with Acme first"
+    },
+    {
+      "name": "trust_email accepts an unverified email",
+      "skip_issuer_check": false,
+      "trust_email": true,
+      "roles_claims": null,
+      "groups_claims": [
+        "groups"
+      ],
+      "token_claims": {
+        "email": "ann@acme.dev",
+        "email_verified": false,
+        "family_name": "Lee",
+        "given_name": "Ann",
+        "groups": [
+          "eng",
+          "eng"
+        ],
+        "name": "Ann Lee",
+        "nonce": "nonce-1",
+        "preferred_username": "ann",
+        "roles": [
+          "api-designer"
+        ],
+        "sub": "u1"
+      },
+      "id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImsxIiwidHlwIjoiSldUIn0.eyJhdWQiOiJjaWQiLCJlbWFpbCI6ImFubkBhY21lLmRldiIsImVtYWlsX3ZlcmlmaWVkIjpmYWxzZSwiZXhwIjo0MTAyNDQ0ODAwLCJmYW1pbHlfbmFtZSI6IkxlZSIsImdpdmVuX25hbWUiOiJBbm4iLCJncm91cHMiOlsiZW5nIiwiZW5nIl0sImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiaHR0cHM6Ly9pZHAudGVzdCIsIm5hbWUiOiJBbm4gTGVlIiwibm9uY2UiOiJub25jZS0xIiwicHJlZmVycmVkX3VzZXJuYW1lIjoiYW5uIiwicm9sZXMiOlsiYXBpLWRlc2lnbmVyIl0sInN1YiI6InUxIn0.ZyHB2SGvrudDFvZZ1qy7PcMcskx-PTycazPtmhx2TcPwNOE1wAhmTH7ZiAsrQ_huvLhPusR1dbZjLrQ5Q3XGsr_QwUoONf1Mvx4IDo_7Dmcp28Dkjn12Uum9XzjH60L9v_5Pje8KEOrrKrRMyYlnS6r6WYH7fptJBY7iXEmIr0svYyAzpJNq1ID_CcY-N1FEiGiUo6BnYvY4x31Jlmhl0hYKTqeqwygH8kB094OZaBHlAYkROhWoH1zVMc0-6F8ChYLjMIP6Uhjt-67qrDmT8Qy2LkyqdIKWtPYRtCNKG1eL8GS-gPNihj9Bg5n5Fad7RRtQz5D2AaDr3pc-nKwgiQ",
+      "userinfo": null,
+      "error": "verify your email address with Acme first"
+    },
+    {
+      "name": "Entra ID: the UPN is the email",
+      "skip_issuer_check": false,
+      "trust_email": false,
+      "roles_claims": null,
+      "groups_claims": [
+        "groups"
+      ],
+      "token_claims": {
+        "nonce": "nonce-1",
+        "preferred_username": "ann@acme.onmicrosoft.com",
+        "sub": "u3"
+      },
+      "id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImsxIiwidHlwIjoiSldUIn0.eyJhdWQiOiJjaWQiLCJleHAiOjQxMDI0NDQ4MDAsImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiaHR0cHM6Ly9pZHAudGVzdCIsIm5vbmNlIjoibm9uY2UtMSIsInByZWZlcnJlZF91c2VybmFtZSI6ImFubkBhY21lLm9ubWljcm9zb2Z0LmNvbSIsInN1YiI6InUzIn0.RyFugAwdUOmH2-grVMEj_naOA-FG_iiALnzgrF4ykXy3DzoGu3IRNWHtchH0UUfcd5J-W8Hyhq60jJri_lJbF1KXftBFmADSs9SHE61Urbe8wpAq4onCpRYMk4vXj-sO2JT3Yu6fF2zJT-uMdWP7QWrLWo-ADrMNXEMDiaufelxuuJcvjY4e7uHcroyIC9LxJkDmrIEiYt_Sq_w7SMem3tcqmBdAxFOuYGW8kTyrIJ6qNMb0dI2O9fbgVGwi4d8BwNjkCWIVld25CD70vhZE7kb0D0KEZcI1doYNGVyR5m_Pf1-dXQfZNAdYSbb4S2oKM2_uybYGXhHNA3QGdK3Slw",
+      "userinfo": null,
+      "claims": {
+        "subject": "u3",
+        "email": "ann@acme.onmicrosoft.com",
+        "name": "",
+        "username": "ann@acme.onmicrosoft.com",
+        "given_name": "",
+        "family_name": "",
+        "roles": [],
+        "groups": [],
+        "email_verified": false
+      }
+    },
+    {
+      "name": "nonce mismatch is refused",
+      "skip_issuer_check": false,
+      "trust_email": false,
+      "roles_claims": null,
+      "groups_claims": [
+        "groups"
+      ],
+      "token_claims": {
+        "email": "ann@acme.dev",
+        "email_verified": true,
+        "family_name": "Lee",
+        "given_name": "Ann",
+        "groups": [
+          "eng",
+          "eng"
+        ],
+        "name": "Ann Lee",
+        "nonce": "other",
+        "preferred_username": "ann",
+        "roles": [
+          "api-designer"
+        ],
+        "sub": "u1"
+      },
+      "id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImsxIiwidHlwIjoiSldUIn0.eyJhdWQiOiJjaWQiLCJlbWFpbCI6ImFubkBhY21lLmRldiIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlLCJleHAiOjQxMDI0NDQ4MDAsImZhbWlseV9uYW1lIjoiTGVlIiwiZ2l2ZW5fbmFtZSI6IkFubiIsImdyb3VwcyI6WyJlbmciLCJlbmciXSwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJodHRwczovL2lkcC50ZXN0IiwibmFtZSI6IkFubiBMZWUiLCJub25jZSI6Im90aGVyIiwicHJlZmVycmVkX3VzZXJuYW1lIjoiYW5uIiwicm9sZXMiOlsiYXBpLWRlc2lnbmVyIl0sInN1YiI6InUxIn0.sbKLkZHAG4tPI7GLPHDFrngq03R1qUT_UB_xz7vSh5jO3XEN9Fs1q4SQXfJvi8iQ46d90n8ekKNm7imtqrRePFh2tfslHBFlguGTXexegTZ8XcxoAMQuttk4LKQipuHAz5iz7d1yHZjPsNV76pB9NR6Ojug25f5X7Ba0_3ssP-u1bcG-Ljq2xvDk9CK-wH38R9OAdHcnRqj7yzQ8gwjElsP_UqfQAh8AMiUPjvQ1CSp9GVu73eP-tUURbjCcF1NsEGjSUYku9NDNWFEYQRGUwPpl1Blzho68ZICzma7N3zz0ftc6lvVQCN6LOw0MQIAfVYNM9S-elowI7Y3jePa1kQ",
+      "userinfo": null,
+      "error": "nonce mismatch"
+    },
+    {
+      "name": "no id_token from the provider",
+      "skip_issuer_check": false,
+      "trust_email": false,
+      "roles_claims": null,
+      "groups_claims": [
+        "groups"
+      ],
+      "token_claims": null,
+      "id_token": null,
+      "userinfo": null,
+      "error": "Acme sent no id_token"
+    },
+    {
+      "name": "skip_issuer_check accepts another tenant's token",
+      "skip_issuer_check": true,
+      "trust_email": false,
+      "roles_claims": null,
+      "groups_claims": [
+        "groups"
+      ],
+      "token_claims": {
+        "email": "ann@acme.dev",
+        "email_verified": true,
+        "family_name": "Lee",
+        "given_name": "Ann",
+        "groups": [
+          "eng",
+          "eng"
+        ],
+        "iss": "https://tenant.test",
+        "name": "Ann Lee",
+        "nonce": "nonce-1",
+        "preferred_username": "ann",
+        "roles": [
+          "api-designer"
+        ],
+        "sub": "u1"
+      },
+      "id_token": "eyJhbGciOiJSUzI1NiIsImtpZCI6ImsxIiwidHlwIjoiSldUIn0.eyJhdWQiOiJjaWQiLCJlbWFpbCI6ImFubkBhY21lLmRldiIsImVtYWlsX3ZlcmlmaWVkIjp0cnVlLCJleHAiOjQxMDI0NDQ4MDAsImZhbWlseV9uYW1lIjoiTGVlIiwiZ2l2ZW5fbmFtZSI6IkFubiIsImdyb3VwcyI6WyJlbmciLCJlbmciXSwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJodHRwczovL3RlbmFudC50ZXN0IiwibmFtZSI6IkFubiBMZWUiLCJub25jZSI6Im5vbmNlLTEiLCJwcmVmZXJyZWRfdXNlcm5hbWUiOiJhbm4iLCJyb2xlcyI6WyJhcGktZGVzaWduZXIiXSwic3ViIjoidTEifQ.t4WjOjvZg82vn8Mcl1JJsLIpLjV7zs4-yWlhE0yOYFDiSuYSWYrQLUMPTUkwXmtB-y4fwsO3OvvL9gUtuycV7kAuzG0MGLHYf2crYC4tCGA9eITNeqWXueHzF6tjiWTTyU-IwbRpVtTSx6GPt-IZjuzyWXrz4j4JA0OQxxVa2gccqUK0V9bav-BwBD-4WKO6K44pQ2Pn0ugEPk7y_hAR3GaEHOfCkpoJ48dZmMUaFvDfsXGrmCqpmdHcIX-Cqtp49aM-48wdEhdFwxf8tJjYp26T3xBG2krIDTHT5KcPrjZvG8GDk7xiiSlNAFM4SX1cDHhy146fHZI47i-fOR7b-A",
+      "userinfo": null,
+      "claims": {
+        "subject": "u1",
+        "email": "ann@acme.dev",
+        "name": "Ann Lee",
+        "username": "ann",
+        "given_name": "Ann",
+        "family_name": "Lee",
+        "roles": [],
+        "groups": [
+          "eng"
+        ],
+        "email_verified": true
+      }
+    }
+  ]
+}

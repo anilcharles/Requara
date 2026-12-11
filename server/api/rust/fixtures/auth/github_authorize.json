@@ -1,0 +1,23 @@
+[
+  {
+    "name": "no login hint",
+    "state": "st",
+    "verifier": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+    "login_hint": "",
+    "url": "https://github.com/login/oauth/authorize?client_id=cid\u0026code_challenge=4bubTICySE6otjSHzFF0Xe9rvcgVq2f6hb_p2aByNm4\u0026code_challenge_method=S256\u0026redirect_uri=https%3A%2F%2Frequara.example.com%2Fauth%2Fcallback\u0026response_type=code\u0026scope=read%3Auser+user%3Aemail+read%3Aorg\u0026state=st"
+  },
+  {
+    "name": "with a login hint",
+    "state": "st",
+    "verifier": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+    "login_hint": "mona@acme.dev",
+    "url": "https://github.com/login/oauth/authorize?client_id=cid\u0026code_challenge=4bubTICySE6otjSHzFF0Xe9rvcgVq2f6hb_p2aByNm4\u0026code_challenge_method=S256\u0026login=mona%40acme.dev\u0026redirect_uri=https%3A%2F%2Frequara.example.com%2Fauth%2Fcallback\u0026response_type=code\u0026scope=read%3Auser+user%3Aemail+read%3Aorg\u0026state=st"
+  },
+  {
+    "name": "hint with spaces and symbols",
+    "state": "st",
+    "verifier": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+    "login_hint": "a b+c*d@acme.dev",
+    "url": "https://github.com/login/oauth/authorize?client_id=cid\u0026code_challenge=4bubTICySE6otjSHzFF0Xe9rvcgVq2f6hb_p2aByNm4\u0026code_challenge_method=S256\u0026login=a+b%2Bc%2Ad%40acme.dev\u0026redirect_uri=https%3A%2F%2Frequara.example.com%2Fauth%2Fcallback\u0026response_type=code\u0026scope=read%3Auser+user%3Aemail+read%3Aorg\u0026state=st"
+  }
+]

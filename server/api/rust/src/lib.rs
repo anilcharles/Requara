@@ -4,9 +4,11 @@
 //! yet are listed in parity/routes.json and answered by the Go server.
 
 pub mod app;
+pub mod auth;
 pub mod backup;
 pub mod bao;
 pub mod config;
+pub mod config_providers;
 pub mod db;
 pub mod events;
 pub mod jobs;
