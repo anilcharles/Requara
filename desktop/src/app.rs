@@ -1662,7 +1662,6 @@ impl RequaraApp {
                     kind: "oidc".into(),
                     product: product.into(),
                     product_name: product_name.into(),
-                    ..Default::default()
                 };
                 self.sign_in = SignIn::Choose {
                     server: "https://requara.fieldline.example".into(),

@@ -110,12 +110,46 @@ impl RequaraApp {
             return;
         }
         #[cfg(feature = "screenshot")]
-        if let Ok(which) = std::env::var("REQUARA_SHOT_FOCUS") {
-            // A shot can put the focus on Close (0) or Continue (2).
-            let i = if which == "continue" { 2 } else { 0 };
-            let handle = focus_at(self, i, cx);
-            window.focus(&handle, cx);
-            return;
+        {
+            // A shot can put the focus on Close (0) or Continue (2), then
+            // press real keys (REQUARA_SHOT_KEYS=tab,tab or escape). The focus
+            // ring shows only after a key press no binding uses (f13), as Tab does.
+            let target = match std::env::var("REQUARA_SHOT_FOCUS").as_deref() {
+                Ok("continue") => Some(focus_at(self, 2, cx)),
+                Ok("close") => Some(focus_at(self, 0, cx)),
+                _ => None,
+            };
+            let keys = std::env::var("REQUARA_SHOT_KEYS").unwrap_or_default();
+            let focused = target.is_some();
+            if let Some(handle) = target {
+                window.focus(&handle, cx);
+            }
+            if focused || !keys.is_empty() {
+                let mut presses = Vec::new();
+                if let Ok(ks) = Keystroke::parse("f13") {
+                    presses.push(ks);
+                }
+                for k in keys.split(',') {
+                    // Only the keys a shot needs (parse takes a 'static name).
+                    let name: &'static str = match k.trim() {
+                        "tab" => "tab",
+                        "shift-tab" => "shift-tab",
+                        "escape" => "escape",
+                        _ => continue,
+                    };
+                    if let Ok(ks) = Keystroke::parse(name) {
+                        presses.push(ks);
+                    }
+                }
+                for ks in presses {
+                    window.defer(cx, move |window, cx| {
+                        window.dispatch_keystroke(ks, cx);
+                    });
+                }
+            }
+            if focused {
+                return;
+            }
         }
         let field = self.server_input.read(cx).focus_handle(cx);
         window.focus(&field, cx);
