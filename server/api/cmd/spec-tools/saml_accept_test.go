@@ -68,20 +68,32 @@ func TestSAMLFinishAcceptsResponseFromTheIdentityProvider(t *testing.T) {
 }
 
 func TestSAMLFinishRejectsResponseFromAnotherKey(t *testing.T) {
-	if _, err := finish(t, fixtureProvider(t), readFixture(t, "response-other-signer.form"), fixtureRequestID); err == nil {
+	_, err := finish(t, fixtureProvider(t), readFixture(t, "response-other-signer.form"), fixtureRequestID)
+	if err == nil {
 		t.Fatal("accepted a response signed by a key that is not the identity provider's")
+	}
+	if !strings.Contains(err.Error(), "Could not verify certificate against trusted certs") {
+		t.Fatalf("refused for the wrong reason: %v", err)
 	}
 }
 
 func TestSAMLFinishRejectsTamperedResponse(t *testing.T) {
-	if _, err := finish(t, fixtureProvider(t), readFixture(t, "response-tampered.form"), fixtureRequestID); err == nil {
+	_, err := finish(t, fixtureProvider(t), readFixture(t, "response-tampered.form"), fixtureRequestID)
+	if err == nil {
 		t.Fatal("accepted a response changed after signing")
+	}
+	if !strings.Contains(err.Error(), "Signature could not be verified") {
+		t.Fatalf("refused for the wrong reason: %v", err)
 	}
 }
 
 func TestSAMLFinishRejectsWrongRequestID(t *testing.T) {
-	if _, err := finish(t, fixtureProvider(t), readFixture(t, "response-signed.form"), "req-other"); err == nil {
+	_, err := finish(t, fixtureProvider(t), readFixture(t, "response-signed.form"), "req-other")
+	if err == nil {
 		t.Fatal("accepted a response to another request")
+	}
+	if !strings.Contains(err.Error(), "does not match any of the possible request IDs") {
+		t.Fatalf("refused for the wrong reason: %v", err)
 	}
 }
 
@@ -99,6 +111,16 @@ func TestSAMLFinishUsesMetadataTheCallerHas(t *testing.T) {
 	delete(provider, "idpMetadataXml")
 	if _, err := finish(t, provider, readFixture(t, "response-signed.form"), fixtureRequestID); err == nil {
 		t.Fatal("expected the unreachable metadata URL to fail without the cached copy")
+	}
+}
+
+func TestSAMLRefusesMetadataThatIsNotTheConfiguredTrustAnchor(t *testing.T) {
+	// A provider set up by certificate has no metadata URL or file, so
+	// metadata passed in must not replace its certificate.
+	provider := fixtureProvider(t)
+	provider["idpMetadataXml"] = readFixture(t, "idp-metadata.xml")
+	if _, err := finish(t, provider, readFixture(t, "response-signed.form"), fixtureRequestID); err == nil {
+		t.Fatal("used metadata passed in for a provider with no metadata URL or file")
 	}
 }
 

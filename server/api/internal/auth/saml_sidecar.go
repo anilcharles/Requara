@@ -31,20 +31,30 @@ type SAMLOptions struct {
 	Now time.Time
 }
 
-func samlFor(cfg config.AuthProvider, o SAMLOptions) *samlProvider {
+// samlFor builds the provider. Metadata the caller passes in is used only with
+// a metadata URL or file configured: the trust anchor always comes from the
+// configuration, never from the input.
+func samlFor(cfg config.AuthProvider, o SAMLOptions) (*samlProvider, error) {
+	if len(o.IdPMetadata) > 0 && cfg.SAMLMetadataURL == "" && cfg.SAMLMetadataFile == "" {
+		return nil, errors.New("identity provider metadata passed in, but the provider has no metadata URL or file")
+	}
 	p := newSAML(cfg, o.Frontend)
 	p.idpXML = o.IdPMetadata
 	if !o.Now.IsZero() {
 		p.clock = dsig.NewFakeClockAt(o.Now)
 	}
-	return p
+	return p, nil
 }
 
 // SAMLAuthURL returns the identity provider's sign-in address for an
 // AuthnRequest, and the request ID the response must answer.
 func SAMLAuthURL(ctx context.Context, cfg config.AuthProvider, o SAMLOptions, relayState string) (string, string, error) {
+	p, err := samlFor(cfg, o)
+	if err != nil {
+		return "", "", err
+	}
 	st := &loginState{}
-	u, err := samlFor(cfg, o).authURL(ctx, st, relayState)
+	u, err := p.authURL(ctx, st, relayState)
 	if err != nil {
 		return "", "", err
 	}
@@ -62,12 +72,20 @@ func SAMLFinish(ctx context.Context, cfg config.AuthProvider, o SAMLOptions, req
 	if err := r.ParseForm(); err != nil {
 		return nil, err
 	}
-	return samlFor(cfg, o).parse(r.WithContext(ctx), &loginState{SAMLRequestID: requestID})
+	p, err := samlFor(cfg, o)
+	if err != nil {
+		return nil, err
+	}
+	return p.parse(r.WithContext(ctx), &loginState{SAMLRequestID: requestID})
 }
 
 // SAMLMetadata is this service provider's metadata, for the identity provider.
 func SAMLMetadata(ctx context.Context, cfg config.AuthProvider, o SAMLOptions) (*saml.EntityDescriptor, error) {
-	return samlFor(cfg, o).metadata(ctx)
+	p, err := samlFor(cfg, o)
+	if err != nil {
+		return nil, err
+	}
+	return p.metadata(ctx)
 }
 
 // SAMLFetchIdPMetadata returns the identity provider's metadata XML, read from
