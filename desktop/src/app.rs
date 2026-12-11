@@ -6372,6 +6372,7 @@ mod tests {
             "server"
         );
     }
+    use super::SignIn;
     use crate::api::Client;
     use crate::local::{Auth, Kv, RequestDoc};
     use crate::testutil::{Reply, TestServer};
@@ -6379,7 +6380,8 @@ mod tests {
     use gpui_kit::component::input::InputState;
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{
-        self as gpui, AppContext as _, Entity, TestAppContext, VisualTestContext, WindowOptions,
+        self as gpui, AppContext as _, Entity, Focusable as _, TestAppContext, VisualTestContext,
+        WindowOptions,
     };
 
     fn kv(k: &str, v: &str) -> Kv {
@@ -6471,6 +6473,53 @@ mod tests {
             cx.debug_bounds("url-view").is_none(),
             "the view gave way to the input"
         );
+    }
+
+    /// #765: the sign-in panel opens on the empty address field, never on a
+    /// remembered server; the field has the focus; Escape closes the panel.
+    #[gpui::test]
+    fn sign_in_opens_on_an_empty_address_field_with_focus_and_escape_closes_it(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, _| {
+            app.settings.server_url = Some("http://localhost:5173".into());
+        });
+        app.update(&mut cx, |app, cx| app.open_sign_in(cx));
+        frame(&mut cx);
+        app.update(&mut cx, |app, cx| {
+            assert!(
+                matches!(app.sign_in, SignIn::Server { back: None }),
+                "a remembered server is not shown"
+            );
+            assert_eq!(
+                app.server_input.read(cx).value(),
+                "",
+                "the field starts empty"
+            );
+        });
+        let focused = cx.update(|window, cx| {
+            let field = app.read(cx).server_input.read(cx).focus_handle(cx);
+            field.is_focused(window)
+        });
+        assert!(
+            focused,
+            "the address field has the focus when the panel opens"
+        );
+        let stroke = gpui::Keystroke::parse("escape").unwrap();
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: stroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui::KeyUpEvent { keystroke: stroke });
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(
+                matches!(app.sign_in, SignIn::Closed),
+                "Escape closes the panel"
+            )
+        });
     }
 
     #[gpui::test]

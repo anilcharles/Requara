@@ -135,6 +135,7 @@ impl RequaraApp {
                         "tab" => "tab",
                         "shift-tab" => "shift-tab",
                         "escape" => "escape",
+                        "enter" => "enter",
                         _ => continue,
                     };
                     if let Ok(ks) = Keystroke::parse(name) {
