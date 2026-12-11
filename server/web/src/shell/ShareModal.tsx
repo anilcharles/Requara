@@ -80,7 +80,7 @@ export default function ShareModal({ open, onClose }: { open: boolean; onClose: 
         {(members.data ?? []).map((m) => {
           return (
             <div key={m.email} style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <Avatar style={{ fontWeight: 500 }}>{initials(m.name || m.email)}</Avatar>
+              <Avatar style={{ fontSize: 12, fontWeight: 500 }}>{initials(m.name || m.email)}</Avatar>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 500 }}>
                   {m.name || m.email}
