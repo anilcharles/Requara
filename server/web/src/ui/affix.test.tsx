@@ -42,6 +42,10 @@ describe("affix field style", () => {
     expect(rule(".rq-select--bare:focus-visible")).toContain("box-shadow: inset 0 0 0 1px var(--rq-text)");
   });
 
+  it("leaves the command palette search without an inner focus edge (planner decision, #769)", () => {
+    expect(rule(".rq-affix--bare.rq-palette-search:focus-within")).toContain("box-shadow: none");
+  });
+
   it("changes the border to --rq-dim on hover", () => {
     expect(rule(".rq-affix:hover")).toContain("border-color: var(--rq-dim)");
   });
