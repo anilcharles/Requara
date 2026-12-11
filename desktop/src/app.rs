@@ -1526,18 +1526,21 @@ impl RequaraApp {
         match var("REQUARA_SHOT_SIGNIN").as_deref() {
             // What a server with three sign-in options set up looks like.
             Some("choose") => {
-                let provider = |id: &str, name: &str| Provider {
+                // The product is what the server sends for each button's mark.
+                let provider = |id: &str, name: &str, product: &str, product_name: &str| Provider {
                     id: id.into(),
                     name: name.into(),
+                    product: product.into(),
+                    product_name: product_name.into(),
                     ..Default::default()
                 };
                 self.sign_in = SignIn::Choose {
                     server: "https://requara.fieldline.example".into(),
                     org: "Fieldline Logistics".into(),
                     providers: vec![
-                        provider("keycloak", "Fieldline SSO"),
-                        provider("google", "Google"),
-                        provider("github", "GitHub"),
+                        provider("keycloak", "Fieldline SSO", "keycloak", "Keycloak"),
+                        provider("google", "Google", "google", "Google"),
+                        provider("github", "GitHub", "github", "GitHub"),
                     ],
                 };
             }
