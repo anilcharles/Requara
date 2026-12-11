@@ -290,11 +290,10 @@ impl RequaraApp {
             body = body.child(
                 h_flex()
                     .flex_wrap()
-                    .gap(px(4.))
                     .items_center()
                     .text_size(fs())
                     .text_color(p.dim)
-                    .child("Open your organization's Requara in the browser and choose")
+                    .child("Open your organization's Requara in the browser and choose ")
                     .child(
                         h_flex()
                             .h(px(20.))
