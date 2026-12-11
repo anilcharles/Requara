@@ -1,0 +1,12 @@
+# cargo audit reads this file from the crate's folder. Each ignore needs a documented reason.
+# Planner decision for #801 (recorded on #801 and in beta-review.md): unmaintained crates
+# with no fixed version. None is a vulnerability. Replacing chrono is a follow-up issue.
+[advisories]
+ignore = [
+  # RUSTSEC-2026-0543: chrono 0.4.46 is unmaintained; no fixed version. A direct dependency.
+  "RUSTSEC-2026-0543",
+  # RUSTSEC-2026-0441: pin-utils 0.1.1 is unmaintained; no fixed version. Via aws-smithy-http and aws-smithy-types.
+  "RUSTSEC-2026-0441",
+  # RUSTSEC-2024-0449: unsafe-libyaml 0.2.11 is unmaintained; no fixed version. Via serde_yaml_ng.
+  "RUSTSEC-2024-0449",
+]
