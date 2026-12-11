@@ -300,7 +300,9 @@ impl RequaraApp {
                         focus_ring(close.role(Role::Button), &state.close, p.popover)
                             .on_click(cx.listener(|this, _, _, cx| this.cancel_move_org(cx)))
                             .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                                if switch_key(e.keystroke.key.as_str()) {
+                                if switch_key(e.keystroke.key.as_str())
+                                    || e.keystroke.key.as_str() == "escape"
+                                {
                                     cx.stop_propagation();
                                     this.cancel_move_org(cx);
                                 }
@@ -433,9 +435,15 @@ impl RequaraApp {
         }
         // The spec's 24 px padding and 16 px gaps; the shared dialog helper uses
         // 18 px, which is the web's .rq-dialog vertical padding (see the PR).
+        // Esc closes the dialog from any control in it, except while it is sending.
         dialog(440., p)
             .p(px(24.))
             .gap(px(16.))
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                if e.keystroke.key.as_str() == "escape" {
+                    this.cancel_move_org(cx);
+                }
+            }))
             .child(body)
             .into_any_element()
     }
