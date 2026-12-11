@@ -5591,10 +5591,13 @@ impl RequaraApp {
             .when(self.resp_tabs_cut.get(), |d| {
                 d.child(tab_fade(false, p.canvas))
             });
+        // When the tabs and the status don't fit on one row, the status moves to a row
+        // of its own under them, so every tab label stays whole (layout.md R21).
         let tabs = h_flex()
             .relative()
             .w_full()
             .min_w_0()
+            .flex_wrap()
             .items_center()
             .child(Self::measure_pane(&self.resp_narrow))
             .child(strip)
