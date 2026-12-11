@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.1.6](https://github.com/anilcharles/Requara/compare/server-v0.1.6-beta.3...server-v0.1.6) (2026-12-10)
+
+
+### Bug Fixes
+
+* **web:** a signed-out send says when the engine is starting and what went wrong if it can't load ([#723](https://github.com/anilcharles/Requara/issues/723)) ([45be7b0](https://github.com/anilcharles/Requara/commit/45be7b036805aa34eeeb2600b2367933ecb576b5))
+* **web:** admin tables fit narrow panes; Last used hides below 900 px on tokens ([#724](https://github.com/anilcharles/Requara/issues/724)) ([454ecff](https://github.com/anilcharles/Requara/commit/454ecff2a36dc5be3ebe59d85a09d6e902101223))
+* **web:** History subtitle says which secrets are redacted ([#729](https://github.com/anilcharles/Requara/issues/729)) ([220da7c](https://github.com/anilcharles/Requara/commit/220da7caacae74082c3199d02c19fba64c021117))
+* **web:** request settings and response header, one branch ([#717](https://github.com/anilcharles/Requara/issues/717)) ([8ae80bd](https://github.com/anilcharles/Requara/commit/8ae80bd9c63c199878eba45d20d573ea5f7257ec))
+* **web:** signed-out /signin keeps the theme the visitor chose ([#728](https://github.com/anilcharles/Requara/issues/728)) ([884b2e5](https://github.com/anilcharles/Requara/commit/884b2e5df2a2e54bce8fd9841cba41b793776beb)), closes [#727](https://github.com/anilcharles/Requara/issues/727)
+
 ## [0.1.6-beta.3](https://github.com/anilcharles/Requara/compare/server-v0.1.6-beta.2...server-v0.1.6-beta.3) (2026-12-10)
 
 

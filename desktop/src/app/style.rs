@@ -1068,18 +1068,20 @@ pub const TONE_BG: f32 = 0.14;
 /// colour, weight 500, tabular digits, no box.
 pub fn status_label(status: i64, text: &str, p: &Pal) -> Div {
     let color = status_color(status, p);
+    // The text gives way with an ellipsis when the room is short (the full text is
+    // in the response's tooltip); the dot never does.
     h_flex()
-        .flex_none()
+        .min_w_0()
         .gap(px(6.))
         .font_weight(FontWeight::MEDIUM)
         .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
         .text_color(color)
         .child(div().flex_none().size(px(7.)).rounded_full().bg(color))
-        .child(if status == 0 {
+        .child(div().min_w_0().truncate().child(if status == 0 {
             "Error".to_string()
         } else {
             format!("{status} {text}").trim().to_string()
-        })
+        }))
 }
 
 /// A 14px checkbox like the browser's native one in the design (Main.dc.html:

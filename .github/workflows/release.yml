@@ -28,6 +28,11 @@ on:
         description: Existing release to rebuild, e.g. server-v0.1.1 or desktop-v0.1.1
         required: true
         type: string
+      only:
+        description: "Desktop only: rebuild just one installer (macos-arm64, macos-intel, windows, linux); empty builds all four"
+        required: false
+        default: ""
+        type: string
 
 # Least privilege: nothing by default, each job asks for what it needs.
 permissions: {}
@@ -98,10 +103,8 @@ jobs:
             type=semver,pattern={{version}},value=${{ needs.release-please.outputs.server_version }}
             type=semver,pattern={{major}}.{{minor}},value=${{ needs.release-please.outputs.server_version }}
             type=raw,value=latest,enable=${{ !contains(needs.release-please.outputs.server_version, '-') }}
-            type=raw,value=beta,enable=${{ contains(needs.release-please.outputs.server_version, '-beta.') }}
-          # Betas (X.Y.Z-beta.N) get only their version and :beta. Stable users
-          # stay put: no :latest, and metadata-action skips {{major}}.{{minor}}
-          # for a pre-release version on its own.
+          # :latest and the explicit tags above are the only ones. metadata-action
+          # would also add them for a pre-release, so it is switched off.
           flavor: latest=false
           labels: |
             org.opencontainers.image.title=Requara server
@@ -245,19 +248,41 @@ jobs:
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" requara-cli-checksums.txt --clobber
 
   # ---------- desktop: installers on the release ----------
-  desktop:
+  # The desktop matrix. GitHub's arm64 macOS runners never got a job (no capacity for
+  # this repo, #738), so Apple silicon is cross-compiled on macos-15-intel with the
+  # aarch64-apple-darwin target. The `target` field names that triple; empty means the
+  # host build. A run by hand can name one installer with `only` to rebuild just that
+  # file; a push, or an empty `only`, builds all four.
+  desktop-plan:
     needs: release-please
+    if: needs.release-please.outputs.desktop == 'true'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - id: plan
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          all='[{"runner":"macos-15-intel","name":"macOS (Apple silicon)","key":"macos-arm64","target":"aarch64-apple-darwin"},{"runner":"macos-15-intel","name":"macOS (Intel)","key":"macos-intel","target":""},{"runner":"windows-latest","name":"Windows","key":"windows","target":""},{"runner":"ubuntu-22.04","name":"Linux","key":"linux","target":""}]'
+          case "$ONLY" in
+            "") matrix="$all" ;;
+            macos-arm64|macos-intel|windows|linux)
+              matrix="$(jq -c --arg k "$ONLY" '[.[] | select(.key == $k)]' <<<"$all")" ;;
+            *) echo "::error::only must be empty, macos-arm64, macos-intel, windows or linux"; exit 1 ;;
+          esac
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  desktop:
+    needs: [release-please, desktop-plan]
     if: needs.release-please.outputs.desktop == 'true'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { runner: '"macos-15"', name: macOS (Apple silicon) }
-          - { runner: '"macos-15-intel"', name: macOS (Intel) }
-          - { runner: '"windows-latest"', name: Windows }
-          - { runner: '"ubuntu-22.04"', name: Linux }
+        include: ${{ fromJSON(needs.desktop-plan.outputs.matrix) }}
     name: Desktop · ${{ matrix.name }}
-    runs-on: ${{ fromJSON(matrix.runner) }}
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
     defaults: { run: { working-directory: desktop, shell: bash } }
@@ -265,7 +290,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { ref: "${{ needs.release-please.outputs.desktop_tag }}" }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with: { toolchain: stable }
+        with: { toolchain: stable, targets: "${{ matrix.target }}" }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with: { workspaces: desktop }
       - name: Linux libraries for GPUI and the keychain
@@ -290,7 +315,27 @@ jobs:
       # so the bundle verifies and macOS says "could not verify", not
       # "damaged". Developer ID signing and notarization (and Windows signing)
       # will replace it: they need the owner's Apple and signing secrets.
-      - run: cargo packager --release
+      # Apple silicon, cross-compiled on the Intel runner: the target is passed to
+      # cargo (CARGO_BUILD_TARGET runs before-packaging-command's cargo build for it)
+      # and to cargo-packager, which then finds the arm64 binary.
+      - name: Package (cross-compiled Apple silicon)
+        if: matrix.target != ''
+        env:
+          CARGO_BUILD_TARGET: ${{ matrix.target }}
+        run: cargo packager --release --target "$CARGO_BUILD_TARGET" --out-dir target/packages
+      - name: Package
+        if: matrix.target == ''
+        run: cargo packager --release
+      # The arm64 installer must really be arm64: fail the job otherwise.
+      - name: Check the Apple-silicon app is arm64
+        if: matrix.target != ''
+        run: |
+          set -euo pipefail
+          bin="$(find target/packages -path '*Requara.app/Contents/MacOS/*' -type f -perm -u+x | head -n1)"
+          test -n "$bin"
+          archs="$(lipo -archs "$bin")"
+          echo "$bin: $archs"
+          [ "$archs" = "arm64" ] || { echo "::error::app binary is $archs, not arm64"; exit 1; }
       # TEMPORARY (#537): the macOS .dmg gets a note next to Requara.app saying how to
       # open an app that isn't signed with a Developer ID. Remove this step, the note
       # file and the notes step below once Developer ID signing and notarization exist.
@@ -335,19 +380,19 @@ jobs:
           TAG: ${{ needs.release-please.outputs.desktop_tag }}
         run: find target/packages -maxdepth 1 -type f -print0 | xargs -0 gh release upload "$TAG" --clobber
 
-  # A new beta changes what the beta website shows. Events made by GITHUB_TOKEN
+  # A new release changes what the website shows. Events made by GITHUB_TOKEN
   # don't start workflows, so this job dispatches pages.yml itself. Only a push
-  # (a release-please beta) does this; a rebuild by hand doesn't touch the site.
+  # (a release-please release) does this; a rebuild by hand doesn't touch the site.
   pages:
     needs: release-please
     if: >-
       github.event_name == 'push' &&
-      (contains(needs.release-please.outputs.server_tag, '-beta.') || contains(needs.release-please.outputs.desktop_tag, '-beta.'))
+      (needs.release-please.outputs.server == 'true' || needs.release-please.outputs.desktop == 'true')
     runs-on: ubuntu-24.04
     permissions:
       actions: write # gh workflow run pages.yml
     steps:
-      - name: Rebuild the websites (the beta site shows the new beta)
+      - name: Rebuild the website (it shows the new release)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
