@@ -1103,6 +1103,8 @@ pub struct RequaraApp {
     /// Set when the sign-in panel opens: the address field is cleared and the
     /// focus goes into it, once per opening (#765).
     sign_in_focus_due: bool,
+    /// Set when the address step is opened by the person: the field is cleared (#765).
+    sign_in_clear_due: bool,
     /// The "Move to {org}…" dialog for a local collection (#541).
     move_org: Option<move_org_ui::MoveOrg>,
     /// The organization the server named, for the sign-in titles.
@@ -1254,6 +1256,7 @@ impl RequaraApp {
             sign_in_error: None,
             sign_in_focus: Vec::new(),
             sign_in_focus_due: false,
+            sign_in_clear_due: false,
             move_org: None,
             org_name: None,
             me: Load::Idle,
@@ -1649,6 +1652,7 @@ impl RequaraApp {
         }
         // The shot opens the panel, so its field is cleared and focused like a real opening.
         self.sign_in_focus_due = true;
+        self.sign_in_clear_due = true;
         match var("REQUARA_SHOT_SIGNIN").as_deref() {
             // What a server with three sign-in options set up looks like.
             Some("choose") => {
@@ -2232,7 +2236,10 @@ impl RequaraApp {
     fn open_sign_in(&mut self, cx: &mut Context<Self>) {
         self.menu = None;
         self.sign_in_error = None;
+        // A check still running for an earlier opening must not write into this one.
+        self.sign_in_attempt += 1;
         self.sign_in_focus_due = true;
+        self.sign_in_clear_due = true;
         self.sign_in = SignIn::Server { back: None };
         cx.notify();
     }
@@ -2249,6 +2256,7 @@ impl RequaraApp {
     pub(super) fn open_server_link(&mut self, server: String, cx: &mut Context<Self>) {
         self.menu = None;
         self.sign_in_error = None;
+        self.sign_in_focus_due = true;
         // Already signed in to this server: nothing to sign in to.
         if self.client.is_some()
             && !signin::needs_switch(self.settings.server_url.as_deref(), &server)
@@ -2279,6 +2287,7 @@ impl RequaraApp {
     /// and the new server's options open.
     fn switch_server(&mut self, server: String, cx: &mut Context<Self>) {
         self.sign_in_attempt += 1;
+        self.sign_in_focus_due = true;
         if self.client.is_some() {
             self.sign_out(cx);
         }
@@ -2321,6 +2330,7 @@ impl RequaraApp {
         };
         self.sign_in_error = None;
         cx.notify();
+        let attempt = self.sign_in_attempt;
         cx.spawn(async move |this, cx| {
             let url = server.clone();
             let result = cx
@@ -2333,7 +2343,8 @@ impl RequaraApp {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if matches!(this.sign_in, SignIn::Closed) {
+                // Closed, or opened again since: the result is for a panel that is gone.
+                if this.sign_in_attempt != attempt {
                     return;
                 }
                 match result {
@@ -6470,6 +6481,59 @@ mod tests {
             cx.debug_bounds("url-view").is_none(),
             "the view gave way to the input"
         );
+    }
+
+    /// A link's sign-in opens with the focus in the panel, so Escape closes it.
+    #[gpui::test]
+    fn escape_closes_the_sign_in_a_link_opened(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, cx| {
+            app.open_server_link("http://127.0.0.1:9".into(), cx)
+        });
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(
+                !matches!(app.sign_in, SignIn::Closed),
+                "the link opens the panel"
+            )
+        });
+        let focused = cx.update(|window, cx| {
+            let close = app.read(cx).sign_in_focus.first().cloned();
+            close.is_some_and(|h| h.is_focused(window))
+        });
+        assert!(focused, "the focus is in the panel");
+        let stroke = gpui::Keystroke::parse("escape").unwrap();
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: stroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui::KeyUpEvent { keystroke: stroke });
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(matches!(app.sign_in, SignIn::Closed), "Escape closes it")
+        });
+    }
+
+    /// A check that finishes after the panel was opened again is dropped: the
+    /// address step stays, empty.
+    #[gpui::test]
+    fn a_check_that_ends_after_reopening_is_dropped(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, cx| {
+            app.check_server_at("http://127.0.0.1:9".into(), cx)
+        });
+        app.update(&mut cx, |app, cx| app.open_sign_in(cx));
+        frame(&mut cx);
+        cx.run_until_parked();
+        frame(&mut cx);
+        app.update(&mut cx, |app, cx| {
+            assert!(
+                matches!(app.sign_in, SignIn::Server { back: None }),
+                "the old check does not replace the address step"
+            );
+            assert_eq!(app.server_input.read(cx).value(), "");
+        });
     }
 
     /// #765: the sign-in panel opens on an empty address field, never on a

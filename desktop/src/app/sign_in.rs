@@ -109,9 +109,11 @@ impl RequaraApp {
         if !std::mem::take(&mut self.sign_in_focus_due) {
             return;
         }
-        // Every opening starts with an empty address, whatever was typed before (#765).
-        self.server_input
-            .update(cx, |s, cx| s.set_value("", window, cx));
+        // An opening by the person starts with an empty address (#765); a link does not touch it.
+        if std::mem::take(&mut self.sign_in_clear_due) {
+            self.server_input
+                .update(cx, |s, cx| s.set_value("", window, cx));
+        }
         #[cfg(feature = "screenshot")]
         {
             // A shot can put the focus on Close (0) or Continue (2), then
@@ -155,8 +157,13 @@ impl RequaraApp {
                 return;
             }
         }
-        let field = self.server_input.read(cx).focus_handle(cx);
-        window.focus(&field, cx);
+        // The address field on the address step; Close on every other step.
+        let target = if matches!(self.sign_in, SignIn::Server { .. }) {
+            self.server_input.read(cx).focus_handle(cx)
+        } else {
+            focus_at(self, 0, cx)
+        };
+        window.focus(&target, cx);
     }
 
     /// The panel, or the switch confirmation, while sign-in is open.
@@ -396,7 +403,10 @@ impl RequaraApp {
         // Nothing to check until an address is typed: Continue is disabled.
         let empty = self.server_input.read(cx).value().trim().is_empty();
         let action = if empty {
-            btn_primary_disabled("check-server", p.popover, p).child("Continue")
+            btn_primary_disabled("check-server", p.popover, p)
+                .role(Role::Button)
+                .aria_description("Type an address first.")
+                .child("Continue")
         } else {
             act_btn(
                 btn("check-server", Btn::Primary, false, p).child(if checking {
