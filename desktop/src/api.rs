@@ -1206,7 +1206,7 @@ impl Client {
     pub fn delete_collection(&self, id: &str) -> Result<()> {
         let _: Value = self.send_json(
             reqwest::Method::DELETE,
-            &format!("/api/collections/{id}"),
+            &format!("/api/collections/{}", encode(id)),
             json!({}),
         )?;
         Ok(())
