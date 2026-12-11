@@ -462,27 +462,39 @@ impl RequaraApp {
         p: &Pal,
         cx: &mut Context<Self>,
     ) -> Div {
-        let dark = cx.theme().is_dark();
         let mut list = v_flex().w_full().gap(px(10.));
         for (i, prov) in providers.iter().enumerate() {
             let handle = focus_at(self, 3 + i, cx);
-            let (color, ink, text) = signin::mark_colors(dark, &prov.product, &prov.name);
             let line2 = signin::via(prov);
-            let small = text.chars().count() > 2;
-            let mark = div()
+            // The 22 px slot, as on the web: a logo at 18 px with nothing behind
+            // it, or the letter square for a provider without a logo.
+            let slot = div()
                 .flex_none()
                 .min_w(px(22.))
                 .h(px(22.))
-                .px(px(4.))
-                .rounded(px(6.))
                 .flex()
                 .items_center()
-                .justify_center()
-                .bg(Hsla::from(rgb(color)))
-                .text_color(Hsla::from(rgb(ink)))
-                .text_size(px(if small { 9. } else { 11. }))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(text);
+                .justify_center();
+            let mark = match signin::mark(&prov.product, &prov.name) {
+                // `svg()` paints one colour: right for the `currentColor` logos.
+                signin::Mark::Logo { path, mono: true } => {
+                    slot.child(svg().path(path).size(px(18.)).text_color(p.text))
+                }
+                // `img()` keeps every colour of the full-colour logos.
+                signin::Mark::Logo { path, mono: false } => {
+                    slot.child(img(path).size(px(18.)).flex_none())
+                }
+                signin::Mark::Letters { fill, text } => {
+                    let small = text.chars().count() > 2;
+                    slot.px(px(4.))
+                        .rounded(px(6.))
+                        .bg(Hsla::from(rgb(fill)))
+                        .text_color(Hsla::from(rgb(0xFFFFFF)))
+                        .text_size(px(if small { 9. } else { 11. }))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(text)
+                }
+            };
             let label = v_flex()
                 .min_w_0()
                 .child(
