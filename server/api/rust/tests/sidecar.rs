@@ -28,12 +28,14 @@ fn build_sidecar(dir: &Path) -> PathBuf {
     bin
 }
 
-#[test]
-fn lint_matches_the_sidecar_golden_file() {
+#[tokio::test]
+async fn lint_matches_the_sidecar_golden_file() {
     let dir = tempfile::tempdir().expect("tempdir");
     let bin = build_sidecar(dir.path());
     let doc = std::fs::read(testdata().join("payments.yaml")).expect("payments.yaml");
-    let got = sidecar::lint_with(bin.to_str().unwrap(), &doc).expect("lint");
+    let got = sidecar::lint_with(bin.to_str().unwrap(), &doc)
+        .await
+        .expect("lint");
     let want = std::fs::read(testdata().join("lint.golden.json")).expect("lint.golden.json");
     assert_eq!(
         String::from_utf8_lossy(&got),
@@ -41,8 +43,8 @@ fn lint_matches_the_sidecar_golden_file() {
     );
 }
 
-#[test]
-fn diff_matches_the_sidecar_golden_file() {
+#[tokio::test]
+async fn diff_matches_the_sidecar_golden_file() {
     let dir = tempfile::tempdir().expect("tempdir");
     let bin = build_sidecar(dir.path());
     let published: Value = serde_json::from_slice(
@@ -52,8 +54,9 @@ fn diff_matches_the_sidecar_golden_file() {
     let draft: Value =
         serde_json::from_slice(&std::fs::read(testdata().join("diff-draft.json")).expect("draft"))
             .expect("json");
-    let got =
-        sidecar::diff_raw_with(bin.to_str().unwrap(), Some(&published), &draft).expect("diff");
+    let got = sidecar::diff_raw_with(bin.to_str().unwrap(), Some(&published), &draft)
+        .await
+        .expect("diff");
     let want = std::fs::read(testdata().join("diff.golden.json")).expect("diff.golden.json");
     assert_eq!(
         String::from_utf8_lossy(&got),
@@ -61,13 +64,15 @@ fn diff_matches_the_sidecar_golden_file() {
     );
 }
 
-#[test]
-fn diff_without_a_published_version_is_empty() {
+#[tokio::test]
+async fn diff_without_a_published_version_is_empty() {
     let dir = tempfile::tempdir().expect("tempdir");
     let bin = build_sidecar(dir.path());
     let draft: Value =
         serde_json::from_slice(&std::fs::read(testdata().join("diff-draft.json")).expect("draft"))
             .expect("json");
-    let got = sidecar::diff_raw_with(bin.to_str().unwrap(), None, &draft).expect("diff");
+    let got = sidecar::diff_raw_with(bin.to_str().unwrap(), None, &draft)
+        .await
+        .expect("diff");
     assert_eq!(got, b"[]");
 }
