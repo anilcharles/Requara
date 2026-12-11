@@ -6,10 +6,17 @@
 //! working directory, which is server/api), then the main checkout's .dev/
 //! for a git worktree (the role id only). Errors name files, never secrets.
 
-use std::{collections::HashMap, path::PathBuf, process::Command};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    process::Command,
+    sync::{Mutex, RwLock},
+};
 
 use anyhow::{Context, Result, anyhow, bail};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
+use serde_json::{Value, json};
 
 const DEV_ROLE_ID_FILE: &str = "approle-role-id";
 const DEV_SECRET_ID_FILE: &str = "approle-secret-id";
@@ -94,12 +101,16 @@ fn read_trimmed(path: &str) -> Result<String> {
     Ok(std::fs::read_to_string(path)?.trim().to_string())
 }
 
-/// A logged-in OpenBao client. Start-up reads its secrets once, so the token is
-/// not renewed here.
+/// A logged-in OpenBao client. Start-up reads its secrets once. Transit calls
+/// sign in again once when OpenBao refuses the token (403), as the Go client does.
 pub struct Client {
     http: reqwest::Client,
     addr: String,
-    token: String,
+    role_id: String,
+    secret_id: String,
+    token: RwLock<String>,
+    /// Transit keys known to exist (creating one that exists is a no-op).
+    keys: Mutex<HashSet<String>>,
 }
 
 #[derive(Deserialize)]
@@ -270,11 +281,24 @@ fn http_client(env: &dyn Fn(&str) -> Option<String>) -> Result<reqwest::Client> 
 impl Client {
     /// Signs in with AppRole (auth/approle/login).
     pub async fn login(addr: &str, role_id: &str, secret_id: &str) -> Result<Client> {
-        let http = http_client(&|n| std::env::var(n).ok())?;
-        let addr = addr.trim_end_matches('/').to_string();
-        let resp = http
-            .post(format!("{addr}/v1/auth/approle/login"))
-            .json(&serde_json::json!({ "role_id": role_id, "secret_id": secret_id }))
+        let client = Client {
+            http: http_client(&|n| std::env::var(n).ok())?,
+            addr: addr.trim_end_matches('/').to_string(),
+            role_id: role_id.to_string(),
+            secret_id: secret_id.to_string(),
+            token: RwLock::new(String::new()),
+            keys: Mutex::new(HashSet::new()),
+        };
+        client.sign_in().await?;
+        Ok(client)
+    }
+
+    /// AppRole login; the new token replaces the old one.
+    async fn sign_in(&self) -> Result<()> {
+        let resp = self
+            .http
+            .post(format!("{}/v1/auth/approle/login", self.addr))
+            .json(&json!({ "role_id": self.role_id, "secret_id": self.secret_id }))
             .send()
             .await
             .context("openbao approle login")?;
@@ -289,7 +313,42 @@ impl Client {
             .auth
             .ok_or_else(|| anyhow!("openbao approle login: no auth in response"))?
             .client_token;
-        Ok(Client { http, addr, token })
+        *self.token.write().unwrap_or_else(|e| e.into_inner()) = token;
+        Ok(())
+    }
+
+    fn current_token(&self) -> String {
+        self.token.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// One write. A 403 signs in again and sends the write once more, as the Go
+    /// client does: a token can stop working before the renewal replaces it.
+    async fn write(&self, path: &str, body: &Value) -> Result<Value> {
+        let (status, text) = self.send_write(path, body).await?;
+        let (status, text) =
+            if status == reqwest::StatusCode::FORBIDDEN && self.sign_in().await.is_ok() {
+                tracing::info!(path, "openbao token was refused; signed in again");
+                self.send_write(path, body).await?
+            } else {
+                (status, text)
+            };
+        if !status.is_success() {
+            bail!("HTTP {status}: {text}");
+        }
+        serde_json::from_str(&text).context("openbao response")
+    }
+
+    async fn send_write(&self, path: &str, body: &Value) -> Result<(reqwest::StatusCode, String)> {
+        let resp = self
+            .http
+            .post(format!("{}/v1/{path}", self.addr))
+            .header("X-Vault-Token", self.current_token())
+            .json(body)
+            .send()
+            .await
+            .with_context(|| format!("openbao {path}"))?;
+        let status = resp.status();
+        Ok((status, resp.text().await.unwrap_or_default()))
     }
 
     /// Reads a KV v2 secret at mount "secret" (secret/data/<path>). Values are
@@ -298,7 +357,7 @@ impl Client {
         let resp = self
             .http
             .get(format!("{}/v1/secret/data/{path}", self.addr))
-            .header("X-Vault-Token", &self.token)
+            .header("X-Vault-Token", self.current_token())
             .send()
             .await
             .with_context(|| format!("read secret/{path}"))?;
@@ -315,12 +374,110 @@ impl Client {
             .into_iter()
             .map(|(k, v)| {
                 let text = match v {
-                    serde_json::Value::String(s) => s,
+                    Value::String(s) => s,
                     other => other.to_string(),
                 };
                 (k, text)
             })
             .collect())
+    }
+
+    /// Creates the Transit key (AES-256-GCM) if this client has not yet.
+    async fn ensure_key(&self, key: &str) -> Result<()> {
+        if self
+            .keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .contains(key)
+        {
+            return Ok(());
+        }
+        self.write(
+            &format!("transit/keys/{key}"),
+            &json!({ "type": "aes256-gcm96" }),
+        )
+        .await
+        .with_context(|| format!("ensure transit key {key}"))?;
+        self.keys
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(key.to_string());
+        Ok(())
+    }
+
+    /// Transit ciphertext ("vault:v1:...") for plaintext under key.
+    pub async fn encrypt(&self, key: &str, plaintext: &str) -> Result<String> {
+        self.ensure_key(key).await?;
+        let out = self
+            .write(
+                &format!("transit/encrypt/{key}"),
+                &json!({ "plaintext": STANDARD.encode(plaintext) }),
+            )
+            .await
+            .context("transit encrypt")?;
+        Ok(match &out["data"]["ciphertext"] {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        })
+    }
+
+    /// Decrypts many values under one key in a single call. ok[i] is false when
+    /// value i can't be decrypted, e.g. after a dev-mode OpenBao restart lost the
+    /// key; the error is only for failures that affect the whole call.
+    pub async fn decrypt_batch(
+        &self,
+        key: &str,
+        ciphertexts: &[String],
+    ) -> Result<(Vec<String>, Vec<bool>)> {
+        let n = ciphertexts.len();
+        let mut out = vec![String::new(); n];
+        let mut ok = vec![false; n];
+        if n == 0 {
+            return Ok((out, ok));
+        }
+        let items: Vec<Value> = ciphertexts
+            .iter()
+            .map(|c| json!({ "ciphertext": c }))
+            .collect();
+        let res = match self
+            .write(
+                &format!("transit/decrypt/{key}"),
+                &json!({ "batch_input": items }),
+            )
+            .await
+        {
+            Ok(v) => v,
+            Err(e) => {
+                if format!("{e:#}").contains("encryption key not found") {
+                    tracing::warn!(
+                        key,
+                        "transit key missing; secrets under it can't be decrypted"
+                    );
+                    return Ok((out, ok));
+                }
+                return Err(e.context("transit decrypt"));
+            }
+        };
+        let results = res["data"]["batch_results"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        for (i, r) in results.iter().enumerate().take(n) {
+            let failed = match r.get("error") {
+                None | Some(Value::Null) => false,
+                Some(Value::String(e)) => !e.is_empty(),
+                Some(_) => true,
+            };
+            if failed {
+                tracing::warn!(key, item = i, "transit decrypt item failed");
+                continue;
+            }
+            let plain = r.get("plaintext").and_then(Value::as_str).unwrap_or("");
+            let raw = STANDARD.decode(plain.trim()).unwrap_or_default();
+            out[i] = String::from_utf8_lossy(&raw).into_owned();
+            ok[i] = true;
+        }
+        Ok((out, ok))
     }
 }
 
@@ -398,5 +555,168 @@ mod tests {
                 "{bad:?}: {err:#}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod transit_tests {
+    use super::*;
+    use axum::{
+        Json, Router,
+        extract::{Path, State},
+        http::{HeaderMap, StatusCode},
+        routing::post,
+    };
+    use std::sync::Arc;
+
+    #[derive(Default)]
+    struct Fake {
+        logins: usize,
+        valid_token: String,
+        /// The next Transit write is refused with 403 once.
+        refuse_next_write: bool,
+        /// Every encrypt is refused with 403.
+        forbid_encrypt: bool,
+        /// What a decrypt answers.
+        decrypt_reply: Option<(StatusCode, Value)>,
+        writes: usize,
+    }
+    type Shared = Arc<Mutex<Fake>>;
+
+    async fn login(State(st): State<Shared>) -> Json<Value> {
+        let mut f = st.lock().unwrap();
+        f.logins += 1;
+        f.valid_token = format!("tok-{}", f.logins);
+        Json(json!({ "auth": { "client_token": f.valid_token } }))
+    }
+
+    async fn transit(
+        State(st): State<Shared>,
+        Path((op, _key)): Path<(String, String)>,
+        headers: HeaderMap,
+        Json(_body): Json<Value>,
+    ) -> (StatusCode, Json<Value>) {
+        let (refuse, forbid_encrypt, reply, valid) = {
+            let mut f = st.lock().unwrap();
+            f.writes += 1;
+            (
+                std::mem::take(&mut f.refuse_next_write),
+                f.forbid_encrypt,
+                f.decrypt_reply.clone(),
+                f.valid_token.clone(),
+            )
+        };
+        let token = headers
+            .get("X-Vault-Token")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if refuse || token != valid || (op == "encrypt" && forbid_encrypt) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({ "errors": ["permission denied"] })),
+            );
+        }
+        match op.as_str() {
+            "encrypt" => (
+                StatusCode::OK,
+                Json(json!({ "data": { "ciphertext": "vault:v1:ZmFrZQ==" } })),
+            ),
+            "decrypt" => {
+                let (status, body) =
+                    reply.unwrap_or((StatusCode::OK, json!({ "data": { "batch_results": [] } })));
+                (status, Json(body))
+            }
+            _ => (StatusCode::OK, Json(json!({}))),
+        }
+    }
+
+    async fn serve(state: Shared) -> String {
+        let app = Router::new()
+            .route("/v1/auth/approle/login", post(login))
+            .route("/v1/transit/{op}/{key}", post(transit))
+            .with_state(state);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        format!("http://{addr}")
+    }
+
+    async fn client(state: Shared) -> Client {
+        let addr = serve(state).await;
+        Client::login(&addr, "role", "secret").await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn encrypt_signs_in_again_when_a_write_is_refused() {
+        let state: Shared = Arc::new(Mutex::new(Fake {
+            refuse_next_write: true,
+            ..Default::default()
+        }));
+        let c = client(state.clone()).await;
+        let ct = c.encrypt("ws-1", "secret text").await.unwrap();
+        assert_eq!(ct, "vault:v1:ZmFrZQ==");
+        // One login at start-up and one after the refusal; the key is created once.
+        assert_eq!(state.lock().unwrap().logins, 2);
+    }
+
+    #[tokio::test]
+    async fn encrypt_error_names_the_step_when_still_refused() {
+        let state: Shared = Arc::new(Mutex::new(Fake {
+            forbid_encrypt: true,
+            ..Default::default()
+        }));
+        let c = client(state).await;
+        let err = c.encrypt("ws-2", "x").await.unwrap_err();
+        assert!(
+            format!("{err:#}").starts_with("transit encrypt:"),
+            "{err:#}"
+        );
+    }
+
+    #[tokio::test]
+    async fn decrypt_batch_marks_failed_items() {
+        let reply = json!({ "data": { "batch_results": [
+            { "plaintext": STANDARD.encode("hello") },
+            { "error": "bad ciphertext" },
+            { "plaintext": "" },
+        ] } });
+        let state: Shared = Arc::new(Mutex::new(Fake {
+            decrypt_reply: Some((StatusCode::OK, reply)),
+            ..Default::default()
+        }));
+        let c = client(state).await;
+        let input = vec![
+            "vault:v1:a".to_string(),
+            "vault:v1:b".into(),
+            "vault:v1:c".into(),
+        ];
+        let (out, ok) = c.decrypt_batch("ws-3", &input).await.unwrap();
+        assert_eq!(out, vec!["hello", "", ""]);
+        assert_eq!(ok, vec![true, false, true]);
+    }
+
+    #[tokio::test]
+    async fn decrypt_with_a_missing_key_gives_all_false_not_an_error() {
+        let state: Shared = Arc::new(Mutex::new(Fake {
+            decrypt_reply: Some((
+                StatusCode::BAD_REQUEST,
+                json!({ "errors": ["encryption key not found"] }),
+            )),
+            ..Default::default()
+        }));
+        let c = client(state).await;
+        let input = vec!["vault:v1:a".to_string(), "vault:v1:b".into()];
+        let (out, ok) = c.decrypt_batch("ws-4", &input).await.unwrap();
+        assert_eq!(out, vec!["", ""]);
+        assert_eq!(ok, vec![false, false]);
+    }
+
+    #[tokio::test]
+    async fn an_empty_batch_makes_no_call() {
+        let state: Shared = Arc::new(Mutex::new(Fake::default()));
+        let c = client(state.clone()).await;
+        let (out, ok) = c.decrypt_batch("ws-5", &[]).await.unwrap();
+        assert!(out.is_empty() && ok.is_empty());
+        assert_eq!(state.lock().unwrap().writes, 0);
     }
 }
