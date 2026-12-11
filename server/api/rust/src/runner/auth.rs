@@ -221,7 +221,7 @@ struct RawToken {
 /// empty, and a field of the wrong type is reported (the second value) while
 /// the others are still read. Text that isn't JSON reports too.
 fn read_token_fields(body: &[u8]) -> (RawToken, bool) {
-    let m = match serde_json::from_slice::<Value>(body) {
+    let m = match super::json_tree::parse(body) {
         Ok(Value::Object(m)) => m,
         Ok(Value::Null) => return (RawToken::default(), false),
         _ => return (RawToken::default(), true),
@@ -327,9 +327,9 @@ pub async fn request_token(
         // Some older servers (GitHub without Accept) answer form-encoded.
         if let Some(v) = parse_query_strict(body) {
             let get = |k: &str| {
-                v.get(k)
+                v.get(k.as_bytes())
                     .and_then(|x| x.first())
-                    .cloned()
+                    .map(|b| String::from_utf8_lossy(b).into_owned())
                     .unwrap_or_default()
             };
             if !get("access_token").is_empty() {
@@ -408,7 +408,7 @@ pub fn authorize_url(
     };
     let (mut q, _) = parse_query(old_query);
     let mut set = |k: &str, v: String| {
-        q.insert(k.to_string(), vec![v]);
+        q.insert(k.as_bytes().to_vec(), vec![v.into_bytes()]);
     };
     set("response_type", "code".into());
     set("client_id", client_id);
@@ -436,7 +436,7 @@ pub fn authorize_url(
         .iter()
         .flat_map(|(k, vs)| {
             vs.iter()
-                .map(move |v| format!("{}={}", query_escape(k), query_escape(v)))
+                .map(move |v| format!("{}={}", escape_bytes(k, true), escape_bytes(v, true)))
         })
         .collect();
     let raw = pairs.join("&");
@@ -503,7 +503,8 @@ fn hex_val(c: u8) -> Option<u8> {
 }
 
 /// Go's url.QueryUnescape: + is a space, %XX a byte; None for a bad escape.
-fn query_unescape(s: &str) -> Option<String> {
+/// The result is bytes, as Go's string is: %FF stays 0xFF, not U+FFFD.
+fn query_unescape(s: &str) -> Option<Vec<u8>> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -520,12 +521,14 @@ fn query_unescape(s: &str) -> Option<String> {
         }
         i += 1;
     }
-    Some(String::from_utf8_lossy(&out).into_owned())
+    Some(out)
 }
 
 /// Go's url.ParseQuery: the pairs that read, and whether every pair did.
-fn parse_query(raw: &str) -> (BTreeMap<String, Vec<String>>, bool) {
-    let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+type RawQuery = BTreeMap<Vec<u8>, Vec<Vec<u8>>>;
+
+fn parse_query(raw: &str) -> (RawQuery, bool) {
+    let mut out: RawQuery = BTreeMap::new();
     let mut ok = true;
     for pair in raw.split('&') {
         if pair.is_empty() {
@@ -545,7 +548,7 @@ fn parse_query(raw: &str) -> (BTreeMap<String, Vec<String>>, bool) {
 }
 
 /// The parsed body, when all of it parses (Go ignores the answer otherwise).
-fn parse_query_strict(body: &[u8]) -> Option<BTreeMap<String, Vec<String>>> {
+fn parse_query_strict(body: &[u8]) -> Option<RawQuery> {
     let text = std::str::from_utf8(body).ok()?;
     match parse_query(text) {
         (m, true) => Some(m),
@@ -558,6 +561,23 @@ fn parse_query_strict(body: &[u8]) -> Option<BTreeMap<String, Vec<String>>> {
 /// Makes an HS256, HS384 or HS512 token from the payload (a JSON object) and
 /// the secret. iat is added when the payload has none; now is unix seconds.
 pub fn jwt_sign(alg: &str, secret: &str, payload: &str, now: i64) -> Result<String, String> {
+    // The payload can nest up to 10000 levels, as Go allows, and the marshal and
+    // drop of such a tree recurse; a worker thread's stack is too small for that.
+    let (alg, secret, payload) = (alg.to_string(), secret.to_string(), payload.to_string());
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || jwt_sign_on_this_thread(&alg, &secret, &payload, now))
+        .map_err(|e| format!("JWT: {e}"))?
+        .join()
+        .unwrap_or_else(|_| Err("JWT: signing failed".into()))
+}
+
+fn jwt_sign_on_this_thread(
+    alg: &str,
+    secret: &str,
+    payload: &str,
+    now: i64,
+) -> Result<String, String> {
     let (name, mac): (&str, MacFn) = match alg.to_uppercase().as_str() {
         "" | "HS256" => ("HS256", hmac_sha256),
         "HS384" => ("HS384", hmac_sha384),
@@ -573,8 +593,10 @@ pub fn jwt_sign(alg: &str, secret: &str, payload: &str, now: i64) -> Result<Stri
     } else {
         json_syntax(payload.as_bytes())
             .map_err(|e| format!("JWT payload isn't valid JSON: {e}"))?;
-        match serde_json::from_str::<Value>(payload) {
-            Ok(Value::Object(m)) => m,
+        match super::json_tree::parse(payload.as_bytes())
+            .map_err(|e| format!("JWT payload isn't valid JSON: {e}"))?
+        {
+            Value::Object(m) => m,
             _ => return Err("JWT payload must be a JSON object".into()),
         }
     };
@@ -822,14 +844,23 @@ impl JsonScanner {
         }
     }
 
+    /// Go's scanner stops at 10000 open containers ("exceeded max depth").
+    fn push(&mut self, f: Frame) -> Result<(), String> {
+        if self.stack.len() >= 10_000 {
+            return Err("exceeded max depth".into());
+        }
+        self.stack.push(f);
+        Ok(())
+    }
+
     fn begin_value(&mut self, c: u8) -> Result<(), String> {
         self.step = match c {
             b'{' => {
-                self.stack.push(Frame::Key);
+                self.push(Frame::Key)?;
                 Step::BeginStringOrEmpty
             }
             b'[' => {
-                self.stack.push(Frame::Array);
+                self.push(Frame::Array)?;
                 Step::BeginValueOrEmpty
             }
             b'"' => Step::InString,

@@ -7,6 +7,7 @@
 
 pub mod auth;
 pub mod helpers;
+pub mod json_tree;
 pub mod query;
 pub mod redact;
 pub mod scheme;

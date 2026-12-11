@@ -445,3 +445,19 @@ async fn manual_token_is_substituted_and_sent_as_is() {
     };
     assert_eq!(oauth2_token(&client, &a, &vars, 0).await.unwrap(), "abc");
 }
+
+#[test]
+fn query_unescape_keeps_raw_bytes() {
+    assert_eq!(query_unescape("%FF").unwrap(), vec![0xFF]);
+    assert_eq!(query_unescape("a+b%20c").unwrap(), b"a b c".to_vec());
+    assert!(query_unescape("%G1").is_none());
+}
+
+#[test]
+fn jwt_payload_accepts_what_go_accepts() {
+    let deep = format!("{}1{}", "[".repeat(5000), "]".repeat(5000));
+    let payload = format!(r#"{{"sub":"\udc00","deep":{deep}}}"#);
+    assert!(jwt_sign("HS256", "k", &payload, 1).is_ok());
+    let err = jwt_sign("HS256", "k", r#"{"n":1e400}"#, 1).unwrap_err();
+    assert!(err.contains("cannot unmarshal number 1e400"), "{err}");
+}
