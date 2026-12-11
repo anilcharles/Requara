@@ -7,6 +7,7 @@ pub mod app;
 pub mod backup;
 pub mod bao;
 pub mod config;
+pub mod core;
 pub mod db;
 pub mod migrate;
 pub mod spec;

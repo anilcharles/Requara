@@ -1,0 +1,665 @@
+[
+  {
+    "name": "error not json",
+    "input": "not json",
+    "expected": {
+      "error": "not a Postman collection: invalid character 'o' in literal null (expecting 'u')"
+    }
+  },
+  {
+    "name": "error {\"info\": {\"schema\": \"https://schema.getpostman.com/json/collection/v1.0.0/collection.json\", \"name\": \"V1\"}, \"item\": []}",
+    "input": "{\"info\": {\"schema\": \"https://schema.getpostman.com/json/collection/v1.0.0/collection.json\", \"name\": \"V1\"}, \"item\": []}",
+    "expected": {
+      "error": "only Postman Collection v2.0 and v2.1 are supported; export again as v2.1"
+    }
+  },
+  {
+    "name": "error {\"info\": {}, \"item\": []}",
+    "input": "{\"info\": {}, \"item\": []}",
+    "expected": {
+      "error": "not a Postman collection (no info.name or item)"
+    }
+  },
+  {
+    "name": "rich",
+    "input": {
+      "info": {
+        "name": "Shop API",
+        "description": "Demo",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+      },
+      "variable": [
+        {
+          "key": "host",
+          "value": "https://api.shop.test"
+        },
+        {
+          "key": "token",
+          "value": "abc"
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "bearer": [
+          {
+            "key": "token",
+            "value": "{{token}}",
+            "type": "string"
+          }
+        ]
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "console.log('hi')",
+              "x=1"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "exec": "pm.test('ok')"
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "Orders",
+          "auth": {
+            "type": "apikey",
+            "apikey": [
+              {
+                "key": "key",
+                "value": "X-Key"
+              },
+              {
+                "key": "value",
+                "value": "secret"
+              },
+              {
+                "key": "in",
+                "value": "header"
+              }
+            ]
+          },
+          "item": [
+            {
+              "name": "List orders",
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{host}}/orders?limit=10&status=open",
+                  "query": [
+                    {
+                      "key": "limit",
+                      "value": "10"
+                    },
+                    {
+                      "key": "status",
+                      "value": "open",
+                      "disabled": true
+                    }
+                  ]
+                }
+              },
+              "response": [
+                {
+                  "name": "ok",
+                  "code": 200,
+                  "header": [
+                    {
+                      "key": "Content-Type",
+                      "value": "application/json"
+                    }
+                  ],
+                  "body": "[]"
+                }
+              ]
+            },
+            {
+              "name": "Create order",
+              "request": {
+                "method": "post",
+                "header": [],
+                "url": "{{host}}/orders",
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"sku\": \"a\"}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "auth": {
+                  "type": "basic",
+                  "basic": [
+                    {
+                      "key": "username",
+                      "value": "u"
+                    },
+                    {
+                      "key": "password",
+                      "value": "p"
+                    }
+                  ]
+                }
+              },
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "exec": [
+                      "pm.test(1)"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Uploads",
+          "request": {
+            "method": "POST",
+            "url": "{{host}}/upload",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "name",
+                  "value": "x",
+                  "type": "text"
+                },
+                {
+                  "key": "avatar",
+                  "type": "file",
+                  "src": "a.png"
+                },
+                {
+                  "key": "off",
+                  "value": "1",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Search",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{host}}/search",
+              "query": []
+            },
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "q",
+                  "value": "a b"
+                },
+                {
+                  "key": "skip",
+                  "value": "x",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Graph",
+          "request": {
+            "method": "POST",
+            "url": "{{host}}/graphql",
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "{ me { id } }",
+                "variables": "{\"a\": 1}"
+              }
+            }
+          }
+        },
+        {
+          "name": "Sign in",
+          "request": {
+            "method": "GET",
+            "url": "https://x.test",
+            "auth": {
+              "type": "oauth2",
+              "oauth2": [
+                {
+                  "key": "grant_type",
+                  "value": "password_credentials"
+                },
+                {
+                  "key": "accessTokenUrl",
+                  "value": "https://t.test"
+                },
+                {
+                  "key": "clientId",
+                  "value": "c"
+                },
+                {
+                  "key": "username",
+                  "value": "u"
+                },
+                {
+                  "key": "password",
+                  "value": "p"
+                },
+                {
+                  "key": "client_authentication",
+                  "value": "body"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Plain",
+          "request": "https://plain.test/a?x=1&y=2"
+        }
+      ]
+    },
+    "expected": {
+      "collection": {
+        "name": "Shop API",
+        "description": "Demo",
+        "variables": [
+          {
+            "key": "host",
+            "value": "https://api.shop.test",
+            "enabled": true
+          },
+          {
+            "key": "token",
+            "value": "abc",
+            "enabled": true
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "token": "{{token}}"
+        },
+        "preScript": "console.log('hi')\nx=1",
+        "postScript": "pm.test('ok')",
+        "requests": [
+          {
+            "folder": "Orders",
+            "name": "List orders",
+            "method": "GET",
+            "url": "{{host}}/orders",
+            "params": [
+              {
+                "key": "limit",
+                "value": "10",
+                "enabled": true
+              },
+              {
+                "key": "status",
+                "value": "open",
+                "enabled": false
+              }
+            ],
+            "headers": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "enabled": true
+              }
+            ],
+            "bodyMode": "none",
+            "body": "",
+            "formData": [],
+            "auth": {
+              "type": "apikey",
+              "key": "X-Key",
+              "value": "secret",
+              "in": "header"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": [
+              {
+                "name": "ok",
+                "status": 200,
+                "headers": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  }
+                ],
+                "body": "[]"
+              }
+            ]
+          },
+          {
+            "folder": "Orders",
+            "name": "Create order",
+            "method": "POST",
+            "url": "{{host}}/orders",
+            "params": [],
+            "headers": [],
+            "bodyMode": "json",
+            "body": "{\"sku\": \"a\"}",
+            "formData": [],
+            "auth": {
+              "type": "basic",
+              "username": "u",
+              "password": "p"
+            },
+            "preScript": "",
+            "postScript": "pm.test(1)",
+            "examples": []
+          },
+          {
+            "folder": "",
+            "name": "Uploads",
+            "method": "POST",
+            "url": "{{host}}/upload",
+            "params": [],
+            "headers": [],
+            "bodyMode": "form-data",
+            "body": "",
+            "formData": [
+              {
+                "key": "name",
+                "value": "x",
+                "type": "text",
+                "enabled": true
+              },
+              {
+                "key": "avatar",
+                "value": "",
+                "type": "file",
+                "fileName": "a.png",
+                "enabled": true
+              },
+              {
+                "key": "off",
+                "value": "1",
+                "type": "text",
+                "enabled": false
+              }
+            ],
+            "auth": {
+              "type": "inherit"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "",
+            "name": "Search",
+            "method": "POST",
+            "url": "{{host}}/search",
+            "params": [],
+            "headers": [],
+            "bodyMode": "form-urlencoded",
+            "body": "q=a+b",
+            "formData": [],
+            "auth": {
+              "type": "inherit"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "",
+            "name": "Graph",
+            "method": "POST",
+            "url": "{{host}}/graphql",
+            "params": [],
+            "headers": [],
+            "bodyMode": "graphql",
+            "body": "{\n  \"query\": \"{ me { id } }\",\n  \"variables\": {\n    \"a\": 1\n  }\n}",
+            "formData": [],
+            "auth": {
+              "type": "inherit"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "",
+            "name": "Sign in",
+            "method": "GET",
+            "url": "https://x.test",
+            "params": [],
+            "headers": [],
+            "bodyMode": "none",
+            "body": "",
+            "formData": [],
+            "auth": {
+              "type": "oauth2",
+              "username": "u",
+              "password": "p",
+              "grantType": "password",
+              "tokenUrl": "https://t.test",
+              "clientId": "c",
+              "clientAuth": "body"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "",
+            "name": "Plain",
+            "method": "GET",
+            "url": "https://plain.test/a",
+            "params": [
+              {
+                "key": "x",
+                "value": "1",
+                "enabled": true
+              },
+              {
+                "key": "y",
+                "value": "2",
+                "enabled": true
+              }
+            ],
+            "headers": [],
+            "bodyMode": "none",
+            "body": "",
+            "formData": [],
+            "auth": {
+              "type": "inherit"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          }
+        ]
+      },
+      "export": "{\n  \"info\": {\n    \"name\": \"Shop API\",\n    \"description\": \"Demo\",\n    \"schema\": \"https://schema.getpostman.com/json/collection/v2.1.0/collection.json\"\n  },\n  \"item\": [\n    {\n      \"name\": \"Orders\",\n      \"item\": [\n        {\n          \"name\": \"List orders\",\n          \"request\": {\n            \"method\": \"GET\",\n            \"header\": [\n              {\n                \"key\": \"Accept\",\n                \"value\": \"application/json\",\n                \"description\": \"\"\n              }\n            ],\n            \"url\": {\n              \"raw\": \"{{host}}/orders?limit=10\",\n              \"query\": [\n                {\n                  \"key\": \"limit\",\n                  \"value\": \"10\",\n                  \"description\": \"\"\n                },\n                {\n                  \"key\": \"status\",\n                  \"value\": \"open\",\n                  \"description\": \"\",\n                  \"disabled\": true\n                }\n              ]\n            },\n            \"auth\": {\n              \"type\": \"apikey\",\n              \"apikey\": [\n                {\n                  \"key\": \"key\",\n                  \"value\": \"X-Key\",\n                  \"type\": \"string\"\n                },\n                {\n                  \"key\": \"value\",\n                  \"value\": \"secret\",\n                  \"type\": \"string\"\n                },\n                {\n                  \"key\": \"in\",\n                  \"value\": \"header\",\n                  \"type\": \"string\"\n                }\n              ]\n            }\n          },\n          \"response\": [\n            {\n              \"name\": \"ok\",\n              \"code\": 200,\n              \"header\": [\n                {\n                  \"key\": \"Content-Type\",\n                  \"value\": \"application/json\",\n                  \"description\": \"\"\n                }\n              ],\n              \"body\": \"[]\"\n            }\n          ]\n        },\n        {\n          \"name\": \"Create order\",\n          \"request\": {\n            \"method\": \"POST\",\n            \"header\": [],\n            \"url\": {\n              \"raw\": \"{{host}}/orders\"\n            },\n            \"body\": {\n              \"mode\": \"raw\",\n              \"raw\": \"{\\\"sku\\\": \\\"a\\\"}\",\n              \"options\": {\n                \"raw\": {\n                  \"language\": \"json\"\n                }\n              }\n            },\n            \"auth\": {\n              \"type\": \"basic\",\n              \"basic\": [\n                {\n                  \"key\": \"username\",\n                  \"value\": \"u\",\n                  \"type\": \"string\"\n                },\n                {\n                  \"key\": \"password\",\n                  \"value\": \"p\",\n                  \"type\": \"string\"\n                }\n              ]\n            }\n          },\n          \"event\": [\n            {\n              \"listen\": \"test\",\n              \"script\": {\n                \"exec\": [\n                  \"pm.test(1)\"\n                ],\n                \"type\": \"text/javascript\"\n              }\n            }\n          ]\n        }\n      ]\n    },\n    {\n      \"name\": \"Uploads\",\n      \"request\": {\n        \"method\": \"POST\",\n        \"header\": [],\n        \"url\": {\n          \"raw\": \"{{host}}/upload\"\n        },\n        \"body\": {\n          \"mode\": \"formdata\",\n          \"formdata\": [\n            {\n              \"key\": \"name\",\n              \"value\": \"x\",\n              \"type\": \"text\"\n            },\n            {\n              \"key\": \"avatar\",\n              \"value\": null,\n              \"type\": \"file\",\n              \"src\": \"a.png\"\n            },\n            {\n              \"key\": \"off\",\n              \"value\": \"1\",\n              \"disabled\": true,\n              \"type\": \"text\"\n            }\n          ]\n        }\n      }\n    },\n    {\n      \"name\": \"Search\",\n      \"request\": {\n        \"method\": \"POST\",\n        \"header\": [],\n        \"url\": {\n          \"raw\": \"{{host}}/search\"\n        },\n        \"body\": {\n          \"mode\": \"urlencoded\",\n          \"urlencoded\": [\n            {\n              \"key\": \"q\",\n              \"value\": \"a b\"\n            }\n          ]\n        }\n      }\n    },\n    {\n      \"name\": \"Graph\",\n      \"request\": {\n        \"method\": \"POST\",\n        \"header\": [],\n        \"url\": {\n          \"raw\": \"{{host}}/graphql\"\n        },\n        \"body\": {\n          \"mode\": \"graphql\",\n          \"graphql\": {\n            \"query\": \"{ me { id } }\",\n            \"variables\": \"{\\\"a\\\":1}\"\n          }\n        }\n      }\n    },\n    {\n      \"name\": \"Sign in\",\n      \"request\": {\n        \"method\": \"GET\",\n        \"header\": [],\n        \"url\": {\n          \"raw\": \"https://x.test\"\n        },\n        \"auth\": {\n          \"type\": \"oauth2\",\n          \"oauth2\": [\n            {\n              \"key\": \"grant_type\",\n              \"value\": \"password_credentials\",\n              \"type\": \"string\"\n            },\n            {\n              \"key\": \"accessToken\",\n              \"value\": \"\",\n              \"type\": \"string\"\n            },\n            {\n              \"key\": \"accessTokenUrl\",\n              \"value\": \"https://t.test\",\n              \"type\": \"string\"\n            },\n            {\n              \"key\": \"clientId\",\n              \"value\": \"c\",\n              \"type\": \"string\"\n            },\n            {\n              \"key\": \"clientSecret\",\n              \"value\": \"\",\n              \"type\": \"string\"\n            },\n            {\n              \"key\": \"scope\",\n              \"value\": \"\",\n              \"type\": \"string\"\n            },\n            {\n              \"key\": \"username\",\n              \"value\": \"u\",\n              \"type\": \"string\"\n            },\n            {\n              \"key\": \"password\",\n              \"value\": \"p\",\n              \"type\": \"string\"\n            }\n          ]\n        }\n      }\n    },\n    {\n      \"name\": \"Plain\",\n      \"request\": {\n        \"method\": \"GET\",\n        \"header\": [],\n        \"url\": {\n          \"raw\": \"https://plain.test/a?x=1\\u0026y=2\",\n          \"query\": [\n            {\n              \"key\": \"x\",\n              \"value\": \"1\",\n              \"description\": \"\"\n            },\n            {\n              \"key\": \"y\",\n              \"value\": \"2\",\n              \"description\": \"\"\n            }\n          ]\n        }\n      }\n    }\n  ],\n  \"variable\": [\n    {\n      \"key\": \"host\",\n      \"value\": \"https://api.shop.test\",\n      \"description\": \"\"\n    },\n    {\n      \"key\": \"token\",\n      \"value\": \"abc\",\n      \"description\": \"\"\n    }\n  ],\n  \"auth\": {\n    \"type\": \"bearer\",\n    \"bearer\": [\n      {\n        \"key\": \"token\",\n        \"value\": \"{{token}}\",\n        \"type\": \"string\"\n      }\n    ]\n  },\n  \"event\": [\n    {\n      \"listen\": \"prerequest\",\n      \"script\": {\n        \"exec\": [\n          \"console.log('hi')\",\n          \"x=1\"\n        ],\n        \"type\": \"text/javascript\"\n      }\n    },\n    {\n      \"listen\": \"test\",\n      \"script\": {\n        \"exec\": [\n          \"pm.test('ok')\"\n        ],\n        \"type\": \"text/javascript\"\n      }\n    }\n  ]\n}",
+      "exportError": ""
+    }
+  },
+  {
+    "name": "v20",
+    "input": {
+      "info": {
+        "name": "Old export",
+        "schema": "https://schema.getpostman.com/json/collection/v2.0.0/collection.json"
+      },
+      "auth": {
+        "type": "jwt",
+        "jwt": [
+          {
+            "key": "algorithm",
+            "value": "HS256"
+          },
+          {
+            "key": "secret",
+            "value": "s3cr3t"
+          },
+          {
+            "key": "payload",
+            "value": "{\"sub\": 1}"
+          }
+        ]
+      },
+      "item": [
+        {
+          "name": "Admin",
+          "item": [
+            {
+              "name": "Reset",
+              "request": {
+                "method": "DELETE",
+                "url": "https://x.test/reset",
+                "auth": {
+                  "type": "noauth"
+                }
+              }
+            },
+            {
+              "name": "Digest",
+              "request": {
+                "method": "GET",
+                "url": "https://x.test/d",
+                "auth": {
+                  "type": "digest",
+                  "digest": [
+                    {
+                      "key": "username",
+                      "value": "d"
+                    },
+                    {
+                      "key": "password",
+                      "value": "e"
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Sigv4",
+              "request": {
+                "method": "GET",
+                "url": "https://x.test/s",
+                "auth": {
+                  "type": "awsv4",
+                  "awsv4": [
+                    {
+                      "key": "accessKey",
+                      "value": "AK"
+                    },
+                    {
+                      "key": "secretKey",
+                      "value": "SK"
+                    },
+                    {
+                      "key": "region",
+                      "value": "eu-west-1"
+                    },
+                    {
+                      "key": "service",
+                      "value": "execute-api"
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "expected": {
+      "collection": {
+        "name": "Old export",
+        "description": "",
+        "variables": [],
+        "auth": {
+          "type": "jwt",
+          "algorithm": "HS256",
+          "secret": "s3cr3t",
+          "payload": "{\"sub\": 1}"
+        },
+        "preScript": "",
+        "postScript": "",
+        "requests": [
+          {
+            "folder": "Admin",
+            "name": "Reset",
+            "method": "DELETE",
+            "url": "https://x.test/reset",
+            "params": [],
+            "headers": [],
+            "bodyMode": "none",
+            "body": "",
+            "formData": [],
+            "auth": {
+              "type": "none"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "Admin",
+            "name": "Digest",
+            "method": "GET",
+            "url": "https://x.test/d",
+            "params": [],
+            "headers": [],
+            "bodyMode": "none",
+            "body": "",
+            "formData": [],
+            "auth": {
+              "type": "digest",
+              "username": "d",
+              "password": "e"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "Admin",
+            "name": "Sigv4",
+            "method": "GET",
+            "url": "https://x.test/s",
+            "params": [],
+            "headers": [],
+            "bodyMode": "none",
+            "body": "",
+            "formData": [],
+            "auth": {
+              "type": "awsv4",
+              "accessKey": "AK",
+              "secretKey": "SK",
+              "region": "eu-west-1",
+              "service": "execute-api"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          }
+        ]
+      },
+      "export": "{\n  \"info\": {\n    \"name\": \"Old export\",\n    \"description\": \"\",\n    \"schema\": \"https://schema.getpostman.com/json/collection/v2.1.0/collection.json\"\n  },\n  \"item\": [\n    {\n      \"name\": \"Admin\",\n      \"item\": [\n        {\n          \"name\": \"Reset\",\n          \"request\": {\n            \"method\": \"DELETE\",\n            \"header\": [],\n            \"url\": {\n              \"raw\": \"https://x.test/reset\"\n            },\n            \"auth\": {\n              \"type\": \"noauth\"\n            }\n          }\n        },\n        {\n          \"name\": \"Digest\",\n          \"request\": {\n            \"method\": \"GET\",\n            \"header\": [],\n            \"url\": {\n              \"raw\": \"https://x.test/d\"\n            },\n            \"auth\": {\n              \"type\": \"digest\",\n              \"digest\": [\n                {\n                  \"key\": \"username\",\n                  \"value\": \"d\",\n                  \"type\": \"string\"\n                },\n                {\n                  \"key\": \"password\",\n                  \"value\": \"e\",\n                  \"type\": \"string\"\n                }\n              ]\n            }\n          }\n        },\n        {\n          \"name\": \"Sigv4\",\n          \"request\": {\n            \"method\": \"GET\",\n            \"header\": [],\n            \"url\": {\n              \"raw\": \"https://x.test/s\"\n            },\n            \"auth\": {\n              \"type\": \"awsv4\",\n              \"awsv4\": [\n                {\n                  \"key\": \"accessKey\",\n                  \"value\": \"AK\",\n                  \"type\": \"string\"\n                },\n                {\n                  \"key\": \"secretKey\",\n                  \"value\": \"SK\",\n                  \"type\": \"string\"\n                },\n                {\n                  \"key\": \"sessionToken\",\n                  \"value\": \"\",\n                  \"type\": \"string\"\n                },\n                {\n                  \"key\": \"region\",\n                  \"value\": \"eu-west-1\",\n                  \"type\": \"string\"\n                },\n                {\n                  \"key\": \"service\",\n                  \"value\": \"execute-api\",\n                  \"type\": \"string\"\n                }\n              ]\n            }\n          }\n        }\n      ]\n    }\n  ],\n  \"auth\": {\n    \"type\": \"jwt\",\n    \"jwt\": [\n      {\n        \"key\": \"algorithm\",\n        \"value\": \"HS256\",\n        \"type\": \"string\"\n      },\n      {\n        \"key\": \"secret\",\n        \"value\": \"s3cr3t\",\n        \"type\": \"string\"\n      },\n      {\n        \"key\": \"payload\",\n        \"value\": \"{\\\"sub\\\": 1}\",\n        \"type\": \"string\"\n      },\n      {\n        \"key\": \"headerPrefix\",\n        \"value\": \"\",\n        \"type\": \"string\"\n      }\n    ]\n  }\n}",
+      "exportError": ""
+    }
+  }
+]

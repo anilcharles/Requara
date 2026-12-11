@@ -1,0 +1,576 @@
+[
+  {
+    "name": "curl https://api.example.com/v1/items?limit=5&q=a%20b",
+    "input": "curl https://api.example.com/v1/items?limit=5&q=a%20b",
+    "expected": {
+      "folder": "",
+      "name": "GET /v1/items",
+      "method": "GET",
+      "url": "https://api.example.com/v1/items",
+      "params": [
+        {
+          "key": "limit",
+          "value": "5",
+          "enabled": true
+        },
+        {
+          "key": "q",
+          "value": "a b",
+          "enabled": true
+        }
+      ],
+      "headers": [],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl -X post -H 'Content-Type: application/json' -d '{\"a\":1}' https://x.test/a",
+    "input": "curl -X post -H 'Content-Type: application/json' -d '{\"a\":1}' https://x.test/a",
+    "expected": {
+      "folder": "",
+      "name": "POST /a",
+      "method": "POST",
+      "url": "https://x.test/a",
+      "params": [],
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/json",
+          "enabled": true
+        }
+      ],
+      "bodyMode": "json",
+      "body": "{\"a\":1}",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl -u user:pass https://x",
+    "input": "curl -u user:pass https://x",
+    "expected": {
+      "folder": "",
+      "name": "GET ",
+      "method": "GET",
+      "url": "https://x",
+      "params": [],
+      "headers": [],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "basic",
+        "username": "user",
+        "password": "pass"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl -H 'Authorization: Bearer abc' https://x",
+    "input": "curl -H 'Authorization: Bearer abc' https://x",
+    "expected": {
+      "folder": "",
+      "name": "GET ",
+      "method": "GET",
+      "url": "https://x",
+      "params": [],
+      "headers": [],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "bearer",
+        "token": "abc"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl -H 'Authorization: Basic dXNlcjpwYXNz' https://x",
+    "input": "curl -H 'Authorization: Basic dXNlcjpwYXNz' https://x",
+    "expected": {
+      "folder": "",
+      "name": "GET ",
+      "method": "GET",
+      "url": "https://x",
+      "params": [],
+      "headers": [],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "basic",
+        "username": "user",
+        "password": "pass"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl -F name=foo -F file=@a.png https://x",
+    "input": "curl -F name=foo -F file=@a.png https://x",
+    "expected": {
+      "folder": "",
+      "name": "POST ",
+      "method": "POST",
+      "url": "https://x",
+      "params": [],
+      "headers": [],
+      "bodyMode": "form-data",
+      "body": "",
+      "formData": [
+        {
+          "key": "name",
+          "value": "foo",
+          "type": "text",
+          "enabled": true
+        },
+        {
+          "key": "file",
+          "value": "",
+          "type": "file",
+          "fileName": "a.png",
+          "enabled": true
+        }
+      ],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl --data-urlencode 'q=a b' https://x",
+    "input": "curl --data-urlencode 'q=a b' https://x",
+    "expected": {
+      "folder": "",
+      "name": "POST ",
+      "method": "POST",
+      "url": "https://x",
+      "params": [],
+      "headers": [],
+      "bodyMode": "form-urlencoded",
+      "body": "q=a+b",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl -G https://x -d a=1",
+    "input": "curl -G https://x -d a=1",
+    "expected": {
+      "folder": "",
+      "name": "GET ",
+      "method": "GET",
+      "url": "https://x",
+      "params": [
+        {
+          "key": "a",
+          "value": "1",
+          "enabled": true
+        }
+      ],
+      "headers": [],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl -I https://x",
+    "input": "curl -I https://x",
+    "expected": {
+      "folder": "",
+      "name": "HEAD ",
+      "method": "HEAD",
+      "url": "https://x",
+      "params": [],
+      "headers": [],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl https://x --json '{\"a\":1}'",
+    "input": "curl https://x --json '{\"a\":1}'",
+    "expected": {
+      "folder": "",
+      "name": "POST ",
+      "method": "POST",
+      "url": "https://x",
+      "params": [],
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/json",
+          "enabled": true
+        },
+        {
+          "key": "Accept",
+          "value": "application/json",
+          "enabled": true
+        }
+      ],
+      "bodyMode": "json",
+      "body": "{\"a\":1}",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl {{host}}/items?x=1#frag",
+    "input": "curl {{host}}/items?x=1#frag",
+    "expected": {
+      "folder": "",
+      "name": "GET {{host}}/items",
+      "method": "GET",
+      "url": "{{host}}/items#frag",
+      "params": [
+        {
+          "key": "x",
+          "value": "1",
+          "enabled": true
+        }
+      ],
+      "headers": [],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl",
+    "input": "curl",
+    "expected": {
+      "error": "the curl command has no URL"
+    }
+  },
+  {
+    "name": "curl https://x -X",
+    "input": "curl https://x -X",
+    "expected": {
+      "error": "-X needs a value"
+    }
+  },
+  {
+    "name": "ls -la",
+    "input": "ls -la",
+    "expected": {
+      "error": "paste a command that starts with curl"
+    }
+  },
+  {
+    "name": "curl -XPOST -H'X-Id: 7' https://x",
+    "input": "curl -XPOST -H'X-Id: 7' https://x",
+    "expected": {
+      "folder": "",
+      "name": "POST ",
+      "method": "POST",
+      "url": "https://x",
+      "params": [],
+      "headers": [
+        {
+          "key": "X-Id",
+          "value": "7",
+          "enabled": true
+        }
+      ],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl \\\n  -H 'Accept: text/plain' \\\n  https://x.test/plain",
+    "input": "curl \\\n  -H 'Accept: text/plain' \\\n  https://x.test/plain",
+    "expected": {
+      "folder": "",
+      "name": "GET /plain",
+      "method": "GET",
+      "url": "https://x.test/plain",
+      "params": [],
+      "headers": [
+        {
+          "key": "Accept",
+          "value": "text/plain",
+          "enabled": true
+        }
+      ],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl.exe https://x.test",
+    "input": "curl.exe https://x.test",
+    "expected": {
+      "folder": "",
+      "name": "GET ",
+      "method": "GET",
+      "url": "https://x.test",
+      "params": [],
+      "headers": [],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl -d $'a\\nb' https://x",
+    "input": "curl -d $'a\\nb' https://x",
+    "expected": {
+      "folder": "",
+      "name": "POST ",
+      "method": "POST",
+      "url": "https://x",
+      "params": [],
+      "headers": [],
+      "bodyMode": "form-urlencoded",
+      "body": "a\nb",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl 'https://x/?a=100%'",
+    "input": "curl 'https://x/?a=100%'",
+    "expected": {
+      "folder": "",
+      "name": "GET /",
+      "method": "GET",
+      "url": "https://x/",
+      "params": [
+        {
+          "key": "a",
+          "value": "100%",
+          "enabled": true
+        }
+      ],
+      "headers": [],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl -d @file.json https://x",
+    "input": "curl -d @file.json https://x",
+    "expected": {
+      "folder": "",
+      "name": "POST ",
+      "method": "POST",
+      "url": "https://x",
+      "params": [],
+      "headers": [],
+      "bodyMode": "form-urlencoded",
+      "body": "@file.json",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl https://x -b 'sid=1' -A agent -e http://ref.test",
+    "input": "curl https://x -b 'sid=1' -A agent -e http://ref.test",
+    "expected": {
+      "folder": "",
+      "name": "GET ",
+      "method": "GET",
+      "url": "https://x",
+      "params": [],
+      "headers": [
+        {
+          "key": "Cookie",
+          "value": "sid=1",
+          "enabled": true
+        },
+        {
+          "key": "User-Agent",
+          "value": "agent",
+          "enabled": true
+        },
+        {
+          "key": "Referer",
+          "value": "http://ref.test",
+          "enabled": true
+        }
+      ],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl --url {{host}}/a -X delete",
+    "input": "curl --url {{host}}/a -X delete",
+    "expected": {
+      "folder": "",
+      "name": "DELETE {{host}}/a",
+      "method": "DELETE",
+      "url": "{{host}}/a",
+      "params": [],
+      "headers": [],
+      "bodyMode": "none",
+      "body": "",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl https://x.test -H 'Authorization: Token t' -d \"x=1\"",
+    "input": "curl https://x.test -H 'Authorization: Token t' -d \"x=1\"",
+    "expected": {
+      "folder": "",
+      "name": "POST ",
+      "method": "POST",
+      "url": "https://x.test",
+      "params": [],
+      "headers": [
+        {
+          "key": "Authorization",
+          "value": "Token t",
+          "enabled": true
+        }
+      ],
+      "bodyMode": "form-urlencoded",
+      "body": "x=1",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl https://x.test --data-binary \"{\\\"a\\\": \\\"q\\\"}\" -H 'content-type: text/plain'",
+    "input": "curl https://x.test --data-binary \"{\\\"a\\\": \\\"q\\\"}\" -H 'content-type: text/plain'",
+    "expected": {
+      "folder": "",
+      "name": "POST ",
+      "method": "POST",
+      "url": "https://x.test",
+      "params": [],
+      "headers": [
+        {
+          "key": "content-type",
+          "value": "text/plain",
+          "enabled": true
+        }
+      ],
+      "bodyMode": "raw",
+      "body": "{\"a\": \"q\"}",
+      "formData": [],
+      "auth": {
+        "type": "none"
+      },
+      "preScript": "",
+      "postScript": "",
+      "examples": []
+    }
+  },
+  {
+    "name": "curl https://x.test -u",
+    "input": "curl https://x.test -u",
+    "expected": {
+      "error": "-u needs a value"
+    }
+  }
+]
