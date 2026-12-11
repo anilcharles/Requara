@@ -5,7 +5,8 @@ name: CI
 # Pull requests run only quick checks (seconds to about a minute):
 #   Secret scan; Server API (Go): gofmt, go vet, the route list is up to date;
 #   Server API (Rust, server/api/rust): rustfmt; Server web UI (React): type-check;
-#   Desktop (macOS): cargo fmt; Dependency vulnerabilities: govulncheck, npm audit, cargo audit.
+#   Desktop (macOS): cargo fmt; Dependency vulnerabilities: govulncheck, npm audit,
+#   cargo audit (desktop and server/api/rust).
 # Pushes to main also build the Rust server crate and the server's Docker image.
 # The release itself (images, desktop installers, CLI) is built by release.yml.
 #
@@ -145,6 +146,9 @@ jobs:
         run: npm audit --audit-level=moderate
       - name: Desktop (cargo audit)
         working-directory: desktop
+        run: cargo audit
+      - name: Server API Rust (cargo audit)
+        working-directory: server/api/rust
         run: cargo audit
 
   # Main only: the crate must build from the committed Cargo.lock.

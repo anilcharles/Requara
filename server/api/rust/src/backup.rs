@@ -82,12 +82,21 @@ pub async fn backup_if_older(
 /// <db>_backup_v<version>_<UTC time>, shortened to fit Postgres' 63-byte names.
 pub fn backup_name(source: &str, version: i64, now: chrono::DateTime<chrono::Utc>) -> String {
     let suffix = format!("_backup_v{version}_{}", now.format("%Y%m%d%H%M%S"));
-    let max = 63 - suffix.len();
-    let mut source = source;
-    if source.len() > max {
-        source = &source[..max];
+    let max = 63usize.saturating_sub(suffix.len());
+    format!("{}{suffix}", shorten(source, max))
+}
+
+/// source cut to at most max bytes. Go cuts at the byte; a cut inside a
+/// multi-byte character would not be valid UTF-8, so here it ends before that character.
+fn shorten(source: &str, max: usize) -> &str {
+    if source.len() <= max {
+        return source;
     }
-    format!("{source}{suffix}")
+    let mut end = max;
+    while !source.is_char_boundary(end) {
+        end -= 1;
+    }
+    &source[..end]
 }
 
 /// Writes a pg_dump custom-format archive into dir, keeping the newest `keep` (0 = all).
@@ -109,7 +118,7 @@ impl Saver for FileBackup {
         name: &'a str,
     ) -> BoxFuture<'a, Result<(String, String)>> {
         Box::pin(async move {
-            std::fs::create_dir_all(&self.dir)
+            create_private_dir(&self.dir)
                 .with_context(|| format!("backup directory {}", self.dir.display()))?;
             let final_path = self.dir.join(format!("{name}.dump"));
             let tmp = self.dir.join(format!("{name}.dump.partial"));
@@ -146,6 +155,16 @@ impl Saver for FileBackup {
             Ok((final_path.display().to_string(), restore))
         })
     }
+}
+
+/// The directory and any missing parents, mode 0700 (before the umask), as
+/// Go's os.MkdirAll(dir, 0o700). An existing directory keeps its mode.
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    let mut b = std::fs::DirBuilder::new();
+    b.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    b.create(dir)
 }
 
 static BACKUP_FILE: LazyLock<Regex> =
@@ -192,12 +211,15 @@ impl FileBackup {
     }
 }
 
-/// Whether a file (its database part is `db`) is a backup of source.
+/// Whether a file (its database part is `db`) is a backup of source: named
+/// after source, or after source as backup_name shortened it.
 fn is_backup_of(source: &str, file: &str, db: &str) -> bool {
     if db == source {
         return true;
     }
-    file.trim_end_matches(".dump").len() == 63 && source.starts_with(db)
+    let stem = file.strip_suffix(".dump").unwrap_or(file);
+    let suffix = stem.len() - db.len();
+    source.len() + suffix > 63 && shorten(source, 63usize.saturating_sub(suffix)) == db
 }
 
 /// Copies the database to a new one on the same server (CREATE DATABASE ... TEMPLATE).
@@ -232,10 +254,7 @@ impl Saver for DatabaseBackup {
                 .await;
             let _ = admin.close().await;
             match res {
-                Ok(_) => Ok((
-                    name.to_string(),
-                    format!("point REQUARA_DATABASE at {name} (or drop it after a good restore)"),
-                )),
+                Ok(_) => Ok(database_restore(source, name)),
                 Err(e) => {
                     if let Some(db) = e.as_database_error()
                         && db.code().as_deref() == Some("55006")
@@ -251,8 +270,23 @@ impl Saver for DatabaseBackup {
     }
 }
 
+/// Where a database backup is and how to go back to it, word for word as the Go server logs it.
+fn database_restore(source: &str, name: &str) -> (String, String) {
+    (
+        format!("postgres database {name} on the same server"),
+        format!(
+            "stop the server, then in psql (connected to another database such as postgres): ALTER DATABASE {} RENAME TO {}; ALTER DATABASE {} RENAME TO {}; then start the previous image (e.g. :latest)",
+            quote_ident(source),
+            quote_ident(&format!("{source}_new")),
+            quote_ident(name),
+            quote_ident(source)
+        ),
+    )
+}
+
+/// pgx.Identifier.Sanitize: double quotes doubled, NUL bytes dropped.
 fn quote_ident(s: &str) -> String {
-    format!("\"{}\"", s.replace('"', "\"\""))
+    format!("\"{}\"", s.replace('"', "\"\"").replace('\0', ""))
 }
 
 /// The URL without its password, and the password (for PGPASSWORD).
@@ -279,6 +313,61 @@ mod tests {
         );
         let long = "x".repeat(70);
         assert_eq!(backup_name(&long, 3, now).len(), 63);
+    }
+
+    #[test]
+    fn long_non_ascii_names_are_cut_between_characters() {
+        let now = chrono::Utc.with_ymd_and_hms(2026, 12, 11, 9, 8, 7).unwrap();
+        // The suffix is 25 bytes, so 38 are left: a 3-byte "€" straddles byte 38.
+        let source = "€".repeat(40);
+        let name = backup_name(&source, 3, now);
+        assert!(name.len() <= 63, "{}", name.len());
+        assert_eq!(name, format!("{}_backup_v3_20261211090807", "€".repeat(12)));
+        let file = format!("{name}.dump");
+        let db = &BACKUP_FILE.captures(&file).unwrap()[1];
+        assert!(
+            is_backup_of(&source, &file, db),
+            "its own backups are pruned"
+        );
+        assert!(!is_backup_of(
+            &format!("{}abcdefghij", "€".repeat(11)),
+            &file,
+            db
+        ));
+        // ASCII names behave as in Go: 63 bytes, prefix of the source.
+        let long = "x".repeat(70);
+        let file = format!("{}.dump", backup_name(&long, 3, now));
+        let db = &BACKUP_FILE.captures(&file).unwrap()[1];
+        assert!(is_backup_of(&long, &file, db));
+        assert!(!is_backup_of(&"x".repeat(20), &file, db));
+    }
+
+    #[test]
+    fn database_restore_message_is_the_go_one() {
+        let (where_, restore) = database_restore("requara", "requara_backup_v3_20261211090807");
+        assert_eq!(
+            where_,
+            "postgres database requara_backup_v3_20261211090807 on the same server"
+        );
+        assert_eq!(
+            restore,
+            "stop the server, then in psql (connected to another database such as postgres): ALTER DATABASE \"requara\" RENAME TO \"requara_new\"; ALTER DATABASE \"requara_backup_v3_20261211090807\" RENAME TO \"requara\"; then start the previous image (e.g. :latest)"
+        );
+        assert!(!restore.contains("REQUARA_DATABASE"));
+        assert_eq!(quote_ident("a\"b\0c"), "\"a\"\"bc\"");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backup_directory_is_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("a/b");
+        create_private_dir(&dir).unwrap();
+        for d in [tmp.path().join("a"), dir] {
+            let mode = std::fs::metadata(&d).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode & 0o077, 0, "{} is {mode:o}", d.display());
+        }
     }
 
     #[test]

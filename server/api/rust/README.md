@@ -11,7 +11,10 @@ a 404 until its phase lands. The Go server is unchanged and still serves everyth
 - **Migrations**: the Rust server runs the same SQL files as the Go server
   (`server/api/internal/db/migrations`, embedded by `build.rs`), records them in the goose
   version table (`goose_db_version`) the same way, and reads the version the Go server wrote.
-  Existing installs upgrade with no extra step. No new migration without an approved schema change.
+  The runner follows goose v3.30.2: its SQL parser (annotations matched without regard to case,
+  unknown ones refused, `StatementBegin`/`StatementEnd`, `NO TRANSACTION`), its version table,
+  and its refusal to go on when an older migration is missing. `-- +goose ENVSUB ON` is refused
+  (no migration uses it). Existing installs upgrade with no extra step. No new migration without an approved schema change.
 - **Backup before migrating**: as `internal/db/backup.go`. An older schema is backed up first;
   a failed backup stops start-up before any migration. Methods: `file` (pg_dump, with the same
   file names and pruning), `database` (CREATE DATABASE … TEMPLATE), `off`. `s3` and `sftp` are
@@ -54,7 +57,11 @@ cd rust
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test                           # database tests skip without REQUARA_TEST_DATABASE_URL
-REQUARA_TEST_DATABASE_URL=postgres://requara:requara@localhost:5433/requara cargo test
+
+# a throwaway Postgres just for the tests, removed afterwards
+docker run -d --rm --name requara-rs-testpg -e POSTGRES_PASSWORD=t -p 127.0.0.1:55432:5432 postgres:17
+REQUARA_TEST_DATABASE_URL=postgres://postgres:t@127.0.0.1:55432/postgres cargo test
+docker stop requara-rs-testpg
 ```
 
 The database tests make their own throwaway databases on that server (`requara_rs_*`) and drop

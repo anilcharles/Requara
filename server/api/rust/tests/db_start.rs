@@ -165,3 +165,73 @@ async fn a_failed_backup_stops_start_up_before_any_migration() {
     );
     drop_db(&name).await;
 }
+
+#[tokio::test]
+async fn the_version_table_is_created_as_goose_creates_it() {
+    let Some((url, name)) = fresh_db("table").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    let pool = db::start(&url, None).await.unwrap();
+    let cols: Vec<(String, String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT column_name::text, data_type::text, is_nullable::text, is_identity::text, identity_generation::text
+         FROM information_schema.columns WHERE table_name = 'goose_db_version' ORDER BY ordinal_position",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    pool.close().await;
+    let s = |v: &str| v.to_string();
+    assert_eq!(
+        cols,
+        vec![
+            (
+                s("id"),
+                s("integer"),
+                s("NO"),
+                s("YES"),
+                Some(s("BY DEFAULT"))
+            ),
+            (s("version_id"), s("bigint"), s("NO"), s("NO"), None),
+            (s("is_applied"), s("boolean"), s("NO"), s("NO"), None),
+            (
+                s("tstamp"),
+                s("timestamp without time zone"),
+                s("NO"),
+                s("NO"),
+                None
+            ),
+        ]
+    );
+    drop_db(&name).await;
+}
+
+#[tokio::test]
+async fn a_missing_older_migration_stops_it_as_goose_does() {
+    let Some((url, name)) = fresh_db("missing").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    // Applied 1, 2 and 4..6 but not 3: goose refuses to go on.
+    let pool = PgPool::connect(&url).await.unwrap();
+    let all = migrate::embedded().unwrap();
+    migrate::up(&pool, &all).await.unwrap();
+    sqlx::query("DELETE FROM goose_db_version WHERE version_id = 3")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let err = migrate::up(&pool, &all).await.unwrap_err();
+    pool.close().await;
+    let msg = format!("{err:#}");
+    assert!(
+        msg.contains("found 1 missing migrations before current version 6"),
+        "{msg}"
+    );
+    assert!(msg.contains("version 3: 00003_auth_providers.sql"), "{msg}");
+    assert_eq!(
+        versions(&url).await,
+        vec![0, 1, 2, 4, 5, 6],
+        "nothing was run"
+    );
+    drop_db(&name).await;
+}
