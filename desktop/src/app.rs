@@ -5450,6 +5450,7 @@ impl RequaraApp {
                     .child(
                         div()
                             .id("resp-status")
+                            .text_size(px(13.))
                             // As the web .rq-status (ui.css): it takes the spare room, is at least
                             // 72 px wide and is cut with an ellipsis; the meta icons stay in view.
                             .flex_grow(1.)
