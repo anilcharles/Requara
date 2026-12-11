@@ -38,7 +38,7 @@ func main() {
 
 func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) != 1 || !knownCommand(args[0]) {
-		return errors.New("usage: spec-tools lint|diff|saml-authn|saml-finish|saml-metadata, reading stdin and writing to stdout")
+		return errors.New("usage: spec-tools lint|diff|saml-authn|saml-finish|saml-metadata|saml-idp-metadata, reading stdin and writing to stdout")
 	}
 	in, err := io.ReadAll(stdin)
 	if err != nil {
@@ -68,7 +68,7 @@ type diffInput struct {
 
 func knownCommand(c string) bool {
 	switch c {
-	case "lint", "diff", "saml-authn", "saml-finish", "saml-metadata":
+	case "lint", "diff", "saml-authn", "saml-finish", "saml-metadata", "saml-idp-metadata":
 		return true
 	}
 	return false

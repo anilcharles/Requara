@@ -85,6 +85,27 @@ func (p AuthProvider) Public() bool {
 	return false
 }
 
+// SAML attribute names read when the install names none. The Go server and
+// the spec-tools SAML sidecar both use these (ApplySAMLAttrDefaults).
+const (
+	SAMLDefaultEmailAttrs  = "email,mail,emailAddress,http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress,urn:oid:0.9.2342.19200300.100.1.3"
+	SAMLDefaultNameAttrs   = "displayName,name,http://schemas.microsoft.com/identity/claims/displayname,http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name,urn:oid:2.16.840.1.113730.3.1.241"
+	SAMLDefaultGroupsAttrs = "groups,memberOf,http://schemas.microsoft.com/ws/2008/06/identity/claims/groups,http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+)
+
+// ApplySAMLAttrDefaults fills in any attribute list the provider leaves empty.
+func ApplySAMLAttrDefaults(p *AuthProvider) {
+	if len(p.SAMLEmailAttrs) == 0 {
+		p.SAMLEmailAttrs = list(SAMLDefaultEmailAttrs)
+	}
+	if len(p.SAMLNameAttrs) == 0 {
+		p.SAMLNameAttrs = list(SAMLDefaultNameAttrs)
+	}
+	if len(p.SAMLGroupsAttrs) == 0 {
+		p.SAMLGroupsAttrs = list(SAMLDefaultGroupsAttrs)
+	}
+}
+
 func list(s string) []string {
 	var out []string
 	for _, v := range strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' }) {
@@ -246,9 +267,9 @@ func parseProviders(getenv func(string) string, secrets, legacy map[string]strin
 			p.SAMLEntityID = k("ENTITY_ID")
 			p.SAMLSPCertFile = k("SP_CERT_FILE")
 			p.SAMLSPKeyFile = k("SP_KEY_FILE")
-			p.SAMLEmailAttrs = list(or("EMAIL_ATTR", "email,mail,emailAddress,http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress,urn:oid:0.9.2342.19200300.100.1.3"))
-			p.SAMLNameAttrs = list(or("NAME_ATTR", "displayName,name,http://schemas.microsoft.com/identity/claims/displayname,http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name,urn:oid:2.16.840.1.113730.3.1.241"))
-			p.SAMLGroupsAttrs = list(or("GROUPS_ATTR", "groups,memberOf,http://schemas.microsoft.com/ws/2008/06/identity/claims/groups,http://schemas.microsoft.com/ws/2008/06/identity/claims/role"))
+			p.SAMLEmailAttrs = list(or("EMAIL_ATTR", SAMLDefaultEmailAttrs))
+			p.SAMLNameAttrs = list(or("NAME_ATTR", SAMLDefaultNameAttrs))
+			p.SAMLGroupsAttrs = list(or("GROUPS_ATTR", SAMLDefaultGroupsAttrs))
 			// The company's own identity provider vouches for its people.
 			p.TrustEmail = k("TRUST_EMAIL") != "false"
 			if p.SAMLMetadataURL == "" && p.SAMLMetadataFile == "" && (p.SAMLSSOURL == "" || p.SAMLIdPCert == "") {
