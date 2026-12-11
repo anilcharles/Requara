@@ -48,6 +48,9 @@ pub struct ServerVersion {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Me {
+    /// The person's own preferences (`GET /api/me`).
+    #[serde(default)]
+    pub prefs: MePrefs,
     pub name: String,
     pub email: String,
     #[serde(default)]
@@ -69,6 +72,30 @@ pub struct Me {
     /// Whether this person may make team workspaces (`GET /api/instance`).
     #[serde(skip)]
     pub allow_workspace_creation: bool,
+}
+
+/// The preferences the desktop reads: the MCP access switch.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MePrefs {
+    #[serde(default)]
+    pub mcp_access: bool,
+}
+
+/// A key just made (`POST /api/me/keys`): the secret, shown once, and its record.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedKey {
+    pub key: String,
+    pub api_key: KeyInfo,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyInfo {
+    pub name: String,
+    #[serde(default)]
+    pub scopes: Vec<String>,
 }
 
 /// A message an instance admin shows to everyone.
@@ -1153,6 +1180,16 @@ impl Client {
         Ok(())
     }
 
+    /// Turns the MCP access preference on or off for the signed-in person.
+    pub fn set_mcp_access(&self, on: bool) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::PATCH,
+            "/api/me/preferences",
+            json!({ "mcpAccess": on }),
+        )?;
+        Ok(())
+    }
+
     /// Identifies the server and the token this client signs in with, so a
     /// feature can tell a new sign-in from the one it started with.
     pub fn session_key(&self) -> u64 {
@@ -1190,6 +1227,14 @@ impl Client {
             }
         }
         Ok(())
+    }
+
+    /// Makes an API key with `scopes`, expiring in `days` days.
+    pub fn create_key(&self, name: &str, scopes: &[String], days: i64) -> Result<CreatedKey> {
+        self.post(
+            "/api/me/keys",
+            json!({ "name": name, "scopes": scopes, "expiresInDays": days }),
+        )
     }
 
     pub fn collections(&self) -> Result<Vec<Collection>> {

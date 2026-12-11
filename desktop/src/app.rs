@@ -1112,6 +1112,8 @@ pub struct RequaraApp {
     transfer: transfer::Transfer,
     /// The in-app update: the sidebar row and its dialog.
     updater: updater::Updater,
+    /// The MCP access card's state (`preferences.rs`).
+    mcp: preferences::McpState,
     /// Set when the workspace changed: reload everything on the next frame.
     reload_org: bool,
     /// Screenshot mode: the dialog or menu to open once the window exists.
@@ -1258,6 +1260,7 @@ impl RequaraApp {
             extras,
             transfer,
             updater,
+            mcp: preferences::McpState::default(),
             reload_org: false,
             shot_dialog: None,
             ws_spot: Spot::default(),

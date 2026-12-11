@@ -138,6 +138,8 @@ pub(super) struct Updater {
     notes_scroll: ScrollHandle,
     /// Move the focus into the dialog on the next frame.
     focus_dialog: bool,
+    /// The MCP access switch in Settings › Preferences.
+    pub(super) mcp_switch: FocusHandle,
     /// Settings › Preferences: the Dark, Light and Match system buttons.
     pub(super) theme_focus: [FocusHandle; 3],
     /// Settings › Preferences: zoom out, reset and in.
@@ -172,6 +174,7 @@ impl Updater {
             left: stop(cx),
             secondary: stop(cx),
             primary: stop(cx),
+            mcp_switch: stop(cx),
             theme_focus: [stop(cx), stop(cx), stop(cx)],
             zoom_focus: [stop(cx), stop(cx), stop(cx)],
             notes_focus: stop(cx),
