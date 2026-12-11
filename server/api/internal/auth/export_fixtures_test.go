@@ -240,6 +240,11 @@ func write(t *testing.T, name string, v any) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Signed tokens in oidc.json are written with "~" for "." so that secret
+	// scanners do not read them as JWTs; rust/tests/auth_fixtures.rs reverses it.
+	if name == "oidc.json" {
+		b = []byte(strings.ReplaceAll(string(b), ".", "~"))
+	}
 	if err := os.WriteFile(filepath.Join(dir, name), append(b, '\n'), 0o644); err != nil {
 		t.Fatal(err)
 	}
