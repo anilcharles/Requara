@@ -5440,7 +5440,7 @@ impl RequaraApp {
                 let _ = status;
                 // Design: dot, status, clock + time, size, copy, download (12.5px, gap 8).
                 h_flex()
-                    .gap(px(8.))
+                    .gap(px(6.))
                     .items_center()
                     .flex_grow(1.)
                     .flex_shrink_0()
@@ -5612,6 +5612,7 @@ impl RequaraApp {
                     .flex_grow(1.)
                     .flex_shrink_0()
                     .justify_end()
+                    .pl(px(8.))
                     .child(meta),
             );
 
