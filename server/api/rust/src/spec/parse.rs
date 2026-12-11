@@ -41,7 +41,7 @@ pub(crate) fn normalize(v: Value) -> Value {
     }
 }
 
-fn validate(spec: &Spec) -> Result<(), String> {
+pub(crate) fn validate(spec: &Spec) -> Result<(), String> {
     let root = spec.root();
     match get(root, "openapi").and_then(Value::as_str) {
         Some(v) if v.starts_with("3.") => {}
