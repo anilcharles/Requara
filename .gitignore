@@ -21,3 +21,4 @@ server/web/public/core/wasm_exec.js
 server/web/test-results/
 server/web/e2e-logs/
 server/web/playwright-report/
+__pycache__/

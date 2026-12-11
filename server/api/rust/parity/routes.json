@@ -1,0 +1,757 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/admin/audit",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listAudit-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/admin/audit.csv",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).exportAudit-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/admin/directory",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminDirectory-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/admin/history/purge",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminPurgeHistory-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/admin/invites",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminInvites-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/admin/invites",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminInvite-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/admin/invites/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminRevokeInvite-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/admin/overview",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminOverview-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/admin/settings",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminGetSettings-fm"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/admin/settings",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminPutSettings-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/admin/tokens",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminTokens-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/admin/tokens",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminCreateToken-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/admin/tokens/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminRevokeToken-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/admin/users",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminUsers-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/admin/users/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminDeleteUser-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/admin/users/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminUser-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/admin/users/{id}/deactivate",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminDeactivateUser-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/admin/users/{id}/reactivate",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminReactivateUser-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/admin/users/{id}/signout",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminSignOutUser-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/admin/workspaces",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminWorkspaces-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/admin/workspaces",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminCreateWorkspace-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/admin/workspaces/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminDeleteWorkspace-fm"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/admin/workspaces/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminUpdateWorkspace-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/admin/workspaces/{id}/members",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminWorkspaceMembers-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/admin/workspaces/{id}/members/{userId}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminRemoveMember-fm"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/admin/workspaces/{id}/members/{userId}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).adminSetMember-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/apis",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listAPIs-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/apis",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).createAPI-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/apis/import",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).importAPI-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/apis/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).getAPI-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/apis/{id}/changes",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).apiChanges-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/apis/{id}/discard",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).discardAPI-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/apis/{id}/docs",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).apiDocs-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/apis/{id}/lint",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).lintAPI-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/apis/{id}/operation",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).getOperation-fm"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/apis/{id}/operation",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).updateOperation-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/apis/{id}/operations",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listOperations-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/apis/{id}/publish",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).publishAPI-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/apis/{id}/spec",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).downloadSpec-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/collections",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).collections-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/collections",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).createCollection-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/collections/import",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).importCollection-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/collections/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).deleteCollection-fm"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/collections/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).renameCollection-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/collections/{id}/export",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).exportCollection-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/collections/{id}/run",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).runCollectionAPI-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/collections/{id}/settings",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).getCollectionSettings-fm"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/collections/{id}/settings",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).putCollectionSettings-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/cookies",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).deleteCookies-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/cookies",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listCookies-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/downloads/{file}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).cliDownload-fm"
+  },
+  {
+    "method": "HEAD",
+    "path": "/api/downloads/{file}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).cliDownload-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/environments",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listEnvironments-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/environments",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).createEnvironment-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/environments/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).deleteEnvironment-fm"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/environments/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).updateEnvironment-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/environments/{id}/variables",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listVariables-fm"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/environments/{id}/variables",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).patchVariables-fm"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/environments/{id}/variables",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).saveVariables-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/examples/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).deleteExample-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/history",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).clearHistory-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/history",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listHistory-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/history/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).getHistory-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/instance",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).instance-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/me",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).me-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/me/keys",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listKeys-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/me/keys",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).createKey-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/me/keys/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).revokeKey-fm"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/me/preferences",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).updatePrefs-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/me/sessions",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).deleteOtherSessions-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/me/sessions",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listSessions-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/me/sessions/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).deleteSession-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/members",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listMembers-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/members/invite",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).revokeInvite-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/members/invite",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).invite-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/members/{userId}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).removeMember-fm"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/members/{userId}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).setMember-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/mocks",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listMocks-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/mocks",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).createMock-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/mocks/calls",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).mockCalls-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/mocks/stream",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).mockStream-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/mocks/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).deleteMock-fm"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/mocks/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).updateMock-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/monitors",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listMonitors-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/monitors",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).createMonitor-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/monitors/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).deleteMonitor-fm"
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/monitors/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).updateMonitor-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/monitors/{id}/run",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).runMonitorNow-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/monitors/{id}/runs",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).monitorRuns-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/oauth2/authorize",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).oauth2Authorize-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/oauth2/token",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).oauth2Token-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/requests",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).createRequest-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/requests/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).deleteRequest-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/requests/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).getRequest-fm"
+  },
+  {
+    "method": "PUT",
+    "path": "/api/requests/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).updateRequest-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/requests/{id}/examples",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listExamples-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/requests/{id}/examples",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).createExample-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/requests/{id}/send",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).sendRequest-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/search",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).search-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/version",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).version-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/api/workspaces",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).listWorkspaces-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/api/workspaces",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).newWorkspace-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/auth/callback",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).callback-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/auth/desktop/token",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).desktopToken-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/auth/email",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).emailFlow-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/auth/email/start",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).emailStart-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/auth/email/verify",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).emailVerify-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/auth/login",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).login-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/auth/logout",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).logout-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/auth/providers",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).providers-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/auth/saml/{id}/acs",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).samlACS-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/auth/saml/{id}/metadata",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).samlMetadata-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/healthz",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).router.func1"
+  },
+  {
+    "method": "CONNECT",
+    "path": "/mock/{slug}/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).serveMock-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/mock/{slug}/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).serveMock-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/mock/{slug}/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).serveMock-fm"
+  },
+  {
+    "method": "HEAD",
+    "path": "/mock/{slug}/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).serveMock-fm"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/mock/{slug}/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).serveMock-fm"
+  },
+  {
+    "method": "PATCH",
+    "path": "/mock/{slug}/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).serveMock-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/mock/{slug}/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).serveMock-fm"
+  },
+  {
+    "method": "PUT",
+    "path": "/mock/{slug}/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).serveMock-fm"
+  },
+  {
+    "method": "QUERY",
+    "path": "/mock/{slug}/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).serveMock-fm"
+  },
+  {
+    "method": "TRACE",
+    "path": "/mock/{slug}/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).serveMock-fm"
+  },
+  {
+    "method": "CONNECT",
+    "path": "/scim/v2/Groups",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/scim/v2/Groups",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/scim/v2/Groups",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "HEAD",
+    "path": "/scim/v2/Groups",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/scim/v2/Groups",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "PATCH",
+    "path": "/scim/v2/Groups",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/scim/v2/Groups",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "PUT",
+    "path": "/scim/v2/Groups",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "QUERY",
+    "path": "/scim/v2/Groups",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "TRACE",
+    "path": "/scim/v2/Groups",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "CONNECT",
+    "path": "/scim/v2/Groups/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/scim/v2/Groups/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/scim/v2/Groups/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "HEAD",
+    "path": "/scim/v2/Groups/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "OPTIONS",
+    "path": "/scim/v2/Groups/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "PATCH",
+    "path": "/scim/v2/Groups/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/scim/v2/Groups/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "PUT",
+    "path": "/scim/v2/Groups/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "QUERY",
+    "path": "/scim/v2/Groups/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "TRACE",
+    "path": "/scim/v2/Groups/*",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGroups-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/scim/v2/ResourceTypes",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimResourceTypes-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/scim/v2/ServiceProviderConfig",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimServiceProviderConfig-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/scim/v2/Users",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimListUsers-fm"
+  },
+  {
+    "method": "POST",
+    "path": "/scim/v2/Users",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimCreateUser-fm"
+  },
+  {
+    "method": "DELETE",
+    "path": "/scim/v2/Users/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimDeleteUser-fm"
+  },
+  {
+    "method": "GET",
+    "path": "/scim/v2/Users/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimGetUser-fm"
+  },
+  {
+    "method": "PATCH",
+    "path": "/scim/v2/Users/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimPatchUser-fm"
+  },
+  {
+    "method": "PUT",
+    "path": "/scim/v2/Users/{id}",
+    "handler": "github.com/anilcharles/requara/server/api/internal/api.(*Server).scimReplaceUser-fm"
+  }
+]

@@ -58,6 +58,8 @@ dev/          Local development only: docker-compose for Postgres, Keycloak (loc
 .github/      CI, PR-title check, releases
 ```
 
+The Rust rewrite of `server/api` is in progress (phase 0): see [`server/api/rust/README.md`](server/api/rust/README.md).
+
 The interface is set in Plus Jakarta Sans, and code (URLs, bodies, JSON) in JetBrains Mono, on the web and in the desktop app.
 
 ## Develop

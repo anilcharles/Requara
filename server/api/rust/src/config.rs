@@ -1,0 +1,221 @@
+//! Settings, read the way the Go server reads them (internal/config): plain
+//! settings from environment variables, secrets from OpenBao.
+
+use anyhow::{Context, Result, bail};
+
+use crate::bao;
+
+/// The settings the Rust server uses so far. Sign-in providers, S3, SMTP,
+/// the session key and the instance admins are read when the routes that
+/// need them are ported (see server/api/rust/README.md).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+    pub env: String,
+    pub addr: String,
+    pub frontend_url: String,
+    pub public_url: String,
+    pub org_name: String,
+    pub static_dir: Option<String>,
+    pub allow_private_network: bool,
+    pub allowed_domains: Vec<String>,
+    pub demo_invites: Vec<String>,
+    pub audit_retention_days: i64,
+    pub backup_method: String,
+    pub backup_dir: String,
+    pub backup_keep: usize,
+    pub database_url: String,
+}
+
+/// Reads the environment and OpenBao (AppRole, then secret/requara/<env>/postgres).
+pub async fn load() -> Result<Config> {
+    let mut cfg = from_env(|k| std::env::var(k).ok())?;
+    let (role_id, secret_id) = bao::credentials()?;
+    let client = bao::Client::login(&bao_addr(), &role_id, &secret_id).await?;
+    let pg = client.kv(&format!("requara/{}/postgres", cfg.env)).await?;
+    cfg.database_url = pg.get("url").cloned().unwrap_or_default();
+    if cfg.database_url.is_empty() {
+        bail!("openbao secret/requara/{}/postgres has no url", cfg.env);
+    }
+    Ok(cfg)
+}
+
+pub fn bao_addr() -> String {
+    std::env::var("BAO_ADDR")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "http://127.0.0.1:8200".into())
+}
+
+/// The settings from the environment. getenv returns None for unset variables
+/// (an empty value counts as unset, as in the Go server). database_url is
+/// left empty: it comes from OpenBao.
+pub fn from_env(getenv: impl Fn(&str) -> Option<String>) -> Result<Config> {
+    let get = |k: &str, def: &str| {
+        getenv(k)
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| def.to_string())
+    };
+    let env_name = get("REQUARA_ENV", "dev");
+    let (backup_method, backup_dir) = backup_settings(&getenv, &env_name);
+    let backup_keep = backup_keep(&getenv)?;
+    let allow_private_network = match getenv("REQUARA_ALLOW_PRIVATE_NETWORK").as_deref() {
+        Some("true") => true,
+        Some("") | None => env_name == "dev",
+        Some(_) => false,
+    };
+    let allowed = get("REQUARA_ALLOWED_DOMAINS", &get("REQUARA_SSO_DOMAINS", "*"));
+    let audit_retention_days =
+        match getenv("REQUARA_AUDIT_RETENTION_DAYS").filter(|v| !v.is_empty()) {
+            None => 365,
+            Some(v) => match v.parse::<i64>() {
+                Ok(n) if n >= 0 => n,
+                _ => bail!("REQUARA_AUDIT_RETENTION_DAYS must be a number of days (0 = forever)"),
+            },
+        };
+    Ok(Config {
+        frontend_url: get("REQUARA_FRONTEND_URL", "http://localhost:5173")
+            .trim_end_matches('/')
+            .to_string(),
+        public_url: get("REQUARA_PUBLIC_URL", "http://localhost:8080")
+            .trim_end_matches('/')
+            .to_string(),
+        addr: get("REQUARA_ADDR", ":8080"),
+        org_name: get("REQUARA_ORG_NAME", "Requara"),
+        static_dir: getenv("REQUARA_STATIC_DIR").filter(|v| !v.is_empty()),
+        allow_private_network,
+        allowed_domains: list(&allowed)
+            .into_iter()
+            .map(|d| d.to_lowercase())
+            .collect(),
+        demo_invites: list(&getenv("REQUARA_DEV_DEMO_INVITES").unwrap_or_default())
+            .into_iter()
+            .map(|e| e.to_lowercase())
+            .collect(),
+        audit_retention_days,
+        backup_method,
+        backup_dir,
+        backup_keep,
+        database_url: String::new(),
+        env: env_name,
+    })
+}
+
+/// REQUARA_BACKUP_METHOD (file, database, s3, sftp or off) and REQUARA_BACKUP_DIR.
+/// A production server dumps to /var/lib/requara/backups by default; any other
+/// server takes no backup unless asked.
+fn backup_settings(getenv: &impl Fn(&str) -> Option<String>, app_env: &str) -> (String, String) {
+    let mut method = getenv("REQUARA_BACKUP_METHOD")
+        .unwrap_or_default()
+        .trim()
+        .to_lowercase();
+    if method.is_empty() {
+        method = if app_env == "prod" {
+            "file".into()
+        } else {
+            "off".into()
+        };
+    }
+    let dir = getenv("REQUARA_BACKUP_DIR")
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "/var/lib/requara/backups".into());
+    (method, dir)
+}
+
+/// REQUARA_BACKUP_KEEP: file backups to keep (default 5, 0 keeps them all).
+fn backup_keep(getenv: &impl Fn(&str) -> Option<String>) -> Result<usize> {
+    let v = getenv("REQUARA_BACKUP_KEEP").unwrap_or_default();
+    let v = v.trim();
+    if v.is_empty() {
+        return Ok(5);
+    }
+    v.parse::<usize>().with_context(|| {
+        format!("REQUARA_BACKUP_KEEP {v:?}: use a whole number, 0 to keep every backup")
+    })
+}
+
+/// Splits on commas and spaces, as the Go server does.
+pub fn list(s: &str) -> Vec<String> {
+    s.split([',', ' '])
+        .filter(|v| !v.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let m: HashMap<String, String> = pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect();
+        move |k: &str| m.get(k).cloned()
+    }
+
+    #[test]
+    fn defaults_match_the_go_server() {
+        let cfg = from_env(env_of(&[])).unwrap();
+        assert_eq!(cfg.env, "dev");
+        assert_eq!(cfg.addr, ":8080");
+        assert_eq!(cfg.frontend_url, "http://localhost:5173");
+        assert_eq!(cfg.public_url, "http://localhost:8080");
+        assert_eq!(cfg.org_name, "Requara");
+        assert_eq!(cfg.backup_method, "off");
+        assert_eq!(cfg.backup_dir, "/var/lib/requara/backups");
+        assert_eq!(cfg.backup_keep, 5);
+        assert_eq!(cfg.audit_retention_days, 365);
+        assert!(cfg.allow_private_network, "dev lets Send reach localhost");
+        assert_eq!(cfg.allowed_domains, vec!["*"]);
+    }
+
+    #[test]
+    fn prod_defaults_to_a_file_backup_and_no_private_network() {
+        let cfg = from_env(env_of(&[("REQUARA_ENV", "prod")])).unwrap();
+        assert_eq!(cfg.backup_method, "file");
+        assert!(!cfg.allow_private_network);
+    }
+
+    #[test]
+    fn older_names_and_trimmed_urls() {
+        let cfg = from_env(env_of(&[
+            ("REQUARA_SSO_DOMAINS", "Acme.com, fieldline.example"),
+            ("REQUARA_FRONTEND_URL", "https://req.example.com/"),
+            ("REQUARA_BACKUP_METHOD", " Database "),
+            ("REQUARA_BACKUP_KEEP", "0"),
+            ("REQUARA_DEV_DEMO_INVITES", "Dana@Fieldline.example"),
+        ]))
+        .unwrap();
+        assert_eq!(cfg.allowed_domains, vec!["acme.com", "fieldline.example"]);
+        assert_eq!(cfg.frontend_url, "https://req.example.com");
+        assert_eq!(cfg.backup_method, "database");
+        assert_eq!(cfg.backup_keep, 0);
+        assert_eq!(cfg.demo_invites, vec!["dana@fieldline.example"]);
+    }
+
+    #[test]
+    fn bad_numbers_are_refused() {
+        assert!(from_env(env_of(&[("REQUARA_BACKUP_KEEP", "-1")])).is_err());
+        assert!(from_env(env_of(&[("REQUARA_BACKUP_KEEP", "many")])).is_err());
+        assert!(from_env(env_of(&[("REQUARA_AUDIT_RETENTION_DAYS", "-3")])).is_err());
+        assert_eq!(
+            from_env(env_of(&[("REQUARA_AUDIT_RETENTION_DAYS", "0")]))
+                .unwrap()
+                .audit_retention_days,
+            0
+        );
+    }
+
+    #[test]
+    fn private_network_flag() {
+        let on = from_env(env_of(&[
+            ("REQUARA_ALLOW_PRIVATE_NETWORK", "true"),
+            ("REQUARA_ENV", "prod"),
+        ]))
+        .unwrap();
+        assert!(on.allow_private_network);
+        let other = from_env(env_of(&[("REQUARA_ALLOW_PRIVATE_NETWORK", "yes")])).unwrap();
+        assert!(!other.allow_private_network);
+    }
+}
