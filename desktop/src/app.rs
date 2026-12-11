@@ -1480,16 +1480,12 @@ impl RequaraApp {
             self.server_input
                 .update(cx, |s, cx| s.set_value(address, window, cx));
         }
-        // A request to a given URL, then the send (for the response screenshots).
-        // REQUARA_SHOT_SEND=<url> sends to that URL; REQUARA_SHOT_URL only sets it.
-        let send = shot_send_url();
-        if let Some(url) = send.clone().or_else(|| var("REQUARA_SHOT_URL"))
+        // A request to a given URL, for the response screenshots. The send itself
+        // is made once, by shot_setup and shot_send_now (REQUARA_SHOT_SEND=<url>).
+        if let Some(url) = shot_send_url().or_else(|| var("REQUARA_SHOT_URL"))
             && let Some(input) = self.editors.get(self.active).map(|e| e.url.clone())
         {
             input.update(cx, |s, cx| s.set_value(url, window, cx));
-            if send.is_some() && var("REQUARA_SHOT_OPEN").is_none() {
-                self.send_active(cx);
-            }
         }
         // The open request as one in a collection, for the "Inherit from collection" label.
         if var("REQUARA_SHOT_IN_COLLECTION").is_some()
