@@ -198,7 +198,7 @@ export default function ConsoleDock() {
       )}
       <div style={{ display: "flex", alignItems: "center", gap: 4, height: 28, padding: "0 8px", borderTop: open ? `1px solid ${token.colorSplit}` : undefined }}>
         <Tooltip title="Toggle console (⌥⌘C)">
-          <Button size="small" type="text" icon={<CodeOutlined />} aria-expanded={open} onClick={() => setOpen(!open)} style={{ fontSize: 12, color: open ? token.colorPrimary : token.colorTextSecondary }}>
+          <Button size="small" type="text" icon={<CodeOutlined />} aria-expanded={open} className="rq-console-toggle" onClick={() => setOpen(!open)} style={{ fontSize: 12, ...(open ? {} : { color: token.colorTextSecondary }) }}>
             Console
             {unseen > 0 && !open && <Badge count={unseen} size="small" style={{ marginLeft: 4 }} />}
           </Button>

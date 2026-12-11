@@ -772,3 +772,8 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 .rq-logo-mono { display: block; width: 18px; height: 18px; background: var(--rq-text); -webkit-mask: var(--rq-logo) center / contain no-repeat; mask: var(--rq-logo) center / contain no-repeat; }
 .rq-logo-github { --rq-logo: url("../../../../branding/provider-logos/github.svg"); }
 .rq-logo-keycloak { --rq-logo: url("../../../../branding/provider-logos/keycloak.svg"); }
+
+/* Console bottom bar (Console.tsx): accent while the console is open. Light theme uses the darker
+   accent text token, since #3d8bff on the light chip is under 4.5:1 for text (#1d4ed8 passes). */
+.rq-console-toggle[aria-expanded="true"] { color: var(--rq-accent); }
+[data-theme="light"] .rq-console-toggle[aria-expanded="true"] { color: var(--rq-accent-text); }
