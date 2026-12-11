@@ -12,7 +12,8 @@ use std::{
 
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use openidconnect::{
-    ClientId, IdTokenVerifier, IssuerUrl, JsonWebKey, JsonWebKeySetUrl, Nonce,
+    ClaimsVerificationError, ClientId, IdTokenVerifier, IssuerUrl, JsonWebKey, JsonWebKeySetUrl,
+    Nonce, SignatureVerificationError,
     core::{CoreIdToken, CoreJsonWebKey, CoreJsonWebKeySet, CoreJwsSigningAlgorithm},
 };
 use serde_json::{Map, Value};
@@ -307,16 +308,22 @@ impl OidcProvider {
         let check = |d: &Discovered| {
             id.claims(&d.verifier, |_: Option<&Nonce>| Ok(()))
                 .map(|_| ())
-                .map_err(|e| e.to_string())
         };
+        // A key the cache lacks is fetched again only when no cached key verifies
+        // the signature (go-oidc's remote key set): an expired or misaddressed
+        // token does not cause a fetch.
         let verified = match check(&d) {
-            Err(e) if kid.is_none() => match self.refresh_keys(&d).await {
-                Ok(fresh) => {
-                    d = fresh;
-                    check(&d)
+            Err(ClaimsVerificationError::SignatureVerification(e))
+                if kid.is_none() && !matches!(e, SignatureVerificationError::DisallowedAlg(_)) =>
+            {
+                match self.refresh_keys(&d).await {
+                    Ok(fresh) => {
+                        d = fresh;
+                        check(&d)
+                    }
+                    Err(_) => Err(ClaimsVerificationError::SignatureVerification(e)),
                 }
-                Err(_) => Err(e),
-            },
+            }
             other => other,
         };
         verified.map_err(|e| format!("verify {name} id_token: {e}"))?;

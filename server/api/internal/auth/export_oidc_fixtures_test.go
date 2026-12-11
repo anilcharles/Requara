@@ -36,11 +36,13 @@ type fixOIDCCase struct {
 	// SigningAlgs is what the discovery document advertises (RS256 when empty).
 	SigningAlgs []string `json:"signing_algs"`
 	// SignAlg signs the ID token (RS256 when empty).
-	SignAlg  string         `json:"sign_alg"`
-	IDToken  *string        `json:"id_token"`
-	Userinfo map[string]any `json:"userinfo"`
-	Claims   *fixClaims     `json:"claims,omitempty"`
-	Error    string         `json:"error,omitempty"`
+	SignAlg string `json:"sign_alg"`
+	// ErrorOnly: the case is refused; the text of the refusal is not compared.
+	ErrorOnly bool           `json:"error_only"`
+	IDToken   *string        `json:"id_token"`
+	Userinfo  map[string]any `json:"userinfo"`
+	Claims    *fixClaims     `json:"claims,omitempty"`
+	Error     string         `json:"error,omitempty"`
 }
 
 type fixOIDCFile struct {
@@ -144,6 +146,11 @@ func TestExportOIDCFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	noKidSigner, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key},
+		(&jose.SignerOptions{}).WithType("JWT"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	ecSigner, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: ecKey},
 		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "k2"))
 	if err != nil {
@@ -151,8 +158,11 @@ func TestExportOIDCFixtures(t *testing.T) {
 	}
 	sign := func(claims map[string]any, alg string) string {
 		use := signer
-		if alg == "ES256" {
+		switch alg {
+		case "ES256":
 			use = ecSigner
+		case "RS256-nokid":
+			use = noKidSigner
 		}
 		payload := map[string]any{"iss": fixOIDCIssuer, "aud": "cid", "exp": fixExp, "iat": 1700000000}
 		for k, v := range claims {
@@ -207,6 +217,10 @@ func TestExportOIDCFixtures(t *testing.T) {
 			SigningAlgs: []string{"ES256"}, SignAlg: "ES256", TokenClaims: withClaims(nil)},
 		{Name: "a token with two audiences is accepted", GroupsClaims: groups,
 			TokenClaims: withClaims(map[string]any{"aud": []string{"other-client", "cid"}})},
+		{Name: "a token without a kid verifies with the provider's keys", GroupsClaims: groups,
+			SignAlg: "RS256-nokid", TokenClaims: withClaims(nil)},
+		{Name: "an expired token without a kid is refused", GroupsClaims: groups,
+			SignAlg: "RS256-nokid", TokenClaims: withClaims(map[string]any{"exp": 1000}), ErrorOnly: true},
 	}
 	for i := range cases {
 		c := &cases[i]

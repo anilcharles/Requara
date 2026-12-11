@@ -285,6 +285,8 @@ mod oidc {
         claims: Option<Value>,
         error: Option<String>,
         signing_algs: Option<Vec<String>>,
+        #[serde(default)]
+        error_only: bool,
     }
 
     #[derive(Deserialize)]
@@ -426,6 +428,10 @@ mod oidc {
                 verifier: "v".repeat(43),
             };
             let got = p.exchange("the-code", &st).await.map(|(cl, _)| cl);
+            if c.error_only {
+                assert!(got.is_err(), "{}", c.name);
+                continue;
+            }
             match (&c.error, &c.claims, got) {
                 (Some(want), _, Err(got)) => assert_eq!(&got, want, "{}", c.name),
                 (None, Some(want), Ok(cl)) => assert_eq!(&claims_json(&cl), want, "{}", c.name),
@@ -461,6 +467,7 @@ mod oidc {
             claims: None,
             error: None,
             signing_algs: None,
+            error_only: false,
         };
 
         let authz: Vec<AuthorizeCase> =
@@ -532,5 +539,77 @@ mod oidc {
             .expect("the token is accepted after the refetch");
         assert_eq!(cl.subject, "u1");
         assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+    }
+
+    /// The provider's keys change: the first key set has no key for a token
+    /// without a kid. The sign-in fetches the keys again, exactly once, and accepts it.
+    #[tokio::test]
+    async fn oidc_refetches_once_for_a_token_without_a_kid() {
+        let file: File = serde_json::from_str(&fixture("oidc.json")).unwrap();
+        let case = file
+            .cases
+            .iter()
+            .find(|c| c.name == "a token without a kid verifies with the provider's keys")
+            .unwrap();
+        let calls: Arc<std::sync::atomic::AtomicUsize> = Default::default();
+        let base = fake_oidc(Fake {
+            jwks: Arc::new(file.jwks.clone()),
+            id_token: case.id_token.clone(),
+            userinfo: None,
+            empty_first_jwks: true,
+            jwks_calls: calls.clone(),
+            signing_algs: None,
+        })
+        .await;
+        let p = provider(&base, case);
+        let st = LoginState {
+            state: "st".into(),
+            nonce: "nonce-1".into(),
+            verifier: "v".repeat(43),
+        };
+        let (cl, _) = p
+            .exchange("the-code", &st)
+            .await
+            .expect("the token verifies after one refetch");
+        assert_eq!(cl.subject, "u1");
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "discovery plus one refetch"
+        );
+    }
+
+    /// An expired token without a kid is refused by its claims, not its signature,
+    /// so it causes no refetch of the keys.
+    #[tokio::test]
+    async fn oidc_does_not_refetch_for_an_expired_token_without_a_kid() {
+        let file: File = serde_json::from_str(&fixture("oidc.json")).unwrap();
+        let case = file
+            .cases
+            .iter()
+            .find(|c| c.name == "an expired token without a kid is refused")
+            .unwrap();
+        let calls: Arc<std::sync::atomic::AtomicUsize> = Default::default();
+        let base = fake_oidc(Fake {
+            jwks: Arc::new(file.jwks.clone()),
+            id_token: case.id_token.clone(),
+            userinfo: None,
+            empty_first_jwks: false,
+            jwks_calls: calls.clone(),
+            signing_algs: None,
+        })
+        .await;
+        let p = provider(&base, case);
+        let st = LoginState {
+            state: "st".into(),
+            nonce: "nonce-1".into(),
+            verifier: "v".repeat(43),
+        };
+        assert!(p.exchange("the-code", &st).await.is_err());
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "discovery only, no refetch"
+        );
     }
 }
