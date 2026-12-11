@@ -1,0 +1,11 @@
+# cargo audit reads this file from the crate's folder. Each ignore needs a documented reason.
+[advisories]
+ignore = [
+  # RUSTSEC-2023-0071: rsa 0.9.10, Marvin timing side channel. No fixed version exists.
+  # The rsa crate is used only to verify RS256 signatures on ID tokens from external
+  # providers (public keys only). The advisory is about private-key operations, so the
+  # risk here is low; dropping RS256 would break most OIDC providers. Planner decision,
+  # https://github.com/anilcharles/Requara/issues/804#issuecomment-7635342637
+  # Follow-up: replace or upgrade rsa when a fixed version exists.
+  "RUSTSEC-2023-0071",
+]
