@@ -29,7 +29,12 @@ on:
         required: true
         type: string
       only:
-        description: "Desktop only: rebuild just one installer (macos-arm64, macos-intel, windows, linux); empty builds all four"
+        description: "Desktop only: rebuild one installer (macos-arm64, macos-intel, windows, linux) or both Mac ones (macos); empty builds all four"
+        required: false
+        default: ""
+        type: string
+      mac_runner:
+        description: "Desktop only: the hosted macOS label for both Mac installers (each is built for its own target, so any Mac runner works); default macos-15-intel"
         required: false
         default: ""
         type: string
@@ -250,11 +255,11 @@ jobs:
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" requara-cli-checksums.txt --clobber
 
   # ---------- desktop: installers on the release ----------
-  # The desktop matrix. GitHub's arm64 macOS runners never got a job (no capacity for
-  # this repo, #738), so Apple silicon is cross-compiled on macos-15-intel with the
-  # aarch64-apple-darwin target. The `target` field names that triple; empty means the
-  # host build. A run by hand can name one installer with `only` to rebuild just that
-  # file; a push, or an empty `only`, builds all four.
+  # The desktop matrix. Both Mac installers name their Rust target (aarch64 / x86_64
+  # apple-darwin), so either can build on any hosted Mac: a push uses macos-15-intel
+  # (arm64 Macs had no capacity, #738); a run by hand can pick another label with
+  # `mac_runner` when that one has no capacity either (#795). `only` rebuilds one
+  # installer, or `macos` both Mac ones; a push, or an empty `only`, builds all four.
   desktop-plan:
     needs: release-please
     if: needs.release-please.outputs.desktop == 'true'
@@ -266,13 +271,18 @@ jobs:
       - id: plan
         env:
           ONLY: ${{ inputs.only }}
+          MAC_RUNNER: ${{ inputs.mac_runner }}
         run: |
-          all='[{"runner":"macos-15-intel","name":"macOS (Apple silicon)","key":"macos-arm64","target":"aarch64-apple-darwin"},{"runner":"macos-15-intel","name":"macOS (Intel)","key":"macos-intel","target":""},{"runner":"windows-latest","name":"Windows","key":"windows","target":""},{"runner":"ubuntu-22.04","name":"Linux","key":"linux","target":""}]'
+          mac="${MAC_RUNNER:-macos-15-intel}"
+          case "$mac" in macos-*) ;; *) echo "::error::mac_runner must be a macos-* label"; exit 1 ;; esac
+          all="$(jq -cn --arg mac "$mac" '[{"runner":$mac,"name":"macOS (Apple silicon)","key":"macos-arm64","target":"aarch64-apple-darwin","arch":"arm64"},{"runner":$mac,"name":"macOS (Intel)","key":"macos-intel","target":"x86_64-apple-darwin","arch":"x86_64"},{"runner":"windows-latest","name":"Windows","key":"windows","target":"","arch":""},{"runner":"ubuntu-22.04","name":"Linux","key":"linux","target":"","arch":""}]')"
           case "$ONLY" in
             "") matrix="$all" ;;
             macos-arm64|macos-intel|windows|linux)
               matrix="$(jq -c --arg k "$ONLY" '[.[] | select(.key == $k)]' <<<"$all")" ;;
-            *) echo "::error::only must be empty, macos-arm64, macos-intel, windows or linux"; exit 1 ;;
+            macos)
+              matrix="$(jq -c '[.[] | select(.key | startswith("macos-"))]' <<<"$all")" ;;
+            *) echo "::error::only must be empty, macos, macos-arm64, macos-intel, windows or linux"; exit 1 ;;
           esac
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
 
@@ -317,10 +327,10 @@ jobs:
       # so the bundle verifies and macOS says "could not verify", not
       # "damaged". Developer ID signing and notarization (and Windows signing)
       # will replace it: they need the owner's Apple and signing secrets.
-      # Apple silicon, cross-compiled on the Intel runner: the target is passed to
-      # cargo (CARGO_BUILD_TARGET runs before-packaging-command's cargo build for it)
-      # and to cargo-packager, which then finds the arm64 binary.
-      - name: Package (cross-compiled Apple silicon)
+      # Mac installers build for their named target, whatever the runner's own arch: the
+      # target is passed to cargo (CARGO_BUILD_TARGET runs before-packaging-command's
+      # cargo build for it) and to cargo-packager, which then finds that binary.
+      - name: Package (Mac, for its target)
         if: matrix.target != ''
         env:
           CARGO_BUILD_TARGET: ${{ matrix.target }}
@@ -328,16 +338,16 @@ jobs:
       - name: Package
         if: matrix.target == ''
         run: cargo packager --release
-      # The arm64 installer must really be arm64: fail the job otherwise.
-      - name: Check the Apple-silicon app is arm64
-        if: matrix.target != ''
+      # Each Mac installer must really be its arch (arm64 / x86_64): fail the job otherwise.
+      - name: Check the Mac app is built for its target
+        if: matrix.arch != ''
         run: |
           set -euo pipefail
           bin="$(find target/packages -path '*Requara.app/Contents/MacOS/*' -type f -perm -u+x | head -n1)"
           test -n "$bin"
           archs="$(lipo -archs "$bin")"
           echo "$bin: $archs"
-          [ "$archs" = "arm64" ] || { echo "::error::app binary is $archs, not arm64"; exit 1; }
+          [ "$archs" = "${{ matrix.arch }}" ] || { echo "::error::app binary is $archs, not ${{ matrix.arch }}"; exit 1; }
       # TEMPORARY (#537): the macOS .dmg gets a note next to Requara.app saying how to
       # open an app that isn't signed with a Developer ID. Remove this step, the note
       # file and the notes step below once Developer ID signing and notarization exist.
