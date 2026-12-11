@@ -2130,6 +2130,12 @@ impl RequaraApp {
     pub(super) fn open_server_link(&mut self, server: String, cx: &mut Context<Self>) {
         self.menu = None;
         self.sign_in_error = None;
+        // Already signed in to this server: nothing to sign in to.
+        if self.client.is_some()
+            && !signin::needs_switch(self.settings.server_url.as_deref(), &server)
+        {
+            return;
+        }
         if signin::needs_switch(self.settings.server_url.as_deref(), &server) {
             self.sign_in = SignIn::Switch { server };
             cx.notify();
