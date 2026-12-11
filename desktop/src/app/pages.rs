@@ -814,9 +814,10 @@ impl RequaraApp {
                             h_flex()
                                 .id(SharedString::from(format!("h-{}", h.id)))
                                 .min_h(px(46.))
-                                // The web's cell widths already include their padding: no gaps,
-                                // so the URL column gets the 239 px it has on the web at 1024.
-                                .px_2()
+                                // The web's table at 1024 px, measured in Firefox: six cells,
+                                // no gaps, each 12 px padding on both sides inside its width
+                                // (Time 72, Method 72, URL 244 of the 708 px table, Status 110,
+                                // Duration 90, Environment 120).
                                 .gap_0()
                                 .border_t_1()
                                 .border_color(border)
@@ -826,6 +827,7 @@ impl RequaraApp {
                                     div()
                                         .w(px(72.))
                                         .flex_none()
+                                        .px(px(12.))
                                         .text_sm()
                                         .text_color(muted)
                                         .child(time::clock(&h.created_at, false)),
@@ -835,8 +837,8 @@ impl RequaraApp {
                                     div()
                                         .w(px(72.))
                                         .flex_none()
-                                        .pr(px(12.))
-                                        .child(method_badge(&h.method, 60.)),
+                                        .px(px(12.))
+                                        .child(method_badge(&h.method, 0.)),
                                 )
                                 .child(
                                     div()
@@ -845,52 +847,57 @@ impl RequaraApp {
                                         .truncate()
                                         .font_family(MONO)
                                         .text_sm()
+                                        .px(px(12.))
                                         .child(h.url.clone()),
                                 )
-                                .child(div().w(px(110.)).flex_none().child(if h.status > 0 {
-                                    status_tag(h.status, "").into_any_element()
-                                } else {
-                                    // The error text shows on hover, as the web's tooltip does.
-                                    h_flex()
-                                        .id(SharedString::from(format!("h-err-{}", h.id)))
-                                        .gap(px(6.))
-                                        .text_sm()
-                                        .text_color(t.danger)
-                                        .child(
-                                            div()
-                                                .flex_none()
-                                                .size(px(7.))
-                                                .rounded_full()
-                                                .bg(t.danger),
-                                        )
-                                        .child("Failed")
-                                        .tooltip({
-                                            let tip = if h.error.is_empty() {
-                                                "Failed".to_string()
-                                            } else {
-                                                h.error.clone()
-                                            };
-                                            move |window, cx| {
-                                                gpui_kit::component::tooltip::Tooltip::new(
-                                                    tip.clone(),
-                                                )
-                                                .build(window, cx)
-                                            }
-                                        })
-                                        .into_any_element()
-                                }))
+                                .child(div().w(px(110.)).flex_none().px(px(12.)).child(
+                                    if h.status > 0 {
+                                        status_tag(h.status, "").into_any_element()
+                                    } else {
+                                        // The error text shows on hover, as the web's tooltip does.
+                                        h_flex()
+                                            .id(SharedString::from(format!("h-err-{}", h.id)))
+                                            .gap(px(6.))
+                                            .text_sm()
+                                            .text_color(t.danger)
+                                            .child(
+                                                div()
+                                                    .flex_none()
+                                                    .size(px(7.))
+                                                    .rounded_full()
+                                                    .bg(t.danger),
+                                            )
+                                            .child("Failed")
+                                            .tooltip({
+                                                let tip = if h.error.is_empty() {
+                                                    "Failed".to_string()
+                                                } else {
+                                                    h.error.clone()
+                                                };
+                                                move |window, cx| {
+                                                    gpui_kit::component::tooltip::Tooltip::new(
+                                                        tip.clone(),
+                                                    )
+                                                    .build(window, cx)
+                                                }
+                                            })
+                                            .into_any_element()
+                                    },
+                                ))
                                 .child(
                                     div()
                                         .w(px(90.))
                                         .flex_none()
+                                        .px(px(12.))
                                         .text_right()
                                         .text_sm()
                                         .child(format!("{} ms", h.duration_ms)),
                                 )
                                 .child(
                                     div()
-                                        .w(px(125.))
+                                        .w(px(120.))
                                         .flex_none()
+                                        .px(px(12.))
                                         .text_right()
                                         .text_sm()
                                         .text_color(muted)
