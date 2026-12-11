@@ -320,6 +320,39 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
   token it prints in Preferences → Local agent. It listens on 127.0.0.1 only, and only paired
   pages can use it. Build it with `go build ./cmd/requara-agent`.
 
+## Trying the Rust server (testing only)
+
+The Rust rewrite of the server (#668) is in the same image, next to the Go one.
+It is not the release yet: the release image stays Go until the switch-over
+(#788), and the Rust server answers only the routes ported so far. Use it to
+test, not for work people depend on.
+
+Build the Rust image from a checkout (about the same steps as the Go image):
+
+```sh
+cd server
+docker build --target requara-rs -t requara-rs:dev --build-context branding=../branding .
+```
+
+With Docker Compose, set the image and tag in `.env` (both, so the Go release is not
+pulled) and start as usual:
+
+```sh
+REQUARA_IMAGE=requara-rs
+REQUARA_VERSION=dev
+```
+
+With Helm, point the chart at the Rust image; `image.server=rust` refuses an empty tag
+so it never falls back to the Go release:
+
+```sh
+helm upgrade --install requara ./helm/requara \
+  --set image.server=rust --set image.repository=<your-registry>/requara-rs --set image.tag=dev
+```
+
+The release workflow can dry-run the Rust image build for both platforms (Actions →
+Release → Run workflow, `rust` on). It pushes nothing.
+
 ## Notes
 
 - People can use Requara without signing in: **My workspace** keeps their APIs, requests,

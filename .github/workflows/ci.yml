@@ -181,6 +181,17 @@ jobs:
           push: false
           cache-from: type=gha,scope=server-image
           cache-to: type=gha,mode=max,scope=server-image
+      # The Rust server image for testing (#787). Same file, same base; only
+      # the server binary differs. Not pushed, and not required for the Go one.
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: server
+          target: requara-rs
+          build-contexts: |
+            branding=${{ github.workspace }}/branding
+          push: false
+          cache-from: type=gha,scope=server-image-rs
+          cache-to: type=gha,mode=max,scope=server-image-rs
 
   # Required by the rules for main (see the top of this file).
   image-required:

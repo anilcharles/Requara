@@ -37,3 +37,22 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- toYaml $out -}}
 {{- end -}}
+
+{{/* The server program: image.server, go (default) or rust. */}}
+{{- define "requara.server" -}}
+{{- $s := .Values.image.server | default "go" -}}
+{{- if not (has $s (list "go" "rust")) -}}
+{{- fail (printf "image.server must be go or rust, not %q" $s) -}}
+{{- end -}}
+{{- $s -}}
+{{- end -}}
+
+{{/* The image tag. Go defaults to the chart's appVersion (the release); the
+     Rust image isn't published yet, so rust needs image.tag set. */}}
+{{- define "requara.imageTag" -}}
+{{- if eq (include "requara.server" .) "rust" -}}
+{{- required "image.server=rust needs image.repository and image.tag of a Rust image (see server/deploy/README.md, \"Trying the Rust server\")" .Values.image.tag -}}
+{{- else -}}
+{{- .Values.image.tag | default .Chart.AppVersion -}}
+{{- end -}}
+{{- end -}}
