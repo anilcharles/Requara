@@ -207,7 +207,7 @@ type BtnProps = {
 };
 export const Button = forwardRef<HTMLButtonElement, BtnProps>(function Button({ type = "default", danger, size, block, htmlType, href, target, style, className, ...rest }, ref) {
   const variant = type === "primary" ? "primary" : type === "text" || type === "link" ? "ghost" : "secondary";
-  const css: CSSProperties = { ...(block ? { width: "100%" } : {}), ...(danger ? { color: type === "primary" ? "var(--rq-on-accent)" : "var(--rq-err)", ...(type === "primary" ? { background: "var(--rq-err)" } : {}) } : {}), ...(type === "link" ? { color: "var(--rq-var)", padding: 0, height: "auto" } : {}), ...style };
+  const css: CSSProperties = { ...(block ? { width: "100%" } : {}), ...(danger ? { color: type === "primary" ? "var(--rq-on-accent)" : "var(--rq-err)", ...(type === "primary" ? { background: "var(--rq-danger-fill)" } : {}) } : {}), ...(type === "link" ? { color: "var(--rq-var)", padding: 0, height: "auto" } : {}), ...style };
   if (href) {
     return (
       <a href={href} target={target} className={cx("rq-btn", `rq-btn--${variant}`, size === "small" && "rq-btn--sm", size === "large" && "rq-btn--lg", className)} style={css}>

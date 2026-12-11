@@ -44,6 +44,9 @@
   --rq-accent-tag: rgba(61, 139, 255, 0.14);
   --rq-warn-soft: rgba(229, 165, 75, 0.12);
   --rq-err-soft: rgba(248, 113, 113, 0.12);
+  --rq-ok-soft: rgba(74, 222, 128, 0.14);
+  /* fill of the danger button; white label 6.47:1 (#777). --rq-err stays for text */
+  --rq-danger-fill: #b91c1c;
   /* methods (PUT and HEAD/OPTIONS are neutral) */
   --rq-m-get: #4ade80;
   --rq-m-post: #f5b451;
@@ -101,6 +104,8 @@
   --rq-accent-tag: rgba(29, 78, 216, 0.1);
   --rq-warn-soft: rgba(146, 64, 14, 0.08);
   --rq-err-soft: rgba(185, 28, 28, 0.08);
+  --rq-ok-soft: rgba(22, 101, 52, 0.12);
+  --rq-danger-fill: #b91c1c;
   --rq-m-get: #15803d;
   --rq-m-post: #b45309;
   --rq-m-patch: #0e7490;
