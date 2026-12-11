@@ -57,6 +57,7 @@ export default function ConsoleDock() {
   const list = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const heightRef = useRef(height);
+  const barButton = useRef<HTMLButtonElement>(null);
 
   const setOpen = (v: boolean) => {
     setOpenState(v);
@@ -98,7 +99,7 @@ export default function ConsoleDock() {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, [lines.length, open]);
 
-  // The More menu toggles the panel; the dock is hidden entirely while closed (no bar).
+  // The More menu toggles the panel. The bottom bar stays visible while the console is closed.
   useEffect(() => {
     const toggle = () => setOpenState((o) => (store(OPEN_KEY, !o), !o));
     window.addEventListener("requara:console", toggle);
@@ -122,13 +123,23 @@ export default function ConsoleDock() {
     window.addEventListener("mouseup", up);
   };
 
+  // Esc closes the console when focus is inside it and returns focus to the bar button. A text field
+  // that still has a value keeps Esc for itself (the search field clears on Esc).
+  const onDockKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Escape" || !open) return;
+    const t = e.target;
+    if (t instanceof HTMLInputElement && t.value !== "") return;
+    e.preventDefault();
+    setOpen(false);
+    barButton.current?.focus();
+  };
+
   const toggle = (id: number) => setExpanded((s) => (s.has(id) ? (s.delete(id), new Set(s)) : new Set(s.add(id))));
   const unseen = Math.max(0, problems - seen);
   const tone = { log: token.colorText, warn: token.colorWarningText, error: token.colorErrorText };
 
-  if (!open) return null;
   return (
-    <div style={{ flexShrink: 0, background: token.colorBgContainer, borderTop: `1px solid ${token.colorSplit}` }}>
+    <div onKeyDown={onDockKey} style={{ flexShrink: 0, background: token.colorBgContainer, borderTop: `1px solid ${token.colorSplit}` }}>
       {open && (
         <div style={{ height, display: "flex", flexDirection: "column", minHeight: 0 }}>
           <div onMouseDown={startDrag} style={{ height: 5, marginTop: -3, cursor: "row-resize", flexShrink: 0 }} />
@@ -198,10 +209,12 @@ export default function ConsoleDock() {
         </div>
       )}
       <div style={{ display: "flex", alignItems: "center", gap: 4, height: 28, padding: "0 8px", borderTop: open ? `1px solid ${token.colorSplit}` : undefined }}>
-        <Button size="small" type="text" icon={<CodeOutlined />} onClick={() => setOpen(!open)} style={{ fontSize: 12, color: open ? token.colorPrimary : token.colorTextSecondary }}>
-          Console
-          {unseen > 0 && !open && <Badge count={unseen} size="small" style={{ marginLeft: 4 }} />}
-        </Button>
+        <Tooltip title="Toggle console (⌥⌘C)">
+          <Button ref={barButton} size="small" type="text" icon={<CodeOutlined />} aria-expanded={open} className="rq-console-toggle" onClick={() => setOpen(!open)} style={{ fontSize: 12, ...(open ? {} : { color: token.colorTextSecondary }) }}>
+            Console
+            {unseen > 0 && !open && <Badge count={unseen} size="small" style={{ marginLeft: 4 }} />}
+          </Button>
+        </Tooltip>
         <div style={{ flex: 1 }} />
         <Typography.Text type="secondary" style={{ fontSize: 11 }}>
           ⌥⌘C
