@@ -1026,12 +1026,12 @@ impl RequaraApp {
                         .gap(px(12.))
                         .child(
                             h_flex()
-                                .size(px(32.))
+                                .size(px(28.))
                                 .flex_none()
                                 .justify_center()
                                 .rounded_full()
-                                .bg(faded(p.accent, 0.14, p.raise))
-                                .text_color(p.accent_text)
+                                .bg(rgb(tok().select))
+                                .text_color(rgb(tok().accent_text))
                                 .text_size(fs_sm())
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(initials(&name)),
