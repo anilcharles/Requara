@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desktop: move a collection to the organization (#541)</title>
+<meta name="claude:search" content="Design mockup for the Requara desktop app: how a local collection is moved to the signed-in organization from its menu, with a confirm dialog, progress, a failure state and dark and light themes.">
+<style>
+/* Tokens: design/redesign/decision.md section 3 (names and values). */
+:root{
+  --rq-frame:#0F0F10; --rq-canvas:#171718; --rq-raise:#212122; --rq-select:#2B2B2C;
+  --rq-popover:#1E1E20; --rq-line:#262627; --rq-line2:#2E2E30; --rq-control-line:#737379;
+  --rq-sel-chrome:rgba(255,255,255,.09); --rq-sel-surf:rgba(255,255,255,.08);
+  --rq-state-hover:rgba(255,255,255,.05); --rq-hover:#1E1E1F;
+  --rq-text:#F2F2F4; --rq-dim:#B8B8BF; --rq-nav:#C9C9CF; --rq-text-muted:#93939A;
+  --rq-accent:#3D8BFF; --rq-accent-hover:#5AA0FF; --rq-accent-press:#3580E6; --rq-on-accent:#FFFFFF;
+  --rq-accent-text:#8DB8FF; --rq-focus:#3D8BFF;
+  --rq-ok:#4ADE80; --rq-warn:#E5A54B; --rq-err:#F87171;
+  --rq-shadow:0 12px 32px rgba(0,0,0,.45), 0 0 0 1px rgba(255,255,255,.02);
+  --rq-scrim:rgba(0,0,0,.45);
+}
+[data-theme="light"]{
+  --rq-frame:#ECEDF0; --rq-canvas:#FFFFFF; --rq-raise:#F5F5F5; --rq-select:#EBEBEB;
+  --rq-popover:#FFFFFF; --rq-line:#E6E6E6; --rq-line2:#D9D9DF; --rq-control-line:#737379;
+  --rq-sel-chrome:#FFFFFF; --rq-sel-surf:rgba(0,0,0,.08);
+  --rq-state-hover:rgba(0,0,0,.04); --rq-hover:#F0F0F1;
+  --rq-text:#0B0B0C; --rq-dim:#2E2E35; --rq-nav:#26262C; --rq-text-muted:#5A5A63;
+  --rq-accent:#3D8BFF; --rq-accent-hover:#5AA0FF; --rq-accent-press:#3580E6; --rq-on-accent:#FFFFFF;
+  --rq-accent-text:#1D4ED8; --rq-focus:#1D4ED8;
+  --rq-ok:#166534; --rq-warn:#92400E; --rq-err:#B91C1C;
+  --rq-shadow:0 12px 32px rgba(0,0,0,.12), 0 0 0 1px rgba(0,0,0,.04);
+  --rq-scrim:rgba(0,0,0,.25);
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Plus Jakarta Sans",system-ui,-apple-system,sans-serif;background:var(--rq-frame);color:var(--rq-text);font-size:13px;line-height:1.4}
+.mono{font-family:"JetBrains Mono",ui-monospace,Menlo,monospace}
+header.top{display:flex;align-items:center;justify-content:space-between;padding:16px 24px;border-bottom:1px solid var(--rq-line);background:var(--rq-canvas)}
+header.top h1{font-size:16px;margin:0;font-weight:700}
+header.top p{margin:2px 0 0;color:var(--rq-text-muted);font-size:12px}
+.switch{display:inline-flex;border:1px solid var(--rq-control-line);border-radius:8px;overflow:hidden}
+.switch button{font:inherit;font-size:12px;font-weight:500;height:28px;padding:0 12px;background:transparent;color:var(--rq-dim);border:0;cursor:pointer}
+.switch button[aria-pressed="true"]{background:var(--rq-sel-surf);color:var(--rq-text);font-weight:600}
+button:focus-visible,a:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--rq-focus);outline-offset:2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:24px;align-items:start}
+@media (max-width:1100px){.grid{grid-template-columns:1fr}}
+.panel h2{font-size:12px;font-weight:600;color:var(--rq-text-muted);text-transform:uppercase;letter-spacing:.06em;margin:0 0 10px}
+.frame{display:flex;border-radius:12px;overflow:hidden;border:1px solid var(--rq-line2);height:540px;min-width:0}
+.sidebar{width:232px;flex:none;background:var(--rq-frame);padding:12px 8px;position:relative;border-right:1px solid var(--rq-line)}
+.canvas{flex:1;background:var(--rq-canvas);padding:16px;min-width:0}
+.sec{font-size:11px;font-weight:600;color:var(--rq-text-muted);padding:6px 8px;text-transform:uppercase;letter-spacing:.05em}
+.row{display:flex;align-items:center;gap:8px;height:28px;padding:0 8px;border-radius:6px;color:var(--rq-nav);font-size:13px;white-space:nowrap}
+.row.sel{background:var(--rq-sel-chrome);color:var(--rq-text);font-weight:600;box-shadow:0 0 0 1px rgba(128,128,128,.12)}
+.row:hover{background:var(--rq-state-hover)}
+.row .meta{margin-left:auto;color:var(--rq-text-muted);font-size:11px}
+.indent{padding-left:22px}
+.m{font-size:10.5px;font-weight:700;width:30px;flex:none}
+.m.get{color:var(--rq-ok)} .m.post{color:#F59E0B} .m.del{color:var(--rq-err)}
+[data-theme="light"] .m.post{color:#9A3412}
+.menu{position:absolute;left:150px;top:42px;width:228px;background:var(--rq-popover);border:1px solid var(--rq-line2);border-radius:10px;box-shadow:var(--rq-shadow);padding:4px;z-index:2}
+.mi{display:flex;align-items:center;gap:8px;height:30px;padding:0 10px;border-radius:6px;font-size:13px;color:var(--rq-dim)}
+.mi:hover,.mi.hot{background:var(--rq-hover);color:var(--rq-text)}
+.mi.dis{color:var(--rq-text-muted)}
+.mi .hint{display:block;font-size:11px;color:var(--rq-text-muted)}
+.mi.new{background:var(--rq-hover);color:var(--rq-text)}
+.mi.new .ico{color:var(--rq-accent-text)}
+.mi.danger{color:var(--rq-err)}
+.msep{height:1px;background:var(--rq-line);margin:4px 2px}
+.badge{font-size:10px;font-weight:600;padding:1px 6px;border-radius:4px;background:var(--rq-raise);color:var(--rq-text-muted)}
+.ico{width:14px;height:14px;display:inline-block;flex:none}
+.canvas h3{font-size:14px;margin:0 0 4px}
+.canvas .sub{color:var(--rq-text-muted);font-size:12px;margin-bottom:12px}
+.kvrow{display:flex;gap:8px;height:28px;align-items:center;border-bottom:1px solid var(--rq-line);font-size:12px}
+.kvrow .k{width:120px;color:var(--rq-dim)} .kvrow .v{flex:1;color:var(--rq-text)}
+.scrim{position:absolute;inset:0;background:var(--rq-scrim);z-index:3;display:flex;align-items:flex-start;justify-content:center;padding-top:40px}
+.dialog{width:440px;max-width:calc(100% - 24px);background:var(--rq-popover);border:1px solid var(--rq-line2);border-radius:12px;box-shadow:var(--rq-shadow);padding:24px;display:flex;flex-direction:column;gap:16px}
+.dialog h4{margin:0;font-size:18px;line-height:24px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+.dialog p{margin:0;color:var(--rq-dim);font-size:13px;line-height:20px}
+.muted{color:var(--rq-text-muted)!important;font-size:12px!important;line-height:16px!important}
+.list{border:1px solid var(--rq-line2);border-radius:8px;padding:4px 0;background:var(--rq-canvas)}
+.li{display:flex;align-items:center;gap:10px;padding:0 12px;height:28px;font-size:13px;color:var(--rq-text)}
+.li .n{margin-left:auto;color:var(--rq-text-muted);font-size:12px}
+.cb{width:16px;height:16px;border-radius:4px;border:1px solid var(--rq-control-line);display:inline-flex;align-items:center;justify-content:center;flex:none;background:var(--rq-raise)}
+.cb.on{background:var(--rq-accent);border-color:var(--rq-accent);color:var(--rq-on-accent)}
+.field{height:28px;border:1px solid var(--rq-control-line);border-radius:7px;background:var(--rq-raise);display:flex;align-items:center;padding:0 10px;font-size:13px;color:var(--rq-text)}
+.label{font-size:13px;font-weight:500;color:var(--rq-text);margin-bottom:6px}
+.actions{display:flex;justify-content:flex-end;gap:8px;align-items:center}
+.btn{font:inherit;font-size:13px;font-weight:600;height:28px;padding:0 12px;border-radius:7px;border:1px solid var(--rq-line2);background:var(--rq-raise);color:var(--rq-text);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{background:var(--rq-hover)}
+.btn.primary{background:var(--rq-accent);border-color:var(--rq-accent);color:var(--rq-on-accent)}
+.btn.primary:hover{background:var(--rq-accent-hover)}
+.btn.primary:active{background:var(--rq-accent-press)}
+.btn[disabled]{opacity:1;color:var(--rq-text-muted);background:var(--rq-raise);border-color:var(--rq-line2);cursor:not-allowed}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--rq-dim);width:28px;padding:0;justify-content:center}
+.bar{height:6px;border-radius:3px;background:var(--rq-raise);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--rq-accent);width:58%}
+.alert{display:flex;gap:10px;padding:10px 12px;border-radius:8px;background:color-mix(in srgb,var(--rq-err) 9%,transparent);border:1px solid color-mix(in srgb,var(--rq-err) 24%,transparent)}
+.alert b{display:block;font-weight:600;color:var(--rq-text);font-size:13px}
+.alert span{color:var(--rq-dim);font-size:12px;line-height:16px}
+.alert .ic{color:var(--rq-err)}
+.note{font-size:12px;color:var(--rq-text-muted)}
+.pick{font-size:12px;color:var(--rq-dim)}
+.cap{font-size:12px;color:var(--rq-text-muted);margin-top:8px}
+.states{display:grid;grid-template-columns:1fr 1fr;gap:24px;padding:0 24px 32px}
+@media (max-width:1100px){.states{grid-template-columns:1fr}}
+.state{background:var(--rq-canvas);border:1px solid var(--rq-line2);border-radius:12px;padding:16px;min-width:0}
+.state .cap{margin:0 0 12px;font-weight:600;color:var(--rq-text-muted);text-transform:uppercase;font-size:11px;letter-spacing:.05em}
+.hov{background:var(--rq-hover)}
+.focus-demo{outline:2px solid var(--rq-focus);outline-offset:2px}
+.spec{padding:0 24px 32px;color:var(--rq-dim);font-size:12px}
+.spec table{border-collapse:collapse;width:100%;max-width:820px}
+.spec td,.spec th{border-bottom:1px solid var(--rq-line);padding:6px 8px;text-align:left;vertical-align:top}
+.spec th{color:var(--rq-text-muted);font-weight:600}
+.spec code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:11.5px;color:var(--rq-text)}
+.spec h2{font-size:14px;color:var(--rq-text);margin:24px 0 10px}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div>
+    <h1>Desktop: move a collection to the organization (#541)</h1>
+    <p>Part of #345 · builds on #539 and the sign-in options spec (2026-12-09). Sample data: Users API.</p>
+  </div>
+  <div class="switch" role="group" aria-label="Theme">
+    <button type="button" data-set="dark" aria-pressed="true">Dark</button>
+    <button type="button" data-set="light" aria-pressed="false">Light</button>
+  </div>
+</header>
+
+<!-- ============ BEFORE / AFTER ============ -->
+<section class="grid">
+  <div class="panel">
+    <h2>Before: today's collection menu</h2>
+    <div class="frame">
+      <aside class="sidebar">
+        <div class="sec">Local workspace</div>
+        <div class="row sel">Users API <span class="meta">2</span></div>
+        <div class="row indent"><span class="m get">GET</span>Users</div>
+        <div class="row indent" style="padding-left:40px"><span class="m get">GET</span>List users</div>
+        <div class="row indent" style="padding-left:40px"><span class="m post">POST</span>Create user</div>
+        <div class="row indent"><span class="m get">ENV</span>Local</div>
+        <div class="menu" role="menu" aria-label="Users API menu">
+          <div class="mi" role="menuitem">Rename</div>
+          <div class="mi" role="menuitem">Duplicate</div>
+          <div class="mi" role="menuitem">Export as Postman file</div>
+          <div class="msep"></div>
+          <div class="mi danger" role="menuitem">Delete collection</div>
+        </div>
+      </aside>
+      <main class="canvas">
+        <h3>Users API</h3>
+        <div class="sub">Local workspace · signed out · stays on this Mac</div>
+        <div class="kvrow"><span class="k">Folders</span><span class="v">1</span></div>
+        <div class="kvrow"><span class="k">Requests</span><span class="v">2</span></div>
+        <div class="kvrow"><span class="k">Environments</span><span class="v">1 (Local, 2 variables)</span></div>
+      </main>
+    </div>
+    <p class="cap">No way to move the collection to the organization. Only a copy (Export) and a manual re-create.</p>
+  </div>
+
+  <div class="panel">
+    <h2>After: menu item, opened from the sidebar</h2>
+    <div class="frame">
+      <aside class="sidebar">
+        <div class="sec">Local workspace</div>
+        <div class="row sel">Users API <span class="meta">2</span></div>
+        <div class="row indent"><span class="m get">GET</span>Users</div>
+        <div class="row indent" style="padding-left:40px"><span class="m get">GET</span>List users</div>
+        <div class="row indent" style="padding-left:40px"><span class="m post">POST</span>Create user</div>
+        <div class="row indent"><span class="m get">ENV</span>Local</div>
+        <div class="menu" role="menu" aria-label="Users API menu">
+          <div class="mi" role="menuitem">Rename</div>
+          <div class="mi" role="menuitem">Duplicate</div>
+          <div class="mi new hot" role="menuitem"><svg class="ico ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 12h12M12 6l6 6-6 6"/><path d="M20 4v16"/></svg>Move to Acme Corp…</div>
+          <div class="mi" role="menuitem">Export as Postman file</div>
+          <div class="msep"></div>
+          <div class="mi danger" role="menuitem">Delete collection</div>
+        </div>
+      </aside>
+      <main class="canvas">
+        <h3>Users API</h3>
+        <div class="sub">Local workspace · stays on this Mac until you move it</div>
+        <div class="kvrow"><span class="k">Folders</span><span class="v">1</span></div>
+        <div class="kvrow"><span class="k">Requests</span><span class="v">2</span></div>
+        <div class="kvrow"><span class="k">Environments</span><span class="v">1 (Local, 2 variables)</span></div>
+      </main>
+    </div>
+    <p class="cap">Item "Move to {org}…" sits under Rename and Duplicate, above Export. Shown only when signed in; signed out it reads "Sign in to organization to move" (disabled, see states).</p>
+  </div>
+</section>
+
+<!-- ============ DIALOG: READY (main flow) ============ -->
+<section class="grid" style="padding-top:0">
+  <div class="panel">
+    <h2>Confirm: ready</h2>
+    <div class="frame" style="height:auto;min-height:520px;position:relative">
+      <div class="scrim" style="position:relative;flex:1;padding-top:32px;border-radius:12px">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="t1">
+          <h4 id="t1">Move Users API to Acme Corp <button class="btn ghost" aria-label="Close">✕</button></h4>
+          <p>The collection, its folders, requests and environments move to the organization. They leave this Mac and appear for your team on the server.</p>
+          <div class="list" aria-label="What moves">
+            <div class="li"><span class="cb on" aria-hidden="true">✓</span>Users API collection<span class="n">1 collection</span></div>
+            <div class="li"><span class="cb on" aria-hidden="true">✓</span>Folder: Users<span class="n">2 requests</span></div>
+            <div class="li"><span class="cb on" aria-hidden="true">✓</span>Requests outside folders<span class="n">0</span></div>
+            <div class="li"><span class="cb on" aria-hidden="true">✓</span>Environment: Local<span class="n">2 variables</span></div>
+          </div>
+          <p class="muted">Secret values are sent to Acme Corp in this move. Nothing is deleted from this Mac until the move succeeds.</p>
+          <div class="actions">
+            <button class="btn" type="button">Cancel</button>
+            <button class="btn primary" type="button">Move collection</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="cap">Cancel gets focus on open (as in the sign-in switch dialog), so Enter never moves a collection by accident.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Confirm: moving (progress)</h2>
+    <div class="frame" style="height:auto;min-height:520px;position:relative">
+      <div class="scrim" style="position:relative;flex:1;padding-top:32px;border-radius:12px">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="t2" aria-busy="true">
+          <h4 id="t2">Moving Users API…</h4>
+          <p>Uploading to Acme Corp. Keep the app open.</p>
+          <div class="bar" role="progressbar" aria-label="Move progress" aria-valuenow="58" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+          <p class="muted">Creating environment Local (2 of 4 steps)</p>
+          <div class="actions">
+            <button class="btn" type="button" disabled>Cancel</button>
+            <button class="btn primary" type="button" disabled>Moving…</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="cap">Cancel and Move are disabled while the move runs (no half-cancelled move). Progress is a 6 px bar, steps named in muted text.</p>
+  </div>
+</section>
+
+<!-- ============ DIALOG: FAILED ============ -->
+<section class="grid" style="padding-top:0">
+  <div class="panel">
+    <h2>Confirm: failed (local unchanged)</h2>
+    <div class="frame" style="height:auto;min-height:520px;position:relative">
+      <div class="scrim" style="position:relative;flex:1;padding-top:32px;border-radius:12px">
+        <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="t3">
+          <h4 id="t3">Move Users API to Acme Corp <button class="btn ghost" aria-label="Close">✕</button></h4>
+          <div class="alert" role="alert">
+            <span class="ic" aria-hidden="true">⚠</span>
+            <div><b>Couldn't move Users API</b><span>Acme Corp didn't accept “Folder: Users” (403, you can't edit this organization). Nothing was changed on this Mac. Ask an owner for editor access, then try again.</span></div>
+          </div>
+          <div class="list">
+            <div class="li"><span class="cb on" aria-hidden="true">✓</span>Users API collection<span class="n">Not moved</span></div>
+            <div class="li"><span class="cb on" aria-hidden="true">✓</span>Folder: Users<span class="n" style="color:var(--rq-err)">Failed</span></div>
+          </div>
+          <div class="actions">
+            <button class="btn" type="button">Close</button>
+            <button class="btn primary" type="button">Try again</button>
+          </div>
+        </div>
+      </div>
+    </div>
+    <p class="cap">Error text reads from the server message; it names the step that failed. The alert is an error (text and icon, not colour alone).</p>
+  </div>
+
+  <div class="panel">
+    <h2>Menu: signed out and no organization</h2>
+    <div class="frame" style="height:auto;min-height:520px;position:relative">
+      <aside class="sidebar" style="width:100%;height:auto;min-height:520px;border:0">
+        <div class="sec">Local workspace</div>
+        <div class="row sel">Users API <span class="meta">2</span></div>
+        <div class="menu" style="position:relative;left:0;top:0;margin:8px 0 0" role="menu" aria-label="Users API menu, signed out">
+          <div class="mi" role="menuitem">Rename</div>
+          <div class="mi" role="menuitem">Duplicate</div>
+          <div class="mi dis" role="menuitem" aria-disabled="true">
+            <span><span style="display:block">Move to organization…</span><span class="hint">Sign in to an organization first</span></span>
+          </div>
+          <div class="mi" role="menuitem">Export as Postman file</div>
+          <div class="msep"></div>
+          <div class="mi danger" role="menuitem">Delete collection</div>
+        </div>
+      </aside>
+    </div>
+    <p class="cap">Signed out, the item stays visible (so the move is discoverable) but disabled with the hint. Clicking it opens the sign-in options from #539 instead of the dialog.</p>
+  </div>
+</section>
+
+<!-- ============ STATE GRID ============ -->
+<section class="states" aria-label="Control states">
+  <div class="state">
+    <div class="cap">Menu item states</div>
+    <div class="menu" style="position:relative;left:0;top:0;width:100%;box-shadow:none">
+      <div class="mi new" role="menuitem">Move to Acme Corp…<span style="margin-left:auto;font-size:11px;color:var(--rq-text-muted)">default</span></div>
+      <div class="mi new hov" role="menuitem">Move to Acme Corp…<span style="margin-left:auto;font-size:11px;color:var(--rq-text-muted)">hover (--rq-hover, 100 ms)</span></div>
+      <div class="mi new focus-demo" role="menuitem" tabindex="0">Move to Acme Corp…<span style="margin-left:auto;font-size:11px;color:var(--rq-text-muted)">focus (2 px ring, offset 2)</span></div>
+      <div class="mi dis" role="menuitem" aria-disabled="true">Move to organization…<span style="margin-left:auto;font-size:11px;color:var(--rq-text-muted)">disabled</span></div>
+    </div>
+  </div>
+
+  <div class="state">
+    <div class="cap">Dialog controls</div>
+    <div class="actions" style="justify-content:flex-start;flex-wrap:wrap;gap:12px">
+      <button class="btn" type="button">Cancel</button>
+      <button class="btn" type="button" style="outline:2px solid var(--rq-focus);outline-offset:2px">Cancel · focus</button>
+      <button class="btn primary" type="button">Move collection</button>
+      <button class="btn primary" type="button" style="background:var(--rq-accent-hover);border-color:var(--rq-accent-hover)">Hover</button>
+      <button class="btn primary" type="button" style="background:var(--rq-accent-press);border-color:var(--rq-accent-press)">Pressed</button>
+      <button class="btn" type="button" disabled>Disabled</button>
+    </div>
+    <div style="margin-top:14px">
+      <div class="label">Organization</div>
+      <div class="field">Acme Corp (acme.requara.example)</div>
+      <p class="muted" style="margin-top:6px">Read-only: one organization per desktop, from the sign-in. Not a picker.</p>
+    </div>
+  </div>
+
+  <div class="state">
+    <div class="cap">Loading and empty</div>
+    <div class="dialog" style="width:100%;box-shadow:none;padding:16px;gap:10px">
+      <p>Checking what can move…</p>
+      <div style="height:28px;border-radius:7px;background:var(--rq-raise)"></div>
+      <div style="height:28px;border-radius:7px;background:var(--rq-raise);width:70%"></div>
+      <p class="muted">Empty collection: nothing to move, so the Move button is disabled and the list shows “This collection has no requests yet.”</p>
+    </div>
+  </div>
+
+  <div class="state">
+    <div class="cap">Selected and list rows</div>
+    <div class="list">
+      <div class="li" style="background:var(--rq-sel-surf)"><span class="cb on" aria-hidden="true">✓</span>Folder: Users<span class="n">2 requests</span></div>
+      <div class="li"><span class="cb" aria-hidden="true"></span>Environment: Local<span class="n">2 variables</span></div>
+      <div class="li"><span class="cb" aria-hidden="true"></span>Requests outside folders<span class="n">0</span></div>
+    </div>
+    <p class="muted" style="margin-top:8px">Every item starts checked; the user may untick one. An unticked item stays on this Mac, so the collection is then only partly moved. The dialog says so when that happens.</p>
+  </div>
+</section>
+
+<section class="spec">
+  <h2>Spec (values)</h2>
+  <table>
+    <tr><th>Item</th><th>Value</th></tr>
+    <tr><td>Menu item</td><td>Position: after Duplicate, before Export. Height 30, padding 0 10, radius 6, 13/500 <code>--rq-dim</code>, hover <code>--rq-hover</code> 100 ms. Label "Move to {org}…" (ellipsis is the dialog cue).</td></tr>
+    <tr><td>Dialog</td><td>440 wide, padding 24, gap 16, radius 12, <code>--rq-popover</code>, 1 px <code>--rq-line2</code>, <code>--rq-shadow</code>, scrim <code>--rq-scrim</code> (45 % dark / 25 % light). Esc closes unless moving.</td></tr>
+    <tr><td>Title</td><td>18/24 weight 700. Close is a ghost button, 28 px, top right.</td></tr>
+    <tr><td>List</td><td>1 px <code>--rq-line2</code>, radius 8, rows 28 high, checkbox 16 px radius 4; checked fill <code>--rq-accent</code>, tick <code>--rq-on-accent</code>; counts 12 <code>--rq-text-muted</code>.</td></tr>
+    <tr><td>Buttons</td><td>28 high, radius 7, 13/600. Primary fill <code>--rq-accent</code>, label <code>--rq-on-accent</code>; hover <code>--rq-accent-hover</code>, pressed <code>--rq-accent-press</code>. Cancel first in order, focused on open.</td></tr>
+    <tr><td>Progress</td><td>6 px bar, fill <code>--rq-accent</code>, track <code>--rq-raise</code>. Steps in 12 muted text. Cancel and Move disabled during the move.</td></tr>
+    <tr><td>Error</td><td>Box: 9 % <code>--rq-err</code> fill, 24 % border, radius 8, padding 10 12, icon 16 px. Title 13/600, body 12/16 <code>--rq-dim</code>. Role "alert".</td></tr>
+    <tr><td>Focus</td><td>2 px ring <code>--rq-focus</code>, offset 2 px, on every control.</td></tr>
+    <tr><td>Motion</td><td>Hover colour 100 ms; dialog open uses the existing 150 ms fade; no motion for the progress bar beyond its width change. Reduce Motion: no fade.</td></tr>
+    <tr><td>Width 1024 / 1440</td><td>Dialog is fixed 440, centred over the app; the sidebar 232 (216 to 360 when resized). Nothing clips at 1024: the dialog keeps 24 px margins.</td></tr>
+    <tr><td>Contrast</td><td>Body <code>--rq-dim</code> on <code>--rq-popover</code>: AA. Muted <code>--rq-text-muted</code> on popover: AA (text). Light error <code>#B91C1C</code> on white: 6.47:1. Checkbox edge <code>--rq-control-line</code>: 3.4:1 on raise (1.4.11).</td></tr>
+  </table>
+
+  <h2>Web and desktop</h2>
+  <table>
+    <tr><th>Topic</th><th>Web (today)</th><th>Desktop (this spec)</th></tr>
+    <tr><td>Entry point</td><td>Header "Copy to team workspace" (keeps the personal copy).</td><td>Collection menu "Move to {org}…" (the collection leaves this Mac).</td></tr>
+    <tr><td>Dialog</td><td>Modal, 520 wide, target select, checklist, progress, warning list.</td><td>Same structure, 440 wide, the target is the signed-in organization (read-only).</td></tr>
+    <tr><td>Secrets</td><td>Secret values are left behind; re-enter them.</td><td>Secret values move with the collection and are sent to the organization; the confirm dialog says so before the user clicks Move (planner decision).</td></tr>
+    <tr><td>Failure</td><td>Items that fail are listed; the rest are copied.</td><td>Local collection is removed only after every step succeeds; a failed move changes nothing locally.</td></tr>
+  </table>
+
+  <h2>Decisions for the planner (recorded in beta-review.md)</h2>
+  <table>
+    <tr><th>#</th><th>Decision</th><th>Why</th></tr>
+    <tr><td>1</td><td>A move is all-or-nothing: the local collection is deleted only after every step succeeds. On failure, nothing local changes.</td><td>Matches the issue ("a failed move leaves the local collection unchanged").</td></tr>
+    <tr><td>2</td><td>Secret values are moved, not blanked as on the web.</td><td>The local copy is deleted after the move; blanking would lose the secret. The confirm dialog states in plain words that secret values are sent to the organization, before the user confirms.</td></tr>
+    <tr><td>3</td><td>No organization picker: the one signed-in organization is the target.</td><td>The desktop keeps one server and one session (sign-in spec, point 6).</td></tr>
+    <tr><td>4</td><td>Signed out: the item is visible and disabled with a hint.</td><td>Makes the move discoverable without a dead end.</td></tr>
+  </table>
+  <p class="note">New values: none. Existing tokens only; no new colours, sizes or fonts.</p>
+</section>
+
+<script>
+  document.querySelectorAll('[data-set]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.documentElement.setAttribute('data-theme', b.dataset.set);
+      document.querySelectorAll('[data-set]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+    });
+  });
+</script>
+</body>
+</html>
