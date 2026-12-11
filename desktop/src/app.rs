@@ -86,6 +86,25 @@ fn checks_for_updates() -> bool {
     !screenshot_run
 }
 
+#[cfg(test)]
+mod shot_send_tests {
+    use super::shot_send_target;
+
+    /// The hook is on only with the screenshot feature and a non-empty URL.
+    #[test]
+    fn the_send_hook_is_off_without_the_feature_or_the_variable() {
+        let url = Some("http://127.0.0.1:8765/zen");
+        assert_eq!(shot_send_target(false, url), None, "no feature, no hook");
+        assert_eq!(shot_send_target(true, None), None, "no variable, no hook");
+        assert_eq!(shot_send_target(true, Some("")), None, "empty, no hook");
+        assert_eq!(shot_send_target(true, Some("  ")), None, "blank, no hook");
+        assert_eq!(
+            shot_send_target(true, url).as_deref(),
+            Some("http://127.0.0.1:8765/zen")
+        );
+    }
+}
+
 #[cfg(all(test, not(feature = "screenshot")))]
 mod update_check_tests {
     /// Without the screenshot feature there is nothing to read: always on.
@@ -93,6 +112,28 @@ mod update_check_tests {
     fn a_build_without_screenshots_always_checks_for_updates() {
         assert!(super::checks_for_updates());
     }
+}
+
+/// The gate for REQUARA_SHOT_SEND=<url>: on only in a build with the `screenshot`
+/// feature, and only with a non-empty URL.
+#[cfg(any(test, feature = "screenshot"))]
+fn shot_send_target(screenshot_feature: bool, value: Option<&str>) -> Option<String> {
+    if !screenshot_feature {
+        return None;
+    }
+    value
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(str::to_owned)
+}
+
+/// The URL a screenshot run sends the open request to, if REQUARA_SHOT_SEND is set.
+#[cfg(feature = "screenshot")]
+fn shot_send_url() -> Option<String> {
+    shot_send_target(
+        cfg!(feature = "screenshot"),
+        std::env::var("REQUARA_SHOT_SEND").ok().as_deref(),
+    )
 }
 
 /// Sets the UI zoom (percent), saves it and redraws every window.
@@ -1440,11 +1481,13 @@ impl RequaraApp {
                 .update(cx, |s, cx| s.set_value(address, window, cx));
         }
         // A request to a given URL, then the send (for the response screenshots).
-        if let Some(url) = var("REQUARA_SHOT_URL")
+        // REQUARA_SHOT_SEND=<url> sends to that URL; REQUARA_SHOT_URL only sets it.
+        let send = shot_send_url();
+        if let Some(url) = send.clone().or_else(|| var("REQUARA_SHOT_URL"))
             && let Some(input) = self.editors.get(self.active).map(|e| e.url.clone())
         {
             input.update(cx, |s, cx| s.set_value(url, window, cx));
-            if var("REQUARA_SHOT_SEND").is_some() && var("REQUARA_SHOT_OPEN").is_none() {
+            if send.is_some() && var("REQUARA_SHOT_OPEN").is_none() {
                 self.send_active(cx);
             }
         }
@@ -1781,7 +1824,7 @@ impl RequaraApp {
             })
             .detach();
         }
-        if var("REQUARA_SHOT_SEND").is_some() {
+        if shot_send_url().is_some() {
             match var("REQUARA_SHOT_OPEN") {
                 // Send once the team request has loaded (see render).
                 Some(id) => self.shot_send = Some(id),
@@ -1795,12 +1838,13 @@ impl RequaraApp {
         self.editors.get(self.active)
     }
 
-    /// Screenshot send of the active request. REQUARA_SHOT_URL=<url> sends to that
-    /// URL instead (e.g. a local slow server); REQUARA_SHOT_CANCEL_AFTER=<secs>
-    /// cancels it after that long, through the same cancel the Send slot uses.
+    /// Screenshot send of the active request. REQUARA_SHOT_SEND=<url> (or
+    /// REQUARA_SHOT_URL=<url>) sends to that URL instead (e.g. a local server);
+    /// REQUARA_SHOT_CANCEL_AFTER=<secs> cancels it after that long, through the
+    /// same cancel the Send slot uses.
     #[cfg(feature = "screenshot")]
     fn shot_send_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(url) = std::env::var("REQUARA_SHOT_URL").ok()
+        if let Some(url) = shot_send_url().or_else(|| std::env::var("REQUARA_SHOT_URL").ok())
             && let Some(input) = self.editor().map(|e| e.url.clone())
         {
             input.update(cx, |s, cx| s.set_value(url, window, cx));
