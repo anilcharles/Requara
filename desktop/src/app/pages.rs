@@ -822,13 +822,13 @@ impl RequaraApp {
                                 .hover(|d| d.bg(t.muted))
                                 .child(
                                     div()
-                                        .w(px(48.))
+                                        .w(px(72.))
                                         .flex_none()
                                         .text_sm()
                                         .text_color(muted)
                                         .child(time::clock(&h.created_at, false)),
                                 )
-                                .child(method_badge(&h.method, 48.))
+                                .child(method_badge(&h.method, 72.))
                                 .child(
                                     div()
                                         .flex_1()
@@ -872,7 +872,7 @@ impl RequaraApp {
                                 }))
                                 .child(
                                     div()
-                                        .w(px(80.))
+                                        .w(px(90.))
                                         .flex_none()
                                         .text_right()
                                         .text_sm()
@@ -880,7 +880,7 @@ impl RequaraApp {
                                 )
                                 .child(
                                     div()
-                                        .w(px(110.))
+                                        .w(px(125.))
                                         .flex_none()
                                         .text_right()
                                         .text_sm()
