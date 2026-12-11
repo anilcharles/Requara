@@ -45,6 +45,11 @@ describe("affix field style", () => {
   it("gives the Share dialog role picker the 2 px kit focus ring, after the select rule so it wins (#839)", () => {
     expect(rule(".rq-share-role:focus-visible")).toContain("outline: 2px solid var(--rq-focus)");
     expect(rule(".rq-share-role:focus-visible")).toContain("outline-offset: 2px");
+    // Same specificity as .rq-select:focus-visible, which sets outline: none: the share rule must come later to win.
+    const select = css.indexOf(".rq-select:focus-visible {");
+    const share = css.indexOf(".rq-share-role:focus-visible {");
+    expect(select).toBeGreaterThanOrEqual(0);
+    expect(share).toBeGreaterThan(select);
   });
 
   it("leaves the command palette search without an inner focus edge (planner decision, #769)", () => {
