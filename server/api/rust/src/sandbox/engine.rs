@@ -47,9 +47,15 @@ pub enum EvalError {
     Failed(String),
 }
 
+/// qjs.wasm compiled once, as bytes wasmtime can load into any engine with the same config.
 struct Compiled {
-    engine: Engine,
-    module: Module,
+    precompiled: Vec<u8>,
+}
+
+fn config() -> Config {
+    let mut cfg = Config::new();
+    cfg.epoch_interruption(true);
+    cfg
 }
 
 static COMPILED: OnceLock<std::result::Result<Compiled, String>> = OnceLock::new();
@@ -59,19 +65,20 @@ fn compiled() -> std::result::Result<&'static Compiled, String> {
     COMPILED
         .get_or_init(|| {
             let bytes = set_memory_max(QJS_WASM, WASM_PAGES).map_err(str::to_string)?;
-            let mut cfg = Config::new();
-            cfg.epoch_interruption(true);
-            let engine = Engine::new(&cfg).map_err(|e| format!("start sandbox: {e:#}"))?;
+            let engine = Engine::new(&config()).map_err(|e| format!("start sandbox: {e:#}"))?;
             let module =
                 Module::new(&engine, &bytes).map_err(|e| format!("start sandbox: {e:#}"))?;
-            Ok(Compiled { engine, module })
+            let precompiled = module
+                .serialize()
+                .map_err(|e| format!("start sandbox: {e:#}"))?;
+            Ok(Compiled { precompiled })
         })
         .as_ref()
         .map_err(Clone::clone)
 }
 
 /// An empty directory nobody can write to, mounted as the script's "/" (sandbox.go's emptyRoot).
-fn empty_root() -> std::result::Result<PathBuf, String> {
+pub(crate) fn empty_root() -> std::result::Result<PathBuf, String> {
     EMPTY_ROOT
         .get_or_init(|| {
             let dir = std::env::temp_dir().join(format!("requara-sandbox-{}", std::process::id()));
@@ -83,6 +90,11 @@ fn empty_root() -> std::result::Result<PathBuf, String> {
         .clone()
 }
 
+/// Compiles the module once, outside any script's time limit (sandbox.go's warm).
+pub fn warm() {
+    let _ = compiled();
+}
+
 /// Evaluates code in a fresh QuickJS runtime and returns the string it evaluates to.
 pub fn eval(code: &str) -> std::result::Result<String, EvalError> {
     let c = compiled().map_err(EvalError::Failed)?;
@@ -90,7 +102,15 @@ pub fn eval(code: &str) -> std::result::Result<String, EvalError> {
     let mut wasi = WasiCtxBuilder::new();
     wasi.preopened_dir(&root, "/", DirPerms::READ, FilePerms::READ)
         .map_err(|e| EvalError::Failed(format!("start sandbox: {e:#}")))?;
-    let mut store = Store::new(&c.engine, wasi.build_p1());
+    // Each run has its own engine, so the epoch its timer ticks belongs to this
+    // run alone: a shared engine would let one run's limit stop another run.
+    let engine =
+        Engine::new(&config()).map_err(|e| EvalError::Failed(format!("start sandbox: {e:#}")))?;
+    // SAFETY: the bytes were produced by wasmtime's serialize from this same
+    // module and config, in this process.
+    let module = unsafe { Module::deserialize(&engine, &c.precompiled) }
+        .map_err(|e| EvalError::Failed(format!("start sandbox: {e:#}")))?;
+    let mut store = Store::new(&engine, wasi.build_p1());
     store.set_epoch_deadline(1);
 
     // The timer ticks the engine once the limit passes; a run that ends first
@@ -99,7 +119,7 @@ pub fn eval(code: &str) -> std::result::Result<String, EvalError> {
     let (done, timer) = mpsc::channel::<()>();
     {
         let flag = timed_out.clone();
-        let engine = c.engine.clone();
+        let engine = engine.clone();
         thread::spawn(move || {
             if let Err(mpsc::RecvTimeoutError::Timeout) = timer.recv_timeout(TIME_LIMIT) {
                 flag.store(true, Ordering::SeqCst);
@@ -107,7 +127,7 @@ pub fn eval(code: &str) -> std::result::Result<String, EvalError> {
             }
         });
     }
-    let result = run_in(&mut store, c, code);
+    let result = run_in(&mut store, &engine, &module, code);
     drop(done);
     match result {
         Ok(s) => Ok(s),
@@ -196,12 +216,17 @@ fn zero(t: &ValType) -> Result<Val> {
     })
 }
 
-fn run_in(store: &mut Store<WasiP1Ctx>, c: &Compiled, code: &str) -> Result<String> {
-    let mut linker: Linker<WasiP1Ctx> = Linker::new(&c.engine);
+fn run_in(
+    store: &mut Store<WasiP1Ctx>,
+    engine: &Engine,
+    module: &Module,
+    code: &str,
+) -> Result<String> {
+    let mut linker: Linker<WasiP1Ctx> = Linker::new(engine);
     wasmtime_wasi::p1::add_to_linker_sync(&mut linker, |t| t)?;
     // The module's host import (fastschema/qjs's function proxy) is never
     // called by the sandbox, so it gets a stub that returns zeros.
-    for import in c.module.imports() {
+    for import in module.imports() {
         if let ("env", wasmtime::ExternType::Func(ft)) = (import.module(), import.ty()) {
             let results: Vec<ValType> = ft.results().collect();
             linker.func_new(
@@ -217,7 +242,7 @@ fn run_in(store: &mut Store<WasiP1Ctx>, c: &Compiled, code: &str) -> Result<Stri
             )?;
         }
     }
-    let instance = linker.instantiate(&mut *store, &c.module)?;
+    let instance = linker.instantiate(&mut *store, module)?;
     let memory = instance
         .get_memory(&mut *store, "memory")
         .ok_or_else(|| anyhow!("qjs.wasm has no memory export"))?;

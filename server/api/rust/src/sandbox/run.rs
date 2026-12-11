@@ -50,6 +50,7 @@ fn run_once(script: &str, input: &Input) -> Result<Output, String> {
             ..Output::default()
         });
     }
+    engine::warm();
     let code = build_code(script, input);
     match engine::eval(&code) {
         Ok(text) => {

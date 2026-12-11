@@ -8,6 +8,8 @@
 pub mod code;
 pub mod engine;
 pub mod gojson;
+#[cfg(test)]
+mod port_tests;
 pub mod run;
 pub mod types;
 pub mod wasmlimit;
