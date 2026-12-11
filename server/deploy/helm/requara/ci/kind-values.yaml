@@ -6,7 +6,8 @@
 #
 # dev/scripts/e2e-server.sh reads this file for its local server: "admins",
 # "auth.providers" and every REQUARA_* line below (with http://keycloak:8080
-# replaced by its own Keycloak). Keep each of those on one line.
+# replaced by its own Keycloak). Keep each of those on one line. The client
+# secret is made per run and is not in this file.
 url: http://requara
 # dev/scripts/e2e_admin.py expects these: Keycloak's realm "acme" as the OIDC
 # provider "company" and the SAML provider "corp", email links, alex as admin,
@@ -17,8 +18,8 @@ auth:
   env:
     REQUARA_AUTH_COMPANY_ISSUER: http://keycloak:8080/realms/acme
     REQUARA_AUTH_COMPANY_CLIENT_ID: requara-web
-    # The test realm's client secret from dev/infra/keycloak/acme-realm.json; not a real one.
-    REQUARA_AUTH_COMPANY_CLIENT_SECRET: dev-requara-web-secret
+    # The client secret is not here: kind-e2e.sh makes one per run and gives it
+    # to Keycloak and to the chart (auth.existingSecret).
     REQUARA_AUTH_CORP_TYPE: saml
     REQUARA_AUTH_CORP_METADATA_URL: http://keycloak:8080/realms/acme/protocol/saml/descriptor
 smtp:

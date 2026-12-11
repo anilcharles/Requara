@@ -28,7 +28,11 @@ k() { kubectl -n "$NS" "$@"; }
 case ${1:-} in
 stack)
   kubectl create namespace "$NS"
-  python3 "$here/e2e-realm.py" "$repo/dev/infra/keycloak/acme-realm.json" http://requara |
+  # One client secret per run, shared by Keycloak's realm and the chart's Secret
+  # (install reads it from there). It is not written to any file.
+  secret=$(openssl rand -hex 24)
+  k create secret generic requara-oidc --from-literal=REQUARA_AUTH_COMPANY_CLIENT_SECRET="$secret"
+  REQUARA_E2E_CLIENT_SECRET=$secret python3 "$here/e2e-realm.py" "$repo/dev/infra/keycloak/acme-realm.json" http://requara |
     k create configmap keycloak-realm --from-file=acme-realm.json=/dev/stdin
   k apply -f "$here/e2e-stack.yaml"
   ;;
@@ -42,6 +46,7 @@ install)
   echo "== waited $((SECONDS - start))s more for Mailpit and Keycloak"
   start=$SECONDS
   helm install requara "$chart" -n "$NS" -f "$here/kind-values.yaml" \
+    --set auth.existingSecret=requara-oidc \
     --set image.repository=requara --set image.tag=ci --set image.pullPolicy=Never \
     --wait --timeout 10m
   echo "== chart installed in $((SECONDS - start))s"

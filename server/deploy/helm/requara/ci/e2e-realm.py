@@ -2,15 +2,18 @@
 """Prints the Keycloak realm for CI's end-to-end run: the development realm
 (dev/infra/keycloak/acme-realm.json, same people and groups) with what the
 install in the kind cluster adds: the server's own address as a redirect URI,
-and the SAML client behind the provider "corp".
+and the SAML client behind the provider "corp". The web client's secret comes
+from REQUARA_E2E_CLIENT_SECRET (the realm file has none).
 
-    python3 e2e-realm.py path/to/acme-realm.json http://requara > acme-realm.json"""
-import json, sys
+    REQUARA_E2E_CLIENT_SECRET=... python3 e2e-realm.py path/to/acme-realm.json http://requara > acme-realm.json"""
+import json, os, sys
 
 realm = json.load(open(sys.argv[1]))
 url = sys.argv[2].rstrip("/")
 
 web = next(c for c in realm["clients"] if c["clientId"] == "requara-web")
+if os.environ.get("REQUARA_E2E_CLIENT_SECRET"):
+    web["secret"] = os.environ["REQUARA_E2E_CLIENT_SECRET"]
 # dev/scripts/e2e-server.sh passes a web UI's address here, which can be one
 # the development realm already allows (http://localhost:5173 to 5179).
 for key, value in (("redirectUris", url + "/auth/callback"), ("webOrigins", url)):

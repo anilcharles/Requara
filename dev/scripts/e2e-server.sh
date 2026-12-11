@@ -164,7 +164,9 @@ mkdir -p "$STATE/realm"
 # --- Keycloak: the dev realm with what this server adds, as in CI ---
 image=$(sed -n 's/^ *image: *\(quay\.io\/keycloak\/keycloak:.*\)$/\1/p' dev/docker-compose.yml)
 # Sign-in comes back to the frontend URL, so that is the address Keycloak allows.
-python3 server/deploy/helm/requara/ci/e2e-realm.py dev/infra/keycloak/acme-realm.json "$FRONTEND" > "$STATE/realm/acme-realm.json"
+# This run's client secret: Keycloak's realm and the server get the same one, and it is not written to a file.
+CLIENT_SECRET=$(openssl rand -hex 24)
+REQUARA_E2E_CLIENT_SECRET=$CLIENT_SECRET python3 server/deploy/helm/requara/ci/e2e-realm.py dev/infra/keycloak/acme-realm.json "$FRONTEND" > "$STATE/realm/acme-realm.json"
 docker rm -f "$KC_NAME" >/dev/null 2>&1 || true
 # The realm is copied into the container, not mounted: a mount is empty when
 # the checkout is in a folder Docker doesn't share (colima: outside the home
@@ -218,6 +220,7 @@ print("ADMINS=" + shlex.quote(admins.group(1)))
 EOF
 )
 eval "$settings"
+export REQUARA_AUTH_COMPANY_CLIENT_SECRET=$CLIENT_SECRET
 echo "$ADMINS" | tr ', ' '\n\n' > "$STATE/admins.txt"
 export REQUARA_ADMIN_EMAILS_FILE=$STATE/admins.txt
 export REQUARA_ENV=dev REQUARA_ADDR=127.0.0.1:$PORT REQUARA_FRONTEND_URL=$FRONTEND REQUARA_PUBLIC_URL=$URL

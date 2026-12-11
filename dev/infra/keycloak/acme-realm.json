@@ -47,7 +47,6 @@
       "name": "Requara",
       "enabled": true,
       "publicClient": false,
-      "secret": "dev-requara-web-secret",
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
       "redirectUris": [

@@ -5,15 +5,22 @@
 #  - Transit engine for customer secrets
 #  - AppRole login for the backend (credentials written to .dev/)
 #  - OIDC login for developers through Keycloak, mapped by Keycloak group
+# The dev client secret of Keycloak's requara-web client is generated once into
+# .dev/oidc-web-secret (git-ignored). keycloak-realms.py sets the same value in
+# Keycloak, and dev/dev.env and dev/fieldline.env read it from that file.
 set -euo pipefail
 cd "$(dirname "$0")/../.."  # repo root: .dev/ lives here
 export BAO_ADDR=${BAO_ADDR:-http://127.0.0.1:8200}
 export BAO_TOKEN=${BAO_TOKEN:-root}
 mkdir -p .dev
+if [ ! -s .dev/oidc-web-secret ]; then
+  (umask 077; openssl rand -hex 24 > .dev/oidc-web-secret)
+fi
+OIDC_WEB_SECRET=$(cat .dev/oidc-web-secret)
 
 # --- platform secrets the backend needs ---
 bao kv put -mount=secret requara/dev/postgres url="postgres://requara:requara@localhost:5433/requara?sslmode=disable" >/dev/null
-bao kv put -mount=secret requara/dev/oidc issuer="http://localhost:8081/realms/acme" client_id="requara-web" client_secret="dev-requara-web-secret" >/dev/null
+bao kv put -mount=secret requara/dev/oidc issuer="http://localhost:8081/realms/acme" client_id="requara-web" client_secret="$OIDC_WEB_SECRET" >/dev/null
 bao kv put -mount=secret requara/dev/s3 endpoint="localhost:9000" access_key="requara" secret_key="requara-dev-s3" bucket="requara-bodies" >/dev/null
 bao kv put -mount=secret requara/dev/smtp addr="localhost:1025" from="Requara <no-reply@requara.local>" >/dev/null
 if ! bao kv get -mount=secret requara/dev/session >/dev/null 2>&1; then
