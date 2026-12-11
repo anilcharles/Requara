@@ -205,9 +205,9 @@ pub fn bind_keys(cx: &mut App) {
 
 /// The meta line after Cancel (design/interaction.md section 6): "Cancelled after 3.2 s.",
 /// the time to one decimal, rounded down like the web.
-/// The Send slot's width, shared by Send and Cancel (#474). Measured from the
-/// web's slot at 100%.
-const SEND_SLOT_W: f32 = 76.;
+/// The Send slot's width, shared by Send and Cancel (#474): the idle Send's own
+/// width at 100%, so the idle slot doesn't change.
+const SEND_SLOT_W: f32 = 90.;
 
 pub fn cancelled_text(took: std::time::Duration) -> String {
     let tenths = took.as_millis() / 100;
