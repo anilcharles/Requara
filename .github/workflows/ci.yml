@@ -147,6 +147,8 @@ jobs:
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: server
+          build-contexts: |
+            branding=${{ github.workspace }}/branding
           push: false
           cache-from: type=gha,scope=server-image
           cache-to: type=gha,mode=max,scope=server-image

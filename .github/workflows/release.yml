@@ -113,6 +113,8 @@ jobs:
           cache-from: type=gha,scope=server-release
           cache-to: type=gha,mode=max,scope=server-release
           context: server
+          build-contexts: |
+            branding=${{ github.workspace }}/branding
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: VERSION=${{ needs.release-please.outputs.server_version }}

@@ -19,6 +19,10 @@ WORKDIR /web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
 COPY web/ .
+# The sign-in logos live once, in the repo's branding/ (shared with the desktop). The CI and release builds pass
+# that folder as the named context "branding". The web sources import them as ../../../../branding/provider-logos,
+# which from /web/src/... resolves to /branding/provider-logos here.
+COPY --from=branding provider-logos /branding/provider-logos
 RUN npm run build
 
 # 2. Build the Go server, cross-compiling for the target platform.
