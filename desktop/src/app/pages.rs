@@ -5,6 +5,8 @@ use super::*;
 use crate::api::{ApiList, HistoryItem, Mock, MockCall, Variable, is_conflict};
 use crate::time;
 use crate::varpatch::{VarEdit, VariablesPatch, variables_patch};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Sort {
@@ -72,8 +74,11 @@ pub(super) struct Pages {
     mock_calls: Load<Vec<MockCall>>,
     /// The live calls stream is connected.
     mock_live: bool,
-    /// The stream thread is running (started once per run).
-    mock_feed_on: bool,
+    /// Which sign-in the live feed serves (see `Client::session_key`).
+    mock_feed_session: Option<u64>,
+    /// The live feed's generation: a newer feed bumps it, and the older
+    /// thread and its task stop.
+    mock_feed_gen: Arc<AtomicU64>,
     /// The New mock server / settings dialog's fields, while it is open.
     pub(super) mock_form: Option<MockForm>,
     /// The APIs the New mock server dialog picks from.
@@ -127,7 +132,8 @@ impl Pages {
             mocks: Load::Idle,
             mock_calls: Load::Idle,
             mock_live: false,
-            mock_feed_on: false,
+            mock_feed_session: None,
+            mock_feed_gen: Arc::new(AtomicU64::new(0)),
             mock_form: None,
             mock_apis: Load::Idle,
             mock_saving: false,
@@ -1478,25 +1484,52 @@ impl RequaraApp {
         );
     }
 
-    /// Starts the live calls stream once per run. A thread reads the server's
-    /// stream and reconnects after a drop; this task moves what it reads onto
-    /// the page. The thread ends when the page is gone.
+    /// Starts the live calls stream for the current sign-in. A thread reads the
+    /// server's stream and reconnects after a drop, backing off while it can't
+    /// connect; a task moves what it reads onto the page. A new sign-in starts
+    /// a new feed, and the older thread and task stop.
     fn start_mock_feed(&mut self, cx: &mut Context<Self>) {
-        if self.pages.mock_feed_on {
-            return;
-        }
         let Some(client) = self.client.clone() else {
             return;
         };
-        self.pages.mock_feed_on = true;
+        let session = client.session_key();
+        if self.pages.mock_feed_session == Some(session) {
+            return;
+        }
+        self.pages.mock_feed_session = Some(session);
+        let generation = self.pages.mock_feed_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let current = self.pages.mock_feed_gen.clone();
         let (tx, rx) = std::sync::mpsc::channel::<crate::api::MockFeed>();
+        let thread_current = current.clone();
         std::thread::spawn(move || {
+            let mut failures: u32 = 0;
             loop {
-                let _ = client.mock_call_feed(|feed| tx.send(feed).is_ok());
+                if thread_current.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                let connected = std::cell::Cell::new(false);
+                let _ = client.mock_call_feed(|feed| {
+                    if matches!(feed, crate::api::MockFeed::Live(true)) {
+                        connected.set(true);
+                    }
+                    thread_current.load(Ordering::SeqCst) == generation && tx.send(feed).is_ok()
+                });
+                if thread_current.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                if connected.get() {
+                    // A stream that ran, or hit its one-minute limit, reconnects at once.
+                    failures = 0;
+                    continue;
+                }
                 if tx.send(crate::api::MockFeed::Live(false)).is_err() {
                     return;
                 }
-                std::thread::sleep(std::time::Duration::from_secs(3));
+                // Back off while it can't connect: 6, 12, 24, 48, then 60 s.
+                failures = failures.saturating_add(1);
+                std::thread::sleep(std::time::Duration::from_secs(
+                    (3u64 << failures.min(5)).min(60),
+                ));
             }
         });
         cx.spawn(async move |this, cx| {
@@ -1504,6 +1537,9 @@ impl RequaraApp {
                 cx.background_executor()
                     .timer(std::time::Duration::from_millis(200))
                     .await;
+                if current.load(Ordering::SeqCst) != generation {
+                    return;
+                }
                 let feeds: Vec<crate::api::MockFeed> = rx.try_iter().collect();
                 let alive = this.update(cx, |this, cx| {
                     if !feeds.is_empty() {

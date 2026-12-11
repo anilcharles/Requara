@@ -1063,15 +1063,26 @@ impl Client {
         Ok(())
     }
 
+    /// Identifies the server and the token this client signs in with, so a
+    /// feature can tell a new sign-in from the one it started with.
+    pub fn session_key(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.base.hash(&mut h);
+        self.token.hash(&mut h);
+        h.finish()
+    }
+
     /// Live mock calls from `GET /api/mocks/stream` (Server-Sent Events). It
     /// reports `Live(true)` once connected, then each call, until the stream
     /// ends or `on_feed` returns false. It blocks: run it on its own thread.
+    /// The request's time limit is one minute, so a stalled connection ends
+    /// and the caller reconnects; a healthy one is re-opened once a minute.
     pub fn mock_call_feed(&self, mut on_feed: impl FnMut(MockFeed) -> bool) -> Result<()> {
         let res = self
             .request_builder(reqwest::Method::GET, "/api/mocks/stream")
             .header(reqwest::header::ACCEPT, "text/event-stream")
-            // The client's 60 s limit is for ordinary requests; this one lasts as long as the app.
-            .timeout(Duration::from_secs(24 * 60 * 60))
+            .timeout(Duration::from_secs(60))
             .send()
             .map_err(connect_error)?;
         if !res.status().is_success() {
