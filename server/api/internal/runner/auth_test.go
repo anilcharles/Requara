@@ -317,3 +317,14 @@ func TestAPIKeyHeaderUnresolvedKey(t *testing.T) {
 		t.Fatalf("resolved key: %q", res.Error)
 	}
 }
+
+// A payload that is valid JSON but not an object (null, an array, a number, a
+// string, a boolean) must be the same error, not a panic or a JSON error.
+func TestSignJWTNullPayload(t *testing.T) {
+	for _, payload := range []string{"null", " null ", "[1]", "5", `"x"`, "true", "[]"} {
+		_, err := signJWT("HS256", "k", payload)
+		if err == nil || err.Error() != "JWT payload must be a JSON object" {
+			t.Fatalf("payload %q: got error %v", payload, err)
+		}
+	}
+}

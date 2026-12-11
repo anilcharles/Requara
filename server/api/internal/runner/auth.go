@@ -259,9 +259,16 @@ func signJWT(alg, secret, payload string) (string, error) {
 	}
 	claims := map[string]any{}
 	if strings.TrimSpace(payload) != "" {
-		if err := json.Unmarshal([]byte(payload), &claims); err != nil {
+		var v any
+		if err := json.Unmarshal([]byte(payload), &v); err != nil {
 			return "", fmt.Errorf("JWT payload isn't valid JSON: %w", err)
 		}
+		// null, arrays, numbers and strings are valid JSON but not an object.
+		obj, ok := v.(map[string]any)
+		if !ok {
+			return "", errors.New("JWT payload must be a JSON object")
+		}
+		claims = obj
 	}
 	if _, ok := claims["iat"]; !ok {
 		claims["iat"] = time.Now().Unix()
