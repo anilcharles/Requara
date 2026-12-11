@@ -3,6 +3,7 @@
 //! `crate::move_org`: send first, remove the local copy only after that.
 //! Every item starts ticked; an unticked one stays on this Mac.
 
+use super::updater::progress_bar;
 use super::*;
 use crate::move_org::{self, MoveError};
 
@@ -61,6 +62,15 @@ pub(super) fn secrets_line(org: &str) -> String {
     format!(
         "Secret values are sent to {org} in this move. Nothing is deleted from this Mac until the move succeeds."
     )
+}
+
+/// Step text: 12 px in the muted colour.
+fn muted_text(text: impl Into<SharedString>, p: &Pal) -> Div {
+    div()
+        .text_size(px(12.))
+        .line_height(px(16.))
+        .text_color(p.mute)
+        .child(text.into())
 }
 
 /// The line that says a move is partial, when some items are unticked.
@@ -336,11 +346,16 @@ impl RequaraApp {
                 );
             }
             MoveStep::Moving => {
+                let still = cx.reduce_motion();
                 body = body.child(
-                    div()
-                        .text_size(fs())
-                        .text_color(p.dim)
-                        .child(format!("Moving {} to {}…", state.name, state.org)),
+                    v_flex()
+                        .w_full()
+                        .gap(px(8.))
+                        .child(muted_text(
+                            format!("Moving {} to {}…", state.name, state.org),
+                            p,
+                        ))
+                        .child(progress_bar(None, still, p)),
                 );
                 body = body.child(
                     h_flex()
@@ -363,19 +378,42 @@ impl RequaraApp {
             }
             MoveStep::Failed(text) => {
                 body = body.child(
-                    msg_row(Msg::Err, text.clone(), cx.theme().is_dark(), p)
+                    h_flex()
                         .id("move-org-error")
-                        .role(Role::Alert),
-                );
-                body = body.child(
-                    h_flex().w_full().justify_end().child(
-                        btn("move-org-close-failed", Btn::Secondary, false, p)
-                            .child("Close")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.move_org = None;
-                                cx.notify();
-                            })),
-                    ),
+                        .role(Role::Alert)
+                        .w_full()
+                        .items_start()
+                        .gap(px(10.))
+                        .px(px(12.))
+                        .py(px(10.))
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(p.err.opacity(0.24))
+                        .bg(p.err.opacity(0.09))
+                        .child(
+                            div()
+                                .flex_none()
+                                .child(icon(IconName::CircleAlert, 16., p.err)),
+                        )
+                        .child(
+                            v_flex()
+                                .min_w_0()
+                                .gap(px(2.))
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.text)
+                                        .child("Couldn't finish the move"),
+                                )
+                                .child(
+                                    div()
+                                        .text_size(px(12.))
+                                        .line_height(px(16.))
+                                        .text_color(p.dim)
+                                        .child(text.clone()),
+                                ),
+                        ),
                 );
             }
         }
