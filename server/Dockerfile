@@ -44,6 +44,11 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w -X github.com/anilcharles/requara/server/api/internal/api.Version=${VERSION}" \
       -o /out/requara ./cmd/requara
+# The OpenAPI lint and diff helper (vacuum, oasdiff) the Rust server runs as a
+# child process; only the Rust image ships it (see requara-rs below).
+RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
+      -ldflags "-s -w" -o /out/spec-tools ./cmd/spec-tools
 
 # 3. The personal workspace's engine: the same Go code compiled to
 #    WebAssembly, which the web app runs in the browser (cmd/requara-wasm).
@@ -128,6 +133,8 @@ ENTRYPOINT ["/requara"]
 # 5. The Rust server image (testing only until #788): docker build --target requara-rs.
 FROM runtime AS requara-rs
 COPY --from=api-rs /out/requara /requara
+COPY --from=api /out/spec-tools /usr/local/bin/spec-tools
+ENV REQUARA_SPEC_TOOLS=/usr/local/bin/spec-tools
 
 # 6. The Go server image: the default target, so it stays the last stage.
 FROM runtime AS requara

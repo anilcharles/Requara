@@ -322,8 +322,8 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
 
 ## Trying the Rust server (testing only)
 
-The Rust rewrite of the server (#668) is in the same image, next to the Go one.
-It is not the release yet: the release image stays Go until the switch-over
+The Rust rewrite of the server (#668) is in the same image, next to the Go one, with its OpenAPI
+lint and diff helper (`spec-tools`, #819). It is not the release yet: the release image stays Go until the switch-over
 (#788), and the Rust server answers only the routes ported so far. Use it to
 test, not for work people depend on.
 
