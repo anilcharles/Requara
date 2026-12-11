@@ -79,7 +79,7 @@ function ProviderMark({ p }: { p: Provider }) {
   return (
     <span
       aria-hidden
-      style={{ minWidth: 22, height: 22, padding: "0 4px", borderRadius: 6, display: "inline-grid", placeItems: "center", fontSize: m.text.length > 2 ? 9 : 11, fontWeight: 600, color: "#fff", background: m.bg }}
+      style={{ minWidth: 22, height: 22, padding: "0 4px", borderRadius: 6, display: "inline-grid", placeItems: "center", fontSize: m.text.length > 2 ? 9 : 11, fontWeight: 600, color: "#fff", background: m.bg, boxShadow: "inset 0 0 0 1px var(--rq-control-line)" }}
     >
       {m.text}
     </span>
