@@ -23,30 +23,59 @@ export function useProviders() {
   return { data, error };
 }
 
-// Each identity provider's colour and initials, so the buttons are recognizable at a glance.
-const MARKS: Record<string, { bg: string; text: string }> = {
-  keycloak: { bg: "#4D4D4D", text: "KC" },
-  okta: { bg: "#007DC1", text: "O" },
-  auth0: { bg: "#EB5424", text: "A0" },
-  microsoft: { bg: "#00A4EF", text: "M" },
-  google: { bg: "#4285F4", text: "G" },
-  github: { bg: "#24292F", text: "GH" },
-  gitlab: { bg: "#FC6D26", text: "GL" },
-  authentik: { bg: "#FD4B2D", text: "ak" },
+// The logo SVGs live in branding/provider-logos, shared with the desktop app; its README has sources and licences.
+import googleLogo from "../../../../branding/provider-logos/google.svg";
+import microsoftLogo from "../../../../branding/provider-logos/microsoft.svg";
+import githubLogo from "../../../../branding/provider-logos/github.svg";
+import gitlabLogo from "../../../../branding/provider-logos/gitlab.svg";
+import oktaLogo from "../../../../branding/provider-logos/okta.svg";
+import auth0Logo from "../../../../branding/provider-logos/auth0.svg";
+import keycloakLogo from "../../../../branding/provider-logos/keycloak.svg";
+import authentikLogo from "../../../../branding/provider-logos/authentik.svg";
+import fusionauthLogo from "../../../../branding/provider-logos/fusionauth.svg";
+
+/** How each identity provider is drawn: its real logo (`mono` logos take the theme's text colour), or a letter square for providers with no logo here. */
+type Mark = { logo: string; mono?: boolean } | { bg: string; text: string };
+const MARKS: Record<string, Mark> = {
+  google: { logo: googleLogo },
+  microsoft: { logo: microsoftLogo },
+  adfs: { logo: microsoftLogo },
+  github: { logo: githubLogo, mono: true },
+  gitlab: { logo: gitlabLogo },
+  okta: { logo: oktaLogo },
+  auth0: { logo: auth0Logo },
+  keycloak: { logo: keycloakLogo, mono: true },
+  authentik: { logo: authentikLogo },
+  fusionauth: { logo: fusionauthLogo },
   zitadel: { bg: "#5469D4", text: "Z" },
   onelogin: { bg: "#1C1F2A", text: "1" },
   jumpcloud: { bg: "#13A8A8", text: "JC" },
   ping: { bg: "#B3282D", text: "P" },
   cognito: { bg: "#DD344C", text: "AWS" },
-  adfs: { bg: "#0078D4", text: "AD" },
   dex: { bg: "#3F5AA8", text: "dex" },
   casdoor: { bg: "#443D80", text: "C" },
-  fusionauth: { bg: "#F58320", text: "FA" },
   email: { bg: "#595959", text: "@" },
 };
 
+/** The logo sits in the 22 px slot at 18 px, with no background behind it. */
 function ProviderMark({ p }: { p: Provider }) {
   const m = (p.product && MARKS[p.product]) || { bg: "#3D8BFF", text: p.name.trim()[0]?.toUpperCase() ?? "?" };
+  if ("logo" in m) {
+    const slot = { width: 22, height: 22, flex: "none", display: "inline-grid", placeItems: "center" } as const;
+    if (m.mono) {
+      // A mask lets the monochrome mark take the theme's text colour in both themes (the mono classes are in ui.css).
+      return (
+        <span aria-hidden style={slot}>
+          <span className={`rq-logo-mono rq-logo-${p.product}`} />
+        </span>
+      );
+    }
+    return (
+      <span aria-hidden style={slot}>
+        <img src={m.logo} alt="" width={18} height={18} style={{ display: "block" }} />
+      </span>
+    );
+  }
   return (
     <span
       aria-hidden

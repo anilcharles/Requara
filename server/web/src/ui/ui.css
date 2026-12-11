@@ -767,3 +767,8 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 .rq-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 /* #469: the Monitors table keeps its layout's minimum width (876 / 712 / 628 px); narrower panes scroll sideways. */
 .rq-mon-table table { min-width: var(--rq-mon-min); }
+/* Monochrome provider logos (GitHub, Keycloak): the SVG is a mask, so the mark takes the theme's text colour. The
+   logo file is named here, not set inline, so the URL reaches the bundle through the stylesheet. */
+.rq-logo-mono { display: block; width: 18px; height: 18px; background: var(--rq-text); -webkit-mask: var(--rq-logo) center / contain no-repeat; mask: var(--rq-logo) center / contain no-repeat; }
+.rq-logo-github { --rq-logo: url("../../../../branding/provider-logos/github.svg"); }
+.rq-logo-keycloak { --rq-logo: url("../../../../branding/provider-logos/keycloak.svg"); }
