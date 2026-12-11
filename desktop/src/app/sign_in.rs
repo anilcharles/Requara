@@ -375,7 +375,6 @@ impl RequaraApp {
                             .child(
                                 h_flex()
                                     .flex_none()
-                                    .gap(px(2.))
                                     .items_center()
                                     .child(
                                         h_flex()
