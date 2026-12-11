@@ -13,4 +13,5 @@ pub mod http;
 pub mod jobs;
 pub mod migrate;
 pub mod river;
+pub mod spec;
 pub mod storage;

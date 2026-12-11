@@ -1,0 +1,35 @@
+{
+  "baseURL": "https://api.example.com/v1",
+  "operations": [
+    {
+      "key": "GET /pets",
+      "method": "GET",
+      "path": "/pets",
+      "summary": "List pets",
+      "description": "",
+      "operationId": "",
+      "tag": "General",
+      "deprecated": false
+    }
+  ],
+  "ops": [
+    {
+      "key": "GET /pets",
+      "fields": [],
+      "requestExample": "",
+      "responses": [
+        {
+          "status": "200",
+          "description": "ok",
+          "example": ""
+        }
+      ],
+      "params": [],
+      "samples": {
+        "Node": "const res = await fetch(\"https://api.example.com/v1/pets\", {\n  method: \"GET\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n  },\n});\nconst get = await res.json();",
+        "Python": "import os, requests\n\nres = requests.get(\n    \"https://api.example.com/v1/pets\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n)\nget = res.json()",
+        "cURL": "curl -X GET https://api.example.com/v1/pets \\\n  -H \"Authorization: Bearer $ACME_KEY\""
+      }
+    }
+  ]
+}
