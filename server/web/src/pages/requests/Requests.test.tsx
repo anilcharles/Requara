@@ -380,6 +380,12 @@ describe("request editor: Settings as a viewer or an editor", () => {
       const method = (init.method ?? "GET").toUpperCase();
       if (path === "/api/me") return json({ id: "u1", email: "alex@example.com", name: "Alex", workspaceId: "ws1", prefs: {}, canEdit });
       if (method === "GET" && path === "/api/requests/r1") return json(saved);
+      if (method === "GET" && path === "/api/environments") return json({ items: [], activeId: "" });
+      // A send stays in flight until it is cancelled, so "Sending" stays on screen.
+      if (method === "POST" && path === "/api/requests/r1/send")
+        return new Promise<Response>((_, reject) =>
+          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))),
+        );
       if (method === "GET") return json([]);
       return json({});
     });
