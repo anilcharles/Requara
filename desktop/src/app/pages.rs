@@ -71,16 +71,14 @@ pub(super) struct Pages {
     api_filter: &'static str,
     api_sort: Sort,
     api_search: Entity<InputState>,
-    // The New API dialog, as the web's Create an API modal.
-    new_api_open: bool,
+    // The New API dialog (`Dialog::NewApi`), as the web's Create an API modal.
     new_api_name: Entity<InputState>,
     new_api_url: Entity<InputState>,
     new_api_version: Entity<InputState>,
     new_api_template: bool,
     new_api_error: Option<String>,
     new_api_busy: bool,
-    // The Import OpenAPI dialog, as the web's import modal: a file or a URL.
-    import_api_open: bool,
+    // The Import OpenAPI dialog (`Dialog::ImportApi`): a file or a URL.
     import_api_url: Entity<InputState>,
     /// The chosen file: its name and its bytes.
     import_api_file: Option<(String, Vec<u8>)>,
@@ -150,6 +148,11 @@ pub(super) struct MockForm {
 }
 
 impl Pages {
+    /// A Create an API or an import is on its way to the server.
+    pub(super) fn api_busy(&self) -> bool {
+        self.new_api_busy || self.import_api_busy
+    }
+
     pub(super) fn new(
         subs: &mut Vec<Subscription>,
         window: &mut Window,
@@ -160,14 +163,12 @@ impl Pages {
             api_filter: "all",
             api_sort: Sort::Updated,
             api_search: text_input("Search APIs", "", subs, window, cx),
-            new_api_open: false,
             new_api_name: text_input("Ledger API", "", subs, window, cx),
             new_api_url: text_input("https://api.acme.dev/ledger", "", subs, window, cx),
             new_api_version: text_input("v1.0.0", "v1.0.0", subs, window, cx),
             new_api_template: false,
             new_api_error: None,
             new_api_busy: false,
-            import_api_open: false,
             import_api_url: text_input("https://example.com/openapi.yaml", "", subs, window, cx),
             import_api_file: None,
             import_api_error: None,
@@ -410,8 +411,7 @@ impl RequaraApp {
     // ----- APIs -----
 
     pub(super) fn render_apis(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme();
-        let (muted, border) = (t.muted_foreground, t.border);
+        let pl = pal(cx);
         let p = &self.pages;
         let q = p.api_search.read(cx).value().to_lowercase();
 
@@ -428,96 +428,87 @@ impl RequaraApp {
             _ => (String::new(), Default::default()),
         };
 
-        // One joined group, like the web's Segmented control.
-        let filters = h_flex()
-            .p_0p5()
-            .gap_0p5()
-            .rounded_md()
-            .border_1()
-            .border_color(border)
-            .children(
-                [
-                    ("all", "All"),
-                    ("published", "Published"),
-                    ("draft", "Draft"),
-                    ("deprecated", "Deprecated"),
-                ]
-                .map(|(value, label)| {
-                    let text = match counts.get(value) {
-                        Some(n) => format!("{label}  {n}"),
-                        None => label.to_string(),
-                    };
-                    let b = Button::new(SharedString::from(format!("f-{value}")))
-                        .small()
-                        .label(text)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.pages.api_filter = value;
-                            cx.notify();
-                        }));
-                    if p.api_filter == value {
-                        b.outline()
-                    } else {
-                        b.ghost()
-                    }
-                }),
-            );
+        // The web's Segmented control: a raised box of pills, the count after each label.
+        let filters = seg_group(&pl).children(
+            [
+                ("all", "All"),
+                ("published", "Published"),
+                ("draft", "Draft"),
+                ("deprecated", "Deprecated"),
+            ]
+            .map(|(value, label)| {
+                seg_tab(
+                    SharedString::from(format!("f-{value}")),
+                    label,
+                    counts.get(value).map(|n| n.to_string()),
+                    p.api_filter == value,
+                    &pl,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.pages.api_filter = value;
+                    cx.notify();
+                }))
+            }),
+        );
         let sorts = h_flex()
-            .gap_2()
+            .gap(px(6.))
             .items_center()
-            .child(div().text_sm().text_color(muted).child("Sort by"))
+            .child(div().text_size(fs()).text_color(pl.mute).child("Sort by"))
             .child(
-                h_flex()
-                    .p_0p5()
-                    .gap_0p5()
-                    .rounded_md()
-                    .border_1()
-                    .border_color(border)
-                    .children(
-                        [
-                            (Sort::Updated, "Last updated"),
-                            (Sort::Name, "Name"),
-                            (Sort::Traffic, "Traffic"),
-                        ]
-                        .map(|(sort, label)| {
-                            let b = Button::new(SharedString::from(format!("s-{label}")))
-                                .small()
-                                .label(label)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.pages.api_sort = sort;
-                                    cx.notify();
-                                }));
-                            if p.api_sort == sort {
-                                b.outline()
-                            } else {
-                                b.ghost()
-                            }
-                        }),
-                    ),
+                seg_group(&pl).children(
+                    [
+                        (Sort::Updated, "Last updated"),
+                        (Sort::Name, "Name"),
+                        (Sort::Traffic, "Traffic"),
+                    ]
+                    .map(|(sort, label)| {
+                        seg_tab(
+                            SharedString::from(format!("s-{label}")),
+                            label,
+                            None,
+                            p.api_sort == sort,
+                            &pl,
+                        )
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.pages.api_sort = sort;
+                            cx.notify();
+                        }))
+                    }),
+                ),
             );
 
-        let head = |label: &'static str, w: f32, right: bool| {
-            div()
+        // The columns, in the web's order: name, then fixed widths (some right-aligned).
+        const COLS: [(&str, f32, bool); 8] = [
+            ("Version", 96., false),
+            ("Status", 124., false),
+            ("Endpoints", 96., true),
+            ("Requests · 24h", 128., true),
+            ("p95 latency", 108., true),
+            ("Error rate", 96., true),
+            ("Owner", 124., false),
+            ("Updated", 160., false),
+        ];
+        let cell = |w: f32, right: bool| {
+            h_flex()
                 .w(px(w))
                 .flex_none()
-                .px_3()
-                .when(right, |d| d.text_right())
-                .child(label)
+                .px(px(12.))
+                .when(right, |d| d.justify_end())
         };
+        // The table header: 28 high (system.md 5.5), 12 px weight 600, muted, a line under it.
         let header = h_flex()
-            .h(px(46.))
-            .bg(t.muted)
-            .text_sm()
+            .h(px(tokens::size::TABLE_HEADER))
+            .flex_none()
+            .border_b_1()
+            .border_color(pl.line)
+            .text_size(fs_sm())
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(muted)
-            .child(div().flex_1().min_w(px(220.)).px_3().child("API"))
-            .child(head("Version", 96., false))
-            .child(head("Status", 124., false))
-            .child(head("Endpoints", 96., true))
-            .child(head("Requests · 24h", 128., true))
-            .child(head("p95 latency", 108., true))
-            .child(head("Error rate", 96., true))
-            .child(head("Owner", 124., false))
-            .child(head("Updated", 160., false));
+            .text_color(pl.mute)
+            .child(div().flex_1().min_w(px(220.)).px(px(12.)).child("API"))
+            .children(
+                COLS.iter()
+                    .map(|&(label, w, right)| cell(w, right).child(label)),
+            );
 
         let body: AnyElement = match &p.apis {
             Load::Ready(list) => {
@@ -538,54 +529,44 @@ impl RequaraApp {
                     Sort::Updated => {}
                 }
                 if rows.is_empty() {
-                    div()
-                        .py_10()
-                        .text_center()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(if q.is_empty() {
-                            "No APIs here yet".to_string()
-                        } else {
-                            format!("No APIs match “{q}”")
-                        })
-                        .into_any_element()
+                    apis_empty(&q, &pl).into_any_element()
                 } else {
-                    let dash = || div().text_color(muted).child("—");
-                    let num = |w: f32| div().w(px(w)).flex_none().px_3().text_right().text_sm();
+                    let dash = || div().text_color(pl.mute).child("—");
+                    let num = |w: f32| cell(w, true).text_size(fs());
                     v_flex()
                         .children(rows.into_iter().map(|a| {
                             let status_color: Hsla = match a.status.as_str() {
-                                "published" => rgb(tok().ok),
-                                "deprecated" => rgb(tok().warn),
-                                _ => rgb(tok().text_muted),
-                            }
-                            .into();
+                                "published" => pl.ok,
+                                "deprecated" => pl.warn,
+                                _ => pl.mute,
+                            };
                             // Like the web: Published in the main text colour,
                             // Draft and Deprecated in the secondary one.
-                            let status_text: Hsla = if a.status == "published" {
-                                rgb(tok().text)
+                            let status_text = if a.status == "published" {
+                                pl.text
                             } else {
-                                rgb(tok().dim)
-                            }
-                            .into();
+                                pl.dim
+                            };
                             let api_id = a.id.clone();
                             let mut status = a.status.clone();
                             if let Some(f) = status.get_mut(0..1) {
                                 f.make_ascii_uppercase();
                             }
+                            let hover = pl.hover;
                             h_flex()
                                 .id(SharedString::from(format!("api-{}", a.id)))
                                 // One line when the API has no description, two when it has one.
                                 .min_h(px(if a.description.is_empty() { 33. } else { 64. }))
                                 .py_2()
-                                .border_t_1()
-                                .border_color(border)
-                                .hover(|d| d.bg(t.muted))
+                                .border_b_1()
+                                .border_color(pl.line)
+                                .cursor_pointer()
+                                .hover(move |d| d.bg(hover))
                                 .child(
                                     v_flex()
                                         .flex_1()
                                         .min_w(px(220.))
-                                        .px_3()
+                                        .px(px(12.))
                                         .overflow_hidden()
                                         .child(
                                             // The label goes to its own line when it
@@ -608,7 +589,7 @@ impl RequaraApp {
                                                                 .flex_shrink_1()
                                                                 .truncate()
                                                                 .text_xs()
-                                                                .text_color(rgb(tok().warn))
+                                                                .text_color(pl.warn)
                                                                 .child("unpublished changes"),
                                                         )
                                                     },
@@ -617,26 +598,20 @@ impl RequaraApp {
                                         .child(
                                             div()
                                                 .text_sm()
-                                                .text_color(muted)
+                                                .text_color(pl.mute)
                                                 .truncate()
                                                 .child(a.description.clone()),
                                         ),
                                 )
                                 .child(
-                                    div()
-                                        .w(px(96.))
-                                        .flex_none()
-                                        .px_3()
+                                    cell(96., false)
                                         .text_sm()
                                         .font_family(MONO)
-                                        .text_color(muted)
+                                        .text_color(pl.mute)
                                         .child(a.version.clone()),
                                 )
                                 .child(
-                                    h_flex()
-                                        .w(px(124.))
-                                        .flex_none()
-                                        .px_3()
+                                    cell(124., false)
                                         .gap_2()
                                         .text_sm()
                                         .child(dot(status_color, 6.))
@@ -654,27 +629,20 @@ impl RequaraApp {
                                 })
                                 .child(match a.error_rate.filter(|_| a.calls_24h > 0) {
                                     Some(rate) => num(96.)
-                                        .when(rate > 0.01, |d| d.text_color(t.danger))
+                                        .when(rate > 0.01, |d| d.text_color(pl.err))
                                         .child(format!("{:.2}%", rate * 100.)),
                                     None => num(96.).child(dash()),
                                 })
                                 .child(
-                                    div()
-                                        .w(px(124.))
-                                        .flex_none()
-                                        .px_3()
+                                    cell(124., false)
                                         .text_sm()
-                                        .text_color(muted)
-                                        .truncate()
-                                        .child(a.owner.clone()),
+                                        .text_color(pl.mute)
+                                        .child(div().truncate().child(a.owner.clone())),
                                 )
                                 .child(
-                                    div()
-                                        .w(px(160.))
-                                        .flex_none()
-                                        .px_3()
+                                    cell(160., false)
                                         .text_sm()
-                                        .text_color(muted)
+                                        .text_color(pl.mute)
                                         .child(time::ago(&a.updated_at)),
                                 )
                                 // The API opens in Design, as in the web app.
@@ -686,10 +654,106 @@ impl RequaraApp {
                         .into_any_element()
                 }
             }
-            other => status(other, "Loading APIs…", muted, t.danger).into_any_element(),
+            // Couldn't load: the reason in the error colour on the row, and Try again.
+            Load::Failed(_) => h_flex()
+                .gap(px(10.))
+                .px(px(12.))
+                .py(px(10.))
+                .border_b_1()
+                .border_color(pl.line)
+                .text_size(fs())
+                .text_color(pl.err)
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child("Couldn’t load APIs. Check the connection and try again."),
+                )
+                .child(
+                    btn("apis-retry", Btn::Secondary, false, &pl)
+                        .child("Try again")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pages.apis = Load::Loading;
+                            this.load_page(View::Apis, cx);
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+            // Loading: grey bars in the first row only.
+            Load::Idle | Load::Loading => {
+                let bar = |w: f32, right: bool, bar: Length| cell(w, right).child(skel(bar));
+                h_flex()
+                    .h(px(33.))
+                    .border_b_1()
+                    .border_color(pl.line)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(220.))
+                            .px(px(12.))
+                            .child(skel(relative(0.7).into())),
+                    )
+                    .child(bar(96., false, relative(0.6).into()))
+                    .child(bar(124., false, relative(0.6).into()))
+                    .child(bar(96., true, px(24.).into()))
+                    .child(bar(128., true, px(48.).into()))
+                    .child(bar(108., true, px(40.).into()))
+                    .child(bar(96., true, px(40.).into()))
+                    .child(bar(124., false, relative(0.7).into()))
+                    .child(bar(160., false, relative(0.6).into()))
+                    .into_any_element()
+            }
         };
 
-        let page = v_flex()
+        // The header wraps on a narrow window, as on the web (#653): the title
+        // keeps its width and the actions move to the next line.
+        let actions =
+            h_flex()
+                .flex_wrap()
+                .gap(px(8.))
+                .min_w_0()
+                .child(div().w(px(260.)).max_w_full().child(
+                    Input::new(&p.api_search).h(px(28.)).prefix(icon(
+                        IconName::Search,
+                        14.,
+                        pl.mute,
+                    )),
+                ))
+                .child(
+                    btn("import-api", Btn::Secondary, false, &pl)
+                        .child("Import OpenAPI")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_import_api(window, cx);
+                        })),
+                )
+                .child(
+                    btn("new-api", Btn::Primary, false, &pl)
+                        .child(icon(IconName::Plus, 14., pl.on_accent))
+                        .child("New API")
+                        .on_click(cx.listener(|this, _, window, cx| this.open_new_api(window, cx))),
+                );
+        let head = h_flex()
+            .flex_wrap()
+            .items_end()
+            .gap(px(12.))
+            .mb(px(4.))
+            .child(
+                v_flex()
+                    .flex_auto()
+                    .min_w_0()
+                    .child(
+                        // The title-page token (design/typography.md): 20px, 600, line height 26px.
+                        div()
+                            .text_size(px(20.))
+                            .line_height(px(26.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("APIs"),
+                    )
+                    .child(div().text_sm().text_color(pl.mute).child(subtitle)),
+            )
+            .child(actions);
+
+        v_flex()
             .id("apis")
             .size_full()
             .px_10()
@@ -697,67 +761,54 @@ impl RequaraApp {
             .pb_10()
             .gap_4()
             .overflow_y_scrollbar()
+            .child(head)
             .child(
-                page_header("APIs", &subtitle, muted)
-                    .child(div().w(px(260.)).child(Input::new(&p.api_search)))
-                    .child(
-                        Button::new("import-api")
-                            .outline()
-                            .label("Import OpenAPI")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_import_api(window, cx);
-                            })),
-                    )
-                    .child(Button::new("new-api").primary().label("New API").on_click(
-                        cx.listener(|this, _, window, cx| {
-                            this.pages.new_api_open = true;
-                            this.pages.new_api_error = None;
-                            this.pages.new_api_template = false;
-                            this.pages
-                                .new_api_name
-                                .update(cx, |s, cx| s.set_value("", window, cx));
-                            this.pages
-                                .new_api_url
-                                .update(cx, |s, cx| s.set_value("", window, cx));
-                            this.pages
-                                .new_api_version
-                                .update(cx, |s, cx| s.set_value("v1.0.0", window, cx));
-                            cx.notify();
-                        }),
-                    )),
+                h_flex()
+                    .flex_wrap()
+                    .justify_between()
+                    .items_center()
+                    .gap(px(12.))
+                    .child(filters)
+                    .child(sorts),
             )
-            .child(h_flex().justify_between().child(filters).child(sorts))
-            .child(
-                v_flex()
-                    .rounded_lg()
-                    .border_1()
-                    .border_color(border)
-                    .overflow_hidden()
-                    .child(header)
-                    .child(body),
-            );
-        // The dialogs sit over the page while they're open.
-        let dialog = p.new_api_open.then(|| self.render_new_api(cx));
-        let import = p.import_api_open.then(|| self.render_import_api(cx));
-        div()
-            .relative()
-            .size_full()
-            .child(page)
-            .children(dialog)
-            .children(import)
+            .child(v_flex().child(header).child(body))
             .into_any_element()
     }
 
-    fn open_import_api(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.pages.import_api_open = true;
+    /// Opens the Create an API dialog, empty, with the web's default version.
+    pub(super) fn open_new_api(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let p = &mut self.pages;
+        p.new_api_error = None;
+        p.new_api_template = false;
+        for (input, value) in [
+            (p.new_api_name.clone(), ""),
+            (p.new_api_url.clone(), ""),
+            (p.new_api_version.clone(), "v1.0.0"),
+        ] {
+            input.update(cx, |s, cx| s.set_value(value, window, cx));
+        }
+        let name = self.pages.new_api_name.clone();
+        self.open_dialog(Dialog::NewApi, window, cx);
+        // The name field takes the typing, as the web's autoFocus.
+        name.update(cx, |s, cx| s.focus(window, cx));
+    }
+
+    /// Screenshot mode: a URL typed into the Import OpenAPI dialog.
+    #[cfg(feature = "screenshot")]
+    pub(super) fn shot_import_url(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pages.import_api_url.update(cx, |s, cx| {
+            s.set_value("https://api.acme.dev/openapi.yaml", window, cx)
+        });
+    }
+
+    pub(super) fn open_import_api(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.pages.import_api_file = None;
         self.pages.import_api_error = None;
         self.pages
             .import_api_url
             .update(cx, |s, cx| s.set_value("", window, cx));
-        cx.notify();
+        self.open_dialog(Dialog::ImportApi, window, cx);
     }
-
     /// Asks for an OpenAPI file in the system panel. Too large is refused here,
     /// with the web's message, before it is read.
     fn choose_import_api_file(&mut self, cx: &mut Context<Self>) {
@@ -809,121 +860,150 @@ impl RequaraApp {
         cx.notify();
     }
 
-    /// The web's Import OpenAPI dialog: a file or a URL, then Import.
-    fn render_import_api(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme();
-        let (border, bg, danger, muted) = (t.border, t.background, t.danger, t.muted_foreground);
-        let p = &self.pages;
-        let busy = p.import_api_busy;
+    /// The web's Import OpenAPI dialog: drop or choose a file, or give a URL, then Import.
+    pub(super) fn render_import_api(&self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let s = &self.pages;
+        let busy = s.import_api_busy;
+        let has_url = !s.import_api_url.read(cx).value().trim().is_empty();
+        let ready = !busy && (s.import_api_file.is_some() || has_url);
+        let (accent, soft) = (p.accent, p.accent_soft);
 
-        let file_row = match &p.import_api_file {
-            Some((name, _)) => h_flex()
-                .gap_2()
-                .justify_between()
-                .child(div().text_sm().font_family(MONO).child(name.clone()))
-                .child(
-                    Button::new("import-api-remove")
-                        .ghost()
-                        .small()
-                        .label("Remove")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.pages.import_api_file = None;
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
-            None => v_flex()
-                .gap_1()
-                .items_center()
-                .p_4()
-                .rounded_md()
-                .border_1()
-                .border_dashed()
-                .border_color(border)
+        // The web's Upload.Dragger (`.rq-dropzone`): click to choose, or drop a file on it.
+        let drop = v_flex()
+            .id("import-api-drop")
+            .flex_none()
+            .items_center()
+            .gap(px(6.))
+            .px(px(16.))
+            .py(px(22.))
+            .rounded(px(10.))
+            .border_1()
+            .border_dashed()
+            .border_color(p.line2)
+            .bg(p.raise)
+            .cursor_pointer()
+            .hover(move |d| d.border_color(accent).bg(soft))
+            .drag_over::<ExternalPaths>(move |d, _, _, _| d.border_color(accent).bg(soft))
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                if let Some(path) = paths.paths().first() {
+                    this.take_import_api_file(&path.clone(), cx);
+                }
+            }))
+            .on_click(cx.listener(|this, _, _, cx| this.choose_import_api_file(cx)))
+            .child(icon(IconName::Inbox, 14., p.mute))
+            .child(
+                div()
+                    .text_center()
+                    .text_color(p.text)
+                    .child("Drop an OpenAPI 3.x or Swagger 2.0 file"),
+            )
+            .child(
+                div()
+                    .text_center()
+                    .text_size(fs_sm())
+                    .text_color(p.mute)
+                    .child("YAML or JSON, up to 10 MB. Requara creates the collection and docs."),
+            );
+        // The chosen file, under the drop zone, with a way to take it off.
+        let file = s.import_api_file.as_ref().map(|(name, _)| {
+            h_flex()
+                .flex_none()
+                .gap(px(8.))
+                .px(px(8.))
+                .h(px(28.))
+                .rounded(px(6.))
+                .bg(p.raise)
+                .child(icon(IconName::File, 14., p.mute))
                 .child(
                     div()
-                        .text_sm()
-                        .child("Choose an OpenAPI 3.x or Swagger 2.0 file"),
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .text_color(p.text)
+                        .child(name.clone()),
                 )
                 .child(
-                    div().text_xs().text_color(muted).child(
-                        "YAML or JSON, up to 10 MB. Requara creates the collection and docs.",
-                    ),
+                    icon_btn("import-api-remove", IconName::Delete, 22., p).on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.pages.import_api_file = None;
+                            cx.notify();
+                        },
+                    )),
                 )
-                .child(
-                    Button::new("import-api-choose")
-                        .outline()
-                        .small()
-                        .label("Choose file…")
-                        .on_click(cx.listener(|this, _, _, cx| this.choose_import_api_file(cx))),
-                )
-                .into_any_element(),
-        };
-
-        let card = v_flex()
-            .w(px(520.))
-            .p_6()
-            .gap_4()
-            .rounded_lg()
-            .border_1()
-            .border_color(border)
-            .bg(bg)
+        });
+        // "or import from a URL", centred on a line (the web's plain Divider).
+        let rule = || div().flex_1().h(px(1.)).bg(p.line);
+        let divider = h_flex()
+            .flex_none()
+            .gap(px(12.))
+            .items_center()
+            .child(rule())
             .child(
                 div()
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Import OpenAPI"),
-            )
-            .child(file_row)
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
+                    .text_size(fs_sm())
+                    .text_color(p.text)
                     .child("or import from a URL"),
             )
-            .child(Input::new(&p.import_api_url))
-            .children(
-                p.import_api_error
-                    .clone()
-                    .map(|e| div().text_sm().text_color(danger).child(e)),
+            .child(rule());
+
+        dialog(520., p)
+            .max_h(px(560.))
+            .px(px(20.))
+            .py(px(18.))
+            .gap(px(16.))
+            .child(
+                dialog_title("Import OpenAPI", p)
+                    .flex_none()
+                    .child(self.close_button(p, cx)),
+            )
+            .when_some(s.import_api_error.clone(), |d, e| {
+                d.child(error_alert(e, p))
+            })
+            .child(drop)
+            .children(file)
+            .child(divider)
+            .child(
+                // A chosen file is sent in place of the URL, so the URL waits.
+                div().flex_none().font_family(MONO).child(
+                    Input::new(&s.import_api_url)
+                        .h(px(28.))
+                        .disabled(s.import_api_file.is_some() || busy),
+                ),
             )
             .child(
                 h_flex()
+                    .flex_none()
                     .justify_end()
-                    .gap_2()
+                    .gap(px(8.))
+                    .mt(px(4.))
                     .child(
-                        Button::new("import-api-cancel")
-                            .outline()
-                            .label("Cancel")
-                            // Once sent, the import finishes and opens its API; it can't be cancelled.
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.pages.import_api_open = false;
-                                this.pages.import_api_file = None;
-                                this.pages.import_api_error = None;
-                                cx.notify();
-                            })),
+                        // Once sent, the import finishes and opens its API; it can't be cancelled.
+                        if busy {
+                            btn("import-api-cancel", Btn::Secondary, false, p)
+                                .opacity(DISABLED)
+                                .cursor_default()
+                        } else {
+                            btn("import-api-cancel", Btn::Secondary, false, p)
+                                .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx)))
+                        }
+                        .child("Cancel"),
                     )
                     .child(
-                        Button::new("import-api-go")
-                            .primary()
-                            .label("Import")
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, _, cx| this.submit_import_api(cx))),
+                        if ready {
+                            btn("import-api-go", Btn::Primary, false, p)
+                                .on_click(cx.listener(|this, _, _, cx| this.submit_import_api(cx)))
+                        } else {
+                            btn_primary_disabled("import-api-go", p.popover, p)
+                        }
+                        .child(if busy {
+                            "Importing…"
+                        } else {
+                            "Import"
+                        }),
                     ),
-            );
-
-        div()
-            .absolute()
-            .inset_0()
-            .bg(hsla(0., 0., 0., 0.4))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(card)
+            )
             .into_any_element()
     }
-
     /// Imports the chosen file, or else the URL, as the web's import dialog does,
     /// then opens the new API in Design.
     fn submit_import_api(&mut self, cx: &mut Context<Self>) {
@@ -954,7 +1034,7 @@ impl RequaraApp {
                 this.pages.import_api_busy = false;
                 match r {
                     Ok(done) => {
-                        this.pages.import_api_open = false;
+                        this.close_dialog(cx);
                         this.pages.import_api_file = None;
                         // The list reloads when it's opened next.
                         this.pages.apis = Load::Idle;
@@ -972,102 +1052,95 @@ impl RequaraApp {
     }
 
     /// The web's Create an API dialog: name, base URL, version, and where to start.
-    fn render_new_api(&self, cx: &mut Context<Self>) -> AnyElement {
-        let t = cx.theme();
-        let (border, bg, danger) = (t.border, t.background, t.danger);
-        let p = &self.pages;
-        let busy = p.new_api_busy;
-        let template = p.new_api_template;
-
-        let start = |id: &'static str, label: &'static str, value: bool| {
-            let b = Button::new(id).label(label).small();
-            let b = if template == value {
-                b.primary()
-            } else {
-                b.outline()
-            };
-            b.on_click(cx.listener(move |this, _, _, cx| {
-                this.pages.new_api_template = value;
-                cx.notify();
-            }))
+    pub(super) fn render_new_api(&self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let s = &self.pages;
+        let busy = s.new_api_busy;
+        let template = s.new_api_template;
+        let error = s.new_api_error.clone();
+        // A missing name or a bad URL shows under its field, as the web form does;
+        // anything else (the server's answer) above the buttons.
+        let field_error = |for_field: &str| {
+            error
+                .clone()
+                .filter(|e| e == for_field)
+                .map(|e| div().text_size(fs_sm()).text_color(p.err).child(e))
         };
-
-        let field = |label: &'static str, input: &Entity<InputState>| {
+        let other_error = error
+            .clone()
+            .filter(|e| e != NAME_REQUIRED && e != URL_INVALID)
+            .map(|e| error_alert(e, p));
+        let field = |label: &'static str, input: &Entity<InputState>, mono: bool| {
             v_flex()
-                .gap_1()
-                .child(div().text_sm().child(label))
-                .child(Input::new(input))
+                .flex_none()
+                .gap(px(6.))
+                .child(field_label(label, p))
+                .child(
+                    div()
+                        .when(mono, |d| d.font_family(MONO))
+                        .child(Input::new(input).h(px(28.)).disabled(busy)),
+                )
+        };
+        let start = |id: &'static str, label: &'static str, value: bool| {
+            seg_radio(id, label, template == value, p).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.pages.new_api_template = value;
+                    cx.notify();
+                },
+            ))
         };
 
-        let card = v_flex()
-            .w(px(520.))
-            .p_6()
-            .gap_4()
-            .rounded_lg()
-            .border_1()
-            .border_color(border)
-            .bg(bg)
+        dialog(520., p)
+            .max_h(px(600.))
+            .px(px(20.))
+            .py(px(18.))
+            .gap(px(16.))
             .child(
-                div()
-                    .text_size(px(15.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Create an API"),
+                dialog_title("Create an API", p)
+                    .flex_none()
+                    .child(self.close_button(p, cx)),
             )
-            .child(field("Name", &p.new_api_name))
-            .child(field("Base URL", &p.new_api_url))
-            .child(field("Version", &p.new_api_version))
+            .child(field("Name", &s.new_api_name, false).children(field_error(NAME_REQUIRED)))
+            .child(field("Base URL", &s.new_api_url, true).children(field_error(URL_INVALID)))
+            .child(field("Version", &s.new_api_version, true))
             .child(
                 v_flex()
-                    .gap_1()
-                    .child(div().text_sm().child("Start from"))
+                    .flex_none()
+                    .gap(px(6.))
+                    .child(field_label("Start from", p))
                     .child(
-                        h_flex()
-                            .gap_2()
+                        seg_group(p)
+                            .gap(px(2.))
                             .child(start("new-api-blank", "Blank", false))
                             .child(start("new-api-template", "REST resource template", true)),
                     ),
             )
-            .children(
-                p.new_api_error
-                    .clone()
-                    .map(|e| div().text_sm().text_color(danger).child(e)),
-            )
+            .children(other_error)
             .child(
                 h_flex()
+                    .flex_none()
                     .justify_end()
-                    .gap_2()
+                    .gap(px(8.))
+                    .mt(px(4.))
                     .child(
-                        Button::new("new-api-cancel")
-                            .outline()
-                            .label("Cancel")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.pages.new_api_open = false;
-                                cx.notify();
-                            })),
+                        btn("new-api-cancel", Btn::Secondary, false, p)
+                            .child("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
                     )
                     .child(
-                        Button::new("new-api-create")
-                            .primary()
-                            .label("Create API")
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, _, cx| this.submit_new_api(cx))),
+                        if busy {
+                            btn_primary_disabled("new-api-create", p.popover, p)
+                        } else {
+                            btn("new-api-create", Btn::Primary, false, p)
+                                .on_click(cx.listener(|this, _, _, cx| this.submit_new_api(cx)))
+                        }
+                        .child("Create API"),
                     ),
-            );
-
-        div()
-            .absolute()
-            .inset_0()
-            .bg(hsla(0., 0., 0., 0.4))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(card)
+            )
             .into_any_element()
     }
-
     /// Validates the dialog the way the web's form does, then creates the API and
     /// opens it in Design.
-    fn submit_new_api(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn submit_new_api(&mut self, cx: &mut Context<Self>) {
         if self.pages.new_api_busy {
             return;
         }
@@ -1082,12 +1155,12 @@ impl RequaraApp {
             .to_string();
         let template = self.pages.new_api_template;
         if name.is_empty() {
-            self.pages.new_api_error = Some("Give it a name".into());
+            self.pages.new_api_error = Some(NAME_REQUIRED.into());
             cx.notify();
             return;
         }
         if !base.is_empty() && !is_full_url(&base) {
-            self.pages.new_api_error = Some("Enter a full URL".into());
+            self.pages.new_api_error = Some(URL_INVALID.into());
             cx.notify();
             return;
         }
@@ -1101,7 +1174,7 @@ impl RequaraApp {
                 this.pages.new_api_busy = false;
                 match r {
                     Ok(id) => {
-                        this.pages.new_api_open = false;
+                        this.close_dialog(cx);
                         // The list reloads when it's opened next.
                         this.pages.apis = Load::Idle;
                         this.open_view(View::Design, cx);
@@ -3148,6 +3221,62 @@ const VAR_COL: f32 = 200.;
 const CELL_INSET: f32 = 1.;
 
 /// Title and subtitle on the left; add the page's buttons with `.child()`.
+/// The Create an API form's own messages, shown under their field (the web's
+/// form rules).
+const NAME_REQUIRED: &str = "Give it a name";
+const URL_INVALID: &str = "Enter a full URL";
+
+/// The APIs table with no rows: the web's "No APIs here yet", or no match for
+/// the search.
+fn apis_empty(q: &str, p: &Pal) -> Div {
+    let state = v_flex()
+        .items_center()
+        .gap(px(4.))
+        .px(px(16.))
+        .py(px(32.))
+        .border_b_1()
+        .border_color(p.line)
+        .text_size(fs())
+        .text_color(p.mute);
+    if q.is_empty() {
+        state
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(p.text)
+                    .child("No APIs here yet"),
+            )
+            .child("Create one, or import an OpenAPI file to start.")
+    } else {
+        state.child(format!("No APIs match “{q}”"))
+    }
+}
+
+/// An error note in a dialog, like the web's `<Alert type="error" showIcon>`:
+/// the error tint, its edge, a 15 px mark and the message.
+fn error_alert(text: String, p: &Pal) -> Div {
+    let dark = std::ptr::eq(tok(), &tokens::DARK);
+    h_flex()
+        .flex_none()
+        .items_start()
+        .gap(px(10.))
+        .px(px(12.))
+        .py(px(10.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(tokens::err_edge(dark))
+        .bg(tokens::err_soft(dark))
+        .text_size(fs())
+        .text_color(p.text)
+        .child(
+            div()
+                .flex_none()
+                .mt(px(1.))
+                .child(icon(IconName::CircleX, 15., p.err)),
+        )
+        .child(div().flex_1().min_w_0().child(text))
+}
+
 fn page_header(title: &str, subtitle: &str, muted: Hsla) -> Div {
     h_flex().items_end().gap_3().child(
         v_flex()
@@ -3174,7 +3303,7 @@ fn page_header(title: &str, subtitle: &str, muted: Hsla) -> Div {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{frame, open};
-    use super::super::{Load, View};
+    use super::super::{Dialog, Load, View};
     use crate::api::Variable;
     use gpui_kit::{self as gpui, TestAppContext};
 
@@ -3186,6 +3315,70 @@ mod tests {
             kind: "default".into(),
             enabled: true,
             has_value: true,
+        }
+    }
+
+    #[gpui::test]
+    fn new_api_opens_its_dialog_empty_and_a_missing_name_is_named(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.view = View::Apis;
+                app.pages.new_api_error = Some("old".into());
+                app.open_new_api(window, cx);
+                assert!(app.dialog == Some(Dialog::NewApi));
+                assert!(app.pages.new_api_error.is_none());
+                assert_eq!(app.pages.new_api_version.read(cx).value(), "v1.0.0");
+                // Create with no name: the web form's message, and nothing sent.
+                app.submit_new_api(cx);
+                assert_eq!(
+                    app.pages.new_api_error.as_deref(),
+                    Some(super::NAME_REQUIRED)
+                );
+                assert!(!app.pages.new_api_busy);
+            })
+        });
+        frame(&mut cx);
+        app.update(&mut cx, |app, cx| {
+            app.close_dialog(cx);
+            assert!(app.dialog.is_none());
+        });
+    }
+
+    #[gpui::test]
+    fn a_sent_import_keeps_its_dialog_open(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.view = View::Apis;
+                app.open_import_api(window, cx);
+                assert!(app.dialog == Some(Dialog::ImportApi));
+                app.pages.import_api_busy = true;
+                app.close_dialog(cx);
+                assert!(app.dialog == Some(Dialog::ImportApi));
+                app.pages.import_api_busy = false;
+                app.close_dialog(cx);
+                assert!(app.dialog.is_none());
+            })
+        });
+    }
+
+    #[gpui::test]
+    fn the_apis_table_draws_its_loading_error_and_empty_states(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        for state in [
+            Load::Loading,
+            Load::Failed("offline".into()),
+            Load::Ready(
+                serde_json::from_value(serde_json::json!({"items": [], "counts": {}})).unwrap(),
+            ),
+        ] {
+            app.update(&mut cx, |app, cx| {
+                app.view = View::Apis;
+                app.pages.apis = state;
+                cx.notify();
+            });
+            frame(&mut cx);
         }
     }
 

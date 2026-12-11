@@ -400,7 +400,9 @@ impl RequaraApp {
             | Dialog::Return
             | Dialog::NewMock
             | Dialog::MockSettings(_)
-            | Dialog::DeleteMock(_) => {}
+            | Dialog::DeleteMock(_)
+            | Dialog::NewApi
+            | Dialog::ImportApi => {}
             Dialog::Preferences => {}
         }
         self.dialog = Some(d);
@@ -408,6 +410,11 @@ impl RequaraApp {
     }
 
     pub(super) fn close_dialog(&mut self, cx: &mut Context<Self>) {
+        // A sent import or create finishes and opens its API; it can't be cancelled.
+        if matches!(self.dialog, Some(Dialog::NewApi | Dialog::ImportApi)) && self.pages.api_busy()
+        {
+            return;
+        }
         self.pages.mock_form = None;
         self.pages.mock_error = None;
         // An update being installed keeps its dialog until it is done.
@@ -474,6 +481,8 @@ impl RequaraApp {
                 Dialog::Return => (140., self.render_return(&p, window, cx)),
                 Dialog::NewMock | Dialog::MockSettings(_) => (90., self.render_mock_form(&p, cx)),
                 Dialog::DeleteMock(id) => (70., self.render_mock_delete(&id, &p, cx)),
+                Dialog::NewApi => (90., self.render_new_api(&p, cx)),
+                Dialog::ImportApi => (90., self.render_import_api(&p, cx)),
             }
         };
         // Every dialog dims per theme, as the web's ui.css: black at 55% dark, 25% light.

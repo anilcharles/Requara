@@ -434,6 +434,10 @@ enum Dialog {
     MockSettings(String),
     /// Mocks › delete a mock server.
     DeleteMock(String),
+    /// APIs › New API: the Create an API dialog (`pages.rs`).
+    NewApi,
+    /// APIs › Import OpenAPI.
+    ImportApi,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -5923,6 +5927,18 @@ impl Render for RequaraApp {
                     }
                 }
                 "new" => self.menu = Some(Menu::NewItem),
+                // The APIs page dialogs (#485): empty, the Create an API one
+                // with its name left out and sent, and Import OpenAPI with a URL.
+                "new-api" => self.open_new_api(window, cx),
+                "new-api-error" => {
+                    self.open_new_api(window, cx);
+                    self.submit_new_api(cx);
+                }
+                "import-api" => self.open_import_api(window, cx),
+                "import-api-url" => {
+                    self.open_import_api(window, cx);
+                    self.shot_import_url(window, cx);
+                }
                 d if d.starts_with("local-menu:") || d.starts_with("local-name:") => {
                     self.shot_local(d, window, cx)
                 }
