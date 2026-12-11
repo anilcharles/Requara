@@ -1913,7 +1913,29 @@ impl RequaraApp {
             }
             (_, Load::Failed(e), _) => note(e.clone(), t.danger).into_any_element(),
             _ if envs.is_empty() && self.envs.ready().is_some() => {
-                note("No environments yet. Create one above.", muted).into_any_element()
+                // The web's EnvironmentPane with no environments: a card with the
+                // empty state, and a line that says where to add one.
+                v_flex()
+                    .items_center()
+                    .gap_1()
+                    .py_10()
+                    .px_6()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(border)
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("No environments yet"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child("Use New environment to add one."),
+                    )
+                    .into_any_element()
             }
             _ => note("Loading variables…", muted).into_any_element(),
         };
