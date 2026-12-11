@@ -367,10 +367,11 @@ impl RequaraApp {
         p: &Pal,
         cx: &mut Context<Self>,
     ) -> Div {
+        let dark = cx.theme().is_dark();
         let mut list = v_flex().w_full().gap(px(10.));
         for (i, prov) in providers.iter().enumerate() {
             let handle = focus_at(self, 3 + i, cx);
-            let (color, text) = signin::mark(&prov.product, &prov.name);
+            let (color, ink, text) = signin::mark_colors(dark, &prov.product, &prov.name);
             let line2 = signin::via(prov);
             let small = text.chars().count() > 2;
             let mark = div()
@@ -383,7 +384,7 @@ impl RequaraApp {
                 .items_center()
                 .justify_center()
                 .bg(Hsla::from(rgb(color)))
-                .text_color(white())
+                .text_color(Hsla::from(rgb(ink)))
                 .text_size(px(if small { 9. } else { 11. }))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(text);

@@ -106,6 +106,19 @@ pub fn mark(product: &str, name: &str) -> (u32, String) {
     }
 }
 
+/// The mark's fill and initials colours in a theme. Decided by the planner
+/// (#539): GitHub's mark is #24292F in light, and in dark it is #F0F6FC with
+/// dark initials, because #24292F on the dark row is 1.14:1. Every other
+/// mark is the same in both themes, with white initials.
+pub fn mark_colors(dark: bool, product: &str, name: &str) -> (u32, u32, String) {
+    let (fill, text) = mark(product, name);
+    if dark && product == "github" {
+        (0xF0F6FC, 0x24292F, text)
+    } else {
+        (fill, 0xFFFFFF, text)
+    }
+}
+
 /// The second line under an option's name ("Keycloak · OpenID Connect"), as
 /// the web's `via()`. Empty when the name already says which provider it is.
 pub fn via(p: &Provider) -> String {
@@ -224,6 +237,22 @@ mod tests {
         assert_eq!(mark("cognito", "AWS"), (0xDD344C, "AWS".into()));
         assert_eq!(mark("", "acme sso"), (0x3D8BFF, "A".into()));
         assert_eq!(mark("", ""), (0x3D8BFF, "?".into()));
+    }
+
+    #[test]
+    fn github_is_light_in_dark_and_the_rest_do_not_change() {
+        assert_eq!(
+            mark_colors(true, "github", "GitHub"),
+            (0xF0F6FC, 0x24292F, "GH".into())
+        );
+        assert_eq!(
+            mark_colors(false, "github", "GitHub"),
+            (0x24292F, 0xFFFFFF, "GH".into())
+        );
+        assert_eq!(
+            mark_colors(true, "google", "Google"),
+            (0x4285F4, 0xFFFFFF, "G".into())
+        );
     }
 
     #[test]
