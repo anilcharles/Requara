@@ -1067,21 +1067,40 @@ pub const TONE_BG: f32 = 0.14;
 /// Response status like the web's `StatusTag`: a 7px dot and the status in its
 /// colour, weight 500, tabular digits, no box.
 pub fn status_label(status: i64, text: &str, p: &Pal) -> Div {
+    status_label_in(status, text, p, false)
+}
+
+/// The response head's status, as the web's `.rq-resp-meta > .rq-status > .rq-status-text`
+/// (`width: 0; min-width: 0; flex: 1 1 0`): the text has no size of its own, so it fills
+/// whatever room its status box gets and is cut with an ellipsis when that runs out.
+pub fn status_label_fill(status: i64, text: &str, p: &Pal) -> Div {
+    status_label_in(status, text, p, true)
+}
+
+fn status_label_in(status: i64, text: &str, p: &Pal, fill: bool) -> Div {
     let color = status_color(status, p);
+    let label = if status == 0 {
+        "Error".to_string()
+    } else {
+        format!("{status} {text}").trim().to_string()
+    };
     // The text gives way with an ellipsis when the room is short (the full text is
     // in the response's tooltip); the dot never does.
     h_flex()
+        .when(fill, |d| d.w_full())
         .min_w_0()
         .gap(px(6.))
         .font_weight(FontWeight::MEDIUM)
         .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
         .text_color(color)
         .child(div().flex_none().size(px(7.)).rounded_full().bg(color))
-        .child(div().min_w_0().truncate().child(if status == 0 {
-            "Error".to_string()
-        } else {
-            format!("{status} {text}").trim().to_string()
-        }))
+        .child(
+            div()
+                .min_w_0()
+                .when(fill, |d| d.w(px(0.)).flex_grow(1.).flex_basis(px(0.)))
+                .truncate()
+                .child(label),
+        )
 }
 
 /// A 14px checkbox like the browser's native one in the design (Main.dc.html:

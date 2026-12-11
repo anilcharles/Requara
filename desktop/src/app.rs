@@ -451,10 +451,9 @@ struct KvRow {
     enabled: bool,
 }
 
-/// The response status is at least this wide and at most STATUS_MAX_W; a longer
-/// text is cut with an ellipsis, as the web does ("500 Inte…" at 1180 px).
+/// The response status box is at least this wide. Above that it takes the spare room
+/// (no maximum), and its text is cut with an ellipsis only when the tabs need the room.
 const STATUS_MIN_W: f32 = 72.;
-const STATUS_MAX_W: f32 = 80.;
 
 /// A response from a local send or from the organization's server.
 struct Resp {
@@ -5443,25 +5442,23 @@ impl RequaraApp {
                 h_flex()
                     .gap(px(8.))
                     .items_center()
-                    .flex_1()
+                    .flex_grow(1.)
+                    .flex_shrink_0()
                     .whitespace_nowrap()
                     .text_size(px(12.5))
                     .child(
                         div()
                             .id("resp-status")
-                            // As the web's .rq-status: the status takes the spare room
-                            // (never less than STATUS_MIN_W) and cuts its text.
-                            .flex_1()
+                            // As the web's .rq-status: it takes the spare room (never less
+                            // than STATUS_MIN_W) and is clipped, so its text can't paint
+                            // over the tabs.
+                            .flex_grow(1.)
+                            .flex_shrink(1.)
                             .min_w(px(STATUS_MIN_W))
-                            .max_w(px(STATUS_MAX_W))
-                            // Clipped to its width, so a long text can't paint over the tabs.
                             .overflow_hidden()
                             .child(
-                                status_label(r.status, &r.status_text, &p)
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .flex_shrink(1.)
-                                    .min_w_0()
-                                    .max_w_full(),
+                                status_label_fill(r.status, &r.status_text, &p)
+                                    .font_weight(FontWeight::SEMIBOLD),
                             )
                             .tooltip({
                                 let full =
@@ -5584,7 +5581,8 @@ impl RequaraApp {
         // The strip fades over its right 24 px while tabs are cut off there (#597's fade).
         let strip = div()
             .relative()
-            // The tabs give up room first (and scroll); the meta takes the rest.
+            // The tabs give up room first (and scroll); the meta keeps its parts.
+            .flex_grow(0.)
             .flex_shrink(1.)
             .min_w_0()
             .child(tab_pills)
@@ -5600,7 +5598,14 @@ impl RequaraApp {
             .min_w_0()
             .items_center()
             .child(strip)
-            .child(h_flex().flex_1().justify_end().pl(px(8.)).child(meta));
+            .child(
+                h_flex()
+                    .flex_grow(1.)
+                    .flex_shrink_0()
+                    .justify_end()
+                    .pl(px(8.))
+                    .child(meta),
+            );
 
         let empty = |text: &str| {
             div()
