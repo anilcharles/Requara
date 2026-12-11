@@ -110,7 +110,7 @@ func responseCookies(resp *http.Response) []Cookie {
 		x := Cookie{Domain: strings.TrimPrefix(d, "."), Path: p, Name: c.Name, Value: c.Value, Secure: c.Secure, HTTPOnly: c.HttpOnly}
 		switch {
 		case c.MaxAge < 0:
-			t := time.Unix(0, 0)
+			t := time.Unix(0, 0).UTC()
 			x.Expires = &t // delete
 		case c.MaxAge > 0:
 			t := time.Now().Add(time.Duration(c.MaxAge) * time.Second)
