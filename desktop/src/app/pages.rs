@@ -2,7 +2,7 @@
 //! Environments and Mock servers.
 
 use super::*;
-use crate::api::{ApiList, HistoryItem, Mock, MockCall, Variable, is_conflict};
+use crate::api::{ApiList, Client, HistoryItem, Mock, MockCall, Variable, is_conflict};
 use crate::time;
 use crate::varpatch::{VarEdit, VariablesPatch, variables_patch};
 
@@ -42,6 +42,21 @@ pub(super) struct Pages {
     api_filter: &'static str,
     api_sort: Sort,
     api_search: Entity<InputState>,
+    // The New API dialog, as the web's Create an API modal.
+    new_api_open: bool,
+    new_api_name: Entity<InputState>,
+    new_api_url: Entity<InputState>,
+    new_api_version: Entity<InputState>,
+    new_api_template: bool,
+    new_api_error: Option<String>,
+    new_api_busy: bool,
+    // The Import OpenAPI dialog, as the web's import modal: a file or a URL.
+    import_api_open: bool,
+    import_api_url: Entity<InputState>,
+    /// The chosen file: its name and its bytes.
+    import_api_file: Option<(String, Vec<u8>)>,
+    import_api_error: Option<String>,
+    import_api_busy: bool,
 
     // History
     history: Load<Vec<HistoryItem>>,
@@ -83,6 +98,18 @@ impl Pages {
             api_filter: "all",
             api_sort: Sort::Updated,
             api_search: text_input("Search APIs", "", subs, window, cx),
+            new_api_open: false,
+            new_api_name: text_input("Ledger API", "", subs, window, cx),
+            new_api_url: text_input("https://api.acme.dev/ledger", "", subs, window, cx),
+            new_api_version: text_input("v1.0.0", "v1.0.0", subs, window, cx),
+            new_api_template: false,
+            new_api_error: None,
+            new_api_busy: false,
+            import_api_open: false,
+            import_api_url: text_input("https://example.com/openapi.yaml", "", subs, window, cx),
+            import_api_file: None,
+            import_api_error: None,
+            import_api_busy: false,
             history: Load::Idle,
             history_search: text_input("Filter by URL or status", "", subs, window, cx),
             history_open: None,
@@ -187,6 +214,14 @@ fn edits(rows: &[VarRow], cx: &App) -> Vec<VarEdit> {
 
 /// What saving would send: only what differs from `vars`, the list the rows
 /// were loaded from. Two rows with the same name are an error.
+/// Whether text is a full http or https URL, as the web's url rule asks.
+fn is_full_url(text: &str) -> bool {
+    ["http://", "https://"].iter().any(|scheme| {
+        text.strip_prefix(scheme)
+            .is_some_and(|rest| !rest.is_empty() && !rest.contains(char::is_whitespace))
+    })
+}
+
 fn patch(vars: &[Variable], rows: &[VarRow], cx: &App) -> Result<VariablesPatch, String> {
     variables_patch(vars, &edits(rows, cx))
 }
@@ -316,55 +351,71 @@ impl RequaraApp {
             _ => (String::new(), Default::default()),
         };
 
-        let filters = h_flex().gap_1().children(
-            [
-                ("all", "All"),
-                ("published", "Published"),
-                ("draft", "Draft"),
-                ("deprecated", "Deprecated"),
-            ]
-            .map(|(value, label)| {
-                let text = match counts.get(value) {
-                    Some(n) => format!("{label}  {n}"),
-                    None => label.to_string(),
-                };
-                let b = Button::new(SharedString::from(format!("f-{value}")))
-                    .small()
-                    .label(text)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.pages.api_filter = value;
-                        cx.notify();
-                    }));
-                if p.api_filter == value {
-                    b.outline()
-                } else {
-                    b.ghost()
-                }
-            }),
-        );
-        let sorts = h_flex()
-            .gap_1()
-            .child(div().text_sm().text_color(muted).child("Sort by"))
+        // One joined group, like the web's Segmented control.
+        let filters = h_flex()
+            .p_0p5()
+            .gap_0p5()
+            .rounded_md()
+            .border_1()
+            .border_color(border)
             .children(
                 [
-                    (Sort::Updated, "Last updated"),
-                    (Sort::Name, "Name"),
-                    (Sort::Traffic, "Traffic"),
+                    ("all", "All"),
+                    ("published", "Published"),
+                    ("draft", "Draft"),
+                    ("deprecated", "Deprecated"),
                 ]
-                .map(|(sort, label)| {
-                    let b = Button::new(SharedString::from(format!("s-{label}")))
+                .map(|(value, label)| {
+                    let text = match counts.get(value) {
+                        Some(n) => format!("{label}  {n}"),
+                        None => label.to_string(),
+                    };
+                    let b = Button::new(SharedString::from(format!("f-{value}")))
                         .small()
-                        .label(label)
+                        .label(text)
                         .on_click(cx.listener(move |this, _, _, cx| {
-                            this.pages.api_sort = sort;
+                            this.pages.api_filter = value;
                             cx.notify();
                         }));
-                    if p.api_sort == sort {
+                    if p.api_filter == value {
                         b.outline()
                     } else {
                         b.ghost()
                     }
                 }),
+            );
+        let sorts = h_flex()
+            .gap_2()
+            .items_center()
+            .child(div().text_sm().text_color(muted).child("Sort by"))
+            .child(
+                h_flex()
+                    .p_0p5()
+                    .gap_0p5()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(border)
+                    .children(
+                        [
+                            (Sort::Updated, "Last updated"),
+                            (Sort::Name, "Name"),
+                            (Sort::Traffic, "Traffic"),
+                        ]
+                        .map(|(sort, label)| {
+                            let b = Button::new(SharedString::from(format!("s-{label}")))
+                                .small()
+                                .label(label)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.pages.api_sort = sort;
+                                    cx.notify();
+                                }));
+                            if p.api_sort == sort {
+                                b.outline()
+                            } else {
+                                b.ghost()
+                            }
+                        }),
+                    ),
             );
 
         let head = |label: &'static str, w: f32, right: bool| {
@@ -389,7 +440,7 @@ impl RequaraApp {
             .child(head("p95 latency", 108., true))
             .child(head("Error rate", 96., true))
             .child(head("Owner", 124., false))
-            .child(head("Updated", 140., false));
+            .child(head("Updated", 160., false));
 
         let body: AnyElement = match &p.apis {
             Load::Ready(list) => {
@@ -447,7 +498,8 @@ impl RequaraApp {
                             }
                             h_flex()
                                 .id(SharedString::from(format!("api-{}", a.id)))
-                                .min_h(px(64.))
+                                // One line when the API has no description, two when it has one.
+                                .min_h(px(if a.description.is_empty() { 33. } else { 64. }))
                                 .py_2()
                                 .border_t_1()
                                 .border_color(border)
@@ -459,10 +511,14 @@ impl RequaraApp {
                                         .px_3()
                                         .overflow_hidden()
                                         .child(
+                                            // The label goes to its own line when it
+                                            // doesn't fit, like the web's wrapping text.
                                             h_flex()
-                                                .gap_2()
+                                                .flex_wrap()
+                                                .gap_x_2()
                                                 .child(
                                                     div()
+                                                        .flex_shrink_0()
                                                         .font_weight(FontWeight::MEDIUM)
                                                         .child(a.name.clone()),
                                                 )
@@ -471,6 +527,9 @@ impl RequaraApp {
                                                     |d| {
                                                         d.child(
                                                             div()
+                                                                .min_w_0()
+                                                                .flex_shrink_1()
+                                                                .truncate()
                                                                 .text_xs()
                                                                 .text_color(rgb(tok().warn))
                                                                 .child("unpublished changes"),
@@ -534,7 +593,7 @@ impl RequaraApp {
                                 )
                                 .child(
                                     div()
-                                        .w(px(140.))
+                                        .w(px(160.))
                                         .flex_none()
                                         .px_3()
                                         .text_sm()
@@ -553,7 +612,7 @@ impl RequaraApp {
             other => status(other, "Loading APIs…", muted, t.danger).into_any_element(),
         };
 
-        v_flex()
+        let page = v_flex()
             .id("apis")
             .size_full()
             .px_10()
@@ -563,7 +622,32 @@ impl RequaraApp {
             .overflow_y_scrollbar()
             .child(
                 page_header("APIs", &subtitle, muted)
-                    .child(div().w(px(260.)).child(Input::new(&p.api_search))),
+                    .child(div().w(px(260.)).child(Input::new(&p.api_search)))
+                    .child(
+                        Button::new("import-api")
+                            .outline()
+                            .label("Import OpenAPI")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.open_import_api(window, cx);
+                            })),
+                    )
+                    .child(Button::new("new-api").primary().label("New API").on_click(
+                        cx.listener(|this, _, window, cx| {
+                            this.pages.new_api_open = true;
+                            this.pages.new_api_error = None;
+                            this.pages.new_api_template = false;
+                            this.pages
+                                .new_api_name
+                                .update(cx, |s, cx| s.set_value("", window, cx));
+                            this.pages
+                                .new_api_url
+                                .update(cx, |s, cx| s.set_value("", window, cx));
+                            this.pages
+                                .new_api_version
+                                .update(cx, |s, cx| s.set_value("v1.0.0", window, cx));
+                            cx.notify();
+                        }),
+                    )),
             )
             .child(h_flex().justify_between().child(filters).child(sorts))
             .child(
@@ -574,8 +658,411 @@ impl RequaraApp {
                     .overflow_hidden()
                     .child(header)
                     .child(body),
-            )
+            );
+        // The dialogs sit over the page while they're open.
+        let dialog = p.new_api_open.then(|| self.render_new_api(cx));
+        let import = p.import_api_open.then(|| self.render_import_api(cx));
+        div()
+            .relative()
+            .size_full()
+            .child(page)
+            .children(dialog)
+            .children(import)
             .into_any_element()
+    }
+
+    fn open_import_api(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.pages.import_api_open = true;
+        self.pages.import_api_file = None;
+        self.pages.import_api_error = None;
+        self.pages
+            .import_api_url
+            .update(cx, |s, cx| s.set_value("", window, cx));
+        cx.notify();
+    }
+
+    /// Asks for an OpenAPI file in the system panel. Too large is refused here,
+    /// with the web's message, before it is read.
+    fn choose_import_api_file(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some("Import".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = rx.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |this, cx| this.take_import_api_file(&path, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn take_import_api_file(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        let p = &mut self.pages;
+        p.import_api_error = None;
+        let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        if size > crate::api::MAX_IMPORT_FILE {
+            p.import_api_file = None;
+            p.import_api_error = Some(crate::api::IMPORT_TOO_LARGE.into());
+        } else {
+            let name = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            match std::fs::read(path) {
+                Ok(data) => {
+                    // It can grow between the size check and the read, so the bytes are checked too.
+                    if data.len() as u64 > crate::api::MAX_IMPORT_FILE {
+                        p.import_api_file = None;
+                        p.import_api_error = Some(crate::api::IMPORT_TOO_LARGE.into());
+                    } else {
+                        // A chosen file is sent in place of the URL.
+                        p.import_api_file = Some((name, data));
+                    }
+                }
+                Err(e) => {
+                    p.import_api_file = None;
+                    p.import_api_error = Some(format!("Couldn't read the file: {e}"));
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// The web's Import OpenAPI dialog: a file or a URL, then Import.
+    fn render_import_api(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let (border, bg, danger, muted) = (t.border, t.background, t.danger, t.muted_foreground);
+        let p = &self.pages;
+        let busy = p.import_api_busy;
+
+        let file_row = match &p.import_api_file {
+            Some((name, _)) => h_flex()
+                .gap_2()
+                .justify_between()
+                .child(div().text_sm().font_family(MONO).child(name.clone()))
+                .child(
+                    Button::new("import-api-remove")
+                        .ghost()
+                        .small()
+                        .label("Remove")
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.pages.import_api_file = None;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+            None => v_flex()
+                .gap_1()
+                .items_center()
+                .p_4()
+                .rounded_md()
+                .border_1()
+                .border_dashed()
+                .border_color(border)
+                .child(
+                    div()
+                        .text_sm()
+                        .child("Choose an OpenAPI 3.x or Swagger 2.0 file"),
+                )
+                .child(
+                    div().text_xs().text_color(muted).child(
+                        "YAML or JSON, up to 10 MB. Requara creates the collection and docs.",
+                    ),
+                )
+                .child(
+                    Button::new("import-api-choose")
+                        .outline()
+                        .small()
+                        .label("Choose file…")
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_import_api_file(cx))),
+                )
+                .into_any_element(),
+        };
+
+        let card = v_flex()
+            .w(px(520.))
+            .p_6()
+            .gap_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Import OpenAPI"),
+            )
+            .child(file_row)
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child("or import from a URL"),
+            )
+            .child(Input::new(&p.import_api_url))
+            .children(
+                p.import_api_error
+                    .clone()
+                    .map(|e| div().text_sm().text_color(danger).child(e)),
+            )
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("import-api-cancel")
+                            .outline()
+                            .label("Cancel")
+                            // Once sent, the import finishes and opens its API; it can't be cancelled.
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.pages.import_api_open = false;
+                                this.pages.import_api_file = None;
+                                this.pages.import_api_error = None;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("import-api-go")
+                            .primary()
+                            .label("Import")
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.submit_import_api(cx))),
+                    ),
+            );
+
+        div()
+            .absolute()
+            .inset_0()
+            .bg(hsla(0., 0., 0., 0.4))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(card)
+            .into_any_element()
+    }
+
+    /// Imports the chosen file, or else the URL, as the web's import dialog does,
+    /// then opens the new API in Design.
+    fn submit_import_api(&mut self, cx: &mut Context<Self>) {
+        if self.pages.import_api_busy {
+            return;
+        }
+        let file = self.pages.import_api_file.clone();
+        let url = self
+            .pages
+            .import_api_url
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        if file.is_none() && url.is_empty() {
+            return;
+        }
+        self.pages.import_api_error = None;
+        self.pages.import_api_busy = true;
+        cx.notify();
+        self.fetch_then(
+            cx,
+            move |c| match file {
+                Some((name, data)) => c.import_api_file(&name, &data),
+                None => c.import_api_url(&url),
+            },
+            |this, r, cx| {
+                this.pages.import_api_busy = false;
+                match r {
+                    Ok(done) => {
+                        this.pages.import_api_open = false;
+                        this.pages.import_api_file = None;
+                        // The list reloads when it's opened next.
+                        this.pages.apis = Load::Idle;
+                        this.set_toast(format!(
+                            "Imported {} with {} endpoints",
+                            done.name, done.operations
+                        ));
+                        this.open_view(View::Design, cx);
+                        this.open_design(done.id, None, cx);
+                    }
+                    Err(e) => this.pages.import_api_error = Some(e),
+                }
+            },
+        );
+    }
+
+    /// The web's Create an API dialog: name, base URL, version, and where to start.
+    fn render_new_api(&self, cx: &mut Context<Self>) -> AnyElement {
+        let t = cx.theme();
+        let (border, bg, danger) = (t.border, t.background, t.danger);
+        let p = &self.pages;
+        let busy = p.new_api_busy;
+        let template = p.new_api_template;
+
+        let start = |id: &'static str, label: &'static str, value: bool| {
+            let b = Button::new(id).label(label).small();
+            let b = if template == value {
+                b.primary()
+            } else {
+                b.outline()
+            };
+            b.on_click(cx.listener(move |this, _, _, cx| {
+                this.pages.new_api_template = value;
+                cx.notify();
+            }))
+        };
+
+        let field = |label: &'static str, input: &Entity<InputState>| {
+            v_flex()
+                .gap_1()
+                .child(div().text_sm().child(label))
+                .child(Input::new(input))
+        };
+
+        let card = v_flex()
+            .w(px(520.))
+            .p_6()
+            .gap_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Create an API"),
+            )
+            .child(field("Name", &p.new_api_name))
+            .child(field("Base URL", &p.new_api_url))
+            .child(field("Version", &p.new_api_version))
+            .child(
+                v_flex()
+                    .gap_1()
+                    .child(div().text_sm().child("Start from"))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(start("new-api-blank", "Blank", false))
+                            .child(start("new-api-template", "REST resource template", true)),
+                    ),
+            )
+            .children(
+                p.new_api_error
+                    .clone()
+                    .map(|e| div().text_sm().text_color(danger).child(e)),
+            )
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("new-api-cancel")
+                            .outline()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.pages.new_api_open = false;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("new-api-create")
+                            .primary()
+                            .label("Create API")
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, _, cx| this.submit_new_api(cx))),
+                    ),
+            );
+
+        div()
+            .absolute()
+            .inset_0()
+            .bg(hsla(0., 0., 0., 0.4))
+            .flex()
+            .items_center()
+            .justify_center()
+            .child(card)
+            .into_any_element()
+    }
+
+    /// Validates the dialog the way the web's form does, then creates the API and
+    /// opens it in Design.
+    fn submit_new_api(&mut self, cx: &mut Context<Self>) {
+        if self.pages.new_api_busy {
+            return;
+        }
+        let name = self.pages.new_api_name.read(cx).value().trim().to_string();
+        let base = self.pages.new_api_url.read(cx).value().trim().to_string();
+        let version = self
+            .pages
+            .new_api_version
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        let template = self.pages.new_api_template;
+        if name.is_empty() {
+            self.pages.new_api_error = Some("Give it a name".into());
+            cx.notify();
+            return;
+        }
+        if !base.is_empty() && !is_full_url(&base) {
+            self.pages.new_api_error = Some("Enter a full URL".into());
+            cx.notify();
+            return;
+        }
+        self.pages.new_api_error = None;
+        self.pages.new_api_busy = true;
+        cx.notify();
+        self.fetch_then(
+            cx,
+            move |c| c.create_api(&name, &base, &version, template),
+            |this, r, cx| {
+                this.pages.new_api_busy = false;
+                match r {
+                    Ok(id) => {
+                        this.pages.new_api_open = false;
+                        // The list reloads when it's opened next.
+                        this.pages.apis = Load::Idle;
+                        this.open_view(View::Design, cx);
+                        this.open_design(id, None, cx);
+                    }
+                    Err(e) => this.pages.new_api_error = Some(e),
+                }
+            },
+        );
+    }
+
+    /// `fetch`, but the callback also gets the context, so it can change the view.
+    fn fetch_then<T: Send + 'static>(
+        &mut self,
+        cx: &mut Context<Self>,
+        work: impl FnOnce(&Client) -> anyhow::Result<T> + Send + 'static,
+        done: impl FnOnce(&mut Self, Result<T, String>, &mut Context<Self>) + 'static,
+    ) {
+        let Some(client) = self.client.clone() else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move { work(&client) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Err(e) if crate::api::is_unauthorized(&e) => {
+                        this.signed_out(Some(format!("{e}")), cx)
+                    }
+                    Err(e) => done(this, Err(format!("{e:#}")), cx),
+                    Ok(v) => done(this, Ok(v), cx),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     // ----- History -----

@@ -66,7 +66,8 @@ actions!(
         OpenSettings,
         Quit,
         WsMenuNext,
-        WsMenuPrev
+        WsMenuPrev,
+        CancelSend
     ]
 );
 
@@ -189,6 +190,7 @@ pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new(key("cmd-s", "ctrl-s"), SaveRequest, None),
         KeyBinding::new(key("cmd-enter", "ctrl-enter"), SendRequest, None),
+        KeyBinding::new(key("cmd-.", "ctrl-."), CancelSend, None),
         // ⌥⌘C, as in the web app.
         KeyBinding::new(key("cmd-alt-c", "ctrl-alt-c"), ToggleConsole, None),
         KeyBinding::new(key("cmd-k", "ctrl-k"), OpenSearch, None),
@@ -202,6 +204,19 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(key("cmd-,", "ctrl-,"), OpenSettings, None),
         KeyBinding::new(key("cmd-q", "ctrl-q"), Quit, None),
     ]);
+}
+
+/// The meta line after Cancel (design/interaction.md section 6): "Cancelled after 3.2 s.",
+/// the time to one decimal, rounded down like the web.
+pub fn cancelled_text(took: std::time::Duration) -> String {
+    let tenths = took.as_millis() / 100;
+    format!("Cancelled after {}.{} s.", tenths / 10, tenths % 10)
+}
+
+/// Whether a send started as `sent` is still the one awaited: no later send or
+/// cancel has moved the request on, and it has no answer yet.
+fn is_current_send(current: u64, sent: u64, loading: bool) -> bool {
+    current == sent && loading
 }
 
 /// Something loaded or sent in the background.
@@ -519,6 +534,18 @@ struct Editor {
     settings: serde_json::Map<String, serde_json::Value>,
     timeout: Entity<InputState>,
     result: Load<Resp>,
+    /// The answer before the send in flight: Cancel brings it back.
+    previous: Load<Resp>,
+    /// Counts each send; an answer from an earlier send (or one cancelled) is dropped.
+    send_seq: u64,
+    /// When the send in flight started, for "Cancelled after N s.".
+    sent_at: Option<std::time::Instant>,
+    /// Set by Cancel until the next send: the time it took to cancel.
+    cancelled_after: Option<std::time::Duration>,
+    /// The Send slot while it is Cancel: Esc cancels when it has the focus.
+    cancel_focus: FocusHandle,
+    /// Closes the connection of the send in flight.
+    abort: Option<local::Abort>,
     resp_tab: RespTab,
     saving: bool,
     notice: Option<String>,
@@ -775,6 +802,12 @@ impl Editor {
             timeout: text_input("30000", &timeout_text, s, window, cx),
             settings,
             result: Load::Idle,
+            previous: Load::Idle,
+            send_seq: 0,
+            sent_at: None,
+            cancelled_after: None,
+            cancel_focus: cx.focus_handle(),
+            abort: None,
             resp_tab: RespTab::Body,
             saving: false,
             notice: None,
@@ -1624,15 +1657,39 @@ impl RequaraApp {
             match var("REQUARA_SHOT_OPEN") {
                 // Send once the team request has loaded (see render).
                 Some(id) => self.shot_send = Some(id),
-                // With REQUARA_SHOT_URL the send waits until the URL is set (shot_apply_editor).
-                None if var("REQUARA_SHOT_URL").is_none() => self.send_active(cx),
-                None => {}
+                // Sent from render (with a window, for REQUARA_SHOT_URL).
+                None => self.shot_send = self.editors.get(self.active).map(|e| e.id.clone()),
             }
         }
     }
 
     fn editor(&self) -> Option<&Editor> {
         self.editors.get(self.active)
+    }
+
+    /// Screenshot send of the active request. REQUARA_SHOT_URL=<url> sends to that
+    /// URL instead (e.g. a local slow server); REQUARA_SHOT_CANCEL_AFTER=<secs>
+    /// cancels it after that long, through the same cancel the Send slot uses.
+    #[cfg(feature = "screenshot")]
+    fn shot_send_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(url) = std::env::var("REQUARA_SHOT_URL").ok()
+            && let Some(input) = self.editor().map(|e| e.url.clone())
+        {
+            input.update(cx, |s, cx| s.set_value(url, window, cx));
+        }
+        self.send_active(cx);
+        if let Some(secs) = std::env::var("REQUARA_SHOT_CANCEL_AFTER")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+        {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_secs(secs))
+                    .await;
+                let _ = this.update(cx, |this, cx| this.cancel_active(cx));
+            })
+            .detach();
+        }
     }
 
     // ----- opening, saving, sending -----
@@ -1753,7 +1810,13 @@ impl RequaraApp {
         let doc = e.to_doc(cx);
         let sent = doc.clone();
         let id = e.id.clone();
-        e.result = Load::Loading;
+        e.previous = std::mem::replace(&mut e.result, Load::Loading);
+        e.send_seq += 1;
+        let seq = e.send_seq;
+        e.sent_at = Some(std::time::Instant::now());
+        e.cancelled_after = None;
+        let abort = local::Abort::default();
+        e.abort = Some(abort.clone());
         self.menu = None;
         match e.origin {
             Origin::Local => {
@@ -1783,14 +1846,19 @@ impl RequaraApp {
                 cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_executor()
-                        .spawn(async move { local::send(&filled) })
+                        .spawn(async move { local::send_cancellable(&filled, &abort) })
                         .await;
                     let _ = this.update(cx, |this, cx| {
+                        // Cancelled (or superseded) sends write nothing: no history, no console.
+                        if !this.send_awaited(&id, seq) {
+                            return;
+                        }
                         let result = result.map_err(|err| format!("{err:#}"));
                         if signed_out {
                             this.remember_send(&sent, &env_name, &result, &secrets);
                         }
                         if let Some(e) = this.editors.iter_mut().find(|e| e.id == id) {
+                            e.sent_at = None;
                             e.result = match result {
                                 Ok(r) => Load::Ready(r.into()),
                                 Err(err) => Load::Failed(err),
@@ -1812,9 +1880,13 @@ impl RequaraApp {
                     .unwrap_or_default();
                 self.fetch(
                     cx,
-                    move |c| c.send(&doc, env.as_deref()),
+                    move |c| c.send_cancellable(&doc, env.as_deref(), &abort),
                     move |this, r| {
+                        if !this.send_awaited(&id, seq) {
+                            return;
+                        }
                         if let Some(e) = this.editors.iter_mut().find(|e| e.id == id) {
+                            e.sent_at = None;
                             e.result = match r {
                                 Ok(s) => Load::Ready(s.into()),
                                 Err(err) => Load::Failed(err),
@@ -1826,6 +1898,33 @@ impl RequaraApp {
             }
         }
         cx.notify();
+    }
+
+    /// Cancel (the Send slot, Esc on it, ⌘. or Ctrl+.): the answer is dropped and
+    /// the request's earlier answer, if any, comes back. The HTTP request itself
+    /// keeps running until #684 aborts it.
+    fn cancel_active(&mut self, cx: &mut Context<Self>) {
+        let Some(e) = self.editors.get_mut(self.active) else {
+            return;
+        };
+        if !e.result.is_loading() {
+            return;
+        }
+        if let Some(abort) = e.abort.take() {
+            abort.cancel();
+        }
+        e.cancelled_after = Some(e.sent_at.map(|t| t.elapsed()).unwrap_or_default());
+        e.sent_at = None;
+        e.send_seq += 1;
+        e.result = std::mem::replace(&mut e.previous, Load::Idle);
+        cx.notify();
+    }
+
+    /// Whether the send `seq` of the request `id` is still waiting for its answer.
+    fn send_awaited(&self, id: &str, seq: u64) -> bool {
+        self.editors
+            .iter()
+            .any(|e| e.id == id && is_current_send(e.send_seq, seq, e.result.is_loading()))
     }
 
     /// ⌘Q: local edits are saved (as closing their tab does); each team tab
@@ -4562,6 +4661,7 @@ impl RequaraApp {
                 .into_any_element()
         };
         let sending = e.result.is_loading();
+        let cancel_focus = e.cancel_focus.clone();
         // Send: #3D8BFF at rest, padding 8px 18px, radius 8, white label (ruling).
         let white: Hsla = rgb(0xFFFFFF).into();
         let send = h_flex()
@@ -4578,8 +4678,21 @@ impl RequaraApp {
             .text_color(white)
             .font_weight(FontWeight::BOLD)
             .child(icon(IconName::Send, 14., white))
-            .child(if sending { "Sending…" } else { "Send" })
-            .on_click(cx.listener(|this, _, _, cx| this.send_active(cx)));
+            .track_focus(&cancel_focus)
+            .child(if sending { "Cancel" } else { "Send" })
+            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                // Esc cancels only while Cancel itself has the focus.
+                if sending && e.keystroke.key == "escape" {
+                    this.cancel_active(cx);
+                }
+            }))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if sending {
+                    this.cancel_active(cx);
+                } else {
+                    this.send_active(cx);
+                }
+            }));
         let field = h_flex()
             .flex_1()
             .min_w_0()
@@ -5064,7 +5177,11 @@ impl RequaraApp {
             .is_some_and(|e| !e.post.read(cx).value().trim().is_empty());
 
         let p = pal(cx);
-        let meta: AnyElement = match &state {
+        let cancelled = self
+            .editor()
+            .and_then(|e| e.cancelled_after)
+            .filter(|_| !state.is_loading());
+        let status_meta: AnyElement = match &state {
             Load::Loading => div().text_color(p.dim).child("Sending…").into_any_element(),
             Load::Ready(r) => {
                 let body = r.body.clone();
@@ -5135,6 +5252,15 @@ impl RequaraApp {
                     .into_any_element()
             }
             _ => div().into_any_element(),
+        };
+        // After Cancel the meta reads the time to cancel, in the dim colour (no error styling).
+        let meta: AnyElement = match cancelled {
+            Some(took) => div()
+                .text_size(px(12.5))
+                .text_color(p.dim)
+                .child(cancelled_text(took))
+                .into_any_element(),
+            None => status_meta,
         };
 
         // As the web's .rq-resp-head: the meta stays on the tab row and keeps its
@@ -5741,7 +5867,7 @@ impl Render for RequaraApp {
         #[cfg(feature = "screenshot")]
         if self.shot_send.is_some() && self.editor().map(|e| &e.id) == self.shot_send.as_ref() {
             self.shot_send = None;
-            self.send_active(cx);
+            self.shot_send_now(window, cx);
         }
         if std::mem::take(&mut self.reload_org) {
             self.load_organization(cx);
@@ -5871,6 +5997,11 @@ impl Render for RequaraApp {
             .on_action(cx.listener(|this, _: &SendRequest, _, cx| {
                 if this.view == View::Requests {
                     this.send_active(cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CancelSend, _, cx| {
+                if this.view == View::Requests {
+                    this.cancel_active(cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &ToggleConsole, _, cx| {
@@ -6125,7 +6256,37 @@ fn json_line(line: &str, key: Hsla, string: Hsla, number: Hsla, punct: Hsla) -> 
 /// (see `settings::config_dir` and `auth::entry`).
 #[cfg(test)]
 mod tests {
-    use super::{Load, Origin, RequaraApp, ThemePref, View, apply_theme, bind_keys, load_fonts};
+    use super::{
+        Load, Origin, RequaraApp, ThemePref, View, apply_theme, bind_keys, cancelled_text,
+        is_current_send, load_fonts,
+    };
+
+    #[test]
+    fn the_cancelled_line_gives_the_time_to_cancel_rounded_down() {
+        use std::time::Duration;
+        assert_eq!(
+            cancelled_text(Duration::from_millis(400)),
+            "Cancelled after 0.4 s."
+        );
+        assert_eq!(
+            cancelled_text(Duration::from_millis(2000)),
+            "Cancelled after 2.0 s."
+        );
+        assert_eq!(
+            cancelled_text(Duration::from_millis(3249)),
+            "Cancelled after 3.2 s."
+        );
+        assert_eq!(cancelled_text(Duration::ZERO), "Cancelled after 0.0 s.");
+    }
+
+    #[test]
+    fn an_answer_is_shown_only_for_the_send_still_awaited() {
+        // The awaited send, still loading: shown.
+        assert!(is_current_send(3, 3, true));
+        // Cancelled (the sequence moved on) or the answer already in: dropped.
+        assert!(!is_current_send(4, 3, true));
+        assert!(!is_current_send(3, 3, false));
+    }
 
     #[test]
     fn the_sign_in_state_line_says_where_sign_in_stands() {

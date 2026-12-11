@@ -1,6 +1,6 @@
 [package]
 name = "requara-desktop"
-version = "0.1.6-beta.3"
+version = "0.1.6"
 edition = "2024"
 description = "Requara desktop: the enterprise client for Requara servers, built with GPUI"
 publish = false
@@ -15,6 +15,7 @@ anyhow = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
 keyring = "4"
 dirs = "7"
@@ -23,6 +24,7 @@ rand = "0.9"
 sha2 = "0.10"
 md-5 = "0.10"
 base64 = "0.22"
+futures = "0.3"
 url = "2"
 jiff = "1"
 image = { version = "0.25", optional = true, default-features = false, features = ["png"] }

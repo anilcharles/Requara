@@ -1,5 +1,58 @@
 # Changelog
 
+## [0.1.6](https://github.com/anilcharles/Requara/compare/server-v0.1.6-beta.3...server-v0.1.6) (2026-12-10)
+
+
+### Bug Fixes
+
+* **web:** a signed-out send says when the engine is starting and what went wrong if it can't load ([#723](https://github.com/anilcharles/Requara/issues/723)) ([45be7b0](https://github.com/anilcharles/Requara/commit/45be7b036805aa34eeeb2600b2367933ecb576b5))
+* **web:** admin tables fit narrow panes; Last used hides below 900 px on tokens ([#724](https://github.com/anilcharles/Requara/issues/724)) ([454ecff](https://github.com/anilcharles/Requara/commit/454ecff2a36dc5be3ebe59d85a09d6e902101223))
+* **web:** History subtitle says which secrets are redacted ([#729](https://github.com/anilcharles/Requara/issues/729)) ([220da7c](https://github.com/anilcharles/Requara/commit/220da7caacae74082c3199d02c19fba64c021117))
+* **web:** request settings and response header, one branch ([#717](https://github.com/anilcharles/Requara/issues/717)) ([8ae80bd](https://github.com/anilcharles/Requara/commit/8ae80bd9c63c199878eba45d20d573ea5f7257ec))
+* **web:** signed-out /signin keeps the theme the visitor chose ([#728](https://github.com/anilcharles/Requara/issues/728)) ([884b2e5](https://github.com/anilcharles/Requara/commit/884b2e5df2a2e54bce8fd9841cba41b793776beb)), closes [#727](https://github.com/anilcharles/Requara/issues/727)
+
+## [0.1.6-beta.3](https://github.com/anilcharles/Requara/compare/server-v0.1.6-beta.2...server-v0.1.6-beta.3) (2026-12-10)
+
+
+### Features
+
+* **dev:** add a Fieldline Logistics Keycloak realm for local sign-in ([#629](https://github.com/anilcharles/Requara/issues/629)) ([7c9e871](https://github.com/anilcharles/Requara/commit/7c9e8712236238c419534a1db8f23ea83eb77da9))
+* **web:** after Cancel, the response pane says "Cancelled after N s." ([#630](https://github.com/anilcharles/Requara/issues/630)) ([a6acb73](https://github.com/anilcharles/Requara/commit/a6acb73bf8e43e0fb6d77027c76cac0e53dea7a0)), closes [#473](https://github.com/anilcharles/Requara/issues/473)
+* **web:** open in desktop app from the account menu and sign-in page ([#678](https://github.com/anilcharles/Requara/issues/678)) ([4343bad](https://github.com/anilcharles/Requara/commit/4343bad13f9eceb4e1769215bcf6c2c2b93d2948))
+
+
+### Bug Fixes
+
+* **brand:** the logo dot is the accent blue [#3](https://github.com/anilcharles/Requara/issues/3)D8BFF, not indigo ([#713](https://github.com/anilcharles/Requara/issues/713)) ([82118a7](https://github.com/anilcharles/Requara/commit/82118a75c90b3762ca8508173b5b916bde7b61ff))
+* **server:** a worktree's server reads its own OpenBao secret id, not the main checkout's ([#715](https://github.com/anilcharles/Requara/issues/715)) ([2fea422](https://github.com/anilcharles/Requara/commit/2fea422dea8bfa3d007224d25ff7d17dd9343ec4))
+* **web:** --rq-text-muted and --rq-dim take the color.md palette values ([#679](https://github.com/anilcharles/Requara/issues/679)) ([17af74c](https://github.com/anilcharles/Requara/commit/17af74cf719b1e8fd1cd83864508be016356c3ba)), closes [#674](https://github.com/anilcharles/Requara/issues/674)
+* **web:** 2xx status text uses --rq-ok-text, the dot keeps --rq-ok ([#692](https://github.com/anilcharles/Requara/issues/692)) ([f4380d9](https://github.com/anilcharles/Requara/commit/f4380d98f862341597c95e79a0ea5b1b6ea95eab)), closes [#672](https://github.com/anilcharles/Requara/issues/672)
+* **web:** Admin Users name and email fit on one line, and the user drawer tables don't overprint ([#696](https://github.com/anilcharles/Requara/issues/696)) ([3a96743](https://github.com/anilcharles/Requara/commit/3a96743f147316c5d7761f2e226508581fd68ca2))
+* **web:** API key dialog offers the environments and History scopes ([#621](https://github.com/anilcharles/Requara/issues/621)) ([52401fb](https://github.com/anilcharles/Requara/commit/52401fb72258c539ee72ea795880b97f61862779)), closes [#511](https://github.com/anilcharles/Requara/issues/511)
+* **web:** APIs table fits 1440 and hides its least useful columns in narrow panes ([#664](https://github.com/anilcharles/Requara/issues/664)) ([aea3baf](https://github.com/anilcharles/Requara/commit/aea3baf10b8097424c447b1f1debbba3afc45e2a))
+* **web:** closing a drawer returns focus to the element that opened it ([#670](https://github.com/anilcharles/Requara/issues/670)) ([186ff69](https://github.com/anilcharles/Requara/commit/186ff69daa8107ba0e9ba188432c7a7dda0924b1)), closes [#627](https://github.com/anilcharles/Requara/issues/627)
+* **web:** draw the logo ring with stroke 5, as the brand SVG does ([#636](https://github.com/anilcharles/Requara/issues/636)) ([14ed114](https://github.com/anilcharles/Requara/commit/14ed114d368486267310ce4670fe0fdb58fc640a)), closes [#496](https://github.com/anilcharles/Requara/issues/496)
+* **web:** History: a failed send reads Failed; table cells use the 18 px body line ([#693](https://github.com/anilcharles/Requara/issues/693)) ([96ac3cd](https://github.com/anilcharles/Requara/commit/96ac3cd4335fa0c4c7e46ba28f8bc0a8e61e0e71))
+* **web:** Install it downloads requara-cli for this computer ([#645](https://github.com/anilcharles/Requara/issues/645)) ([d6e89fc](https://github.com/anilcharles/Requara/commit/d6e89fcabcf23371cde2f6e65e2a5b41d82d9ac0))
+* **web:** keep the Account id and its copy icon on one line in the user drawer ([#634](https://github.com/anilcharles/Requara/issues/634)) ([5cfa4e0](https://github.com/anilcharles/Requara/commit/5cfa4e00c5c1cac35ec6f2add142e9e31d058c59)), closes [#527](https://github.com/anilcharles/Requara/issues/527)
+* **web:** kit affix input and InputNumber get the approved field style ([#688](https://github.com/anilcharles/Requara/issues/688)) ([734219b](https://github.com/anilcharles/Requara/commit/734219b9d58a8a35c196ff54058f809fedd51c41))
+* **web:** kit fields pass aria and clamp through; Select trigger is aria-invalid on error ([#697](https://github.com/anilcharles/Requara/issues/697)) ([3dfc056](https://github.com/anilcharles/Requara/commit/3dfc05605bcf0784e1c92c2dbb9054c6b6e2e341))
+* **web:** kit fields, tokens and menu shadow to design/system.md ([#622](https://github.com/anilcharles/Requara/issues/622)) ([9b59297](https://github.com/anilcharles/Requara/commit/9b59297b4b8395a5974fe5b5c47004f730eafc43)), closes [#574](https://github.com/anilcharles/Requara/issues/574) [#575](https://github.com/anilcharles/Requara/issues/575) [#576](https://github.com/anilcharles/Requara/issues/576) [#577](https://github.com/anilcharles/Requara/issues/577) [#579](https://github.com/anilcharles/Requara/issues/579)
+* **web:** kit links use the 2 px --rq-focus ring instead of the browser's red one ([#666](https://github.com/anilcharles/Requara/issues/666)) ([539cae0](https://github.com/anilcharles/Requara/commit/539cae077c1798acbdd25fce2c2e36bf73b73449)), closes [#633](https://github.com/anilcharles/Requara/issues/633)
+* **web:** kit table row and header heights match the design ([#665](https://github.com/anilcharles/Requara/issues/665)) ([6c52f8c](https://github.com/anilcharles/Requara/commit/6c52f8c17abff32bf081466838b165282547b5db))
+* **web:** light-theme green tag text is AA on its tint ([#676](https://github.com/anilcharles/Requara/issues/676)) ([5e8d4ee](https://github.com/anilcharles/Requara/commit/5e8d4ee7843295cfb6776183477953d30c2a4b64)), closes [#620](https://github.com/anilcharles/Requara/issues/620)
+* **web:** lock the request Settings switches for viewers ([#628](https://github.com/anilcharles/Requara/issues/628)) ([18cbfdd](https://github.com/anilcharles/Requara/commit/18cbfdd54ef08ab4e481cea37d5852268769bbac)), closes [#548](https://github.com/anilcharles/Requara/issues/548)
+* **web:** make Settings the last request tab so it shows as selected ([#619](https://github.com/anilcharles/Requara/issues/619)) ([4906d48](https://github.com/anilcharles/Requara/commit/4906d48c5d218c15e83ddf11c96ee8d8323ec8d4)), closes [#426](https://github.com/anilcharles/Requara/issues/426)
+* **web:** Method, StatusTag and kit Select/affix Input to spec ([#648](https://github.com/anilcharles/Requara/issues/648)) ([af6b35f](https://github.com/anilcharles/Requara/commit/af6b35fa8ea0815e080077eff0d82bd06ee250d4)), closes [#508](https://github.com/anilcharles/Requara/issues/508)
+* **web:** mock dialog API error says what to do; latency explains itself ([#675](https://github.com/anilcharles/Requara/issues/675)) ([8a0ddb6](https://github.com/anilcharles/Requara/commit/8a0ddb68310c1cadd7b9b354d70e9ae303b1459b))
+* **web:** Monitors table keeps its layout's minimum width and scrolls sideways below it ([#694](https://github.com/anilcharles/Requara/issues/694)) ([9f71d42](https://github.com/anilcharles/Requara/commit/9f71d42588667baf39beb4785445a262fa98d2f7))
+* **web:** name the code font JetBrains Mono and list it once ([#646](https://github.com/anilcharles/Requara/issues/646)) ([12aa66f](https://github.com/anilcharles/Requara/commit/12aa66f0ff020f809fa8f7272e221471dc233a69))
+* **web:** one status colour rule: every 4xx amber, 3xx dim ([#673](https://github.com/anilcharles/Requara/issues/673)) ([1e16270](https://github.com/anilcharles/Requara/commit/1e162702ce62e24120d07abde6eead1de0bc280d)), closes [#513](https://github.com/anilcharles/Requara/issues/513)
+* **web:** page titles use the title-page token (20/26, 600, -0.4) ([#714](https://github.com/anilcharles/Requara/issues/714)) ([f6f2f38](https://github.com/anilcharles/Requara/commit/f6f2f38477c4cdc42f5dafc45aabe850bdae71a2))
+* **web:** selected tab pill gets a 1px control-line ring in both themes ([#650](https://github.com/anilcharles/Requara/issues/650)) ([0bbdc83](https://github.com/anilcharles/Requara/commit/0bbdc8383f41d4485143dc4e9b389396f1d5fd9d)), closes [#498](https://github.com/anilcharles/Requara/issues/498)
+* **web:** size kit table columns to content and keep rows on one line ([#596](https://github.com/anilcharles/Requara/issues/596)) ([834758c](https://github.com/anilcharles/Requara/commit/834758c8acc16b036ba248b8a8ff31fcf1132f7f))
+* **web:** the mock dialog's API error names the missing thing, not its placeholder ([#700](https://github.com/anilcharles/Requara/issues/700)) ([2680a52](https://github.com/anilcharles/Requara/commit/2680a525a14597d721f68f12949f6229c4549861)), closes [#578](https://github.com/anilcharles/Requara/issues/578)
+
 ## [0.1.6-beta.2](https://github.com/anilcharles/Requara/compare/server-v0.1.6-beta.1...server-v0.1.6-beta.2) (2026-12-09)
 
 

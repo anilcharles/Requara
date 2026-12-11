@@ -3,9 +3,6 @@
   "include-component-in-tag": true,
   "bump-minor-pre-major": true,
   "bump-patch-for-minor-pre-major": true,
-  "versioning": "prerelease",
-  "prerelease-type": "beta",
-  "prerelease": true,
   "packages": {
     "server": {
       "component": "server",

@@ -26,7 +26,7 @@ import {
   type ReactNode,
   useId,
 } from "react";
-import { Button as KitButton, Menu as KitMenu, Tabs as KitTabs, Tooltip as KitTooltip, type MenuItem } from "./index";
+import { Button as KitButton, CutText, Menu as KitMenu, Tabs as KitTabs, Tooltip as KitTooltip, type MenuItem } from "./index";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const px = (v: number | string | undefined) => (typeof v === "number" ? `${v}px` : v);
@@ -281,6 +281,9 @@ function Link({ style, children, className, ...rest }: { [k: string]: any }) {
   );
 }
 export const Typography = { Text, Title, Paragraph, Link };
+
+// The spec token `title-page` (design/typography.md): 20 / 26, 600, tracking -0.4. Pages opt in with it.
+export const titlePage: CSSProperties = { fontSize: 20, lineHeight: "26px", fontWeight: 600, letterSpacing: -0.4 };
 
 // ===== Layout =====
 
@@ -605,11 +608,11 @@ const TAG: Record<string, string> = {
 };
 // #620: green tags draw their text in --rq-ok-text (AA on the tint in light); the tint stays --rq-ok.
 const TAG_TEXT: Record<string, string> = { green: "var(--rq-ok-text)", success: "var(--rq-ok-text)", lime: "var(--rq-ok-text)" };
-export function Tag({ color, children, style, title }: { [k: string]: any }) {
+export function Tag({ color, children, style, title, "aria-label": ariaLabel }: { [k: string]: any }) {
   const c = color ? (TAG[color] ?? color) : "";
   const text = color ? (TAG_TEXT[color] ?? c) : "";
   return (
-    <span className="rq-tag" title={title} style={c ? { color: text, background: `color-mix(in srgb, ${c} 13%, transparent)`, ...style } : style}>
+    <span className="rq-tag" title={title} aria-label={ariaLabel} style={c ? { color: text, background: `color-mix(in srgb, ${c} 13%, transparent)`, ...style } : style}>
       {children}
     </span>
   );
@@ -994,11 +997,14 @@ export const DatePicker = {
 
 // ===== Table =====
 
-export type ColumnType<T> = { title?: ReactNode; dataIndex?: string | string[]; key?: string; width?: number | string; render?: (v: any, r: T, i: number) => ReactNode | { children: ReactNode; props: { colSpan?: number } }; align?: "left" | "right" | "center"; onCell?: (r: T) => any; ellipsis?: boolean; /** Floor for a column without a set width, so it never collapses past readable. */ minWidth?: number; /** Full text shown on hover; ellipsis cells default to their string value. */ tooltip?: (r: T) => string | undefined };
+export type ColumnType<T> = { title?: ReactNode; dataIndex?: string | string[]; key?: string; width?: number | string; render?: (v: any, r: T, i: number) => ReactNode | { children: ReactNode; props: { colSpan?: number } }; align?: "left" | "right" | "center"; onCell?: (r: T) => any; ellipsis?: boolean; /** Floor for a column without a set width, so it never collapses past readable. */ minWidth?: number; /** Full text shown on hover; ellipsis cells default to their string value. */ tooltip?: (r: T) => string | undefined; /** Stays at the right edge while the table scrolls sideways (#594). */ pin?: "right"; /** Hidden in windows narrower than 1100 px (#594); its value stays reachable in the row. */ hideNarrow?: boolean; /** Hidden below 900 px (#594); its value stays reachable in the expanded row. */ hideBelow900?: boolean };
 export type ColumnsType<T> = ColumnType<T>[];
 type TableProps<T> = { columns?: ColumnsType<T>; dataSource?: readonly T[] | T[]; rowKey?: string | ((r: T) => string); loading?: boolean; locale?: { emptyText?: ReactNode }; onRow?: (r: T) => any; pagination?: false | { pageSize?: number; hideOnSinglePage?: boolean }; size?: string; showHeader?: boolean; /** Opt-in fixed layout: columns keep their set widths whatever the data. */ fixed?: boolean; expandable?: { expandedRowRender: (r: T) => ReactNode; rowExpandable?: (r: T) => boolean }; style?: CSSProperties };
 // size: "md" is the spec table (design/system.md 5.5: 32 px header and rows). "small" is 36 px rows;
 // anything else, including Ant's old "middle", keeps the 44 px rows.
+// Column classes for the pinned action column and the narrow-window hide (#594).
+const colClass = (c: { pin?: "right"; hideNarrow?: boolean; hideBelow900?: boolean }) => cx(c.pin === "right" && "rq-col-pin-right", c.hideNarrow && "rq-col-narrow-hide", c.hideBelow900 && "rq-col-hide-900") || undefined;
+
 export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", loading, locale, onRow, pagination, size, showHeader = true, fixed, expandable, style }: TableProps<T>) {
   const cols = columns;
   const pageSize = pagination === false ? Infinity : (pagination?.pageSize ?? 10);
@@ -1010,18 +1016,48 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
     if (page > pages) setPage(1);
   }, [page, pages]);
   const shown = pageSize === Infinity ? rows : rows.slice((page - 1) * pageSize, page * pageSize);
+  // A fixed table scrolls inside its box: the box takes keyboard focus, and it fades its right edge while more columns sit past it (#594).
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [moreRight, setMoreRight] = useState(false);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!fixed || !el) return;
+    const check = () => setMoreRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+    check();
+    el.addEventListener("scroll", check, { passive: true });
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => {
+      el.removeEventListener("scroll", check);
+      ro.disconnect();
+    };
+  }, [fixed, rows.length, cols.length]);
   const keyOf = (r: any, i: number) => String(typeof rowKey === "function" ? rowKey(r) : (r?.[rowKey as string] ?? i));
   const get = (r: any, di?: string | string[]) => (di === undefined ? undefined : Array.isArray(di) ? di.reduce((o, k) => o?.[k], r) : r?.[di]);
   const hide = pagination !== false && pagination?.hideOnSinglePage && pages <= 1;
+  // A fixed table never shrinks below its columns' floors (the columns that show in a narrow window), so it scrolls in its box instead of overprinting (#594).
+  const fixedMin = fixed ? cols.filter((c) => !c.hideNarrow).reduce((n, c) => n + (typeof c.width === "number" ? c.width : (c.minWidth ?? 0)), 0) : undefined;
   return (
-    <div style={{ overflowX: "auto", ...style }}>
-      <table className={cx("rq-table", size === "small" && "rq-table--sm", size === "md" && "rq-table--md")} style={fixed ? { tableLayout: "fixed" } : undefined}>
+    <div
+      ref={boxRef}
+      className={fixed ? "rq-table-scroll" : undefined}
+      tabIndex={fixed ? 0 : undefined}
+      role={fixed ? "region" : undefined}
+      aria-label={fixed ? "Table, scrolls sideways" : undefined}
+      style={{
+        overflowX: "auto",
+        ...(fixed && moreRight ? { maskImage: "linear-gradient(to right, #000 calc(100% - 40px), transparent)", WebkitMaskImage: "linear-gradient(to right, #000 calc(100% - 40px), transparent)", boxShadow: "inset -10px 0 10px -10px var(--rq-line2)" } : null),
+        ...style,
+      }}
+    >
+      <table className={cx("rq-table", size === "small" && "rq-table--sm", size === "md" && "rq-table--md")} style={fixed ? { tableLayout: "fixed", minWidth: fixedMin } : undefined}>
         {showHeader && (
           <thead>
             <tr>
               {expandable && <th style={{ width: 28 }} />}
               {cols.map((c, i) => (
-                <th key={c.key ?? i} style={{ width: c.width, minWidth: fixed ? undefined : (c.minWidth ?? c.width), textAlign: c.align }}>
+                <th key={c.key ?? i} className={colClass(c)} style={{ width: fixed ? (c.width ?? c.minWidth) : c.width, minWidth: fixed ? undefined : (c.minWidth ?? c.width), textAlign: c.align, ...(fixed ? { overflow: "hidden" } : {}) }}>
                   {c.title}
                 </th>
               ))}
@@ -1092,13 +1128,18 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
                       <td
                         key={c.key ?? ci}
                         colSpan={span}
-                        title={c.tooltip ? c.tooltip(r) : c.ellipsis ? (typeof out === "string" ? out : typeof v === "string" ? v : undefined) : undefined}
+                        // An ellipsis cell gets its full text from CutText, not a native title (#595).
+                        title={c.tooltip && !c.ellipsis ? c.tooltip(r) : undefined}
                         {...cellProps}
-                        className={cx(c.ellipsis && "rq-td-ellipsis", cellProps.className)}
+                        className={cx(c.ellipsis && "rq-td-ellipsis", colClass(c), cellProps.className)}
                         // One line per row (design/layout.md L6): cells don't wrap; the long free-text column ellipsizes.
-                        style={{ textAlign: c.align, whiteSpace: "nowrap", ...(c.ellipsis ? { maxWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } : {}), ...cellProps.style }}
+                        style={{ textAlign: c.align, whiteSpace: "nowrap", ...(c.ellipsis ? { maxWidth: 0, overflow: "hidden", textOverflow: "ellipsis" } : {}), ...(fixed ? { overflow: "hidden", textOverflow: "ellipsis" } : {}), ...cellProps.style }}
                       >
-                        {out as ReactNode}
+                        {c.ellipsis ? (
+                          <CutText text={c.tooltip ? c.tooltip(r) : typeof out === "string" ? out : undefined}>{out as ReactNode}</CutText>
+                        ) : (
+                          (out as ReactNode)
+                        )}
                       </td>
                     );
                   })}

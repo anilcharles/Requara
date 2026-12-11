@@ -473,7 +473,14 @@ a { color: var(--rq-var); }
 .rq-table th { box-sizing: border-box; height: 28px; padding: 0 12px; text-align: left; font-weight: 600; font-size: 12px; line-height: 16px; color: var(--rq-mute); border-bottom: 1px solid var(--rq-line); white-space: nowrap; }
 .rq-table td { box-sizing: border-box; height: 32px; padding: 0 12px; border-bottom: 1px solid var(--rq-line); vertical-align: middle; }
 .rq-td-ellipsis div { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* #595: a cut cell takes keyboard focus. The ring sits 2 px outside the text (C9); the cell clips overflow, so the cell
+   keeps 2 px of block padding (the row stays 32 px: the cell is border-box) for the ring to draw whole. */
+.rq-td-ellipsis { padding-block: 2px; }
+.rq-td-ellipsis div:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
 .rq-table--sm td { box-sizing: border-box; height: 28px; padding: 0 12px; }
+/* md (design/system.md 5.5): 32 px header in `label` (12/16, 500) and 32 px data rows, cells 0 12. */
+.rq-table--md th { height: 32px; font-weight: 500; line-height: 16px; }
+.rq-table--md td { height: 32px; padding: 0 12px; }
 .rq-tr-click { cursor: pointer; }
 /* type.body line height in table cells (13 / 18, #509) */
 .rq-table td { line-height: 18px; }
@@ -481,6 +488,17 @@ a { color: var(--rq-var); }
 .rq-tr-click:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: -2px; }
 .rq-tr-click:hover td, .rq-table tbody tr:hover td { background: color-mix(in srgb, var(--rq-hover) 60%, transparent); }
 .rq-tr-expanded td { background: var(--rq-raise); }
+/* #594: a pinned column stays at the right edge; below a 1100 px window the narrow-hidden columns go (their values are in the row). */
+.rq-col-pin-right { position: sticky; right: 0; z-index: 1; background: var(--rq-canvas); box-shadow: inset 1px 0 0 var(--rq-line); }
+.rq-table tbody tr:hover td.rq-col-pin-right { background: var(--rq-hover); }
+@media (max-width: 1099px) { .rq-col-narrow-hide { display: none; } }
+:root { --rq-tokens-status-w: 96px; }
+@media (min-width: 1100px) { :root { --rq-tokens-status-w: 160px; } }
+@media (max-width: 899px) { .rq-col-hide-900 { display: none; } }
+.rq-col-narrow-show { display: none; }
+@media (max-width: 1099px) { .rq-col-narrow-show { display: inline; } }
+.rq-table-scroll { scrollbar-width: thin; scrollbar-color: var(--rq-line2) transparent; }
+.rq-table-scroll:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: -2px; }
 
 a.rq-btn { text-decoration: none; }
 
@@ -503,11 +521,21 @@ a.rq-btn { text-decoration: none; }
 .rq-tabwrap--on .rq-tabclose-x, .rq-tabwrap:hover .rq-tabclose-x, .rq-tabwrap:focus-within .rq-tabclose-x { display: block; }
 .rq-tabwrap--on .rq-tabclose-dot, .rq-tabwrap:hover .rq-tabclose-dot, .rq-tabwrap:focus-within .rq-tabclose-dot { display: none; }
 
-/* Response header: tabs and status on one row when they fit; otherwise the status wraps below, right-aligned. */
+/* Response header: tabs and meta stay on one row (#690). The meta takes the room the tabs leave, right-aligned;
+   a long status text is cut with an ellipsis (its full text is the title), never wrapped below the tabs. */
 .rq-resp-pane { container: rqresp / inline-size; }
-.rq-resp-head { display: flex; flex-wrap: wrap; align-items: center; column-gap: 8px; row-gap: 8px; margin-bottom: 12px; }
+.rq-resp-head { display: flex; flex-wrap: nowrap; align-items: center; column-gap: 8px; margin-bottom: 12px; }
 .rq-resp-head > .rq-tabs { flex: 0 1 auto; min-width: 0; }
-.rq-resp-meta { display: flex; align-items: center; gap: 8px; white-space: nowrap; margin-left: auto; min-height: 28px; flex-shrink: 0; }
+/* The meta never gets narrower than its parts (the tabs scroll first); the status takes the spare room and cuts its text. */
+.rq-resp-meta { display: flex; align-items: center; gap: 8px; white-space: nowrap; flex: 1 1 auto; min-width: max-content; justify-content: flex-end; min-height: 28px; }
+.rq-resp-meta > * { flex-shrink: 0; }
+.rq-resp-meta > .rq-status { flex: 1 1 auto; min-width: 72px; }
+.rq-status > .rq-dot { flex-shrink: 0; }
+.rq-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Inside the meta the text sizes to nothing, then fills the status box, so the status takes only the spare room. */
+.rq-resp-meta > .rq-status > .rq-status-text { width: 0; min-width: 0; flex: 1 1 0; }
+/* A tab row that doesn't fit fades at its clipped edge instead of cutting a label (typography.md, tabs: 24 px fade). */
+.rq-resp-head[data-clip] > .rq-tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--rq-fade-tabs)), transparent); mask-image: linear-gradient(to right, #000 calc(100% - var(--rq-fade-tabs)), transparent); }
 @container rqresp (max-width: 560px) { .rq-resp-meta { gap: 6px; } }
 
 /* The chrome row and the sidebar, as the design shows them. */
@@ -525,7 +553,9 @@ a.rq-btn { text-decoration: none; }
 
 /* A text input sized to its own text (the grid's hidden copy sets the width). */
 .rq-autosize { display: inline-grid; max-width: 100%; }
-.rq-autosize::after { content: attr(data-value); visibility: hidden; white-space: pre; grid-area: 1 / 1; font-size: 24px; font-weight: 800; letter-spacing: -0.6px; line-height: 1.2; padding: 0 2px; }
+/* The title-page type token (typography.md section 3). */
+.rq-t-title-page { font-size: var(--rq-fs-title-page); line-height: var(--rq-lh-title-page); font-weight: var(--rq-fw-title-page); letter-spacing: var(--rq-track-title-page); }
+.rq-autosize::after { content: attr(data-value); visibility: hidden; white-space: pre; grid-area: 1 / 1; font-size: var(--rq-fs-title-page); font-weight: var(--rq-fw-title-page); letter-spacing: var(--rq-track-title-page); line-height: var(--rq-lh-title-page); padding: 0 2px; }
 .rq-autosize > .rq-input { grid-area: 1 / 1; width: 0; min-width: 100%; padding: 0 2px; }
 .rq-resp-head .rq-tab { padding: 0 8px; }
 .rq-resp-meta { gap: 6px; }

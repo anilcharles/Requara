@@ -287,6 +287,45 @@ pub struct Collection {
     pub folders: Vec<Folder>,
 }
 
+/// What `POST /api/apis/import` made: the API, and how many operations it has.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiImported {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub operations: i64,
+}
+
+/// The largest file an OpenAPI import takes (the server's maxImportFile).
+pub const MAX_IMPORT_FILE: u64 = 10 << 20;
+/// The import dialog's message for a file over that limit, as the web's.
+pub const IMPORT_TOO_LARGE: &str = "Upload a file up to 10 MB";
+
+/// A multipart/form-data body with one file part. The file name is kept to
+/// one line with its quotes escaped, so it can't end the part's headers early.
+fn multipart_file(boundary: &str, field: &str, file_name: &str, data: &[u8]) -> Vec<u8> {
+    let safe: String = file_name
+        .chars()
+        .map(|c| match c {
+            '"' | '\\' | '\r' | '\n' => '_',
+            c => c,
+        })
+        .collect();
+    let mut out = Vec::with_capacity(data.len() + 256);
+    out.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    out.extend_from_slice(
+        format!("Content-Disposition: form-data; name=\"{field}\"; filename=\"{safe}\"\r\n")
+            .as_bytes(),
+    );
+    out.extend_from_slice(b"Content-Type: application/octet-stream\r\n\r\n");
+    out.extend_from_slice(data);
+    out.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    out
+}
+
 /// What `POST /api/collections/import` made: a collection, or one request (cURL).
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -626,9 +665,13 @@ impl Client {
     fn read<T: DeserializeOwned>(res: reqwest::blocking::Response) -> Result<T> {
         let status = res.status();
         let bytes = res.bytes()?;
+        Self::read_body(status, &bytes)
+    }
+
+    fn read_body<T: DeserializeOwned>(status: reqwest::StatusCode, bytes: &[u8]) -> Result<T> {
         if !status.is_success() {
             // The server answers {"error": "..."} or a problem+json {"title": "..."}.
-            let msg = serde_json::from_slice::<Value>(&bytes)
+            let msg = serde_json::from_slice::<Value>(bytes)
                 .ok()
                 .and_then(|v| {
                     v.get("error")
@@ -646,7 +689,7 @@ impl Client {
             });
         }
         // 204 No Content (deletes, role changes) reads as `null`.
-        let bytes: &[u8] = if bytes.is_empty() { b"null" } else { &bytes };
+        let bytes: &[u8] = if bytes.is_empty() { b"null" } else { bytes };
         serde_json::from_slice(bytes)
             .map_err(|e| anyhow!("Unexpected response from the server: {e}"))
     }
@@ -975,6 +1018,49 @@ impl Client {
         )
     }
 
+    /// Creates an API the way the web's New API dialog does: a name, an optional
+    /// base URL, a version, and a blank or REST-template start. Returns its id.
+    pub fn create_api(
+        &self,
+        name: &str,
+        base_url: &str,
+        version: &str,
+        template: bool,
+    ) -> Result<String> {
+        let start = if template { "template" } else { "blank" };
+        let v: Value = self.post(
+            "/api/apis",
+            json!({ "name": name, "baseUrl": base_url, "version": version, "startFrom": start }),
+        )?;
+        Ok(v.get("id")
+            .and_then(|i| i.as_str())
+            .unwrap_or_default()
+            .to_string())
+    }
+
+    /// Imports an OpenAPI file the way the web's Import OpenAPI dialog does:
+    /// a multipart form with one "file" part. The size check is the dialog's,
+    /// before anything is sent; the server checks it again.
+    pub fn import_api_file(&self, name: &str, data: &[u8]) -> Result<ApiImported> {
+        let boundary = format!("requara{:032x}", rand::random::<u128>());
+        let body = multipart_file(&boundary, "file", name, data);
+        let res = self
+            .request_builder(reqwest::Method::POST, "/api/apis/import")
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body)
+            .send()
+            .map_err(connect_error)?;
+        Self::read(res)
+    }
+
+    /// Imports an OpenAPI document from a URL (JSON `{"url": ...}`).
+    pub fn import_api_url(&self, url: &str) -> Result<ApiImported> {
+        self.post("/api/apis/import", json!({ "url": url }))
+    }
+
     pub fn create_environment(&self, name: &str) -> Result<String> {
         // The accent, the same colour the web gives a new environment.
         let v: Value = self.post(
@@ -1042,11 +1128,49 @@ impl Client {
 
     /// Sends the request from the organization's server, with unsaved edits
     /// and the chosen environment.
+    #[cfg(test)]
     pub fn send(&self, draft: &RequestDoc, environment_id: Option<&str>) -> Result<SendResult> {
         self.post(
             &format!("/api/requests/{}/send", draft.id),
             json!({ "draft": draft, "environmentId": environment_id.unwrap_or("") }),
         )
+    }
+
+    /// [`Client::send`], but `abort` closes the connection at once (#684). The
+    /// server's own work on the request is not stopped by this.
+    pub fn send_cancellable(
+        &self,
+        draft: &RequestDoc,
+        environment_id: Option<&str>,
+        abort: &crate::local::Abort,
+    ) -> Result<SendResult> {
+        let body = json!({ "draft": draft, "environmentId": environment_id.unwrap_or("") });
+        let http = reqwest::Client::builder()
+            .user_agent(concat!("Requara-Desktop/", env!("CARGO_PKG_VERSION")))
+            .timeout(Duration::from_secs(60))
+            .build()?;
+        let mut rb = http
+            .post(format!("{}/api/requests/{}/send", self.base, draft.id))
+            .json(&body);
+        if let Some(t) = &self.token {
+            rb = rb.bearer_auth(t);
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        let exchange = async {
+            let res = rb.send().await.map_err(connect_error)?;
+            let status = res.status();
+            let bytes = res.bytes().await?;
+            Ok::<_, anyhow::Error>((status, bytes))
+        };
+        let (status, bytes) = runtime.block_on(async {
+            match futures::future::select(Box::pin(exchange), Box::pin(abort.cancelled())).await {
+                futures::future::Either::Left((done, _)) => done,
+                futures::future::Either::Right(_) => Err(anyhow!("Cancelled")),
+            }
+        })?;
+        Self::read_body(status, &bytes)
     }
 
     /// OAuth 2.0 authorization code: where the browser signs in. The server
@@ -1269,6 +1393,52 @@ mod tests {
         );
         assert_eq!(seen.header("authorization"), Some("Bearer tok"));
         assert_eq!(seen.json(), json!({ "name": "Platform team" }));
+    }
+
+    #[test]
+    fn an_openapi_file_is_sent_as_one_multipart_file_part() {
+        let server = TestServer::start(|_| {
+            Reply::json(201, r#"{"id":"api-3","name":"Ledger","operations":4}"#)
+        });
+        let c = Client::new(&server.url, Some("tok".into())).unwrap();
+        let done = c
+            .import_api_file("spec.json", br#"{"openapi":"3.0.0"}"#)
+            .unwrap();
+        assert_eq!((done.id.as_str(), done.operations), ("api-3", 4));
+        let seen = server.seen();
+        assert_eq!(
+            (seen.method.as_str(), seen.target.as_str()),
+            ("POST", "/api/apis/import")
+        );
+        let ct = seen.header("content-type").unwrap();
+        let boundary = ct.strip_prefix("multipart/form-data; boundary=").unwrap();
+        assert!(seen.body.starts_with(&format!("--{boundary}\r\n")));
+        assert!(seen.body.contains(r#"name="file"; filename="spec.json""#));
+        assert!(seen.body.contains(r#"{"openapi":"3.0.0"}"#));
+        assert!(seen.body.ends_with(&format!("\r\n--{boundary}--\r\n")));
+    }
+
+    #[test]
+    fn an_openapi_url_is_sent_as_json() {
+        let server = TestServer::start(|_| Reply::json(201, r#"{"id":"api-4"}"#));
+        let c = Client::new(&server.url, Some("tok".into())).unwrap();
+        assert_eq!(
+            c.import_api_url("https://example.com/openapi.yaml")
+                .unwrap()
+                .id,
+            "api-4"
+        );
+        assert_eq!(
+            server.seen().json(),
+            json!({ "url": "https://example.com/openapi.yaml" })
+        );
+    }
+
+    #[test]
+    fn a_file_name_cannot_end_the_multipart_headers_early() {
+        let body = multipart_file("b", "file", "a\"b\\c\r\nd.json", b"{}");
+        let text = String::from_utf8(body).unwrap();
+        assert!(text.contains(r#"filename="a_b_c__d.json""#), "{text}");
     }
 
     #[test]

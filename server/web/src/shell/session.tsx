@@ -3,6 +3,7 @@ import { App as AntApp } from "../ui/kit";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { get, patch, personalActive, retryServer, serverOffline, type Environment, type Me, type Prefs } from "../api";
 import { warmCore } from "../personal/core";
+import { loadPrefs } from "../personal/backend";
 
 type PrefsCtx = { prefs: Prefs; isDark: boolean; setPrefs: (p: Partial<Prefs>) => void };
 const Ctx = createContext<PrefsCtx>({ prefs: {}, isDark: false, setPrefs: () => {} });
@@ -63,8 +64,11 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     return stop;
   }, [me.data, qc]);
 
+  // /signin does not ask the server who is signed in, so there is no /api/me prefs there. The theme
+  // a signed-out visitor chose is kept in this browser; read it so /signin shows it (#727).
+  const local = useQuery({ queryKey: ["local-prefs"], queryFn: () => loadPrefs(), enabled: onSignIn && !me.data, staleTime: Infinity });
   const systemDark = useSystemDark();
-  const prefs = me.data?.prefs ?? {};
+  const prefs: Prefs = me.data?.prefs ?? (onSignIn ? (local.data as Prefs | undefined) : undefined) ?? {};
   const mode = prefs.theme ?? "dark";
   const isDark = mode === "dark" || (mode === "system" && systemDark);
 

@@ -4,8 +4,8 @@
 import * as DM from "@radix-ui/react-dropdown-menu";
 import * as TT from "@radix-ui/react-tooltip";
 import { Loader2 } from "lucide-react";
-import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
-import { statusColor } from "../lib";
+import { forwardRef, useCallback, useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from "react";
+import { statusColor, statusTextColor } from "../lib";
 import "./ui.css";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -281,6 +281,90 @@ export function Tooltip({ content, children, side = "bottom" }: { content: React
   );
 }
 
+/**
+ * A table cell's text, cut with an ellipsis (#595). When the text is actually cut, the cell can be
+ * reached with Tab and shows the full text on focus, hover or tap; an uncut cell is not focusable and
+ * shows nothing extra. The text is in the DOM once, so screen readers hear it once: the tooltip is not
+ * linked with aria-describedby (Radix would add that link while the tooltip is open).
+ */
+export function CutText({ text, children }: { text?: string; children?: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [cut, setCut] = useState(false);
+  // The full text: the given text, or what the cell shows when it is an element (#595 review).
+  const [domText, setDomText] = useState("");
+  // A cell with several text nodes (bold and plain) shows its whole text, whitespace collapsed.
+  const full = text ?? domText.replace(/\s+/g, " ").trim();
+  const [open, setOpen] = useState(false); // hover and keyboard focus, as Radix reports them
+  const [tapped, setTapped] = useState(false); // a tap on touch screens; Radix does not open on a tap
+  const touch = useRef(false);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const check = () => {
+      // The clipped element can be a wrapper inside the cell (.rq-td-ellipsis clips every div in it), so look at each one too.
+      const clipped = [el, ...Array.from(el.querySelectorAll<HTMLElement>("div"))].some((d) => d.scrollWidth > d.clientWidth + 1);
+      setCut(clipped);
+      setDomText(el.textContent ?? "");
+    };
+    check();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(check) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", check);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", check);
+    };
+  }, [text, children]);
+  // Radix links the trigger to the open tooltip; drop the link so the text is not read twice.
+  useLayoutEffect(() => {
+    ref.current?.removeAttribute("aria-describedby");
+  });
+  return (
+    <TT.Root open={cut && (open || tapped)} onOpenChange={setOpen}>
+      <TT.Trigger asChild>
+        <div
+          ref={ref}
+          tabIndex={cut ? 0 : undefined}
+          onPointerDown={(e) => {
+            touch.current = e.pointerType === "touch";
+          }}
+          onClick={(e) => {
+            if (!touch.current) return;
+            // The first tap only shows the full text: it does not also activate the row around the cell (#595).
+            if (!tapped) e.stopPropagation();
+            setTapped((t) => !t);
+          }}
+          // Hover is driven here, not only by Radix: a pointer that jumps between cut cells (or comes in from outside) left Radix
+          // without opening the cell it reached. Enter opens after the tooltip delay; leave always closes (#595 review).
+          onPointerEnter={(e) => {
+            if (e.pointerType === "touch") return;
+            clearTimeout(hoverTimer.current);
+            hoverTimer.current = setTimeout(() => setOpen(true), 450);
+          }}
+          onPointerLeave={() => {
+            clearTimeout(hoverTimer.current);
+            setOpen(false);
+          }}
+          onBlur={() => setTapped(false)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setTapped(false);
+          }}
+        >
+          {children ?? text}
+        </div>
+      </TT.Trigger>
+      {cut && (
+        <TT.Portal>
+          <TT.Content className="rq-tooltip" side="top" sideOffset={6} style={{ pointerEvents: "none" }}>
+            {full}
+          </TT.Content>
+        </TT.Portal>
+      )}
+    </TT.Root>
+  );
+}
+
 // ----- small pieces -----
 
 export const Dot = ({ color, size = 7 }: { color: string; size?: number }) => <span className="rq-dot" style={{ background: color, width: size, height: size }} />;
@@ -288,10 +372,12 @@ export const Dot = ({ color, size = 7 }: { color: string; size?: number }) => <s
 /** "● 200 OK" in the status's colour (the rule in lib.ts, #513). */
 export function Status({ status, text }: { status: number; text?: string }) {
   const color = statusColor(status);
+  const label = status === 0 ? "Error" : `${status}${text ? " " + text : ""}`;
+  // The text is cut with an ellipsis when its row is narrow; the title shows the full text.
   return (
-    <span className="rq-status" style={{ color }}>
+    <span className="rq-status" style={{ color: statusTextColor(status) }} title={label}>
       <Dot color={color} />
-      {status === 0 ? "Error" : `${status}${text ? " " + text : ""}`}
+      <span className="rq-status-text">{label}</span>
     </span>
   );
 }
