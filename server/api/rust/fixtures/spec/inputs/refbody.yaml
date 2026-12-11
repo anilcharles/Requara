@@ -1,0 +1,22 @@
+openapi: 3.0.3
+info: {title: Shared, version: '1'}
+paths:
+  /items:
+    post:
+      tags: [Items]
+      operationId: createItem
+      summary: Create an item
+      requestBody: {$ref: '#/components/requestBodies/NewItem'}
+      responses:
+        '201': {description: created}
+components:
+  requestBodies:
+    NewItem:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [name]
+            properties:
+              name: {type: string}

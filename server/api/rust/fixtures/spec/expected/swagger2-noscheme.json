@@ -1,0 +1,72 @@
+{
+  "baseURL": "https://api.example.com",
+  "operations": [
+    {
+      "key": "DELETE /pets/{id}",
+      "method": "DELETE",
+      "path": "/pets/{id}",
+      "summary": "",
+      "description": "",
+      "operationId": "deletePet",
+      "tag": "Pets",
+      "deprecated": false
+    }
+  ],
+  "ops": [
+    {
+      "key": "DELETE /pets/{id}",
+      "fields": [
+        {
+          "name": "name",
+          "type": "string",
+          "required": true,
+          "description": "",
+          "depth": 0,
+          "example": "rex"
+        },
+        {
+          "name": "age",
+          "type": "integer",
+          "format": "int32",
+          "required": false,
+          "description": "",
+          "depth": 0
+        }
+      ],
+      "requestExample": "{\n  \"name\": \"rex\",\n  \"age\": 0\n}",
+      "responses": [
+        {
+          "status": "204",
+          "description": "gone",
+          "example": ""
+        },
+        {
+          "status": "404",
+          "description": "missing",
+          "example": "{\n  \"name\": \"rex\",\n  \"age\": 0\n}"
+        }
+      ],
+      "params": [
+        {
+          "name": "id",
+          "in": "path",
+          "type": "integer",
+          "required": true,
+          "description": "Pet"
+        },
+        {
+          "name": "tag",
+          "in": "query",
+          "type": "string",
+          "required": false,
+          "description": ""
+        }
+      ],
+      "samples": {
+        "Node": "const res = await fetch(\"https://api.example.com/pets/{id}\", {\n  method: \"DELETE\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n    \"Content-Type\": \"application/json\",\n  },\n  body: JSON.stringify({\n    \"name\": \"rex\",\n    \"age\": 0\n  }),\n});\nconst deletePet = await res.json();",
+        "Python": "import os, requests\n\nres = requests.delete(\n    \"https://api.example.com/pets/{id}\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n    json={\n        \"name\": \"rex\",\n        \"age\": 0,\n    },\n)\ndeletePet = res.json()",
+        "cURL": "curl -X DELETE https://api.example.com/pets/{id} \\\n  -H \"Authorization: Bearer $ACME_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"age\":0,\"name\":\"rex\"}'"
+      }
+    }
+  ]
+}
