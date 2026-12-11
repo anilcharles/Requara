@@ -1202,6 +1202,16 @@ impl Client {
         self.post("/api/collections/import", body)
     }
 
+    /// Deletes a collection on the server (the rollback of a move, #541).
+    pub fn delete_collection(&self, id: &str) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::DELETE,
+            &format!("/api/collections/{id}"),
+            json!({}),
+        )?;
+        Ok(())
+    }
+
     /// A collection as a Postman v2.1 file, or as a zip of YAML files.
     pub fn export_collection(&self, id: &str, files: bool) -> Result<Vec<u8>> {
         let q = if files { "?format=files" } else { "" };

@@ -14,6 +14,7 @@ mod history;
 mod imports;
 mod local;
 mod mask;
+mod move_org;
 mod oauth;
 mod settings;
 mod sigauth;
