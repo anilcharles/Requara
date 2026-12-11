@@ -28,13 +28,6 @@ a 404 until its phase lands. The Go server is unchanged and still serves everyth
   pattern in `parity/routes.json` the way chi does (fixed segment before `{param}` before `*`) and
   sends it to Rust when `parity/claims.json` lists that method and pattern; everything else goes
   to Go. Claims are route patterns, e.g. `{"method": "GET", "path": "/api/requests/{id}"}`.
-  A GET or HEAD that no API route matches is the web UI: it goes to Rust when
-  `parity/static_paths.json` has `"claimed": true`.
-- **Web UI**: with `REQUARA_STATIC_DIR` set, every path no route answers is the built web app
-  (`server/web/dist`), with the same status, content types, cache headers, redirects and 304s as the
-  Go server. Paths on the route list are never the app shell. Not done: byte ranges (Go answers
-  206), and content types for unknown extensions are guessed from the bytes (Go uses the system
-  mime table there).
 - **Browser core and CLI/agent**: stay Go (`cmd/requara-wasm`, `cmd/requara-cli`, `cmd/requara-agent`)
   until their phase (#789).
 
@@ -43,18 +36,18 @@ a 404 until its phase lands. The Go server is unchanged and still serves everyth
 | Path | What |
 |---|---|
 | `src/config.rs` | Settings from the environment (the Go names and defaults) |
+| `src/config_providers.rs` | Sign-in providers and their settings (internal/config/providers.go, product.go) |
+| `src/auth/` | Claims, GitHub and OpenID Connect sign-in as libraries (internal/auth); no routes yet |
 | `src/bao.rs` | OpenBao: AppRole login, KV v2 read, credential lookup as in `baocreds.go` |
 | `src/migrate.rs` | goose-compatible migration runner |
 | `src/backup.rs` | Backup before an older schema is migrated |
 | `src/db.rs` | Start-up: backup, pool, migrations |
 | `src/spec/` | OpenAPI parsing, operations, request fields, examples and code samples (#802). Lint and change detection call the Go sidecar (`sidecar.rs`, env `REQUARA_SPEC_TOOLS`) |
 | `fixtures/spec/` | Inputs and Go outputs the spec port is checked against (written by `internal/spec/export_fixtures_test.go`) |
-| `src/app.rs` | Router: `/healthz`, the Go-style 404, and the web UI fallback |
-| `src/static_files.rs` | The web UI from `REQUARA_STATIC_DIR`, answered as the Go server answers it |
+| `src/app.rs` | Router: `/healthz`, and the Go-style 404 |
 | `build.rs` | Embeds `../internal/db/migrations/*.sql` |
 | `parity/routes.json` | Generated route list (do not edit by hand) |
 | `parity/claims.json` | Routes the Rust server answers (added as each phase lands) |
-| `parity/static_paths.json` | Web UI paths both servers are compared on; `claimed` tells the proxy Rust serves the UI |
 | `examples/start_db.rs` | Runs the start-up against one database, without OpenBao (for checking a copy) |
 | `tests/` | Route claims; database start-up against a real Postgres |
 
@@ -90,7 +83,7 @@ cargo run --manifest-path rust/Cargo.toml              # listens on REQUARA_ADDR
 Parity against a running Go server and Rust server:
 
 ```sh
-python3 dev/scripts/route_diff.py --go http://localhost:8080 --rust http://localhost:8090 --static-dir server/web/dist
+python3 dev/scripts/route_diff.py --go http://localhost:8080 --rust http://localhost:8090
 python3 dev/scripts/strangler_proxy.py --listen 127.0.0.1:8088 --go http://127.0.0.1:8080 --rust http://127.0.0.1:8090
 python3 dev/scripts/strangler_test.py   # unit checks for both scripts
 ```
@@ -125,7 +118,6 @@ backup keys for `s3` and `sftp`.
 ## Not in phase 0
 
 - No routes (except `/healthz`). Every route in `parity/routes.json` is still answered by Go.
-- The web UI is served from `REQUARA_STATIC_DIR` only when it is set (as in Go).
 - River (the job queue) migrations: the Go server runs them after goose. The Rust server does not
   run jobs yet, so it does not run River's migrations. Phase 2 or the job phase adds them.
 - No request logging, no admin sync, no seed, no job start: all in later phases.

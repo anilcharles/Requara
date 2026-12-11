@@ -1,0 +1,18 @@
+[
+  {
+    "name": "no login hint",
+    "state": "st",
+    "nonce": "nonce-1",
+    "verifier": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+    "login_hint": "",
+    "url": "https://idp.test/authorize?client_id=cid\u0026code_challenge=4bubTICySE6otjSHzFF0Xe9rvcgVq2f6hb_p2aByNm4\u0026code_challenge_method=S256\u0026nonce=nonce-1\u0026redirect_uri=http%3A%2F%2Frequara.test%2Fauth%2Fcallback\u0026response_type=code\u0026scope=openid+profile+email\u0026state=st"
+  },
+  {
+    "name": "with a login hint",
+    "state": "st",
+    "nonce": "nonce-1",
+    "verifier": "vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+    "login_hint": "ann@acme.dev",
+    "url": "https://idp.test/authorize?client_id=cid\u0026code_challenge=4bubTICySE6otjSHzFF0Xe9rvcgVq2f6hb_p2aByNm4\u0026code_challenge_method=S256\u0026login_hint=ann%40acme.dev\u0026nonce=nonce-1\u0026redirect_uri=http%3A%2F%2Frequara.test%2Fauth%2Fcallback\u0026response_type=code\u0026scope=openid+profile+email\u0026state=st"
+  }
+]

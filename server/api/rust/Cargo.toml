@@ -14,6 +14,7 @@ chrono = "0.4.46"
 futures = "0.3.34"
 rustls = { version = "0.23.48", default-features = false, features = ["logging", "ring", "std", "tls12"] }
 rustls-native-certs = "0.8.5"
+openidconnect = "4"
 percent-encoding = "2"
 regex = "1.13.2"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-native-roots"] }
