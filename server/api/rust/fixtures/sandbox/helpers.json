@@ -1,0 +1,204 @@
+{
+  "wasmPages": 768,
+  "cleanErr": [
+    {
+      "in": "",
+      "out": ""
+    },
+    {
+      "in": "a ",
+      "out": "a "
+    },
+    {
+      "in": "\u0000asm",
+      "out": "\u0000asm"
+    },
+    {
+      "in": "ELF rest of it",
+      "out": "ELF rest of it"
+    },
+    {
+      "in": "x\u0000",
+      "out": "x\u0000"
+    },
+    {
+      "in": "\u0000",
+      "out": "\u0000"
+    },
+    {
+      "in": "ab\u0000",
+      "out": "ab\u0000"
+    },
+    {
+      "in": "first line\nsecond",
+      "out": "first line"
+    },
+    {
+      "in": "\nab",
+      "out": "\nab"
+    }
+  ],
+  "setMemoryMax": [
+    {
+      "name": "valid",
+      "in": "0061736d010000000503010002",
+      "pages": 768,
+      "out": "0061736d0100000005050101028006",
+      "sha256": "",
+      "err": ""
+    },
+    {
+      "name": "flags with a maximum",
+      "in": "0061736d0100000005040101040a",
+      "pages": 768,
+      "out": "0061736d0100000005050101048006",
+      "sha256": "",
+      "err": ""
+    },
+    {
+      "name": "minimum above the cap",
+      "in": "0061736d0100000005040100e807",
+      "pages": 768,
+      "out": "",
+      "sha256": "",
+      "err": "wasm memory minimum above the cap"
+    },
+    {
+      "name": "two memories",
+      "in": "0061736d010000000503020001",
+      "pages": 768,
+      "out": "",
+      "sha256": "",
+      "err": "expected exactly one wasm memory"
+    },
+    {
+      "name": "unsupported flags",
+      "in": "0061736d010000000503010201",
+      "pages": 768,
+      "out": "",
+      "sha256": "",
+      "err": "unsupported wasm memory flags"
+    },
+    {
+      "name": "no memory section",
+      "in": "0061736d0100000000046e616d65",
+      "pages": 768,
+      "out": "",
+      "sha256": "",
+      "err": "wasm module has no memory section"
+    },
+    {
+      "name": "bad magic",
+      "in": "7f454c4601000000",
+      "pages": 768,
+      "out": "",
+      "sha256": "",
+      "err": "not a wasm module"
+    },
+    {
+      "name": "too short",
+      "in": "006173",
+      "pages": 768,
+      "out": "",
+      "sha256": "",
+      "err": "not a wasm module"
+    },
+    {
+      "name": "section past end",
+      "in": "0061736d010000000164",
+      "pages": 768,
+      "out": "",
+      "sha256": "",
+      "err": "wasm section past end"
+    },
+    {
+      "name": "bad section size",
+      "in": "0061736d0100000005",
+      "pages": 768,
+      "out": "",
+      "sha256": "",
+      "err": "bad wasm section size"
+    },
+    {
+      "name": "qjs.wasm",
+      "in": "",
+      "pages": 768,
+      "out": "",
+      "sha256": "aeb84a0c8dacb87ff48737de6db22560356d2ee4dabfefae1565beb56d7f92a3",
+      "err": ""
+    }
+  ],
+  "compose": [
+    {
+      "script": "pm.environment.set('a', '1');",
+      "input": {
+        "request": {
+          "method": "GET",
+          "url": "https://x.example/a",
+          "headers": {},
+          "body": ""
+        },
+        "env": {
+          "b": "2"
+        },
+        "info": {
+          "requestName": "r",
+          "requestId": "",
+          "iteration": 0
+        }
+      },
+      "inputJSON": "{\"request\":{\"method\":\"GET\",\"url\":\"https://x.example/a\",\"headers\":{},\"body\":\"\"},\"env\":{\"b\":\"2\"},\"info\":{\"requestName\":\"r\",\"requestId\":\"\",\"iteration\":0}}",
+      "code": "\ndelete globalThis.std; delete globalThis.os; delete globalThis.scriptArgs;\nconst __in = JSON.parse(\"{\\\"request\\\":{\\\"method\\\":\\\"GET\\\",\\\"url\\\":\\\"https://x.example/a\\\",\\\"headers\\\":{},\\\"body\\\":\\\"\\\"},\\\"env\\\":{\\\"b\\\":\\\"2\\\"},\\\"info\\\":{\\\"requestName\\\":\\\"r\\\",\\\"requestId\\\":\\\"\\\",\\\"iteration\\\":0}}\");\nconst __out = { request: __in.request, env: {}, globals: {}, collection: {}, local: {}, tests: [], logs: [] };\nconst __sc = __in.scopes;\n// One variable scope: what it started with, plus what the script set.\nconst __scope = (src, changes, readOnly) => ({\n  get: (k) => (k in changes ? changes[k] : src[k]),\n  set: (k, v) => { if (!readOnly) changes[String(k)] = v === undefined || v === null ? \"\" : typeof v === \"string\" ? v : JSON.stringify(v); },\n  unset: (k) => { if (!readOnly) changes[String(k)] = \"\"; },\n  has: (k) => k in changes || k in src,\n  toObject: () => Object.assign({}, src, changes),\n  clear: () => { if (!readOnly) Object.keys(Object.assign({}, src, changes)).forEach((k) => { changes[k] = \"\"; }); },\n});\nconst __replaceIn = (get) => (s) => String(s).replace(/\\{\\{\\s*([^}\\s]+)\\s*\\}\\}/g, (m, k) => { const v = get(k); return v === undefined ? m : v; });\nlet __globals, __collection, __environment, __data, __variables;\nif (__sc) {\n  __globals = __scope(__sc.globals || {}, __out.globals);\n  __collection = __scope(__sc.collection || {}, __out.collection);\n  __environment = __scope(__sc.environment || {}, __out.env);\n  __data = __scope(__sc.data || {}, {}, true);\n  // pm.variables: the narrowest scope that has it; set() is for this send only.\n  const order = [__scope({}, __out.local), __data, __environment, __collection, __globals];\n  const get = (k) => { for (const sc of order) if (sc.has(k)) return sc.get(k); return undefined; };\n  __variables = Object.assign(__scope({}, __out.local), {\n    get, has: (k) => order.some((sc) => sc.has(k)),\n    toObject: () => order.slice().reverse().reduce((o, sc) => Object.assign(o, sc.toObject()), {}),\n  });\n  __variables.replaceIn = __replaceIn(get);\n} else {\n  // Every scope is the one set of variables.\n  __globals = __collection = __environment = __variables = __scope(__in.env, __out.env);\n  __data = __scope(__in.env, {}, true);\n  __variables.replaceIn = __replaceIn(__variables.get);\n}\n[__globals, __collection, __environment, __data].forEach((sc) => { if (!sc.replaceIn) sc.replaceIn = __replaceIn(sc.get); });\nconst env = { get: __variables.get, set: __environment.set };\nconst req = __out.request;\nconst res = __in.response ? Object.assign({}, __in.response, {\n  json: (() => { try { return JSON.parse(__in.response.body); } catch (e) { return undefined; } })(),\n}) : undefined;\nconst __fmt = (v) => { try { return JSON.stringify(v); } catch (e) { return String(v); } };\nconst __type = (v) => v === null ? \"null\" : Array.isArray(v) ? \"array\" : typeof v;\nconst __includes = (a, x) => {\n  if (a == null) return false;\n  if (typeof a === \"string\" || Array.isArray(a)) return a.indexOf(x) >= 0;\n  if (typeof a === \"object\" && x && typeof x === \"object\") return Object.keys(x).every((k) => __fmt(a[k]) === __fmt(x[k]));\n  return false;\n};\n// expect() speaks both Jest (toBe, toEqual, …) and Chai (to.equal, to.be.ok, …),\n// so Postman scripts run unchanged.\nfunction expect(actual, negate) {\n  const A = {};\n  const fail = (msg) => { throw new Error(msg); };\n  const check = (cond, msg, nmsg) => { if (negate ? cond : !cond) fail(negate ? (nmsg || msg.replace(\" to \", \" not to \")) : msg); return A; };\n  const f = __fmt;\n  [\"to\", \"be\", \"been\", \"is\", \"that\", \"which\", \"and\", \"has\", \"have\", \"with\", \"at\", \"of\", \"same\", \"does\", \"also\", \"deep\", \"nested\", \"own\"].forEach((k) => Object.defineProperty(A, k, { get: () => A }));\n  Object.defineProperty(A, \"not\", { get: () => expect(actual, !negate) });\n  const getter = (name, fn) => Object.defineProperty(A, name, { get: fn });\n  const isResponse = actual && actual.__response;\n  getter(\"ok\", () => isResponse ? check(actual.code >= 200 && actual.code < 300, \"expected response to be OK (2xx) but got \" + actual.code) : check(!!actual, \"expected \" + f(actual) + \" to be truthy\"));\n  getter(\"true\", () => check(actual === true, \"expected \" + f(actual) + \" to be true\"));\n  getter(\"false\", () => check(actual === false, \"expected \" + f(actual) + \" to be false\"));\n  getter(\"null\", () => check(actual === null, \"expected \" + f(actual) + \" to be null\"));\n  getter(\"undefined\", () => check(actual === undefined, \"expected \" + f(actual) + \" to be undefined\"));\n  getter(\"exist\", () => check(actual != null, \"expected value to exist\"));\n  getter(\"empty\", () => check(actual != null && (actual.length === 0 || (typeof actual === \"object\" && Object.keys(actual).length === 0)), \"expected \" + f(actual) + \" to be empty\"));\n  getter(\"json\", () => isResponse ? check((() => { try { JSON.parse(actual.text()); return true; } catch (e) { return false; } })(), \"expected response body to be JSON\") : A);\n  A.equal = A.equals = A.eq = (e) => check(actual === e, \"expected \" + f(actual) + \" to equal \" + f(e));\n  A.eql = A.eqls = (e) => check(f(actual) === f(e), \"expected \" + f(actual) + \" to deeply equal \" + f(e));\n  A.a = A.an = (t) => check(__type(actual) === String(t).toLowerCase(), \"expected \" + f(actual) + \" to be a \" + t);\n  A.include = A.includes = A.contain = A.contains = (x) => check(__includes(actual, x), \"expected \" + f(actual) + \" to include \" + f(x));\n  A.property = (k, v) => check(actual != null && Object(actual)[k] !== undefined && (v === undefined || f(Object(actual)[k]) === f(v)), \"expected \" + f(actual) + \" to have property \" + f(k) + (v === undefined ? \"\" : \" of \" + f(v)));\n  A.lengthOf = A.length = (n) => check(actual != null && actual.length === n, \"expected \" + f(actual) + \" to have length \" + n);\n  A.above = A.gt = A.greaterThan = (n) => check(actual > n, \"expected \" + f(actual) + \" to be above \" + n);\n  A.below = A.lt = A.lessThan = (n) => check(actual < n, \"expected \" + f(actual) + \" to be below \" + n);\n  A.least = A.gte = (n) => check(actual >= n, \"expected \" + f(actual) + \" to be at least \" + n);\n  A.most = A.lte = (n) => check(actual <= n, \"expected \" + f(actual) + \" to be at most \" + n);\n  A.within = (lo, hi) => check(actual >= lo && actual <= hi, \"expected \" + f(actual) + \" to be within \" + lo + \"..\" + hi);\n  A.oneOf = (arr) => check(arr.indexOf(actual) >= 0, \"expected \" + f(actual) + \" to be one of \" + f(arr));\n  A.match = (re) => check(re.test(actual), \"expected \" + f(actual) + \" to match \" + re);\n  A.keys = A.key = (...ks) => { ks = Array.isArray(ks[0]) ? ks[0] : ks; return check(actual != null && ks.every((k) => k in Object(actual)), \"expected \" + f(actual) + \" to have keys \" + f(ks)); };\n  A.instanceof = A.instanceOf = (C) => check(actual instanceof C, \"expected value to be an instance of \" + (C && C.name));\n  A.status = (code) => check(isResponse && (typeof code === \"number\" ? actual.code === code : actual.status === code), \"expected response to have status \" + code + \" but got \" + (actual && actual.code));\n  A.header = (name, value) => check(isResponse && actual.headers.has(name) && (value === undefined || actual.headers.get(name) === value), \"expected response to have header \" + name + (value === undefined ? \"\" : \": \" + value));\n  A.body = (b) => check(isResponse && actual.text() === b, \"expected response body to be \" + f(b));\n  A.jsonBody = (path, value) => { let v; try { v = JSON.parse(actual.text()); } catch (e) { v = undefined; } return check(v !== undefined && (path === undefined || (Object(v)[path] !== undefined && (value === undefined || f(v[path]) === f(value)))), \"expected JSON body\" + (path ? \" to have \" + path : \"\")); };\n  A.responseTime = { below: (ms) => check(isResponse && actual.responseTime < ms, \"expected response time below \" + ms + \"ms\") };\n  // Jest style.\n  A.toBe = (e) => check(actual === e, \"expected \" + f(actual) + \" to be \" + f(e));\n  A.toEqual = (e) => check(f(actual) === f(e), \"expected \" + f(actual) + \" to equal \" + f(e));\n  A.toBeLessThan = (n) => check(actual < n, \"expected \" + f(actual) + \" to be less than \" + n);\n  A.toBeGreaterThan = (n) => check(actual > n, \"expected \" + f(actual) + \" to be greater than \" + n);\n  A.toContain = (x) => check(actual != null && actual.indexOf(x) >= 0, \"expected \" + f(actual) + \" to contain \" + f(x));\n  A.toBeTruthy = () => check(!!actual, \"expected \" + f(actual) + \" to be truthy\");\n  A.toBeDefined = () => check(actual !== undefined, \"expected value to be defined\");\n  return A;\n}\nfunction test(name, fn) {\n  const t0 = Date.now();\n  try { fn(); __out.tests.push({ name: String(name), pass: true, ms: Date.now() - t0 }); }\n  catch (e) { __out.tests.push({ name: String(name), pass: false, error: String((e && e.message) || e), ms: Date.now() - t0 }); }\n}\nconst console = { log: (...a) => { if (__out.logs.length < 100) __out.logs.push(a.map((x) => typeof x === \"string\" ? x : __fmt(x)).join(\" \")); } };\nconsole.info = console.warn = console.error = console.debug = console.log;\n// Postman's pm API (and its legacy globals) over the same request, response and variables.\nconst __hdr = (h) => ({\n  get: (n) => { const k = Object.keys(h).find((x) => x.toLowerCase() === String(n).toLowerCase()); return k === undefined ? undefined : h[k]; },\n  has: (n) => Object.keys(h).some((x) => x.toLowerCase() === String(n).toLowerCase()),\n  add: (o) => { h[o.key] = String(o.value); }, upsert: (o) => { h[o.key] = String(o.value); },\n  remove: (n) => { Object.keys(h).forEach((x) => { if (x.toLowerCase() === String(n).toLowerCase()) delete h[x]; }); },\n  toObject: () => Object.assign({}, h), all: () => Object.keys(h).map((k) => ({ key: k, value: h[k] })),\n  each: (fn) => Object.keys(h).forEach((k) => fn({ key: k, value: h[k] })),\n});\nconst __mkResponse = (r) => {\n  const o = { __response: true, code: r.status, status: r.statusText || String(r.status), responseTime: r.time, headers: __hdr(r.headers || {}),\n    json: () => JSON.parse(r.body), text: () => r.body, size: () => ({ body: (r.body || \"\").length }) };\n  Object.defineProperty(o, \"to\", { get: () => expect(o) });\n  return o;\n};\nconst __response = res ? __mkResponse(res) : undefined;\n// pm.sendRequest: answered from __in.responses in call order. One not\n// answered yet stops the script; Go sends it and runs the script again.\nconst __PENDING = { pending: true };\nlet __sent = 0;\nconst __kvs = (x) => Array.isArray(x) ? x.filter((p) => p && !p.disabled) : Object.keys(x || {}).map((k) => ({ key: k, value: x[k] }));\nconst __normRequest = (r) => {\n  if (typeof r === \"string\") return { method: \"GET\", url: r, headers: {}, body: \"\" };\n  const out = { method: String(r.method || \"GET\").toUpperCase(), url: \"\", headers: {}, body: \"\" };\n  out.url = typeof r.url === \"string\" ? r.url : r.url && (r.url.raw || (r.url.toString && r.url.toString())) || \"\";\n  __kvs(r.header || r.headers).forEach((h) => { out.headers[h.key] = String(h.value); });\n  const b = r.body;\n  if (typeof b === \"string\") out.body = b;\n  else if (b && (b.mode === \"raw\" || b.raw !== undefined)) out.body = String(b.raw || \"\");\n  else if (b && b.mode === \"urlencoded\") {\n    out.body = __kvs(b.urlencoded).map((p) => encodeURIComponent(p.key) + \"=\" + encodeURIComponent(p.value == null ? \"\" : p.value)).join(\"&\");\n    if (!Object.keys(out.headers).some((k) => k.toLowerCase() === \"content-type\")) out.headers[\"Content-Type\"] = \"application/x-www-form-urlencoded\";\n  } else if (b && b.mode === \"graphql\") {\n    out.body = JSON.stringify({ query: b.graphql && b.graphql.query, variables: b.graphql && b.graphql.variables });\n    if (!Object.keys(out.headers).some((k) => k.toLowerCase() === \"content-type\")) out.headers[\"Content-Type\"] = \"application/json\";\n  } else if (b && b.mode) throw new Error(\"pm.sendRequest: body mode \" + b.mode + \" isn't supported (use raw, urlencoded or graphql)\");\n  return out;\n};\nfunction __sendRequest(r, cb) {\n  const i = __sent++;\n  if (i >= 10) throw new Error(\"pm.sendRequest: a script can send at most 10 requests\");\n  const answer = (__in.responses || [])[i];\n  if (!answer) { __out.pending = __normRequest(r); throw __PENDING; }\n  const err = answer.error ? new Error(answer.error) : null;\n  const resp = err ? null : __mkResponse(answer);\n  if (typeof cb === \"function\") cb(err, resp);\n  // Also usable as a promise: pm.sendRequest(r).then(res => …).\n  const p = { then: (ok, bad) => { if (err) { if (bad) bad(err); } else if (ok) ok(resp); return p; }, catch: (bad) => { if (err && bad) bad(err); return p; }, finally: (f) => { if (f) f(); return p; } };\n  return p;\n}\nconst pm = {\n  test, expect,\n  environment: __environment, variables: __variables, collectionVariables: __collection, globals: __globals, iterationData: __data,\n  request: { method: req.method, headers: __hdr(req.headers),\n    url: { toString: () => req.url, getHost: () => (req.url.split(\"://\")[1] || \"\").split(\"/\")[0] },\n    get body() { return { raw: req.body, mode: \"raw\" }; } },\n  response: __response,\n  info: { requestName: (__in.info && __in.info.requestName) || \"\", requestId: (__in.info && __in.info.requestId) || \"\", iteration: (__in.info && __in.info.iteration) || 0, eventName: __in.response ? \"test\" : \"prerequest\" },\n  sendRequest: __sendRequest,\n};\nconst postman = { setEnvironmentVariable: __environment.set, getEnvironmentVariable: __environment.get, setGlobalVariable: __globals.set, getGlobalVariable: __globals.get,\n  clearEnvironmentVariable: __environment.unset, clearGlobalVariable: __globals.unset };\nconst tests = {};\nconst responseBody = res ? res.body : undefined;\nconst responseCode = res ? { code: res.status } : undefined;\nconst responseTime = res ? res.time : undefined;\nconst responseHeaders = res ? res.headers : undefined;\n\ntry { (function () {\npm.environment.set('a', '1');\n})(); } catch (e) { if (e !== __PENDING) __out.error = String((e && e.message) || e); }\nObject.keys(tests).forEach((k) => __out.tests.push({ name: k, pass: !!tests[k], ms: 0, error: tests[k] ? undefined : \"failed\" }));\nJSON.stringify(__out);"
+    },
+    {
+      "script": "tests['ok'] = responseCode.code === 200;",
+      "input": {
+        "request": {
+          "method": "POST",
+          "url": "https://h/?a=1\u0026b=\u003c2\u003e",
+          "headers": {
+            "X-K": "v\"q"
+          },
+          "body": "{}"
+        },
+        "response": {
+          "status": 200,
+          "headers": {
+            "content-type": "text/plain"
+          },
+          "body": "ok\u003c/p\u003e",
+          "time": 12
+        },
+        "env": {
+          "k": "\u003c\u0026\u003e"
+        },
+        "scopes": {
+          "globals": {
+            "g": "1"
+          },
+          "collection": {},
+          "environment": {
+            "e": "2"
+          },
+          "data": {}
+        },
+        "info": {
+          "requestName": "n",
+          "requestId": "id",
+          "iteration": 2
+        },
+        "responses": [
+          {
+            "status": 200,
+            "statusText": "OK",
+            "headers": {},
+            "body": "x",
+            "time": 3
+          }
+        ]
+      },
+      "inputJSON": "{\"request\":{\"method\":\"POST\",\"url\":\"https://h/?a=1\\u0026b=\\u003c2\\u003e\",\"headers\":{\"X-K\":\"v\\\"q\"},\"body\":\"{}\"},\"response\":{\"status\":200,\"headers\":{\"content-type\":\"text/plain\"},\"body\":\"ok\\u003c/p\\u003e\",\"time\":12},\"env\":{\"k\":\"\\u003c\\u0026\\u003e\"},\"scopes\":{\"globals\":{\"g\":\"1\"},\"collection\":{},\"environment\":{\"e\":\"2\"},\"data\":{}},\"info\":{\"requestName\":\"n\",\"requestId\":\"id\",\"iteration\":2},\"responses\":[{\"status\":200,\"statusText\":\"OK\",\"headers\":{},\"body\":\"x\",\"time\":3}]}",
+      "code": "\ndelete globalThis.std; delete globalThis.os; delete globalThis.scriptArgs;\nconst __in = JSON.parse(\"{\\\"request\\\":{\\\"method\\\":\\\"POST\\\",\\\"url\\\":\\\"https://h/?a=1\\\\u0026b=\\\\u003c2\\\\u003e\\\",\\\"headers\\\":{\\\"X-K\\\":\\\"v\\\\\\\"q\\\"},\\\"body\\\":\\\"{}\\\"},\\\"response\\\":{\\\"status\\\":200,\\\"headers\\\":{\\\"content-type\\\":\\\"text/plain\\\"},\\\"body\\\":\\\"ok\\\\u003c/p\\\\u003e\\\",\\\"time\\\":12},\\\"env\\\":{\\\"k\\\":\\\"\\\\u003c\\\\u0026\\\\u003e\\\"},\\\"scopes\\\":{\\\"globals\\\":{\\\"g\\\":\\\"1\\\"},\\\"collection\\\":{},\\\"environment\\\":{\\\"e\\\":\\\"2\\\"},\\\"data\\\":{}},\\\"info\\\":{\\\"requestName\\\":\\\"n\\\",\\\"requestId\\\":\\\"id\\\",\\\"iteration\\\":2},\\\"responses\\\":[{\\\"status\\\":200,\\\"statusText\\\":\\\"OK\\\",\\\"headers\\\":{},\\\"body\\\":\\\"x\\\",\\\"time\\\":3}]}\");\nconst __out = { request: __in.request, env: {}, globals: {}, collection: {}, local: {}, tests: [], logs: [] };\nconst __sc = __in.scopes;\n// One variable scope: what it started with, plus what the script set.\nconst __scope = (src, changes, readOnly) => ({\n  get: (k) => (k in changes ? changes[k] : src[k]),\n  set: (k, v) => { if (!readOnly) changes[String(k)] = v === undefined || v === null ? \"\" : typeof v === \"string\" ? v : JSON.stringify(v); },\n  unset: (k) => { if (!readOnly) changes[String(k)] = \"\"; },\n  has: (k) => k in changes || k in src,\n  toObject: () => Object.assign({}, src, changes),\n  clear: () => { if (!readOnly) Object.keys(Object.assign({}, src, changes)).forEach((k) => { changes[k] = \"\"; }); },\n});\nconst __replaceIn = (get) => (s) => String(s).replace(/\\{\\{\\s*([^}\\s]+)\\s*\\}\\}/g, (m, k) => { const v = get(k); return v === undefined ? m : v; });\nlet __globals, __collection, __environment, __data, __variables;\nif (__sc) {\n  __globals = __scope(__sc.globals || {}, __out.globals);\n  __collection = __scope(__sc.collection || {}, __out.collection);\n  __environment = __scope(__sc.environment || {}, __out.env);\n  __data = __scope(__sc.data || {}, {}, true);\n  // pm.variables: the narrowest scope that has it; set() is for this send only.\n  const order = [__scope({}, __out.local), __data, __environment, __collection, __globals];\n  const get = (k) => { for (const sc of order) if (sc.has(k)) return sc.get(k); return undefined; };\n  __variables = Object.assign(__scope({}, __out.local), {\n    get, has: (k) => order.some((sc) => sc.has(k)),\n    toObject: () => order.slice().reverse().reduce((o, sc) => Object.assign(o, sc.toObject()), {}),\n  });\n  __variables.replaceIn = __replaceIn(get);\n} else {\n  // Every scope is the one set of variables.\n  __globals = __collection = __environment = __variables = __scope(__in.env, __out.env);\n  __data = __scope(__in.env, {}, true);\n  __variables.replaceIn = __replaceIn(__variables.get);\n}\n[__globals, __collection, __environment, __data].forEach((sc) => { if (!sc.replaceIn) sc.replaceIn = __replaceIn(sc.get); });\nconst env = { get: __variables.get, set: __environment.set };\nconst req = __out.request;\nconst res = __in.response ? Object.assign({}, __in.response, {\n  json: (() => { try { return JSON.parse(__in.response.body); } catch (e) { return undefined; } })(),\n}) : undefined;\nconst __fmt = (v) => { try { return JSON.stringify(v); } catch (e) { return String(v); } };\nconst __type = (v) => v === null ? \"null\" : Array.isArray(v) ? \"array\" : typeof v;\nconst __includes = (a, x) => {\n  if (a == null) return false;\n  if (typeof a === \"string\" || Array.isArray(a)) return a.indexOf(x) >= 0;\n  if (typeof a === \"object\" && x && typeof x === \"object\") return Object.keys(x).every((k) => __fmt(a[k]) === __fmt(x[k]));\n  return false;\n};\n// expect() speaks both Jest (toBe, toEqual, …) and Chai (to.equal, to.be.ok, …),\n// so Postman scripts run unchanged.\nfunction expect(actual, negate) {\n  const A = {};\n  const fail = (msg) => { throw new Error(msg); };\n  const check = (cond, msg, nmsg) => { if (negate ? cond : !cond) fail(negate ? (nmsg || msg.replace(\" to \", \" not to \")) : msg); return A; };\n  const f = __fmt;\n  [\"to\", \"be\", \"been\", \"is\", \"that\", \"which\", \"and\", \"has\", \"have\", \"with\", \"at\", \"of\", \"same\", \"does\", \"also\", \"deep\", \"nested\", \"own\"].forEach((k) => Object.defineProperty(A, k, { get: () => A }));\n  Object.defineProperty(A, \"not\", { get: () => expect(actual, !negate) });\n  const getter = (name, fn) => Object.defineProperty(A, name, { get: fn });\n  const isResponse = actual && actual.__response;\n  getter(\"ok\", () => isResponse ? check(actual.code >= 200 && actual.code < 300, \"expected response to be OK (2xx) but got \" + actual.code) : check(!!actual, \"expected \" + f(actual) + \" to be truthy\"));\n  getter(\"true\", () => check(actual === true, \"expected \" + f(actual) + \" to be true\"));\n  getter(\"false\", () => check(actual === false, \"expected \" + f(actual) + \" to be false\"));\n  getter(\"null\", () => check(actual === null, \"expected \" + f(actual) + \" to be null\"));\n  getter(\"undefined\", () => check(actual === undefined, \"expected \" + f(actual) + \" to be undefined\"));\n  getter(\"exist\", () => check(actual != null, \"expected value to exist\"));\n  getter(\"empty\", () => check(actual != null && (actual.length === 0 || (typeof actual === \"object\" && Object.keys(actual).length === 0)), \"expected \" + f(actual) + \" to be empty\"));\n  getter(\"json\", () => isResponse ? check((() => { try { JSON.parse(actual.text()); return true; } catch (e) { return false; } })(), \"expected response body to be JSON\") : A);\n  A.equal = A.equals = A.eq = (e) => check(actual === e, \"expected \" + f(actual) + \" to equal \" + f(e));\n  A.eql = A.eqls = (e) => check(f(actual) === f(e), \"expected \" + f(actual) + \" to deeply equal \" + f(e));\n  A.a = A.an = (t) => check(__type(actual) === String(t).toLowerCase(), \"expected \" + f(actual) + \" to be a \" + t);\n  A.include = A.includes = A.contain = A.contains = (x) => check(__includes(actual, x), \"expected \" + f(actual) + \" to include \" + f(x));\n  A.property = (k, v) => check(actual != null && Object(actual)[k] !== undefined && (v === undefined || f(Object(actual)[k]) === f(v)), \"expected \" + f(actual) + \" to have property \" + f(k) + (v === undefined ? \"\" : \" of \" + f(v)));\n  A.lengthOf = A.length = (n) => check(actual != null && actual.length === n, \"expected \" + f(actual) + \" to have length \" + n);\n  A.above = A.gt = A.greaterThan = (n) => check(actual > n, \"expected \" + f(actual) + \" to be above \" + n);\n  A.below = A.lt = A.lessThan = (n) => check(actual < n, \"expected \" + f(actual) + \" to be below \" + n);\n  A.least = A.gte = (n) => check(actual >= n, \"expected \" + f(actual) + \" to be at least \" + n);\n  A.most = A.lte = (n) => check(actual <= n, \"expected \" + f(actual) + \" to be at most \" + n);\n  A.within = (lo, hi) => check(actual >= lo && actual <= hi, \"expected \" + f(actual) + \" to be within \" + lo + \"..\" + hi);\n  A.oneOf = (arr) => check(arr.indexOf(actual) >= 0, \"expected \" + f(actual) + \" to be one of \" + f(arr));\n  A.match = (re) => check(re.test(actual), \"expected \" + f(actual) + \" to match \" + re);\n  A.keys = A.key = (...ks) => { ks = Array.isArray(ks[0]) ? ks[0] : ks; return check(actual != null && ks.every((k) => k in Object(actual)), \"expected \" + f(actual) + \" to have keys \" + f(ks)); };\n  A.instanceof = A.instanceOf = (C) => check(actual instanceof C, \"expected value to be an instance of \" + (C && C.name));\n  A.status = (code) => check(isResponse && (typeof code === \"number\" ? actual.code === code : actual.status === code), \"expected response to have status \" + code + \" but got \" + (actual && actual.code));\n  A.header = (name, value) => check(isResponse && actual.headers.has(name) && (value === undefined || actual.headers.get(name) === value), \"expected response to have header \" + name + (value === undefined ? \"\" : \": \" + value));\n  A.body = (b) => check(isResponse && actual.text() === b, \"expected response body to be \" + f(b));\n  A.jsonBody = (path, value) => { let v; try { v = JSON.parse(actual.text()); } catch (e) { v = undefined; } return check(v !== undefined && (path === undefined || (Object(v)[path] !== undefined && (value === undefined || f(v[path]) === f(value)))), \"expected JSON body\" + (path ? \" to have \" + path : \"\")); };\n  A.responseTime = { below: (ms) => check(isResponse && actual.responseTime < ms, \"expected response time below \" + ms + \"ms\") };\n  // Jest style.\n  A.toBe = (e) => check(actual === e, \"expected \" + f(actual) + \" to be \" + f(e));\n  A.toEqual = (e) => check(f(actual) === f(e), \"expected \" + f(actual) + \" to equal \" + f(e));\n  A.toBeLessThan = (n) => check(actual < n, \"expected \" + f(actual) + \" to be less than \" + n);\n  A.toBeGreaterThan = (n) => check(actual > n, \"expected \" + f(actual) + \" to be greater than \" + n);\n  A.toContain = (x) => check(actual != null && actual.indexOf(x) >= 0, \"expected \" + f(actual) + \" to contain \" + f(x));\n  A.toBeTruthy = () => check(!!actual, \"expected \" + f(actual) + \" to be truthy\");\n  A.toBeDefined = () => check(actual !== undefined, \"expected value to be defined\");\n  return A;\n}\nfunction test(name, fn) {\n  const t0 = Date.now();\n  try { fn(); __out.tests.push({ name: String(name), pass: true, ms: Date.now() - t0 }); }\n  catch (e) { __out.tests.push({ name: String(name), pass: false, error: String((e && e.message) || e), ms: Date.now() - t0 }); }\n}\nconst console = { log: (...a) => { if (__out.logs.length < 100) __out.logs.push(a.map((x) => typeof x === \"string\" ? x : __fmt(x)).join(\" \")); } };\nconsole.info = console.warn = console.error = console.debug = console.log;\n// Postman's pm API (and its legacy globals) over the same request, response and variables.\nconst __hdr = (h) => ({\n  get: (n) => { const k = Object.keys(h).find((x) => x.toLowerCase() === String(n).toLowerCase()); return k === undefined ? undefined : h[k]; },\n  has: (n) => Object.keys(h).some((x) => x.toLowerCase() === String(n).toLowerCase()),\n  add: (o) => { h[o.key] = String(o.value); }, upsert: (o) => { h[o.key] = String(o.value); },\n  remove: (n) => { Object.keys(h).forEach((x) => { if (x.toLowerCase() === String(n).toLowerCase()) delete h[x]; }); },\n  toObject: () => Object.assign({}, h), all: () => Object.keys(h).map((k) => ({ key: k, value: h[k] })),\n  each: (fn) => Object.keys(h).forEach((k) => fn({ key: k, value: h[k] })),\n});\nconst __mkResponse = (r) => {\n  const o = { __response: true, code: r.status, status: r.statusText || String(r.status), responseTime: r.time, headers: __hdr(r.headers || {}),\n    json: () => JSON.parse(r.body), text: () => r.body, size: () => ({ body: (r.body || \"\").length }) };\n  Object.defineProperty(o, \"to\", { get: () => expect(o) });\n  return o;\n};\nconst __response = res ? __mkResponse(res) : undefined;\n// pm.sendRequest: answered from __in.responses in call order. One not\n// answered yet stops the script; Go sends it and runs the script again.\nconst __PENDING = { pending: true };\nlet __sent = 0;\nconst __kvs = (x) => Array.isArray(x) ? x.filter((p) => p && !p.disabled) : Object.keys(x || {}).map((k) => ({ key: k, value: x[k] }));\nconst __normRequest = (r) => {\n  if (typeof r === \"string\") return { method: \"GET\", url: r, headers: {}, body: \"\" };\n  const out = { method: String(r.method || \"GET\").toUpperCase(), url: \"\", headers: {}, body: \"\" };\n  out.url = typeof r.url === \"string\" ? r.url : r.url && (r.url.raw || (r.url.toString && r.url.toString())) || \"\";\n  __kvs(r.header || r.headers).forEach((h) => { out.headers[h.key] = String(h.value); });\n  const b = r.body;\n  if (typeof b === \"string\") out.body = b;\n  else if (b && (b.mode === \"raw\" || b.raw !== undefined)) out.body = String(b.raw || \"\");\n  else if (b && b.mode === \"urlencoded\") {\n    out.body = __kvs(b.urlencoded).map((p) => encodeURIComponent(p.key) + \"=\" + encodeURIComponent(p.value == null ? \"\" : p.value)).join(\"&\");\n    if (!Object.keys(out.headers).some((k) => k.toLowerCase() === \"content-type\")) out.headers[\"Content-Type\"] = \"application/x-www-form-urlencoded\";\n  } else if (b && b.mode === \"graphql\") {\n    out.body = JSON.stringify({ query: b.graphql && b.graphql.query, variables: b.graphql && b.graphql.variables });\n    if (!Object.keys(out.headers).some((k) => k.toLowerCase() === \"content-type\")) out.headers[\"Content-Type\"] = \"application/json\";\n  } else if (b && b.mode) throw new Error(\"pm.sendRequest: body mode \" + b.mode + \" isn't supported (use raw, urlencoded or graphql)\");\n  return out;\n};\nfunction __sendRequest(r, cb) {\n  const i = __sent++;\n  if (i >= 10) throw new Error(\"pm.sendRequest: a script can send at most 10 requests\");\n  const answer = (__in.responses || [])[i];\n  if (!answer) { __out.pending = __normRequest(r); throw __PENDING; }\n  const err = answer.error ? new Error(answer.error) : null;\n  const resp = err ? null : __mkResponse(answer);\n  if (typeof cb === \"function\") cb(err, resp);\n  // Also usable as a promise: pm.sendRequest(r).then(res => …).\n  const p = { then: (ok, bad) => { if (err) { if (bad) bad(err); } else if (ok) ok(resp); return p; }, catch: (bad) => { if (err && bad) bad(err); return p; }, finally: (f) => { if (f) f(); return p; } };\n  return p;\n}\nconst pm = {\n  test, expect,\n  environment: __environment, variables: __variables, collectionVariables: __collection, globals: __globals, iterationData: __data,\n  request: { method: req.method, headers: __hdr(req.headers),\n    url: { toString: () => req.url, getHost: () => (req.url.split(\"://\")[1] || \"\").split(\"/\")[0] },\n    get body() { return { raw: req.body, mode: \"raw\" }; } },\n  response: __response,\n  info: { requestName: (__in.info && __in.info.requestName) || \"\", requestId: (__in.info && __in.info.requestId) || \"\", iteration: (__in.info && __in.info.iteration) || 0, eventName: __in.response ? \"test\" : \"prerequest\" },\n  sendRequest: __sendRequest,\n};\nconst postman = { setEnvironmentVariable: __environment.set, getEnvironmentVariable: __environment.get, setGlobalVariable: __globals.set, getGlobalVariable: __globals.get,\n  clearEnvironmentVariable: __environment.unset, clearGlobalVariable: __globals.unset };\nconst tests = {};\nconst responseBody = res ? res.body : undefined;\nconst responseCode = res ? { code: res.status } : undefined;\nconst responseTime = res ? res.time : undefined;\nconst responseHeaders = res ? res.headers : undefined;\n\ntry { (function () {\ntests['ok'] = responseCode.code === 200;\n})(); } catch (e) { if (e !== __PENDING) __out.error = String((e && e.message) || e); }\nObject.keys(tests).forEach((k) => __out.tests.push({ name: k, pass: !!tests[k], ms: 0, error: tests[k] ? undefined : \"failed\" }));\nJSON.stringify(__out);"
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+//! The values a run is given and returns, as the Go sandbox declares them
+//! (sandbox.go). The JSON names and the omitted fields match Go's.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// How many pm.sendRequest calls one script may make.
+pub const MAX_SUB_REQUESTS: usize = 10;
+
+pub type Vars = BTreeMap<String, String>;
+
+/// What a pre-request script can read and change.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Request {
+    pub method: String,
+    pub url: String,
+    pub headers: Vars,
+    pub body: String,
+}
+
+/// What a tests script can read.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Response {
+    pub status: i64,
+    pub headers: Vars,
+    pub body: String,
+    pub time: i64,
+}
+
+/// Postman's variable scopes, narrowest last.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Scopes {
+    pub globals: Vars,
+    pub collection: Vars,
+    pub environment: Vars,
+    pub data: Vars,
+}
+
+/// pm.info.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Info {
+    pub request_name: String,
+    pub request_id: String,
+    pub iteration: i64,
+}
+
+/// One pm.sendRequest call.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct SubRequest {
+    pub method: String,
+    pub url: String,
+    pub headers: Vars,
+    pub body: String,
+}
+
+/// The answer to a SubRequest: a response, or an error.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubResponse {
+    pub status: i64,
+    pub status_text: String,
+    pub headers: Vars,
+    pub body: String,
+    pub time: i64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub error: String,
+}
+
+/// What a run is given (Input in Go).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Input {
+    pub request: Request,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<Response>,
+    pub env: Vars,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scopes: Option<Scopes>,
+    pub info: Info,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub responses: Vec<SubResponse>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestResult {
+    pub name: String,
+    pub pass: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub error: String,
+    pub ms: i64,
+}
+
+/// What a run returns (Output in Go).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Output {
+    pub request: Request,
+    #[serde(default)]
+    pub env: Vars,
+    #[serde(default, skip_serializing_if = "Vars::is_empty")]
+    pub globals: Vars,
+    #[serde(default, skip_serializing_if = "Vars::is_empty")]
+    pub collection: Vars,
+    #[serde(default, skip_serializing_if = "Vars::is_empty")]
+    pub local: Vars,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending: Option<SubRequest>,
+    #[serde(default)]
+    pub tests: Vec<TestResult>,
+    #[serde(default)]
+    pub logs: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub error: String,
+}
