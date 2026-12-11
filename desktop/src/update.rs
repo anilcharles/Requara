@@ -183,35 +183,15 @@ struct RawAsset {
 /// 1970) the file is not coming, say because that platform's job failed. The
 /// release is then offered anyway, and the dialog sends the person to the
 /// release page ([`NO_FILE`]) instead of saying "You're up to date" for good.
-#[cfg(test)]
 pub fn newest_release(json: &str, platform: Platform, now: i64) -> Result<Option<Release>> {
-    newest_release_with(json, platform, now, false)
-}
-
-/// Whether the check counts betas: the "Beta updates" setting when the
-/// person set it, otherwise the installed copy's kind (a beta copy follows
-/// betas, a stable copy doesn't).
-pub fn follows_betas(setting: Option<bool>, installed: &Version) -> bool {
-    setting.unwrap_or_else(|| installed.is_pre())
-}
-
-/// [`newest_release`], also counting pre-releases (betas) when `betas` is
-/// set: a beta copy is offered newer betas and the stable release after them;
-/// a stable copy is never offered a beta.
-pub fn newest_release_with(
-    json: &str,
-    platform: Platform,
-    now: i64,
-    betas: bool,
-) -> Result<Option<Release>> {
     let raw: Vec<RawRelease> =
         serde_json::from_str(json).context("the release list is not what GitHub sends")?;
     Ok(raw
         .into_iter()
-        .filter(|r| !r.draft && (betas || !r.prerelease))
+        .filter(|r| !r.draft && !r.prerelease)
         .filter_map(|r| {
             let version = Version::parse(r.tag_name.strip_prefix(TAG_PREFIX)?)?;
-            if version.is_pre() && !betas {
+            if version.is_pre() {
                 return None;
             }
             Some(Release {
@@ -362,19 +342,13 @@ fn http(source: &Source, timeout: Option<Duration>) -> Result<reqwest::blocking:
     Ok(builder.build()?)
 }
 
-/// Asks `source` for the release list. Returns the newest desktop release
-/// `platform` can use when it is newer than `current`, and `None` when this
-/// copy is up to date. Betas are offered only when `betas` (the "Beta
-/// updates" switch) is on; with it off a beta copy is offered the next stable
-/// release and never an older one.
-pub fn check(
-    source: &Source,
-    current: Version,
-    platform: Platform,
-    betas: bool,
-) -> Result<Option<Release>> {
+/// Asks `source` for the release list. Returns the newest stable desktop
+/// release `platform` can use when it is newer than `current`, and `None`
+/// when this copy is up to date. A beta copy is offered the stable release
+/// after its betas, never an older one.
+pub fn check(source: &Source, current: Version, platform: Platform) -> Result<Option<Release>> {
     let (body, now) = release_list(source)?;
-    offer(&body, platform, now, &current, betas)
+    offer(&body, platform, now, &current)
 }
 
 /// The release list from `source`, and the time now (Unix seconds).
@@ -391,24 +365,11 @@ fn release_list(source: &Source) -> Result<(String, i64)> {
     Ok((body, now))
 }
 
-/// "Return to stable": the newest stable release for `platform`, even when
-/// it is older than this copy (a beta).
-pub fn newest_stable(source: &Source, platform: Platform) -> Result<Option<Release>> {
-    let (body, now) = release_list(source)?;
-    newest_release_with(&body, platform, now, false)
-}
-
-/// What [`check`] offers from the release list `json`: the newest release
-/// for `platform` (betas only when `betas` is on), and only when it is newer
-/// than `current`, so nothing is ever a downgrade.
-fn offer(
-    json: &str,
-    platform: Platform,
-    now: i64,
-    current: &Version,
-    betas: bool,
-) -> Result<Option<Release>> {
-    Ok(newest_release_with(json, platform, now, betas)?.filter(|r| r.version > *current))
+/// What [`check`] offers from the release list `json`: the newest stable
+/// release for `platform`, and only when it is newer than `current`, so
+/// nothing is ever a downgrade.
+fn offer(json: &str, platform: Platform, now: i64, current: &Version) -> Result<Option<Release>> {
+    Ok(newest_release(json, platform, now)?.filter(|r| r.version > *current))
 }
 
 // ----- which download fits this computer -----
@@ -1739,15 +1700,16 @@ mod tests {
     }
 
     #[test]
-    fn betas_are_offered_only_to_beta_copies() {
+    fn only_stable_releases_are_offered() {
         let rel = |tag: &str, pre: bool| {
             format!(
                 r#"{{"tag_name":"desktop-v{tag}","draft":false,"prerelease":{pre},"assets":[]}}"#
             )
         };
         let p = Platform::LinuxPackage;
-        let newest = |list: &[String], betas: bool| {
-            newest_release_with(&format!("[{}]", list.join(",")), p, NOW, betas)
+        let offered = |list: &[&str], current: &str| {
+            let list: Vec<String> = list.iter().map(|t| t.to_string()).collect();
+            offer(&format!("[{}]", list.join(",")), p, NOW, &v(current))
                 .unwrap()
                 .map(|r| r.version.to_string())
         };
@@ -1756,98 +1718,27 @@ mod tests {
             rel("0.1.6-beta.1", true),
             rel("0.1.6-beta.2", true),
         ];
-        // beta -> beta: the newer beta.
-        assert_eq!(newest(&betas, true).as_deref(), Some("0.1.6-beta.2"));
-        // stable -> beta: never; the stable copy stays on the newest stable.
-        assert_eq!(newest(&betas, false).as_deref(), Some("0.1.5"));
-        // A beta tag without GitHub's pre-release flag is still a beta.
+        let betas: Vec<&str> = betas.iter().map(String::as_str).collect();
+        // A stable copy is never offered a beta.
+        assert_eq!(offered(&betas, "0.1.5"), None);
+        // A beta tag without GitHub's pre-release flag is not offered either.
         assert_eq!(
-            newest(&[rel("0.1.5", false), rel("0.1.6-beta.3", false)], false).as_deref(),
-            Some("0.1.5")
+            offered(
+                &[&rel("0.1.5", false), &rel("0.1.6-beta.3", false)],
+                "0.1.5"
+            ),
+            None
         );
-        // beta -> stable: the release after the betas wins.
+        // A beta copy is offered the stable release after its betas, and
+        // never a newer beta or an older release.
+        assert_eq!(offered(&betas, "0.1.6-beta.1"), None);
         let mut all = betas.to_vec();
-        all.push(rel("0.1.6", false));
-        assert_eq!(newest(&all, true).as_deref(), Some("0.1.6"));
-        assert_eq!(newest(&all, false).as_deref(), Some("0.1.6"));
-    }
-
-    #[test]
-    fn with_no_setting_the_copy_decides() {
-        let rel = |tag: &str, pre: bool| {
-            format!(
-                r#"{{"tag_name":"desktop-v{tag}","draft":false,"prerelease":{pre},"assets":[]}}"#
-            )
-        };
-        let list = format!(
-            "[{}]",
-            [
-                rel("0.1.5", false),
-                rel("0.1.6-beta.1", true),
-                rel("0.1.6-beta.2", true),
-            ]
-            .join(",")
-        );
-        let offered = |current: &str, setting: Option<bool>| {
-            let current = v(current);
-            let betas = follows_betas(setting, &current);
-            offer(&list, Platform::LinuxPackage, NOW, &current, betas)
-                .unwrap()
-                .map(|r| r.version.to_string())
-        };
-        // A hand-installed beta with no setting is offered the newer beta.
-        assert_eq!(
-            offered("0.1.6-beta.1", None).as_deref(),
-            Some("0.1.6-beta.2")
-        );
-        // A beta copy with the switch turned off is not.
-        assert_eq!(offered("0.1.6-beta.1", Some(false)), None);
-        // A stable copy with no setting is not offered a beta.
-        assert_eq!(offered("0.1.5", None), None);
-        // A stable copy that turned the switch on is.
-        assert_eq!(
-            offered("0.1.5", Some(true)).as_deref(),
-            Some("0.1.6-beta.2")
-        );
-    }
-
-    #[test]
-    fn the_beta_switch_decides_and_nothing_is_a_downgrade() {
-        let rel = |tag: &str, pre: bool| {
-            format!(
-                r#"{{"tag_name":"desktop-v{tag}","draft":false,"prerelease":{pre},"assets":[]}}"#
-            )
-        };
-        let p = Platform::LinuxPackage;
-        let offered = |list: &[String], current: &str, betas: bool| {
-            offer(&format!("[{}]", list.join(",")), p, NOW, &v(current), betas)
-                .unwrap()
-                .map(|r| r.version.to_string())
-        };
-        let list = [
-            rel("0.1.5", false),
-            rel("0.1.6-beta.1", true),
-            rel("0.1.6-beta.2", true),
-        ];
-        // Switch on: a stable copy is offered the newer beta.
-        assert_eq!(
-            offered(&list, "0.1.5", true).as_deref(),
-            Some("0.1.6-beta.2")
-        );
-        // Switch off: no beta, and the stable copy is up to date.
-        assert_eq!(offered(&list, "0.1.5", false), None);
-        // Switch off on a beta copy with no newer stable: stays put; neither the
-        // older stable nor a newer beta is offered.
-        assert_eq!(offered(&list, "0.1.6-beta.1", false), None);
-        // Switch on on the newest beta: nothing older is offered.
-        assert_eq!(offered(&list, "0.1.6-beta.2", true), None);
-        // Switch off on a beta copy once a newer stable is out: that stable.
-        let mut all = list.to_vec();
-        all.push(rel("0.1.6", false));
-        assert_eq!(
-            offered(&all, "0.1.6-beta.1", false).as_deref(),
-            Some("0.1.6")
-        );
+        let stable = rel("0.1.6", false);
+        all.push(&stable);
+        assert_eq!(offered(&all, "0.1.6-beta.1").as_deref(), Some("0.1.6"));
+        assert_eq!(offered(&all, "0.1.6-beta.2").as_deref(), Some("0.1.6"));
+        // Nothing is ever a downgrade.
+        assert_eq!(offered(&all, "0.1.6"), None);
     }
 
     #[test]
@@ -2259,7 +2150,7 @@ mod tests {
     /// The fixture at `base` as a source, and its newest release.
     fn fixture(base: &str) -> (Source, Release) {
         let source = Source::Fixture(format!("{base}/releases"));
-        let release = check(&source, v("0.1.3"), Platform::AppImage, false)
+        let release = check(&source, v("0.1.3"), Platform::AppImage)
             .unwrap()
             .unwrap();
         (source, release)
@@ -2283,7 +2174,7 @@ mod tests {
         // Nothing newer than the newest.
         let (source, release) = fixture(&base);
         assert_eq!(
-            check(&source, v("9.9.9"), Platform::AppImage, false).unwrap(),
+            check(&source, v("9.9.9"), Platform::AppImage).unwrap(),
             None
         );
         assert_eq!(release.version, v("9.9.9"));
@@ -3301,9 +3192,7 @@ esac
         );
         let platform = Platform::current();
         let source = Source::current();
-        let release = check(&source, v("0.0.1"), platform, false)
-            .unwrap()
-            .unwrap();
+        let release = check(&source, v("0.0.1"), platform).unwrap().unwrap();
         let asset = pick_asset(&release, platform).expect("an asset for this platform");
         println!(
             "newest: {} ({}, {} MB, {:?})",

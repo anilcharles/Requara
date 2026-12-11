@@ -206,7 +206,8 @@ fn screenshot_run() -> bool {
 }
 
 /// One copy of Requara at a time: a second one would read and write the data
-/// folder while the first returns to stable. `Err` when another copy is open
+/// folder while the first recovers beta data left by a return to stable.
+/// `Err` when another copy is open
 /// (its process id, when known). A screenshot run takes no lock: its data
 /// folder is a throwaway one of its own (`settings::config_dir`), so it
 /// never touches the real folder.
@@ -222,11 +223,9 @@ fn claim_instance() -> Result<Option<backup::Instance>, Option<u32>> {
     match backup::claim(&data, std::time::Duration::from_secs(5)) {
         Ok(backup::Claim::Ours(instance)) => Ok(Some(instance)),
         Ok(backup::Claim::Taken(pid)) => Err(pid),
-        // The app still opens, but another copy could be open too: Return
-        // to stable refuses to start in this one.
+        // The app still opens.
         Err(e) => {
             eprintln!("requara: couldn't take the instance lock ({e:#})");
-            writes::run_unguarded();
             Ok(None)
         }
     }
@@ -320,7 +319,7 @@ fn main() {
         })
         .expect("failed to open the Requara window");
         // The red close button goes the ⌘Q way (#568): local edits are
-        // saved, a team tab with edits asks first. Not mid-return to stable.
+        // saved, a team tab with edits asks first.
         let _ = handle.update(cx, |_, window, cx| {
             window.on_window_should_close(cx, |_, cx| app::on_close_request(cx));
         });
