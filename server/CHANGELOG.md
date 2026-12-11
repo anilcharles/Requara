@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.8](https://github.com/anilcharles/Requara/compare/server-v0.1.7...server-v0.1.8) (2026-12-11)
+
+
+### Features
+
+* **web:** sign-in provider logos ([#763](https://github.com/anilcharles/Requara/issues/763)) ([647462d](https://github.com/anilcharles/Requara/commit/647462d63d5309a63e2cb734bd9c42ed8a951221))
+
+
+### Bug Fixes
+
+* **ci:** the web image build gets the shared branding/ folder as a named context ([#773](https://github.com/anilcharles/Requara/issues/773)) ([4e9efe6](https://github.com/anilcharles/Requara/commit/4e9efe6ecb1f669893f92791cbd468ab19e5632e)), closes [#770](https://github.com/anilcharles/Requara/issues/770)
+* **web:** console toolbar at narrow widths shows the short count, Esc clears the search first ([#774](https://github.com/anilcharles/Requara/issues/774)) ([4de25e3](https://github.com/anilcharles/Requara/commit/4de25e39cca05a8bd9636ef23d8f1e3b188d6a3b))
+* **web:** danger button fill is #b91c1c in both themes; add --rq-ok-soft tint ([#779](https://github.com/anilcharles/Requara/issues/779)) ([49665ef](https://github.com/anilcharles/Requara/commit/49665ef6e418a02395bd3dfdefcc75002e0b56a8))
+* **web:** focus is a 1 px text-colour edge on inputs, URL bar and editors (option N) ([#775](https://github.com/anilcharles/Requara/issues/775)) ([462dde3](https://github.com/anilcharles/Requara/commit/462dde30ccd75459a1e1d798c72f0437182bba2e))
+* **web:** keep the console bar visible when the console is closed ([#767](https://github.com/anilcharles/Requara/issues/767)) ([0c87923](https://github.com/anilcharles/Requara/commit/0c87923009c81a120a4be2f16364c7ab13f9bc09))
+
 ## [0.1.7](https://github.com/anilcharles/Requara/compare/server-v0.1.6...server-v0.1.7) (2026-12-11)
 
 

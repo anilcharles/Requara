@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.1.8](https://github.com/anilcharles/Requara/compare/desktop-v0.1.7...desktop-v0.1.8) (2026-12-11)
+
+
+### Features
+
+* **desktop:** REQUARA_SHOT_SEND=&lt;url&gt; sends the open request to that URL in screenshot runs ([#778](https://github.com/anilcharles/Requara/issues/778)) ([b516dc7](https://github.com/anilcharles/Requara/commit/b516dc79b9abda1c7c71c89270b2c22b15b71f1a))
+
+
+### Bug Fixes
+
+* **desktop:** sign-in dialog opens on an empty address field, never on a remembered server ([#772](https://github.com/anilcharles/Requara/issues/772)) ([2c2e842](https://github.com/anilcharles/Requara/commit/2c2e842a12ec63cca21e833dc50904f97496769d))
+* **desktop:** the console bar is a named button that reports open or closed; Escape clears the search first ([#776](https://github.com/anilcharles/Requara/issues/776)) ([a34e8fc](https://github.com/anilcharles/Requara/commit/a34e8fcc8a5a567642b3f52025c9298e8bbb7faf))
+* **desktop:** the response status takes the spare room with no cap, and cuts with an ellipsis only when the tabs need it ([#780](https://github.com/anilcharles/Requara/issues/780)) ([4cb0edb](https://github.com/anilcharles/Requara/commit/4cb0edba6c22f649b6af750269fbdb0fee218705))
+
 ## [0.1.7](https://github.com/anilcharles/Requara/compare/desktop-v0.1.6...desktop-v0.1.7) (2026-12-11)
 
 
