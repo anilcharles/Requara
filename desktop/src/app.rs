@@ -1585,6 +1585,19 @@ impl RequaraApp {
         if var("REQUARA_SHOT_PUBLISH").is_some() {
             self.design.shot_publish();
         }
+        // The cancel states (#474): REQUARA_SHOT_SENDING shows the Send slot as Cancel
+        // with a send in flight; REQUARA_SHOT_CANCELLED shows "Cancelled after 3.2 s.".
+        if var("REQUARA_SHOT_SENDING").is_some()
+            && let Some(e) = self.editors.get_mut(self.active)
+        {
+            e.result = Load::Loading;
+            e.sent_at = Some(std::time::Instant::now());
+        }
+        if var("REQUARA_SHOT_CANCELLED").is_some()
+            && let Some(e) = self.editors.get_mut(self.active)
+        {
+            e.cancelled_after = Some(std::time::Duration::from_millis(3249));
+        }
         // The move-to-organization dialog on the first local collection (#541).
         // REQUARA_SHOT_MOVE=moving or failed shows that step; REQUARA_SHOT_ORG
         // names the organization; REQUARA_SHOT_SIGNED_IN signs the shot in (no
