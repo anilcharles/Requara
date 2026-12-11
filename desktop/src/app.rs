@@ -1633,6 +1633,7 @@ impl RequaraApp {
                 let provider = |id: &str, name: &str, product: &str, product_name: &str| Provider {
                     id: id.into(),
                     name: name.into(),
+                    kind: "oidc".into(),
                     product: product.into(),
                     product_name: product_name.into(),
                     ..Default::default()
