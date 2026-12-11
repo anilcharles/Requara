@@ -12,7 +12,6 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use chrono::{DateTime, Utc};
-use hmac::digest::KeyInit;
 use hmac::{Hmac, Mac};
 use md5::Md5;
 use serde::Serialize;
@@ -227,12 +226,13 @@ fn read_token_fields(body: &[u8]) -> (RawToken, bool) {
         Ok(Value::Null) => return (RawToken::default(), false),
         _ => return (RawToken::default(), true),
     };
+    // Go's decoder assigns every key that matches a field name, in document order,
+    // so the last one (of any letter case) is the value. preserve_order keeps the order.
     let field = |name: &str| -> Option<&Value> {
-        m.get(name).or_else(|| {
-            m.iter()
-                .find(|(k, _)| k.eq_ignore_ascii_case(name))
-                .map(|(_, v)| v)
-        })
+        m.iter()
+            .rev()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v)
     };
     let mut bad = false;
     let mut text = |name: &str| -> String {
@@ -1290,5 +1290,16 @@ mod float_tests {
     fn long_decimals_read_to_the_nearest_float_as_go_does() {
         let v: serde_json::Value = serde_json::from_str(r#"{"x":10.10684250284138794}"#).unwrap();
         assert_eq!(v["x"].as_f64(), Some(10.106842502841388));
+    }
+}
+
+#[cfg(test)]
+mod key_order_tests {
+    use super::read_token_fields;
+
+    #[test]
+    fn the_last_key_of_any_case_wins_as_in_go() {
+        let (tok, _) = read_token_fields(br#"{"access_token":"a","ACCESS_TOKEN":"b"}"#);
+        assert_eq!(tok.access_token, "b");
     }
 }

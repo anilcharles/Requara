@@ -5,7 +5,9 @@ server/api/rust/parity/routes.json the way chi picks one (a fixed segment wins
 over a {param}, a {param} over a trailing *). When the Rust server claims that
 pattern (server/api/rust/parity/claims.json, by method and pattern, such as
 GET /api/requests/{id}) the request goes to the Rust server; everything else
-goes to the Go server, so the web app and the desktop see one API. The shipped image and the Compose bundle don't use it.
+goes to the Go server, so the web app and the desktop see one API. The web UI (GET and HEAD
+of a path no API route matches) goes to Rust when server/api/rust/parity/static_paths.json
+says Rust serves it. The shipped image and the Compose bundle don't use it.
 
   python3 dev/scripts/strangler_proxy.py --listen 127.0.0.1:8088 \
       --go http://127.0.0.1:8080 --rust http://127.0.0.1:8090
@@ -65,10 +67,20 @@ def route_for(method, path, routes):
     return best[1] if best else None
 
 
-def choose(method, path, claimed, routes):
-    """The upstream for a request: "rust" when the Rust server claims its route, else "go"."""
+def is_api_path(path, routes):
+    """Whether any API route matches path, whatever its method."""
+    return any(rank(pattern, path.split("?", 1)[0]) is not None for _, pattern in routes)
+
+
+def choose(method, path, claimed, routes, static=False):
+    """The upstream for a request: "rust" when the Rust server claims its route, else "go".
+    A GET or HEAD that no API route matches is the web UI: "rust" when static is set."""
     pattern = route_for(method, path, routes)
-    return "rust" if pattern is not None and (method, pattern) in claimed else "go"
+    if pattern is not None:
+        return "rust" if (method, pattern) in claimed else "go"
+    if static and method in ("GET", "HEAD") and not is_api_path(path, routes):
+        return "rust"
+    return "go"
 
 
 def read_body(handler):
@@ -92,7 +104,7 @@ class Proxy(BaseHTTPRequestHandler):
 
     def _forward(self):
         body = read_body(self)
-        choice = choose(self.command, self.path, self.server.claimed, self.server.routes)
+        choice = choose(self.command, self.path, self.server.claimed, self.server.routes, self.server.static)
         target = self.server.rust if choice == "rust" else self.server.go
         headers = {k: v for k, v in self.headers.items() if k.lower() not in HOP_BY_HOP}
         headers["Host"] = target.netloc
@@ -140,6 +152,12 @@ def load_routes(path):
         return {(c["method"], c["path"]) for c in json.load(f)}
 
 
+def load_static(path):
+    """Whether the Rust server serves the web UI (static_paths.json "claimed")."""
+    with open(path, encoding="utf-8") as f:
+        return bool(json.load(f).get("claimed"))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--listen", default="127.0.0.1:8088")
@@ -147,12 +165,14 @@ def main(argv=None):
     ap.add_argument("--rust", default="http://127.0.0.1:8090")
     ap.add_argument("--claims", default=str(REPO / "server/api/rust/parity/claims.json"))
     ap.add_argument("--routes", default=str(REPO / "server/api/rust/parity/routes.json"))
+    ap.add_argument("--static", default=str(REPO / "server/api/rust/parity/static_paths.json"))
     args = ap.parse_args(argv)
     host, _, port = args.listen.rpartition(":")
     srv = ThreadingHTTPServer((host or "127.0.0.1", int(port)), Proxy)
     srv.go, srv.rust = urlsplit(args.go), urlsplit(args.rust)
     srv.claimed = load_routes(args.claims)
     srv.routes = load_routes(args.routes)
+    srv.static = load_static(args.static)
     unknown = sorted(srv.claimed - srv.routes)
     if unknown:
         print(f"claims not in the route list: {unknown}", file=sys.stderr)

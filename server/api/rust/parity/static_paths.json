@@ -1,0 +1,97 @@
+{
+  "claimed": true,
+  "paths": [
+    {
+      "method": "GET",
+      "path": "/"
+    },
+    {
+      "method": "GET",
+      "path": "/?v=1"
+    },
+    {
+      "method": "GET",
+      "path": "/index.html"
+    },
+    {
+      "method": "GET",
+      "path": "/index.html/"
+    },
+    {
+      "method": "GET",
+      "path": "/apis/123"
+    },
+    {
+      "method": "GET",
+      "path": "/settings/keys"
+    },
+    {
+      "method": "GET",
+      "path": "/requests/abc"
+    },
+    {
+      "method": "GET",
+      "path": "/api/nope"
+    },
+    {
+      "method": "GET",
+      "path": "/assets/"
+    },
+    {
+      "method": "GET",
+      "path": "/assets/missing.js"
+    },
+    {
+      "method": "GET",
+      "path": "/favicon.svg"
+    },
+    {
+      "method": "GET",
+      "path": "/favicon.svg/"
+    },
+    {
+      "method": "GET",
+      "path": "/core/worker.js"
+    },
+    {
+      "method": "GET",
+      "path": "/core/requara-core.wasm"
+    },
+    {
+      "method": "GET",
+      "path": "/oauth2/callback.html"
+    },
+    {
+      "method": "GET",
+      "path": "/apple-touch-icon.png"
+    },
+    {
+      "method": "GET",
+      "path": "/apis/../x"
+    },
+    {
+      "method": "GET",
+      "path": "/%2e%2e/x"
+    },
+    {
+      "method": "GET",
+      "path": "/x%2fy"
+    },
+    {
+      "method": "GET",
+      "path": "/a//b"
+    },
+    {
+      "method": "HEAD",
+      "path": "/"
+    },
+    {
+      "method": "POST",
+      "path": "/"
+    },
+    {
+      "method": "DELETE",
+      "path": "/assets/missing.js"
+    }
+  ]
+}
