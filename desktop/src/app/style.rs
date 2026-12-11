@@ -1095,8 +1095,8 @@ fn status_label_in(status: i64, text: &str, p: &Pal, fill: bool) -> Div {
         .text_color(color)
         .child(div().flex_none().size(px(7.)).rounded_full().bg(color))
         .child(if fill {
-            // The response meta never cuts its text (layout.md R21): the label keeps its width.
-            div().flex_none().whitespace_nowrap().child(label)
+            // As the web .rq-status: one line, cut with an ellipsis once the room is short.
+            div().min_w_0().whitespace_nowrap().truncate().child(label)
         } else {
             div().min_w_0().truncate().child(label)
         })

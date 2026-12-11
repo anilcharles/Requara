@@ -1179,7 +1179,7 @@ pub struct RequaraApp {
     /// frame: the timeout setting then stacks under its label (#546).
     pane_narrow: std::rc::Rc<std::cell::Cell<bool>>,
     /// Whether the response tab row is under 480 px wide, as measured in the last
-    /// frame: the response size text then drops out first (layout.md R21).
+    /// frame: the response size text then drops out first (as the web .rq-resp-meta).
     resp_narrow: std::rc::Rc<std::cell::Cell<bool>>,
     /// The request tabs' scroll position; the selected tab is kept in view (#597).
     tabs_scroll: ScrollHandle,
@@ -5438,9 +5438,10 @@ impl RequaraApp {
                 let status = r.status;
                 let download = body.clone();
                 let _ = status;
-                // Design: dot, status, clock + time, size, copy, download (12.5px, gap 8).
+                // Design: dot, status, clock + time, size, copy, download (12.5px, gap 8; gap 6 under the narrow rule, ui.css .rq-resp-meta).
+                let gap = if self.resp_narrow.get() { 6. } else { 8. };
                 h_flex()
-                    .gap(px(6.))
+                    .gap(px(gap))
                     .items_center()
                     .flex_grow(1.)
                     .flex_shrink_0()
@@ -5449,11 +5450,11 @@ impl RequaraApp {
                     .child(
                         div()
                             .id("resp-status")
-                            // As the web's .rq-status and layout.md R21/A6: the status text is
-                            // never cut; it takes the spare room, and the tab strip gives up
-                            // the room and scrolls instead.
+                            // As the web .rq-status (ui.css): it takes the spare room, is at least
+                            // 72 px wide and is cut with an ellipsis; the meta icons stay in view.
                             .flex_grow(1.)
-                            .flex_shrink_0()
+                            .flex_shrink(1.)
+                            .min_w(px(72.))
                             .child(
                                 status_label_fill(r.status, &r.status_text, &p)
                                     .font_weight(FontWeight::SEMIBOLD),
@@ -5523,7 +5524,7 @@ impl RequaraApp {
         // As the web's .rq-resp-head: the meta stays on the tab row and keeps its
         // width (nowrap, flex-shrink 0); the tab strip gives up the room and scrolls.
         // Screenshot only (REQUARA_SHOT_SCROLL=resp-tabs-end): the strip at its end, so
-        // Timeline shows whole beside a long status (layout.md R20).
+        // Timeline shows whole beside a long status (as the web .rq-resp-head (ui.css)).
         #[cfg(feature = "screenshot")]
         if std::env::var("REQUARA_SHOT_SCROLL").as_deref() == Ok("resp-tabs-end") {
             let max = self.resp_tabs_scroll.max_offset().x;
