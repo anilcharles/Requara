@@ -451,7 +451,8 @@ struct KvRow {
     enabled: bool,
 }
 
-/// The widest the response status text may be before it is cut with an ellipsis.
+/// The narrowest the response status gets; below the text's full width it is cut
+/// with an ellipsis.
 const STATUS_MIN_W: f32 = 72.;
 
 /// A response from a local send or from the organization's server.
