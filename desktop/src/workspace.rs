@@ -331,7 +331,7 @@ impl Workspace {
         Ok(ws)
     }
 
-    /// Writes nothing while Return to stable runs or the data folder is closed.
+    /// Writes nothing while the data folder is closed.
     pub fn save(&self) -> Result<()> {
         if self.read_only {
             bail!("the saved workspace couldn't be read, so it isn't saved over");

@@ -27,6 +27,7 @@ use crate::auth;
 use crate::local::{self, Auth, Kv, LocalResponse, RequestDoc};
 use crate::oauth;
 use crate::settings::{Settings, normalize_server_url};
+use crate::signin;
 use crate::workspace::{self, Workspace as LocalWorkspace};
 
 pub mod already_open;
@@ -36,6 +37,7 @@ mod extras;
 mod local_ws;
 mod pages;
 mod preferences;
+mod sign_in;
 mod style;
 mod tokens;
 mod transfer;
@@ -94,7 +96,7 @@ mod update_check_tests {
 
 /// Sets the UI zoom (percent), saves it and redraws every window.
 ///
-/// Not while Return to stable runs or the data folder is closed.
+/// Not while the data folder is closed.
 pub fn set_zoom(percent: u32, cx: &mut App) {
     if crate::writes::closed() {
         return;
@@ -149,9 +151,6 @@ impl Global for MainApp {}
 /// never closes by itself: once nothing is left to decide, the quit ends
 /// the app; with a team tab to decide, the unsaved-changes strip shows.
 pub fn on_close_request(cx: &mut App) -> bool {
-    if crate::writes::returning() {
-        return false;
-    }
     match cx.try_global::<MainApp>().and_then(|m| m.0.upgrade()) {
         Some(app) => {
             app.update(cx, |app, cx| app.quit(cx));
@@ -162,11 +161,8 @@ pub fn on_close_request(cx: &mut App) -> bool {
 }
 
 /// Quit: through the window's save-or-ask path ([`RequaraApp::quit`]), never
-/// straight out. Not while Return to stable runs: it restarts the app itself.
+/// straight out.
 fn on_quit(cx: &mut App) {
-    if crate::writes::returning() {
-        return;
-    }
     match cx.try_global::<MainApp>().and_then(|m| m.0.upgrade()) {
         Some(app) => app.update(cx, |app, cx| app.quit(cx)),
         None => cx.quit(),
@@ -288,6 +284,45 @@ impl View {
     }
 }
 
+/// Where a request tab sits in the strip, in the web's order (#597).
+fn tab_index(tab: ConfigTab) -> usize {
+    match tab {
+        ConfigTab::Params => 0,
+        ConfigTab::Headers => 1,
+        ConfigTab::Body => 2,
+        ConfigTab::Auth => 3,
+        ConfigTab::Scripts => 4,
+        ConfigTab::Settings => 5,
+    }
+}
+
+/// The tab at strip position `ix` (the inverse of `tab_index`).
+fn tab_at(ix: usize) -> ConfigTab {
+    [
+        ConfigTab::Params,
+        ConfigTab::Headers,
+        ConfigTab::Body,
+        ConfigTab::Auth,
+        ConfigTab::Scripts,
+        ConfigTab::Settings,
+    ][ix]
+}
+
+/// The 24 px fade on the side where request tabs are cut off (#597).
+fn tab_fade(left: bool, canvas_bg: Hsla) -> Div {
+    let from = linear_color_stop(canvas_bg.opacity(0.), 0.);
+    let to = linear_color_stop(canvas_bg, 1.);
+    let angle = if left { 270. } else { 90. };
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .w(px(24.))
+        .when(left, |d| d.left_0())
+        .when(!left, |d| d.right_0())
+        .bg(linear_gradient(angle, from, to))
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ConfigTab {
     Params,
@@ -345,8 +380,14 @@ enum Dialog {
     Update,
     /// Settings › Preferences (see `preferences.rs`).
     Preferences,
-    /// Settings › Return to stable: the warning and the progress.
+    /// The data folder is closed: the stranded beta data dialog (see `updater`).
     Return,
+    /// Mocks › New mock server (`pages.rs`).
+    NewMock,
+    /// Mocks › a mock server's settings.
+    MockSettings(String),
+    /// Mocks › delete a mock server.
+    DeleteMock(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -363,6 +404,9 @@ struct KvRow {
     desc: Entity<InputState>,
     enabled: bool,
 }
+
+/// The widest the response status text may be before it is cut with an ellipsis.
+const STATUS_MAX_W: f32 = 110.;
 
 /// A response from a local send or from the organization's server.
 struct Resp {
@@ -970,11 +1014,23 @@ fn sign_in_state(
     }
 }
 
-/// The optional sign-in panel.
+/// Links the system handed the app before its window took them. `main`
+/// moves them into the window (see `RequaraApp::open_links`).
+pub static PENDING_LINKS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The optional sign-in panel (#539: see `app/sign_in.rs`).
+#[derive(Clone)]
 enum SignIn {
     Closed,
-    Server,
-    Checking,
+    /// The address field. `back`: the server remembered or named by a link,
+    /// to go back to ("Use a different server" sets it; none on first use).
+    Server {
+        back: Option<String>,
+    },
+    /// Asking the server for its options. `server` is shown while it does.
+    Checking {
+        server: String,
+    },
     Choose {
         server: String,
         org: String,
@@ -983,6 +1039,18 @@ enum SignIn {
     Waiting {
         server: String,
         provider: String,
+    },
+    /// The server didn't answer; "Try again" asks it again.
+    Unreachable {
+        server: String,
+    },
+    /// The server answered with no sign-in options.
+    NoOptions {
+        server: String,
+    },
+    /// A link names another server than the one remembered: confirm first.
+    Switch {
+        server: String,
     },
 }
 
@@ -1025,6 +1093,10 @@ pub struct RequaraApp {
     sign_in: SignIn,
     sign_in_attempt: u64,
     sign_in_error: Option<String>,
+    /// The focus handles of the sign-in panel, in tab order (see `app/sign_in.rs`).
+    sign_in_focus: Vec<FocusHandle>,
+    /// The organization the server named, for the sign-in titles.
+    org_name: Option<String>,
     me: Load<(Me, Vec<Workspace>)>,
     envs: Load<Environments>,
     active_env: Option<String>,
@@ -1040,6 +1112,8 @@ pub struct RequaraApp {
     transfer: transfer::Transfer,
     /// The in-app update: the sidebar row and its dialog.
     updater: updater::Updater,
+    /// The MCP access card's state (`preferences.rs`).
+    mcp: preferences::McpState,
     /// Set when the workspace changed: reload everything on the next frame.
     reload_org: bool,
     /// Screenshot mode: the dialog or menu to open once the window exists.
@@ -1051,6 +1125,19 @@ pub struct RequaraApp {
     /// Whether the four OAuth grant types fit side by side in the Auth pane,
     /// as measured in the last frame; when not, they show as a select.
     grants_fit: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Whether the request pane is under 480 px wide, as measured in the last
+    /// frame: the timeout setting then stacks under its label (#546).
+    pane_narrow: std::rc::Rc<std::cell::Cell<bool>>,
+    /// The request tabs' scroll position; the selected tab is kept in view (#597).
+    tabs_scroll: ScrollHandle,
+    /// The tab index last scrolled into view.
+    tabs_seen: std::rc::Rc<std::cell::Cell<Option<usize>>>,
+    /// Keyboard focus for each request tab, in strip order.
+    tab_focus: Vec<FocusHandle>,
+    /// The response tabs' scroll position: they scroll when the meta takes room (#531).
+    resp_tabs_scroll: ScrollHandle,
+    /// Whether response tabs are cut off on the right, as measured in the last frame.
+    resp_tabs_cut: std::rc::Rc<std::cell::Cell<bool>>,
     ws_scroll: ScrollHandle,
     /// Keyboard focus for the workspace button and the menu's "This computer" row.
     ws_focus: FocusHandle,
@@ -1135,16 +1222,6 @@ impl RequaraApp {
         let extras = extras::Extras::new(&mut subs, window, cx);
         let transfer = transfer::Transfer::new(&mut subs, window, cx);
         let updater = updater::Updater::new(&settings, cx);
-        for (row, handle) in [&updater.reveal_focus, &updater.back_focus]
-            .into_iter()
-            .enumerate()
-        {
-            subs.push(
-                cx.on_focus(handle, window, move |this: &mut Self, window, cx| {
-                    this.reveal_pref_row(row, window, cx)
-                }),
-            );
-        }
         let mut this = Self {
             settings,
             view: View::Requests,
@@ -1171,6 +1248,8 @@ impl RequaraApp {
             sign_in: SignIn::Closed,
             sign_in_attempt: 0,
             sign_in_error: None,
+            sign_in_focus: Vec::new(),
+            org_name: None,
             me: Load::Idle,
             envs: Load::Idle,
             active_env: None,
@@ -1181,11 +1260,18 @@ impl RequaraApp {
             extras,
             transfer,
             updater,
+            mcp: preferences::McpState::default(),
             reload_org: false,
             shot_dialog: None,
             ws_spot: Spot::default(),
             env_spot: Spot::default(),
             grants_fit: Default::default(),
+            pane_narrow: Default::default(),
+            tabs_scroll: ScrollHandle::new(),
+            tabs_seen: Default::default(),
+            tab_focus: (0..6).map(|_| cx.focus_handle().tab_stop(true)).collect(),
+            resp_tabs_scroll: ScrollHandle::new(),
+            resp_tabs_cut: Default::default(),
             ws_scroll: ScrollHandle::new(),
             ws_focus: cx.focus_handle().tab_stop(true),
             ws_local_focus: cx.focus_handle(),
@@ -1336,8 +1422,17 @@ impl RequaraApp {
     /// Screenshot mode only: REQUARA_SHOT_TAB, REQUARA_SHOT_METHOD and REQUARA_SHOT_AUTH on the
     /// request in front, and REQUARA_SHOT_SCROLL=auth-end.
     #[cfg(feature = "screenshot")]
-    fn shot_apply_editor(&mut self, window: &mut Window) {
+    fn shot_apply_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        // A request to a given URL, then the send (for the response screenshots).
+        if let Some(url) = var("REQUARA_SHOT_URL")
+            && let Some(input) = self.editors.get(self.active).map(|e| e.url.clone())
+        {
+            input.update(cx, |s, cx| s.set_value(url, window, cx));
+            if var("REQUARA_SHOT_SEND").is_some() && var("REQUARA_SHOT_OPEN").is_none() {
+                self.send_active(cx);
+            }
+        }
         // The open request as one in a collection, for the "Inherit from collection" label.
         if var("REQUARA_SHOT_IN_COLLECTION").is_some()
             && let Some(e) = self.editors.get_mut(self.active)
@@ -1408,10 +1503,13 @@ impl RequaraApp {
     pub fn shot_state(&self) -> String {
         let panel = match &self.sign_in {
             SignIn::Closed => "closed",
-            SignIn::Server => "server",
-            SignIn::Checking => "checking",
+            SignIn::Server { .. } => "server",
+            SignIn::Checking { .. } => "checking",
             SignIn::Choose { .. } => "choose",
             SignIn::Waiting { .. } => "waiting",
+            SignIn::Unreachable { .. } => "unreachable",
+            SignIn::NoOptions { .. } => "nooptions",
+            SignIn::Switch { .. } => "switch",
         };
         let account = match &self.me {
             Load::Ready((me, _)) => Some(Ok(me.email.as_str())),
@@ -1476,8 +1574,7 @@ impl RequaraApp {
         // only open then (`pending_open`), so setting them here would be lost.
         self.shot_editor = true;
         // An update state: available, package, downloading, installing, ready,
-        // failed, checking, uptodate, checkfailed; "row-…" for the sidebar row alone,
-        // "…-betasoff" with Beta updates turned off.
+        // failed, checking, uptodate, checkfailed; "row-…" for the sidebar row alone.
         if let Some(state) = var("REQUARA_SHOT_UPDATE") {
             self.shot_update(&state);
         }
@@ -1493,17 +1590,21 @@ impl RequaraApp {
         match var("REQUARA_SHOT_SIGNIN").as_deref() {
             // What a server with three sign-in options set up looks like.
             Some("choose") => {
-                let provider = |id: &str, name: &str| Provider {
+                // The product is what the server sends for each button's mark.
+                let provider = |id: &str, name: &str, product: &str, product_name: &str| Provider {
                     id: id.into(),
                     name: name.into(),
+                    product: product.into(),
+                    product_name: product_name.into(),
+                    ..Default::default()
                 };
                 self.sign_in = SignIn::Choose {
                     server: "https://requara.fieldline.example".into(),
                     org: "Fieldline Logistics".into(),
                     providers: vec![
-                        provider("keycloak", "Fieldline SSO"),
-                        provider("google", "Google"),
-                        provider("github", "GitHub"),
+                        provider("keycloak", "Fieldline SSO", "keycloak", "Keycloak"),
+                        provider("google", "Google", "google", "Google"),
+                        provider("github", "GitHub", "github", "GitHub"),
                     ],
                 };
             }
@@ -1534,7 +1635,36 @@ impl RequaraApp {
                 })
                 .detach();
             }
-            Some(_) => self.sign_in = SignIn::Server,
+            // The states of the sign-in panel for the visual check (#539), with
+            // the Fieldline server remembered in memory only.
+            Some("checking") => {
+                self.sign_in = SignIn::Checking {
+                    server: "https://requara.fieldline.example".into(),
+                };
+            }
+            Some("unreachable") => {
+                self.sign_in = SignIn::Unreachable {
+                    server: "https://requara.fieldline.example".into(),
+                };
+            }
+            Some("nooptions") => {
+                self.sign_in = SignIn::NoOptions {
+                    server: "https://requara.fieldline.example".into(),
+                };
+            }
+            Some("remembered") => {
+                self.settings.server_url = Some("https://requara.fieldline.example".into());
+                self.sign_in = SignIn::Server {
+                    back: Some("https://requara.fieldline.example".into()),
+                };
+            }
+            Some("switch") => {
+                self.settings.server_url = Some("https://requara.fieldline.example".into());
+                self.sign_in = SignIn::Switch {
+                    server: "https://requara.globex.example".into(),
+                };
+            }
+            Some(_) => self.sign_in = SignIn::Server { back: None },
             None => {}
         }
         // Open an environment by name and, after REQUARA_SHOT_ENV_EDIT_AFTER
@@ -1863,10 +1993,6 @@ impl RequaraApp {
     /// with edits asks first, with the same strip as closing it. Quits once
     /// nothing is left to decide.
     fn quit(&mut self, cx: &mut Context<Self>) {
-        // Not while Return to stable runs: it restarts the app itself.
-        if crate::writes::returning() {
-            return;
-        }
         let local: Vec<RequestDoc> = self
             .editors
             .iter()
@@ -2038,10 +2164,18 @@ impl RequaraApp {
 
     // ----- optional sign-in -----
 
+    /// "Sign in to organization": on the options of the remembered server
+    /// when there is one, else on the address field.
     fn open_sign_in(&mut self, cx: &mut Context<Self>) {
-        self.sign_in = SignIn::Server;
         self.menu = None;
-        cx.notify();
+        self.sign_in_error = None;
+        match self.settings.server_url.clone() {
+            Some(server) => self.check_server_at(server, cx),
+            None => {
+                self.sign_in = SignIn::Server { back: None };
+                cx.notify();
+            }
+        }
     }
 
     fn close_sign_in(&mut self, cx: &mut Context<Self>) {
@@ -2051,21 +2185,81 @@ impl RequaraApp {
         cx.notify();
     }
 
-    /// Step 1: check the server and fetch its sign-in options.
+    /// A `requara://signin?server=…` link: the options of that server. A
+    /// different remembered server is confirmed first (`SignIn::Switch`).
+    pub(super) fn open_server_link(&mut self, server: String, cx: &mut Context<Self>) {
+        self.menu = None;
+        self.sign_in_error = None;
+        // Already signed in to this server: nothing to sign in to.
+        if self.client.is_some()
+            && !signin::needs_switch(self.settings.server_url.as_deref(), &server)
+        {
+            return;
+        }
+        if signin::needs_switch(self.settings.server_url.as_deref(), &server) {
+            self.sign_in = SignIn::Switch { server };
+            cx.notify();
+            return;
+        }
+        self.remember_server(&server);
+        self.check_server_at(server, cx);
+    }
+
+    /// Links the system handed the app (`requara://…`), from `main`. A link
+    /// that doesn't name a server is ignored; its text is not logged.
+    pub(super) fn open_links(&mut self, links: Vec<String>, cx: &mut Context<Self>) {
+        for link in links {
+            match signin::server_from_link(&link) {
+                Some(server) => self.open_server_link(server, cx),
+                None => eprintln!("requara: ignored a link it doesn't open"),
+            }
+        }
+    }
+
+    /// The person confirmed the switch: the session for the old server ends,
+    /// and the new server's options open.
+    fn switch_server(&mut self, server: String, cx: &mut Context<Self>) {
+        self.sign_in_attempt += 1;
+        if self.client.is_some() {
+            self.sign_out(cx);
+        }
+        self.org_name = None;
+        self.remember_server(&server);
+        self.check_server_at(server, cx);
+    }
+
+    /// Remembers the server for the next "Sign in to organization". Not in a
+    /// screenshot run, which leaves the saved settings as they were.
+    fn remember_server(&mut self, server: &str) {
+        self.settings.server_url = Some(server.to_string());
+        if !auth::session_only() {
+            let server = server.to_string();
+            Settings::update_or_log(|s| s.server_url = Some(server));
+        }
+    }
+
+    /// The address field's "Continue": check the typed address.
     fn check_server(&mut self, cx: &mut Context<Self>) {
         let typed = self.server_input.read(cx).value().to_string();
+        if !signin::scheme_allowed(&typed) {
+            self.sign_in_error = Some("Enter an http:// or https:// address.".into());
+            cx.notify();
+            return;
+        }
         self.check_server_at(typed, cx);
     }
 
+    /// Asks the server for its sign-in options and shows them, or why not.
     fn check_server_at(&mut self, typed: String, cx: &mut Context<Self>) {
         let Some(server) = normalize_server_url(&typed) else {
-            self.sign_in_error = Some(
-                "Enter your organization's Requara server, like requara.your-company.com".into(),
-            );
+            self.sign_in = SignIn::Server { back: None };
+            self.sign_in_error = Some("Enter an http:// or https:// address.".into());
             cx.notify();
             return;
         };
-        self.sign_in = SignIn::Checking;
+        self.sign_in = SignIn::Checking {
+            server: server.clone(),
+        };
         self.sign_in_error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -2085,12 +2279,11 @@ impl RequaraApp {
                 }
                 match result {
                     Ok(p) if p.providers.is_empty() => {
-                        this.sign_in = SignIn::Server;
-                        this.sign_in_error = Some(
-                            "This server has no sign-in options set up yet. Ask your admin.".into(),
-                        );
+                        this.org_name = Some(p.org);
+                        this.sign_in = SignIn::NoOptions { server };
                     }
                     Ok(p) => {
+                        this.org_name = Some(p.org.clone());
                         this.sign_in = SignIn::Choose {
                             server,
                             org: p.org,
@@ -2098,8 +2291,9 @@ impl RequaraApp {
                         }
                     }
                     Err(e) => {
-                        this.sign_in = SignIn::Server;
-                        this.sign_in_error = Some(format!("{e:#}"));
+                        // The box says what to do; the reason goes to the log.
+                        eprintln!("requara: couldn't reach {server}: {e:#}");
+                        this.sign_in = SignIn::Unreachable { server };
                     }
                 }
                 cx.notify();
@@ -2146,7 +2340,7 @@ impl RequaraApp {
                         this.load_organization(cx);
                     }
                     Err(e) => {
-                        this.sign_in = SignIn::Server;
+                        this.sign_in = SignIn::Server { back: None };
                         this.sign_in_error = Some(format!("{e:#}"));
                     }
                 }
@@ -2193,7 +2387,7 @@ impl RequaraApp {
             .unwrap_or(0);
         if reason.is_some() {
             // The session ended on its own: say so where they'd sign in again.
-            self.sign_in = SignIn::Server;
+            self.sign_in = SignIn::Server { back: None };
             self.sign_in_error = reason;
         }
         cx.notify();
@@ -2736,16 +2930,6 @@ impl RequaraApp {
                             cx.listener(|this, _, _, cx| {
                                 this.menu = None;
                                 this.console.toggle();
-                                cx.notify();
-                            }),
-                        ))
-                        .child(menu_item("more-settings", &p).child("Settings").on_click(
-                            cx.listener(|this, _, _, cx| {
-                                this.menu = None;
-                                this.view = View::Requests;
-                                if let Some(e) = this.editors.get_mut(this.active) {
-                                    e.tab = ConfigTab::Settings;
-                                }
                                 cx.notify();
                             }),
                         ))
@@ -3628,6 +3812,42 @@ impl RequaraApp {
     }
 
     /// An invisible child that records whether the grant row fits its parent.
+    /// Records in `cut` whether a scroll strip hides tabs past its right edge,
+    /// as of this frame, and asks for another frame when that changes.
+    fn measure_cut(
+        scroll: &ScrollHandle,
+        cut: &std::rc::Rc<std::cell::Cell<bool>>,
+    ) -> impl IntoElement + use<> {
+        let (scroll, cut) = (scroll.clone(), cut.clone());
+        canvas(
+            move |_, window, _| {
+                let now = scroll.max_offset().x + scroll.offset().x > px(0.5);
+                if cut.replace(now) != now {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
+    /// Records in `narrow` whether the request pane is under 480 px wide (#546).
+    fn measure_pane(narrow: &std::rc::Rc<std::cell::Cell<bool>>) -> impl IntoElement + use<> {
+        let narrow = narrow.clone();
+        canvas(
+            move |bounds, window, _| {
+                let now = bounds.size.width < px(480.);
+                if narrow.replace(now) != now {
+                    window.request_animation_frame();
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
     fn measure_grants(fit: &std::rc::Rc<std::cell::Cell<bool>>) -> impl IntoElement + use<> {
         let fit = fit.clone();
         canvas(
@@ -4425,13 +4645,14 @@ impl RequaraApp {
                             .h(px(36.))
                             .w(px(title_w))
                             .flex_none()
-                            .line_height(px(32.))
-                            .font_weight(FontWeight::EXTRA_BOLD)
+                            .line_height(px(26.))
+                            // The `title-page` token (design/typography.md): 20 / 26, 600.
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(
                                 Input::new(&e.name)
                                     .appearance(false)
-                                    .text_size(px(24.))
-                                    .line_height(px(32.))
+                                    .text_size(px(20.))
+                                    .line_height(px(26.))
                                     .h(px(36.))
                                     .px_0(),
                             ),
@@ -4621,59 +4842,95 @@ impl RequaraApp {
             .child(send);
         let url_row = h_flex().px(px(28.)).pb(px(18.)).child(field);
 
-        // Params · Headers · Auth · Body · Scripts · Settings, as in the web app.
+        // Params · Headers · Body · Auth · Scripts · Settings, as in the web app.
         // Scrolls sideways when the tabs do not fit, like the web's `.rq-tabs`
-        // (`overflow-x: auto`, scrollbar hidden); tabs keep their size.
-        let config_tabs = h_flex()
-            .id("config-tabs")
-            .overflow_x_scroll()
-            .gap(px(4.))
-            .pb(px(6.))
-            .child(Self::tab(
-                "t-params",
-                "Params".into(),
-                count(&doc.params),
-                e.tab == ConfigTab::Params,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Params,
-            ))
-            .child(Self::tab(
-                "t-headers",
-                "Headers".into(),
-                count(&doc.headers),
-                e.tab == ConfigTab::Headers,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Headers,
-            ))
-            .child(Self::tab(
-                "t-body",
-                "Body".into(),
-                None,
-                e.tab == ConfigTab::Body,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Body,
-            ))
-            .child(Self::tab(
-                "t-auth",
-                "Auth".into(),
-                None,
-                e.tab == ConfigTab::Auth,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Auth,
-            ))
-            .child(Self::tab(
-                "t-scripts",
-                "Scripts".into(),
-                None,
-                e.tab == ConfigTab::Scripts,
-                &p,
-                cx,
-                |e| e.tab = ConfigTab::Scripts,
-            ));
+        // (`overflow-x: auto`, scrollbar hidden); tabs keep their size. The
+        // selected tab is scrolled into view when it changes (#597).
+        let tab_pad = if self.pane_narrow.get() { 8. } else { 12. };
+        let selected = tab_index(e.tab);
+        if self.tabs_seen.get() != Some(selected) {
+            if self.tabs_scroll.bounds_for_item(selected).is_some() {
+                self.tabs_scroll.scroll_to_item(selected);
+                self.tabs_seen.set(Some(selected));
+            } else {
+                // Not laid out yet: try again on the next frame.
+                cx.notify();
+            }
+        }
+        let scroll_x = self.tabs_scroll.offset().x;
+        let room = self.tabs_scroll.max_offset().x;
+        let fade_left = scroll_x < px(0.);
+        let fade_right = room + scroll_x > px(0.5);
+        // Each tab is a keyboard stop: Left and Right move between tabs (and
+        // select them), Enter or Space selects the focused one (#597).
+        let tab_labels: [(&'static str, &str, Option<String>); 6] = [
+            ("t-params", "Params", count(&doc.params)),
+            ("t-headers", "Headers", count(&doc.headers)),
+            ("t-body", "Body", None),
+            ("t-auth", "Auth", None),
+            ("t-scripts", "Scripts", None),
+            ("t-settings", "Settings", None),
+        ];
+        let strip = tab_labels
+            .into_iter()
+            .enumerate()
+            .map(|(ix, (id, label, count))| {
+                let tab = tab_at(ix);
+                let focus = self.tab_focus[ix].clone();
+                let el = Self::tab(
+                    id,
+                    label.to_string(),
+                    count,
+                    e.tab == tab,
+                    &p,
+                    cx,
+                    move |e| e.tab = tab,
+                )
+                .px(px(tab_pad))
+                .on_key_down(cx.listener(
+                    move |this, ev: &KeyDownEvent, window, cx| {
+                        let key = ev.keystroke.key.as_str();
+                        let next = match key {
+                            "left" => ix.checked_sub(1),
+                            "right" => Some(ix + 1).filter(|n| *n < 6),
+                            _ if style::switch_key(key) => {
+                                cx.stop_propagation();
+                                if let Some(e) = this.editors.get_mut(this.active) {
+                                    e.tab = tab;
+                                }
+                                cx.notify();
+                                return;
+                            }
+                            _ => return,
+                        };
+                        if let Some(n) = next {
+                            cx.stop_propagation();
+                            window.focus(&this.tab_focus[n], cx);
+                            this.tabs_scroll.scroll_to_item(n);
+                            if let Some(e) = this.editors.get_mut(this.active) {
+                                e.tab = tab_at(n);
+                            }
+                            cx.notify();
+                        }
+                    },
+                ));
+                style::focus_ring_inset(el, &focus)
+            });
+        let config_tabs = div()
+            .relative()
+            .w_full()
+            .child(
+                h_flex()
+                    .id("config-tabs")
+                    .overflow_x_scroll()
+                    .track_scroll(&self.tabs_scroll)
+                    .gap(px(4.))
+                    .pb(px(6.))
+                    .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
+                    .children(strip),
+            )
+            .when(fade_left, |d| d.child(tab_fade(true, p.canvas)))
+            .when(fade_right, |d| d.child(tab_fade(false, p.canvas)));
 
         let panel: AnyElement = match e.tab {
             ConfigTab::Params => self.render_kv_table(e, true, cx),
@@ -4883,19 +5140,34 @@ impl RequaraApp {
                         .and_then(|v| v.as_bool())
                         .unwrap_or(true)
                 };
-                let row = |label: &'static str, desc: &'static str, control: AnyElement| {
-                    h_flex()
-                        .py_3p5()
-                        .gap_4()
-                        .border_b_1()
-                        .border_color(border)
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .child(div().font_weight(FontWeight::MEDIUM).child(label))
-                                .child(div().text_sm().text_color(muted).child(desc)),
-                        )
-                        .child(control)
+                // A row keeps its control beside the label, or (`stacked`) puts
+                // the control under the label and description (#546).
+                let narrow = self.pane_narrow.get();
+                let row = |label: &'static str,
+                           desc: &'static str,
+                           control: AnyElement,
+                           stacked: bool| {
+                    let text = v_flex()
+                        .flex_1()
+                        .child(div().font_weight(FontWeight::MEDIUM).child(label))
+                        .child(div().text_sm().text_color(muted).child(desc));
+                    if stacked {
+                        v_flex()
+                            .py_3p5()
+                            .gap_2()
+                            .border_b_1()
+                            .border_color(border)
+                            .child(text)
+                            .child(control)
+                    } else {
+                        h_flex()
+                            .py_3p5()
+                            .gap_4()
+                            .border_b_1()
+                            .border_color(border)
+                            .child(text)
+                            .child(control)
+                    }
                 };
                 let switch = |key: &'static str, label: &'static str| {
                     let v = on(key);
@@ -4923,24 +5195,29 @@ impl RequaraApp {
                         "Follow redirects",
                         "Follow 3xx responses automatically",
                         switch("followRedirects", "Follow redirects"),
+                        false,
                     ))
                     .child(row(
                         "Verify SSL certificates",
                         "Reject self-signed and expired certificates",
                         switch("verifySSL", "Verify SSL certificates"),
+                        false,
                     ))
                     .child(row(
                         "Encode URL automatically",
                         "Percent-encode the query before sending",
                         switch("encodeURL", "Encode URL automatically"),
+                        false,
                     ))
                     .child(row(
                         "Request timeout",
                         "In milliseconds. Empty uses the default (30 s).",
                         div()
                             .w(px(160.))
+                            .max_w_full()
                             .child(Input::new(&e.timeout))
                             .into_any_element(),
+                        narrow,
                     ))
                     .into_any_element()
             }
@@ -4970,17 +5247,23 @@ impl RequaraApp {
                     // The half width sits on an outer box: the scrollbar wrapper keeps the
                     // width on its content too, so `relative(0.5)` there halved it twice.
                     .child(
-                        div().w(relative(0.5)).h_full().flex_none().child(
-                            v_flex()
-                                .id("config")
-                                .size_full()
-                                .pl(px(28.))
-                                .pr(px(28.))
-                                .pb(px(16.))
-                                .overflow_y_scrollbar()
-                                .child(config_tabs)
-                                .child(panel),
-                        ),
+                        div()
+                            .relative()
+                            .w(relative(0.5))
+                            .h_full()
+                            .flex_none()
+                            .child(
+                                v_flex()
+                                    .id("config")
+                                    .size_full()
+                                    .pl(px(28.))
+                                    .pr(px(28.))
+                                    .pb(px(16.))
+                                    .overflow_y_scrollbar()
+                                    .child(config_tabs)
+                                    .child(panel),
+                            )
+                            .child(Self::measure_pane(&self.pane_narrow)),
                     )
                     // The divider stops at the card's bottom padding (reference y 180-867).
                     .child(
@@ -5035,10 +5318,31 @@ impl RequaraApp {
                 h_flex()
                     .gap(px(8.))
                     .items_center()
+                    .flex_none()
+                    .whitespace_nowrap()
                     .text_size(px(12.5))
                     .child(
-                        status_label(r.status, &r.status_text, &p)
-                            .font_weight(FontWeight::SEMIBOLD),
+                        div()
+                            .id("resp-status")
+                            .min_w_0()
+                            .max_w(px(STATUS_MAX_W))
+                            // Clipped to its width, so a long text can't paint over the tabs.
+                            .overflow_hidden()
+                            .child(
+                                status_label(r.status, &r.status_text, &p)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .flex_shrink(1.)
+                                    .min_w_0()
+                                    .max_w_full(),
+                            )
+                            .tooltip({
+                                let full =
+                                    format!("{} {}", r.status, r.status_text).trim().to_string();
+                                move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(full.clone())
+                                        .build(window, cx)
+                                }
+                            }),
                     )
                     .child(
                         h_flex()
@@ -5085,11 +5389,15 @@ impl RequaraApp {
             None => status_meta,
         };
 
-        // Wraps like the design (flex-wrap), so the meta drops to its own line
-        // when the pane is narrow instead of being clipped.
-        let tabs = h_flex()
-            .flex_wrap()
+        // As the web's .rq-resp-head: the meta stays on the tab row and keeps its
+        // width (nowrap, flex-shrink 0); the tab strip gives up the room and scrolls.
+        let tab_pills = h_flex()
+            .id("resp-tabs")
+            .w_full()
             .gap(px(2.))
+            .overflow_x_scroll()
+            .track_scroll(&self.resp_tabs_scroll)
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(Self::page_tab(
                 "r-body",
                 "Body".into(),
@@ -5136,8 +5444,26 @@ impl RequaraApp {
                 &p,
                 cx,
                 move |this| set(this, RespTab::Timeline),
+            ));
+        // The strip fades over its right 24 px while tabs are cut off there (#597's fade).
+        let strip = div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .child(tab_pills)
+            .child(Self::measure_cut(
+                &self.resp_tabs_scroll,
+                &self.resp_tabs_cut,
             ))
-            .child(h_flex().ml_auto().child(meta));
+            .when(self.resp_tabs_cut.get(), |d| {
+                d.child(tab_fade(false, p.canvas))
+            });
+        let tabs = h_flex()
+            .w_full()
+            .min_w_0()
+            .items_center()
+            .child(strip)
+            .child(h_flex().flex_none().ml_auto().pl(px(8.)).child(meta));
 
         let empty = |text: &str| {
             div()
@@ -5317,12 +5643,17 @@ impl RequaraApp {
             .gap(px(6.))
             .overflow_y_scrollbar()
             .child(tabs)
+            // The web's notice (ResponsePane.tsx): no fill, a 2 px warn bar on
+            // the left, dim 12.5 px text, 12 px below.
             .children(script_error.map(|s| {
                 div()
-                    .p_3()
-                    .rounded_md()
-                    .bg(rgb(tok().warn).opacity(0.12))
-                    .text_sm()
+                    .mb(px(6.))
+                    .py(px(2.))
+                    .pl(px(10.))
+                    .border_l_2()
+                    .border_color(rgb(tok().warn))
+                    .text_size(px(12.5))
+                    .text_color(rgb(tok().dim))
                     .child(s)
             }))
             .child(content)
@@ -5365,133 +5696,6 @@ impl RequaraApp {
             )
             .into_any_element()
     }
-
-    fn render_sign_in_panel(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if matches!(self.sign_in, SignIn::Closed) {
-            return None;
-        }
-        let t = cx.theme();
-        let (muted, danger) = (t.muted_foreground, t.danger);
-        let body: AnyElement = match &self.sign_in {
-            SignIn::Closed => unreachable!(),
-            SignIn::Server | SignIn::Checking => {
-                let checking = matches!(self.sign_in, SignIn::Checking);
-                v_flex()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(muted)
-                            .child("Step 1 of 2. Enter the address of your organization's Requara server. Your admin can tell you what it is."),
-                    )
-                    .child(div().text_sm().child("Server address"))
-                    .child(Input::new(&self.server_input))
-                    .child(div().text_xs().text_color(muted).child(
-                        "Next you choose how to sign in. The server lists what your organization uses: Google, Microsoft, GitHub, GitLab, Okta, Keycloak or any other single sign-on.",
-                    ))
-                    .child(
-                        Button::new("check-server")
-                            .primary()
-                            .label(if checking { "Checking…" } else { "Continue" })
-                            .loading(checking)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !matches!(this.sign_in, SignIn::Checking) {
-                                    this.check_server(cx)
-                                }
-                            })),
-                    )
-                    .into_any_element()
-            }
-            SignIn::Choose {
-                server,
-                org,
-                providers,
-            } => {
-                let server = server.clone();
-                v_flex()
-                    .gap_2()
-                    .child(div().text_sm().text_color(muted).child(format!(
-                        "Step 2 of 2. Choose how to sign in to {org}. It opens in your browser."
-                    )))
-                    .children(providers.iter().map(|p| {
-                        let (server, p2) = (server.clone(), p.clone());
-                        Button::new(SharedString::from(format!("provider-{}", p.id)))
-                            .outline()
-                            .label(format!("Continue with {}", p.name))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.sign_in_with(server.clone(), p2.clone(), cx)
-                            }))
-                    }))
-                    .child(
-                        Button::new("other-server")
-                            .ghost()
-                            .label("Use a different server")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.sign_in = SignIn::Server;
-                                cx.notify();
-                            })),
-                    )
-                    .into_any_element()
-            }
-            SignIn::Waiting { server, provider } => v_flex()
-                .gap_2()
-                .child(div().text_sm().child(format!(
-                    "Finish signing in with {provider} in your browser."
-                )))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(format!("Connecting to {server}")),
-                )
-                .into_any_element(),
-        };
-        let panel = v_flex()
-            .id("sign-in-panel")
-            .w(px(440.))
-            .p_6()
-            .gap_4()
-            .rounded_lg()
-            .border_1()
-            .border_color(t.border)
-            .bg(t.background)
-            .shadow_lg()
-            .occlude()
-            .child(
-                h_flex()
-                    .justify_between()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Sign in to your organization"))
-                    .child(
-                        Button::new("close-sign-in")
-                            .ghost()
-                            .label("Close")
-                            .on_click(cx.listener(|this, _, _, cx| this.close_sign_in(cx))),
-                    ),
-            )
-            .child(body)
-            .children(self.sign_in_error.clone().map(|e| div().text_sm().text_color(danger).child(e)))
-            .child(div().text_xs().text_color(muted).child(
-                "Signing in adds your team's collections, environments, APIs and mock servers. Your own requests stay on this computer.",
-            ));
-        Some(
-            deferred(
-                div()
-                    .id("sign-in-backdrop")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(black().opacity(0.45))
-                    .occlude()
-                    .child(panel),
-            )
-            .with_priority(1)
-            .into_any_element(),
-        )
-    }
 }
 
 impl Render for RequaraApp {
@@ -5529,7 +5733,7 @@ impl Render for RequaraApp {
         self.back_focus(window, cx);
         #[cfg(feature = "screenshot")]
         if std::mem::take(&mut self.shot_editor) {
-            self.shot_apply_editor(window);
+            self.shot_apply_editor(window, cx);
         }
         #[cfg(feature = "screenshot")]
         if let Some(d) = self.shot_dialog.take() {
@@ -5552,27 +5756,6 @@ impl Render for RequaraApp {
                     if let Ok(k) = Keystroke::parse("f13") {
                         window.dispatch_keystroke(k, cx);
                     }
-                }
-                "preferences-focus" => {
-                    // The switch with its keyboard focus ring: focus it, then
-                    // a key press no binding uses puts the window in keyboard
-                    // mode, as Tab would.
-                    self.open_dialog(Dialog::Preferences, window, cx);
-                    window.focus(&self.updater.beta_switch.clone(), cx);
-                    if let Ok(k) = Keystroke::parse("f13") {
-                        window.dispatch_keystroke(k, cx);
-                    }
-                }
-                d if d.starts_with("preferences-onbeta")
-                    || d.starts_with("return-")
-                    || d == "preferences-returned" =>
-                {
-                    self.shot_beta_safety(d, window, cx);
-                }
-                "preferences-beta" => {
-                    // In memory only: screenshot mode writes no settings.
-                    self.settings.update_betas = Some(true);
-                    self.open_dialog(Dialog::Preferences, window, cx);
                 }
                 "new" => self.menu = Some(Menu::NewItem),
                 d if d.starts_with("local-menu:") || d.starts_with("local-name:") => {
@@ -5701,7 +5884,7 @@ impl Render for RequaraApp {
         let (brand, right, account) = self.render_header(window, cx);
         let banner = self.render_banner(cx);
         let sidebar_body = self.render_sidebar(cx);
-        let sign_in = self.render_sign_in_panel(cx);
+        let sign_in = self.render_sign_in(cx);
         let publish = self.render_publish_panel(cx);
         let console = self.render_console(window, cx);
         let dialog = self.render_dialog(window, cx);
@@ -5783,8 +5966,7 @@ impl Render for RequaraApp {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &SaveRequest, _, cx| {
-                // Nothing is saved (or marked saved) while Return to stable
-                // runs or the data folder is closed.
+                // Nothing is saved (or marked saved) while the data folder is closed.
                 if this.view == View::Requests && !crate::writes::closed() {
                     this.save_active(cx);
                 }

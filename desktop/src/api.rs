@@ -48,6 +48,9 @@ pub struct ServerVersion {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Me {
+    /// The person's own preferences (`GET /api/me`).
+    #[serde(default)]
+    pub prefs: MePrefs,
     pub name: String,
     pub email: String,
     #[serde(default)]
@@ -69,6 +72,30 @@ pub struct Me {
     /// Whether this person may make team workspaces (`GET /api/instance`).
     #[serde(skip)]
     pub allow_workspace_creation: bool,
+}
+
+/// The preferences the desktop reads: the MCP access switch.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MePrefs {
+    #[serde(default)]
+    pub mcp_access: bool,
+}
+
+/// A key just made (`POST /api/me/keys`): the secret, shown once, and its record.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedKey {
+    pub key: String,
+    pub api_key: KeyInfo,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyInfo {
+    pub name: String,
+    #[serde(default)]
+    pub scopes: Vec<String>,
 }
 
 /// A message an instance admin shows to everyone.
@@ -259,6 +286,24 @@ pub struct Variable {
     pub has_value: bool,
 }
 
+/// What the mock calls stream reports (see `Client::mock_call_feed`).
+#[derive(Debug)]
+pub enum MockFeed {
+    /// The stream is connected (true) or has dropped (false).
+    Live(bool),
+    Call(MockCall),
+}
+
+/// One stream line as a mock call: `data: {"type":"mock_call","data":{...}}`.
+/// Comments, pings and other event types give None.
+pub fn parse_mock_event(line: &str) -> Option<MockCall> {
+    let v: Value = serde_json::from_str(line.strip_prefix("data:")?.trim()).ok()?;
+    if v.get("type")?.as_str()? != "mock_call" {
+        return None;
+    }
+    serde_json::from_value(v.get("data")?.clone()).ok()
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MockCall {
@@ -285,6 +330,45 @@ pub struct Collection {
     pub version: String,
     #[serde(default)]
     pub folders: Vec<Folder>,
+}
+
+/// What `POST /api/apis/import` made: the API, and how many operations it has.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiImported {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub operations: i64,
+}
+
+/// The largest file an OpenAPI import takes (the server's maxImportFile).
+pub const MAX_IMPORT_FILE: u64 = 10 << 20;
+/// The import dialog's message for a file over that limit, as the web's.
+pub const IMPORT_TOO_LARGE: &str = "Upload a file up to 10 MB";
+
+/// A multipart/form-data body with one file part. The file name is kept to
+/// one line with its quotes escaped, so it can't end the part's headers early.
+fn multipart_file(boundary: &str, field: &str, file_name: &str, data: &[u8]) -> Vec<u8> {
+    let safe: String = file_name
+        .chars()
+        .map(|c| match c {
+            '"' | '\\' | '\r' | '\n' => '_',
+            c => c,
+        })
+        .collect();
+    let mut out = Vec::with_capacity(data.len() + 256);
+    out.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    out.extend_from_slice(
+        format!("Content-Disposition: form-data; name=\"{field}\"; filename=\"{safe}\"\r\n")
+            .as_bytes(),
+    );
+    out.extend_from_slice(b"Content-Type: application/octet-stream\r\n\r\n");
+    out.extend_from_slice(data);
+    out.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    out
 }
 
 /// What `POST /api/collections/import` made: a collection, or one request (cURL).
@@ -577,10 +661,18 @@ pub struct Mock {
 }
 
 /// A way to sign in that the server offers (`GET /auth/providers`).
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Provider {
     pub id: String,
     pub name: String,
+    /// "oidc", "saml" or "email" (the server's `type`); "" when not sent.
+    #[serde(default, rename = "type")]
+    pub kind: String,
+    /// The identity provider behind the button (keycloak, okta, …).
+    #[serde(default)]
+    pub product: String,
+    #[serde(default, rename = "productName")]
+    pub product_name: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -979,6 +1071,49 @@ impl Client {
         )
     }
 
+    /// Creates an API the way the web's New API dialog does: a name, an optional
+    /// base URL, a version, and a blank or REST-template start. Returns its id.
+    pub fn create_api(
+        &self,
+        name: &str,
+        base_url: &str,
+        version: &str,
+        template: bool,
+    ) -> Result<String> {
+        let start = if template { "template" } else { "blank" };
+        let v: Value = self.post(
+            "/api/apis",
+            json!({ "name": name, "baseUrl": base_url, "version": version, "startFrom": start }),
+        )?;
+        Ok(v.get("id")
+            .and_then(|i| i.as_str())
+            .unwrap_or_default()
+            .to_string())
+    }
+
+    /// Imports an OpenAPI file the way the web's Import OpenAPI dialog does:
+    /// a multipart form with one "file" part. The size check is the dialog's,
+    /// before anything is sent; the server checks it again.
+    pub fn import_api_file(&self, name: &str, data: &[u8]) -> Result<ApiImported> {
+        let boundary = format!("requara{:032x}", rand::random::<u128>());
+        let body = multipart_file(&boundary, "file", name, data);
+        let res = self
+            .request_builder(reqwest::Method::POST, "/api/apis/import")
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(body)
+            .send()
+            .map_err(connect_error)?;
+        Self::read(res)
+    }
+
+    /// Imports an OpenAPI document from a URL (JSON `{"url": ...}`).
+    pub fn import_api_url(&self, url: &str) -> Result<ApiImported> {
+        self.post("/api/apis/import", json!({ "url": url }))
+    }
+
     pub fn create_environment(&self, name: &str) -> Result<String> {
         // The accent, the same colour the web gives a new environment.
         let v: Value = self.post(
@@ -1002,6 +1137,104 @@ impl Client {
             json!({ "enabled": enabled }),
         )?;
         Ok(())
+    }
+
+    /// Makes a mock server for `api_id` (the web's `POST /api/mocks`).
+    pub fn create_mock(
+        &self,
+        api_id: &str,
+        name: &str,
+        latency_ms: i64,
+        error_rate: i64,
+    ) -> Result<()> {
+        let _: Value = self.post(
+            "/api/mocks",
+            json!({ "apiId": api_id, "name": name, "latencyMs": latency_ms, "errorRate": error_rate }),
+        )?;
+        Ok(())
+    }
+
+    /// Changes a mock server's name, latency and error rate.
+    pub fn update_mock(
+        &self,
+        id: &str,
+        name: &str,
+        latency_ms: i64,
+        error_rate: i64,
+    ) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::PATCH,
+            &format!("/api/mocks/{id}"),
+            json!({ "name": name, "latencyMs": latency_ms, "errorRate": error_rate }),
+        )?;
+        Ok(())
+    }
+
+    /// Deletes a mock server; its recorded calls go with it.
+    pub fn delete_mock(&self, id: &str) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::DELETE,
+            &format!("/api/mocks/{id}"),
+            json!({}),
+        )?;
+        Ok(())
+    }
+
+    /// Turns the MCP access preference on or off for the signed-in person.
+    pub fn set_mcp_access(&self, on: bool) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::PATCH,
+            "/api/me/preferences",
+            json!({ "mcpAccess": on }),
+        )?;
+        Ok(())
+    }
+
+    /// Identifies the server and the token this client signs in with, so a
+    /// feature can tell a new sign-in from the one it started with.
+    pub fn session_key(&self) -> u64 {
+        use std::hash::{Hash as _, Hasher as _};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        self.base.hash(&mut h);
+        self.token.hash(&mut h);
+        h.finish()
+    }
+
+    /// Live mock calls from `GET /api/mocks/stream` (Server-Sent Events). It
+    /// reports `Live(true)` once connected, then each call, until the stream
+    /// ends or `on_feed` returns false. It blocks: run it on its own thread.
+    /// The request's time limit is one minute, so a stalled connection ends
+    /// and the caller reconnects; a healthy one is re-opened once a minute.
+    pub fn mock_call_feed(&self, mut on_feed: impl FnMut(MockFeed) -> bool) -> Result<()> {
+        let res = self
+            .request_builder(reqwest::Method::GET, "/api/mocks/stream")
+            .header(reqwest::header::ACCEPT, "text/event-stream")
+            .timeout(Duration::from_secs(60))
+            .send()
+            .map_err(connect_error)?;
+        if !res.status().is_success() {
+            return Err(anyhow!("the mock calls stream answered {}", res.status()));
+        }
+        if !on_feed(MockFeed::Live(true)) {
+            return Ok(());
+        }
+        use std::io::BufRead as _;
+        for line in std::io::BufReader::new(res).lines() {
+            if let Some(call) = parse_mock_event(&line?)
+                && !on_feed(MockFeed::Call(call))
+            {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// Makes an API key with `scopes`, expiring in `days` days.
+    pub fn create_key(&self, name: &str, scopes: &[String], days: i64) -> Result<CreatedKey> {
+        self.post(
+            "/api/me/keys",
+            json!({ "name": name, "scopes": scopes, "expiresInDays": days }),
+        )
     }
 
     pub fn collections(&self) -> Result<Vec<Collection>> {
@@ -1201,6 +1434,19 @@ mod tests {
     use super::*;
     use crate::testutil::{Reply, TestServer};
 
+    #[test]
+    fn a_stream_line_is_a_mock_call_and_other_lines_are_not() {
+        let line = r#"data: {"type":"mock_call","data":{"id":"c1","method":"GET","path":"/pets","status":200,"mockName":"Pets sandbox","createdAt":"2026-12-11T10:00:00Z"}}"#;
+        let call = parse_mock_event(line).expect("a mock call");
+        assert_eq!(call.path, "/pets");
+        assert_eq!(call.mock_name, "Pets sandbox");
+        assert_eq!(call.status, 200);
+        assert!(parse_mock_event(": ping").is_none());
+        assert!(parse_mock_event("").is_none());
+        assert!(parse_mock_event(r#"data: {"type":"other","data":{}}"#).is_none());
+        assert!(parse_mock_event("data: not json").is_none());
+    }
+
     fn version(api: u32) -> ServerVersion {
         ServerVersion {
             version: "9.9.9".into(),
@@ -1311,6 +1557,52 @@ mod tests {
         );
         assert_eq!(seen.header("authorization"), Some("Bearer tok"));
         assert_eq!(seen.json(), json!({ "name": "Platform team" }));
+    }
+
+    #[test]
+    fn an_openapi_file_is_sent_as_one_multipart_file_part() {
+        let server = TestServer::start(|_| {
+            Reply::json(201, r#"{"id":"api-3","name":"Ledger","operations":4}"#)
+        });
+        let c = Client::new(&server.url, Some("tok".into())).unwrap();
+        let done = c
+            .import_api_file("spec.json", br#"{"openapi":"3.0.0"}"#)
+            .unwrap();
+        assert_eq!((done.id.as_str(), done.operations), ("api-3", 4));
+        let seen = server.seen();
+        assert_eq!(
+            (seen.method.as_str(), seen.target.as_str()),
+            ("POST", "/api/apis/import")
+        );
+        let ct = seen.header("content-type").unwrap();
+        let boundary = ct.strip_prefix("multipart/form-data; boundary=").unwrap();
+        assert!(seen.body.starts_with(&format!("--{boundary}\r\n")));
+        assert!(seen.body.contains(r#"name="file"; filename="spec.json""#));
+        assert!(seen.body.contains(r#"{"openapi":"3.0.0"}"#));
+        assert!(seen.body.ends_with(&format!("\r\n--{boundary}--\r\n")));
+    }
+
+    #[test]
+    fn an_openapi_url_is_sent_as_json() {
+        let server = TestServer::start(|_| Reply::json(201, r#"{"id":"api-4"}"#));
+        let c = Client::new(&server.url, Some("tok".into())).unwrap();
+        assert_eq!(
+            c.import_api_url("https://example.com/openapi.yaml")
+                .unwrap()
+                .id,
+            "api-4"
+        );
+        assert_eq!(
+            server.seen().json(),
+            json!({ "url": "https://example.com/openapi.yaml" })
+        );
+    }
+
+    #[test]
+    fn a_file_name_cannot_end_the_multipart_headers_early() {
+        let body = multipart_file("b", "file", "a\"b\\c\r\nd.json", b"{}");
+        let text = String::from_utf8(body).unwrap();
+        assert!(text.contains(r#"filename="a_b_c__d.json""#), "{text}");
     }
 
     #[test]

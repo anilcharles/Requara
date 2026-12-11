@@ -1,60 +1,14 @@
-//! Settings › Preferences: the theme and the Updates card (installed
-//! version, "Check for updates…" and the "Beta updates" switch). Built to
+//! Settings › Preferences: the theme, zoom and the Updates card (installed
+//! version and "Check for updates…"). Built to
 //! design/proposals/2026-12-06-settings-mcp-beta.md, section 3. The MCP
 //! access card (#349) goes below Updates.
 
 use super::*;
 use gpui_kit::base::FocusTrapElement as _;
 
-use super::updater::{Back, progress_bar, spinner};
-use crate::backup::{self, Backup};
+use super::updater::Back;
+use crate::backup;
 use crate::update::Version;
-
-/// The help line under "Beta updates".
-pub(super) const BETA_HELP: &str =
-    "Get new versions early. Betas can have bugs. Takes effect at the next check.";
-
-/// The extra line under "Beta updates" while it is off.
-pub(super) const BACKUP_HELP: &str =
-    "Before the first beta installs, Requara backs up your local data so you can return to stable.";
-
-/// "Backup from 0.1.5": when, and how big.
-pub(super) fn backup_help(taken_at: &str, bytes: u64) -> String {
-    format!(
-        "Taken {taken_at}, before the first beta. {} MB.",
-        crate::update::megabytes(bytes)
-    )
-}
-
-/// The missing-backup error in the Return to stable row.
-pub(super) fn missing_line(stable: &str) -> String {
-    format!(
-        "The backup from {stable} is missing, so your data can't be restored. You can still install {stable}; your beta data stays as it is and may not open in the older version."
-    )
-}
-
-/// The Return to stable warning: the first sentence in bold, then the rest.
-pub(super) fn warning_rest(taken_on: &str) -> String {
-    format!(
-        "Requests, collections, environments and history you added or edited since {taken_on} on this computer go back to how they were. Anything already synced to your server stays there."
-    )
-}
-
-/// "You're back on stable" after the restart.
-pub(super) fn returned_line(version: &str, taken_on: &str) -> String {
-    format!("You're back on stable {version} with your data from {taken_on}. Beta updates are off.")
-}
-
-/// The line shown while the switch is on: turning it off never downgrades.
-pub(super) fn beta_keep_line(installed: &str) -> String {
-    format!("Turning this off keeps {installed} until the next stable release is newer.")
-}
-
-/// The "keeps X until the next stable release" line: only while the switch
-/// is on and the installed copy is a beta (a stable copy has nothing to keep).
-pub(super) fn shows_keep_line(betas: bool, installed_is_beta: bool) -> bool {
-    betas && installed_is_beta
-}
 
 /// A small tag after a label or a version: "New" (accent) or "Beta" (warn).
 fn tag(text: &'static str, beta: bool, dark: bool, p: &Pal) -> Div {
@@ -139,19 +93,6 @@ fn label(text: &'static str) -> Div {
         .child(text)
 }
 
-fn label_owned(text: String) -> Div {
-    h_flex()
-        .gap(px(8.))
-        .items_center()
-        .text_size(px(14.))
-        .font_weight(FontWeight::MEDIUM)
-        .child(text)
-}
-
-fn help(text: impl Into<SharedString>, p: &Pal) -> Div {
-    div().text_size(fs()).text_color(p.mute).child(text.into())
-}
-
 /// A button that runs `f` on click, Enter or Space, with the focus ring.
 fn act_btn(
     el: Stateful<Div>,
@@ -171,41 +112,85 @@ fn act_btn(
         }))
 }
 
+fn help(text: impl Into<SharedString>, p: &Pal) -> Div {
+    div().text_size(fs()).text_color(p.mute).child(text.into())
+}
+
+/// The MCP scopes the card offers, and whether a new key starts with each one.
+/// `runs:write` starts off (the web's default).
+pub(super) const MCP_SCOPES: [(&str, bool); 6] = [
+    ("collections:read", true),
+    ("collections:write", false),
+    ("environments:read", true),
+    ("environments:write", false),
+    ("history:read", true),
+    ("runs:write", false),
+];
+
+/// The key expiry choices: days and the label.
+pub(super) const MCP_EXPIRES: [(i64, &str); 3] =
+    [(90, "In 90 days"), (30, "In 30 days"), (365, "In 1 year")];
+
+/// The releases page: where "Install it" goes for a system without a download.
+pub(super) const CLI_RELEASES: &str =
+    "https://github.com/anilcharles/Requara/releases?q=server-v&expanded=true";
+
+/// The state of the AI assistants card: the setup's fields and its key.
+pub(super) struct McpState {
+    /// The scopes ticked for the next key.
+    pub(super) scopes: Vec<String>,
+    /// Expiry in days.
+    pub(super) days: i64,
+    /// The key name field, made when the switch first turns on.
+    pub(super) name: Option<Entity<InputState>>,
+    subs: Vec<Subscription>,
+    /// The key just made: the command shows it, once.
+    pub(super) created: Option<crate::api::CreatedKey>,
+    pub(super) busy: bool,
+    pub(super) error: Option<String>,
+    pub(super) copied: bool,
+}
+
+impl Default for McpState {
+    fn default() -> Self {
+        Self {
+            scopes: vec![],
+            days: 90,
+            name: None,
+            subs: vec![],
+            created: None,
+            busy: false,
+            error: None,
+            copied: false,
+        }
+    }
+}
+
+/// The command that adds the MCP server to Claude Code.
+pub(super) fn mcp_command(server: &str, key: &str) -> String {
+    format!("claude mcp add requara -- requara-cli mcp --server {server} --key {key}")
+}
+
+/// The requara-cli download for a system, from the server's own download
+/// files (as the web's `cliDownloadUrl`). A system with none goes to the releases page.
+pub(super) fn cli_download_url(server: &str, os: &str, arch: &str) -> String {
+    let cpu = match arch {
+        "aarch64" => "arm64",
+        "x86_64" => "amd64",
+        _ => "",
+    };
+    let file = |name: String| format!("{server}/api/downloads/requara-cli-{name}");
+    match os {
+        "windows" => file("windows-amd64.zip".into()),
+        "macos" if !cpu.is_empty() => file(format!("darwin-{cpu}.tar.gz")),
+        "linux" if !cpu.is_empty() => file(format!("linux-{cpu}.tar.gz")),
+        _ => CLI_RELEASES.to_string(),
+    }
+}
+
 impl RequaraApp {
-    /// Keyboard focus on "Show in Finder" (`row` 0) or "Return to stable
-    /// now…" (1), by Tab or when the Return dialog closes: the row scrolls
-    /// into view, which a short window (900 px) can leave below the fold.
-    pub(super) fn reveal_pref_row(
-        &mut self,
-        row: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.dialog != Some(Dialog::Preferences) {
-            return;
-        }
-        if let Some(anchor) = self.updater.row_anchors.get(row) {
-            anchor.scroll_to(window, cx);
-            cx.notify();
-        }
-    }
-
-    /// The backup's path with "Show in Finder".
-    pub(super) fn reveal_box(&self, b: &Backup, p: &Pal, cx: &Context<Self>) -> Div {
-        let dir = b.dir.clone();
-        let button = act_btn(
-            small_btn("backup-reveal", p)
-                .aria_label(backup::REVEAL_LABEL)
-                .child(backup::REVEAL_LABEL),
-            &self.updater.reveal_focus,
-            p.canvas,
-            cx,
-            move |_, _, _| backup::reveal(&dir),
-        );
-        path_box(backup::display_path(&b.dir), button, p)
-    }
-
-    /// Settings › Return to stable: the warning, the progress or the failure.
+    /// The stranded-data dialog: beta data couldn't be put back, so the
+    /// data folder is closed until Requara quits. Quit and the folder.
     pub(super) fn render_return(
         &mut self,
         p: &Pal,
@@ -215,214 +200,51 @@ impl RequaraApp {
         let _ = window;
         let dark = cx.theme().is_dark();
         let u = &self.updater;
-        let stable = self.stable_version().unwrap_or_else(|| "stable".into());
-        let on = u
-            .backup
-            .as_ref()
-            .map(|b| backup::taken_on(b.taken))
-            .unwrap_or_default();
-        let title = |t: String| {
-            div()
-                .text_size(px(16.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(p.text)
-                .child(t)
+        let (t, msg, folder) = match u.back.clone() {
+            Some(Back::Stopped { title, msg, folder }) => (title, msg, folder),
+            None => ("Couldn't return to stable".into(), String::new(), None),
         };
-        let para = |t: String| div().text_size(fs()).text_color(p.dim).child(t);
-        let acts = || h_flex().mt(px(4.)).gap(px(8.)).justify_end();
-        let cancel = |disabled: bool| {
-            let b = btn("return-cancel", Btn::Secondary, false, p)
-                .rounded(px(8.))
-                .aria_label("Cancel")
-                .child("Cancel");
-            if disabled {
-                b.opacity(0.45).cursor_default()
-            } else {
-                act_btn(b, &u.back_cancel, p.canvas, cx, |this, window, cx| {
-                    this.back_close(window, cx)
-                })
-            }
-        };
-        let body = match u.back.clone() {
-            Some(Back::Confirm { missing: false }) | None => v_flex()
-                .gap(px(10.))
-                .child(title(format!("Return to stable {stable}?")))
-                .child(para(format!(
-                    "Requara will install {stable} and restore your data from the backup taken on {on}, before the beta."
-                )))
-                .child(msg_row(
-                    Msg::Warn,
-                    {
-                        // The first sentence bold, the rest running on after it.
-                        let lead = "Changes made on the beta will be lost.";
-                        let text = format!("{lead} {}", warning_rest(&on));
-                        let bold = HighlightStyle {
-                            font_weight: Some(FontWeight::SEMIBOLD),
-                            ..Default::default()
-                        };
-                        StyledText::new(text).with_highlights(vec![(0..lead.len(), bold)])
-                    },
-                    dark,
-                    p,
-                ))
-                .child(para(
-                    "Beta updates will be turned off. Requara restarts when it's done.".into(),
-                ))
-                .child(acts().child(cancel(false)).child(act_btn(
-                    danger_btn("return-confirm")
-                        .aria_label("Return to stable")
-                        .child("Return to stable"),
-                    &u.back_confirm,
-                    p.canvas,
-                    cx,
-                    |this, _, cx| this.back_go(cx),
-                ))),
-            Some(Back::Confirm { missing: true }) => v_flex()
-                .gap(px(10.))
-                .child(title(format!("Install {stable} anyway?")))
-                .child(msg_row(Msg::Err, missing_line(&stable), dark, p))
-                .child(para(
-                    "Beta updates will be turned off. Requara restarts when it's done.".into(),
-                ))
-                .child(acts().child(cancel(false)).child(act_btn(
-                    danger_btn("return-confirm")
-                        .aria_label(format!("Install {stable} anyway"))
-                        .child("Install anyway"),
-                    &u.back_confirm,
-                    p.canvas,
-                    cx,
-                    |this, _, cx| this.back_go(cx),
-                ))),
-            Some(Back::Running(step)) => {
-                let still = cx.reduce_motion();
-                let pc = match step {
-                    0 => u.back_progress.as_ref().map_or(0, |pr| pr.percent()) * 6 / 10,
-                    1 => 70,
-                    _ => 90,
-                };
-                let line = |i: u8, text: String| {
-                    let (mark, color, weight): (AnyElement, Hsla, FontWeight) = if i < step {
-                        (
-                            div().w(px(14.)).text_color(p.ok).child("✓").into_any_element(),
-                            p.dim,
-                            FontWeight::NORMAL,
-                        )
-                    } else if i == step {
-                        (spinner(p).into_any_element(), p.text, FontWeight::MEDIUM)
-                    } else {
-                        (div().w(px(14.)).into_any_element(), p.mute, FontWeight::NORMAL)
-                    };
-                    h_flex()
-                        .gap(px(8.))
-                        .items_center()
-                        .text_size(fs())
-                        .text_color(color)
-                        .font_weight(weight)
-                        .child(mark)
-                        .child(text)
-                };
-                v_flex()
+        let title = div()
+            .text_size(px(16.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.text)
+            .child(t.clone());
+        let body = v_flex()
+            .gap(px(10.))
+            .child(title)
+            .child(
+                msg_row(Msg::Err, msg, dark, p)
+                    .id("return-error")
+                    .role(Role::Alert),
+            )
+            .child(
+                h_flex()
+                    .mt(px(4.))
                     .gap(px(8.))
-                    .child(title("Returning to stable…".into()))
-                    .child(progress_bar(Some(pc), still, p))
-                    .child(
-                        v_flex()
-                            .gap(px(4.))
-                            .id("return-steps")
-                            .role(Role::Status)
-                            .child(line(
-                                0,
-                                if step == 0 {
-                                    format!("Downloading {stable}")
-                                } else {
-                                    format!("Downloaded {stable}")
-                                },
-                            ))
-                            .when(u.backup.is_some(), |d| {
-                                d.child(line(1, "Restoring your data from the backup".into()))
-                            })
-                            .child(line(2, format!("Installing {stable} and restarting"))),
-                    )
-                    .child(acts().child(cancel(true)))
-            }
-            Some(Back::Failed(msg)) => v_flex()
-                .gap(px(10.))
-                .child(title("Couldn't return to stable".into()))
-                .child(msg_row(Msg::Err, msg, dark, p)
-                        .id("return-error")
-                        .role(Role::Alert))
-                .child(
-                    acts()
-                        .child(act_btn(
-                            btn("return-close", Btn::Secondary, false, p)
+                    .justify_end()
+                    .when_some(folder, |row, dir| {
+                        row.child(act_btn(
+                            btn("return-reveal", Btn::Secondary, false, p)
                                 .rounded(px(8.))
-                                .child("Close"),
-                            &u.back_cancel,
-                            p.canvas,
-                            cx,
-                            |this, window, cx| this.back_close(window, cx),
-                        ))
-                        .child(act_btn(
-                            btn("return-retry", Btn::Primary, false, p)
-                                .rounded(px(8.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("Try again"),
+                                .aria_label(backup::REVEAL_LABEL)
+                                .child(backup::REVEAL_LABEL),
                             &u.back_confirm,
                             p.canvas,
                             cx,
-                            |this, _, cx| this.back_go(cx),
-                        )),
-                ),
-            Some(Back::Refused(msg)) => v_flex()
-                .gap(px(10.))
-                .child(title("Can't return to stable".into()))
-                .child(msg_row(Msg::Err, msg, dark, p)
-                        .id("return-refused")
-                        .role(Role::Alert))
-                .child(
-                    acts().child(act_btn(
-                        btn("return-close", Btn::Secondary, false, p)
+                            move |_, _, _| backup::reveal(&dir),
+                        ))
+                    })
+                    .child(act_btn(
+                        btn("return-quit", Btn::Primary, false, p)
                             .rounded(px(8.))
-                            .child("Close"),
-                        &u.back_cancel,
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Quit Requara"),
+                        &u.back_confirm,
                         p.canvas,
                         cx,
-                        |this, window, cx| this.back_close(window, cx),
+                        |_, _, cx| cx.quit(),
                     )),
-                ),
-            Some(Back::Stopped { title: t, msg, folder }) => v_flex()
-                .gap(px(10.))
-                .child(title(t))
-                .child(msg_row(Msg::Err, msg, dark, p)
-                        .id("return-error")
-                        .role(Role::Alert))
-                .child(
-                    acts()
-                        .when_some(folder, |row, dir| {
-                            row.child(act_btn(
-                                btn("return-reveal", Btn::Secondary, false, p)
-                                    .rounded(px(8.))
-                                    .aria_label(backup::REVEAL_LABEL)
-                                    .child(backup::REVEAL_LABEL),
-                                &u.back_cancel,
-                                p.canvas,
-                                cx,
-                                move |_, _, _| backup::reveal(&dir),
-                            ))
-                        })
-                        .child(act_btn(
-                            btn("return-quit", Btn::Primary, false, p)
-                                .rounded(px(8.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child("Quit Requara"),
-                            &u.back_confirm,
-                            p.canvas,
-                            cx,
-                            |_, _, cx| cx.quit(),
-                        )),
-                ),
-        };
-        let running = matches!(u.back, Some(Back::Running(_)));
+            );
         dialog(440., p)
             .bg(p.canvas)
             .px(px(24.))
@@ -436,11 +258,7 @@ impl RequaraApp {
             }])
             .id("return-dialog")
             .role(Role::AlertDialog)
-            .aria_label(if running {
-                "Returning to stable".to_string()
-            } else {
-                format!("Return to stable {stable}")
-            })
+            .aria_label(t)
             .child(body.focus_trap("return-dialog", &u.back_trap))
             .into_any_element()
     }
@@ -450,20 +268,10 @@ impl RequaraApp {
         self.open_dialog(Dialog::Preferences, window, cx);
     }
 
-    fn set_beta_updates(&mut self, on: bool, cx: &mut Context<Self>) {
-        if crate::writes::closed() {
-            return;
-        }
-        self.settings.update_betas = Some(on);
-        Settings::update_or_log(|s| s.update_betas = Some(on));
-        cx.notify();
-    }
-
     pub(super) fn render_preferences(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
         let dark = cx.theme().is_dark();
         let installed = self.updater.installed();
         let is_beta = Version::parse(installed).is_some_and(|v| v.is_pre());
-        let betas = self.settings.update_betas.unwrap_or(is_beta);
 
         const PREFS: [ThemePref; 3] = [ThemePref::Dark, ThemePref::Light, ThemePref::System];
         // One Tab stop for the group (the chosen theme); arrows move inside it.
@@ -566,167 +374,30 @@ impl RequaraApp {
                 ),
         );
 
-        // After a return: "You're back on stable …", first in the card.
-        let returned = self.updater.returned.as_ref().map(|r| {
-            div().px(px(24.)).pt(px(12.)).child(
-                msg_row(
-                    Msg::Ok,
-                    returned_line(&r.version, &backup::taken_on(r.taken)),
-                    dark,
-                    p,
-                )
-                .id("returned-note")
-                .role(Role::Status),
-            )
-        });
-        let updates = card("Updates", p)
-            .children(returned)
-            .child(
-                row(true, p)
-                    .child(
-                        v_flex().flex_1().gap(px(2.)).child(label("Version")).child(
-                            h_flex()
-                                .gap(px(8.))
-                                .items_center()
-                                .child(
-                                    div()
-                                        .font_family(MONO)
-                                        .text_size(fs())
-                                        .text_color(p.mute)
-                                        .child(installed),
-                                )
-                                .when(is_beta, |d| d.child(tag("Beta", true, dark, p))),
-                        ),
-                    )
-                    .child(
-                        btn("pref-check-updates", Btn::Secondary, false, p)
-                            .child("Check for updates…")
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.open_updates(window, cx)),
-                            ),
-                    ),
-            )
-            .child(
-                row(false, p)
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(2.))
+        let mcp = self.render_mcp_card(p, cx);
+        let updates = card("Updates", p).child(
+            row(true, p)
+                .child(
+                    v_flex().flex_1().gap(px(2.)).child(label("Version")).child(
+                        h_flex()
+                            .gap(px(8.))
+                            .items_center()
                             .child(
-                                label("Beta updates")
-                                    .when(!betas, |d| d.child(tag("New", false, dark, p))),
+                                div()
+                                    .font_family(MONO)
+                                    .text_size(fs())
+                                    .text_color(p.mute)
+                                    .child(installed),
                             )
-                            .child(help(BETA_HELP, p))
-                            .when(shows_keep_line(betas, is_beta), |d| {
-                                d.child(help(beta_keep_line(installed), p).mt(px(4.)))
-                            })
-                            .when(!betas, |d| d.child(help(BACKUP_HELP, p).mt(px(4.)))),
-                    )
-                    .child(
-                        switch(
-                            "pref-beta-updates",
-                            "Beta updates",
-                            betas,
-                            &self.updater.beta_switch,
-                            p.popover,
-                            p,
-                        )
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.set_beta_updates(!betas, cx)),
-                        )
-                        .on_key_down(cx.listener(
-                            move |this, e: &KeyDownEvent, _, cx| {
-                                if switch_key(e.keystroke.key.as_str()) {
-                                    cx.stop_propagation();
-                                    this.set_beta_updates(!betas, cx);
-                                }
-                            },
-                        )),
+                            .when(is_beta, |d| d.child(tag("Beta", true, dark, p))),
                     ),
-            );
-
-        // While a beta is installed: the backup and Return to stable.
-        let can_return = is_beta && self.updater.platform_self_updates();
-        let updates = if can_return {
-            let stable = self.stable_version();
-            let updates = match self.updater.backup.clone() {
-                Some(b) => updates.child(
-                    row(false, p)
-                        .id("pref-backup-row")
-                        .anchor_scroll(Some(self.updater.row_anchors[0].clone()))
-                        .items_start()
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .min_w_0()
-                                .gap(px(2.))
-                                .child(label_owned(format!("Backup from {}", b.stable)))
-                                .child(help(backup_help(&backup::taken_at(b.taken), b.bytes), p))
-                                .child(self.reveal_box(&b, p, cx)),
-                        ),
+                )
+                .child(
+                    btn("pref-check-updates", Btn::Secondary, false, p)
+                        .child("Check for updates…")
+                        .on_click(cx.listener(|this, _, window, cx| this.open_updates(window, cx))),
                 ),
-                None => updates,
-            };
-            let stable = stable.unwrap_or_else(|| "stable".into());
-            let missing = self.updater.backup.is_none();
-            let text = if missing {
-                format!("Install {stable} anyway…")
-            } else {
-                "Return to stable now…".to_string()
-            };
-            let button = act_btn(
-                danger_outline_btn("pref-return", dark, p)
-                    .aria_label(text.trim_end_matches('…').to_string())
-                    .child(text),
-                &self.updater.back_focus,
-                p.popover,
-                cx,
-                move |this, _, cx| this.back_open(missing, cx),
-            );
-            updates.child(
-                row(false, p)
-                    .id("pref-return-row")
-                    .anchor_scroll(Some(self.updater.row_anchors[1].clone()))
-                    .when(missing, |d| d.items_start())
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(2.))
-                            .child(label("Return to stable"))
-                            .when(!missing, |d| {
-                                d.child(help(
-                                    format!("Installs {stable} and restores the backup above."),
-                                    p,
-                                ))
-                            })
-                            .when(missing, |d| {
-                                d.child(
-                                    msg_row(
-                                        Msg::Err,
-                                        missing_line(
-                                            &self
-                                                .updater
-                                                .stable
-                                                .as_ref()
-                                                .map(|r| r.version.to_string())
-                                                .unwrap_or_else(|| stable.clone()),
-                                        ),
-                                        dark,
-                                        p,
-                                    )
-                                    .mt(px(4.))
-                                    .id("return-missing")
-                                    .role(Role::Alert),
-                                )
-                            }),
-                    )
-                    .child(button),
-            )
-        } else {
-            updates
-        };
+        );
         dialog(640., p)
             .child(dialog_title("Settings", p).child(self.close_button(p, cx)))
             .child(
@@ -747,68 +418,376 @@ impl RequaraApp {
                             .child(nav_item("API keys", false, dark, p)),
                     )
                     .child(
-                        // Scrolls when the window is short (a beta adds rows).
+                        // Scrolls when the window is short.
                         v_flex()
                             .id("prefs-scroll")
                             .flex_1()
                             .min_w_0()
                             .max_h_full()
                             .overflow_y_scroll()
-                            .track_scroll(&self.updater.prefs_scroll)
                             .gap(px(16.))
                             .child(appearance)
-                            .child(updates),
+                            .child(updates)
+                            .child(mcp),
                     ),
             )
             .into_any_element()
     }
+    /// Turns MCP access on or off for the signed-in person. On: the setup
+    /// opens, with its key name field made now (it needs the window).
+    fn toggle_mcp(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.client.is_none() {
+            return;
+        }
+        if on {
+            if self.mcp.name.is_none() {
+                let name = text_input(
+                    "Claude Code on laptop",
+                    "Claude Code on laptop",
+                    &mut self.mcp.subs,
+                    window,
+                    cx,
+                );
+                self.mcp.name = Some(name);
+            }
+            if self.mcp.scopes.is_empty() {
+                self.mcp.scopes = MCP_SCOPES
+                    .iter()
+                    .filter(|(_, on)| *on)
+                    .map(|(s, _)| s.to_string())
+                    .collect();
+            }
+        }
+        // Show the change now; put it back if the server refuses.
+        if let Load::Ready((me, _)) = &mut self.me {
+            me.prefs.mcp_access = on;
+        }
+        self.mcp.error = None;
+        self.fetch(
+            cx,
+            move |c| c.set_mcp_access(on),
+            move |this, r| {
+                if let Err(e) = r {
+                    let _ = e;
+                    // Only if no newer toggle has changed it since.
+                    if let Load::Ready((me, _)) = &mut this.me
+                        && me.prefs.mcp_access == on
+                    {
+                        me.prefs.mcp_access = !on;
+                    }
+                    this.mcp.error =
+                        Some("Couldn't save. Check your connection and try again.".into());
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    fn toggle_mcp_scope(&mut self, scope: &str, cx: &mut Context<Self>) {
+        let scope = scope.to_string();
+        if let Some(i) = self.mcp.scopes.iter().position(|s| *s == scope) {
+            self.mcp.scopes.remove(i);
+        } else {
+            self.mcp.scopes.push(scope);
+        }
+        cx.notify();
+    }
+
+    /// Makes the key for the MCP command. The web's wording for a refusal.
+    fn create_mcp_key(&mut self, cx: &mut Context<Self>) {
+        if self.mcp.busy || self.mcp.scopes.is_empty() {
+            return;
+        }
+        let name = self
+            .mcp
+            .name
+            .as_ref()
+            .map(|n| n.read(cx).value().trim().to_string())
+            .filter(|n| !n.is_empty())
+            .unwrap_or_else(|| "Claude Code on laptop".into());
+        let (scopes, days) = (self.mcp.scopes.clone(), self.mcp.days);
+        self.mcp.busy = true;
+        self.mcp.error = None;
+        self.fetch(
+            cx,
+            move |c| c.create_key(&name, &scopes, days),
+            |this, r| {
+                this.mcp.busy = false;
+                match r {
+                    Ok(key) => this.mcp.created = Some(key),
+                    Err(_) => {
+                        this.mcp.error = Some(
+                            "Couldn't create the key. You may not have permission to create API keys; ask your admin."
+                                .into(),
+                        )
+                    }
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    /// The AI assistants card: the MCP access switch, and the setup under it
+    /// while it is on.
+    fn render_mcp_card(&self, p: &Pal, cx: &mut Context<Self>) -> Div {
+        let signed_in = self.client.is_some();
+        let on = matches!(&self.me, Load::Ready((me, _)) if me.prefs.mcp_access);
+        let text = if signed_in {
+            "Let Claude Code and other MCP clients read and change your collections, environments and history with an API key."
+        } else {
+            "MCP access needs a server sign-in. Sign in to your organization to turn it on."
+        };
+        let toggle = switch(
+            "pref-mcp-access",
+            "MCP access",
+            on,
+            &self.updater.mcp_switch,
+            p.popover,
+            p,
+        );
+        let toggle = if signed_in {
+            toggle
+                .on_click(cx.listener(move |this, _, window, cx| this.toggle_mcp(!on, window, cx)))
+                .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
+                    if switch_key(e.keystroke.key.as_str()) {
+                        cx.stop_propagation();
+                        this.toggle_mcp(!on, window, cx);
+                    }
+                }))
+        } else {
+            toggle
+        };
+        let mut body = v_flex().child(
+            row(false, p)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(2.))
+                        .child(label("MCP access"))
+                        .child(help(text, p)),
+                )
+                .child(toggle),
+        );
+        if let Some(e) = self.mcp.error.clone() {
+            body = body.child(
+                div()
+                    .px_5()
+                    .pb_2()
+                    .text_sm()
+                    .text_color(rgb(tok().err))
+                    .child(e),
+            );
+        }
+        if on && signed_in {
+            body = body.child(self.render_mcp_setup(p, cx));
+        }
+        card("AI assistants", p).child(body)
+    }
+
+    /// The two steps under the switch: make a key, then run the command.
+    fn render_mcp_setup(&self, p: &Pal, cx: &mut Context<Self>) -> Div {
+        let server = self
+            .client
+            .as_ref()
+            .map(|c| c.base().to_string())
+            .unwrap_or_default();
+        let key = self
+            .mcp
+            .created
+            .as_ref()
+            .map(|k| k.key.clone())
+            .unwrap_or_else(|| "<key>".into());
+        let command = mcp_command(&server, &key);
+        let cli = cli_download_url(&server, std::env::consts::OS, std::env::consts::ARCH);
+        let s = &self.mcp;
+
+        let step = |n: &'static str, title: &'static str| {
+            h_flex()
+                .gap_3()
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(20.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(p.line2)
+                        .text_xs()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(n),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title),
+                )
+        };
+
+        let mut first = v_flex()
+            .gap_2()
+            .pl(px(32.))
+            .child(step("1", "Create an API key for it"));
+        if let Some(created) = &s.created {
+            first = first.child(div().text_sm().text_color(p.mute).child(format!(
+                "Key created: {} · {}",
+                created.api_key.name,
+                created.api_key.scopes.join(" · ")
+            )));
+        } else {
+            let mut scopes = v_flex().gap_1p5();
+            for (scope, _) in MCP_SCOPES {
+                let checked = s.scopes.iter().any(|x| x == scope);
+                let scope_name = scope.to_string();
+                scopes = scopes.child(
+                    h_flex()
+                        .gap_2()
+                        .text_sm()
+                        .child(checkbox(format!("mcp-scope-{scope}"), checked, p).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                this.toggle_mcp_scope(&scope_name, cx)
+                            }),
+                        ))
+                        .child(div().font_family(MONO).child(scope)),
+                );
+            }
+            let mut days = h_flex().gap_1p5();
+            for (d, text) in MCP_EXPIRES {
+                let picked = s.days == d;
+                days = days.child(
+                    btn(
+                        format!("mcp-days-{d}"),
+                        if picked { Btn::Primary } else { Btn::Secondary },
+                        false,
+                        p,
+                    )
+                    .child(text)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.mcp.days = d;
+                        cx.notify();
+                    })),
+                );
+            }
+            first = first.child(scopes).child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .children(
+                        s.name
+                            .clone()
+                            .map(|n| div().w(px(220.)).child(Input::new(&n))),
+                    )
+                    .child(days)
+                    .child(
+                        btn("mcp-create-key", Btn::Primary, false, p)
+                            .when(s.busy || s.scopes.is_empty(), |d| d.opacity(0.5))
+                            .child(if s.busy { "Creating…" } else { "Create key" })
+                            .on_click(cx.listener(|this, _, _, cx| this.create_mcp_key(cx))),
+                    ),
+            );
+        }
+
+        let copied = s.copied;
+        let mut second = v_flex()
+            .gap_2()
+            .pl(px(32.))
+            .child(step("2", "Run this in a terminal"))
+            .child(
+                h_flex()
+                    .gap_2()
+                    .px_3()
+                    .py_2()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(p.line2)
+                    .bg(p.raise)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_family(MONO)
+                            .text_xs()
+                            .child(command.clone()),
+                    )
+                    .child(
+                        btn("mcp-copy", Btn::Secondary, false, p)
+                            .child(if copied { "Copied" } else { "Copy" })
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(command.clone()));
+                                this.mcp.copied = true;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        second = if s.created.is_some() {
+            second.child(div().text_sm().text_color(rgb(tok().warn)).child(
+                "Copy it now. The key won't be shown again; if you lose it, create a new one.",
+            ))
+        } else {
+            second.child(
+                h_flex()
+                    .gap_1()
+                    .text_sm()
+                    .text_color(p.mute)
+                    .child("Needs requara-cli.")
+                    .child(
+                        // A button, so it takes the keyboard and shows its focus ring.
+                        Button::new("mcp-install")
+                            .ghost()
+                            .small()
+                            .label("Install it")
+                            .on_click(move |_, _, _| {
+                                let _ = open::that_detached(&cli);
+                            }),
+                    ),
+            )
+        };
+
+        v_flex()
+            .gap_5()
+            .px_5()
+            .py_4()
+            .border_t_1()
+            .border_color(p.line)
+            .child(first)
+            .child(second)
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{
-        BACKUP_HELP, BETA_HELP, backup_help, beta_keep_line, missing_line, returned_line,
-        shows_keep_line, warning_rest,
-    };
+mod mcp_tests {
+    use super::{CLI_RELEASES, cli_download_url, mcp_command};
 
     #[test]
-    fn the_beta_safety_copy_matches_the_approved_note() {
+    fn the_command_names_this_server_and_the_key() {
         assert_eq!(
-            BACKUP_HELP,
-            "Before the first beta installs, Requara backs up your local data so you can return to stable."
-        );
-        assert_eq!(
-            backup_help("6 Dec 2026, 14:02", 3_355_443),
-            "Taken 6 Dec 2026, 14:02, before the first beta. 3.2 MB."
-        );
-        assert_eq!(
-            missing_line("0.1.5"),
-            "The backup from 0.1.5 is missing, so your data can't be restored. You can still install 0.1.5; your beta data stays as it is and may not open in the older version."
-        );
-        assert_eq!(
-            warning_rest("6 Dec 2026"),
-            "Requests, collections, environments and history you added or edited since 6 Dec 2026 on this computer go back to how they were. Anything already synced to your server stays there."
-        );
-        assert_eq!(
-            returned_line("0.1.5", "6 Dec 2026"),
-            "You're back on stable 0.1.5 with your data from 6 Dec 2026. Beta updates are off."
+            mcp_command("https://requara.example", "rq_key"),
+            "claude mcp add requara -- requara-cli mcp --server https://requara.example --key rq_key"
         );
     }
 
     #[test]
-    fn the_copy_matches_the_approved_note() {
+    fn each_system_gets_its_own_download_and_others_the_releases_page() {
+        let s = "https://requara.example";
         assert_eq!(
-            beta_keep_line("0.1.6-beta.1"),
-            "Turning this off keeps 0.1.6-beta.1 until the next stable release is newer."
+            cli_download_url(s, "macos", "aarch64"),
+            "https://requara.example/api/downloads/requara-cli-darwin-arm64.tar.gz"
         );
-        assert!(BETA_HELP.ends_with("Takes effect at the next check."));
-    }
-
-    #[test]
-    fn the_keep_line_shows_only_on_a_beta_with_the_switch_on() {
-        assert!(shows_keep_line(true, true));
-        assert!(!shows_keep_line(true, false), "a stable copy keeps nothing");
-        assert!(!shows_keep_line(false, true));
-        assert!(!shows_keep_line(false, false));
+        assert_eq!(
+            cli_download_url(s, "macos", "x86_64"),
+            "https://requara.example/api/downloads/requara-cli-darwin-amd64.tar.gz"
+        );
+        assert_eq!(
+            cli_download_url(s, "linux", "x86_64"),
+            "https://requara.example/api/downloads/requara-cli-linux-amd64.tar.gz"
+        );
+        assert_eq!(
+            cli_download_url(s, "windows", "x86_64"),
+            "https://requara.example/api/downloads/requara-cli-windows-amd64.zip"
+        );
+        assert_eq!(cli_download_url(s, "freebsd", "x86_64"), CLI_RELEASES);
+        assert_eq!(cli_download_url(s, "linux", "riscv64"), CLI_RELEASES);
     }
 }

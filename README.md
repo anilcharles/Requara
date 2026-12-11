@@ -220,10 +220,14 @@ Download the installer for your system from the [latest desktop release](https:/
 - **Windows** (`requara_<version>_x64-setup.exe`): SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
 - **Linux**: the AppImage (`chmod +x requara_<version>_x86_64.AppImage`, then run it), the `.deb` (`sudo apt install ./requara_<version>_amd64.deb`), or the `.tar.gz` (extract it and run the `requara` binary).
 
+The app checks GitHub for a newer stable release when it starts and once a day, and offers it in the sidebar. There is no beta channel, so betas are never offered.
+
 ## Rolling back
 
 Releases are stable versions only (there is no beta channel). `rollback-stable.yml` points `latest` back at an earlier stable server version and marks newer stable releases as pre-releases, so the update check and the website offer the rolled-back version. Maintainers run it by hand; it runs in the `production` GitHub environment, so the owner approves each run. Nothing is deleted.
 
 ## The desktop app and the server
+
+"Sign in to your organization" opens on the server's sign-in options when the app already knows the server: one it remembered, or one named by a `requara://signin?server=…` link. The first time, the app asks for the server address. Only `http` and `https` addresses are accepted, and a link for a different server than the remembered one asks before the app switches.
 
 The desktop app checks `GET /api/version` before signing in. The server reports its `api` level; the app knows which levels it supports (`desktop/src/api.rs`, `SUPPORTED_API`). Raise `APIVersion` in `server/api/internal/api/version.go` only for changes older apps can't handle, and ship a desktop release that supports it first.

@@ -17,6 +17,7 @@ mod mask;
 mod oauth;
 mod settings;
 mod sigauth;
+mod signin;
 #[cfg(test)]
 mod testutil;
 mod time;
@@ -206,7 +207,8 @@ fn screenshot_run() -> bool {
 }
 
 /// One copy of Requara at a time: a second one would read and write the data
-/// folder while the first returns to stable. `Err` when another copy is open
+/// folder while the first recovers beta data left by a return to stable.
+/// `Err` when another copy is open
 /// (its process id, when known). A screenshot run takes no lock: its data
 /// folder is a throwaway one of its own (`settings::config_dir`), so it
 /// never touches the real folder.
@@ -222,11 +224,9 @@ fn claim_instance() -> Result<Option<backup::Instance>, Option<u32>> {
     match backup::claim(&data, std::time::Duration::from_secs(5)) {
         Ok(backup::Claim::Ours(instance)) => Ok(Some(instance)),
         Ok(backup::Claim::Taken(pid)) => Err(pid),
-        // The app still opens, but another copy could be open too: Return
-        // to stable refuses to start in this one.
+        // The app still opens.
         Err(e) => {
             eprintln!("requara: couldn't take the instance lock ({e:#})");
-            writes::run_unguarded();
             Ok(None)
         }
     }
@@ -284,7 +284,16 @@ fn main() {
         Err(pid) => return already_open(pid),
     };
     recover_return();
-    gpui_kit::application().with_assets(AppAssets).run(|cx| {
+    let application = gpui_kit::application().with_assets(AppAssets);
+    // Links the system opens the app with (requara://signin?server=…) are
+    // queued here and handed to the window (see below). Registered before
+    // the app starts, so a link that launched it is not missed.
+    application.on_open_urls(|urls| {
+        if let Ok(mut queue) = app::PENDING_LINKS.lock() {
+            queue.extend(urls);
+        }
+    });
+    application.run(|cx| {
         gpui_kit::init(cx);
         app::load_fonts(cx);
         app::init_zoom(cx);
@@ -320,11 +329,33 @@ fn main() {
         })
         .expect("failed to open the Requara window");
         // The red close button goes the ⌘Q way (#568): local edits are
-        // saved, a team tab with edits asks first. Not mid-return to stable.
+        // saved, a team tab with edits asks first.
         let _ = handle.update(cx, |_, window, cx| {
             window.on_window_should_close(cx, |_, cx| app::on_close_request(cx));
         });
         cx.activate(true);
+
+        // The queue of links is read a few times a second.
+        let weak = view.downgrade();
+        cx.spawn(async move |cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(250))
+                    .await;
+                let links = app::PENDING_LINKS
+                    .lock()
+                    .map(|mut q| std::mem::take(&mut *q))
+                    .unwrap_or_default();
+                if !links.is_empty()
+                    && weak
+                        .update(cx, |app, cx| app.open_links(links, cx))
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
 
         #[cfg(feature = "screenshot")]
         if let Ok(path) = std::env::var("REQUARA_SHOT") {
