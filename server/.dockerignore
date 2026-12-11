@@ -5,5 +5,6 @@ deploy
 **/*.tsbuildinfo
 **/*.log
 api/requara
+api/rust/target
 Dockerfile
 .dockerignore

@@ -18,8 +18,16 @@ use std::{
 };
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use wasmtime::StoreLimits;
 use wasmtime::{Config, Engine, Instance, Linker, Memory, Module, Store, Val, ValType};
 use wasmtime_wasi::{DirPerms, FilePerms, WasiCtxBuilder, p1::WasiP1Ctx};
+
+/// What a run's store holds: the WASI context and the second memory guard (the
+/// wasmtime store limit, besides the memory maximum set on the module).
+pub struct Host {
+    wasi: WasiP1Ctx,
+    limits: StoreLimits,
+}
 
 use super::wasmlimit::{MEMORY_LIMIT, WASM_PAGES, set_memory_max};
 
@@ -110,7 +118,17 @@ pub fn eval(code: &str) -> std::result::Result<String, EvalError> {
     // module and config, in this process.
     let module = unsafe { Module::deserialize(&engine, &c.precompiled) }
         .map_err(|e| EvalError::Failed(format!("start sandbox: {e:#}")))?;
-    let mut store = Store::new(&engine, wasi.build_p1());
+    let limits = wasmtime::StoreLimitsBuilder::new()
+        .memory_size(WASM_PAGES as usize * (64 << 10))
+        .build();
+    let mut store = Store::new(
+        &engine,
+        Host {
+            wasi: wasi.build_p1(),
+            limits,
+        },
+    );
+    store.limiter(|h| &mut h.limits);
     store.set_epoch_deadline(1);
 
     // The timer ticks the engine once the limit passes; a run that ends first
@@ -146,7 +164,7 @@ fn raw(v: &Val) -> Result<u64> {
 }
 
 struct Qjs<'a> {
-    store: &'a mut Store<WasiP1Ctx>,
+    store: &'a mut Store<Host>,
     instance: Instance,
     memory: Memory,
 }
@@ -216,14 +234,9 @@ fn zero(t: &ValType) -> Result<Val> {
     })
 }
 
-fn run_in(
-    store: &mut Store<WasiP1Ctx>,
-    engine: &Engine,
-    module: &Module,
-    code: &str,
-) -> Result<String> {
-    let mut linker: Linker<WasiP1Ctx> = Linker::new(engine);
-    wasmtime_wasi::p1::add_to_linker_sync(&mut linker, |t| t)?;
+fn run_in(store: &mut Store<Host>, engine: &Engine, module: &Module, code: &str) -> Result<String> {
+    let mut linker: Linker<Host> = Linker::new(engine);
+    wasmtime_wasi::p1::add_to_linker_sync(&mut linker, |h| &mut h.wasi)?;
     // The module's host import (fastschema/qjs's function proxy) is never
     // called by the sandbox, so it gets a stub that returns zeros.
     for import in module.imports() {
