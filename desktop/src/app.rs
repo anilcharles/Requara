@@ -1580,6 +1580,12 @@ impl RequaraApp {
         if var("REQUARA_SHOT_PUBLISH").is_some() {
             self.design.shot_publish();
         }
+        // The move-to-organization dialog on the first local collection (#541).
+        if var("REQUARA_SHOT_MOVE").is_some()
+            && let Some(id) = self.ws.collections.first().map(|c| c.id.clone())
+        {
+            self.open_move_org(&id, cx);
+        }
         if let Some(c) = var("REQUARA_SHOT_CONSOLE") {
             if c == "seed" {
                 self.console.shot_seed();

@@ -1042,7 +1042,7 @@ mod tests {
         assert!(ws.collections[0].requests.is_empty());
         assert_eq!(ws.collections[0].folders.len(), 1);
         // Moving the folder (with its request) leaves nothing, so the collection goes.
-        ws.remove_part(&c, &[], &[f.clone()]);
+        ws.remove_part(&c, &[], std::slice::from_ref(&f));
         assert!(ws.collections.is_empty(), "an empty collection is removed");
     }
 
