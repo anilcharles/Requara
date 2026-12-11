@@ -5686,7 +5686,7 @@ impl RequaraApp {
             // the left, dim 12.5 px text, 12 px below.
             .children(script_error.map(|s| {
                 div()
-                    .mb(px(6.))
+                    .mb(px(12.))
                     .py(px(2.))
                     .pl(px(10.))
                     .border_l_2()
