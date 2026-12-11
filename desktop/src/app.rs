@@ -205,6 +205,10 @@ pub fn bind_keys(cx: &mut App) {
 
 /// The meta line after Cancel (design/interaction.md section 6): "Cancelled after 3.2 s.",
 /// the time to one decimal, rounded down like the web.
+/// The Send slot's width, shared by Send and Cancel (#474), measured from the
+/// web's Send button in Firefox at 100%: 90.8 px, rounded.
+const SEND_SLOT_W: f32 = 91.;
+
 pub fn cancelled_text(took: std::time::Duration) -> String {
     let tenths = took.as_millis() / 100;
     format!("Cancelled after {}.{} s.", tenths / 10, tenths % 10)
@@ -1584,6 +1588,19 @@ impl RequaraApp {
         }
         if var("REQUARA_SHOT_PUBLISH").is_some() {
             self.design.shot_publish();
+        }
+        // The cancel states (#474): REQUARA_SHOT_SENDING shows the Send slot as Cancel
+        // with a send in flight; REQUARA_SHOT_CANCELLED shows "Cancelled after 3.2 s.".
+        if var("REQUARA_SHOT_SENDING").is_some()
+            && let Some(e) = self.editors.get_mut(self.active)
+        {
+            e.result = Load::Loading;
+            e.sent_at = Some(std::time::Instant::now());
+        }
+        if var("REQUARA_SHOT_CANCELLED").is_some()
+            && let Some(e) = self.editors.get_mut(self.active)
+        {
+            e.cancelled_after = Some(std::time::Duration::from_millis(3249));
         }
         // The move-to-organization dialog on the first local collection (#541).
         // REQUARA_SHOT_MOVE=moving or failed shows that step; REQUARA_SHOT_ORG
@@ -4830,22 +4847,35 @@ impl RequaraApp {
         let cancel_focus = e.cancel_focus.clone();
         // Send: #3D8BFF at rest, padding 8px 18px, radius 8, white label (ruling).
         let white: Hsla = rgb(0xFFFFFF).into();
-        let send = h_flex()
+        // The slot keeps one width and place: Cancel takes Send's place (#474). Cancel is
+        // secondary: a 1 px control line and the text colour, no fill.
+        let slot = h_flex()
             .id("send")
             .flex_none()
             .h(px(32.))
-            .px(px(18.))
+            .w(px(SEND_SLOT_W))
+            .justify_center()
             .gap(px(8.))
             .rounded(px(8.))
-            .bg(p.accent)
-            .hover(|d| d.bg(p.accent_hover))
-            .active(|d| d.bg(p.accent_press))
             .cursor_pointer()
-            .text_color(white)
             .font_weight(FontWeight::BOLD)
-            .child(icon(IconName::Send, 14., white))
-            .track_focus(&cancel_focus)
-            .child(if sending { "Cancel" } else { "Send" })
+            .track_focus(&cancel_focus);
+        let send = if sending {
+            slot.border_1()
+                .border_color(p.control_line)
+                .text_color(p.text)
+                .hover(|d| d.bg(p.hover))
+                .child(icon(IconName::Send, 14., p.text))
+                .child("Cancel")
+        } else {
+            slot.bg(p.accent)
+                .hover(|d| d.bg(p.accent_hover))
+                .active(|d| d.bg(p.accent_press))
+                .text_color(white)
+                .child(icon(IconName::Send, 14., white))
+                .child("Send")
+        };
+        let send = send
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
                 // Esc cancels only while Cancel itself has the focus.
                 if sending && e.keystroke.key == "escape" {

@@ -1861,6 +1861,48 @@ mod tests {
         assert_eq!(body["params"][0]["key"], "limit");
     }
 
+    /// The server path closes the connection at once when the send is cancelled
+    /// (#474, as the local path does): the server that never answers sees the
+    /// client go within a second of Cancel.
+    #[test]
+    fn cancelling_a_server_send_closes_the_connection_at_once() {
+        use std::io::Read as _;
+        use std::net::TcpListener;
+        use std::sync::mpsc::channel;
+        use std::time::Instant;
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (closed_tx, closed_rx) = channel();
+        let (arrived_tx, arrived_rx) = channel();
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf);
+            let _ = arrived_tx.send(());
+            let n = s.read(&mut buf).unwrap_or(0);
+            let _ = closed_tx.send(n);
+        });
+        let client = Client::new(&format!("http://127.0.0.1:{port}"), None).unwrap();
+        let abort = crate::local::Abort::default();
+        let stop = abort.clone();
+        let sender = std::thread::spawn(move || {
+            client.send_cancellable(&RequestDoc::new_local("t"), None, &abort)
+        });
+        arrived_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the request reached the server");
+        let cancelled_at = Instant::now();
+        stop.cancel();
+        assert_eq!(
+            closed_rx.recv_timeout(Duration::from_secs(1)).unwrap(),
+            0,
+            "the server saw the client disconnect"
+        );
+        assert!(cancelled_at.elapsed() < Duration::from_secs(1));
+        assert!(sender.join().unwrap().is_err());
+    }
+
     #[test]
     fn sending_through_the_server_carries_the_draft_and_the_environment() {
         let server = TestServer::start(|_| {
