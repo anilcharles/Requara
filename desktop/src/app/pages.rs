@@ -2233,7 +2233,29 @@ impl RequaraApp {
             }
             (_, Load::Failed(e), _) => note(e.clone(), t.danger).into_any_element(),
             _ if envs.is_empty() && self.envs.ready().is_some() => {
-                note("No environments yet. Create one above.", muted).into_any_element()
+                // The web's EnvironmentPane with no environments: a card with the
+                // empty state, and a line that says where to add one.
+                v_flex()
+                    .items_center()
+                    .py_8()
+                    .px_6()
+                    .rounded_lg()
+                    .border_1()
+                    .border_color(border)
+                    .child(icon(IconName::Inbox, 22., muted).opacity(0.7).mb_2())
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("No environments yet"),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child("Use New environment to add one."),
+                    )
+                    .into_any_element()
             }
             _ => note("Loading variables…", muted).into_any_element(),
         };
@@ -2268,7 +2290,14 @@ impl RequaraApp {
                     .map(|n| div().text_sm().text_color(t.danger).child(n)),
             )
             // The web's 16px, in pixels: `gap_4()` follows the rem size and came out at 15.
-            .child(h_flex().items_start().gap(px(16.)).child(list).child(table))
+            // With no environments the web shows only its empty card: no list box.
+            .child(
+                h_flex()
+                    .items_start()
+                    .gap(px(16.))
+                    .children((!envs.is_empty()).then_some(list))
+                    .child(table),
+            )
             .into_any_element()
     }
 
