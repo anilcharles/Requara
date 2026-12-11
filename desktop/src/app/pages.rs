@@ -1970,7 +1970,14 @@ impl RequaraApp {
                     .map(|n| div().text_sm().text_color(t.danger).child(n)),
             )
             // The web's 16px, in pixels: `gap_4()` follows the rem size and came out at 15.
-            .child(h_flex().items_start().gap(px(16.)).child(list).child(table))
+            // With no environments the web shows only its empty card: no list box.
+            .child(
+                h_flex()
+                    .items_start()
+                    .gap(px(16.))
+                    .children((!envs.is_empty()).then_some(list))
+                    .child(table),
+            )
             .into_any_element()
     }
 
