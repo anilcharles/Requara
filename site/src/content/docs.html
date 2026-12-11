@@ -188,6 +188,7 @@
         <p>The desktop app is a full API client without a server; your work stays on your computer. To collaborate, connect it to your team's server:</p>
         <ol><li>Choose Sign in to your organization. The first time, enter your server address, e.g. <code>https://requara.example.com</code>; after that the app opens on your server's sign-in options.</li><li>The app checks <code>GET /api/version</code> to make sure it supports the server.</li><li>Sign in with one of the providers your server enabled (Google, GitHub, Microsoft, company SSO, email link).</li></ol>
         <p>Once connected, the desktop app and the web app share the same team workspaces.</p>
+        <p>Once connected, a collection on your computer can be moved to your organization from its menu. Its secret values go with it, and the copy on your computer is removed only after the organization has it.</p>
 
         <h2 id="d-compose">Self-host with Docker Compose</h2>
         <p>The self-host bundle runs everything on one machine: the web UI and API, Postgres, OpenBao for secrets and SeaweedFS for S3 storage. Each server release attaches it as <code>requara-selfhost-X.Y.Z.tar.gz</code>, with the version pinned.</p>
