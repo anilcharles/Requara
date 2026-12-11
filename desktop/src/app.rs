@@ -5522,6 +5522,15 @@ impl RequaraApp {
 
         // As the web's .rq-resp-head: the meta stays on the tab row and keeps its
         // width (nowrap, flex-shrink 0); the tab strip gives up the room and scrolls.
+        // Screenshot only (REQUARA_SHOT_SCROLL=resp-tabs-end): the strip at its end, so
+        // Timeline shows whole beside a long status (layout.md R20).
+        #[cfg(feature = "screenshot")]
+        if std::env::var("REQUARA_SHOT_SCROLL").as_deref() == Ok("resp-tabs-end") {
+            let max = self.resp_tabs_scroll.max_offset().x;
+            if max > px(0.) {
+                self.resp_tabs_scroll.set_offset(point(-max, px(0.)));
+            }
+        }
         let tab_pills = h_flex()
             .id("resp-tabs")
             .w_full()
