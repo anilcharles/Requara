@@ -42,6 +42,11 @@ describe("affix field style", () => {
     expect(rule(".rq-select--bare:focus-visible")).toContain("box-shadow: inset 0 0 0 1px var(--rq-text)");
   });
 
+  it("gives the Share dialog role picker the 2 px kit focus ring, after the select rule so it wins (#839)", () => {
+    expect(rule(".rq-share-role:focus-visible")).toContain("outline: 2px solid var(--rq-focus)");
+    expect(rule(".rq-share-role:focus-visible")).toContain("outline-offset: 2px");
+  });
+
   it("leaves the command palette search without an inner focus edge (planner decision, #769)", () => {
     expect(rule(".rq-affix--bare.rq-palette-search:focus-within")).toContain("box-shadow: none");
   });
