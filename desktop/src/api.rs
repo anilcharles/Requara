@@ -634,10 +634,18 @@ pub struct Mock {
 }
 
 /// A way to sign in that the server offers (`GET /auth/providers`).
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 pub struct Provider {
     pub id: String,
     pub name: String,
+    /// "oidc", "saml" or "email" (the server's `type`); "" when not sent.
+    #[serde(default, rename = "type")]
+    pub kind: String,
+    /// The identity provider behind the button (keycloak, okta, …).
+    #[serde(default)]
+    pub product: String,
+    #[serde(default, rename = "productName")]
+    pub product_name: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]

@@ -17,6 +17,7 @@ mod mask;
 mod oauth;
 mod settings;
 mod sigauth;
+mod signin;
 #[cfg(test)]
 mod testutil;
 mod time;
@@ -283,7 +284,16 @@ fn main() {
         Err(pid) => return already_open(pid),
     };
     recover_return();
-    gpui_kit::application().with_assets(AppAssets).run(|cx| {
+    let application = gpui_kit::application().with_assets(AppAssets);
+    // Links the system opens the app with (requara://signin?server=…) are
+    // queued here and handed to the window (see below). Registered before
+    // the app starts, so a link that launched it is not missed.
+    application.on_open_urls(|urls| {
+        if let Ok(mut queue) = app::PENDING_LINKS.lock() {
+            queue.extend(urls);
+        }
+    });
+    application.run(|cx| {
         gpui_kit::init(cx);
         app::load_fonts(cx);
         app::init_zoom(cx);
@@ -324,6 +334,28 @@ fn main() {
             window.on_window_should_close(cx, |_, cx| app::on_close_request(cx));
         });
         cx.activate(true);
+
+        // The queue of links is read a few times a second.
+        let weak = view.downgrade();
+        cx.spawn(async move |cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(250))
+                    .await;
+                let links = app::PENDING_LINKS
+                    .lock()
+                    .map(|mut q| std::mem::take(&mut *q))
+                    .unwrap_or_default();
+                if !links.is_empty()
+                    && weak
+                        .update(cx, |app, cx| app.open_links(links, cx))
+                        .is_err()
+                {
+                    break;
+                }
+            }
+        })
+        .detach();
 
         #[cfg(feature = "screenshot")]
         if let Ok(path) = std::env::var("REQUARA_SHOT") {

@@ -27,6 +27,7 @@ use crate::auth;
 use crate::local::{self, Auth, Kv, LocalResponse, RequestDoc};
 use crate::oauth;
 use crate::settings::{Settings, normalize_server_url};
+use crate::signin;
 use crate::workspace::{self, Workspace as LocalWorkspace};
 
 pub mod already_open;
@@ -36,6 +37,7 @@ mod extras;
 mod local_ws;
 mod pages;
 mod preferences;
+mod sign_in;
 mod style;
 mod tokens;
 mod transfer;
@@ -1012,11 +1014,23 @@ fn sign_in_state(
     }
 }
 
-/// The optional sign-in panel.
+/// Links the system handed the app before its window took them. `main`
+/// moves them into the window (see `RequaraApp::open_links`).
+pub static PENDING_LINKS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+/// The optional sign-in panel (#539: see `app/sign_in.rs`).
+#[derive(Clone)]
 enum SignIn {
     Closed,
-    Server,
-    Checking,
+    /// The address field. `back`: the server remembered or named by a link,
+    /// to go back to ("Use a different server" sets it; none on first use).
+    Server {
+        back: Option<String>,
+    },
+    /// Asking the server for its options. `server` is shown while it does.
+    Checking {
+        server: String,
+    },
     Choose {
         server: String,
         org: String,
@@ -1025,6 +1039,18 @@ enum SignIn {
     Waiting {
         server: String,
         provider: String,
+    },
+    /// The server didn't answer; "Try again" asks it again.
+    Unreachable {
+        server: String,
+    },
+    /// The server answered with no sign-in options.
+    NoOptions {
+        server: String,
+    },
+    /// A link names another server than the one remembered: confirm first.
+    Switch {
+        server: String,
     },
 }
 
@@ -1067,6 +1093,10 @@ pub struct RequaraApp {
     sign_in: SignIn,
     sign_in_attempt: u64,
     sign_in_error: Option<String>,
+    /// The focus handles of the sign-in panel, in tab order (see `app/sign_in.rs`).
+    sign_in_focus: Vec<FocusHandle>,
+    /// The organization the server named, for the sign-in titles.
+    org_name: Option<String>,
     me: Load<(Me, Vec<Workspace>)>,
     envs: Load<Environments>,
     active_env: Option<String>,
@@ -1216,6 +1246,8 @@ impl RequaraApp {
             sign_in: SignIn::Closed,
             sign_in_attempt: 0,
             sign_in_error: None,
+            sign_in_focus: Vec::new(),
+            org_name: None,
             me: Load::Idle,
             envs: Load::Idle,
             active_env: None,
@@ -1468,10 +1500,13 @@ impl RequaraApp {
     pub fn shot_state(&self) -> String {
         let panel = match &self.sign_in {
             SignIn::Closed => "closed",
-            SignIn::Server => "server",
-            SignIn::Checking => "checking",
+            SignIn::Server { .. } => "server",
+            SignIn::Checking { .. } => "checking",
             SignIn::Choose { .. } => "choose",
             SignIn::Waiting { .. } => "waiting",
+            SignIn::Unreachable { .. } => "unreachable",
+            SignIn::NoOptions { .. } => "nooptions",
+            SignIn::Switch { .. } => "switch",
         };
         let account = match &self.me {
             Load::Ready((me, _)) => Some(Ok(me.email.as_str())),
@@ -1550,17 +1585,21 @@ impl RequaraApp {
         match var("REQUARA_SHOT_SIGNIN").as_deref() {
             // What a server with three sign-in options set up looks like.
             Some("choose") => {
-                let provider = |id: &str, name: &str| Provider {
+                // The product is what the server sends for each button's mark.
+                let provider = |id: &str, name: &str, product: &str, product_name: &str| Provider {
                     id: id.into(),
                     name: name.into(),
+                    product: product.into(),
+                    product_name: product_name.into(),
+                    ..Default::default()
                 };
                 self.sign_in = SignIn::Choose {
                     server: "https://requara.fieldline.example".into(),
                     org: "Fieldline Logistics".into(),
                     providers: vec![
-                        provider("keycloak", "Fieldline SSO"),
-                        provider("google", "Google"),
-                        provider("github", "GitHub"),
+                        provider("keycloak", "Fieldline SSO", "keycloak", "Keycloak"),
+                        provider("google", "Google", "google", "Google"),
+                        provider("github", "GitHub", "github", "GitHub"),
                     ],
                 };
             }
@@ -1591,7 +1630,36 @@ impl RequaraApp {
                 })
                 .detach();
             }
-            Some(_) => self.sign_in = SignIn::Server,
+            // The states of the sign-in panel for the visual check (#539), with
+            // the Fieldline server remembered in memory only.
+            Some("checking") => {
+                self.sign_in = SignIn::Checking {
+                    server: "https://requara.fieldline.example".into(),
+                };
+            }
+            Some("unreachable") => {
+                self.sign_in = SignIn::Unreachable {
+                    server: "https://requara.fieldline.example".into(),
+                };
+            }
+            Some("nooptions") => {
+                self.sign_in = SignIn::NoOptions {
+                    server: "https://requara.fieldline.example".into(),
+                };
+            }
+            Some("remembered") => {
+                self.settings.server_url = Some("https://requara.fieldline.example".into());
+                self.sign_in = SignIn::Server {
+                    back: Some("https://requara.fieldline.example".into()),
+                };
+            }
+            Some("switch") => {
+                self.settings.server_url = Some("https://requara.fieldline.example".into());
+                self.sign_in = SignIn::Switch {
+                    server: "https://requara.globex.example".into(),
+                };
+            }
+            Some(_) => self.sign_in = SignIn::Server { back: None },
             None => {}
         }
         // Open an environment by name and, after REQUARA_SHOT_ENV_EDIT_AFTER
@@ -2091,10 +2159,18 @@ impl RequaraApp {
 
     // ----- optional sign-in -----
 
+    /// "Sign in to organization": on the options of the remembered server
+    /// when there is one, else on the address field.
     fn open_sign_in(&mut self, cx: &mut Context<Self>) {
-        self.sign_in = SignIn::Server;
         self.menu = None;
-        cx.notify();
+        self.sign_in_error = None;
+        match self.settings.server_url.clone() {
+            Some(server) => self.check_server_at(server, cx),
+            None => {
+                self.sign_in = SignIn::Server { back: None };
+                cx.notify();
+            }
+        }
     }
 
     fn close_sign_in(&mut self, cx: &mut Context<Self>) {
@@ -2104,21 +2180,81 @@ impl RequaraApp {
         cx.notify();
     }
 
-    /// Step 1: check the server and fetch its sign-in options.
+    /// A `requara://signin?server=…` link: the options of that server. A
+    /// different remembered server is confirmed first (`SignIn::Switch`).
+    pub(super) fn open_server_link(&mut self, server: String, cx: &mut Context<Self>) {
+        self.menu = None;
+        self.sign_in_error = None;
+        // Already signed in to this server: nothing to sign in to.
+        if self.client.is_some()
+            && !signin::needs_switch(self.settings.server_url.as_deref(), &server)
+        {
+            return;
+        }
+        if signin::needs_switch(self.settings.server_url.as_deref(), &server) {
+            self.sign_in = SignIn::Switch { server };
+            cx.notify();
+            return;
+        }
+        self.remember_server(&server);
+        self.check_server_at(server, cx);
+    }
+
+    /// Links the system handed the app (`requara://…`), from `main`. A link
+    /// that doesn't name a server is ignored; its text is not logged.
+    pub(super) fn open_links(&mut self, links: Vec<String>, cx: &mut Context<Self>) {
+        for link in links {
+            match signin::server_from_link(&link) {
+                Some(server) => self.open_server_link(server, cx),
+                None => eprintln!("requara: ignored a link it doesn't open"),
+            }
+        }
+    }
+
+    /// The person confirmed the switch: the session for the old server ends,
+    /// and the new server's options open.
+    fn switch_server(&mut self, server: String, cx: &mut Context<Self>) {
+        self.sign_in_attempt += 1;
+        if self.client.is_some() {
+            self.sign_out(cx);
+        }
+        self.org_name = None;
+        self.remember_server(&server);
+        self.check_server_at(server, cx);
+    }
+
+    /// Remembers the server for the next "Sign in to organization". Not in a
+    /// screenshot run, which leaves the saved settings as they were.
+    fn remember_server(&mut self, server: &str) {
+        self.settings.server_url = Some(server.to_string());
+        if !auth::session_only() {
+            let server = server.to_string();
+            Settings::update_or_log(|s| s.server_url = Some(server));
+        }
+    }
+
+    /// The address field's "Continue": check the typed address.
     fn check_server(&mut self, cx: &mut Context<Self>) {
         let typed = self.server_input.read(cx).value().to_string();
+        if !signin::scheme_allowed(&typed) {
+            self.sign_in_error = Some("Enter an http:// or https:// address.".into());
+            cx.notify();
+            return;
+        }
         self.check_server_at(typed, cx);
     }
 
+    /// Asks the server for its sign-in options and shows them, or why not.
     fn check_server_at(&mut self, typed: String, cx: &mut Context<Self>) {
         let Some(server) = normalize_server_url(&typed) else {
-            self.sign_in_error = Some(
-                "Enter your organization's Requara server, like requara.your-company.com".into(),
-            );
+            self.sign_in = SignIn::Server { back: None };
+            self.sign_in_error = Some("Enter an http:// or https:// address.".into());
             cx.notify();
             return;
         };
-        self.sign_in = SignIn::Checking;
+        self.sign_in = SignIn::Checking {
+            server: server.clone(),
+        };
         self.sign_in_error = None;
         cx.notify();
         cx.spawn(async move |this, cx| {
@@ -2138,12 +2274,11 @@ impl RequaraApp {
                 }
                 match result {
                     Ok(p) if p.providers.is_empty() => {
-                        this.sign_in = SignIn::Server;
-                        this.sign_in_error = Some(
-                            "This server has no sign-in options set up yet. Ask your admin.".into(),
-                        );
+                        this.org_name = Some(p.org);
+                        this.sign_in = SignIn::NoOptions { server };
                     }
                     Ok(p) => {
+                        this.org_name = Some(p.org.clone());
                         this.sign_in = SignIn::Choose {
                             server,
                             org: p.org,
@@ -2151,8 +2286,9 @@ impl RequaraApp {
                         }
                     }
                     Err(e) => {
-                        this.sign_in = SignIn::Server;
-                        this.sign_in_error = Some(format!("{e:#}"));
+                        // The box says what to do; the reason goes to the log.
+                        eprintln!("requara: couldn't reach {server}: {e:#}");
+                        this.sign_in = SignIn::Unreachable { server };
                     }
                 }
                 cx.notify();
@@ -2199,7 +2335,7 @@ impl RequaraApp {
                         this.load_organization(cx);
                     }
                     Err(e) => {
-                        this.sign_in = SignIn::Server;
+                        this.sign_in = SignIn::Server { back: None };
                         this.sign_in_error = Some(format!("{e:#}"));
                     }
                 }
@@ -2246,7 +2382,7 @@ impl RequaraApp {
             .unwrap_or(0);
         if reason.is_some() {
             // The session ended on its own: say so where they'd sign in again.
-            self.sign_in = SignIn::Server;
+            self.sign_in = SignIn::Server { back: None };
             self.sign_in_error = reason;
         }
         cx.notify();
@@ -5555,133 +5691,6 @@ impl RequaraApp {
             )
             .into_any_element()
     }
-
-    fn render_sign_in_panel(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if matches!(self.sign_in, SignIn::Closed) {
-            return None;
-        }
-        let t = cx.theme();
-        let (muted, danger) = (t.muted_foreground, t.danger);
-        let body: AnyElement = match &self.sign_in {
-            SignIn::Closed => unreachable!(),
-            SignIn::Server | SignIn::Checking => {
-                let checking = matches!(self.sign_in, SignIn::Checking);
-                v_flex()
-                    .gap_3()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(muted)
-                            .child("Step 1 of 2. Enter the address of your organization's Requara server. Your admin can tell you what it is."),
-                    )
-                    .child(div().text_sm().child("Server address"))
-                    .child(Input::new(&self.server_input))
-                    .child(div().text_xs().text_color(muted).child(
-                        "Next you choose how to sign in. The server lists what your organization uses: Google, Microsoft, GitHub, GitLab, Okta, Keycloak or any other single sign-on.",
-                    ))
-                    .child(
-                        Button::new("check-server")
-                            .primary()
-                            .label(if checking { "Checking…" } else { "Continue" })
-                            .loading(checking)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if !matches!(this.sign_in, SignIn::Checking) {
-                                    this.check_server(cx)
-                                }
-                            })),
-                    )
-                    .into_any_element()
-            }
-            SignIn::Choose {
-                server,
-                org,
-                providers,
-            } => {
-                let server = server.clone();
-                v_flex()
-                    .gap_2()
-                    .child(div().text_sm().text_color(muted).child(format!(
-                        "Step 2 of 2. Choose how to sign in to {org}. It opens in your browser."
-                    )))
-                    .children(providers.iter().map(|p| {
-                        let (server, p2) = (server.clone(), p.clone());
-                        Button::new(SharedString::from(format!("provider-{}", p.id)))
-                            .outline()
-                            .label(format!("Continue with {}", p.name))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.sign_in_with(server.clone(), p2.clone(), cx)
-                            }))
-                    }))
-                    .child(
-                        Button::new("other-server")
-                            .ghost()
-                            .label("Use a different server")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.sign_in = SignIn::Server;
-                                cx.notify();
-                            })),
-                    )
-                    .into_any_element()
-            }
-            SignIn::Waiting { server, provider } => v_flex()
-                .gap_2()
-                .child(div().text_sm().child(format!(
-                    "Finish signing in with {provider} in your browser."
-                )))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(format!("Connecting to {server}")),
-                )
-                .into_any_element(),
-        };
-        let panel = v_flex()
-            .id("sign-in-panel")
-            .w(px(440.))
-            .p_6()
-            .gap_4()
-            .rounded_lg()
-            .border_1()
-            .border_color(t.border)
-            .bg(t.background)
-            .shadow_lg()
-            .occlude()
-            .child(
-                h_flex()
-                    .justify_between()
-                    .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Sign in to your organization"))
-                    .child(
-                        Button::new("close-sign-in")
-                            .ghost()
-                            .label("Close")
-                            .on_click(cx.listener(|this, _, _, cx| this.close_sign_in(cx))),
-                    ),
-            )
-            .child(body)
-            .children(self.sign_in_error.clone().map(|e| div().text_sm().text_color(danger).child(e)))
-            .child(div().text_xs().text_color(muted).child(
-                "Signing in adds your team's collections, environments, APIs and mock servers. Your own requests stay on this computer.",
-            ));
-        Some(
-            deferred(
-                div()
-                    .id("sign-in-backdrop")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(black().opacity(0.45))
-                    .occlude()
-                    .child(panel),
-            )
-            .with_priority(1)
-            .into_any_element(),
-        )
-    }
 }
 
 impl Render for RequaraApp {
@@ -5870,7 +5879,7 @@ impl Render for RequaraApp {
         let (brand, right, account) = self.render_header(window, cx);
         let banner = self.render_banner(cx);
         let sidebar_body = self.render_sidebar(cx);
-        let sign_in = self.render_sign_in_panel(cx);
+        let sign_in = self.render_sign_in(cx);
         let publish = self.render_publish_panel(cx);
         let console = self.render_console(window, cx);
         let dialog = self.render_dialog(window, cx);

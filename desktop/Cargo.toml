@@ -56,6 +56,9 @@ product-name = "Requara"
 authors = ["Requara"] # the .deb Maintainer field
 identifier = "dev.requara.desktop"
 category = "DeveloperTool"
+# requara://signin?server=… opens the sign-in options (#539). The packager
+# writes it into the app's Info.plist (macOS) and the installers' registration.
+deep-link-protocols = [{ schemes = ["requara"], name = "Requara sign-in" }]
 description = "The Requara desktop app for your company's Requara server"
 before-packaging-command = "cargo build --release"
 out-dir = "target/packages"
