@@ -799,8 +799,6 @@ impl RequaraApp {
         );
     }
 
-    /// The focus handle of a Share control, made on first use. Every control
-    /// in the dialog is a tab stop, so the keyboard reaches it (#821).
     /// Screenshot runs: focus the Share dialog's email field, then press the
     /// keys in REQUARA_SHOT_KEYS (tab, shift-tab) after an f13 that shows focus rings.
     #[cfg(feature = "screenshot")]
@@ -829,6 +827,8 @@ impl RequaraApp {
         }
     }
 
+    /// The focus handle of a Share control, made on first use. Every control
+    /// in the dialog is a tab stop, so the keyboard reaches it (#821).
     fn share_handle(&mut self, id: &str, cx: &mut Context<Self>) -> FocusHandle {
         self.extras
             .share_focus
