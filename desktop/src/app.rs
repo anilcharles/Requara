@@ -451,10 +451,6 @@ struct KvRow {
     enabled: bool,
 }
 
-/// The response status box is at least this wide. Above that it takes the spare room
-/// (no maximum), and its text is cut with an ellipsis only when the tabs need the room.
-const STATUS_MIN_W: f32 = 72.;
-
 /// A response from a local send or from the organization's server.
 struct Resp {
     status: i64,
@@ -5449,13 +5445,11 @@ impl RequaraApp {
                     .child(
                         div()
                             .id("resp-status")
-                            // As the web's .rq-status: it takes the spare room (never less
-                            // than STATUS_MIN_W) and is clipped, so its text can't paint
-                            // over the tabs.
+                            // As the web's .rq-status and layout.md R21/A6: the status text is
+                            // never cut; it takes the spare room, and the tab strip gives up
+                            // the room and scrolls instead.
                             .flex_grow(1.)
-                            .flex_shrink(1.)
-                            .min_w(px(STATUS_MIN_W))
-                            .overflow_hidden()
+                            .flex_shrink_0()
                             .child(
                                 status_label_fill(r.status, &r.status_text, &p)
                                     .font_weight(FontWeight::SEMIBOLD),
