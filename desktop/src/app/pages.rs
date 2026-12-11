@@ -218,6 +218,8 @@ impl Pages {
 
     pub(super) fn reset(&mut self) {
         self.apis = Load::Idle;
+        self.new_api_busy = false;
+        self.import_api_busy = false;
         self.history = Load::Idle;
         self.history_open = None;
         self.history_detail = Load::Idle;
@@ -632,7 +634,6 @@ impl RequaraApp {
                                         .min_w(px(NAME_MIN))
                                         .px(px(12.))
                                         .overflow_hidden()
-                                        .when(stacked, |d| d.child(meta))
                                         .id(SharedString::from(format!("api-name-{}", a.id)))
                                         .when(!tip.is_empty(), |d| {
                                             d.tooltip(move |window, cx| {
@@ -651,7 +652,9 @@ impl RequaraApp {
                                                 .gap_x_2()
                                                 .child(
                                                     div()
-                                                        .flex_shrink_0()
+                                                        .min_w_0()
+                                                        .flex_shrink_1()
+                                                        .truncate()
                                                         .font_weight(FontWeight::MEDIUM)
                                                         .child(a.name.clone()),
                                                 )
@@ -677,7 +680,8 @@ impl RequaraApp {
                                                 .truncate()
                                                 .line_height(px(18.))
                                                 .child(a.description.clone()),
-                                        ),
+                                        )
+                                        .when(stacked, |d| d.child(meta)),
                                 )
                                 .when(shown("version"), |d| {
                                     d.child(
@@ -709,8 +713,8 @@ impl RequaraApp {
                                 })
                                 .when(shown("p95"), |d| {
                                     d.child(match a.p95_ms {
-                                        Some(ms) => num(108.).child(format!("{} ms", ms.round())),
-                                        None => num(108.).child(dash()),
+                                        Some(ms) => num(96.).child(format!("{} ms", ms.round())),
+                                        None => num(96.).child(dash()),
                                     })
                                 })
                                 .when(shown("errors"), |d| {
@@ -747,7 +751,7 @@ impl RequaraApp {
                 }
             }
             // Couldn't load: the reason in the error colour on the row, and Try again.
-            Load::Failed(_) => h_flex()
+            Load::Failed(reason) => h_flex()
                 .gap(px(10.))
                 .px(px(12.))
                 .py(px(10.))
@@ -755,12 +759,9 @@ impl RequaraApp {
                 .border_color(pl.line)
                 .text_size(fs())
                 .text_color(pl.err)
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .child("Couldn’t load APIs. Check the connection and try again."),
-                )
+                .child(div().flex_1().min_w_0().child(format!(
+                    "Couldn’t load APIs. {reason} Check the connection and try again."
+                )))
                 .child(
                     btn("apis-retry", Btn::Secondary, false, &pl)
                         .child("Try again")
@@ -781,18 +782,30 @@ impl RequaraApp {
                     .child(
                         div()
                             .flex_1()
-                            .min_w(px(220.))
+                            .min_w(px(NAME_MIN))
                             .px(px(12.))
                             .child(skel(relative(0.7).into())),
                     )
-                    .child(bar(96., false, relative(0.6).into()))
-                    .child(bar(120., false, relative(0.6).into()))
-                    .child(bar(96., true, px(24.).into()))
-                    .child(bar(128., true, px(48.).into()))
-                    .child(bar(96., true, px(40.).into()))
-                    .child(bar(96., true, px(40.).into()))
-                    .child(bar(136., false, relative(0.7).into()))
-                    .child(bar(136., false, relative(0.6).into()))
+                    .when(shown("version"), |d| {
+                        d.child(bar(96., false, relative(0.6).into()))
+                    })
+                    .when(shown("status"), |d| {
+                        d.child(bar(120., false, relative(0.6).into()))
+                    })
+                    .when(shown("endpoints"), |d| {
+                        d.child(bar(96., true, px(24.).into()))
+                    })
+                    .when(shown("requests"), |d| {
+                        d.child(bar(128., true, px(48.).into()))
+                    })
+                    .when(shown("p95"), |d| d.child(bar(96., true, px(40.).into())))
+                    .when(shown("errors"), |d| d.child(bar(96., true, px(40.).into())))
+                    .when(shown("owner"), |d| {
+                        d.child(bar(136., false, relative(0.7).into()))
+                    })
+                    .when(shown("updated"), |d| {
+                        d.child(bar(136., false, relative(0.6).into()))
+                    })
                     .into_any_element()
             }
         };
@@ -910,6 +923,9 @@ impl RequaraApp {
     /// Asks for an OpenAPI file in the system panel. Too large is refused here,
     /// with the web's message, before it is read.
     fn choose_import_api_file(&mut self, cx: &mut Context<Self>) {
+        if self.pages.import_api_busy {
+            return;
+        }
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -927,6 +943,9 @@ impl RequaraApp {
     }
 
     fn take_import_api_file(&mut self, path: &std::path::Path, cx: &mut Context<Self>) {
+        if self.pages.import_api_busy {
+            return;
+        }
         let p = &mut self.pages;
         p.import_api_error = None;
         let size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
@@ -1023,6 +1042,9 @@ impl RequaraApp {
                 .child(
                     icon_btn("import-api-remove", IconName::Delete, 22., p).on_click(cx.listener(
                         |this, _, _, cx| {
+                            if this.pages.import_api_busy {
+                                return;
+                            }
                             this.pages.import_api_file = None;
                             cx.notify();
                         },
@@ -1132,7 +1154,9 @@ impl RequaraApp {
                 this.pages.import_api_busy = false;
                 match r {
                     Ok(done) => {
-                        this.close_dialog(cx);
+                        if matches!(this.dialog, Some(Dialog::ImportApi)) {
+                            this.close_dialog(cx);
+                        }
                         this.pages.import_api_file = None;
                         // The list reloads when it's opened next.
                         this.pages.apis = Load::Idle;
@@ -1220,9 +1244,15 @@ impl RequaraApp {
                     .gap(px(8.))
                     .mt(px(4.))
                     .child(
-                        btn("new-api-cancel", Btn::Secondary, false, p)
-                            .child("Cancel")
-                            .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+                        if busy {
+                            btn("new-api-cancel", Btn::Secondary, false, p)
+                                .opacity(DISABLED)
+                                .cursor_default()
+                        } else {
+                            btn("new-api-cancel", Btn::Secondary, false, p)
+                                .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx)))
+                        }
+                        .child("Cancel"),
                     )
                     .child(
                         if busy {
@@ -1272,7 +1302,9 @@ impl RequaraApp {
                 this.pages.new_api_busy = false;
                 match r {
                     Ok(id) => {
-                        this.close_dialog(cx);
+                        if matches!(this.dialog, Some(Dialog::NewApi)) {
+                            this.close_dialog(cx);
+                        }
                         // The list reloads when it's opened next.
                         this.pages.apis = Load::Idle;
                         this.open_view(View::Design, cx);
@@ -1292,6 +1324,7 @@ impl RequaraApp {
         done: impl FnOnce(&mut Self, Result<T, String>, &mut Context<Self>) + 'static,
     ) {
         let Some(client) = self.client.clone() else {
+            done(self, Err("Sign in to continue.".into()), cx);
             return;
         };
         cx.spawn(async move |this, cx| {
@@ -3318,7 +3351,6 @@ const VAR_COL: f32 = 200.;
 /// Left inset of a cell's text in that table: 10px left of its header label.
 const CELL_INSET: f32 = 1.;
 
-/// Title and subtitle on the left; add the page's buttons with `.child()`.
 /// The Create an API form's own messages, shown under their field (the web's
 /// form rules).
 const NAME_REQUIRED: &str = "Give it a name";
@@ -3353,7 +3385,7 @@ fn apis_empty(q: &str, p: &Pal) -> Div {
 /// An error note in a dialog, like the web's `<Alert type="error" showIcon>`:
 /// the error tint, its edge, a 15 px mark and the message.
 fn error_alert(text: String, p: &Pal) -> Div {
-    let dark = std::ptr::eq(tok(), &tokens::DARK);
+    let dark = is_dark();
     h_flex()
         .flex_none()
         .items_start()
@@ -3375,6 +3407,7 @@ fn error_alert(text: String, p: &Pal) -> Div {
         .child(div().flex_1().min_w_0().child(text))
 }
 
+/// Title and subtitle on the left; add the page's buttons with `.child()`.
 fn page_header(title: &str, subtitle: &str, muted: Hsla) -> Div {
     h_flex().items_end().gap_3().child(
         v_flex()

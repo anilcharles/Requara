@@ -179,8 +179,13 @@ pub struct Pal {
 app_global!(DARK_MODE: std::sync::atomic::AtomicBool = true);
 
 /// The raw tokens of the current theme.
+/// Whether the app is in dark mode (the flag `tok()` reads).
+pub fn is_dark() -> bool {
+    with_global!(DARK_MODE, |d| d.load(std::sync::atomic::Ordering::Relaxed))
+}
+
 pub fn tok() -> &'static Tokens {
-    if with_global!(DARK_MODE, |d| d.load(std::sync::atomic::Ordering::Relaxed)) {
+    if is_dark() {
         &tokens::DARK
     } else {
         &tokens::LIGHT
