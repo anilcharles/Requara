@@ -66,7 +66,7 @@ The interface is set in Plus Jakarta Sans, and code (URLs, bodies, JSON) in JetB
 
 ```sh
 ./dev/scripts/dev-up.sh                        # Postgres, Keycloak, OpenBao, S3, Mailpit
-(cd server/api && REQUARA_ADMIN_EMAILS=alex@acme.dev go run ./cmd/requara)  # API on :8080
+(cd server/api && set -a && . ../../dev/dev.env && set +a && go run ./cmd/requara)  # API on :8080, sign-in through ACME ("company") and email
 (cd server/web && npm install && npm run dev)  # web UI on http://localhost:5173
 (cd desktop && cargo run)                      # desktop app; works locally, or sign in via http://localhost:5173
 ```
