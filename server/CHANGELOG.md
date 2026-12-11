@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.7](https://github.com/anilcharles/Requara/compare/server-v0.1.6...server-v0.1.7) (2026-12-11)
+
+
+### Bug Fixes
+
+* **server:** build with Go 1.26.12 and x/net v0.64.0 ([#741](https://github.com/anilcharles/Requara/issues/741)) ([3974dea](https://github.com/anilcharles/Requara/commit/3974dea62f52793e7a6530265771e64a6d9afe0b))
+* **web:** a cut table cell shows its full text to keyboard and touch users ([#677](https://github.com/anilcharles/Requara/issues/677)) ([04392e3](https://github.com/anilcharles/Requara/commit/04392e3aef4deedfa5296bd411c48f386be9a4de))
+* **web:** mock the environments list and hold the send in flight in Requests test ([#748](https://github.com/anilcharles/Requara/issues/748)) ([6586f37](https://github.com/anilcharles/Requara/commit/6586f37a501d7f9d9c986c0b965c7930d466bd7f)), closes [#743](https://github.com/anilcharles/Requara/issues/743)
+
 ## [0.1.6](https://github.com/anilcharles/Requara/compare/server-v0.1.6-beta.3...server-v0.1.6) (2026-12-10)
 
 
