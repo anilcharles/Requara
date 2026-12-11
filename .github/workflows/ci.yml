@@ -3,10 +3,11 @@ name: CI
 # Every job runs on a GitHub-hosted runner. Nothing here runs on a machine of ours.
 #
 # Pull requests run only quick checks (seconds to about a minute):
-#   Secret scan; Server API (Go): gofmt, go vet; Server web UI (React): type-check;
+#   Secret scan; Server API (Go): gofmt, go vet, the route list is up to date;
+#   Server API (Rust, server/api/rust): rustfmt; Server web UI (React): type-check;
 #   Desktop (macOS): cargo fmt; Dependency vulnerabilities: govulncheck, npm audit, cargo audit.
-# Pushes to main also build the server's Docker image. The release itself
-# (images, desktop installers, CLI) is built by release.yml.
+# Pushes to main also build the Rust server crate and the server's Docker image.
+# The release itself (images, desktop installers, CLI) is built by release.yml.
 #
 # Tests (Go, web unit, web end-to-end, Helm, desktop) are not run in CI; the
 # engineers run them locally before handing a change over (see CLAUDE.md).
@@ -75,6 +76,19 @@ jobs:
           cache-dependency-path: server/api/go.sum
       - run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - run: go vet ./...
+      # rust/parity/routes.json is generated from the router; a route change must regenerate it.
+      - run: go run ./cmd/requara-routes -check
+
+  # Phase 0 of the Rust rewrite (#668): formatting only on pull requests.
+  rust:
+    name: Server API (Rust)
+    timeout-minutes: 10
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: server/api/rust } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: cargo fmt --check
 
   web:
     name: Server web UI (React)
@@ -132,6 +146,17 @@ jobs:
       - name: Desktop (cargo audit)
         working-directory: desktop
         run: cargo audit
+
+  # Main only: the crate must build from the committed Cargo.lock.
+  rust-build:
+    name: Server API (Rust) build
+    timeout-minutes: 30
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: server/api/rust } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: cargo build --locked
 
   image:
     name: Docker image

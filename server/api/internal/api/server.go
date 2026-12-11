@@ -48,7 +48,10 @@ func New(cfg *config.Config, db *pgxpool.Pool, b *bao.Client, signin *auth.Manag
 		runner: &runner.Runner{AllowPrivateNetwork: cfg.AllowPrivateNetwork, Proxy: http.ProxyFromEnvironment}}
 }
 
-func (s *Server) Routes() http.Handler {
+func (s *Server) Routes() http.Handler { return s.router() }
+
+// router builds the route table. RouteList walks it (routes.go).
+func (s *Server) router() *chi.Mux {
 	r := chi.NewRouter()
 	r.Use(middleware.RealIP, middleware.Recoverer, requestLog)
 

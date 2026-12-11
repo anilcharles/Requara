@@ -1,0 +1,167 @@
+//! Start-up against a real Postgres. These tests need REQUARA_TEST_DATABASE_URL
+//! (a URL of a role that may CREATE DATABASE); each test makes its own
+//! throwaway database and drops it. They never touch another database.
+//! Without the variable they print a skip and pass.
+
+use anyhow::{Result, bail};
+use futures::future::BoxFuture;
+use requara_server::{backup, db, migrate};
+use sqlx::{Connection, PgConnection, PgPool};
+
+/// A fresh database on the test server, and its URL. None when the test server isn't configured.
+async fn fresh_db(name: &str) -> Option<(String, String)> {
+    let base = std::env::var("REQUARA_TEST_DATABASE_URL").ok()?;
+    let db_name = format!("requara_rs_{name}_{}", std::process::id());
+    let mut admin_url = url::Url::parse(&base).expect("REQUARA_TEST_DATABASE_URL");
+    admin_url.set_path("/postgres");
+    let mut admin = PgConnection::connect(admin_url.as_str())
+        .await
+        .expect("connect to postgres");
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)"
+    )))
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE DATABASE \"{db_name}\""
+    )))
+    .execute(&mut admin)
+    .await
+    .unwrap();
+    let _ = admin.close().await;
+    let mut url = url::Url::parse(&base).unwrap();
+    url.set_path(&format!("/{db_name}"));
+    Some((url.to_string(), db_name))
+}
+
+async fn drop_db(db_name: &str) {
+    let base = std::env::var("REQUARA_TEST_DATABASE_URL").unwrap();
+    let mut admin_url = url::Url::parse(&base).unwrap();
+    admin_url.set_path("/postgres");
+    let mut admin = PgConnection::connect(admin_url.as_str()).await.unwrap();
+    let _ = sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "DROP DATABASE IF EXISTS \"{db_name}\" WITH (FORCE)"
+    )))
+    .execute(&mut admin)
+    .await;
+    let _ = admin.close().await;
+}
+
+async fn versions(url: &str) -> Vec<i64> {
+    let mut conn = PgConnection::connect(url).await.unwrap();
+    let rows: Vec<i64> = sqlx::query_scalar(
+        "SELECT version_id FROM goose_db_version WHERE is_applied ORDER BY version_id",
+    )
+    .fetch_all(&mut conn)
+    .await
+    .unwrap();
+    let _ = conn.close().await;
+    rows
+}
+
+/// A backup that records the call and succeeds, or fails when `fail` is set.
+struct Stub {
+    fail: bool,
+    calls: std::sync::Mutex<Vec<String>>,
+}
+
+impl backup::Saver for Stub {
+    fn method(&self) -> &'static str {
+        "stub"
+    }
+    fn save<'a>(
+        &'a self,
+        _db_url: &'a str,
+        source: &'a str,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<(String, String)>> {
+        Box::pin(async move {
+            self.calls.lock().unwrap().push(format!("{source}->{name}"));
+            if self.fail {
+                bail!("stub backup failed on purpose");
+            }
+            Ok((name.to_string(), "stub".to_string()))
+        })
+    }
+}
+
+/// Migrates db_url only up to version `upto`, as an older build would have.
+async fn migrate_to(db_url: &str, upto: i64) {
+    let pool = PgPool::connect(db_url).await.unwrap();
+    let older: Vec<_> = migrate::embedded()
+        .unwrap()
+        .into_iter()
+        .filter(|m| m.version <= upto)
+        .collect();
+    migrate::up(&pool, &older).await.unwrap();
+    pool.close().await;
+}
+
+#[tokio::test]
+async fn fresh_database_gets_every_migration_and_a_second_start_changes_nothing() {
+    let Some((url, name)) = fresh_db("fresh").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    let pool = db::start(&url, None).await.unwrap();
+    pool.close().await;
+    assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6]);
+
+    let pool = db::start(&url, None).await.unwrap();
+    pool.close().await;
+    assert_eq!(
+        versions(&url).await,
+        vec![0, 1, 2, 3, 4, 5, 6],
+        "a second start adds nothing"
+    );
+    drop_db(&name).await;
+}
+
+#[tokio::test]
+async fn older_schema_is_backed_up_before_it_is_migrated() {
+    let Some((url, name)) = fresh_db("older").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    migrate_to(&url, 5).await;
+    let stub = Stub {
+        fail: false,
+        calls: Default::default(),
+    };
+    let pool = db::start(&url, Some(&stub)).await.unwrap();
+    pool.close().await;
+    assert_eq!(
+        stub.calls.lock().unwrap().len(),
+        1,
+        "one backup, of the database at version 5"
+    );
+    assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6]);
+    drop_db(&name).await;
+}
+
+#[tokio::test]
+async fn a_failed_backup_stops_start_up_before_any_migration() {
+    let Some((url, name)) = fresh_db("failed").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    migrate_to(&url, 5).await;
+    let stub = Stub {
+        fail: true,
+        calls: Default::default(),
+    };
+    let Err(err) = db::start(&url, Some(&stub)).await else {
+        panic!("start must fail");
+    };
+    assert!(
+        format!("{err:#}").contains("backup before migration failed"),
+        "{err:#}"
+    );
+    assert_eq!(
+        versions(&url).await,
+        vec![0, 1, 2, 3, 4, 5],
+        "migration 6 was not applied"
+    );
+    drop_db(&name).await;
+}

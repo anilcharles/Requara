@@ -1,0 +1,105 @@
+# Rust server (phase 0 of the rewrite, #668)
+
+The Rust rewrite of `server/api`, built beside the Go module. Phase 0 (#781) lays the groundwork:
+the crate, the start-up that matches the Go server, the generated route list and the parity
+harness. No route is ported yet: the Rust server answers `GET /healthz` and every other path is
+a 404 until its phase lands. The Go server is unchanged and still serves everything.
+
+## Decisions (owner, 2026-12-11)
+
+- **Location**: this crate, `server/api/rust/`, with its own `Cargo.toml`. The Go module is unchanged.
+- **Migrations**: the Rust server runs the same SQL files as the Go server
+  (`server/api/internal/db/migrations`, embedded by `build.rs`), records them in the goose
+  version table (`goose_db_version`) the same way, and reads the version the Go server wrote.
+  Existing installs upgrade with no extra step. No new migration without an approved schema change.
+- **Backup before migrating**: as `internal/db/backup.go`. An older schema is backed up first;
+  a failed backup stops start-up before any migration. Methods: `file` (pg_dump, with the same
+  file names and pruning), `database` (CREATE DATABASE … TEMPLATE), `off`. `s3` and `sftp` are
+  refused for now (use the Go server for them until they are ported).
+- **Route list**: generated from the Go router. `go run ./cmd/requara-routes` (in `server/api`)
+  walks the real chi router and writes `rust/parity/routes.json`. CI runs it with `-check`.
+- **Parity harness**: `dev/scripts/route_diff.py` sends each claimed route to both servers and
+  compares status, headers that matter, Set-Cookie names and body (IDs and timestamps normalised).
+  Unclaimed routes are reported as `missing`.
+- **Strangler proxy (dev only)**: `dev/scripts/strangler_proxy.py` sends a route to Rust when
+  `parity/claims.json` lists it, and everything else to Go.
+- **Browser core and CLI/agent**: stay Go (`cmd/requara-wasm`, `cmd/requara-cli`, `cmd/requara-agent`)
+  until their phase (#789).
+
+## Layout
+
+| Path | What |
+|---|---|
+| `src/config.rs` | Settings from the environment (the Go names and defaults) |
+| `src/bao.rs` | OpenBao: AppRole login, KV v2 read, credential lookup as in `baocreds.go` |
+| `src/migrate.rs` | goose-compatible migration runner |
+| `src/backup.rs` | Backup before an older schema is migrated |
+| `src/db.rs` | Start-up: backup, pool, migrations |
+| `src/app.rs` | Router: `/healthz`, and the Go-style 404 |
+| `build.rs` | Embeds `../internal/db/migrations/*.sql` |
+| `parity/routes.json` | Generated route list (do not edit by hand) |
+| `parity/claims.json` | Routes the Rust server answers (added as each phase lands) |
+| `examples/start_db.rs` | Runs the start-up against one database, without OpenBao (for checking a copy) |
+| `tests/` | Route claims; database start-up against a real Postgres |
+
+## Build, test, run
+
+From `server/api`:
+
+```sh
+go run ./cmd/requara-routes          # regenerate rust/parity/routes.json after a route change
+go run ./cmd/requara-routes -check   # what CI runs
+
+cd rust
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test                           # database tests skip without REQUARA_TEST_DATABASE_URL
+REQUARA_TEST_DATABASE_URL=postgres://requara:requara@localhost:5433/requara cargo test
+```
+
+The database tests make their own throwaway databases on that server (`requara_rs_*`) and drop
+them. They never touch the database in the URL. The URL's role needs CREATEDB.
+
+Run the server (from `server/api`, the same working directory as the Go server, so the dev
+OpenBao credentials in `.dev/` are found):
+
+```sh
+cargo run --manifest-path rust/Cargo.toml              # listens on REQUARA_ADDR (:8080 by default)
+```
+
+Parity against a running Go server and Rust server:
+
+```sh
+python3 dev/scripts/route_diff.py --go http://localhost:8080 --rust http://localhost:8090
+python3 dev/scripts/strangler_proxy.py --listen 127.0.0.1:8088 --go http://127.0.0.1:8080 --rust http://127.0.0.1:8090
+python3 dev/scripts/strangler_test.py   # unit checks for both scripts
+```
+
+Checking a copy of a real database (never run against the database you care about first):
+
+```sh
+cargo run --example start_db -- <url of the copy> database   # the backup goes to a second database
+```
+
+## Settings
+
+The Rust server reads the same environment variables as the Go server, with the same defaults:
+`REQUARA_ENV`, `REQUARA_ADDR`, `REQUARA_FRONTEND_URL`, `REQUARA_PUBLIC_URL`, `REQUARA_ORG_NAME`,
+`REQUARA_STATIC_DIR`, `REQUARA_ALLOW_PRIVATE_NETWORK`, `REQUARA_ALLOWED_DOMAINS` (or
+`REQUARA_SSO_DOMAINS`), `REQUARA_DEV_DEMO_INVITES`, `REQUARA_AUDIT_RETENTION_DAYS`,
+`REQUARA_BACKUP_METHOD`, `REQUARA_BACKUP_DIR`, `REQUARA_BACKUP_KEEP`, and the OpenBao settings
+`BAO_ADDR`, `BAO_ROLE_ID` / `BAO_ROLE_ID_FILE`, `BAO_SECRET_ID` / `BAO_SECRET_ID_FILE`.
+
+From OpenBao it reads `secret/requara/<env>/postgres` (`url`). Not yet read, because the routes
+that use them are not ported: `s3`, `smtp`, `session`, `admins`, the sign-in providers, and the
+backup keys for `s3` and `sftp`.
+
+## Not in phase 0
+
+- No routes (except `/healthz`). Every route in `parity/routes.json` is still answered by Go.
+- River (the job queue) migrations: the Go server runs them after goose. The Rust server does not
+  run jobs yet, so it does not run River's migrations. Phase 2 or the job phase adds them.
+- No request logging, no admin sync, no seed, no job start: all in later phases.
+- `REQUARA_BACKUP_METHOD=s3` and `sftp` are refused by the Rust server.
+- Listening: `:8080` binds IPv4 (`0.0.0.0`) only, not IPv6 as Go does.
+- OpenBao tokens are not renewed: the server reads its secrets once at start-up.
