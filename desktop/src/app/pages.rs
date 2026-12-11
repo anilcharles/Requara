@@ -929,10 +929,17 @@ impl RequaraApp {
                 .child(clear),
             )
             .child(
+                // One row at 1024 px as on the web: the search gives up width
+                // (320 down to 200) before the selects wrap.
                 h_flex()
                     .gap_2()
-                    .flex_wrap()
-                    .child(div().w(px(320.)).child(Input::new(&p.history_search)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(200.))
+                            .max_w(px(320.))
+                            .child(Input::new(&p.history_search)),
+                    )
                     .child(method_select)
                     .child(status_select)
                     .child(env_select),
@@ -1020,6 +1027,100 @@ impl RequaraApp {
             .child(h_flex().size_full().child(main))
             .children(detail)
             .into_any_element()
+    }
+
+    /// Screenshot mode only. REQUARA_SHOT_HISTORY=1 fills History with sample
+    /// rows (one failed). REQUARA_SHOT_MENU=method|status|env opens that filter's
+    /// menu. REQUARA_SHOT_OPEN_HISTORY=1 opens the first row's panel with a
+    /// sample response.
+    #[cfg(feature = "screenshot")]
+    pub(super) fn shot_history(&mut self) {
+        let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+        if var("REQUARA_SHOT_HISTORY").is_none() {
+            return;
+        }
+        let row = |id: &str,
+                   method: &str,
+                   url: &str,
+                   status: i64,
+                   ms: i64,
+                   env: &str,
+                   error: &str,
+                   at: &str| HistoryItem {
+            id: id.into(),
+            method: method.into(),
+            url: url.into(),
+            status,
+            duration_ms: ms,
+            env_name: env.into(),
+            error: error.into(),
+            created_at: at.into(),
+        };
+        let rows = vec![
+            row(
+                "s1",
+                "GET",
+                "https://api.example.test/v1/pets?limit=20",
+                200,
+                42,
+                "Staging",
+                "",
+                "2026-12-11T09:14:00Z",
+            ),
+            row(
+                "s2",
+                "POST",
+                "https://api.example.test/v1/pets",
+                500,
+                318,
+                "Staging",
+                "",
+                "2026-12-11T09:12:00Z",
+            ),
+            row(
+                "s3",
+                "DELETE",
+                "https://api.example.test/v1/pets/7",
+                0,
+                0,
+                "Local",
+                "connect ECONNREFUSED 127.0.0.1:8081",
+                "2026-12-11T08:40:00Z",
+            ),
+            row(
+                "s4",
+                "PATCH",
+                "https://api.example.test/v1/owners/3",
+                404,
+                12,
+                "Staging",
+                "",
+                "2026-12-10T18:02:00Z",
+            ),
+        ];
+        self.pages.history = Load::Ready(rows.clone());
+        match var("REQUARA_SHOT_MENU").as_deref() {
+            Some("method") => self.pages.history_menu = Some(HistoryMenu::Method),
+            Some("status") => self.pages.history_menu = Some(HistoryMenu::Status),
+            Some("env") => self.pages.history_menu = Some(HistoryMenu::Env),
+            _ => {}
+        }
+        if var("REQUARA_SHOT_OPEN_HISTORY").is_some() {
+            let first = &rows[0];
+            self.pages.history_open =
+                Some((first.id.clone(), first.method.clone(), first.url.clone()));
+            self.pages.history_detail = Load::Ready(
+                LocalResponse {
+                    status: 200,
+                    status_text: "OK".into(),
+                    duration_ms: 42,
+                    size_bytes: 118,
+                    headers: vec![("content-type".into(), "application/json".into())],
+                    body: "{\n  \"data\": [{ \"id\": 7, \"name\": \"Biscuit\" }]\n}".into(),
+                }
+                .into(),
+            );
+        }
     }
 
     /// One History filter: the web's borderless Select with its menu.

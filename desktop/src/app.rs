@@ -1446,6 +1446,8 @@ impl RequaraApp {
             _ => View::Requests,
         };
         self.open_view(view, cx);
+        #[cfg(feature = "screenshot")]
+        self.shot_history();
         // A team request by id, e.g. to show it sent.
         if let Some(id) = var("REQUARA_SHOT_OPEN") {
             self.open_team(
