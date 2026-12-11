@@ -814,8 +814,10 @@ impl RequaraApp {
                             h_flex()
                                 .id(SharedString::from(format!("h-{}", h.id)))
                                 .min_h(px(46.))
-                                .px_4()
-                                .gap_3()
+                                // The web's cell widths already include their padding: no gaps,
+                                // so the URL column gets the 239 px it has on the web at 1024.
+                                .px_2()
+                                .gap_0()
                                 .border_t_1()
                                 .border_color(border)
                                 .when(open, |d| d.bg(t.muted))
@@ -838,38 +840,40 @@ impl RequaraApp {
                                         .text_sm()
                                         .child(h.url.clone()),
                                 )
-                                .child(div().w(px(110.)).flex_none().child(if h.status > 0 {
-                                    status_tag(h.status, "").into_any_element()
-                                } else {
-                                    // The error text shows on hover, as the web's tooltip does.
-                                    h_flex()
-                                        .id(SharedString::from(format!("h-err-{}", h.id)))
-                                        .gap(px(6.))
-                                        .text_sm()
-                                        .text_color(t.danger)
-                                        .child(
-                                            div()
-                                                .flex_none()
-                                                .size(px(7.))
-                                                .rounded_full()
-                                                .bg(t.danger),
-                                        )
-                                        .child("Failed")
-                                        .tooltip({
-                                            let tip = if h.error.is_empty() {
-                                                "Failed".to_string()
-                                            } else {
-                                                h.error.clone()
-                                            };
-                                            move |window, cx| {
-                                                gpui_kit::component::tooltip::Tooltip::new(
-                                                    tip.clone(),
-                                                )
-                                                .build(window, cx)
-                                            }
-                                        })
-                                        .into_any_element()
-                                }))
+                                .child(div().w(px(110.)).pl(px(8.)).flex_none().child(
+                                    if h.status > 0 {
+                                        status_tag(h.status, "").into_any_element()
+                                    } else {
+                                        // The error text shows on hover, as the web's tooltip does.
+                                        h_flex()
+                                            .id(SharedString::from(format!("h-err-{}", h.id)))
+                                            .gap(px(6.))
+                                            .text_sm()
+                                            .text_color(t.danger)
+                                            .child(
+                                                div()
+                                                    .flex_none()
+                                                    .size(px(7.))
+                                                    .rounded_full()
+                                                    .bg(t.danger),
+                                            )
+                                            .child("Failed")
+                                            .tooltip({
+                                                let tip = if h.error.is_empty() {
+                                                    "Failed".to_string()
+                                                } else {
+                                                    h.error.clone()
+                                                };
+                                                move |window, cx| {
+                                                    gpui_kit::component::tooltip::Tooltip::new(
+                                                        tip.clone(),
+                                                    )
+                                                    .build(window, cx)
+                                                }
+                                            })
+                                            .into_any_element()
+                                    },
+                                ))
                                 .child(
                                     div()
                                         .w(px(90.))
