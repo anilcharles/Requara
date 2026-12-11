@@ -146,7 +146,7 @@ pub(super) struct Extras {
 }
 
 impl Extras {
-    /// Closes the forms drawn over the dialogs (Return to stable holds the window).
+    /// Closes the forms drawn over the dialogs (the stranded-data dialog holds the window).
     pub(super) fn drop_overlays(&mut self) {
         self.new_ws = None;
         self.naming_example = None;
@@ -365,7 +365,7 @@ impl RequaraApp {
     // ----- dialogs -----
 
     pub(super) fn open_dialog(&mut self, d: Dialog, window: &mut Window, cx: &mut Context<Self>) {
-        // Return to stable holds the window while it runs or the data is aside.
+        // The stranded-data dialog holds the window until Requara quits.
         if updater::Back::holds(&self.updater.back) {
             return;
         }
@@ -390,7 +390,7 @@ impl RequaraApp {
             | Dialog::Import
             | Dialog::Update
             | Dialog::Return => {}
-            Dialog::Preferences => self.find_stable(cx),
+            Dialog::Preferences => {}
         }
         self.dialog = Some(d);
         cx.notify();
@@ -401,7 +401,7 @@ impl RequaraApp {
         if self.update_dialog_locked() {
             return;
         }
-        // Return to stable goes back to Settings, and can't be left while it runs.
+        // The stranded-data dialog can't be left until Requara quits.
         if self.dialog == Some(Dialog::Return) {
             if !updater::Back::holds(&self.updater.back) {
                 self.updater.back = None;
