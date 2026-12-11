@@ -451,10 +451,6 @@ struct KvRow {
     enabled: bool,
 }
 
-/// The response status box is at least this wide. Above that it takes the spare room
-/// (no maximum), and its text is cut with an ellipsis only when the tabs need the room.
-const STATUS_MIN_W: f32 = 72.;
-
 /// A response from a local send or from the organization's server.
 struct Resp {
     status: i64,
@@ -1182,6 +1178,9 @@ pub struct RequaraApp {
     /// Whether the request pane is under 480 px wide, as measured in the last
     /// frame: the timeout setting then stacks under its label (#546).
     pane_narrow: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Whether the response tab row is under 480 px wide, as measured in the last
+    /// frame: the response size text then drops out first (as the web .rq-resp-meta).
+    resp_narrow: std::rc::Rc<std::cell::Cell<bool>>,
     /// The request tabs' scroll position; the selected tab is kept in view (#597).
     tabs_scroll: ScrollHandle,
     /// The tab index last scrolled into view.
@@ -1318,6 +1317,7 @@ impl RequaraApp {
             env_spot: Spot::default(),
             grants_fit: Default::default(),
             pane_narrow: Default::default(),
+            resp_narrow: Default::default(),
             tabs_scroll: ScrollHandle::new(),
             tabs_seen: Default::default(),
             tab_focus: (0..6).map(|_| cx.focus_handle().tab_stop(true)).collect(),
@@ -5438,9 +5438,10 @@ impl RequaraApp {
                 let status = r.status;
                 let download = body.clone();
                 let _ = status;
-                // Design: dot, status, clock + time, size, copy, download (12.5px, gap 8).
+                // Design: dot, status, clock + time, size, copy, download (12.5px, gap 8; gap 6 under the narrow rule, ui.css .rq-resp-meta).
+                let gap = if self.resp_narrow.get() { 6. } else { 8. };
                 h_flex()
-                    .gap(px(8.))
+                    .gap(px(gap))
                     .items_center()
                     .flex_grow(1.)
                     .flex_shrink_0()
@@ -5449,12 +5450,13 @@ impl RequaraApp {
                     .child(
                         div()
                             .id("resp-status")
-                            // As the web's .rq-status: it takes the spare room (never less
-                            // than STATUS_MIN_W) and is clipped, so its text can't paint
-                            // over the tabs.
+                            // 12 px, weight 600, line 16 px: the web .rq-status (ui.css:303).
+                            .text_size(px(12.))
+                            // As the web .rq-status (ui.css): it takes the spare room, is at least
+                            // 72 px wide and is cut with an ellipsis; the meta icons stay in view.
                             .flex_grow(1.)
                             .flex_shrink(1.)
-                            .min_w(px(STATUS_MIN_W))
+                            .min_w(px(72.))
                             .overflow_hidden()
                             .child(
                                 status_label_fill(r.status, &r.status_text, &p)
@@ -5477,12 +5479,12 @@ impl RequaraApp {
                             .child(icon(IconName::Clock, 13., p.dim))
                             .child(format!("{} ms", r.duration_ms)),
                     )
-                    .child(
+                    .children((!self.resp_narrow.get()).then(|| {
                         div()
                             .flex_none()
                             .text_color(p.dim)
-                            .child(bytes(r.size_bytes)),
-                    )
+                            .child(bytes(r.size_bytes))
+                    }))
                     .child(
                         icon_btn("copy-response", IconName::Copy, 21., &p)
                             .flex_none()
@@ -5524,6 +5526,15 @@ impl RequaraApp {
 
         // As the web's .rq-resp-head: the meta stays on the tab row and keeps its
         // width (nowrap, flex-shrink 0); the tab strip gives up the room and scrolls.
+        // Screenshot only (REQUARA_SHOT_SCROLL=resp-tabs-end): the strip at its end, so
+        // Timeline shows whole beside a long status (as the web .rq-resp-head (ui.css)).
+        #[cfg(feature = "screenshot")]
+        if std::env::var("REQUARA_SHOT_SCROLL").as_deref() == Ok("resp-tabs-end") {
+            let max = self.resp_tabs_scroll.max_offset().x;
+            if max > px(0.) {
+                self.resp_tabs_scroll.set_offset(point(-max, px(0.)));
+            }
+        }
         let tab_pills = h_flex()
             .id("resp-tabs")
             .w_full()
@@ -5594,9 +5605,11 @@ impl RequaraApp {
                 d.child(tab_fade(false, p.canvas))
             });
         let tabs = h_flex()
+            .relative()
             .w_full()
             .min_w_0()
             .items_center()
+            .child(Self::measure_pane(&self.resp_narrow))
             .child(strip)
             .child(
                 h_flex()
@@ -5850,9 +5863,15 @@ impl Render for RequaraApp {
                 self.active = self.editors.len() - 1;
             }
         }
-        if let Some(r) = self.shot_resp.take() {
-            // Screenshot mode: the reference's three tabs, List users in front.
-            self.editors.retain(|e| e.origin == Origin::Team);
+        // Kept until a request is open to take it: a local request opens after the first frame.
+        if !self.editors.is_empty()
+            && let Some(r) = self.shot_resp.take()
+        {
+            // Screenshot mode: the reference's three tabs, List users in front. With no
+            // team request open (a local one), the response goes to the active request.
+            if self.editors.iter().any(|e| e.origin == Origin::Team) {
+                self.editors.retain(|e| e.origin == Origin::Team);
+            }
             self.active = 0;
             if let Some(e) = self.editors.first_mut() {
                 e.result = Load::Ready(r);
@@ -5882,7 +5901,10 @@ impl Render for RequaraApp {
         if let Some(d) = self.shot_dialog.take() {
             match d.as_str() {
                 "search" => self.open_dialog(Dialog::Search, window, cx),
-                "share" => self.open_dialog(Dialog::Share, window, cx),
+                "share" => {
+                    self.open_dialog(Dialog::Share, window, cx);
+                    self.shot_share_keys(window, cx);
+                }
                 "code" => self.open_dialog(Dialog::Code, window, cx),
                 "cookies" => self.open_dialog(Dialog::Cookies, window, cx),
                 "preferences" => self.open_dialog(Dialog::Preferences, window, cx),
