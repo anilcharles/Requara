@@ -813,7 +813,8 @@ impl RequaraApp {
                         rows.push(
                             h_flex()
                                 .id(SharedString::from(format!("h-{}", h.id)))
-                                .min_h(px(46.))
+                                // The web's row is 32 px.
+                                .min_h(px(32.))
                                 // The web's table at 1024 px, measured in Firefox: six cells,
                                 // no gaps, each 12 px padding on both sides inside its width
                                 // (Time 72, Method 72, URL 239 of the 708 px table, Status 110,
