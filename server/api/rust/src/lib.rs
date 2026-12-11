@@ -9,3 +9,4 @@ pub mod bao;
 pub mod config;
 pub mod db;
 pub mod migrate;
+pub mod static_files;
