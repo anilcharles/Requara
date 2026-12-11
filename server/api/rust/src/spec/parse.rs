@@ -23,6 +23,8 @@ pub fn parse(data: &[u8]) -> Result<Spec, String> {
         return Err("missing \"openapi\" or \"swagger\" version field".into());
     }
     let spec = Spec::new(Value::Object(probe));
+    // The loader's own refusal (external references) is reported as it is, without the prefix.
+    check_external_refs(spec.root())?;
     validate(&spec).map_err(|e| format!("invalid OpenAPI: {e}"))?;
     Ok(spec)
 }
@@ -50,19 +52,79 @@ pub(crate) fn validate(spec: &Spec) -> Result<(), String> {
     }
     let info = get(root, "info")
         .filter(|i| i.is_object())
-        .ok_or("info is required")?;
+        .ok_or("invalid info: must be an object")?;
     for key in ["title", "version"] {
         if get(info, key)
             .and_then(Value::as_str)
             .is_none_or(str::is_empty)
         {
-            return Err(format!("info.{key} is required"));
+            return Err(format!(
+                "invalid info: value of {key} must be a non-empty string"
+            ));
         }
     }
-    if root.get("paths").is_some_and(|p| !p.is_object()) {
-        return Err("paths must be an object".into());
+    let paths = root
+        .get("paths")
+        .filter(|p| p.is_object())
+        .ok_or("invalid paths: must be an object")?;
+    if let Some(map) = paths.as_object() {
+        for (path, item) in map {
+            check_operations(path, item)?;
+        }
     }
     check_refs(spec, root)
+}
+
+const METHODS: [&str; 8] = [
+    "get", "put", "post", "delete", "options", "head", "patch", "trace",
+];
+
+/// kin-openapi's path checks: each operation is an object with a responses object
+/// that has at least one response code.
+fn check_operations(path: &str, item: &Value) -> Result<(), String> {
+    let Some(item) = item.as_object() else {
+        return Ok(());
+    };
+    for method in METHODS {
+        let Some(op) = item.get(method) else {
+            continue;
+        };
+        let prefix = format!(
+            "invalid paths: invalid path {path}: invalid operation {}",
+            method.to_uppercase()
+        );
+        let Some(op) = op.as_object() else {
+            return Err(format!("{prefix}: value of responses must be an object"));
+        };
+        match op.get("responses") {
+            Some(Value::Object(r)) if !r.is_empty() => {}
+            Some(Value::Object(_)) => {
+                return Err(format!(
+                    "{prefix}: the responses object MUST contain at least one response code"
+                ));
+            }
+            _ => return Err(format!("{prefix}: value of responses must be an object")),
+        }
+    }
+    Ok(())
+}
+
+/// Go's loader refuses an external reference before validation, with its own text.
+fn check_external_refs(v: &Value) -> Result<(), String> {
+    match v {
+        Value::Object(m) => {
+            if let Some(r) = m
+                .get("$ref")
+                .and_then(Value::as_str)
+                .filter(|r| !r.starts_with("#/"))
+            {
+                return Err(format!("encountered disallowed external reference: {r:?}"));
+            }
+            m.values().try_for_each(check_external_refs)
+        }
+        Value::Array(a) => a.iter().try_for_each(check_external_refs),
+        _ => Ok(()),
+    }
 }
 
 fn check_refs(spec: &Spec, v: &Value) -> Result<(), String> {
@@ -70,7 +132,7 @@ fn check_refs(spec: &Spec, v: &Value) -> Result<(), String> {
         Value::Object(m) => {
             if let Some(r) = m.get("$ref").and_then(Value::as_str) {
                 let Some(ptr) = r.strip_prefix("#/") else {
-                    return Err(format!("external reference {r:?} is not allowed"));
+                    return Err(format!("encountered disallowed external reference: {r:?}"));
                 };
                 if spec.root().pointer(&format!("/{ptr}")).is_none() {
                     return Err(format!("reference {r:?} does not resolve"));
@@ -116,7 +178,7 @@ mod tests {
     fn external_refs_are_refused() {
         let err = parse(b"openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /x:\n    get:\n      responses:\n        '200': {$ref: 'other.yaml#/x'}\n").unwrap_err();
         assert!(
-            err.starts_with("invalid OpenAPI: external reference"),
+            err.starts_with("encountered disallowed external reference"),
             "{err}"
         );
     }
