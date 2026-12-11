@@ -103,6 +103,24 @@ fn note(icon_name: IconName, tint: Hsla, head: String, rest: &'static str, p: &P
 }
 
 impl RequaraApp {
+    /// Moves the focus into the panel when it opens: the address field, so
+    /// typing starts at once. Escape closes the panel from anywhere in it.
+    pub(super) fn sign_in_focus_at_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.sign_in_focus_due) {
+            return;
+        }
+        #[cfg(feature = "screenshot")]
+        if let Ok(which) = std::env::var("REQUARA_SHOT_FOCUS") {
+            // A shot can put the focus on Close (0) or Continue (2).
+            let i = if which == "continue" { 2 } else { 0 };
+            let handle = focus_at(self, i, cx);
+            window.focus(&handle, cx);
+            return;
+        }
+        let field = self.server_input.read(cx).focus_handle(cx);
+        window.focus(&field, cx);
+    }
+
     /// The panel, or the switch confirmation, while sign-in is open.
     pub(super) fn render_sign_in(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
         if matches!(self.sign_in, SignIn::Closed) {
@@ -118,6 +136,12 @@ impl RequaraApp {
             deferred(
                 div()
                     .id("sign-in-backdrop")
+                    .capture_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                        if e.keystroke.key == "escape" {
+                            this.close_sign_in(cx);
+                            cx.stop_propagation();
+                        }
+                    }))
                     .absolute()
                     .top_0()
                     .left_0()

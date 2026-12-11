@@ -1100,6 +1100,8 @@ pub struct RequaraApp {
     sign_in_error: Option<String>,
     /// The focus handles of the sign-in panel, in tab order (see `app/sign_in.rs`).
     sign_in_focus: Vec<FocusHandle>,
+    /// Set when the sign-in panel opens: the focus goes into it once.
+    sign_in_focus_due: bool,
     /// The "Move to {org}…" dialog for a local collection (#541).
     move_org: Option<move_org_ui::MoveOrg>,
     /// The organization the server named, for the sign-in titles.
@@ -1256,6 +1258,7 @@ impl RequaraApp {
             sign_in_attempt: 0,
             sign_in_error: None,
             sign_in_focus: Vec::new(),
+            sign_in_focus_due: false,
             move_org: None,
             org_name: None,
             me: Load::Idle,
@@ -2233,6 +2236,7 @@ impl RequaraApp {
     fn open_sign_in(&mut self, cx: &mut Context<Self>) {
         self.menu = None;
         self.sign_in_error = None;
+        self.sign_in_focus_due = true;
         self.sign_in = SignIn::Server { back: None };
         cx.notify();
     }
@@ -5803,6 +5807,7 @@ impl Render for RequaraApp {
         self.update_focus(window, cx);
         self.hold_for_return(cx);
         self.back_focus(window, cx);
+        self.sign_in_focus_at_open(window, cx);
         #[cfg(feature = "screenshot")]
         if std::mem::take(&mut self.shot_editor) {
             self.shot_apply_editor(window, cx);
