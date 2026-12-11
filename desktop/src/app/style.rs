@@ -1094,13 +1094,12 @@ fn status_label_in(status: i64, text: &str, p: &Pal, fill: bool) -> Div {
         .font_features(FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)])))
         .text_color(color)
         .child(div().flex_none().size(px(7.)).rounded_full().bg(color))
-        .child(
-            div()
-                .min_w_0()
-                .when(fill, |d| d.w(px(0.)).flex_grow(1.).flex_basis(px(0.)))
-                .truncate()
-                .child(label),
-        )
+        .child(if fill {
+            // The response meta never cuts its text (layout.md R21): the label keeps its width.
+            div().flex_none().whitespace_nowrap().child(label)
+        } else {
+            div().min_w_0().truncate().child(label)
+        })
 }
 
 /// A 14px checkbox like the browser's native one in the design (Main.dc.html:
