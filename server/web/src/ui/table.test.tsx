@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Table } from "./kit";
+import { TooltipProvider } from "./index";
 import css from "./ui.css?raw";
 
 // jsdom has no layout: these guard the class and the rule the 32 px rows depend on. The heights
@@ -51,12 +52,20 @@ describe("Table column widths (#467)", () => {
     expect(th.style.width).toBe("");
   });
 
-  it("cells stay on one line; ellipsis cells carry the full text as a title", () => {
-    const { container } = render(<Table columns={[{ title: "URL", dataIndex: "url", ellipsis: true }, { title: "N", render: () => "x", tooltip: () => "full" }]} dataSource={rows} />);
+  it("cells stay on one line; ellipsis cells keep the full text in the cell, not a title (#595)", () => {
+    const { container } = render(
+      <TooltipProvider>
+        <Table columns={[{ title: "URL", dataIndex: "url", ellipsis: true }, { title: "N", render: () => "x", tooltip: () => "full" }]} dataSource={rows} />
+      </TooltipProvider>,
+    );
     const [a, b] = Array.from(container.querySelectorAll("tbody td")) as HTMLElement[];
     expect(a.style.whiteSpace).toBe("nowrap");
     expect(a.style.textOverflow).toBe("ellipsis");
-    expect(a.title).toBe("https://example.test");
+    // the text is in the DOM once; a title would announce it twice. jsdom has no layout, so the
+    // cell is not cut here and is not focusable (the focus route is checked in Firefox).
+    expect(a.title).toBe("");
+    expect(a.textContent).toBe("https://example.test");
+    expect(a.querySelector("div")?.hasAttribute("tabindex")).toBe(false);
     expect(a.classList.contains("rq-td-ellipsis")).toBe(true);
     expect(b.style.whiteSpace).toBe("nowrap");
     expect(b.title).toBe("full");
