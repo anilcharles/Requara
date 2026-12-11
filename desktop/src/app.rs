@@ -1202,8 +1202,8 @@ impl RequaraApp {
         let local = local_ws::LocalUi::new(&mut subs, window, cx);
         let filter = text_input("Filter", "", &mut subs, window, cx);
         let server_input = text_input(
-            "requara.your-company.com",
-            settings.server_url.as_deref().unwrap_or(""),
+            "requara.yourcompany.com",
+            signin::field_start(settings.server_url.as_deref()),
             &mut subs,
             window,
             cx,
@@ -2221,18 +2221,14 @@ impl RequaraApp {
 
     // ----- optional sign-in -----
 
-    /// "Sign in to organization": on the options of the remembered server
-    /// when there is one, else on the address field.
+    /// "Sign in to organization": always the empty address field. A
+    /// remembered server is not shown here (#765); nobody sees a server they
+    /// didn't type or pick.
     fn open_sign_in(&mut self, cx: &mut Context<Self>) {
         self.menu = None;
         self.sign_in_error = None;
-        match self.settings.server_url.clone() {
-            Some(server) => self.check_server_at(server, cx),
-            None => {
-                self.sign_in = SignIn::Server { back: None };
-                cx.notify();
-            }
-        }
+        self.sign_in = SignIn::Server { back: None };
+        cx.notify();
     }
 
     fn close_sign_in(&mut self, cx: &mut Context<Self>) {

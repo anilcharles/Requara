@@ -5,6 +5,14 @@
 use crate::api::Provider;
 use crate::settings::normalize_server_url;
 
+/// The address the sign-in panel's field starts with. It is always empty,
+/// even when a server is remembered: the panel never shows a server the
+/// person didn't type or pick (#765). The remembered server still reconnects
+/// at launch and drives the switch prompt of a link.
+pub fn field_start(_remembered: Option<&str>) -> &'static str {
+    ""
+}
+
 /// The URL scheme the desktop app registers: `requara://signin?server=…`.
 pub const SCHEME: &str = "requara";
 
@@ -204,6 +212,13 @@ mod tests {
         assert!(scheme_allowed("HTTP://localhost:8080"));
         assert!(!scheme_allowed("ftp://requara.acme.example"));
         assert!(!scheme_allowed("file:///etc/hosts"));
+    }
+
+    #[test]
+    fn the_address_field_never_starts_on_a_remembered_server() {
+        assert_eq!(field_start(None), "");
+        assert_eq!(field_start(Some("https://requara.acme.example")), "");
+        assert_eq!(field_start(Some("http://localhost:5173")), "");
     }
 
     #[test]
