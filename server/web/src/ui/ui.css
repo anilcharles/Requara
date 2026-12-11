@@ -382,6 +382,8 @@ a { color: var(--rq-var); }
 /* Selects are inputs under option N: a 1 px text-colour edge on keyboard focus, no ring. A borderless select uses the inset edge. */
 .rq-select:focus-visible { outline: none; border-color: var(--rq-text); }
 .rq-select--bare:focus-visible { border-color: transparent; box-shadow: inset 0 0 0 1px var(--rq-text); }
+/* #839: the Share dialog's role picker takes the kit's 2 px focus ring, as Copy link, Done and Close do. */
+.rq-share-role:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; border-color: var(--rq-control-line); }
 /* The control of a Form.Item fills the item, as .rq-input does. Only a direct child: a Select
    in a Space or Space.Compact inside the item keeps its own size, and so does every Select
    outside a form. A width in the caller's style still wins. */

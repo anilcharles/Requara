@@ -6,6 +6,13 @@ image:
   repository: ghcr.io/anilcharles/requara
   tag: ""                 # default: the chart's appVersion
   pullPolicy: IfNotPresent
+  # The server program in the image: go (the default, what every release
+  # ships) or rust (the Rust rewrite, #668; for testing only until the
+  # switch-over, and it answers only the routes ported so far). The Rust image
+  # isn't published yet: build it (server/deploy/README.md, "Trying the Rust
+  # server") and set repository and tag to it; rust refuses an empty tag, since
+  # the default tag is the Go release.
+  server: go
 
 # Sessions, sign-in state and jobs live in Postgres, so replicas share them.
 replicaCount: 1

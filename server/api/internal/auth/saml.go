@@ -18,6 +18,7 @@ import (
 
 	"github.com/crewjam/saml"
 	"github.com/crewjam/saml/samlsp"
+	dsig "github.com/russellhaering/goxmldsig"
 
 	"github.com/anilcharles/requara/server/api/internal/config"
 )
@@ -32,6 +33,14 @@ import (
 type samlProvider struct {
 	cfg      config.AuthProvider
 	frontend string
+
+	// idpXML, if set, is the identity provider's metadata XML the caller
+	// already has (the sidecar's callers cache it); it is used instead of
+	// fetching the metadata URL or file.
+	idpXML []byte
+	// clock, if set, is the time source (tests and the sidecar's fixed-time
+	// checks); nil means the real clock.
+	clock *dsig.Clock
 
 	mu sync.Mutex
 	sp *saml.ServiceProvider
@@ -102,6 +111,8 @@ func (p *samlProvider) load(ctx context.Context) (*saml.ServiceProvider, error) 
 	var idp *saml.EntityDescriptor
 	var err error
 	switch {
+	case len(p.idpXML) > 0:
+		idp, err = samlsp.ParseMetadata(p.idpXML)
 	case p.cfg.SAMLMetadataURL != "":
 		u, perr := url.Parse(p.cfg.SAMLMetadataURL)
 		if perr != nil {
@@ -148,6 +159,7 @@ func (p *samlProvider) load(ctx context.Context) (*saml.ServiceProvider, error) 
 		// stored state to tie it to, so it is refused.
 		AllowIDPInitiated:    false,
 		RejectSHA1Signatures: true,
+		Clock:                p.clock,
 	}
 	if p.cfg.SAMLSPCertFile != "" {
 		pair, err := tls.LoadX509KeyPair(p.cfg.SAMLSPCertFile, p.cfg.SAMLSPKeyFile)
