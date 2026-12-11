@@ -11,6 +11,7 @@ pub mod config;
 pub mod config_providers;
 pub mod db;
 pub mod events;
+pub mod http;
 pub mod jobs;
 pub mod migrate;
 pub mod river;

@@ -5882,7 +5882,10 @@ impl Render for RequaraApp {
         if let Some(d) = self.shot_dialog.take() {
             match d.as_str() {
                 "search" => self.open_dialog(Dialog::Search, window, cx),
-                "share" => self.open_dialog(Dialog::Share, window, cx),
+                "share" => {
+                    self.open_dialog(Dialog::Share, window, cx);
+                    self.shot_share_keys(window, cx);
+                }
                 "code" => self.open_dialog(Dialog::Code, window, cx),
                 "cookies" => self.open_dialog(Dialog::Cookies, window, cx),
                 "preferences" => self.open_dialog(Dialog::Preferences, window, cx),
