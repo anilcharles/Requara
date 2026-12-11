@@ -13,7 +13,7 @@ use std::{
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use openidconnect::{
     ClientId, IdTokenVerifier, IssuerUrl, JsonWebKey, JsonWebKeySetUrl, Nonce,
-    core::{CoreIdToken, CoreJsonWebKey, CoreJsonWebKeySet},
+    core::{CoreIdToken, CoreJsonWebKey, CoreJsonWebKeySet, CoreJwsSigningAlgorithm},
 };
 use serde_json::{Map, Value};
 
@@ -32,6 +32,7 @@ struct Discovered {
     end_session: String,
     jwks_uri: String,
     kids: Vec<String>,
+    algs: Vec<CoreJwsSigningAlgorithm>,
     verifier: IdTokenVerifier<'static, CoreJsonWebKey>,
 }
 
@@ -176,7 +177,8 @@ impl OidcProvider {
                 .to_string()
         };
         let jwks_uri = text("jwks_uri");
-        let (verifier, kids) = self.verifier(&jwks_uri).await?;
+        let algs = signing_algs(&doc);
+        let (verifier, kids) = self.verifier(&jwks_uri, algs.clone()).await?;
         let userinfo = text("userinfo_endpoint");
         Ok(Discovered {
             auth_endpoint: text("authorization_endpoint"),
@@ -185,6 +187,7 @@ impl OidcProvider {
             end_session: text("end_session_endpoint"),
             jwks_uri,
             kids,
+            algs,
             verifier,
         })
     }
@@ -193,6 +196,7 @@ impl OidcProvider {
     async fn verifier(
         &self,
         jwks_uri: &str,
+        algs: Vec<CoreJwsSigningAlgorithm>,
     ) -> Result<(IdTokenVerifier<'static, CoreJsonWebKey>, Vec<String>), String> {
         let uri = JsonWebKeySetUrl::new(jwks_uri.to_string()).map_err(|e| e.to_string())?;
         let jwks: CoreJsonWebKeySet = CoreJsonWebKeySet::fetch_async(&uri, &self.http)
@@ -209,6 +213,10 @@ impl OidcProvider {
             issuer_url,
             jwks,
         )
+        // go-oidc needs only the client id among the audiences; the other
+        // audiences are not refused.
+        .set_allowed_algs(algs)
+        .set_other_audience_verifier_fn(|_| true)
         .require_issuer_match(!self.cfg.skip_issuer_check);
         Ok((verifier, kids))
     }
@@ -216,7 +224,7 @@ impl OidcProvider {
     /// Fetches the keys again (a token signed with a key the cache lacks: a
     /// rotation), as go-oidc's remote key set does.
     async fn refresh_keys(&self, d: &Discovered) -> Result<Arc<Discovered>, String> {
-        let (verifier, kids) = self.verifier(&d.jwks_uri).await?;
+        let (verifier, kids) = self.verifier(&d.jwks_uri, d.algs.clone()).await?;
         let fresh = Arc::new(Discovered {
             auth_endpoint: d.auth_endpoint.clone(),
             token_endpoint: d.token_endpoint.clone(),
@@ -224,6 +232,7 @@ impl OidcProvider {
             end_session: d.end_session.clone(),
             jwks_uri: d.jwks_uri.clone(),
             kids,
+            algs: d.algs.clone(),
             verifier,
         });
         if let Ok(mut g) = self.discovered.write() {
@@ -284,17 +293,33 @@ impl OidcProvider {
             .ok_or_else(|| format!("{name} sent no id_token"))?;
 
         let mut d = d;
-        if let Some(kid) = token_kid(&raw)
-            && !d.kids.contains(&kid)
+        let kid = token_kid(&raw);
+        if let Some(k) = &kid
+            && !d.kids.contains(k)
             && let Ok(fresh) = self.refresh_keys(&d).await
         {
             d = fresh;
         }
         let id = CoreIdToken::from_str(&raw).map_err(|e| format!("verify {name} id_token: {e}"))?;
         // The signature, audience, expiry and issuer are checked here; the nonce
-        // is compared below, with the Go server's message.
-        id.claims(&d.verifier, |_: Option<&Nonce>| Ok(()))
-            .map_err(|e| format!("verify {name} id_token: {e}"))?;
+        // is compared below, with the Go server's message. A token without a kid
+        // gets one more try with fresh keys, as go-oidc's remote key set does.
+        let check = |d: &Discovered| {
+            id.claims(&d.verifier, |_: Option<&Nonce>| Ok(()))
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        };
+        let verified = match check(&d) {
+            Err(e) if kid.is_none() => match self.refresh_keys(&d).await {
+                Ok(fresh) => {
+                    d = fresh;
+                    check(&d)
+                }
+                Err(_) => Err(e),
+            },
+            other => other,
+        };
+        verified.map_err(|e| format!("verify {name} id_token: {e}"))?;
         let mut all = payload(&raw)?;
         let text = |k: &str| {
             all.get(k)
@@ -363,6 +388,27 @@ impl OidcProvider {
         }
         format!("{end}?{}", query::encode(&v))
     }
+}
+
+/// The signing algorithms the ID tokens may use: the discovery document's list,
+/// limited to those go-oidc supports; RS256 when none is left (go-oidc's default).
+fn signing_algs(doc: &Map<String, Value>) -> Vec<CoreJwsSigningAlgorithm> {
+    const SUPPORTED: &[&str] = &[
+        "RS256", "RS384", "RS512", "ES256", "ES384", "ES512", "PS256", "PS384", "PS512", "EdDSA",
+    ];
+    let mut algs: Vec<CoreJwsSigningAlgorithm> = doc
+        .get("id_token_signing_alg_values_supported")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|a| SUPPORTED.contains(a))
+        .filter_map(|a| serde_json::from_value(Value::String(a.to_string())).ok())
+        .collect();
+    if algs.is_empty() {
+        algs.push(CoreJwsSigningAlgorithm::RsaSsaPkcs1V15Sha256);
+    }
+    algs
 }
 
 /// The key id in a compact JWT's header, if it has one.

@@ -284,6 +284,7 @@ mod oidc {
         userinfo: Option<Map<String, Value>>,
         claims: Option<Value>,
         error: Option<String>,
+        signing_algs: Option<Vec<String>>,
     }
 
     #[derive(Deserialize)]
@@ -319,6 +320,7 @@ mod oidc {
         /// Answer the first JWKS request with no keys (a key the cache lacks).
         empty_first_jwks: bool,
         jwks_calls: Arc<std::sync::atomic::AtomicUsize>,
+        signing_algs: Option<Vec<String>>,
     }
 
     /// The fake identity provider: discovery (issuer https://idp.test, the other
@@ -347,7 +349,7 @@ mod oidc {
                         "end_session_endpoint": "https://idp.test/logout",
                         "response_types_supported": ["code"],
                         "subject_types_supported": ["public"],
-                        "id_token_signing_alg_values_supported": ["RS256"],
+                        "id_token_signing_alg_values_supported": f.signing_algs.clone().unwrap_or_else(|| vec!["RS256".to_string()]),
                     })),
                     "/token" => {
                         let mut res = json!({"access_token": "at", "token_type": "Bearer"});
@@ -414,6 +416,7 @@ mod oidc {
                 userinfo: c.userinfo.clone().map(Value::Object),
                 empty_first_jwks: false,
                 jwks_calls: Default::default(),
+                signing_algs: c.signing_algs.clone(),
             })
             .await;
             let p = provider(&base, c);
@@ -444,6 +447,7 @@ mod oidc {
             userinfo: None,
             empty_first_jwks: false,
             jwks_calls: Default::default(),
+            signing_algs: None,
         })
         .await;
         let default_case = Case {
@@ -456,6 +460,7 @@ mod oidc {
             userinfo: None,
             claims: None,
             error: None,
+            signing_algs: None,
         };
 
         let authz: Vec<AuthorizeCase> =
@@ -512,6 +517,7 @@ mod oidc {
             userinfo: None,
             empty_first_jwks: true,
             jwks_calls: calls.clone(),
+            signing_algs: None,
         })
         .await;
         let p = provider(&base, case);

@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
@@ -31,10 +33,14 @@ type fixOIDCCase struct {
 	RolesClaims     []string       `json:"roles_claims"`
 	GroupsClaims    []string       `json:"groups_claims"`
 	TokenClaims     map[string]any `json:"token_claims"`
-	IDToken         *string        `json:"id_token"`
-	Userinfo        map[string]any `json:"userinfo"`
-	Claims          *fixClaims     `json:"claims,omitempty"`
-	Error           string         `json:"error,omitempty"`
+	// SigningAlgs is what the discovery document advertises (RS256 when empty).
+	SigningAlgs []string `json:"signing_algs"`
+	// SignAlg signs the ID token (RS256 when empty).
+	SignAlg  string         `json:"sign_alg"`
+	IDToken  *string        `json:"id_token"`
+	Userinfo map[string]any `json:"userinfo"`
+	Claims   *fixClaims     `json:"claims,omitempty"`
+	Error    string         `json:"error,omitempty"`
 }
 
 type fixOIDCFile struct {
@@ -59,6 +65,13 @@ type fixLogout struct {
 	URL        string `json:"url"`
 }
 
+func algsOf(c fixOIDCCase) []string {
+	if len(c.SigningAlgs) == 0 {
+		return []string{"RS256"}
+	}
+	return c.SigningAlgs
+}
+
 // fixOIDCServer answers discovery, token, JWKS and userinfo for one case.
 func fixOIDCServer(jwks []byte, c fixOIDCCase) *httptest.Server {
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -75,7 +88,7 @@ func fixOIDCServer(jwks []byte, c fixOIDCCase) *httptest.Server {
 				"end_session_endpoint":                  fixOIDCIssuer + "/logout",
 				"response_types_supported":              []string{"code"},
 				"subject_types_supported":               []string{"public"},
-				"id_token_signing_alg_values_supported": []string{"RS256"},
+				"id_token_signing_alg_values_supported": algsOf(c),
 			}
 			_ = json.NewEncoder(w).Encode(doc)
 		case "/token":
@@ -116,8 +129,13 @@ func TestExportOIDCFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ecKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	pub := jose.JSONWebKey{Key: &key.PublicKey, KeyID: "k1", Algorithm: string(jose.RS256), Use: "sig"}
-	jwks, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{pub}})
+	ecPub := jose.JSONWebKey{Key: &ecKey.PublicKey, KeyID: "k2", Algorithm: string(jose.ES256), Use: "sig"}
+	jwks, err := json.Marshal(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{pub, ecPub}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,13 +144,22 @@ func TestExportOIDCFixtures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sign := func(claims map[string]any) string {
+	ecSigner, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: ecKey},
+		(&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "k2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sign := func(claims map[string]any, alg string) string {
+		use := signer
+		if alg == "ES256" {
+			use = ecSigner
+		}
 		payload := map[string]any{"iss": fixOIDCIssuer, "aud": "cid", "exp": fixExp, "iat": 1700000000}
 		for k, v := range claims {
 			payload[k] = v
 		}
 		b, _ := json.Marshal(payload)
-		obj, err := signer.Sign(b)
+		obj, err := use.Sign(b)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -167,7 +194,7 @@ func TestExportOIDCFixtures(t *testing.T) {
 		{Name: "unverified email is refused", GroupsClaims: groups,
 			TokenClaims: withClaims(map[string]any{"email_verified": false}),
 			Error:       "verify your email address with Acme first"},
-		{Name: "trust_email accepts an unverified email", TrustEmail: true, GroupsClaims: groups,
+		{Name: "trust_email does not override an email the provider marks unverified", TrustEmail: true, GroupsClaims: groups,
 			TokenClaims: withClaims(map[string]any{"email_verified": false})},
 		{Name: "Entra ID: the UPN is the email", GroupsClaims: groups,
 			TokenClaims: map[string]any{"sub": "u3", "preferred_username": "ann@acme.onmicrosoft.com", "nonce": fixOIDCNonce}},
@@ -176,11 +203,15 @@ func TestExportOIDCFixtures(t *testing.T) {
 		{Name: "no id_token from the provider", GroupsClaims: groups, Error: "Acme sent no id_token"},
 		{Name: "skip_issuer_check accepts another tenant's token", SkipIssuerCheck: true, GroupsClaims: groups,
 			TokenClaims: withClaims(map[string]any{"iss": "https://tenant.test"})},
+		{Name: "ES256 token from a provider that advertises ES256", GroupsClaims: groups,
+			SigningAlgs: []string{"ES256"}, SignAlg: "ES256", TokenClaims: withClaims(nil)},
+		{Name: "a token with two audiences is accepted", GroupsClaims: groups,
+			TokenClaims: withClaims(map[string]any{"aud": []string{"other-client", "cid"}})},
 	}
 	for i := range cases {
 		c := &cases[i]
 		if c.TokenClaims != nil && c.Error != "Acme sent no id_token" {
-			c.IDToken = str(sign(c.TokenClaims))
+			c.IDToken = str(sign(c.TokenClaims, c.SignAlg))
 		}
 		srv := fixOIDCServer(jwks, *c)
 		p := fixOIDCProvider(srv.URL, *c)
