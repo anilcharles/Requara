@@ -582,6 +582,32 @@ impl RequaraApp {
                             if let Some(f) = status.get_mut(0..1) {
                                 f.make_ascii_uppercase();
                             }
+                            // The values of the columns that are hidden, for the name's tooltip (as the web's).
+                            let mut extra: Vec<String> = Vec::new();
+                            if !shown("endpoints") {
+                                extra.push(format!("{} endpoints", a.endpoints));
+                            }
+                            if !shown("requests") && a.calls_24h > 0 {
+                                extra.push(format!(
+                                    "{} requests in 24h",
+                                    time::compact(a.calls_24h)
+                                ));
+                            }
+                            if !shown("p95")
+                                && let Some(ms) = a.p95_ms
+                            {
+                                extra.push(format!("p95 {} ms", ms.round()));
+                            }
+                            if !shown("errors")
+                                && a.calls_24h > 0
+                                && let Some(rate) = a.error_rate
+                            {
+                                extra.push(format!("{:.2}% errors", rate * 100.));
+                            }
+                            if !shown("owner") {
+                                extra.push(format!("owner {}", a.owner));
+                            }
+                            let tip = extra.join(" · ");
                             let meta = h_flex()
                                 .gap_2()
                                 .text_sm()
@@ -594,8 +620,8 @@ impl RequaraApp {
                             h_flex()
                                 .id(SharedString::from(format!("api-{}", a.id)))
                                 // One line when the API has no description, two when it has one.
-                                .min_h(px(if a.description.is_empty() { 33. } else { 64. }))
-                                .py_2()
+                                .min_h(px(if a.description.is_empty() { 30. } else { 36. }))
+                                .py(px(0.))
                                 .border_b_1()
                                 .border_color(pl.line)
                                 .cursor_pointer()
@@ -607,11 +633,21 @@ impl RequaraApp {
                                         .px(px(12.))
                                         .overflow_hidden()
                                         .when(stacked, |d| d.child(meta))
+                                        .id(SharedString::from(format!("api-name-{}", a.id)))
+                                        .when(!tip.is_empty(), |d| {
+                                            d.tooltip(move |window, cx| {
+                                                gpui_kit::component::tooltip::Tooltip::new(
+                                                    tip.clone(),
+                                                )
+                                                .build(window, cx)
+                                            })
+                                        })
                                         .child(
-                                            // The label goes to its own line when it
-                                            // doesn't fit, like the web's wrapping text.
+                                            // The label stays on the name's line and truncates
+                                            // with an ellipsis, as on the web.
                                             h_flex()
-                                                .flex_wrap()
+                                                .min_w_0()
+                                                .line_height(px(18.))
                                                 .gap_x_2()
                                                 .child(
                                                     div()
