@@ -5,13 +5,6 @@ import { del, get, patch, post, type Member } from "../api";
 import { initials } from "./Header";
 import { useMe } from "./session";
 
-const palette = [
-  ["#E6F4FF", "#0958D9"],
-  ["#F9F0FF", "#531DAB"],
-  ["#FFF7E6", "#D46B08"],
-  ["#F6FFED", "#389E0D"],
-];
-
 export default function ShareModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { token } = theme.useToken();
   const { message } = App.useApp();
@@ -84,11 +77,10 @@ export default function ShareModal({ open, onClose }: { open: boolean; onClose: 
         People with access
       </Typography.Text>
       <Space direction="vertical" size={12} style={{ width: "100%" }}>
-        {(members.data ?? []).map((m, i) => {
-          const [bg, fg] = palette[i % palette.length];
+        {(members.data ?? []).map((m) => {
           return (
             <div key={m.email} style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <Avatar style={{ background: bg, color: fg, fontSize: 12, fontWeight: 500 }}>{initials(m.name || m.email)}</Avatar>
+              <Avatar style={{ fontWeight: 500 }}>{initials(m.name || m.email)}</Avatar>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 500 }}>
                   {m.name || m.email}
