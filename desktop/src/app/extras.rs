@@ -801,6 +801,34 @@ impl RequaraApp {
 
     /// The focus handle of a Share control, made on first use. Every control
     /// in the dialog is a tab stop, so the keyboard reaches it (#821).
+    /// Screenshot runs: focus the Share dialog's email field, then press the
+    /// keys in REQUARA_SHOT_KEYS (tab, shift-tab) after an f13 that shows focus rings.
+    #[cfg(feature = "screenshot")]
+    pub(super) fn shot_share_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let keys = std::env::var("REQUARA_SHOT_KEYS").unwrap_or_default();
+        let focus = self.extras.invite_email.read(cx).focus_handle(cx);
+        window.focus(&focus, cx);
+        let mut presses = Vec::new();
+        if let Ok(ks) = Keystroke::parse("f13") {
+            presses.push(ks);
+        }
+        for k in keys.split(',') {
+            let name: &'static str = match k.trim() {
+                "tab" => "tab",
+                "shift-tab" => "shift-tab",
+                _ => continue,
+            };
+            if let Ok(ks) = Keystroke::parse(name) {
+                presses.push(ks);
+            }
+        }
+        for ks in presses {
+            window.defer(cx, move |window, cx| {
+                window.dispatch_keystroke(ks, cx);
+            });
+        }
+    }
+
     fn share_handle(&mut self, id: &str, cx: &mut Context<Self>) -> FocusHandle {
         self.extras
             .share_focus
@@ -857,6 +885,7 @@ impl RequaraApp {
         let invite_focus = self.share_handle("share-invite", cx);
         let copy_focus = self.share_handle("share-copy", cx);
         let done_focus = self.share_handle("share-done", cx);
+        let close_focus = self.share_handle("share-close", cx);
         let mut invite_menu_focus = vec![];
         for r in ["owner", "editor", "viewer"] {
             invite_menu_focus.push(self.share_handle(&format!("share-inv-{r}"), cx));
@@ -1112,7 +1141,8 @@ impl RequaraApp {
             let el = focus_ring(
                 btn("invite", Btn::Primary, false, p)
                     .h_full()
-                    .rounded(px(0.))
+                    .rounded_l(px(0.))
+                    .rounded_r(px(7.))
                     .border_0()
                     .child("Invite"),
                 &invite_focus,
@@ -1123,7 +1153,8 @@ impl RequaraApp {
         } else {
             btn_primary_disabled("invite", p.popover, p)
                 .h_full()
-                .rounded(px(0.))
+                .rounded_l(px(0.))
+                .rounded_r(px(7.))
                 .border_0()
                 .child("Invite")
                 .into_any_element()
@@ -1148,7 +1179,6 @@ impl RequaraApp {
             .border_1()
             .border_color(p.line2)
             .bg(p.raise)
-            .overflow_hidden()
             .child(email_field)
             .child(divider())
             .child(role_control)
@@ -1171,13 +1201,11 @@ impl RequaraApp {
         let done = Self::press_on_key(done, cx, |this, cx| this.close_dialog(cx));
 
         dialog(520., p)
-            .child(
-                dialog_title(
-                    ws_name.map_or("Share workspace".to_string(), |n| format!("Share {n}")),
-                    p,
-                )
-                .child(self.close_button(p, cx)),
-            )
+            .relative()
+            .child(dialog_title(
+                ws_name.map_or("Share workspace".to_string(), |n| format!("Share {n}")),
+                p,
+            ))
             .child(group)
             .when(!is_owner, |d| {
                 d.child(
@@ -1214,6 +1242,19 @@ impl RequaraApp {
                     .justify_end()
                     .child(copy_link)
                     .child(done),
+            )
+            // Last in the tree, so Tab reaches Close after Done, as on the web.
+            // Placed at the title row's top right, where the dialog title's close sat.
+            .child(
+                div()
+                    .absolute()
+                    .top(px(16.))
+                    .right(px(18.))
+                    .child(Self::press_on_key(
+                        focus_ring(self.close_button(p, cx), &close_focus, p.popover),
+                        cx,
+                        |this, cx| this.close_dialog(cx),
+                    )),
             )
             .into_any_element()
     }
