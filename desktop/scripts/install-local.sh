@@ -89,6 +89,9 @@ if [ ! -f "$app/Contents/Info.plist" ]; then
 </plist>
 PLIST
 fi
+# requara://signin?server=… opens the app's sign-in options (#539). Set on
+# every run, so an install made before the scheme existed gets it too.
+plutil -replace CFBundleURLTypes -json '[{"CFBundleURLName":"Requara sign-in","CFBundleURLSchemes":["requara"]}]' "$app/Contents/Info.plist"
 plutil -replace CFBundleShortVersionString -string "$version" "$app/Contents/Info.plist"
 plutil -replace CFBundleVersion -string "$version" "$app/Contents/Info.plist"
 echo "version $version"

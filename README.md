@@ -226,4 +226,6 @@ Releases are stable versions only (there is no beta channel). `rollback-stable.y
 
 ## The desktop app and the server
 
+"Sign in to your organization" opens on the server's sign-in options when the app already knows the server: one it remembered, or one named by a `requara://signin?server=…` link. The first time, the app asks for the server address. Only `http` and `https` addresses are accepted, and a link for a different server than the remembered one asks before the app switches.
+
 The desktop app checks `GET /api/version` before signing in. The server reports its `api` level; the app knows which levels it supports (`desktop/src/api.rs`, `SUPPORTED_API`). Raise `APIVersion` in `server/api/internal/api/version.go` only for changes older apps can't handle, and ship a desktop release that supports it first.
