@@ -5850,9 +5850,15 @@ impl Render for RequaraApp {
                 self.active = self.editors.len() - 1;
             }
         }
-        if let Some(r) = self.shot_resp.take() {
-            // Screenshot mode: the reference's three tabs, List users in front.
-            self.editors.retain(|e| e.origin == Origin::Team);
+        // Kept until a request is open to take it: a local request opens after the first frame.
+        if !self.editors.is_empty()
+            && let Some(r) = self.shot_resp.take()
+        {
+            // Screenshot mode: the reference's three tabs, List users in front. With no
+            // team request open (a local one), the response goes to the active request.
+            if self.editors.iter().any(|e| e.origin == Origin::Team) {
+                self.editors.retain(|e| e.origin == Origin::Team);
+            }
             self.active = 0;
             if let Some(e) = self.editors.first_mut() {
                 e.result = Load::Ready(r);
