@@ -7,8 +7,9 @@
 //	spec-tools diff < diff-input.json     # stdout: the []spec.Change JSON, or null
 //
 // diff-input.json is {"published": <stored document or null>, "draft": <stored document>},
-// where each document is OpenAPI as JSON or YAML, loaded the way the store loads it
-// (spec.FromJSON). A published document of null means there is nothing to compare
+// where each document is an OpenAPI JSON object, as the store keeps it, loaded with
+// spec.FromJSON. YAML is not accepted here: a YAML string inside the JSON would be
+// read as a string, not as a document. A published document of null means there is nothing to compare
 // with, and the output is null.
 //
 // Errors go to stderr with exit status 1. Nothing else is written to stdout.
