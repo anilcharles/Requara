@@ -123,6 +123,46 @@ func TestFreshDatabaseTakesNoBackup(t *testing.T) {
 	}
 }
 
+// The version table can live outside public: goose puts it in the first
+// schema on the user's search_path. The check must find it there too, or an
+// older schema is migrated without a backup (#792).
+func TestOlderSchemaOutsidePublicIsBackedUp(t *testing.T) {
+	ctx := context.Background()
+	latest, _ := db.LatestVersion()
+	dbURL := olderDatabase(t, latest-1)
+	u, _ := url.Parse(dbURL)
+	name := strings.TrimPrefix(u.Path, "/")
+	c, err := pgx.Connect(ctx, dbURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`CREATE SCHEMA app`,
+		`ALTER TABLE public.goose_db_version SET SCHEMA app`,
+		`ALTER DATABASE ` + pgx.Identifier{name}.Sanitize() + ` SET search_path = app, public`,
+	} {
+		if _, err := c.Exec(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	_ = c.Close(ctx)
+
+	if v, ok := version(t, dbURL); !ok || v != latest-1 {
+		t.Fatalf("SchemaVersion = %d, %v; want %d, true", v, ok, latest-1)
+	}
+	dir := filepath.Join(t.TempDir(), "backups")
+	where, err := db.BackupIfOlder(ctx, dbURL, db.FileBackup{Dir: dir, PgDump: fakePgDump(t, false)}, time.Now())
+	if err != nil {
+		t.Fatalf("BackupIfOlder: %v", err)
+	}
+	if where == "" {
+		t.Fatal("an older schema with its version table outside public should be backed up")
+	}
+	if _, err := os.Stat(where); err != nil {
+		t.Errorf("backup file: %v", err)
+	}
+}
+
 func TestFailedBackupStopsMigration(t *testing.T) {
 	ctx := context.Background()
 	latest, _ := db.LatestVersion()
