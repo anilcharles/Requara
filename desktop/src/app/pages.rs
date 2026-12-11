@@ -2805,10 +2805,11 @@ fn page_header(title: &str, subtitle: &str, muted: Hsla) -> Div {
             .flex_1()
             .min_w_0()
             .child(
-                // The web's `Typography.Title level={3}`: 17px, 600, line height 1.3.
+                // The title-page token (design/typography.md): 20px, 600, line height 26px.
+                // Tracking (-0.4px) is not settable on the pinned gpui-kit (planner, 2026-12-10).
                 div()
-                    .text_size(px(17.))
-                    .line_height(relative(1.3))
+                    .text_size(px(20.))
+                    .line_height(px(26.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title.to_string()),
             )
