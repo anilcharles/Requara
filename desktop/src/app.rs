@@ -1650,6 +1650,7 @@ impl RequaraApp {
                 let provider = |id: &str, name: &str, product: &str, product_name: &str| Provider {
                     id: id.into(),
                     name: name.into(),
+                    kind: "oidc".into(),
                     product: product.into(),
                     product_name: product_name.into(),
                     ..Default::default()
@@ -5716,7 +5717,7 @@ impl RequaraApp {
             // the left, dim 12.5 px text, 12 px below.
             .children(script_error.map(|s| {
                 div()
-                    .mb(px(6.))
+                    .mb(px(12.))
                     .py(px(2.))
                     .pl(px(10.))
                     .border_l_2()
