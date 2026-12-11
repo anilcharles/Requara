@@ -675,6 +675,7 @@ impl RequaraApp {
                                                 .text_sm()
                                                 .text_color(pl.mute)
                                                 .truncate()
+                                                .line_height(px(18.))
                                                 .child(a.description.clone()),
                                         ),
                                 )
