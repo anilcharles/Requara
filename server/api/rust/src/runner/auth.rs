@@ -302,6 +302,13 @@ pub async fn request_token(
         .await
         .map_err(|e| format!("OAuth 2.0 token request failed: {e}"))?;
     let status = resp.status();
+    // Go's resp.Status is the code and the server's own reason phrase.
+    let reason = resp
+        .extensions()
+        .get::<hyper::ext::ReasonPhrase>()
+        .map(|r| String::from_utf8_lossy(r.as_bytes()).into_owned())
+        .unwrap_or_else(|| status.canonical_reason().unwrap_or("").to_string());
+    let status_line = format!("{} {reason}", status.as_u16());
     let body = resp
         .bytes()
         .await
@@ -334,15 +341,7 @@ pub async fn request_token(
         let msg = format!("{} {}", tok.error, tok.error_description)
             .trim()
             .to_string();
-        let msg = if msg.is_empty() {
-            format!(
-                "{} {}",
-                status.as_u16(),
-                status.canonical_reason().unwrap_or("")
-            )
-        } else {
-            msg
-        };
+        let msg = if msg.is_empty() { status_line } else { msg };
         return Err(format!("OAuth 2.0 token request: {msg}"));
     }
     let mut ts = TokenSet {
@@ -379,7 +378,9 @@ pub fn authorize_url(
     code_verifier: &str,
 ) -> Result<String, String> {
     let auth_url = substitute(&a.auth_url, vars);
-    let mut u = url::Url::parse(&auth_url)
+    // Go's url.String keeps the URL as written apart from its query: the host,
+    // the port and the path are not normalised. The scheme is lower-cased.
+    let parsed = url::Url::parse(&auth_url)
         .ok()
         .filter(|u| u.host_str().is_some_and(|h| !h.is_empty()))
         .ok_or(
@@ -389,7 +390,16 @@ pub fn authorize_url(
     if client_id.is_empty() {
         return Err("OAuth 2.0: set the client ID".into());
     }
-    let (mut q, _) = parse_query(u.query().unwrap_or(""));
+    let rest = &auth_url[auth_url.find(':').unwrap_or(0) + 1..];
+    let (before_fragment, fragment) = match rest.split_once('#') {
+        Some((b, f)) => (b, Some(f)),
+        None => (rest, None),
+    };
+    let (base, old_query) = match before_fragment.split_once('?') {
+        Some((b, q)) => (b, q),
+        None => (before_fragment, ""),
+    };
+    let (mut q, _) = parse_query(old_query);
     let mut set = |k: &str, v: String| {
         q.insert(k.to_string(), vec![v]);
     };
@@ -423,12 +433,16 @@ pub fn authorize_url(
         })
         .collect();
     let raw = pairs.join("&");
-    u.set_query(if raw.is_empty() {
-        None
-    } else {
-        Some(raw.as_str())
-    });
-    Ok(u.to_string())
+    let mut out = format!("{}:{base}", parsed.scheme());
+    if !raw.is_empty() {
+        out.push('?');
+        out.push_str(&raw);
+    }
+    if let Some(f) = fragment {
+        out.push('#');
+        out.push_str(f);
+    }
+    Ok(out)
 }
 
 /// Trades the code the sign-in page sent back for tokens.

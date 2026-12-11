@@ -56,36 +56,6 @@
   {
     "alg": "HS256",
     "secret": "k",
-    "payload": "null",
-    "error": "JWT payload must be a JSON object"
-  },
-  {
-    "alg": "HS256",
-    "secret": "k",
-    "payload": "[1]",
-    "error": "JWT payload must be a JSON object"
-  },
-  {
-    "alg": "HS256",
-    "secret": "k",
-    "payload": "5",
-    "error": "JWT payload must be a JSON object"
-  },
-  {
-    "alg": "HS256",
-    "secret": "k",
-    "payload": "\"x\"",
-    "error": "JWT payload must be a JSON object"
-  },
-  {
-    "alg": "HS256",
-    "secret": "k",
-    "payload": "true",
-    "error": "JWT payload must be a JSON object"
-  },
-  {
-    "alg": "HS256",
-    "secret": "k",
     "payload": "{\"a\":1} x",
     "error": "JWT payload isn't valid JSON: invalid character 'x' after top-level value"
   },

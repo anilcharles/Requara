@@ -44,6 +44,39 @@
     "out": "https://auth.example.com/authorize?client_id=cid\u0026redirect_uri=http%3A%2F%2Fx%2Fcb\u0026response_type=code\u0026state=s"
   },
   {
+    "authUrl": "HTTPS://Idp.Example:443/Authorize?x=1#frag",
+    "clientId": "cid",
+    "scope": "",
+    "audience": "",
+    "pkce": "",
+    "redirectUri": "http://x/cb",
+    "state": "s",
+    "verifier": "",
+    "out": "https://Idp.Example:443/Authorize?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2Fx%2Fcb\u0026response_type=code\u0026state=s\u0026x=1#frag"
+  },
+  {
+    "authUrl": "https://idp.example?x=1",
+    "clientId": "cid",
+    "scope": "",
+    "audience": "",
+    "pkce": "",
+    "redirectUri": "http://x/cb",
+    "state": "s",
+    "verifier": "",
+    "out": "https://idp.example?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2Fx%2Fcb\u0026response_type=code\u0026state=s\u0026x=1"
+  },
+  {
+    "authUrl": "https://idp.example/a/../b/./c",
+    "clientId": "cid",
+    "scope": "",
+    "audience": "",
+    "pkce": "",
+    "redirectUri": "http://x/cb",
+    "state": "s",
+    "verifier": "",
+    "out": "https://idp.example/a/../b/./c?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2Fx%2Fcb\u0026response_type=code\u0026state=s"
+  },
+  {
     "authUrl": "not a url",
     "clientId": "cid",
     "scope": "",
