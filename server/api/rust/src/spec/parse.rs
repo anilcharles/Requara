@@ -45,15 +45,16 @@ pub(crate) fn normalize(v: Value) -> Value {
 
 pub(crate) fn validate(spec: &Spec) -> Result<(), String> {
     let root = spec.root();
-    match get(root, "openapi").and_then(Value::as_str) {
-        Some(v) if v.starts_with("3.") => {}
+    let minor = match get(root, "openapi").and_then(Value::as_str) {
+        Some(v) if v.starts_with("3.") => minor_version(v),
         Some(v) => return Err(format!("unsupported openapi version {v:?}")),
         None => return Err("openapi must be a string".into()),
-    }
+    };
     let info = get(root, "info")
         .filter(|i| i.is_object())
         .ok_or("invalid info: must be an object")?;
-    for key in ["title", "version"] {
+    // kin-openapi checks version before title.
+    for key in ["version", "title"] {
         if get(info, key)
             .and_then(Value::as_str)
             .is_none_or(str::is_empty)
@@ -63,30 +64,45 @@ pub(crate) fn validate(spec: &Spec) -> Result<(), String> {
             ));
         }
     }
-    let paths = root
-        .get("paths")
-        .filter(|p| p.is_object())
-        .ok_or("invalid paths: must be an object")?;
-    if let Some(map) = paths.as_object() {
-        for (path, item) in map {
-            check_operations(path, item)?;
+    // paths is required before 3.1 only (kin-openapi's openapi3.go).
+    match root.get("paths") {
+        None if minor >= 1 => {}
+        paths => {
+            let paths = paths
+                .filter(|p| p.is_object())
+                .ok_or("invalid paths: must be an object")?;
+            if let Some(map) = paths.as_object() {
+                for (path, item) in map.iter().filter(|(p, _)| !p.starts_with("x-")) {
+                    check_operations(path, item, minor)?;
+                }
+            }
         }
     }
     check_refs(spec, root)
 }
 
-const METHODS: [&str; 8] = [
-    "get", "put", "post", "delete", "options", "head", "patch", "trace",
+/// The operations, in the order kin-openapi checks them (sorted, upper case).
+const METHODS: [&str; 10] = [
+    "connect", "delete", "get", "head", "options", "patch", "post", "put", "query", "trace",
 ];
 
+/// The minor version of "3.x.y".
+fn minor_version(v: &str) -> u32 {
+    v.split('.')
+        .nth(1)
+        .and_then(|m| m.parse().ok())
+        .unwrap_or(0)
+}
+
 /// kin-openapi's path checks: each operation is an object with a responses object
-/// that has at least one response code.
-fn check_operations(path: &str, item: &Value) -> Result<(), String> {
+/// that has at least one response code. A null operation is no operation; the
+/// responses object is required before 3.1, and from 3.1 only an explicit null is refused.
+fn check_operations(path: &str, item: &Value, minor: u32) -> Result<(), String> {
     let Some(item) = item.as_object() else {
         return Ok(());
     };
     for method in METHODS {
-        let Some(op) = item.get(method) else {
+        let Some(op) = item.get(method).filter(|op| !op.is_null()) else {
             continue;
         };
         let prefix = format!(
@@ -97,7 +113,8 @@ fn check_operations(path: &str, item: &Value) -> Result<(), String> {
             return Err(format!("{prefix}: value of responses must be an object"));
         };
         match op.get("responses") {
-            Some(Value::Object(r)) if !r.is_empty() => {}
+            None if minor >= 1 => {}
+            Some(Value::Object(r)) if r.keys().any(|k| !k.starts_with("x-")) => {}
             Some(Value::Object(_)) => {
                 return Err(format!(
                     "{prefix}: the responses object MUST contain at least one response code"
@@ -180,6 +197,30 @@ mod tests {
         assert!(
             err.starts_with("encountered disallowed external reference"),
             "{err}"
+        );
+    }
+
+    #[test]
+    fn validation_follows_kin_openapi() {
+        // 3.1 needs no paths, and a null operation is no operation.
+        assert!(parse(b"openapi: 3.1.0\ninfo: {title: t, version: '1'}\nwebhooks: {}\n").is_ok());
+        assert!(parse(b"openapi: 3.0.3\ninfo: {title: t, version: '1'}\n").is_err());
+        assert!(
+            parse(b"openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /x:\n    get:\n")
+                .is_ok()
+        );
+        // 3.1 accepts a missing responses object, but not an explicit null.
+        let ok = "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths:\n  /x:\n    get: {}\n";
+        assert!(parse(ok.as_bytes()).is_ok());
+        let null = "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths:\n  /x:\n    get: {responses: ~}\n";
+        assert!(parse(null.as_bytes()).is_err());
+        // Extension keys are not paths, operations or responses.
+        let ext = "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  x-internal: {get: bad}\n  /x:\n    get:\n      responses: {x-a: 1}\n";
+        assert!(parse(ext.as_bytes()).is_err());
+        // The first error is the one kin-openapi reports: version before title, delete before get.
+        assert_eq!(
+            parse(b"openapi: 3.0.3\ninfo: {}\n").unwrap_err(),
+            "invalid OpenAPI: invalid info: value of version must be a non-empty string"
         );
     }
 
