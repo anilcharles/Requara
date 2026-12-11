@@ -25,8 +25,16 @@ pub fn decode_json<T: DeserializeOwned>(body: &[u8], max: usize) -> Result<T, Bo
             "Invalid JSON: the body is empty".into(),
         ));
     }
-    serde_json::from_slice(body)
-        .map_err(|e| (StatusCode::BAD_REQUEST, format!("Invalid JSON: {e}")))
+    // Like Go's json.Decoder: one value is read and anything after it is ignored.
+    let mut de = serde_json::Deserializer::from_slice(body);
+    match T::deserialize(&mut de) {
+        Ok(v) => Ok(v),
+        Err(e) if e.is_eof() => Err((
+            StatusCode::BAD_REQUEST,
+            "Invalid JSON: the body ends before the JSON does".into(),
+        )),
+        Err(e) => Err((StatusCode::BAD_REQUEST, format!("Invalid JSON: {e}"))),
+    }
 }
 
 #[cfg(test)]
@@ -46,6 +54,21 @@ mod tests {
         let (s, m) = r.unwrap_err();
         assert_eq!(s, StatusCode::PAYLOAD_TOO_LARGE);
         assert_eq!(m, "The request is too large: it can be up to 0 MB");
+    }
+
+    #[test]
+    fn a_truncated_body_is_named_as_go_names_it() {
+        let r: Result<serde_json::Value, _> = decode_json(br#"{"a":"#, MAX_JSON_BODY);
+        assert_eq!(
+            r.unwrap_err().1,
+            "Invalid JSON: the body ends before the JSON does"
+        );
+    }
+
+    #[test]
+    fn trailing_data_after_the_value_is_ignored() {
+        let v: serde_json::Value = decode_json(br#"{"a":1} garbage"#, MAX_JSON_BODY).unwrap();
+        assert_eq!(v["a"], 1);
     }
 
     #[test]

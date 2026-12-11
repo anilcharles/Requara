@@ -25,6 +25,16 @@ pub fn hash_token(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
+const ADMIN_TOKEN_REFUSED: &str = "Invalid, expired or revoked admin token";
+const API_KEY_REFUSED: &str = "Invalid, expired or revoked API key";
+const SESSION_ENDED: &str = "Your session ended. Sign in again.";
+
+/// Go answers any failed lookup or scan of the credential with 401 and the
+/// branch's message; the database error goes nowhere in the answer.
+fn unauthorized(msg: &str) -> Refusal {
+    (StatusCode::UNAUTHORIZED, msg.to_string())
+}
+
 /// Who is calling. Kind is "user" or "token" (admin token).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Principal {
@@ -140,12 +150,6 @@ pub async fn identify(
         kind: "user".into(),
         ..Default::default()
     };
-    let db_err = |_| {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "Couldn't look up the session".to_string(),
-        )
-    };
     let mut prefs_raw: Option<String> = None;
 
     match bearer {
@@ -158,13 +162,15 @@ pub async fn identify(
             .bind(hash_token(t))
             .fetch_optional(pool)
             .await
-            .map_err(db_err)?;
-            let row = row.ok_or((
-                StatusCode::UNAUTHORIZED,
-                "Invalid, expired or revoked admin token".to_string(),
-            ))?;
-            p.token_id = row.try_get("id").map_err(db_err)?;
-            p.token_name = row.try_get("name").map_err(db_err)?;
+            .ok()
+            .flatten();
+            let row = row.ok_or_else(|| unauthorized(ADMIN_TOKEN_REFUSED))?;
+            p.token_id = row
+                .try_get("id")
+                .map_err(|_| unauthorized(ADMIN_TOKEN_REFUSED))?;
+            p.token_name = row
+                .try_get("name")
+                .map_err(|_| unauthorized(ADMIN_TOKEN_REFUSED))?;
             p.kind = "token".into();
             p.is_admin = true;
             return Ok(p);
@@ -180,24 +186,26 @@ pub async fn identify(
             .bind(hash_token(t))
             .fetch_optional(pool)
             .await
-            .map_err(db_err)?;
-            let row = row.ok_or((
-                StatusCode::UNAUTHORIZED,
-                "Invalid, expired or revoked API key".to_string(),
-            ))?;
-            let scopes: Vec<String> = row.try_get("scopes").map_err(db_err)?;
+            .ok()
+            .flatten();
+            let row = row.ok_or_else(|| unauthorized(API_KEY_REFUSED))?;
+            let scopes: Vec<String> = row
+                .try_get("scopes")
+                .map_err(|_| unauthorized(API_KEY_REFUSED))?;
             if !key_allows(&scopes, method, path) {
                 return Err((
                     StatusCode::FORBIDDEN,
                     "This API key doesn't have the scope for this call".into(),
                 ));
             }
-            fill_user(&mut p, &row, &mut prefs_raw).map_err(db_err)?;
-            p.key_id = row.try_get("key_id").map_err(db_err)?;
+            fill_user(&mut p, &row, &mut prefs_raw).map_err(|_| unauthorized(API_KEY_REFUSED))?;
+            p.key_id = row
+                .try_get("key_id")
+                .map_err(|_| unauthorized(API_KEY_REFUSED))?;
             p.key_scopes = Some(scopes);
             let _ = sqlx::query(
                 "UPDATE api_keys SET last_used_at = now()
-                 WHERE id::text = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')",
+                 WHERE id = $1::uuid AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')",
             )
             .bind(&p.key_id)
             .execute(pool)
@@ -206,12 +214,9 @@ pub async fn identify(
         Some(t) if t.starts_with(DESKTOP_TOKEN_PREFIX) => {
             // Same sessions table as the browser, sent as a header: no CSRF check.
             let hash = hash_token(t);
-            let row = session_user(pool, &hash).await.map_err(db_err)?;
-            let row = row.ok_or((
-                StatusCode::UNAUTHORIZED,
-                "Your session ended. Sign in again.".to_string(),
-            ))?;
-            fill_user(&mut p, &row, &mut prefs_raw).map_err(db_err)?;
+            let row = session_user(pool, &hash).await.ok().flatten();
+            let row = row.ok_or_else(|| unauthorized(SESSION_ENDED))?;
+            fill_user(&mut p, &row, &mut prefs_raw).map_err(|_| unauthorized(SESSION_ENDED))?;
             p.session_hash = Some(hash.clone());
             touch_session(pool, &hash).await;
         }
@@ -220,11 +225,8 @@ pub async fn identify(
                 return Err((StatusCode::UNAUTHORIZED, "Sign in required".into()));
             };
             let hash = hash_token(cookie);
-            let row = session_user(pool, &hash).await.map_err(db_err)?;
-            let row = row.ok_or((
-                StatusCode::UNAUTHORIZED,
-                "Your session ended. Sign in again.".to_string(),
-            ))?;
+            let row = session_user(pool, &hash).await.ok().flatten();
+            let row = row.ok_or_else(|| unauthorized(SESSION_ENDED))?;
             // CSRF: cookie-authenticated writes must come from our own app.
             let safe = matches!(*method, Method::GET | Method::HEAD);
             if !safe
@@ -238,7 +240,7 @@ pub async fn identify(
                     "Missing X-Requested-With header".into(),
                 ));
             }
-            fill_user(&mut p, &row, &mut prefs_raw).map_err(db_err)?;
+            fill_user(&mut p, &row, &mut prefs_raw).map_err(|_| unauthorized(SESSION_ENDED))?;
             p.session_hash = Some(hash.clone());
             touch_session(pool, &hash).await;
         }

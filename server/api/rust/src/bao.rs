@@ -325,15 +325,32 @@ impl Client {
     /// client does: a token can stop working before the renewal replaces it.
     async fn write(&self, path: &str, body: &Value) -> Result<Value> {
         let (status, text) = self.send_write(path, body).await?;
-        let (status, text) =
-            if status == reqwest::StatusCode::FORBIDDEN && self.sign_in().await.is_ok() {
-                tracing::info!(path, "openbao token was refused; signed in again");
-                self.send_write(path, body).await?
-            } else {
-                (status, text)
-            };
+        let (status, text) = if status == reqwest::StatusCode::FORBIDDEN {
+            match self.sign_in().await {
+                Ok(()) => {
+                    tracing::info!(path, "openbao token was refused; signed in again");
+                    self.send_write(path, body).await?
+                }
+                Err(e) => {
+                    tracing::warn!(path, error = %format!("{e:#}"), "openbao sign-in again failed");
+                    (status, text)
+                }
+            }
+        } else {
+            (status, text)
+        };
         if !status.is_success() {
-            bail!("HTTP {status}: {text}");
+            // The body can hold the plaintext of items that did decrypt, so only
+            // the parsed errors are reported, never the raw text.
+            let errors = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|v| v.get("errors").cloned())
+                .unwrap_or(Value::Null);
+            bail!("HTTP {status}: {errors}");
+        }
+        // A 2xx answer with no body (204) is Null, as Go reads it.
+        if text.trim().is_empty() {
+            return Ok(Value::Null);
         }
         serde_json::from_str(&text).context("openbao response")
     }
@@ -442,7 +459,8 @@ impl Client {
         let res = match self
             .write(
                 &format!("transit/decrypt/{key}"),
-                &json!({ "batch_input": items }),
+                // A bad item makes OpenBao answer 200 with ok=false for it, not 400 for the batch.
+                &json!({ "batch_input": items, "partial_failure_response_code": 200 }),
             )
             .await
         {
