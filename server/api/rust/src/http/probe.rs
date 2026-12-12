@@ -114,7 +114,9 @@ async fn dispatch(c: &Ctx<'_>, method: &Method, path: &str, body: Body) -> Respo
     match (method, path) {
         (&Method::GET, "/api/me") => me(c.p),
         (&Method::POST, "/api/environments") => create_environment(c, body).await,
-        (&Method::PATCH, _) => rename_collection(c, body).await,
+        (&Method::PATCH, p) if p.starts_with("/api/collections/") => {
+            rename_collection(c, body).await
+        }
         _ => http_error(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed"),
     }
 }
@@ -132,13 +134,17 @@ fn me(p: &Principal) -> Response {
 }
 
 async fn read(body: Body) -> Result<Vec<u8>, Response> {
+    // Over the limit is Go's 413; decode_json words it.
     axum::body::to_bytes(body, MAX_JSON_BODY + 1)
         .await
         .map(|b| b.to_vec())
         .map_err(|_| {
             http_error(
-                StatusCode::BAD_REQUEST,
-                "The request was cut short before all of it arrived",
+                StatusCode::PAYLOAD_TOO_LARGE,
+                &format!(
+                    "The request is too large: it can be up to {} MB",
+                    MAX_JSON_BODY >> 20
+                ),
             )
         })
 }

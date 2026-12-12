@@ -584,6 +584,33 @@ async fn audit_rows_carry_the_key_and_the_mcp_mark_as_go_writes_them() {
             )
         )
     );
+    // PATCH is the collections route only; Go answers 405 elsewhere, and no row is written.
+    let (s, _) = env
+        .call(
+            Method::PATCH,
+            "/api/me",
+            &[("authorization", auth), ("x-requara-client", "mcp")],
+            Some(json!({"name": "x"})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::METHOD_NOT_ALLOWED);
+    // A body over the limit is Go's 413.
+    let big = json!({"name": "x".repeat(6 << 20)});
+    let (s, b) = env
+        .call(
+            Method::POST,
+            "/api/environments",
+            &[("authorization", auth)],
+            Some(big),
+        )
+        .await;
+    assert_eq!(
+        (s, b),
+        (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            err("The request is too large: it can be up to 5 MB")
+        )
+    );
     // A viewer may not change the workspace.
     let (s, b) = env
         .call(
