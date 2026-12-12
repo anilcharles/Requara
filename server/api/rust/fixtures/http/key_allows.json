@@ -1,0 +1,3794 @@
+[
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "GET",
+    "path": "/api/collections",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "POST",
+    "path": "/api/collections",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "GET",
+    "path": "/api/collections/1/run",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "POST",
+    "path": "/api/collections/1/run",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections/1/run",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections/1/run",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1/send",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1/send",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1/send",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1/send",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "GET",
+    "path": "/api/history",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "POST",
+    "path": "/api/history",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "PATCH",
+    "path": "/api/history",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "DELETE",
+    "path": "/api/history",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "GET",
+    "path": "/api/history/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "POST",
+    "path": "/api/history/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "PATCH",
+    "path": "/api/history/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "DELETE",
+    "path": "/api/history/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "GET",
+    "path": "/api/environments",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "POST",
+    "path": "/api/environments",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "GET",
+    "path": "/api/environments/1/variables",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "POST",
+    "path": "/api/environments/1/variables",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments/1/variables",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments/1/variables",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "GET",
+    "path": "/api/me/preferences",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "POST",
+    "path": "/api/me/preferences",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/preferences",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/preferences",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "GET",
+    "path": "/api/me/keys",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "POST",
+    "path": "/api/me/keys",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/keys",
+    "want": true
+  },
+  {
+    "scopes": [
+      "full access"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/keys",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "GET",
+    "path": "/api/collections",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "POST",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "GET",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "POST",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "GET",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "POST",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "GET",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "POST",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "GET",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "POST",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "GET",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "POST",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "GET",
+    "path": "/api/me/preferences",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "POST",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "GET",
+    "path": "/api/me/keys",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "POST",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "GET",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "POST",
+    "path": "/api/collections",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "GET",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "POST",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "GET",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "POST",
+    "path": "/api/history",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/history",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/history",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "GET",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "POST",
+    "path": "/api/history/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/history/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/history/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "GET",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "POST",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "GET",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "POST",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "GET",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "POST",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "GET",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "POST",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/collections/1/run",
+    "want": true
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/collections/1/run",
+    "want": true
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections/1/run",
+    "want": true
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections/1/run",
+    "want": true
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1/send",
+    "want": true
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1/send",
+    "want": true
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1/send",
+    "want": true
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1/send",
+    "want": true
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "GET",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "POST",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "GET",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "POST",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "GET",
+    "path": "/api/history",
+    "want": true
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "POST",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "GET",
+    "path": "/api/history/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "POST",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "GET",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "POST",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "GET",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "POST",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "GET",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "POST",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "GET",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "POST",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "history:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "GET",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "POST",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "GET",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "POST",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "GET",
+    "path": "/api/history",
+    "want": true
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "POST",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "GET",
+    "path": "/api/history/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "POST",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "GET",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "POST",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "GET",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "POST",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "GET",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "POST",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "GET",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "POST",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "metrics:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "GET",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "POST",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "GET",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "POST",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "GET",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "POST",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "GET",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "POST",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "GET",
+    "path": "/api/environments",
+    "want": true
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "POST",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "GET",
+    "path": "/api/environments/1/variables",
+    "want": true
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "POST",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "GET",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "POST",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "GET",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "POST",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:read"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "GET",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "POST",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "GET",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "POST",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "GET",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "POST",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "GET",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "POST",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "GET",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "POST",
+    "path": "/api/environments",
+    "want": true
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments",
+    "want": true
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments",
+    "want": true
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "GET",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "POST",
+    "path": "/api/environments/1/variables",
+    "want": true
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments/1/variables",
+    "want": true
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments/1/variables",
+    "want": true
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "GET",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "POST",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "GET",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "POST",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "environments:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/collections",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/collections/1/run",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/collections/1/run",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/collections/1/run",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/collections/1/run",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1/send",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1/send",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1/send",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1/send",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/requests/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/calls",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/mocks/1",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/me/preferences",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "GET",
+    "path": "/api/me/keys",
+    "want": true
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "POST",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "PATCH",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [
+      "collections:read",
+      "runs:write"
+    ],
+    "method": "DELETE",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "GET",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "POST",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "PATCH",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "DELETE",
+    "path": "/api/collections",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "GET",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "POST",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "PATCH",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "DELETE",
+    "path": "/api/collections/1/run",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "GET",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "POST",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "PATCH",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "DELETE",
+    "path": "/api/requests/1/send",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "GET",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "POST",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "PATCH",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "DELETE",
+    "path": "/api/requests/1",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "GET",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "POST",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "PATCH",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "DELETE",
+    "path": "/api/history",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "GET",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "POST",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "PATCH",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "DELETE",
+    "path": "/api/history/1",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "GET",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "POST",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "PATCH",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "DELETE",
+    "path": "/api/mocks/calls",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "GET",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "POST",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "PATCH",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "DELETE",
+    "path": "/api/mocks/1",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "GET",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "POST",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "PATCH",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "DELETE",
+    "path": "/api/environments",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "GET",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "POST",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "PATCH",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "DELETE",
+    "path": "/api/environments/1/variables",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "GET",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "POST",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "PATCH",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "DELETE",
+    "path": "/api/me/preferences",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "GET",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "POST",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "PATCH",
+    "path": "/api/me/keys",
+    "want": false
+  },
+  {
+    "scopes": [],
+    "method": "DELETE",
+    "path": "/api/me/keys",
+    "want": false
+  }
+]

@@ -1,0 +1,22 @@
+[
+  {
+    "status": 400,
+    "msg": "Invalid JSON: x",
+    "body": "{\"error\":\"Invalid JSON: x\"}\n"
+  },
+  {
+    "status": 403,
+    "msg": "quote \" and <tag> & \\ \n é",
+    "body": "{\"error\":\"quote \\\" and \\u003ctag\\u003e \\u0026 \\\\ \\n é\"}\n"
+  },
+  {
+    "status": 500,
+    "msg": "",
+    "body": "{\"error\":\"\"}\n"
+  },
+  {
+    "status": 400,
+    "msg": "ctl \u0001 \b \f \u2028 \u2029 ",
+    "body": "{\"error\":\"ctl \\u0001 \\b \\f \\u2028 \\u2029 \"}\n"
+  }
+]
