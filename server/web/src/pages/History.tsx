@@ -84,7 +84,7 @@ export default function History() {
           },
           { title: "Method", width: 72, render: (_, r) => <Method method={r.method} width="auto" />, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
           // code-sm (12 / 16), one line: a long URL ends in an ellipsis and shows whole on hover.
-          { title: "URL", ellipsis: true, minWidth: 200, tooltip: (r) => r.url, render: (_, r) => <span title={r.url} style={{ ...mono, fontSize: 12, lineHeight: "16px" }}>{r.url}</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          { title: "URL", ellipsis: true, minWidth: 120, tooltip: (r) => r.url, render: (_, r) => <span title={r.url} style={{ ...mono, fontSize: 12, lineHeight: "16px" }}>{r.url}</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
           { title: "Status", width: 110, ellipsis: true, tooltip: (r) => (r.status ? String(r.status) : r.error), // A failed send reads "Failed" in the error colour, lined up with the codes; the full error is in the drawer (#509).
           render: (_, r) => (r.status ? <StatusTag status={r.status} /> : <StatusTag status={0} text="Failed" />), onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
           { title: "Duration", width: 90, align: "right", render: (_, r) => <span style={{ fontVariantNumeric: "tabular-nums" }}>{r.durationMs} ms</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
