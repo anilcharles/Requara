@@ -65,6 +65,19 @@ fn history_matches(
         && env.is_none_or(|e| h.env_name == e)
 }
 
+/// The search box's starting text: REQUARA_SHOT_HISTORY_QUERY in a screenshot build, so a
+/// run can show a search with entries (shot mode cannot type).
+fn history_query() -> String {
+    #[cfg(feature = "screenshot")]
+    {
+        std::env::var("REQUARA_SHOT_HISTORY_QUERY").unwrap_or_default()
+    }
+    #[cfg(not(feature = "screenshot"))]
+    {
+        String::new()
+    }
+}
+
 pub(super) struct Pages {
     // APIs
     apis: Load<ApiList>,
@@ -177,7 +190,13 @@ impl Pages {
             import_api_error: None,
             import_api_busy: false,
             history: Load::Idle,
-            history_search: text_input("Filter by URL or status", "", subs, window, cx),
+            history_search: text_input(
+                "Filter by URL or status",
+                &history_query(),
+                subs,
+                window,
+                cx,
+            ),
             history_open: None,
             history_detail: Load::Idle,
             history_request: None,
@@ -1921,6 +1940,10 @@ impl RequaraApp {
                 Some((shown.id.clone(), shown.method.clone(), shown.url.clone()));
             // The fixture's row opens a saved request, so the button has one to open.
             self.pages.history_request = self.ws.requests().next().map(|r| r.id.clone());
+            // REQUARA_SHOT_HISTORY_NO_REQUEST=1: a row without a saved request, for the disabled button.
+            if var("REQUARA_SHOT_HISTORY_NO_REQUEST").is_some() {
+                self.pages.history_request = None;
+            }
             self.pages.history_detail = if failed {
                 Load::Failed("connect ECONNREFUSED 127.0.0.1:9".into())
             } else {
