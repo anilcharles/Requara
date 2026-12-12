@@ -37,6 +37,19 @@ pub struct SendResult {
     pub events: Vec<SseEvent>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub stream_ended: String,
+    /// Set-Cookie the response sent, secrets masked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cookies: Vec<super::body::Cookie>,
+    /// The same cookies with their real values, for the cookie jar. Never shown.
+    #[serde(skip)]
+    pub jar_cookies: Vec<super::body::Cookie>,
+    /// Variables the scripts set; the caller persists them.
+    #[serde(skip)]
+    pub env_changes: std::collections::BTreeMap<String, String>,
+    #[serde(skip)]
+    pub global_changes: std::collections::BTreeMap<String, String>,
+    #[serde(skip)]
+    pub collection_changes: std::collections::BTreeMap<String, String>,
 }
 
 impl SendResult {
@@ -61,6 +74,11 @@ impl SendResult {
             method: method.to_uppercase(),
             events: Vec::new(),
             stream_ended: String::new(),
+            cookies: Vec::new(),
+            jar_cookies: Vec::new(),
+            env_changes: Default::default(),
+            global_changes: Default::default(),
+            collection_changes: Default::default(),
         }
     }
 }

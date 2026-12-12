@@ -40,6 +40,8 @@ pub struct NetOpts {
     pub roots: Vec<reqwest::Certificate>,
     /// The operator allows private networks: the guard is off.
     pub allow_private: bool,
+    /// Redirects are not followed (the request's Follow redirects setting is off).
+    pub no_redirect: bool,
     /// Records when the DNS lookup ran, for the timeline.
     pub lookup: Option<LookupTimer>,
 }
@@ -51,7 +53,11 @@ pub fn build_client(o: NetOpts) -> Result<reqwest::Client, BoxErr> {
         .danger_accept_invalid_certs(!o.verify)
         .connect_timeout(CONNECT_TIMEOUT)
         .pool_max_idle_per_host(0)
-        .redirect(redirect_policy(o.allow_private));
+        .redirect(if o.no_redirect {
+            Policy::none()
+        } else {
+            redirect_policy(o.allow_private)
+        });
     b = match &o.proxy {
         Some(u) => {
             if let Some(host) = u.host_str() {

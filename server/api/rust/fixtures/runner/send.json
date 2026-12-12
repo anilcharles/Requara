@@ -1,0 +1,1295 @@
+[
+  {
+    "name": "get with params, headers, variables and a bearer token",
+    "spec": {
+      "method": "get",
+      "url": "{{base}}/echo?a=1",
+      "params": [
+        {
+          "key": "b",
+          "value": "{{v}}",
+          "enabled": true
+        },
+        {
+          "key": "off",
+          "value": "x",
+          "enabled": false
+        }
+      ],
+      "headers": [
+        {
+          "key": "X-Test",
+          "value": "hello",
+          "enabled": true
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "token": "{{tok}}"
+      }
+    },
+    "vars": {
+      "base": "http://HOSTPORT",
+      "tok": "tok-123456789",
+      "v": "two words"
+    },
+    "secrets": [
+      "tok-123456789"
+    ],
+    "private": false,
+    "result": {
+      "body": "{\"authorization\":\"Bearer ••••••••\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo?a=1\u0026b=two+words\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"hello\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "167"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [
+        {
+          "enabled": true,
+          "key": "Authorization",
+          "value": "Bearer ••••••••"
+        },
+        {
+          "enabled": true,
+          "key": "X-Test",
+          "value": "hello"
+        }
+      ],
+      "sizeBytes": 167,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo?a=1\u0026b=two+words"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "post json sets the content type",
+    "spec": {
+      "method": "POST",
+      "url": "http://HOSTPORT/echo",
+      "bodyMode": "json",
+      "body": "{\"n\":\"{{n}}\"}"
+    },
+    "vars": {
+      "n": "7"
+    },
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "{\"authorization\":\"\",\"body\":\"{\\\"n\\\":\\\"7\\\"}\",\"contentType\":\"application/json\",\"cookie\":\"\",\"method\":\"POST\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "156"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "POST",
+      "requestBody": "{\"n\":\"7\"}",
+      "requestHeaders": [
+        {
+          "enabled": true,
+          "key": "Content-Type",
+          "value": "application/json"
+        }
+      ],
+      "sizeBytes": 156,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "form urlencoded body",
+    "spec": {
+      "method": "POST",
+      "url": "http://HOSTPORT/echo",
+      "bodyMode": "form-urlencoded",
+      "body": "a=1\u0026b=2"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "{\"authorization\":\"\",\"body\":\"a=1\u0026b=2\",\"contentType\":\"application/x-www-form-urlencoded\",\"cookie\":\"\",\"method\":\"POST\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "167"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "POST",
+      "requestBody": "a=1\u0026b=2",
+      "requestHeaders": [
+        {
+          "enabled": true,
+          "key": "Content-Type",
+          "value": "application/x-www-form-urlencoded"
+        }
+      ],
+      "sizeBytes": 167,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "basic auth hides the encoded credential",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo",
+      "auth": {
+        "type": "basic",
+        "username": "ana",
+        "password": "{{pw}}"
+      }
+    },
+    "vars": {
+      "pw": "hunter2hunter2"
+    },
+    "secrets": [
+      "hunter2hunter2"
+    ],
+    "private": false,
+    "result": {
+      "body": "{\"authorization\":\"••••••••\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "156"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [
+        {
+          "enabled": true,
+          "key": "Authorization",
+          "value": "••••••••"
+        }
+      ],
+      "sizeBytes": 156,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "api key in the query replaces the same parameter",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo?key=old\u0026x=1",
+      "auth": {
+        "type": "apikey",
+        "in": "query",
+        "key": "key",
+        "value": "k-98765432"
+      }
+    },
+    "vars": null,
+    "secrets": [
+      "k-98765432"
+    ],
+    "private": false,
+    "result": {
+      "body": "{\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo?key=••••••••\u0026x=1\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "145"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 145,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo?key=••••••••\u0026x=1"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "api key header named by an unset variable",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo",
+      "auth": {
+        "type": "apikey",
+        "in": "header",
+        "key": "{{hdr}}",
+        "value": "v"
+      }
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "",
+      "durationMs": 0,
+      "error": "variable \"hdr\" is not set",
+      "headers": [],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 0,
+      "status": 0,
+      "statusText": "",
+      "tests": [],
+      "truncated": false,
+      "url": ""
+    },
+    "envChanges": null,
+    "globalChanges": null,
+    "collectionChanges": null
+  },
+  {
+    "name": "jwt bearer",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo",
+      "auth": {
+        "type": "jwt",
+        "algorithm": "HS256",
+        "secret": "s3cr3t-value",
+        "payload": "{\"sub\":\"1\",\"iat\":1000}"
+      }
+    },
+    "vars": null,
+    "secrets": [
+      "s3cr3t-value"
+    ],
+    "private": false,
+    "result": {
+      "body": "{\"authorization\":\"Bearer ••••••••\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "244"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [
+        {
+          "enabled": true,
+          "key": "Authorization",
+          "value": "Bearer ••••••••"
+        }
+      ],
+      "sizeBytes": 244,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "jwt with a bad algorithm",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo",
+      "auth": {
+        "type": "jwt",
+        "algorithm": "none",
+        "secret": "s",
+        "payload": "{}"
+      }
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "",
+      "durationMs": 0,
+      "error": "JWT: algorithm none isn't supported (HS256, HS384, HS512)",
+      "headers": [],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 0,
+      "status": 0,
+      "statusText": "",
+      "tests": [],
+      "truncated": false,
+      "url": ""
+    },
+    "envChanges": null,
+    "globalChanges": null,
+    "collectionChanges": null
+  },
+  {
+    "name": "scripts set headers, variables, tests and logs",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo",
+      "preScript": "pm.request.headers.add({key:'X-Test',value:'from-script'}); pm.environment.set('seen','yes'); console.log('pre')",
+      "postScript": "pm.test('is ok',()=\u003epm.expect(pm.response.code).to.equal(200)); pm.test('fails',()=\u003epm.expect(1).to.equal(2)); pm.environment.set('after','1'); console.log('post')"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "{\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"from-script\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "137"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [
+        "pre",
+        "post"
+      ],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [
+        {
+          "enabled": true,
+          "key": "X-Test",
+          "value": "from-script"
+        }
+      ],
+      "sizeBytes": 137,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [
+        {
+          "ms": 0,
+          "name": "is ok",
+          "pass": true
+        },
+        {
+          "error": "expected 1 to equal 2",
+          "ms": 0,
+          "name": "fails",
+          "pass": false
+        }
+      ],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo"
+    },
+    "envChanges": {
+      "after": "1",
+      "seen": "yes"
+    },
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "a pre-request script that throws",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo",
+      "preScript": "throw new Error('boom')"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "{\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "126"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "scriptError": "Pre-request: boom",
+      "sizeBytes": 126,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "scopes keep globals, collection and environment apart",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo?q={{g}}",
+      "postScript": "pm.globals.set('g2','1'); pm.collectionVariables.set('c2','2'); pm.environment.set('e2','3')",
+      "scopes": {
+        "globals": {
+          "g": "G"
+        },
+        "collection": {},
+        "environment": {},
+        "data": {}
+      }
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "{\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo?q={{g}}\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "134"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 134,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo?q={{g}}"
+    },
+    "envChanges": {
+      "e2": "3"
+    },
+    "globalChanges": {
+      "g2": "1"
+    },
+    "collectionChanges": {
+      "c2": "2"
+    }
+  },
+  {
+    "name": "a URL with no scheme",
+    "spec": {
+      "method": "GET",
+      "url": "HOSTPORT/echo"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "",
+      "durationMs": 0,
+      "error": "Invalid URL. Enter a host and path, for example api.example.com/users",
+      "headers": [],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 0,
+      "status": 0,
+      "statusText": "",
+      "tests": [],
+      "truncated": false,
+      "url": "HOSTPORT/echo"
+    },
+    "envChanges": null,
+    "globalChanges": null,
+    "collectionChanges": null
+  },
+  {
+    "name": "encode off refuses a URL it cannot send as written",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo?a=b c",
+      "settings": {
+        "encodeURL": false
+      }
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "",
+      "durationMs": 0,
+      "error": "\"Encode URL automatically\" is off, so the URL is sent as written, and it has a space in it, which can't be sent. Write it encoded (%20), or turn the setting on in the request's Settings tab.",
+      "headers": [],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 0,
+      "status": 0,
+      "statusText": "",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo?a=b c"
+    },
+    "envChanges": null,
+    "globalChanges": null,
+    "collectionChanges": null
+  },
+  {
+    "name": "spaces around the URL are trimmed",
+    "spec": {
+      "method": "get",
+      "url": "  http://HOSTPORT/echo?z=1\n"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "{\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo?z=1\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "130"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 130,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo?z=1"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "a missing page keeps Go's status text",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/missing"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "nope",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "4"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "text/plain"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 4,
+      "status": 404,
+      "statusText": "Not Found",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/missing"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "status 418 text",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/teapot"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "short and stout",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "15"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "text/plain"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 15,
+      "status": 418,
+      "statusText": "I'm a teapot",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/teapot"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "redirects are followed",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/redir"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "arrived",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "7"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "text/plain"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 7,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/redir"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "redirects are not followed when switched off",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/redir",
+      "settings": {
+        "followRedirects": false
+      }
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "0"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "text/plain"
+        },
+        {
+          "enabled": true,
+          "key": "location",
+          "value": "/final"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 0,
+      "status": 302,
+      "statusText": "Found",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/redir"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "set-cookie answers cookies",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/cookie"
+    },
+    "vars": null,
+    "secrets": [
+      "abc123"
+    ],
+    "private": false,
+    "result": {
+      "body": "ok",
+      "cookies": [
+        {
+          "domain": "127.0.0.1",
+          "httpOnly": true,
+          "name": "sid",
+          "path": "/",
+          "value": "••••••••"
+        },
+        {
+          "domain": "127.0.0.1",
+          "name": "theme",
+          "path": "/",
+          "value": "dark"
+        }
+      ],
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "2"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "text/plain"
+        },
+        {
+          "enabled": true,
+          "key": "set-cookie",
+          "value": "sid=••••••••; Path=/; HttpOnly"
+        },
+        {
+          "enabled": true,
+          "key": "set-cookie",
+          "value": "theme=dark; Path=/"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 2,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/cookie"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "stored cookies that match are sent",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo",
+      "cookies": [
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "s",
+          "value": "1"
+        },
+        {
+          "domain": "other.test",
+          "path": "/",
+          "name": "t",
+          "value": "2"
+        }
+      ]
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "{\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"s=1\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "129"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [
+        {
+          "enabled": true,
+          "key": "Cookie",
+          "value": "s=1"
+        }
+      ],
+      "sizeBytes": 129,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "an event stream keeps its events",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/sse"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "data: one\n\nevent: two\ndata: second\n\n",
+      "durationMs": 0,
+      "events": [
+        {
+          "atMs": 0,
+          "data": "one"
+        },
+        {
+          "atMs": 0,
+          "data": "second",
+          "event": "two"
+        }
+      ],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "36"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "text/event-stream"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 36,
+      "status": 200,
+      "statusText": "OK",
+      "streamEnded": "closed",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/sse"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "digest answers the challenge",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/digest",
+      "auth": {
+        "type": "digest",
+        "username": "u",
+        "password": "pass-word-1"
+      }
+    },
+    "vars": null,
+    "secrets": [
+      "pass-word-1"
+    ],
+    "private": false,
+    "result": {
+      "body": "digest-ok",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "9"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "text/plain"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 9,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/digest"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "a secret the endpoint echoes is masked",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/secret?t=sup3rS3cretValue"
+    },
+    "vars": null,
+    "secrets": [
+      "sup3rS3cretValue"
+    ],
+    "private": false,
+    "result": {
+      "body": "{\"token\":\"••••••••\"}",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "28"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 28,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/secret?t=••••••••"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "binary body from a file",
+    "spec": {
+      "method": "PUT",
+      "url": "http://HOSTPORT/echo",
+      "bodyMode": "binary",
+      "bodyFile": {
+        "name": "a.txt",
+        "contentType": "text/plain",
+        "data": "aGVsbG8="
+      }
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "{\"authorization\":\"\",\"body\":\"hello\",\"contentType\":\"text/plain\",\"cookie\":\"\",\"method\":\"PUT\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "141"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "PUT",
+      "requestBody": "(file a.txt, 5 bytes)",
+      "requestHeaders": [
+        {
+          "enabled": true,
+          "key": "Content-Type",
+          "value": "text/plain"
+        }
+      ],
+      "sizeBytes": 141,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "a binary body that is not base64",
+    "spec": {
+      "method": "PUT",
+      "url": "http://HOSTPORT/echo",
+      "bodyMode": "binary",
+      "bodyFile": {
+        "name": "a.txt",
+        "data": "%%%"
+      }
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "",
+      "durationMs": 0,
+      "error": "The body file couldn't be read",
+      "headers": [],
+      "logs": [],
+      "method": "PUT",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 0,
+      "status": 0,
+      "statusText": "",
+      "tests": [],
+      "truncated": false,
+      "url": ""
+    },
+    "envChanges": null,
+    "globalChanges": null,
+    "collectionChanges": null
+  },
+  {
+    "name": "a refused connection",
+    "spec": {
+      "method": "GET",
+      "url": "http://127.0.0.1:1/x"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "",
+      "durationMs": 0,
+      "error": "Connection refused",
+      "headers": [],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 0,
+      "status": 0,
+      "statusText": "",
+      "tests": [],
+      "truncated": false,
+      "url": "http://127.0.0.1:1/x"
+    },
+    "envChanges": null,
+    "globalChanges": null,
+    "collectionChanges": null
+  },
+  {
+    "name": "the guard blocks a private address",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": true,
+    "result": {
+      "body": "",
+      "durationMs": 0,
+      "error": "Blocked: 127.0.0.1 is a private or internal address. Requara only calls public hosts.",
+      "headers": [],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 0,
+      "status": 0,
+      "statusText": "",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo"
+    },
+    "envChanges": null,
+    "globalChanges": null,
+    "collectionChanges": null
+  },
+  {
+    "name": "a proxy with the wrong scheme",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo",
+      "settings": {
+        "proxy": "ftp://p.example:21"
+      }
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "",
+      "durationMs": 0,
+      "error": "Proxy: use a URL such as http://proxy.example.com:3128 or socks5://127.0.0.1:1080",
+      "headers": [],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 0,
+      "status": 0,
+      "statusText": "",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo"
+    },
+    "envChanges": null,
+    "globalChanges": null,
+    "collectionChanges": null
+  },
+  {
+    "name": "a CA certificate with no PEM in it",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo",
+      "settings": {
+        "caCert": "not a certificate"
+      }
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "",
+      "durationMs": 0,
+      "error": "CA certificate: no PEM certificate found in it",
+      "headers": [],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 0,
+      "status": 0,
+      "statusText": "",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo"
+    },
+    "envChanges": null,
+    "globalChanges": null,
+    "collectionChanges": null
+  }
+]
