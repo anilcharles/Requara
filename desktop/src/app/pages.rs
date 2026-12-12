@@ -65,6 +65,19 @@ fn history_matches(
         && env.is_none_or(|e| h.env_name == e)
 }
 
+/// The search box's starting text: REQUARA_SHOT_HISTORY_QUERY in a screenshot build, so a
+/// run can show a search with entries (shot mode cannot type).
+fn history_query() -> String {
+    #[cfg(feature = "screenshot")]
+    {
+        std::env::var("REQUARA_SHOT_HISTORY_QUERY").unwrap_or_default()
+    }
+    #[cfg(not(feature = "screenshot"))]
+    {
+        String::new()
+    }
+}
+
 pub(super) struct Pages {
     // APIs
     apis: Load<ApiList>,
@@ -92,6 +105,9 @@ pub(super) struct Pages {
     history_search: Entity<InputState>,
     /// The entry shown in the side panel: id, method, URL.
     history_open: Option<(String, String, String)>,
+    /// The History detail panel's focus; set to move the keyboard into it on open.
+    history_panel: FocusHandle,
+    history_focus_due: bool,
     history_detail: Load<Resp>,
     history_request: Option<String>,
     history_tab: RespTab,
@@ -177,8 +193,16 @@ impl Pages {
             import_api_error: None,
             import_api_busy: false,
             history: Load::Idle,
-            history_search: text_input("Filter by URL or status", "", subs, window, cx),
+            history_search: text_input(
+                "Filter by URL or status",
+                &history_query(),
+                subs,
+                window,
+                cx,
+            ),
             history_open: None,
+            history_panel: cx.focus_handle(),
+            history_focus_due: false,
             history_detail: Load::Idle,
             history_request: None,
             history_tab: RespTab::Body,
@@ -1428,6 +1452,7 @@ impl RequaraApp {
     fn open_history(&mut self, h: &HistoryItem, cx: &mut Context<Self>) {
         let id = h.id.clone();
         self.pages.history_open = Some((h.id.clone(), h.method.clone(), h.url.clone()));
+        self.pages.history_focus_due = true;
         self.pages.history_detail = Load::Loading;
         self.pages.history_request = None;
         if self.client.is_none() {
@@ -1455,7 +1480,17 @@ impl RequaraApp {
         cx.notify();
     }
 
-    pub(super) fn render_history(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_history(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // Opening the detail panel moves the keyboard into it, so Escape reaches it.
+        if self.pages.history_focus_due && self.pages.history_open.is_some() {
+            self.pages.history_focus_due = false;
+            let handle = self.pages.history_panel.clone();
+            window.focus(&handle, cx);
+        }
         let method_select = self.history_select(HistoryMenu::Method, cx);
         let status_select = self.history_select(HistoryMenu::Status, cx);
         let env_select = self.history_select(HistoryMenu::Env, cx);
@@ -1729,11 +1764,20 @@ impl RequaraApp {
         let detail = p.history_open.as_ref().map(|(_, method, url)| {
             let request = p.history_request.clone();
             v_flex()
+                .id("history-panel")
+                .track_focus(&p.history_panel)
                 .absolute()
                 .top_0()
                 .bottom_0()
                 .right_0()
                 .w(px(720.))
+                .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                    if e.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        this.pages.history_open = None;
+                        cx.notify();
+                    }
+                }))
                 .shadow_lg()
                 .border_l_1()
                 .border_color(border)
@@ -1755,30 +1799,32 @@ impl RequaraApp {
                                 .text_sm()
                                 .child(url.clone()),
                         )
-                        // Signed out, only a request that still exists can be opened.
-                        .children(
-                            request
-                                .filter(|id| self.client.is_some() || self.ws.request(id).is_some())
-                                .map(|id| {
-                                    Button::new("open-request")
-                                        .outline()
-                                        .small()
-                                        .label("Open request")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            if this.client.is_none() {
-                                                this.view = View::Requests;
-                                                this.open_local(&id, window, cx);
-                                            } else {
-                                                this.open_team(
-                                                    id.clone(),
-                                                    "Requests".into(),
-                                                    String::new(),
-                                                    cx,
-                                                )
-                                            }
-                                        }))
-                                }),
-                        )
+                        // On every row, as the web. Disabled when the send has no request
+                        // to open, or (signed out) that request is no longer here.
+                        .child({
+                            let target = request.filter(|id| {
+                                self.client.is_some() || self.ws.request(id).is_some()
+                            });
+                            Button::new("open-request")
+                                .outline()
+                                .small()
+                                .label("Open request")
+                                .disabled(target.is_none())
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    let Some(id) = target.clone() else { return };
+                                    if this.client.is_none() {
+                                        this.view = View::Requests;
+                                        this.open_local(&id, window, cx);
+                                    } else {
+                                        this.open_team(
+                                            id.clone(),
+                                            "Requests".into(),
+                                            String::new(),
+                                            cx,
+                                        )
+                                    }
+                                }))
+                        })
                         .child(
                             Button::new("close-detail")
                                 .ghost()
@@ -1800,10 +1846,25 @@ impl RequaraApp {
                 ))
         });
 
+        // The web's dim scrim: a click outside the panel closes it.
         div()
             .relative()
             .size_full()
             .child(h_flex().size_full().child(main))
+            .children(detail.is_some().then(|| {
+                div()
+                    .id("history-scrim")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .bg(gpui::black().opacity(0.45))
+                    .occlude()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.pages.history_open = None;
+                        cx.notify();
+                    }))
+            }))
             .children(detail)
             .into_any_element()
     }
@@ -1877,28 +1938,117 @@ impl RequaraApp {
                 "2026-12-10T18:02:00Z",
             ),
         ];
+        // REQUARA_SHOT_HISTORY=web: the rows the web's History shows for the same four sends.
+        let web = var("REQUARA_SHOT_HISTORY").as_deref() == Some("web");
+        let rows = if web {
+            let at = "2026-12-12T13:25:00Z";
+            vec![
+                row(
+                    "w1",
+                    "GET",
+                    "https://api.github.com/zen",
+                    200,
+                    18,
+                    "Personal",
+                    "",
+                    at,
+                ),
+                row(
+                    "w2",
+                    "GET",
+                    "https://api.github.com/users/octocat",
+                    200,
+                    350,
+                    "Personal",
+                    "",
+                    at,
+                ),
+                row(
+                    "w3",
+                    "GET",
+                    "https://api.github.com/nope",
+                    404,
+                    148,
+                    "Personal",
+                    "",
+                    at,
+                ),
+                row(
+                    "w4",
+                    "GET",
+                    "http://127.0.0.1:9/fail",
+                    0,
+                    0,
+                    "Personal",
+                    "connection refused",
+                    at,
+                ),
+            ]
+        } else {
+            rows
+        };
         self.pages.history = Load::Ready(rows.clone());
+        // REQUARA_SHOT_HISTORY_FILTER=method=POST|status=error|status=5xx|env=Staging sets one filter.
+        if let Some((k, v)) = var("REQUARA_SHOT_HISTORY_FILTER")
+            .as_deref()
+            .and_then(|f| f.split_once('='))
+        {
+            match k {
+                "method" => self.pages.history_method = Some(v.into()),
+                "status" => self.pages.history_status = Some(v.into()),
+                "env" => self.pages.history_env = Some(v.into()),
+                _ => {}
+            }
+        }
         match var("REQUARA_SHOT_MENU").as_deref() {
             Some("method") => self.pages.history_menu = Some(HistoryMenu::Method),
             Some("status") => self.pages.history_menu = Some(HistoryMenu::Status),
             Some("env") => self.pages.history_menu = Some(HistoryMenu::Env),
             _ => {}
         }
-        if var("REQUARA_SHOT_OPEN_HISTORY").is_some() {
-            let first = &rows[0];
+        if let Some(open) = var("REQUARA_SHOT_OPEN_HISTORY") {
+            // "error" opens the failed row with its error text: the third row, or the
+            // fourth in the web set (the one with no status).
+            let failed = open == "error";
+            let shown = match (failed, web) {
+                (true, true) => &rows[3],
+                (true, false) => &rows[2],
+                _ => &rows[0],
+            };
             self.pages.history_open =
-                Some((first.id.clone(), first.method.clone(), first.url.clone()));
-            self.pages.history_detail = Load::Ready(
-                LocalResponse {
-                    status: 200,
-                    status_text: "OK".into(),
-                    duration_ms: 42,
-                    size_bytes: 118,
-                    headers: vec![("content-type".into(), "application/json".into())],
-                    body: "{\n  \"data\": [{ \"id\": 7, \"name\": \"Biscuit\" }]\n}".into(),
-                }
-                .into(),
-            );
+                Some((shown.id.clone(), shown.method.clone(), shown.url.clone()));
+            self.pages.history_focus_due = true;
+            // The fixture's row opens a saved request, so the button has one to open.
+            self.pages.history_request = self.ws.requests().next().map(|r| r.id.clone());
+            // REQUARA_SHOT_HISTORY_NO_REQUEST=1: a row without a saved request, for the disabled button.
+            if var("REQUARA_SHOT_HISTORY_NO_REQUEST").is_some() {
+                self.pages.history_request = None;
+            }
+            self.pages.history_detail = if failed {
+                Load::Failed("connect ECONNREFUSED 127.0.0.1:9".into())
+            } else {
+                Load::Ready(
+                    LocalResponse {
+                        status: 200,
+                        status_text: "OK".into(),
+                        duration_ms: if web { 18 } else { 42 },
+                        size_bytes: if web { 26 } else { 118 },
+                        headers: if web {
+                            (1..=8)
+                                .map(|i| (format!("header-{i}"), "value".into()))
+                                .collect()
+                        } else {
+                            vec![("content-type".into(), "application/json".into())]
+                        },
+                        body: if web {
+                            "Keep it logically awesome.".into()
+                        } else {
+                            "{\n  \"data\": [{ \"id\": 7, \"name\": \"Biscuit\" }]\n}".into()
+                        },
+                    }
+                    .into(),
+                )
+            };
         }
     }
 
