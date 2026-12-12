@@ -2,6 +2,7 @@
   "sse": [
     {
       "in": ": comment, ignored\nretry: 1500\n\nid: 1\ndata: {\"delta\":\"Hel\"}\n\nevent: token\ndata: line one\r\ndata: line two\r\n\r\ndata: [DONE]\n\n",
+      "inB64": "OiBjb21tZW50LCBpZ25vcmVkCnJldHJ5OiAxNTAwCgppZDogMQpkYXRhOiB7ImRlbHRhIjoiSGVsIn0KCmV2ZW50OiB0b2tlbgpkYXRhOiBsaW5lIG9uZQ0KZGF0YTogbGluZSB0d28NCg0KZGF0YTogW0RPTkVdCgo=",
       "ended": "closed",
       "events": [
         {
@@ -21,6 +22,7 @@
     },
     {
       "in": "data: no newline at the end",
+      "inB64": "ZGF0YTogbm8gbmV3bGluZSBhdCB0aGUgZW5k",
       "ended": "closed",
       "events": [
         {
@@ -30,6 +32,7 @@
     },
     {
       "in": "id: 7\ndata: a\n\nid\ndata:b\n\nretry: x\ndata: c\n\nid: a\u0000b\ndata: d\n\n",
+      "inB64": "aWQ6IDcKZGF0YTogYQoKaWQKZGF0YTpiCgpyZXRyeTogeApkYXRhOiBjCgppZDogYQBiCmRhdGE6IGQKCg==",
       "ended": "closed",
       "events": [
         {
@@ -49,8 +52,39 @@
     },
     {
       "in": "event: only\n\n",
+      "inB64": "ZXZlbnQ6IG9ubHkKCg==",
       "ended": "closed",
       "events": null
+    },
+    {
+      "in": "data: \ufffd\ufffd\ufffd\n\n",
+      "inB64": "ZGF0YTog//79Cgo=",
+      "ended": "closed",
+      "events": [
+        {
+          "data": "\ufffd\ufffd\ufffd"
+        }
+      ]
+    },
+    {
+      "in": "data: cut \ufffd\ufffd short\n\n",
+      "inB64": "ZGF0YTogY3V0IOKCIHNob3J0Cgo=",
+      "ended": "closed",
+      "events": [
+        {
+          "data": "cut \ufffd\ufffd short"
+        }
+      ]
+    },
+    {
+      "in": "event: \ufffd\n\ndata: ok\n\n",
+      "inB64": "ZXZlbnQ6IMMKCmRhdGE6IG9rCgo=",
+      "ended": "closed",
+      "events": [
+        {
+          "data": "ok"
+        }
+      ]
     }
   ],
   "multipart": [
@@ -126,9 +160,39 @@
           "name": "old",
           "value": "5",
           "expires": "2026-12-12T08:00:00Z"
+        },
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "6"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "api",
+          "value": "7"
+        },
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "8"
+        },
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "loop",
+          "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
-      "out": "a=1; b=2"
+      "out": "a=1; b=2; api=7"
     },
     {
       "url": "http://example.com/",
@@ -164,6 +228,36 @@
           "name": "old",
           "value": "5",
           "expires": "2026-12-12T08:00:00Z"
+        },
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "6"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "api",
+          "value": "7"
+        },
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "8"
+        },
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "loop",
+          "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
       "out": "a=1"
@@ -202,9 +296,583 @@
           "name": "old",
           "value": "5",
           "expires": "2026-12-12T08:00:00Z"
+        },
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "6"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "api",
+          "value": "7"
+        },
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "8"
+        },
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "loop",
+          "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
       "out": "a=1; c=3"
+    },
+    {
+      "url": "http://[::1]:8080/",
+      "stored": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "a",
+          "value": "1"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "b",
+          "value": "2",
+          "secure": true
+        },
+        {
+          "domain": "sub.example.com",
+          "path": "/",
+          "name": "c",
+          "value": "3"
+        },
+        {
+          "domain": "other.com",
+          "path": "/",
+          "name": "d",
+          "value": "4"
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "old",
+          "value": "5",
+          "expires": "2026-12-12T08:00:00Z"
+        },
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "6"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "api",
+          "value": "7"
+        },
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "8"
+        },
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "loop",
+          "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
+        }
+      ],
+      "out": "v6=6"
+    },
+    {
+      "url": "http://[::1]/x",
+      "stored": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "a",
+          "value": "1"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "b",
+          "value": "2",
+          "secure": true
+        },
+        {
+          "domain": "sub.example.com",
+          "path": "/",
+          "name": "c",
+          "value": "3"
+        },
+        {
+          "domain": "other.com",
+          "path": "/",
+          "name": "d",
+          "value": "4"
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "old",
+          "value": "5",
+          "expires": "2026-12-12T08:00:00Z"
+        },
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "6"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "api",
+          "value": "7"
+        },
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "8"
+        },
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "loop",
+          "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
+        }
+      ],
+      "out": "v6=6"
+    },
+    {
+      "url": "https://example.com/api/../x",
+      "stored": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "a",
+          "value": "1"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "b",
+          "value": "2",
+          "secure": true
+        },
+        {
+          "domain": "sub.example.com",
+          "path": "/",
+          "name": "c",
+          "value": "3"
+        },
+        {
+          "domain": "other.com",
+          "path": "/",
+          "name": "d",
+          "value": "4"
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "old",
+          "value": "5",
+          "expires": "2026-12-12T08:00:00Z"
+        },
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "6"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "api",
+          "value": "7"
+        },
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "8"
+        },
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "loop",
+          "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
+        }
+      ],
+      "out": "a=1; b=2; api=7"
+    },
+    {
+      "url": "https://bücher.example/",
+      "stored": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "a",
+          "value": "1"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "b",
+          "value": "2",
+          "secure": true
+        },
+        {
+          "domain": "sub.example.com",
+          "path": "/",
+          "name": "c",
+          "value": "3"
+        },
+        {
+          "domain": "other.com",
+          "path": "/",
+          "name": "d",
+          "value": "4"
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "old",
+          "value": "5",
+          "expires": "2026-12-12T08:00:00Z"
+        },
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "6"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "api",
+          "value": "7"
+        },
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "8"
+        },
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "loop",
+          "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
+        }
+      ],
+      "out": "idn=8"
+    },
+    {
+      "url": "https://xn--bcher-kva.example/",
+      "stored": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "a",
+          "value": "1"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "b",
+          "value": "2",
+          "secure": true
+        },
+        {
+          "domain": "sub.example.com",
+          "path": "/",
+          "name": "c",
+          "value": "3"
+        },
+        {
+          "domain": "other.com",
+          "path": "/",
+          "name": "d",
+          "value": "4"
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "old",
+          "value": "5",
+          "expires": "2026-12-12T08:00:00Z"
+        },
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "6"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "api",
+          "value": "7"
+        },
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "8"
+        },
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "loop",
+          "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
+        }
+      ],
+      "out": ""
+    },
+    {
+      "url": "http://127.1/",
+      "stored": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "a",
+          "value": "1"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "b",
+          "value": "2",
+          "secure": true
+        },
+        {
+          "domain": "sub.example.com",
+          "path": "/",
+          "name": "c",
+          "value": "3"
+        },
+        {
+          "domain": "other.com",
+          "path": "/",
+          "name": "d",
+          "value": "4"
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "old",
+          "value": "5",
+          "expires": "2026-12-12T08:00:00Z"
+        },
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "6"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "api",
+          "value": "7"
+        },
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "8"
+        },
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "loop",
+          "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
+        }
+      ],
+      "out": ""
+    },
+    {
+      "url": "http://127.0.0.1:9000/",
+      "stored": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "a",
+          "value": "1"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "b",
+          "value": "2",
+          "secure": true
+        },
+        {
+          "domain": "sub.example.com",
+          "path": "/",
+          "name": "c",
+          "value": "3"
+        },
+        {
+          "domain": "other.com",
+          "path": "/",
+          "name": "d",
+          "value": "4"
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "old",
+          "value": "5",
+          "expires": "2026-12-12T08:00:00Z"
+        },
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "6"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "api",
+          "value": "7"
+        },
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "8"
+        },
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "loop",
+          "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
+        }
+      ],
+      "out": "loop=9"
+    },
+    {
+      "url": "https://İSTANBUL.example/",
+      "stored": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "a",
+          "value": "1"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "b",
+          "value": "2",
+          "secure": true
+        },
+        {
+          "domain": "sub.example.com",
+          "path": "/",
+          "name": "c",
+          "value": "3"
+        },
+        {
+          "domain": "other.com",
+          "path": "/",
+          "name": "d",
+          "value": "4"
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "old",
+          "value": "5",
+          "expires": "2026-12-12T08:00:00Z"
+        },
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "6"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "api",
+          "value": "7"
+        },
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "8"
+        },
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "loop",
+          "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
+        }
+      ],
+      "out": "dotted=10"
     }
   ],
   "responseCookies": [
@@ -343,6 +1011,54 @@
           "domain": "example.com",
           "path": "/",
           "name": "n",
+          "value": "1",
+          "secure": false,
+          "httpOnly": false
+        }
+      ]
+    },
+    {
+      "url": "http://[::1]:8080/",
+      "setCookies": [
+        "v6=1; Path=/"
+      ],
+      "cookies": [
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "1",
+          "secure": false,
+          "httpOnly": false
+        }
+      ]
+    },
+    {
+      "url": "https://bücher.example/a",
+      "setCookies": [
+        "idn=1"
+      ],
+      "cookies": [
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "1",
+          "secure": false,
+          "httpOnly": false
+        }
+      ]
+    },
+    {
+      "url": "http://127.1/",
+      "setCookies": [
+        "loop=1"
+      ],
+      "cookies": [
+        {
+          "domain": "127.1",
+          "path": "/",
+          "name": "loop",
           "value": "1",
           "secure": false,
           "httpOnly": false
