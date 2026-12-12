@@ -485,3 +485,20 @@ fn token_answer_that_is_deep_or_invalid_json() {
         assert!(tok.access_token.is_empty(), "{text}");
     }
 }
+
+/// Go's TestDigestEscapesQuotedValues (#856): a quote or backslash in the username
+/// still gives a valid quoted-string.
+#[test]
+fn digest_escapes_quoted_values_as_go_does() {
+    let out = digest_with_cnonce(
+        r#"Digest realm="test", qop="auth", nonce="abc""#,
+        "GET",
+        "/x",
+        r#"a"b\c"#,
+        "pw",
+        "cn",
+    )
+    .unwrap();
+    assert!(out.contains(r#"username="a\"b\\c""#), "{out}");
+    assert!(out.contains(r#"realm="test""#), "{out}");
+}
