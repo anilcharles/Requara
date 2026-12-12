@@ -3404,8 +3404,8 @@ impl RequaraApp {
 
         let cards: AnyElement = match mocks_data {
             Load::Ready(m) if m.is_empty() => v_flex()
-                .pt(px(36.))
-                .pb(px(34.))
+                .pt(px(33.))
+                .pb(px(32.))
                 .items_center()
                 .text_sm()
                 .text_color(muted)
