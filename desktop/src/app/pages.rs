@@ -1666,6 +1666,8 @@ impl RequaraApp {
         let head = || {
             h_flex()
                 .min_h(px(32.))
+                .items_center()
+                .pb(px(4.))
                 .border_b_1()
                 .border_color(border)
                 .text_xs()
@@ -3402,7 +3404,8 @@ impl RequaraApp {
 
         let cards: AnyElement = match mocks_data {
             Load::Ready(m) if m.is_empty() => v_flex()
-                .py_8()
+                .pt(px(36.))
+                .pb(px(34.))
                 .items_center()
                 .text_sm()
                 .text_color(muted)
