@@ -131,7 +131,19 @@ jobs:
           cache-dependency-path: server/api/go.sum
       # Tool versions are pinned so a run is repeatable; bump them by hand.
       # cargo-audit (0.23.0) comes as a prebuilt binary, nothing is compiled.
+      # The download can fail on a transient network error, so a failed install is tried once more
+      # after a pause. A real advisory still fails the audit steps below.
       - name: Install cargo-audit
+        id: audit-install
+        continue-on-error: true
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
+        with:
+          tool: cargo-audit@0.23.0
+      - name: Pause before retrying the install
+        if: steps.audit-install.outcome == 'failure'
+        run: sleep 30
+      - name: Install cargo-audit (retry)
+        if: steps.audit-install.outcome == 'failure'
         uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: cargo-audit@0.23.0

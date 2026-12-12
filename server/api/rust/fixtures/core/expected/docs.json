@@ -1,0 +1,790 @@
+[
+  {
+    "name": "requests-for",
+    "input": "payments",
+    "expected": [
+      {
+        "folder": "Charges",
+        "name": "Create a charge",
+        "method": "POST",
+        "url": "https://api.acme.dev/v2/charges",
+        "params": [],
+        "headers": [
+          {
+            "enabled": true,
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "enabled": true,
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "bodyMode": "json",
+        "body": "{\n  \"amount\": 4200,\n  \"currency\": \"usd\",\n  \"customer\": \"cus_Qw81nTz4\",\n  \"description\": \"Order 1042, annual plan\",\n  \"metadata\": {\n    \"order_id\": \"ord_8Kx2Lm\",\n    \"channel\": \"web\"\n  }\n}",
+        "operationKey": "POST /v2/charges",
+        "sort": 0
+      },
+      {
+        "folder": "Charges",
+        "name": "Retrieve a charge",
+        "method": "GET",
+        "url": "https://api.acme.dev/v2/charges/{{id}}",
+        "params": [],
+        "headers": [
+          {
+            "enabled": true,
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "bodyMode": "none",
+        "body": "",
+        "operationKey": "GET /v2/charges/{id}",
+        "sort": 2
+      },
+      {
+        "folder": "Charges",
+        "name": "Void a charge",
+        "method": "DELETE",
+        "url": "https://api.acme.dev/v2/charges/{{id}}",
+        "params": [],
+        "headers": [
+          {
+            "enabled": true,
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "bodyMode": "none",
+        "body": "",
+        "operationKey": "DELETE /v2/charges/{id}",
+        "sort": 3
+      },
+      {
+        "folder": "Charges",
+        "name": "Capture a charge",
+        "method": "POST",
+        "url": "https://api.acme.dev/v2/charges/{{id}}/capture",
+        "params": [],
+        "headers": [
+          {
+            "enabled": true,
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "bodyMode": "none",
+        "body": "",
+        "operationKey": "POST /v2/charges/{id}/capture",
+        "sort": 4
+      },
+      {
+        "folder": "Refunds",
+        "name": "Create a refund",
+        "method": "POST",
+        "url": "https://api.acme.dev/v2/refunds",
+        "params": [],
+        "headers": [
+          {
+            "enabled": true,
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "enabled": true,
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "bodyMode": "json",
+        "body": "{\n  \"charge\": \"ch_3PqL9bK2eZvKYlo2\",\n  \"amount\": 1500,\n  \"reason\": \"duplicate\"\n}",
+        "operationKey": "POST /v2/refunds",
+        "sort": 5
+      },
+      {
+        "folder": "Refunds",
+        "name": "List refunds",
+        "method": "GET",
+        "url": "https://api.acme.dev/v2/refunds",
+        "params": [],
+        "headers": [
+          {
+            "enabled": true,
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "bodyMode": "none",
+        "body": "",
+        "operationKey": "GET /v2/refunds",
+        "sort": 6
+      },
+      {
+        "folder": "Refunds",
+        "name": "Retrieve a refund",
+        "method": "GET",
+        "url": "https://api.acme.dev/v2/refunds/{{id}}",
+        "params": [],
+        "headers": [
+          {
+            "enabled": true,
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "bodyMode": "none",
+        "body": "",
+        "operationKey": "GET /v2/refunds/{id}",
+        "sort": 7
+      },
+      {
+        "folder": "Customers",
+        "name": "Create a customer",
+        "method": "POST",
+        "url": "https://api.acme.dev/v2/customers",
+        "params": [],
+        "headers": [
+          {
+            "enabled": true,
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "enabled": true,
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "bodyMode": "json",
+        "body": "{\n  \"email\": \"jo@example.com\",\n  \"name\": \"Jo Park\"\n}",
+        "operationKey": "POST /v2/customers",
+        "sort": 8
+      },
+      {
+        "folder": "Customers",
+        "name": "Retrieve a customer",
+        "method": "GET",
+        "url": "https://api.acme.dev/v2/customers/{{id}}",
+        "params": [],
+        "headers": [
+          {
+            "enabled": true,
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "bodyMode": "none",
+        "body": "",
+        "operationKey": "GET /v2/customers/{id}",
+        "sort": 9
+      },
+      {
+        "folder": "Customers",
+        "name": "Update a customer",
+        "method": "PUT",
+        "url": "https://api.acme.dev/v2/customers/{{id}}",
+        "params": [],
+        "headers": [
+          {
+            "enabled": true,
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "enabled": true,
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "bodyMode": "json",
+        "body": "{\n  \"email\": \"user@example.com\",\n  \"name\": \"string\"\n}",
+        "operationKey": "PUT /v2/customers/{id}",
+        "sort": 10
+      }
+    ]
+  },
+  {
+    "name": "operation-detail",
+    "input": "POST /v2/charges",
+    "expected": {
+      "contentType": "application/json",
+      "description": "Creates a charge against a customer's default payment method.",
+      "fields": [
+        {
+          "name": "amount",
+          "type": "integer",
+          "required": true,
+          "description": "In cents, e.g. 4200 = $42.00",
+          "depth": 0,
+          "example": 4200
+        },
+        {
+          "name": "currency",
+          "type": "string",
+          "enum": [
+            "usd",
+            "eur",
+            "gbp"
+          ],
+          "required": true,
+          "description": "Three-letter ISO code. One of usd, eur, gbp",
+          "depth": 0,
+          "example": "usd"
+        },
+        {
+          "name": "customer",
+          "type": "string",
+          "required": true,
+          "description": "ID of the customer to charge",
+          "depth": 0,
+          "example": "cus_Qw81nTz4"
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "required": false,
+          "description": "Shown on receipts and in the dashboard",
+          "depth": 0,
+          "example": "Order 1042, annual plan"
+        },
+        {
+          "name": "metadata",
+          "type": "object",
+          "required": false,
+          "description": "Up to 50 key-value pairs",
+          "depth": 0
+        },
+        {
+          "name": "order_id",
+          "type": "string",
+          "required": false,
+          "description": "Your internal order reference",
+          "depth": 1,
+          "example": "ord_8Kx2Lm"
+        },
+        {
+          "name": "channel",
+          "type": "string",
+          "enum": [
+            "web",
+            "ios",
+            "android"
+          ],
+          "required": false,
+          "description": "web, ios or android",
+          "depth": 1,
+          "example": "web"
+        }
+      ],
+      "key": "POST /v2/charges",
+      "method": "POST",
+      "new": false,
+      "operationId": "createCharge",
+      "params": [],
+      "path": "/v2/charges",
+      "responses": [
+        {
+          "status": "201",
+          "description": "Charge created",
+          "example": "{\n  \"id\": \"ch_3PqL9bK2eZvKYlo2\",\n  \"object\": \"charge\",\n  \"amount\": 4200,\n  \"amount_captured\": 4200,\n  \"captured\": true,\n  \"currency\": \"usd\",\n  \"customer\": \"cus_Qw81nTz4\",\n  \"status\": \"succeeded\",\n  \"created\": 1794590112,\n  \"livemode\": true\n}"
+        },
+        {
+          "status": "400",
+          "description": "Problem details (RFC 9457)",
+          "example": "{\n  \"type\": \"https://docs.acme.dev/errors/invalid-request\",\n  \"title\": \"Invalid request\",\n  \"status\": 400,\n  \"detail\": \"amount must be a positive integer\"\n}"
+        }
+      ],
+      "summary": "Create a charge"
+    }
+  },
+  {
+    "name": "doc-operations",
+    "input": "payments",
+    "expected": [
+      {
+        "key": "POST /v2/charges",
+        "method": "POST",
+        "path": "/v2/charges",
+        "summary": "Create a charge",
+        "description": "Creates a charge against a customer's default payment method.",
+        "operationId": "createCharge",
+        "tag": "Charges",
+        "deprecated": false,
+        "params": [],
+        "fields": [
+          {
+            "name": "amount",
+            "type": "integer",
+            "required": true,
+            "description": "In cents, e.g. 4200 = $42.00",
+            "depth": 0,
+            "example": 4200
+          },
+          {
+            "name": "currency",
+            "type": "string",
+            "enum": [
+              "usd",
+              "eur",
+              "gbp"
+            ],
+            "required": true,
+            "description": "Three-letter ISO code. One of usd, eur, gbp",
+            "depth": 0,
+            "example": "usd"
+          },
+          {
+            "name": "customer",
+            "type": "string",
+            "required": true,
+            "description": "ID of the customer to charge",
+            "depth": 0,
+            "example": "cus_Qw81nTz4"
+          },
+          {
+            "name": "description",
+            "type": "string",
+            "required": false,
+            "description": "Shown on receipts and in the dashboard",
+            "depth": 0,
+            "example": "Order 1042, annual plan"
+          },
+          {
+            "name": "metadata",
+            "type": "object",
+            "required": false,
+            "description": "Up to 50 key-value pairs",
+            "depth": 0
+          },
+          {
+            "name": "order_id",
+            "type": "string",
+            "required": false,
+            "description": "Your internal order reference",
+            "depth": 1,
+            "example": "ord_8Kx2Lm"
+          },
+          {
+            "name": "channel",
+            "type": "string",
+            "enum": [
+              "web",
+              "ios",
+              "android"
+            ],
+            "required": false,
+            "description": "web, ios or android",
+            "depth": 1,
+            "example": "web"
+          }
+        ],
+        "requestExample": "{\n  \"amount\": 4200,\n  \"currency\": \"usd\",\n  \"customer\": \"cus_Qw81nTz4\",\n  \"description\": \"Order 1042, annual plan\",\n  \"metadata\": {\n    \"order_id\": \"ord_8Kx2Lm\",\n    \"channel\": \"web\"\n  }\n}",
+        "responses": [
+          {
+            "status": "201",
+            "description": "Charge created",
+            "example": "{\n  \"id\": \"ch_3PqL9bK2eZvKYlo2\",\n  \"object\": \"charge\",\n  \"amount\": 4200,\n  \"amount_captured\": 4200,\n  \"captured\": true,\n  \"currency\": \"usd\",\n  \"customer\": \"cus_Qw81nTz4\",\n  \"status\": \"succeeded\",\n  \"created\": 1794590112,\n  \"livemode\": true\n}"
+          },
+          {
+            "status": "400",
+            "description": "Problem details (RFC 9457)",
+            "example": "{\n  \"type\": \"https://docs.acme.dev/errors/invalid-request\",\n  \"title\": \"Invalid request\",\n  \"status\": 400,\n  \"detail\": \"amount must be a positive integer\"\n}"
+          }
+        ],
+        "samples": {
+          "Node": "const res = await fetch(\"https://api.acme.dev/v2/charges\", {\n  method: \"POST\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n    \"Content-Type\": \"application/json\",\n  },\n  body: JSON.stringify({\n    \"amount\": 4200,\n    \"currency\": \"usd\",\n    \"customer\": \"cus_Qw81nTz4\",\n    \"description\": \"Order 1042, annual plan\",\n    \"metadata\": {\n      \"order_id\": \"ord_8Kx2Lm\",\n      \"channel\": \"web\"\n    }\n  }),\n});\nconst createCharge = await res.json();",
+          "Python": "import os, requests\n\nres = requests.post(\n    \"https://api.acme.dev/v2/charges\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n    json={\n        \"amount\": 4200,\n        \"currency\": \"usd\",\n        \"customer\": \"cus_Qw81nTz4\",\n        \"description\": \"Order 1042, annual plan\",\n        \"metadata\": {\"channel\":\"web\",\"order_id\":\"ord_8Kx2Lm\"},\n    },\n)\ncreateCharge = res.json()",
+          "cURL": "curl -X POST https://api.acme.dev/v2/charges \\\n  -H \"Authorization: Bearer $ACME_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"amount\":4200,\"currency\":\"usd\",\"customer\":\"cus_Qw81nTz4\",\"description\":\"Order 1042, annual plan\",\"metadata\":{\"channel\":\"web\",\"order_id\":\"ord_8Kx2Lm\"}}'"
+        }
+      },
+      {
+        "key": "GET /v2/charges",
+        "method": "GET",
+        "path": "/v2/charges",
+        "summary": "List charges",
+        "description": "Returns charges, newest first.",
+        "operationId": "listCharges",
+        "tag": "Charges",
+        "deprecated": false,
+        "params": [
+          {
+            "name": "limit",
+            "in": "query",
+            "type": "integer",
+            "required": false,
+            "description": "How many charges to return, 1 to 100."
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "type": "string",
+            "required": false,
+            "description": "Only charges for this customer."
+          }
+        ],
+        "fields": [],
+        "requestExample": "",
+        "responses": [
+          {
+            "status": "200",
+            "description": "A page of charges",
+            "example": "{\n  \"data\": [\n    {\n      \"id\": \"ch_3PqL9bK2eZvKYlo2\",\n      \"object\": \"charge\",\n      \"amount\": 4200,\n      \"amount_captured\": 0,\n      \"captured\": false,\n      \"currency\": \"usd\",\n      \"customer\": \"cus_Qw81nTz4\",\n      \"status\": \"requires_capture\",\n      \"created\": 1794590112,\n      \"livemode\": true\n    }\n  ],\n  \"has_more\": false,\n  \"object\": \"list\"\n}"
+          }
+        ],
+        "samples": {
+          "Node": "const res = await fetch(\"https://api.acme.dev/v2/charges\", {\n  method: \"GET\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n  },\n});\nconst listCharges = await res.json();",
+          "Python": "import os, requests\n\nres = requests.get(\n    \"https://api.acme.dev/v2/charges\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n)\nlistCharges = res.json()",
+          "cURL": "curl -X GET https://api.acme.dev/v2/charges \\\n  -H \"Authorization: Bearer $ACME_KEY\""
+        }
+      },
+      {
+        "key": "GET /v2/charges/{id}",
+        "method": "GET",
+        "path": "/v2/charges/{id}",
+        "summary": "Retrieve a charge",
+        "description": "Returns a charge by ID.",
+        "operationId": "retrieveCharge",
+        "tag": "Charges",
+        "deprecated": false,
+        "params": [
+          {
+            "name": "id",
+            "in": "path",
+            "type": "string",
+            "required": true,
+            "description": "The charge ID."
+          }
+        ],
+        "fields": [],
+        "requestExample": "",
+        "responses": [
+          {
+            "status": "200",
+            "description": "The charge",
+            "example": "{\n  \"id\": \"ch_3PqL9bK2eZvKYlo2\",\n  \"object\": \"charge\",\n  \"amount\": 4200,\n  \"amount_captured\": 0,\n  \"captured\": false,\n  \"currency\": \"usd\",\n  \"customer\": \"cus_Qw81nTz4\",\n  \"status\": \"requires_capture\",\n  \"created\": 1794590112,\n  \"livemode\": true\n}"
+          },
+          {
+            "status": "404",
+            "description": "Problem details (RFC 9457)",
+            "example": "{\n  \"type\": \"https://docs.acme.dev/errors/invalid-request\",\n  \"title\": \"Invalid request\",\n  \"status\": 400,\n  \"detail\": \"amount must be a positive integer\"\n}"
+          }
+        ],
+        "samples": {
+          "Node": "const res = await fetch(\"https://api.acme.dev/v2/charges/{id}\", {\n  method: \"GET\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n  },\n});\nconst retrieveCharge = await res.json();",
+          "Python": "import os, requests\n\nres = requests.get(\n    \"https://api.acme.dev/v2/charges/{id}\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n)\nretrieveCharge = res.json()",
+          "cURL": "curl -X GET https://api.acme.dev/v2/charges/{id} \\\n  -H \"Authorization: Bearer $ACME_KEY\""
+        }
+      },
+      {
+        "key": "DELETE /v2/charges/{id}",
+        "method": "DELETE",
+        "path": "/v2/charges/{id}",
+        "summary": "Void a charge",
+        "description": "Releases an uncaptured charge. Captured charges must be refunded instead.",
+        "operationId": "voidCharge",
+        "tag": "Charges",
+        "deprecated": false,
+        "params": [
+          {
+            "name": "id",
+            "in": "path",
+            "type": "string",
+            "required": true,
+            "description": "The charge ID."
+          }
+        ],
+        "fields": [],
+        "requestExample": "",
+        "responses": [
+          {
+            "status": "200",
+            "description": "The voided charge",
+            "example": "{\n  \"id\": \"ch_3PqL9bK2eZvKYlo2\",\n  \"object\": \"charge\",\n  \"amount\": 4200,\n  \"amount_captured\": 0,\n  \"captured\": false,\n  \"currency\": \"usd\",\n  \"customer\": \"cus_Qw81nTz4\",\n  \"status\": \"requires_capture\",\n  \"created\": 1794590112,\n  \"livemode\": true\n}"
+          },
+          {
+            "status": "409",
+            "description": "Problem details (RFC 9457)",
+            "example": "{\n  \"type\": \"https://docs.acme.dev/errors/invalid-request\",\n  \"title\": \"Invalid request\",\n  \"status\": 400,\n  \"detail\": \"amount must be a positive integer\"\n}"
+          }
+        ],
+        "samples": {
+          "Node": "const res = await fetch(\"https://api.acme.dev/v2/charges/{id}\", {\n  method: \"DELETE\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n  },\n});\nconst voidCharge = await res.json();",
+          "Python": "import os, requests\n\nres = requests.delete(\n    \"https://api.acme.dev/v2/charges/{id}\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n)\nvoidCharge = res.json()",
+          "cURL": "curl -X DELETE https://api.acme.dev/v2/charges/{id} \\\n  -H \"Authorization: Bearer $ACME_KEY\""
+        }
+      },
+      {
+        "key": "POST /v2/charges/{id}/capture",
+        "method": "POST",
+        "path": "/v2/charges/{id}/capture",
+        "summary": "Capture a charge",
+        "description": "Captures an authorized charge. Uncaptured charges expire after 7 days.",
+        "operationId": "captureCharge",
+        "tag": "Charges",
+        "deprecated": false,
+        "params": [
+          {
+            "name": "id",
+            "in": "path",
+            "type": "string",
+            "required": true,
+            "description": "The charge ID."
+          }
+        ],
+        "fields": [],
+        "requestExample": "",
+        "responses": [
+          {
+            "status": "200",
+            "description": "The captured charge",
+            "example": "{\n  \"id\": \"ch_3PqL9bK2eZvKYlo2\",\n  \"object\": \"charge\",\n  \"amount\": 4200,\n  \"amount_captured\": 0,\n  \"captured\": false,\n  \"currency\": \"usd\",\n  \"customer\": \"cus_Qw81nTz4\",\n  \"status\": \"requires_capture\",\n  \"created\": 1794590112,\n  \"livemode\": true\n}"
+          }
+        ],
+        "samples": {
+          "Node": "const res = await fetch(\"https://api.acme.dev/v2/charges/{id}/capture\", {\n  method: \"POST\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n  },\n});\nconst captureCharge = await res.json();",
+          "Python": "import os, requests\n\nres = requests.post(\n    \"https://api.acme.dev/v2/charges/{id}/capture\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n)\ncaptureCharge = res.json()",
+          "cURL": "curl -X POST https://api.acme.dev/v2/charges/{id}/capture \\\n  -H \"Authorization: Bearer $ACME_KEY\""
+        }
+      },
+      {
+        "key": "POST /v2/refunds",
+        "method": "POST",
+        "path": "/v2/refunds",
+        "summary": "Create a refund",
+        "description": "Refunds all or part of a captured charge.",
+        "operationId": "createRefund",
+        "tag": "Refunds",
+        "deprecated": false,
+        "params": [],
+        "fields": [
+          {
+            "name": "charge",
+            "type": "string",
+            "required": true,
+            "description": "ID of the charge to refund",
+            "depth": 0,
+            "example": "ch_3PqL9bK2eZvKYlo2"
+          },
+          {
+            "name": "amount",
+            "type": "integer",
+            "required": false,
+            "description": "Amount in cents. Defaults to the full amount.",
+            "depth": 0,
+            "example": 1500
+          },
+          {
+            "name": "reason",
+            "type": "string",
+            "enum": [
+              "duplicate",
+              "fraudulent",
+              "requested_by_customer"
+            ],
+            "required": false,
+            "description": "Why the refund was made",
+            "depth": 0
+          }
+        ],
+        "requestExample": "{\n  \"charge\": \"ch_3PqL9bK2eZvKYlo2\",\n  \"amount\": 1500,\n  \"reason\": \"duplicate\"\n}",
+        "responses": [
+          {
+            "status": "201",
+            "description": "Refund created",
+            "example": "{\n  \"id\": \"re_1Lk9a2\",\n  \"object\": \"refund\",\n  \"amount\": 1500,\n  \"charge\": \"ch_3PqL9bK2eZvKYlo2\",\n  \"status\": \"succeeded\"\n}"
+          }
+        ],
+        "samples": {
+          "Node": "const res = await fetch(\"https://api.acme.dev/v2/refunds\", {\n  method: \"POST\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n    \"Content-Type\": \"application/json\",\n  },\n  body: JSON.stringify({\n    \"charge\": \"ch_3PqL9bK2eZvKYlo2\",\n    \"amount\": 1500,\n    \"reason\": \"duplicate\"\n  }),\n});\nconst createRefund = await res.json();",
+          "Python": "import os, requests\n\nres = requests.post(\n    \"https://api.acme.dev/v2/refunds\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n    json={\n        \"charge\": \"ch_3PqL9bK2eZvKYlo2\",\n        \"amount\": 1500,\n        \"reason\": \"duplicate\",\n    },\n)\ncreateRefund = res.json()",
+          "cURL": "curl -X POST https://api.acme.dev/v2/refunds \\\n  -H \"Authorization: Bearer $ACME_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"amount\":1500,\"charge\":\"ch_3PqL9bK2eZvKYlo2\",\"reason\":\"duplicate\"}'"
+        }
+      },
+      {
+        "key": "GET /v2/refunds",
+        "method": "GET",
+        "path": "/v2/refunds",
+        "summary": "List refunds",
+        "description": "Returns refunds, newest first.",
+        "operationId": "listRefunds",
+        "tag": "Refunds",
+        "deprecated": false,
+        "params": [],
+        "fields": [],
+        "requestExample": "",
+        "responses": [
+          {
+            "status": "200",
+            "description": "A page of refunds",
+            "example": "{\n  \"data\": [\n    {\n      \"id\": \"re_1Lk9a2\",\n      \"object\": \"refund\",\n      \"amount\": 1500,\n      \"charge\": \"ch_3PqL9bK2eZvKYlo2\",\n      \"status\": \"succeeded\"\n    }\n  ]\n}"
+          }
+        ],
+        "samples": {
+          "Node": "const res = await fetch(\"https://api.acme.dev/v2/refunds\", {\n  method: \"GET\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n  },\n});\nconst listRefunds = await res.json();",
+          "Python": "import os, requests\n\nres = requests.get(\n    \"https://api.acme.dev/v2/refunds\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n)\nlistRefunds = res.json()",
+          "cURL": "curl -X GET https://api.acme.dev/v2/refunds \\\n  -H \"Authorization: Bearer $ACME_KEY\""
+        }
+      },
+      {
+        "key": "GET /v2/refunds/{id}",
+        "method": "GET",
+        "path": "/v2/refunds/{id}",
+        "summary": "Retrieve a refund",
+        "description": "Returns a refund by ID.",
+        "operationId": "retrieveRefund",
+        "tag": "Refunds",
+        "deprecated": false,
+        "params": [
+          {
+            "name": "id",
+            "in": "path",
+            "type": "string",
+            "required": true,
+            "description": "The refund ID."
+          }
+        ],
+        "fields": [],
+        "requestExample": "",
+        "responses": [
+          {
+            "status": "200",
+            "description": "The refund",
+            "example": "{\n  \"id\": \"re_1Lk9a2\",\n  \"object\": \"refund\",\n  \"amount\": 1500,\n  \"charge\": \"ch_3PqL9bK2eZvKYlo2\",\n  \"status\": \"succeeded\"\n}"
+          }
+        ],
+        "samples": {
+          "Node": "const res = await fetch(\"https://api.acme.dev/v2/refunds/{id}\", {\n  method: \"GET\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n  },\n});\nconst retrieveRefund = await res.json();",
+          "Python": "import os, requests\n\nres = requests.get(\n    \"https://api.acme.dev/v2/refunds/{id}\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n)\nretrieveRefund = res.json()",
+          "cURL": "curl -X GET https://api.acme.dev/v2/refunds/{id} \\\n  -H \"Authorization: Bearer $ACME_KEY\""
+        }
+      },
+      {
+        "key": "POST /v2/customers",
+        "method": "POST",
+        "path": "/v2/customers",
+        "summary": "Create a customer",
+        "description": "Creates a customer you can charge later.",
+        "operationId": "createCustomer",
+        "tag": "Customers",
+        "deprecated": false,
+        "params": [],
+        "fields": [
+          {
+            "name": "email",
+            "type": "string",
+            "format": "email",
+            "required": true,
+            "description": "Where receipts are sent",
+            "depth": 0,
+            "example": "jo@example.com"
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": false,
+            "description": "Full name",
+            "depth": 0,
+            "example": "Jo Park"
+          }
+        ],
+        "requestExample": "{\n  \"email\": \"jo@example.com\",\n  \"name\": \"Jo Park\"\n}",
+        "responses": [
+          {
+            "status": "201",
+            "description": "Customer created",
+            "example": "{\n  \"id\": \"cus_Qw81nTz4\",\n  \"object\": \"customer\",\n  \"email\": \"jo@example.com\",\n  \"name\": \"Jo Park\"\n}"
+          }
+        ],
+        "samples": {
+          "Node": "const res = await fetch(\"https://api.acme.dev/v2/customers\", {\n  method: \"POST\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n    \"Content-Type\": \"application/json\",\n  },\n  body: JSON.stringify({\n    \"email\": \"jo@example.com\",\n    \"name\": \"Jo Park\"\n  }),\n});\nconst createCustomer = await res.json();",
+          "Python": "import os, requests\n\nres = requests.post(\n    \"https://api.acme.dev/v2/customers\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n    json={\n        \"email\": \"jo@example.com\",\n        \"name\": \"Jo Park\",\n    },\n)\ncreateCustomer = res.json()",
+          "cURL": "curl -X POST https://api.acme.dev/v2/customers \\\n  -H \"Authorization: Bearer $ACME_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"email\":\"jo@example.com\",\"name\":\"Jo Park\"}'"
+        }
+      },
+      {
+        "key": "GET /v2/customers/{id}",
+        "method": "GET",
+        "path": "/v2/customers/{id}",
+        "summary": "Retrieve a customer",
+        "description": "Returns a customer by ID.",
+        "operationId": "retrieveCustomer",
+        "tag": "Customers",
+        "deprecated": false,
+        "params": [
+          {
+            "name": "id",
+            "in": "path",
+            "type": "string",
+            "required": true,
+            "description": "The customer ID."
+          }
+        ],
+        "fields": [],
+        "requestExample": "",
+        "responses": [
+          {
+            "status": "200",
+            "description": "The customer",
+            "example": "{\n  \"id\": \"cus_Qw81nTz4\",\n  \"object\": \"customer\",\n  \"email\": \"jo@example.com\",\n  \"name\": \"Jo Park\"\n}"
+          }
+        ],
+        "samples": {
+          "Node": "const res = await fetch(\"https://api.acme.dev/v2/customers/{id}\", {\n  method: \"GET\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n  },\n});\nconst retrieveCustomer = await res.json();",
+          "Python": "import os, requests\n\nres = requests.get(\n    \"https://api.acme.dev/v2/customers/{id}\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n)\nretrieveCustomer = res.json()",
+          "cURL": "curl -X GET https://api.acme.dev/v2/customers/{id} \\\n  -H \"Authorization: Bearer $ACME_KEY\""
+        }
+      },
+      {
+        "key": "PUT /v2/customers/{id}",
+        "method": "PUT",
+        "path": "/v2/customers/{id}",
+        "summary": "Update a customer",
+        "description": "Updates a customer's details.",
+        "operationId": "updateCustomer",
+        "tag": "Customers",
+        "deprecated": false,
+        "params": [
+          {
+            "name": "id",
+            "in": "path",
+            "type": "string",
+            "required": true,
+            "description": "The customer ID."
+          }
+        ],
+        "fields": [
+          {
+            "name": "email",
+            "type": "string",
+            "format": "email",
+            "required": false,
+            "description": "Where receipts are sent",
+            "depth": 0
+          },
+          {
+            "name": "name",
+            "type": "string",
+            "required": false,
+            "description": "Full name",
+            "depth": 0
+          }
+        ],
+        "requestExample": "{\n  \"email\": \"user@example.com\",\n  \"name\": \"string\"\n}",
+        "responses": [
+          {
+            "status": "200",
+            "description": "The updated customer",
+            "example": "{\n  \"id\": \"cus_Qw81nTz4\",\n  \"object\": \"customer\",\n  \"email\": \"jo@example.com\",\n  \"name\": \"Jo Park\"\n}"
+          }
+        ],
+        "samples": {
+          "Node": "const res = await fetch(\"https://api.acme.dev/v2/customers/{id}\", {\n  method: \"PUT\",\n  headers: {\n    Authorization: `Bearer ${process.env.ACME_KEY}`,\n    \"Content-Type\": \"application/json\",\n  },\n  body: JSON.stringify({\n    \"email\": \"user@example.com\",\n    \"name\": \"string\"\n  }),\n});\nconst updateCustomer = await res.json();",
+          "Python": "import os, requests\n\nres = requests.put(\n    \"https://api.acme.dev/v2/customers/{id}\",\n    headers={\"Authorization\": f\"Bearer {os.environ['ACME_KEY']}\"},\n    json={\n        \"email\": \"user@example.com\",\n        \"name\": \"string\",\n    },\n)\nupdateCustomer = res.json()",
+          "cURL": "curl -X PUT https://api.acme.dev/v2/customers/{id} \\\n  -H \"Authorization: Bearer $ACME_KEY\" \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"email\":\"user@example.com\",\"name\":\"string\"}'"
+        }
+      }
+    ]
+  }
+]

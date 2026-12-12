@@ -434,6 +434,10 @@ enum Dialog {
     MockSettings(String),
     /// Mocks › delete a mock server.
     DeleteMock(String),
+    /// APIs › New API: the Create an API dialog (`pages.rs`).
+    NewApi,
+    /// APIs › Import OpenAPI.
+    ImportApi,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1581,6 +1585,22 @@ impl RequaraApp {
 
     #[cfg(feature = "screenshot")]
     pub fn shot_setup(&mut self, cx: &mut Context<Self>) {
+        // REQUARA_SHOT_SCRIPT_ERROR=1: the open request shows a failing script's notice
+        // (in memory only, no request sent, no file written).
+        if std::env::var_os("REQUARA_SHOT_SCRIPT_ERROR").is_some() {
+            if let Some(e) = self.editors.get_mut(self.active) {
+                let mut r = Resp::from(LocalResponse {
+                    status: 200,
+                    status_text: "OK".into(),
+                    duration_ms: 42,
+                    size_bytes: 26,
+                    headers: vec![("content-type".into(), "text/plain".into())],
+                    body: "Keep it logically awesome.".into(),
+                });
+                r.script_error = Some("Pre-request: token is not defined".into());
+                e.result = Load::Ready(r);
+            }
+        }
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         if let (Some(server), Some(token)) = (var("REQUARA_SHOT_SERVER"), var("REQUARA_SHOT_TOKEN"))
             && let Ok(client) = Client::new(&server, Some(token))
@@ -5431,8 +5451,26 @@ impl RequaraApp {
             .editor()
             .and_then(|e| e.cancelled_after)
             .filter(|_| !state.is_loading());
+        // The web's red "Error" marker for a request that did not complete.
+        let error_pill = || {
+            h_flex()
+                .gap(px(6.))
+                .text_size(px(12.5))
+                .text_color(rgb(tok().err))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(7.))
+                        .rounded_full()
+                        .bg(rgb(tok().err)),
+                )
+                .child("Error")
+                .into_any_element()
+        };
         let status_meta: AnyElement = match &state {
             Load::Loading => div().text_color(p.dim).child("Sending…").into_any_element(),
+            Load::Failed(_) => error_pill(),
+            Load::Ready(r) if r.error.is_some() => error_pill(),
             Load::Ready(r) => {
                 let body = r.body.clone();
                 let status = r.status;
@@ -5904,6 +5942,18 @@ impl Render for RequaraApp {
                     }
                 }
                 "new" => self.menu = Some(Menu::NewItem),
+                // The APIs page dialogs (#485): empty, the Create an API one
+                // with its name left out and sent, and Import OpenAPI with a URL.
+                "new-api" => self.open_new_api(window, cx),
+                "new-api-error" => {
+                    self.open_new_api(window, cx);
+                    self.submit_new_api(cx);
+                }
+                "import-api" => self.open_import_api(window, cx),
+                "import-api-url" => {
+                    self.open_import_api(window, cx);
+                    self.shot_import_url(window, cx);
+                }
                 d if d.starts_with("local-menu:") || d.starts_with("local-name:") => {
                     self.shot_local(d, window, cx)
                 }
@@ -6019,9 +6069,9 @@ impl Render for RequaraApp {
             // Environments work on this computer too.
             View::Environments => self.render_environments(cx),
             // So does History: signed out, it lists the sends from this computer.
-            View::History => self.render_history(cx),
-            _ if !signed_in => self.render_needs_sign_in(cx),
+            View::History => self.render_history(window, cx),
             View::Apis => self.render_apis(cx),
+            _ if !signed_in => self.render_needs_sign_in(cx),
             View::Mocks => self.render_mocks(cx),
             View::Monitors => self.render_monitors(cx),
             View::Design => self.render_design(cx),

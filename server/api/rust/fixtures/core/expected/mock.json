@@ -1,0 +1,86 @@
+[
+  {
+    "name": "GET /v2/charges/ch_1",
+    "input": {
+      "method": "GET",
+      "path": "/v2/charges/ch_1",
+      "prefer": "",
+      "body": ""
+    },
+    "expected": {
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\n  \"id\": \"ch_1\",\n  \"object\": \"charge\",\n  \"amount\": 4200,\n  \"amount_captured\": 0,\n  \"captured\": false,\n  \"currency\": \"usd\",\n  \"customer\": \"cus_Qw81nTz4\",\n  \"status\": \"requires_capture\",\n  \"created\": 1794590112,\n  \"livemode\": true\n}"
+    }
+  },
+  {
+    "name": "POST /v2/charges",
+    "input": {
+      "method": "POST",
+      "path": "/v2/charges",
+      "prefer": "",
+      "body": "{\"amount\": 99, \"currency\": \"eur\", \"capture\": false}"
+    },
+    "expected": {
+      "status": 201,
+      "contentType": "application/json",
+      "body": "{\n  \"id\": \"ch_3PqL9bK2eZvKYlo2\",\n  \"object\": \"charge\",\n  \"amount\": 99,\n  \"amount_captured\": 0,\n  \"captured\": false,\n  \"currency\": \"eur\",\n  \"customer\": \"cus_Qw81nTz4\",\n  \"status\": \"requires_capture\",\n  \"created\": 1794590112,\n  \"livemode\": true\n}"
+    }
+  },
+  {
+    "name": "GET /v2/charges",
+    "input": {
+      "method": "GET",
+      "path": "/v2/charges",
+      "prefer": "code=400",
+      "body": ""
+    },
+    "expected": {
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\n  \"data\": [\n    {\n      \"id\": \"ch_3PqL9bK2eZvKYlo2\",\n      \"object\": \"charge\",\n      \"amount\": 4200,\n      \"amount_captured\": 0,\n      \"captured\": false,\n      \"currency\": \"usd\",\n      \"customer\": \"cus_Qw81nTz4\",\n      \"status\": \"requires_capture\",\n      \"created\": 1794590112,\n      \"livemode\": true\n    }\n  ],\n  \"has_more\": false,\n  \"object\": \"list\"\n}"
+    }
+  },
+  {
+    "name": "DELETE /v2/charges",
+    "input": {
+      "method": "DELETE",
+      "path": "/v2/charges",
+      "prefer": "",
+      "body": ""
+    },
+    "expected": {
+      "status": 405,
+      "contentType": "application/problem+json",
+      "body": "{\"detail\":\"DELETE isn't defined for /v2/charges\",\"status\":405,\"title\":\"Method not allowed\"}\n"
+    }
+  },
+  {
+    "name": "GET /nope",
+    "input": {
+      "method": "GET",
+      "path": "/nope",
+      "prefer": "",
+      "body": ""
+    },
+    "expected": {
+      "status": 404,
+      "contentType": "application/problem+json",
+      "body": "{\"detail\":\"/nope isn't in the spec\",\"status\":404,\"title\":\"No such endpoint\"}\n"
+    }
+  },
+  {
+    "name": "GET /v2/charges",
+    "input": {
+      "method": "GET",
+      "path": "/v2/charges",
+      "prefer": "",
+      "body": ""
+    },
+    "expected": {
+      "status": 200,
+      "contentType": "application/json",
+      "body": "{\n  \"data\": [\n    {\n      \"id\": \"ch_3PqL9bK2eZvKYlo2\",\n      \"object\": \"charge\",\n      \"amount\": 4200,\n      \"amount_captured\": 0,\n      \"captured\": false,\n      \"currency\": \"usd\",\n      \"customer\": \"cus_Qw81nTz4\",\n      \"status\": \"requires_capture\",\n      \"created\": 1794590112,\n      \"livemode\": true\n    }\n  ],\n  \"has_more\": false,\n  \"object\": \"list\"\n}"
+    }
+  }
+]

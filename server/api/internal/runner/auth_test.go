@@ -328,3 +328,14 @@ func TestSignJWTNullPayload(t *testing.T) {
 		}
 	}
 }
+
+// A username with a quote or a backslash still makes a valid Digest header (RFC 7616 quoted-string).
+func TestDigestEscapesQuotedValues(t *testing.T) {
+	out, err := digestAuthorization(`Digest realm="test", qop="auth", nonce="abc"`, "GET", "/x", `a"b\c`, "pw")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, `username="a\"b\\c"`) || !strings.Contains(out, `realm="test"`) {
+		t.Fatalf("header not escaped: %s", out)
+	}
+}

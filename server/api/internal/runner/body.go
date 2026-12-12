@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -14,8 +15,19 @@ import (
 
 // multipartBody builds a multipart/form-data body. File fields carry base64 data.
 func multipartBody(fields []FormField, vars map[string]string) ([]byte, string, error) {
+	return multipartBodyWithBoundary(fields, vars, "")
+}
+
+// multipartBodyWithBoundary is multipartBody with the boundary given; "" lets the
+// writer choose a random one. Tests use a fixed boundary so the output is stable.
+func multipartBodyWithBoundary(fields []FormField, vars map[string]string, boundary string) ([]byte, string, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
+	if boundary != "" {
+		if err := w.SetBoundary(boundary); err != nil {
+			return nil, "", err
+		}
+	}
 	for _, f := range fields {
 		if !f.Enabled || f.Key == "" {
 			continue
@@ -113,7 +125,12 @@ func responseCookies(resp *http.Response) []Cookie {
 			t := time.Unix(0, 0).UTC()
 			x.Expires = &t // delete
 		case c.MaxAge > 0:
-			t := time.Now().Add(time.Duration(c.MaxAge) * time.Second)
+			// Clamp so the seconds-to-Duration multiplication cannot overflow into a past date.
+			secs := int64(c.MaxAge)
+			if limit := int64(math.MaxInt64 / int64(time.Second)); secs > limit {
+				secs = limit
+			}
+			t := time.Now().Add(time.Duration(secs) * time.Second)
 			x.Expires = &t
 		case !c.Expires.IsZero():
 			t := c.Expires

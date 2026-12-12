@@ -1,0 +1,102 @@
+[
+  {
+    "name": "md5 qop auth with opaque",
+    "challenge": "Digest realm=\"test\", qop=\"auth\", nonce=\"abc123\", opaque=\"op\"",
+    "method": "GET",
+    "uri": "/secret?x=1",
+    "username": "ana",
+    "password": "pw",
+    "cnonce": "0a1b2c3d4e5f6071",
+    "out": "Digest username=\"ana\", realm=\"test\", nonce=\"abc123\", uri=\"/secret?x=1\", response=\"f4dd331fbbf24b3b5df48b0f73189b9a\", opaque=\"op\", qop=auth, nc=00000001, cnonce=\"0a1b2c3d4e5f6071\""
+  },
+  {
+    "name": "sha-256",
+    "challenge": "Digest realm=\"api\", qop=\"auth\", algorithm=SHA-256, nonce=\"n0nce\"",
+    "method": "POST",
+    "uri": "/items",
+    "username": "ana",
+    "password": "pw",
+    "cnonce": "0a1b2c3d4e5f6071",
+    "out": "Digest username=\"ana\", realm=\"api\", nonce=\"n0nce\", uri=\"/items\", response=\"66b8abf550154d766e77861cbe19f77735628345ef799e4247565bd04fed8240\", algorithm=SHA-256, qop=auth, nc=00000001, cnonce=\"0a1b2c3d4e5f6071\""
+  },
+  {
+    "name": "lower-case algorithm name",
+    "challenge": "Digest realm=\"api\", algorithm=sha-256, nonce=\"n0nce\"",
+    "method": "GET",
+    "uri": "/",
+    "username": "ana",
+    "password": "pw",
+    "cnonce": "0a1b2c3d4e5f6071",
+    "out": "Digest username=\"ana\", realm=\"api\", nonce=\"n0nce\", uri=\"/\", response=\"29c7d4824fc6108606640dab152494ff99b6aafebf1f7b94da21153b2526553b\", algorithm=sha-256"
+  },
+  {
+    "name": "no qop",
+    "challenge": "Digest realm=\"old\", nonce=\"xyz\"",
+    "method": "DELETE",
+    "uri": "/a/b",
+    "username": "ana",
+    "password": "pw",
+    "cnonce": "0a1b2c3d4e5f6071",
+    "out": "Digest username=\"ana\", realm=\"old\", nonce=\"xyz\", uri=\"/a/b\", response=\"ae75c8d64db326aa9600343edc52256e\""
+  },
+  {
+    "name": "unquoted and spaced parameters",
+    "challenge": "Digest realm=legacy , nonce=q1 , qop=auth",
+    "method": "GET",
+    "uri": "/u",
+    "username": "ana",
+    "password": "pw",
+    "cnonce": "0a1b2c3d4e5f6071",
+    "out": "Digest username=\"ana\", realm=\"legacy\", nonce=\"q1\", uri=\"/u\", response=\"51a660278fa468273467f158debf26ed\", qop=auth, nc=00000001, cnonce=\"0a1b2c3d4e5f6071\""
+  },
+  {
+    "name": "quoted comma in realm",
+    "challenge": "Digest realm=\"a, b\", qop=\"auth,auth-int\", nonce=\"n\", opaque=\"o\"",
+    "method": "GET",
+    "uri": "/c",
+    "username": "ana",
+    "password": "pw",
+    "cnonce": "0a1b2c3d4e5f6071",
+    "out": "Digest username=\"ana\", realm=\"a, b\", nonce=\"n\", uri=\"/c\", response=\"af6b79d1c339ee87a116c3ab1050c69e\", opaque=\"o\", qop=auth, nc=00000001, cnonce=\"0a1b2c3d4e5f6071\""
+  },
+  {
+    "name": "auth-int counts as auth",
+    "challenge": "Digest realm=\"r\", qop=\"auth-int\", nonce=\"n\"",
+    "method": "GET",
+    "uri": "/x",
+    "username": "ana",
+    "password": "pw",
+    "cnonce": "0a1b2c3d4e5f6071",
+    "out": "Digest username=\"ana\", realm=\"r\", nonce=\"n\", uri=\"/x\", response=\"eed355bdf961ae53b6bf8e6151e1784b\", qop=auth, nc=00000001, cnonce=\"0a1b2c3d4e5f6071\""
+  },
+  {
+    "name": "user with colon and unicode",
+    "challenge": "Digest realm=\"r\", nonce=\"n\"",
+    "method": "GET",
+    "uri": "/",
+    "username": "ana:b",
+    "password": "päss",
+    "cnonce": "0a1b2c3d4e5f6071",
+    "out": "Digest username=\"ana:b\", realm=\"r\", nonce=\"n\", uri=\"/\", response=\"6e9b0d174f2a9aab36e72809e661b8cc\""
+  },
+  {
+    "name": "not digest",
+    "challenge": "Basic realm=\"r\"",
+    "method": "GET",
+    "uri": "/",
+    "username": "ana",
+    "password": "pw",
+    "cnonce": "0a1b2c3d4e5f6071",
+    "error": "the server didn't offer Digest authentication"
+  },
+  {
+    "name": "unknown algorithm",
+    "challenge": "Digest realm=\"r\", algorithm=SHA-512, nonce=\"n\"",
+    "method": "GET",
+    "uri": "/",
+    "username": "ana",
+    "password": "pw",
+    "cnonce": "0a1b2c3d4e5f6071",
+    "error": "Digest algorithm SHA-512 isn't supported"
+  }
+]

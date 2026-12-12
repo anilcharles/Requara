@@ -8,3 +8,7 @@ pub mod body;
 pub mod errors;
 pub mod guards;
 pub mod identify;
+pub mod mcp;
+pub mod params;
+pub mod request_log;
+pub mod workspace;

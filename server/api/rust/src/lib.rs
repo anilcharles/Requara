@@ -9,6 +9,7 @@ pub mod backup;
 pub mod bao;
 pub mod config;
 pub mod config_providers;
+pub mod core;
 pub mod db;
 pub mod events;
 pub mod http;
