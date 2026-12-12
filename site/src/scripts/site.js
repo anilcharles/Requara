@@ -129,8 +129,8 @@ async function latestDesktop(fresh){
   try{sessionStorage.setItem(K,JSON.stringify({t:Date.now(),rel}))}catch(e){}
   return rel;
 }
-const hver=$('#hdr-ver');
-const fillHdr=rel=>{if(hver&&rel){hver.textContent=rel.tag_name.replace(/^desktop-/,'')+' · '+new Date(rel.published_at).toLocaleDateString('en-GB',{month:'short',year:'numeric'});hver.hidden=false}};
+const hver=$('#hdr-ver'),fver=$('#ftr-ver');
+const fillHdr=rel=>{if(fver&&rel)fver.textContent=rel.tag_name.replace(/^desktop-/,'');if(hver&&rel){hver.textContent=rel.tag_name.replace(/^desktop-/,'')+' · '+new Date(rel.published_at).toLocaleDateString('en-GB',{month:'short',year:'numeric'});hver.hidden=false}};
 
 /* download: newest stable desktop-v* release from the GitHub API, fetched in the browser */
 const cat=$('#cat');
