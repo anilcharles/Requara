@@ -1700,9 +1700,12 @@ impl RequaraApp {
                     v_flex()
                         .child(head())
                         .child(
-                            div()
-                                .py_8()
-                                .text_center()
+                            h_flex()
+                                .min_h(px(32.))
+                                .px(px(12.))
+                                .items_center()
+                                .border_b_1()
+                                .border_color(border)
                                 .text_sm()
                                 .text_color(muted)
                                 .child(if self.client.is_none() {
