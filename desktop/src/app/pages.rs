@@ -1850,8 +1850,7 @@ impl RequaraApp {
                 .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                     if e.keystroke.key == "escape" {
                         cx.stop_propagation();
-                        this.pages.history_open = None;
-                        cx.notify();
+                        this.close_history(cx);
                     }
                 }))
                 .shadow_lg()
@@ -1934,10 +1933,7 @@ impl RequaraApp {
                     .size_full()
                     .bg(gpui::black().opacity(0.45))
                     .occlude()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.pages.history_open = None;
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(|this, _, _, cx| this.close_history(cx)))
             }))
             .children(detail)
             .into_any_element()
@@ -3742,6 +3738,25 @@ mod tests {
         frame(&mut cx);
         assert!(focused("b", &mut cx), "closing returns the focus to row b");
         assert!(!focused("a", &mut cx));
+
+        // Escape on the panel closes it and returns the focus to the row, as the close button does.
+        let row_a = app.read_with(&cx, |app, _| app.pages.history_rows["a"].clone());
+        app.update(&mut cx, |app, cx| app.open_history(&a, row_a, cx));
+        frame(&mut cx);
+        assert!(
+            panel_focused(&mut cx),
+            "the panel has the focus before Escape"
+        );
+        let stroke = gpui::Keystroke::parse("escape").unwrap();
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: stroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui::KeyUpEvent { keystroke: stroke });
+        frame(&mut cx);
+        assert!(app.read_with(&cx, |app, _| app.pages.history_open.is_none()));
+        assert!(focused("a", &mut cx), "Escape returns the focus to row a");
 
         // Signing out with the panel open drops the row it would return to.
         let row_a = app.read_with(&cx, |app, _| app.pages.history_rows["a"].clone());
