@@ -1938,6 +1938,55 @@ impl RequaraApp {
                 "2026-12-10T18:02:00Z",
             ),
         ];
+        // REQUARA_SHOT_HISTORY=web: the rows the web's History shows for the same four sends.
+        let web = var("REQUARA_SHOT_HISTORY").as_deref() == Some("web");
+        let rows = if web {
+            let at = "2026-12-12T13:25:00Z";
+            vec![
+                row(
+                    "w1",
+                    "GET",
+                    "https://api.github.com/zen",
+                    200,
+                    18,
+                    "Personal",
+                    "",
+                    at,
+                ),
+                row(
+                    "w2",
+                    "GET",
+                    "https://api.github.com/users/octocat",
+                    200,
+                    350,
+                    "Personal",
+                    "",
+                    at,
+                ),
+                row(
+                    "w3",
+                    "GET",
+                    "https://api.github.com/nope",
+                    404,
+                    148,
+                    "Personal",
+                    "",
+                    at,
+                ),
+                row(
+                    "w4",
+                    "GET",
+                    "http://127.0.0.1:9/fail",
+                    0,
+                    0,
+                    "Personal",
+                    "connection refused",
+                    at,
+                ),
+            ]
+        } else {
+            rows
+        };
         self.pages.history = Load::Ready(rows.clone());
         // REQUARA_SHOT_HISTORY_FILTER=method=POST|status=error|status=5xx|env=Staging sets one filter.
         if let Some((k, v)) = var("REQUARA_SHOT_HISTORY_FILTER")
@@ -1977,10 +2026,20 @@ impl RequaraApp {
                     LocalResponse {
                         status: 200,
                         status_text: "OK".into(),
-                        duration_ms: 42,
-                        size_bytes: 118,
-                        headers: vec![("content-type".into(), "application/json".into())],
-                        body: "{\n  \"data\": [{ \"id\": 7, \"name\": \"Biscuit\" }]\n}".into(),
+                        duration_ms: if web { 18 } else { 42 },
+                        size_bytes: if web { 26 } else { 118 },
+                        headers: if web {
+                            (1..=8)
+                                .map(|i| (format!("header-{i}"), "value".into()))
+                                .collect()
+                        } else {
+                            vec![("content-type".into(), "application/json".into())]
+                        },
+                        body: if web {
+                            "Keep it logically awesome.".into()
+                        } else {
+                            "{\n  \"data\": [{ \"id\": 7, \"name\": \"Biscuit\" }]\n}".into()
+                        },
                     }
                     .into(),
                 )

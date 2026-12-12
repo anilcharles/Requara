@@ -1597,8 +1597,7 @@ impl RequaraApp {
                     headers: vec![("content-type".into(), "text/plain".into())],
                     body: "Keep it logically awesome.".into(),
                 });
-                r.script_error =
-                    Some("pre-request script: ReferenceError: token is not defined".into());
+                r.script_error = Some("Pre-request: token is not defined".into());
                 e.result = Load::Ready(r);
             }
         }
