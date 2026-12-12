@@ -66,6 +66,20 @@ fn history_matches(
         && env.is_none_or(|e| h.env_name == e)
 }
 
+/// Whether a history entry is on screen: it matches the search and the three filters.
+fn history_shown(p: &Pages, q: &str, h: &HistoryItem) -> bool {
+    (q.is_empty()
+        || format!("{} {} {}", h.url, h.status, h.method)
+            .to_lowercase()
+            .contains(q))
+        && history_matches(
+            h,
+            p.history_method.as_deref(),
+            p.history_status.as_deref(),
+            p.history_env.as_deref(),
+        )
+}
+
 pub(super) struct Pages {
     // APIs
     apis: Load<ApiList>,
@@ -104,8 +118,8 @@ pub(super) struct Pages {
     history_menu: Option<HistoryMenu>,
     /// Each row's focus handle, by entry id: closing the panel returns the focus to the row.
     history_rows: HashMap<String, FocusHandle>,
-    /// The row that opened the panel.
-    history_return: Option<FocusHandle>,
+    /// The entry that opened the panel, and its row.
+    history_return: Option<(String, FocusHandle)>,
     /// The panel's focus trap: Tab and Shift+Tab stay inside it while it is open.
     history_panel: FocusHandle,
     /// Move the focus into the panel, or back to its row, on the next frame.
@@ -1445,7 +1459,7 @@ impl RequaraApp {
     fn open_history(&mut self, h: &HistoryItem, row: FocusHandle, cx: &mut Context<Self>) {
         let id = h.id.clone();
         // Every open returns the focus to the row that was just clicked.
-        self.pages.history_return = Some(row);
+        self.pages.history_return = Some((h.id.clone(), row));
         self.pages.history_focus_due = true;
         self.pages.history_open = Some((h.id.clone(), h.method.clone(), h.url.clone()));
         self.pages.history_detail = Load::Loading;
@@ -1488,15 +1502,34 @@ impl RequaraApp {
             window.focus(&self.pages.history_panel, cx);
         }
         if std::mem::take(&mut self.pages.history_restore_due)
-            && let Some(row) = self.pages.history_return.take()
+            && let Some((id, row)) = self.pages.history_return.take()
         {
-            window.focus(&row, cx);
+            // The row may have been filtered out, or left the list, since the panel opened.
+            // Fall back to the first row on screen, or to no focus when none is shown.
+            let q = self.pages.history_search.read(cx).value().to_lowercase();
+            let p = &self.pages;
+            let items = p.history.ready().map(Vec::as_slice).unwrap_or_default();
+            let on_screen = items.iter().any(|h| h.id == id && history_shown(p, &q, h));
+            if on_screen {
+                window.focus(&row, cx);
+            } else {
+                let first = items
+                    .iter()
+                    .find(|h| history_shown(p, &q, h))
+                    .and_then(|h| p.history_rows.get(&h.id))
+                    .cloned();
+                match first {
+                    Some(h) => window.focus(&h, cx),
+                    None => window.blur(cx),
+                }
+            }
         }
     }
 
     pub(super) fn render_history(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        // Every shown row gets a focus handle, so the panel can return the focus to it.
-        // Only the rows on screen keep a handle; handles for entries that left the list are dropped.
+        // Every listed row gets a focus handle, so the panel can return the focus to it.
+        // Rows filtered out by the search keep theirs; handles for entries that left the list
+        // (reload, sign-out) are dropped. history_focus checks a row is shown before using it.
         if let Some(items) = self.pages.history.ready() {
             let ids: Vec<String> = items.iter().map(|h| h.id.clone()).collect();
             let mut kept = HashMap::new();
@@ -1577,21 +1610,7 @@ impl RequaraApp {
 
         let list: AnyElement = match &p.history {
             Load::Ready(items) => {
-                let shown: Vec<_> = items
-                    .iter()
-                    .filter(|h| {
-                        (q.is_empty()
-                            || format!("{} {} {}", h.url, h.status, h.method)
-                                .to_lowercase()
-                                .contains(&q))
-                            && history_matches(
-                                h,
-                                p.history_method.as_deref(),
-                                p.history_status.as_deref(),
-                                p.history_env.as_deref(),
-                            )
-                    })
-                    .collect();
+                let shown: Vec<_> = items.iter().filter(|h| history_shown(p, &q, h)).collect();
                 if shown.is_empty() {
                     div()
                         .py_10()
@@ -3589,6 +3608,42 @@ mod tests {
         app.update(&mut cx, |app, _| app.pages.reset());
         assert!(app.read_with(&cx, |app, _| app.pages.history_return.is_none()));
         assert!(app.read_with(&cx, |app, _| app.pages.history_rows.is_empty()));
+    }
+
+    #[gpui::test]
+    fn closing_history_skips_a_row_the_filters_hid(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        let a = history_item("a");
+        let mut b = history_item("b");
+        b.method = "POST".into();
+        app.update(&mut cx, |app, cx| {
+            app.open_view(View::History, cx);
+            app.pages.history = Load::Ready(vec![a.clone(), b.clone()]);
+        });
+        frame(&mut cx);
+        let row_a = app.read_with(&cx, |app, _| app.pages.history_rows["a"].clone());
+        app.update(&mut cx, |app, cx| app.open_history(&a, row_a, cx));
+        frame(&mut cx);
+        // Filter out a (GET) while the panel is open; only b (POST) stays on screen.
+        app.update(&mut cx, |app, cx| {
+            app.pages.history_method = Some("POST".into());
+            app.close_history(cx);
+        });
+        frame(&mut cx);
+        let focused = |id: &'static str, cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                let handle = app.read(cx).pages.history_rows[id].clone();
+                handle.is_focused(window)
+            })
+        };
+        assert!(
+            !focused("a", &mut cx),
+            "a filtered-out row must not get the focus"
+        );
+        assert!(
+            focused("b", &mut cx),
+            "closing falls back to the first row on screen"
+        );
     }
 
     #[gpui::test]
