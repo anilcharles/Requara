@@ -673,3 +673,122 @@ async fn job_of_a_dead_worker_runs_again() {
     pool.close().await;
     drop_db(&db_name).await;
 }
+
+/// A stand-in SMTP server that accepts connections and never answers, so an email job stays
+/// running until its connection is cut. The sockets are kept open for the life of the test.
+async fn stalled_smtp_server() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        while let Ok((stream, _)) = listener.accept().await {
+            held.push(stream);
+        }
+    });
+    addr
+}
+
+/// The worker process for job_of_a_killed_worker_process_runs_again. It only runs when the
+/// test binary is started by that test; in a normal run it returns at once.
+#[tokio::test]
+async fn crash_worker_child() {
+    if std::env::var("REQUARA_TEST_CRASH_WORKER").is_err() {
+        return;
+    }
+    let url = std::env::var("REQUARA_TEST_WORKER_DB").unwrap();
+    let smtp = std::env::var("REQUARA_TEST_WORKER_SMTP").unwrap();
+    let pool = PgPool::connect(&url).await.unwrap();
+    let _client = jobs::start(
+        pool,
+        Smtp {
+            addr: smtp,
+            from: FROM.into(),
+        },
+    )
+    .await
+    .unwrap();
+    // Run until the parent kills this process.
+    loop {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+    }
+}
+
+/// A real worker process is killed while its job is running. The rescuer takes the job back
+/// and a client in this process runs it again, so the mail is sent.
+#[tokio::test]
+async fn job_of_a_killed_worker_process_runs_again() {
+    let Some((pool, url, db_name)) = migrated("crash").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    let stalled = stalled_smtp_server().await;
+    let id = queue::insert(
+        &pool,
+        jobs::args::KIND_EMAIL,
+        &EmailArgs {
+            to: "ada@example.test".into(),
+            subject: "After the crash".into(),
+            body: "b".into(),
+        },
+    )
+    .await
+    .unwrap();
+
+    let mut worker = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "crash_worker_child",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env("REQUARA_TEST_CRASH_WORKER", "1")
+        .env("REQUARA_TEST_WORKER_DB", &url)
+        .env("REQUARA_TEST_WORKER_SMTP", &stalled)
+        .spawn()
+        .unwrap();
+    // Wait until the worker has taken the job and is stuck in the send.
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let state: String = sqlx::query_scalar("SELECT state::text FROM river_job WHERE id = $1")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        if state == "running" {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the worker never took the job"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    worker.kill().unwrap();
+    worker.wait().unwrap();
+
+    // The worker is gone, so its job is still running. A zero rescue period takes it back now.
+    let taken = queue::rescue_stuck(&pool, Duration::ZERO).await.unwrap();
+    assert_eq!(taken, 1);
+
+    let (smtp_addr, mut mails) = smtp_server().await;
+    let client = jobs::start(
+        pool.clone(),
+        Smtp {
+            addr: smtp_addr,
+            from: FROM.into(),
+        },
+    )
+    .await
+    .unwrap();
+    let m = next_mail(&mut mails).await;
+    assert_eq!(m.to, "ada@example.test");
+    client.stop().await;
+    let state: String = sqlx::query_scalar("SELECT state::text FROM river_job WHERE id = $1")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "completed");
+    pool.close().await;
+    drop_db(&db_name).await;
+}
