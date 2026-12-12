@@ -1878,8 +1878,7 @@ impl RequaraApp {
             .flex_1()
             .h_full()
             .min_w_0()
-            // The web's content inset is 36 px here, not 32 (#922).
-            .px(px(36.))
+            .px_8()
             .pt_7()
             .pb_8()
             .gap_4()
@@ -3651,8 +3650,7 @@ impl RequaraApp {
         v_flex()
             .id("mocks")
             .size_full()
-            // The web's content inset is 36 px here, not 32 (#922).
-            .px(px(36.))
+            .px_8()
             .pt_7()
             .pb_8()
             .gap_5()
