@@ -1705,7 +1705,7 @@ impl RequaraApp {
                                 .px(px(12.))
                                 .items_center()
                                 .text_sm()
-                                .text_color(muted)
+                                .text_color(t.foreground)
                                 .child(if self.client.is_none() {
                                     "Nothing sent yet. Requests you send show up here."
                                 } else {
