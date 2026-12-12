@@ -1,0 +1,23 @@
+[
+  {
+    "name": "before the provider was reached",
+    "discovered": false,
+    "id_token": "x.y.z",
+    "return_to": "https://requara.example.com/login",
+    "url": "https://requara.example.com/login"
+  },
+  {
+    "name": "with an ID token",
+    "discovered": true,
+    "id_token": "x.y.z",
+    "return_to": "https://requara.example.com/login",
+    "url": "https://idp.test/logout?client_id=cid\u0026id_token_hint=x.y.z\u0026post_logout_redirect_uri=https%3A%2F%2Frequara.example.com%2Flogin"
+  },
+  {
+    "name": "without an ID token",
+    "discovered": true,
+    "id_token": "",
+    "return_to": "https://requara.example.com/login?next=/apis",
+    "url": "https://idp.test/logout?client_id=cid\u0026post_logout_redirect_uri=https%3A%2F%2Frequara.example.com%2Flogin%3Fnext%3D%2Fapis"
+  }
+]

@@ -14,6 +14,43 @@ import (
 	"github.com/anilcharles/requara/server/api/internal/config"
 )
 
+// idClaims are the standard claims of an ID token that the sign-in reads.
+type idClaims struct {
+	Subject       string `json:"sub"`
+	Email         string `json:"email"`
+	EmailVerified *bool  `json:"email_verified"`
+	Name          string `json:"name"`
+	Username      string `json:"preferred_username"`
+	GivenName     string `json:"given_name"`
+	FamilyName    string `json:"family_name"`
+	Nonce         string `json:"nonce"`
+}
+
+// oidcClaims maps a verified ID token (and the userinfo merged into all) to
+// the person who signed in, with the provider's rules for email and roles.
+func oidcClaims(cfg config.AuthProvider, std idClaims, all map[string]any) (*Claims, error) {
+	cl := &Claims{
+		Subject: std.Subject, Email: std.Email, Name: std.Name, Username: std.Username,
+		GivenName: std.GivenName, FamilyName: std.FamilyName,
+		Roles: claimStrings(all, cfg.RolesClaims), Groups: claimStrings(all, cfg.GroupsClaims),
+	}
+	if cl.Email == "" {
+		cl.Email, _ = all["email"].(string)
+	}
+	if v, ok := all["email_verified"].(bool); ok && !v {
+		return nil, fmt.Errorf("verify your email address with %s first", cfg.Name)
+	} else if ok && v {
+		cl.EmailVerified = true
+	}
+	if cfg.TrustEmail {
+		cl.EmailVerified = true
+	}
+	if cl.Email == "" && strings.Contains(cl.Username, "@") {
+		cl.Email = cl.Username // Entra ID: preferred_username is the UPN
+	}
+	return cl, nil
+}
+
 // oidcProvider signs in with an OpenID Connect provider. Discovery happens on
 // first use (and is retried on the next sign-in if the provider was down).
 type oidcProvider struct {
@@ -97,16 +134,7 @@ func (o *oidcProvider) exchange(ctx context.Context, code string, st *loginState
 	if err != nil {
 		return nil, "", fmt.Errorf("verify %s id_token: %w", o.cfg.Name, err)
 	}
-	var std struct {
-		Subject       string `json:"sub"`
-		Email         string `json:"email"`
-		EmailVerified *bool  `json:"email_verified"`
-		Name          string `json:"name"`
-		Username      string `json:"preferred_username"`
-		GivenName     string `json:"given_name"`
-		FamilyName    string `json:"family_name"`
-		Nonce         string `json:"nonce"`
-	}
+	var std idClaims
 	if err := idt.Claims(&std); err != nil {
 		return nil, "", err
 	}
@@ -127,24 +155,9 @@ func (o *oidcProvider) exchange(ctx context.Context, code string, st *loginState
 			}
 		}
 	}
-	cl := &Claims{
-		Subject: std.Subject, Email: std.Email, Name: std.Name, Username: std.Username,
-		GivenName: std.GivenName, FamilyName: std.FamilyName,
-		Roles: claimStrings(all, o.cfg.RolesClaims), Groups: claimStrings(all, o.cfg.GroupsClaims),
-	}
-	if cl.Email == "" {
-		cl.Email, _ = all["email"].(string)
-	}
-	if v, ok := all["email_verified"].(bool); ok && !v {
-		return nil, "", fmt.Errorf("verify your email address with %s first", o.cfg.Name)
-	} else if ok && v {
-		cl.EmailVerified = true
-	}
-	if o.cfg.TrustEmail {
-		cl.EmailVerified = true
-	}
-	if cl.Email == "" && strings.Contains(cl.Username, "@") {
-		cl.Email = cl.Username // Entra ID: preferred_username is the UPN
+	cl, err := oidcClaims(o.cfg, std, all)
+	if err != nil {
+		return nil, "", err
 	}
 	return cl, rawID, nil
 }

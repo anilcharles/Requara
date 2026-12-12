@@ -1,0 +1,485 @@
+[
+  {
+    "name": "signs in and maps orgs and teams",
+    "allowed_orgs": [
+      "acme"
+    ],
+    "responses": {
+      "/api/v3/user": {
+        "status": 200,
+        "body": {
+          "id": 42,
+          "login": "octocat",
+          "name": "Mona Octocat"
+        }
+      },
+      "/api/v3/user/emails": {
+        "status": 200,
+        "body": [
+          {
+            "email": "old@example.com",
+            "primary": false,
+            "verified": true
+          },
+          {
+            "email": "mona@acme.dev",
+            "primary": true,
+            "verified": true
+          }
+        ]
+      },
+      "/api/v3/user/orgs": {
+        "status": 200,
+        "body": [
+          {
+            "login": "acme"
+          }
+        ]
+      },
+      "/api/v3/user/teams": {
+        "status": 200,
+        "body": [
+          {
+            "slug": "platform",
+            "organization": {
+              "login": "acme"
+            }
+          }
+        ]
+      }
+    },
+    "claims": {
+      "subject": "42",
+      "email": "mona@acme.dev",
+      "name": "Mona Octocat",
+      "username": "octocat",
+      "given_name": "",
+      "family_name": "",
+      "roles": [],
+      "groups": [
+        "acme",
+        "acme/platform"
+      ],
+      "email_verified": true
+    }
+  },
+  {
+    "name": "org restriction refuses",
+    "allowed_orgs": [
+      "acme"
+    ],
+    "responses": {
+      "/api/v3/user": {
+        "status": 200,
+        "body": {
+          "id": 42,
+          "login": "octocat",
+          "name": "Mona Octocat"
+        }
+      },
+      "/api/v3/user/emails": {
+        "status": 200,
+        "body": [
+          {
+            "email": "old@example.com",
+            "primary": false,
+            "verified": true
+          },
+          {
+            "email": "mona@acme.dev",
+            "primary": true,
+            "verified": true
+          }
+        ]
+      },
+      "/api/v3/user/orgs": {
+        "status": 200,
+        "body": [
+          {
+            "login": "someone-else"
+          }
+        ]
+      },
+      "/api/v3/user/teams": {
+        "status": 200,
+        "body": [
+          {
+            "slug": "platform",
+            "organization": {
+              "login": "acme"
+            }
+          }
+        ]
+      }
+    },
+    "error": "sign in with a GitHub account in acme (and allow Requara to see that organization)"
+  },
+  {
+    "name": "no org list lets anyone in",
+    "allowed_orgs": null,
+    "responses": {
+      "/api/v3/user": {
+        "status": 200,
+        "body": {
+          "id": 42,
+          "login": "octocat",
+          "name": "Mona Octocat"
+        }
+      },
+      "/api/v3/user/emails": {
+        "status": 200,
+        "body": [
+          {
+            "email": "old@example.com",
+            "primary": false,
+            "verified": true
+          },
+          {
+            "email": "mona@acme.dev",
+            "primary": true,
+            "verified": true
+          }
+        ]
+      },
+      "/api/v3/user/orgs": {
+        "status": 200,
+        "body": []
+      },
+      "/api/v3/user/teams": {
+        "status": 200,
+        "body": [
+          {
+            "slug": "platform",
+            "organization": {
+              "login": "acme"
+            }
+          }
+        ]
+      }
+    },
+    "claims": {
+      "subject": "42",
+      "email": "mona@acme.dev",
+      "name": "Mona Octocat",
+      "username": "octocat",
+      "given_name": "",
+      "family_name": "",
+      "roles": [],
+      "groups": [
+        "acme/platform"
+      ],
+      "email_verified": true
+    }
+  },
+  {
+    "name": "any one of several allowed orgs, case-insensitive",
+    "allowed_orgs": [
+      "Other",
+      "ACME"
+    ],
+    "responses": {
+      "/api/v3/user": {
+        "status": 200,
+        "body": {
+          "id": 42,
+          "login": "octocat",
+          "name": "Mona Octocat"
+        }
+      },
+      "/api/v3/user/emails": {
+        "status": 200,
+        "body": [
+          {
+            "email": "old@example.com",
+            "primary": false,
+            "verified": true
+          },
+          {
+            "email": "mona@acme.dev",
+            "primary": true,
+            "verified": true
+          }
+        ]
+      },
+      "/api/v3/user/orgs": {
+        "status": 200,
+        "body": [
+          {
+            "login": "acme"
+          }
+        ]
+      },
+      "/api/v3/user/teams": {
+        "status": 200,
+        "body": [
+          {
+            "slug": "platform",
+            "organization": {
+              "login": "acme"
+            }
+          }
+        ]
+      }
+    },
+    "claims": {
+      "subject": "42",
+      "email": "mona@acme.dev",
+      "name": "Mona Octocat",
+      "username": "octocat",
+      "given_name": "",
+      "family_name": "",
+      "roles": [],
+      "groups": [
+        "acme",
+        "acme/platform"
+      ],
+      "email_verified": true
+    }
+  },
+  {
+    "name": "no verified primary email",
+    "allowed_orgs": null,
+    "responses": {
+      "/api/v3/user": {
+        "status": 200,
+        "body": {
+          "id": 42,
+          "login": "octocat",
+          "name": "Mona Octocat"
+        }
+      },
+      "/api/v3/user/emails": {
+        "status": 200,
+        "body": [
+          {
+            "email": "mona@acme.dev",
+            "primary": true,
+            "verified": false
+          }
+        ]
+      },
+      "/api/v3/user/orgs": {
+        "status": 200,
+        "body": [
+          {
+            "login": "acme"
+          }
+        ]
+      },
+      "/api/v3/user/teams": {
+        "status": 200,
+        "body": [
+          {
+            "slug": "platform",
+            "organization": {
+              "login": "acme"
+            }
+          }
+        ]
+      }
+    },
+    "error": "your GitHub account has no verified primary email"
+  },
+  {
+    "name": "orgs endpoint fails, teams still read",
+    "allowed_orgs": null,
+    "responses": {
+      "/api/v3/user": {
+        "status": 200,
+        "body": {
+          "id": 42,
+          "login": "octocat",
+          "name": "Mona Octocat"
+        }
+      },
+      "/api/v3/user/emails": {
+        "status": 200,
+        "body": [
+          {
+            "email": "old@example.com",
+            "primary": false,
+            "verified": true
+          },
+          {
+            "email": "mona@acme.dev",
+            "primary": true,
+            "verified": true
+          }
+        ]
+      },
+      "/api/v3/user/orgs": {
+        "status": 500,
+        "body": {}
+      },
+      "/api/v3/user/teams": {
+        "status": 200,
+        "body": [
+          {
+            "slug": "platform",
+            "organization": {
+              "login": "acme"
+            }
+          }
+        ]
+      }
+    },
+    "claims": {
+      "subject": "42",
+      "email": "mona@acme.dev",
+      "name": "Mona Octocat",
+      "username": "octocat",
+      "given_name": "",
+      "family_name": "",
+      "roles": [],
+      "groups": [
+        "acme/platform"
+      ],
+      "email_verified": true
+    }
+  },
+  {
+    "name": "null name is empty",
+    "allowed_orgs": null,
+    "responses": {
+      "/api/v3/user": {
+        "status": 200,
+        "body": {
+          "id": 42,
+          "login": "octocat",
+          "name": null
+        }
+      },
+      "/api/v3/user/emails": {
+        "status": 200,
+        "body": [
+          {
+            "email": "old@example.com",
+            "primary": false,
+            "verified": true
+          },
+          {
+            "email": "mona@acme.dev",
+            "primary": true,
+            "verified": true
+          }
+        ]
+      },
+      "/api/v3/user/orgs": {
+        "status": 200,
+        "body": [
+          {
+            "login": "acme"
+          }
+        ]
+      },
+      "/api/v3/user/teams": {
+        "status": 200,
+        "body": [
+          {
+            "slug": "platform",
+            "organization": {
+              "login": "acme"
+            }
+          }
+        ]
+      }
+    },
+    "claims": {
+      "subject": "42",
+      "email": "mona@acme.dev",
+      "name": "",
+      "username": "octocat",
+      "given_name": "",
+      "family_name": "",
+      "roles": [],
+      "groups": [
+        "acme",
+        "acme/platform"
+      ],
+      "email_verified": true
+    }
+  },
+  {
+    "name": "profile refused",
+    "allowed_orgs": null,
+    "responses": {
+      "/api/v3/user": {
+        "status": 401,
+        "body": {}
+      },
+      "/api/v3/user/emails": {
+        "status": 200,
+        "body": [
+          {
+            "email": "old@example.com",
+            "primary": false,
+            "verified": true
+          },
+          {
+            "email": "mona@acme.dev",
+            "primary": true,
+            "verified": true
+          }
+        ]
+      },
+      "/api/v3/user/orgs": {
+        "status": 200,
+        "body": [
+          {
+            "login": "acme"
+          }
+        ]
+      },
+      "/api/v3/user/teams": {
+        "status": 200,
+        "body": [
+          {
+            "slug": "platform",
+            "organization": {
+              "login": "acme"
+            }
+          }
+        ]
+      }
+    },
+    "error": "GitHub /user: 401 Unauthorized"
+  },
+  {
+    "name": "emails refused",
+    "allowed_orgs": null,
+    "responses": {
+      "/api/v3/user": {
+        "status": 200,
+        "body": {
+          "id": 42,
+          "login": "octocat",
+          "name": "Mona Octocat"
+        }
+      },
+      "/api/v3/user/emails": {
+        "status": 403,
+        "body": {}
+      },
+      "/api/v3/user/orgs": {
+        "status": 200,
+        "body": [
+          {
+            "login": "acme"
+          }
+        ]
+      },
+      "/api/v3/user/teams": {
+        "status": 200,
+        "body": [
+          {
+            "slug": "platform",
+            "organization": {
+              "login": "acme"
+            }
+          }
+        ]
+      }
+    },
+    "error": "GitHub /user/emails: 403 Forbidden"
+  }
+]

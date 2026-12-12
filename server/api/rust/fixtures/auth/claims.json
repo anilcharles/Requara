@@ -1,0 +1,87 @@
+{
+  "claim_strings": [
+    {
+      "name": "lists, strings and nested paths",
+      "claims": {
+        "groups": [
+          "/engineering/requara-admin",
+          "payments"
+        ],
+        "realm_access": {
+          "roles": [
+            "offline_access",
+            "api-designer"
+          ]
+        },
+        "roles": "api-designer"
+      },
+      "paths": [
+        "roles",
+        "realm_access.roles",
+        "missing.path"
+      ],
+      "want": [
+        "api-designer",
+        "offline_access"
+      ]
+    },
+    {
+      "name": "missing claim is empty",
+      "claims": {},
+      "paths": [
+        "groups"
+      ],
+      "want": []
+    }
+  ],
+  "matches": [
+    {
+      "name": "group path matches its last segment",
+      "values": [
+        "/engineering/requara-admin"
+      ],
+      "wanted": [
+        "requara-admin"
+      ],
+      "want": true
+    },
+    {
+      "name": "case-insensitive",
+      "values": [
+        "Requara-Admin"
+      ],
+      "wanted": [
+        "requara-admin"
+      ],
+      "want": true
+    },
+    {
+      "name": "group object id",
+      "values": [
+        "7f3c2e9a-group-object-id"
+      ],
+      "wanted": [
+        "7f3c2e9a-group-object-id"
+      ],
+      "want": true
+    },
+    {
+      "name": "no match",
+      "values": [
+        "payments"
+      ],
+      "wanted": [
+        "requara-admin"
+      ],
+      "want": false
+    },
+    {
+      "name": "no values",
+      "values": null,
+      "wanted": [
+        "requara-admin"
+      ],
+      "want": false
+    }
+  ]
+}

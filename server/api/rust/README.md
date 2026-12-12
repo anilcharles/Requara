@@ -36,6 +36,8 @@ a 404 until its phase lands. The Go server is unchanged and still serves everyth
 | Path | What |
 |---|---|
 | `src/config.rs` | Settings from the environment (the Go names and defaults) |
+| `src/config_providers.rs` | Sign-in providers and their settings (internal/config/providers.go, product.go) |
+| `src/auth/` | Claims, GitHub and OpenID Connect sign-in as libraries (internal/auth); no routes yet |
 | `src/bao.rs` | OpenBao: AppRole login, KV v2 read, credential lookup as in `baocreds.go` |
 | `src/migrate.rs` | goose-compatible migration runner |
 | `src/backup.rs` | Backup before an older schema is migrated |

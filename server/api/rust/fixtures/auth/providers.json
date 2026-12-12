@@ -1,0 +1,1928 @@
+[
+  {
+    "name": "presets and generic",
+    "env": {
+      "REQUARA_AUTH_COMPANY_SSO_CLIENT_ID": "c",
+      "REQUARA_AUTH_COMPANY_SSO_GROUPS_CLAIM": "groups,teams",
+      "REQUARA_AUTH_COMPANY_SSO_ISSUER": "https://acme.okta.com/oauth2/default/",
+      "REQUARA_AUTH_COMPANY_SSO_NAME": "Acme SSO",
+      "REQUARA_AUTH_GITHUB_ALLOWED_ORGS": "acme",
+      "REQUARA_AUTH_GITHUB_CLIENT_ID": "gh",
+      "REQUARA_AUTH_GOOGLE_CLIENT_ID": "g",
+      "REQUARA_AUTH_MICROSOFT_CLIENT_ID": "ms",
+      "REQUARA_AUTH_PROVIDERS": "google, github,microsoft,company-sso"
+    },
+    "secrets": {
+      "google_client_secret": "from-openbao"
+    },
+    "legacy": null,
+    "providers": [
+      {
+        "id": "google",
+        "type": "oidc",
+        "name": "Google",
+        "client_id": "g",
+        "client_secret": "from-openbao",
+        "scopes": [
+          "openid",
+          "profile",
+          "email"
+        ],
+        "issuer": "https://accounts.google.com",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [
+          "roles",
+          "realm_access.roles"
+        ],
+        "groups_claims": [
+          "groups"
+        ],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "https://myaccount.google.com",
+        "product": {
+          "id": "google",
+          "name": "Google"
+        },
+        "trust_email": false,
+        "saml_metadata_url": "",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [],
+        "saml_name_attrs": [],
+        "saml_groups_attrs": []
+      },
+      {
+        "id": "github",
+        "type": "github",
+        "name": "GitHub",
+        "client_id": "gh",
+        "client_secret": "",
+        "scopes": [
+          "read:user",
+          "user:email",
+          "read:org"
+        ],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "https://github.com",
+        "github_api": "https://api.github.com",
+        "allowed_orgs": [
+          "acme"
+        ],
+        "account_url": "",
+        "product": {
+          "id": "github",
+          "name": "GitHub"
+        },
+        "trust_email": true,
+        "saml_metadata_url": "",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [],
+        "saml_name_attrs": [],
+        "saml_groups_attrs": []
+      },
+      {
+        "id": "microsoft",
+        "type": "oidc",
+        "name": "Microsoft",
+        "client_id": "ms",
+        "client_secret": "",
+        "scopes": [
+          "openid",
+          "profile",
+          "email"
+        ],
+        "issuer": "https://login.microsoftonline.com/organizations/v2.0",
+        "discovery_url": "",
+        "skip_issuer_check": true,
+        "roles_claims": [
+          "roles",
+          "realm_access.roles"
+        ],
+        "groups_claims": [
+          "groups"
+        ],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "https://myaccount.microsoft.com",
+        "product": {
+          "id": "microsoft",
+          "name": "Microsoft"
+        },
+        "trust_email": false,
+        "saml_metadata_url": "",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [],
+        "saml_name_attrs": [],
+        "saml_groups_attrs": []
+      },
+      {
+        "id": "company-sso",
+        "type": "oidc",
+        "name": "Acme SSO",
+        "client_id": "c",
+        "client_secret": "",
+        "scopes": [
+          "openid",
+          "profile",
+          "email"
+        ],
+        "issuer": "https://acme.okta.com/oauth2/default",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [
+          "roles",
+          "realm_access.roles"
+        ],
+        "groups_claims": [
+          "groups",
+          "teams"
+        ],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "okta",
+          "name": "Okta"
+        },
+        "trust_email": false,
+        "saml_metadata_url": "",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [],
+        "saml_name_attrs": [],
+        "saml_groups_attrs": []
+      }
+    ]
+  },
+  {
+    "name": "github enterprise and single-tenant microsoft",
+    "env": {
+      "REQUARA_AUTH_GITHUB_CLIENT_ID": "gh",
+      "REQUARA_AUTH_GITHUB_URL": "https://github.acme.com/",
+      "REQUARA_AUTH_MICROSOFT_CLIENT_ID": "ms",
+      "REQUARA_AUTH_MICROSOFT_TENANT": "7f3c2e9a-0000-4000-8000-000000000000",
+      "REQUARA_AUTH_PROVIDERS": "github,microsoft"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "github",
+        "type": "github",
+        "name": "GitHub",
+        "client_id": "gh",
+        "client_secret": "",
+        "scopes": [
+          "read:user",
+          "user:email",
+          "read:org"
+        ],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "https://github.acme.com",
+        "github_api": "https://github.acme.com/api/v3",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "github",
+          "name": "GitHub Enterprise"
+        },
+        "trust_email": true,
+        "saml_metadata_url": "",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [],
+        "saml_name_attrs": [],
+        "saml_groups_attrs": []
+      },
+      {
+        "id": "microsoft",
+        "type": "oidc",
+        "name": "Microsoft",
+        "client_id": "ms",
+        "client_secret": "",
+        "scopes": [
+          "openid",
+          "profile",
+          "email"
+        ],
+        "issuer": "https://login.microsoftonline.com/7f3c2e9a-0000-4000-8000-000000000000/v2.0",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [
+          "roles",
+          "realm_access.roles"
+        ],
+        "groups_claims": [
+          "groups"
+        ],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "https://myaccount.microsoft.com",
+        "product": {
+          "id": "microsoft",
+          "name": "Microsoft"
+        },
+        "trust_email": true,
+        "saml_metadata_url": "",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [],
+        "saml_name_attrs": [],
+        "saml_groups_attrs": []
+      }
+    ]
+  },
+  {
+    "name": "legacy single provider",
+    "env": {
+      "REQUARA_OIDC_PROVIDER_NAME": "Acme SSO"
+    },
+    "secrets": null,
+    "legacy": {
+      "client_id": "requara-web",
+      "client_secret": "s",
+      "issuer": "http://localhost:8081/realms/acme"
+    },
+    "providers": [
+      {
+        "id": "sso",
+        "type": "oidc",
+        "name": "Acme SSO",
+        "client_id": "requara-web",
+        "client_secret": "s",
+        "scopes": [
+          "openid",
+          "profile",
+          "email"
+        ],
+        "issuer": "http://localhost:8081/realms/acme",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [
+          "roles",
+          "realm_access.roles"
+        ],
+        "groups_claims": [
+          "groups"
+        ],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": false,
+        "saml_metadata_url": "",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [],
+        "saml_name_attrs": [],
+        "saml_groups_attrs": []
+      }
+    ]
+  },
+  {
+    "name": "error: nothing",
+    "env": {},
+    "secrets": null,
+    "legacy": null,
+    "error": "no sign-in providers: set REQUARA_AUTH_PROVIDERS (e.g. google,github) and their REQUARA_AUTH_\u003cID\u003e_* settings"
+  },
+  {
+    "name": "error: no client id",
+    "env": {
+      "REQUARA_AUTH_PROVIDERS": "google"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_GOOGLE_CLIENT_ID is required"
+  },
+  {
+    "name": "error: oidc no issuer",
+    "env": {
+      "REQUARA_AUTH_OKTA_CLIENT_ID": "x",
+      "REQUARA_AUTH_PROVIDERS": "okta"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_OKTA_ISSUER is required for the \"okta\" provider"
+  },
+  {
+    "name": "error: bad type",
+    "env": {
+      "REQUARA_AUTH_PROVIDERS": "x",
+      "REQUARA_AUTH_X_CLIENT_ID": "x",
+      "REQUARA_AUTH_X_TYPE": "saml"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_X_METADATA_URL (or REQUARA_AUTH_X_METADATA_FILE, or REQUARA_AUTH_X_SSO_URL and REQUARA_AUTH_X_IDP_CERT) is required for the SAML provider \"x\""
+  },
+  {
+    "name": "product names",
+    "env": {
+      "REQUARA_AUTH_COMPANY_CLIENT_ID": "requara-web",
+      "REQUARA_AUTH_COMPANY_ISSUER": "http://localhost:8081/realms/acme",
+      "REQUARA_AUTH_CORP_METADATA_URL": "http://idp:8080/realms/acme/protocol/saml/descriptor",
+      "REQUARA_AUTH_CORP_TYPE": "saml",
+      "REQUARA_AUTH_CUSTOM_CLIENT_ID": "x",
+      "REQUARA_AUTH_CUSTOM_ISSUER": "https://id.internal.example/",
+      "REQUARA_AUTH_OKTA_CLIENT_ID": "x",
+      "REQUARA_AUTH_OKTA_ISSUER": "https://acme.okta.com/oauth2/default",
+      "REQUARA_AUTH_OKTA_NAME": "Acme SSO",
+      "REQUARA_AUTH_PROVIDERS": "company,corp,okta,custom"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "company",
+        "type": "oidc",
+        "name": "Keycloak",
+        "client_id": "requara-web",
+        "client_secret": "",
+        "scopes": [
+          "openid",
+          "profile",
+          "email"
+        ],
+        "issuer": "http://localhost:8081/realms/acme",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [
+          "roles",
+          "realm_access.roles"
+        ],
+        "groups_claims": [
+          "groups"
+        ],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "keycloak",
+          "name": "Keycloak"
+        },
+        "trust_email": false,
+        "saml_metadata_url": "",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [],
+        "saml_name_attrs": [],
+        "saml_groups_attrs": []
+      },
+      {
+        "id": "corp",
+        "type": "saml",
+        "name": "Keycloak (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "keycloak",
+          "name": "Keycloak"
+        },
+        "trust_email": true,
+        "saml_metadata_url": "http://idp:8080/realms/acme/protocol/saml/descriptor",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      },
+      {
+        "id": "okta",
+        "type": "oidc",
+        "name": "Acme SSO",
+        "client_id": "x",
+        "client_secret": "",
+        "scopes": [
+          "openid",
+          "profile",
+          "email"
+        ],
+        "issuer": "https://acme.okta.com/oauth2/default",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [
+          "roles",
+          "realm_access.roles"
+        ],
+        "groups_claims": [
+          "groups"
+        ],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "okta",
+          "name": "Okta"
+        },
+        "trust_email": false,
+        "saml_metadata_url": "",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [],
+        "saml_name_attrs": [],
+        "saml_groups_attrs": []
+      },
+      {
+        "id": "custom",
+        "type": "oidc",
+        "name": "Custom",
+        "client_id": "x",
+        "client_secret": "",
+        "scopes": [
+          "openid",
+          "profile",
+          "email"
+        ],
+        "issuer": "https://id.internal.example",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [
+          "roles",
+          "realm_access.roles"
+        ],
+        "groups_claims": [
+          "groups"
+        ],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": false,
+        "saml_metadata_url": "",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [],
+        "saml_name_attrs": [],
+        "saml_groups_attrs": []
+      }
+    ]
+  },
+  {
+    "name": "error: email needs no client id, saml needs metadata",
+    "env": {
+      "REQUARA_AUTH_CORP_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "email,corp"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_CORP_METADATA_URL (or REQUARA_AUTH_CORP_METADATA_FILE, or REQUARA_AUTH_CORP_SSO_URL and REQUARA_AUTH_CORP_IDP_CERT) is required for the SAML provider \"corp\""
+  },
+  {
+    "name": "error: sp cert without key",
+    "env": {
+      "REQUARA_AUTH_CORP_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_CORP_SP_CERT_FILE": "/x.pem",
+      "REQUARA_AUTH_CORP_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "corp"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "set both REQUARA_AUTH_CORP_SP_CERT_FILE and REQUARA_AUTH_CORP_SP_KEY_FILE, or neither"
+  },
+  {
+    "name": "error: unknown type",
+    "env": {
+      "REQUARA_AUTH_PROVIDERS": "x",
+      "REQUARA_AUTH_X_TYPE": "ldap"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_X_TYPE: unknown type \"ldap\" (use oidc, github, saml or email)"
+  },
+  {
+    "name": "error: duplicate prefix",
+    "env": {
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_MY_IDP_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_MY_IDP_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "my-idp,google,my_idp"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"my-idp\" and \"my_idp\" both read their settings from REQUARA_AUTH_MY_IDP_*; rename one of them"
+  },
+  {
+    "name": "corp twice",
+    "env": {
+      "REQUARA_AUTH_CORP_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_CORP_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "corp,CORP"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "corp",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id google",
+    "env": {
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "google",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id github",
+    "env": {
+      "REQUARA_AUTH_GITHUB_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GITHUB_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "github"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "github",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id microsoft",
+    "env": {
+      "REQUARA_AUTH_MICROSOFT_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_MICROSOFT_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "microsoft"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "microsoft",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id gitlab",
+    "env": {
+      "REQUARA_AUTH_GITLAB_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GITLAB_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "gitlab"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "gitlab",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id keycloak",
+    "env": {
+      "REQUARA_AUTH_KEYCLOAK_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_KEYCLOAK_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "keycloak"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "keycloak",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id email",
+    "env": {
+      "REQUARA_AUTH_EMAIL_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_EMAIL_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "email"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "email",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id sso",
+    "env": {
+      "REQUARA_AUTH_PROVIDERS": "sso",
+      "REQUARA_AUTH_SSO_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_SSO_TYPE": "saml"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "sso",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id corp",
+    "env": {
+      "REQUARA_AUTH_CORP_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_CORP_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "corp"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "corp",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id company-sso",
+    "env": {
+      "REQUARA_AUTH_COMPANY_SSO_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_COMPANY_SSO_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "company-sso"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "company-sso",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id my_idp",
+    "env": {
+      "REQUARA_AUTH_MY_IDP_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_MY_IDP_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "my_idp"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "my_idp",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id okta2",
+    "env": {
+      "REQUARA_AUTH_OKTA2_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_OKTA2_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "okta2"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "okta2",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id 2fa",
+    "env": {
+      "REQUARA_AUTH_2FA_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_2FA_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "2fa"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "2fa",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id a",
+    "env": {
+      "REQUARA_AUTH_A_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "a"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "a",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id Okta",
+    "env": {
+      "REQUARA_AUTH_OKTA_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_OKTA_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "Okta"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "okta",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id COMPANY-SSO",
+    "env": {
+      "REQUARA_AUTH_COMPANY_SSO_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_COMPANY_SSO_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "COMPANY-SSO"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "company-sso",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "id aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "env": {
+      "REQUARA_AUTH_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "secrets": null,
+    "legacy": null,
+    "providers": [
+      {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "type": "saml",
+        "name": "SSO (SAML)",
+        "client_id": "",
+        "client_secret": "",
+        "scopes": [],
+        "issuer": "",
+        "discovery_url": "",
+        "skip_issuer_check": false,
+        "roles_claims": [],
+        "groups_claims": [],
+        "github_url": "",
+        "github_api": "",
+        "allowed_orgs": [],
+        "account_url": "",
+        "product": {
+          "id": "",
+          "name": ""
+        },
+        "trust_email": true,
+        "saml_metadata_url": "https://idp.example.com/metadata",
+        "saml_metadata_file": "",
+        "saml_sso_url": "",
+        "saml_idp_entity_id": "",
+        "saml_idp_cert": "",
+        "saml_entity_id": "",
+        "saml_sp_cert_file": "",
+        "saml_sp_key_file": "",
+        "saml_email_attrs": [
+          "email",
+          "mail",
+          "emailAddress",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+          "urn:oid:0.9.2342.19200300.100.1.3"
+        ],
+        "saml_name_attrs": [
+          "displayName",
+          "name",
+          "http://schemas.microsoft.com/identity/claims/displayname",
+          "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name",
+          "urn:oid:2.16.840.1.113730.3.1.241"
+        ],
+        "saml_groups_attrs": [
+          "groups",
+          "memberOf",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/groups",
+          "http://schemas.microsoft.com/ws/2008/06/identity/claims/role"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "bad id my\u0026idp",
+    "env": {
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_MY\u0026IDP_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_MY\u0026IDP_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,my\u0026idp"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"my\u0026idp\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a/b",
+    "env": {
+      "REQUARA_AUTH_A/B_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A/B_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a/b"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a/b\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id x?y",
+    "env": {
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,x?y",
+      "REQUARA_AUTH_X?Y_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_X?Y_TYPE": "saml"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"x?y\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a%20b",
+    "env": {
+      "REQUARA_AUTH_A%20B_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A%20B_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a%20b"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a%20b\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a#b",
+    "env": {
+      "REQUARA_AUTH_A#B_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A#B_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a#b"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a#b\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a.b",
+    "env": {
+      "REQUARA_AUTH_A.B_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A.B_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a.b"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a.b\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a:b",
+    "env": {
+      "REQUARA_AUTH_A:B_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A:B_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a:b"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a:b\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a=b",
+    "env": {
+      "REQUARA_AUTH_A=B_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A=B_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a=b"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a=b\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a+b",
+    "env": {
+      "REQUARA_AUTH_A+B_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A+B_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a+b"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a+b\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a\\b",
+    "env": {
+      "REQUARA_AUTH_A\\B_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A\\B_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a\\b"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a\\\\b\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a\"b",
+    "env": {
+      "REQUARA_AUTH_A\"B_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A\"B_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a\"b"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a\\\"b\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a'b",
+    "env": {
+      "REQUARA_AUTH_A'B_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A'B_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a'b"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a'b\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a$b",
+    "env": {
+      "REQUARA_AUTH_A$B_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A$B_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a$b"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a$b\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a\tb",
+    "env": {
+      "REQUARA_AUTH_A\tB_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A\tB_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a\tb"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a\\tb\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id a\nb",
+    "env": {
+      "REQUARA_AUTH_A\nB_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_A\nB_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,a\nb"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"a\\nb\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id -corp",
+    "env": {
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,-corp",
+      "REQUARA_AUTH__CORP_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH__CORP_TYPE": "saml"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"-corp\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id _corp",
+    "env": {
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,_corp",
+      "REQUARA_AUTH__CORP_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH__CORP_TYPE": "saml"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"_corp\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id idé",
+    "env": {
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_IDÉ_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_IDÉ_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,idé"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"idé\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id окта",
+    "env": {
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,окта",
+      "REQUARA_AUTH_ОКТА_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_ОКТА_TYPE": "saml"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"окта\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  },
+  {
+    "name": "bad id aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "env": {
+      "REQUARA_AUTH_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA_TYPE": "saml",
+      "REQUARA_AUTH_GOOGLE_METADATA_URL": "https://idp.example.com/metadata",
+      "REQUARA_AUTH_GOOGLE_TYPE": "saml",
+      "REQUARA_AUTH_PROVIDERS": "google,aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "secrets": null,
+    "legacy": null,
+    "error": "REQUARA_AUTH_PROVIDERS: \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\" is not a valid provider id (use lower-case letters, digits, - and _, starting with a letter or digit, at most 40 characters)"
+  }
+]
