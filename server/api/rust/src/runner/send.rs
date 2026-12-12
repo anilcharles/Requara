@@ -10,11 +10,11 @@ use super::sse::SseEvent;
 use super::timings::Phase;
 use crate::sandbox::types::TestResult;
 
-/// Go's Result: what a send answers. Cookies, the jar's real values and the
+/// Go's Result: what a send answers. Named SendResult so it never shadows std's Result. Cookies, the jar's real values and the
 /// variable changes come in the send slice.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Result {
+pub struct SendResult {
     pub status: i64,
     pub status_text: String,
     pub duration_ms: i64,
@@ -39,10 +39,10 @@ pub struct Result {
     pub stream_ended: String,
 }
 
-impl Result {
+impl SendResult {
     /// The answer before anything was sent: the method upper-cased, and every list empty.
     pub fn new(method: &str) -> Self {
-        Result {
+        SendResult {
             status: 0,
             status_text: String::new(),
             duration_ms: 0,
@@ -71,7 +71,7 @@ mod tests {
 
     #[test]
     fn new_result_has_empty_lists_not_null() {
-        let r = Result::new("get");
+        let r = SendResult::new("get");
         let v = serde_json::to_value(&r).expect("serializes");
         assert_eq!(v["method"], "GET");
         for key in ["requestHeaders", "headers", "timeline", "tests", "logs"] {
@@ -96,5 +96,22 @@ mod tests {
             v,
             serde_json::json!({"name": "DNS", "startMs": 1.5, "ms": 2.0})
         );
+    }
+
+    #[test]
+    fn events_use_go_at_ms_key() {
+        let mut r = SendResult::new("get");
+        r.events.push(SseEvent {
+            id: String::new(),
+            event: "tick".into(),
+            data: "1".into(),
+            retry: 0,
+            at_ms: 2.5,
+        });
+        let v = serde_json::to_value(&r).expect("serializes");
+        assert_eq!(v["events"][0]["atMs"], 2.5);
+        assert_eq!(v["events"][0]["event"], "tick");
+        assert!(v["events"][0].get("at_ms").is_none());
+        assert!(v["events"][0].get("id").is_none());
     }
 }
