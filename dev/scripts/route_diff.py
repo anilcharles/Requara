@@ -57,13 +57,14 @@ def body_key(body):
         return {"binary-sha256": hashlib.sha256(body).hexdigest(), "length": len(body)}
 
 
-def send(base, method, path, timeout=15):
+def send(base, method, path, timeout=15, extra=None):
     """One request. Returns status, the kept headers, the Set-Cookie names and the normalised body."""
     u = urlsplit(base)
     conn_class = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
     conn = conn_class(u.hostname, u.port, timeout=timeout)
     try:
-        conn.request(method, path, headers={"Accept": "application/json"})
+        headers = {"Accept": "application/json", **(extra or {})}
+        conn.request(method, path, headers=headers)
         resp = conn.getresponse()
         body = resp.read() if method != "HEAD" else b""
         headers = {k.lower(): v for k, v in resp.getheaders()}
@@ -130,11 +131,11 @@ def main(argv=None):
         print(f"claims not in the route list: {unknown}", file=sys.stderr)
         return 2
 
-    def check(label, method, path):
+    def check(label, method, path, extra=None):
         """Compares one request on both servers; returns True when they match."""
         try:
-            go = send(args.go, method, path)
-            rust = send(args.rust, method, path)
+            go = send(args.go, method, path, extra=extra)
+            rust = send(args.rust, method, path, extra=extra)
         except (OSError, http.client.HTTPException) as e:
             print(f"diff    {label}  (connection: {e})")
             return False
@@ -170,11 +171,16 @@ def main(argv=None):
         return 2
     web = {"match": 0, "diff": 0}
     for method, path in static:
-        if check(f"{method:<6} {path}", method, path):
-            web["match"] += 1
-        else:
-            failed += 1
-            web["diff"] += 1
+        # The core module ships precompressed: a client that takes gzip gets the .gz copy, so check both.
+        variants = [(f"{method:<6} {path}", None)]
+        if method == "GET" and path.startswith("/core/"):
+            variants.append((f"{method:<6} {path} (gzip)", {"Accept-Encoding": "gzip"}))
+        for label, extra in variants:
+            if check(label, method, path, extra):
+                web["match"] += 1
+            else:
+                failed += 1
+                web["diff"] += 1
     print(f"{web['match']} match, {web['diff']} diff")
     return 1 if failed else 0
 

@@ -173,6 +173,8 @@ def main(argv=None):
     srv.claimed = load_routes(args.claims)
     srv.routes = load_routes(args.routes)
     srv.static = load_static(args.static)
+    if srv.static:
+        print("web UI: GET and HEAD paths go to rust; start rust with REQUARA_STATIC_DIR set, or they 404", file=sys.stderr, flush=True)
     unknown = sorted(srv.claimed - srv.routes)
     if unknown:
         print(f"claims not in the route list: {unknown}", file=sys.stderr)
