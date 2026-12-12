@@ -1701,7 +1701,7 @@ impl RequaraApp {
                         .child(head())
                         .child(
                             div()
-                                .py_10()
+                                .py_8()
                                 .text_center()
                                 .text_sm()
                                 .text_color(muted)
@@ -3401,7 +3401,7 @@ impl RequaraApp {
 
         let cards: AnyElement = match mocks_data {
             Load::Ready(m) if m.is_empty() => v_flex()
-                .py_10()
+                .py_8()
                 .items_center()
                 .text_sm()
                 .text_color(muted)
