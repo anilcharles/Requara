@@ -1,0 +1,62 @@
+swagger: "2.0"
+info: {title: Uploads, version: "1.0"}
+host: api.example.com
+basePath: /v1
+schemes: [https]
+consumes: [multipart/form-data]
+produces: [application/json]
+paths:
+  /upload:
+    post:
+      operationId: upload
+      parameters:
+        - name: file
+          in: formData
+          type: file
+          required: true
+          description: The file to upload
+        - name: tags
+          in: formData
+          type: array
+          items: {type: string}
+          collectionFormat: multi
+        - name: note
+          in: formData
+          type: string
+      responses:
+        "200":
+          description: ok
+          headers:
+            X-Rate-Limit:
+              type: integer
+              format: int32
+              description: calls left
+          x-examples:
+            application/json: {id: 1}
+  /search:
+    get:
+      parameters:
+        - name: ids
+          in: query
+          type: array
+          items: {type: string}
+          collectionFormat: multi
+        - name: codes
+          in: query
+          type: array
+          items: {type: integer}
+          collectionFormat: csv
+        - name: words
+          in: query
+          type: array
+          items: {type: string}
+          collectionFormat: ssv
+        - name: parts
+          in: query
+          type: array
+          items: {type: string}
+          collectionFormat: pipes
+      responses:
+        "200":
+          description: ok
+          schema: {type: string}

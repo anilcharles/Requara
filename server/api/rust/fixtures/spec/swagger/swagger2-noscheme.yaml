@@ -1,0 +1,26 @@
+swagger: "2.0"
+info: {title: Old, version: "1.0"}
+host: api.example.com
+paths:
+  /pets/{id}:
+    parameters:
+      - {name: id, in: path, type: integer, description: Pet}
+    delete:
+      tags: [Pets]
+      operationId: deletePet
+      consumes: [application/json]
+      parameters:
+        - {name: body, in: body, required: true, schema: {$ref: '#/definitions/Pet'}}
+        - {name: tag, in: query, type: string, enum: [a, b]}
+      responses:
+        "204": {description: gone}
+        "404":
+          description: missing
+          schema: {$ref: '#/definitions/Pet'}
+definitions:
+  Pet:
+    type: object
+    required: [name]
+    properties:
+      name: {type: string, example: rex}
+      age: {type: integer, format: int32}
