@@ -3592,7 +3592,7 @@ impl RequaraApp {
             other => status(other, "Loading mock servers…", muted, t.danger).into_any_element(),
         };
 
-        // Signed out there is no feed, so the tag reads Reconnecting (#922).
+        // Signed out there is no feed, so no live state (#922).
         let live = signed_in && p.mock_live;
         let calls: AnyElement = match calls_data {
             Load::Ready(c) if c.is_empty() => div()
@@ -3692,10 +3692,13 @@ impl RequaraApp {
                             .border_b_1()
                             .border_color(border)
                             .child(div().font_weight(FontWeight::SEMIBOLD).child("Recent mock calls"))
-                            .child(if live {
-                                tag("Live", rgb(tok().ok).into())
+                            // Signed out no feed runs, so there is no tag (planner, #922).
+                            .child(if !signed_in {
+                                div().into_any_element()
+                            } else if live {
+                                tag("Live", rgb(tok().ok).into()).into_any_element()
                             } else {
-                                tag_plain("Reconnecting", &pl)
+                                tag_plain("Reconnecting", &pl).into_any_element()
                             }),
                     )
                     .child(calls),
