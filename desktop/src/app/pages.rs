@@ -1675,6 +1675,8 @@ impl RequaraApp {
                             .cloned()
                             .unwrap_or_else(|| cx.focus_handle().tab_stop(true));
                         let open_focus = row_focus.clone();
+                        let key_item = item.clone();
+                        let key_focus = row_focus.clone();
                         let open = p
                             .history_open
                             .as_ref()
@@ -1777,7 +1779,17 @@ impl RequaraApp {
                                     )
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.open_history(&item, open_focus.clone(), cx)
-                                    })),
+                                    }))
+                                    // A row is a Tab stop, so Enter and Space open it too.
+                                    .on_key_down(cx.listener(
+                                        move |this, e: &KeyDownEvent, _, cx| {
+                                            if matches!(e.keystroke.key.as_str(), "enter" | "space")
+                                            {
+                                                cx.stop_propagation();
+                                                this.open_history(&key_item, key_focus.clone(), cx);
+                                            }
+                                        },
+                                    )),
                                 &row_focus,
                             )
                             .into_any_element(),
@@ -3738,6 +3750,31 @@ mod tests {
         frame(&mut cx);
         assert!(focused("b", &mut cx), "closing returns the focus to row b");
         assert!(!focused("a", &mut cx));
+
+        // Enter on a focused row opens it, as a click does.
+        app.update(&mut cx, |app, cx| app.close_history(cx));
+        frame(&mut cx);
+        let row_b = app.read_with(&cx, |app, _| app.pages.history_rows["b"].clone());
+        cx.update(|window, cx| window.focus(&row_b, cx));
+        frame(&mut cx);
+        let stroke = gpui::Keystroke::parse("enter").unwrap();
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: stroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui::KeyUpEvent { keystroke: stroke });
+        frame(&mut cx);
+        assert!(
+            app.read_with(&cx, |app, _| app
+                .pages
+                .history_open
+                .as_ref()
+                .is_some_and(|o| o.0 == "b")),
+            "Enter on row b opens it"
+        );
+        app.update(&mut cx, |app, cx| app.close_history(cx));
+        frame(&mut cx);
 
         // Escape on the panel closes it and returns the focus to the row, as the close button does.
         let row_a = app.read_with(&cx, |app, _| app.pages.history_rows["a"].clone());
