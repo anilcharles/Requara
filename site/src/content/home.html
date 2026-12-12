@@ -43,15 +43,15 @@
 
 <section class="band"><div class="w">
  <div class="sec-h"><div><h2>See every request you send</h2></div><p class="lead">The Console logs each request with its headers, body and timing, next to your script's <code>console.log</code> output and any errors. Filter to what you need; open it with ⌘⌥C or Ctrl Alt C.</p></div>
- <div class="con" role="region" aria-label="Console example">
-  <div class="hd"><b>Console</b><button class="f" aria-pressed="true">All</button><button class="f" aria-pressed="false">Network</button><button class="f" aria-pressed="false">Logs</button><button class="f" aria-pressed="false">Errors</button><span class="sp"></span><kbd>⌘⌥C</kbd><button class="f">Clear</button></div>
+ <div class="con" role="img" aria-label="Console example: a log of requests, script output and a failed test, with the timing of the selected request">
+  <div class="hd"><b>Console</b><span class="f on">All</span><span class="f">Network</span><span class="f">Logs</span><span class="f">Errors</span><span class="sp"></span><kbd>⌘⌥C</kbd><span class="f">Clear</span></div>
   <div class="bd">
-   <ul role="listbox" aria-label="Logged requests">
-    <li tabindex="0" role="option" aria-selected="false"><span class="t">10:42:07</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users?limit=20</span><span class="ok">200</span><span class="r">84 ms</span></li>
-    <li class="log" tabindex="0" role="option" aria-selected="false"><span class="t">10:42:07</span><span class="u">log  "first user" "usr_1042"</span></li>
-    <li tabindex="0" role="option" aria-selected="true"><span class="t">10:42:11</span><span class="k">POST</span><span class="u">{{base_url}}/v1/users</span><span class="x">422</span><span class="r">63 ms</span></li>
-    <li class="log er" tabindex="0" role="option" aria-selected="false"><span class="t">10:42:11</span><span class="u">FAIL  returns 201: expected 422 to equal 201</span></li>
-    <li tabindex="0" role="option" aria-selected="false"><span class="t">10:42:15</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users/usr_1042</span><span class="ok">200</span><span class="r">41 ms</span></li>
+   <ul>
+    <li><span class="t">10:42:07</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users?limit=20</span><span class="ok">200</span><span class="r">84 ms</span></li>
+    <li class="log"><span class="t">10:42:07</span><span class="u">log  "first user" "usr_1042"</span></li>
+    <li class="sel"><span class="t">10:42:11</span><span class="k">POST</span><span class="u">{{base_url}}/v1/users</span><span class="x">422</span><span class="r">63 ms</span></li>
+    <li class="log er"><span class="t">10:42:11</span><span class="u">FAIL  returns 201: expected 422 to equal 201</span></li>
+    <li><span class="t">10:42:15</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users/usr_1042</span><span class="ok">200</span><span class="r">41 ms</span></li>
    </ul>
    <div class="dt">
     <div class="tabs"><span>Request</span><span>Response</span><span class="on">Timing</span><span>Tests 1/2</span></div>

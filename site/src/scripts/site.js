@@ -11,11 +11,11 @@ $$('.sec,.close,.facts').forEach(el=>io.observe(el));
 /* theme follows the system; dark unless the system asks for light */
 const LQ=matchMedia('(prefers-color-scheme: light)');
 const hv=$('#hv'),pp=$('#pp');
+const still=document.querySelector('.screen .still');
 function heroSrc(t){if(!hv)return;const sfx=t==='light'?'-light':'';const want=B+'media/hero'+sfx+'.webm';
   if(hv.dataset.cur===want)return;hv.dataset.cur=want;const was=!hv.paused||!hv.dataset.started;
   hv.poster=B+'media/hero'+sfx+'-poster.png';hv.innerHTML='<source src="'+want+'" type="video/webm"><source src="'+B+'media/hero'+sfx+'.mp4" type="video/mp4">';
-  hv.load();if(poster)poster.src=hv.poster;if(was&&!RM)hv.play().catch(()=>{})}
-let poster=null;
+  hv.load();if(still&&!still.hidden)still.src=B+'media/hero'+sfx+'-still.png';if(was&&!RM)hv.play().catch(()=>{})}
 function applyTheme(){const t=LQ.matches?'light':'dark';const h=document.documentElement;
   if(h.dataset.theme!==t&&!RM){h.classList.add('theming');setTimeout(()=>h.classList.remove('theming'),300)}
   h.dataset.theme=t;$$('.shot-web').forEach(i=>i.src=B+'img/web-'+t+'.png');$$('.shot-desk').forEach(i=>i.src=B+'img/desktop-'+t+'.png');heroSrc(t)}
@@ -24,8 +24,11 @@ LQ.addEventListener('change',applyTheme);
 /* hero video: autoplay muted loop; reduced motion = poster only */
 if(hv){
   const PAUSE='<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="1" width="3.5" height="12"/><rect x="8.5" y="1" width="3.5" height="12"/></svg>',PLAY='<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1l10 6-10 6z"/></svg>';
-  const setPP=()=>{const p=hv.paused;pp.innerHTML=p?PLAY:PAUSE;pp.setAttribute('aria-label',p?'Play video':'Pause video')};
-  if(RM){hv.pause();hv.hidden=true;pp.hidden=true;poster=document.createElement('img');poster.className='poster';poster.src=hv.poster;poster.alt='The Requara web app with the Create shipment response: 201 Created on Staging';hv.after(poster)}
+  const setPP=()=>{const p=hv.paused;pp.innerHTML=(p?PLAY:PAUSE)+'<span>'+(p?'Play':'Pause')+'</span>';pp.setAttribute('aria-label',p?'Play video':'Pause video')};
+  const stillSrc=()=>B+'media/hero'+(document.documentElement.dataset.theme==='light'?'-light':'')+'-still.png';
+  const showStill=()=>{hv.pause();hv.hidden=true;pp.hidden=true;still.src=stillSrc();still.hidden=false};
+  hv.addEventListener('error',e=>{if(e.target.tagName==='SOURCE'&&e.target===hv.querySelector('source:last-of-type'))showStill()},true);
+  if(RM)showStill();
   applyTheme();
   if(!RM){hv.dataset.started='1';hv.play().catch(()=>{}).finally(setPP)}
   pp.onclick=()=>{hv.paused?hv.play():hv.pause();setTimeout(setPP,30)};
