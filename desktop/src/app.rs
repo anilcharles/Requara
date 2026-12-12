@@ -3948,13 +3948,17 @@ impl RequaraApp {
     fn measure_cut(
         scroll: &ScrollHandle,
         cut: &std::rc::Rc<std::cell::Cell<bool>>,
+        view: EntityId,
     ) -> impl IntoElement + use<> {
         let (scroll, cut) = (scroll.clone(), cut.clone());
         canvas(
-            move |_, window, _| {
+            move |_, window, app| {
                 let now = scroll.max_offset().x + scroll.offset().x > px(0.5);
                 if cut.replace(now) != now {
+                    // The fade is drawn by render, so the view must render again
+                    // (a frame alone does not re-run it): #911.
                     window.request_animation_frame();
+                    app.notify(view);
                 }
             },
             |_, _, _, _| {},
@@ -5638,6 +5642,7 @@ impl RequaraApp {
             .child(Self::measure_cut(
                 &self.resp_tabs_scroll,
                 &self.resp_tabs_cut,
+                cx.entity_id(),
             ))
             .when(self.resp_tabs_cut.get(), |d| {
                 d.child(tab_fade(false, p.canvas))
