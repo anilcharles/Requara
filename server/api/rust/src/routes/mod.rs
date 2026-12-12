@@ -122,16 +122,26 @@ pub fn random_token(n: usize) -> String {
     hex::encode(b)
 }
 
-/// A time as Go's encoding/json writes it (RFC 3339, nanoseconds without
-/// trailing zeros, UTC). `sql` is `to_char(col AT TIME ZONE 'UTC',
-/// 'YYYY-MM-DD"T"HH24:MI:SS.US')`, which has microseconds.
+/// A time as Go's encoding/json writes it: RFC 3339 in the server's local
+/// zone ("Z" when that is UTC), nanoseconds without trailing zeros. `sql` is
+/// `to_char(col AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US')`.
 pub fn go_time(sql: &str) -> String {
-    let (head, frac) = sql.split_once('.').unwrap_or((sql, ""));
-    let frac = frac.trim_end_matches('0');
-    if frac.is_empty() {
-        format!("{head}Z")
-    } else {
-        format!("{head}.{frac}Z")
+    use chrono::{Local, NaiveDateTime, SecondsFormat};
+    match NaiveDateTime::parse_from_str(sql, "%Y-%m-%dT%H:%M:%S%.f") {
+        Ok(t) => {
+            let s = t
+                .and_utc()
+                .with_timezone(&Local)
+                .to_rfc3339_opts(SecondsFormat::Nanos, true);
+            // "...SS.nnnnnnnnn<zone>": Go drops the zeros at the end of the fraction.
+            let (head, rest) = s.split_at(19);
+            let (frac, zone) = rest[1..].split_at(9);
+            match frac.trim_end_matches('0') {
+                "" => format!("{head}{zone}"),
+                f => format!("{head}.{f}{zone}"),
+            }
+        }
+        Err(_) => sql.to_string(),
     }
 }
 
@@ -169,19 +179,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn go_time_trims_zeros_like_go() {
-        assert_eq!(
-            go_time("2026-12-12T10:00:00.000000"),
-            "2026-12-12T10:00:00Z"
-        );
-        assert_eq!(
-            go_time("2026-12-12T10:00:00.120000"),
-            "2026-12-12T10:00:00.12Z"
-        );
-        assert_eq!(
-            go_time("2026-12-12T10:00:00.123456"),
-            "2026-12-12T10:00:00.123456Z"
-        );
+    fn go_time_has_no_trailing_zeros() {
+        let t = go_time("2026-12-12T10:00:00.120000");
+        assert!(t.contains(":00.12") && !t.contains(".120"), "{t}");
+        assert!(!go_time("2026-12-12T10:00:00.000000").contains('.'));
     }
 
     #[test]
