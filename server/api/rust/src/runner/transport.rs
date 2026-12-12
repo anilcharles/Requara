@@ -381,4 +381,25 @@ mod tests {
             .unwrap_err();
         assert_eq!(e.msg, "enter an http or https URL");
     }
+
+    /// Go's proxy handling accepts a SOCKS5 proxy (Proxy: socks5://); the socks
+    /// feature in Cargo.toml lets the Rust client build with one. This checks the
+    /// build only; that sends go through the proxy is not tested here.
+    #[tokio::test]
+    async fn a_socks5_proxy_builds_a_client() {
+        let proxy: Url = "socks5://127.0.0.1:9".parse().unwrap();
+        let g = Guarded::new(NetOpts {
+            verify: true,
+            proxy: Some(proxy),
+            trusted: vec!["127.0.0.1".parse().unwrap()],
+            allow_private: true,
+            ..Default::default()
+        })
+        .expect("socks5 proxy must build");
+        let err = g
+            .fetch("http://example.invalid/", 1 << 20)
+            .await
+            .unwrap_err();
+        assert!(!err.to_string().contains("builder error"), "{err}");
+    }
 }
