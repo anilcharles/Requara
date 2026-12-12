@@ -1,0 +1,1 @@
+invalid OpenAPI: invalid info: must be an object

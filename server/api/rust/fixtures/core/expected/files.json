@@ -1,0 +1,788 @@
+[
+  {
+    "name": "rich",
+    "input": {
+      "name": "Shop API",
+      "description": "Demo",
+      "variables": [
+        {
+          "key": "host",
+          "value": "https://api.shop.test",
+          "enabled": true
+        },
+        {
+          "key": "token",
+          "value": "abc",
+          "enabled": true
+        }
+      ],
+      "auth": {
+        "type": "bearer",
+        "token": "{{token}}"
+      },
+      "preScript": "console.log('hi')\nx=1",
+      "postScript": "pm.test('ok')",
+      "requests": [
+        {
+          "folder": "Orders",
+          "name": "List orders",
+          "method": "GET",
+          "url": "{{host}}/orders",
+          "params": [
+            {
+              "key": "limit",
+              "value": "10",
+              "enabled": true
+            },
+            {
+              "key": "status",
+              "value": "open",
+              "enabled": false
+            }
+          ],
+          "headers": [
+            {
+              "key": "Accept",
+              "value": "application/json",
+              "enabled": true
+            }
+          ],
+          "bodyMode": "none",
+          "body": "",
+          "formData": [],
+          "auth": {
+            "type": "apikey",
+            "key": "X-Key",
+            "value": "secret",
+            "in": "header"
+          },
+          "preScript": "",
+          "postScript": "",
+          "examples": [
+            {
+              "name": "ok",
+              "status": 200,
+              "headers": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json",
+                  "enabled": true
+                }
+              ],
+              "body": "[]"
+            }
+          ]
+        },
+        {
+          "folder": "Orders",
+          "name": "Create order",
+          "method": "POST",
+          "url": "{{host}}/orders",
+          "params": [],
+          "headers": [],
+          "bodyMode": "json",
+          "body": "{\"sku\": \"a\"}",
+          "formData": [],
+          "auth": {
+            "type": "basic",
+            "username": "u",
+            "password": "p"
+          },
+          "preScript": "",
+          "postScript": "pm.test(1)",
+          "examples": []
+        },
+        {
+          "folder": "",
+          "name": "Uploads",
+          "method": "POST",
+          "url": "{{host}}/upload",
+          "params": [],
+          "headers": [],
+          "bodyMode": "form-data",
+          "body": "",
+          "formData": [
+            {
+              "key": "name",
+              "value": "x",
+              "type": "text",
+              "enabled": true
+            },
+            {
+              "key": "avatar",
+              "value": "",
+              "type": "file",
+              "fileName": "a.png",
+              "enabled": true
+            },
+            {
+              "key": "off",
+              "value": "1",
+              "type": "text",
+              "enabled": false
+            }
+          ],
+          "auth": {
+            "type": "inherit"
+          },
+          "preScript": "",
+          "postScript": "",
+          "examples": []
+        },
+        {
+          "folder": "",
+          "name": "Search",
+          "method": "POST",
+          "url": "{{host}}/search",
+          "params": [],
+          "headers": [],
+          "bodyMode": "form-urlencoded",
+          "body": "q=a+b",
+          "formData": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "preScript": "",
+          "postScript": "",
+          "examples": []
+        },
+        {
+          "folder": "",
+          "name": "Graph",
+          "method": "POST",
+          "url": "{{host}}/graphql",
+          "params": [],
+          "headers": [],
+          "bodyMode": "graphql",
+          "body": "{\n  \"query\": \"{ me { id } }\",\n  \"variables\": {\n    \"a\": 1\n  }\n}",
+          "formData": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "preScript": "",
+          "postScript": "",
+          "examples": []
+        },
+        {
+          "folder": "",
+          "name": "Sign in",
+          "method": "GET",
+          "url": "https://x.test",
+          "params": [],
+          "headers": [],
+          "bodyMode": "none",
+          "body": "",
+          "formData": [],
+          "auth": {
+            "type": "oauth2",
+            "username": "u",
+            "password": "p",
+            "grantType": "password",
+            "tokenUrl": "https://t.test",
+            "clientId": "c",
+            "clientAuth": "body"
+          },
+          "preScript": "",
+          "postScript": "",
+          "examples": []
+        },
+        {
+          "folder": "",
+          "name": "Plain",
+          "method": "GET",
+          "url": "https://plain.test/a",
+          "params": [
+            {
+              "key": "x",
+              "value": "1",
+              "enabled": true
+            },
+            {
+              "key": "y",
+              "value": "2",
+              "enabled": true
+            }
+          ],
+          "headers": [],
+          "bodyMode": "none",
+          "body": "",
+          "formData": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "preScript": "",
+          "postScript": "",
+          "examples": []
+        }
+      ]
+    },
+    "expected": {
+      "entries": [
+        {
+          "content": "requara: 1\nname: Shop API\ndescription: Demo\nvariables:\n  - key: host\n    value: https://api.shop.test\n  - key: token\n    value: abc\nauth:\n  type: bearer\n  token: '{{token}}'\npreRequestScript: |-\n  console.log('hi')\n  x=1\ntestScript: pm.test('ok')\nfolders:\n  - Orders\n",
+          "name": "shop-api/collection.yaml"
+        },
+        {
+          "content": "name: List orders\nfolder: Orders\nmethod: GET\nurl: '{{host}}/orders'\nparams:\n  - key: limit\n    value: \"10\"\n  - key: status\n    value: open\n    disabled: true\nheaders:\n  - key: Accept\n    value: application/json\nauth:\n  type: apikey\n  key: X-Key\n  value: secret\n  in: header\nexamples:\n  - name: ok\n    status: 200\n    headers:\n      - key: Content-Type\n        value: application/json\n    body: '[]'\n",
+          "name": "shop-api/orders/001-list-orders.yaml"
+        },
+        {
+          "content": "name: Create order\nfolder: Orders\nmethod: POST\nurl: '{{host}}/orders'\nauth:\n  type: basic\n  username: u\n  password: p\nbody:\n  mode: json\n  content: '{\"sku\": \"a\"}'\ntestScript: pm.test(1)\n",
+          "name": "shop-api/orders/002-create-order.yaml"
+        },
+        {
+          "content": "name: Uploads\nmethod: POST\nurl: '{{host}}/upload'\nbody:\n  mode: form-data\n  formData:\n    - key: name\n      value: x\n    - key: avatar\n      type: file\n      fileName: a.png\n    - key: \"off\"\n      value: \"1\"\n      disabled: true\n",
+          "name": "shop-api/001-uploads.yaml"
+        },
+        {
+          "content": "name: Search\nmethod: POST\nurl: '{{host}}/search'\nbody:\n  mode: form-urlencoded\n  content: q=a+b\n",
+          "name": "shop-api/002-search.yaml"
+        },
+        {
+          "content": "name: Graph\nmethod: POST\nurl: '{{host}}/graphql'\nbody:\n  mode: graphql\n  content: |-\n    {\n      \"query\": \"{ me { id } }\",\n      \"variables\": {\n        \"a\": 1\n      }\n    }\n",
+          "name": "shop-api/003-graph.yaml"
+        },
+        {
+          "content": "name: Sign in\nmethod: GET\nurl: https://x.test\nauth:\n  type: oauth2\n  username: u\n  password: p\n  grantType: password\n  tokenUrl: https://t.test\n  clientId: c\n  clientAuth: body\n",
+          "name": "shop-api/004-sign-in.yaml"
+        },
+        {
+          "content": "name: Plain\nmethod: GET\nurl: https://plain.test/a\nparams:\n  - key: x\n    value: \"1\"\n  - key: \"y\"\n    value: \"2\"\n",
+          "name": "shop-api/005-plain.yaml"
+        }
+      ],
+      "roundtrip": {
+        "name": "Shop API",
+        "description": "Demo",
+        "variables": [
+          {
+            "key": "host",
+            "value": "https://api.shop.test",
+            "enabled": true
+          },
+          {
+            "key": "token",
+            "value": "abc",
+            "enabled": true
+          }
+        ],
+        "auth": {
+          "type": "bearer",
+          "token": "{{token}}"
+        },
+        "preScript": "console.log('hi')\nx=1",
+        "postScript": "pm.test('ok')",
+        "requests": [
+          {
+            "folder": "",
+            "name": "Uploads",
+            "method": "POST",
+            "url": "{{host}}/upload",
+            "params": [],
+            "headers": [],
+            "bodyMode": "form-data",
+            "body": "",
+            "formData": [
+              {
+                "key": "name",
+                "value": "x",
+                "type": "text",
+                "enabled": true
+              },
+              {
+                "key": "avatar",
+                "value": "",
+                "type": "file",
+                "fileName": "a.png",
+                "enabled": true
+              },
+              {
+                "key": "off",
+                "value": "1",
+                "type": "text",
+                "enabled": false
+              }
+            ],
+            "auth": {
+              "type": "inherit"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "",
+            "name": "Search",
+            "method": "POST",
+            "url": "{{host}}/search",
+            "params": [],
+            "headers": [],
+            "bodyMode": "form-urlencoded",
+            "body": "q=a+b",
+            "formData": [],
+            "auth": {
+              "type": "inherit"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "",
+            "name": "Graph",
+            "method": "POST",
+            "url": "{{host}}/graphql",
+            "params": [],
+            "headers": [],
+            "bodyMode": "graphql",
+            "body": "{\n  \"query\": \"{ me { id } }\",\n  \"variables\": {\n    \"a\": 1\n  }\n}",
+            "formData": [],
+            "auth": {
+              "type": "inherit"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "",
+            "name": "Sign in",
+            "method": "GET",
+            "url": "https://x.test",
+            "params": [],
+            "headers": [],
+            "bodyMode": "none",
+            "body": "",
+            "formData": [],
+            "auth": {
+              "type": "oauth2",
+              "username": "u",
+              "password": "p",
+              "grantType": "password",
+              "tokenUrl": "https://t.test",
+              "clientId": "c",
+              "clientAuth": "body"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "",
+            "name": "Plain",
+            "method": "GET",
+            "url": "https://plain.test/a",
+            "params": [
+              {
+                "key": "x",
+                "value": "1",
+                "enabled": true
+              },
+              {
+                "key": "y",
+                "value": "2",
+                "enabled": true
+              }
+            ],
+            "headers": [],
+            "bodyMode": "none",
+            "body": "",
+            "formData": [],
+            "auth": {
+              "type": "inherit"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "Orders",
+            "name": "List orders",
+            "method": "GET",
+            "url": "{{host}}/orders",
+            "params": [
+              {
+                "key": "limit",
+                "value": "10",
+                "enabled": true
+              },
+              {
+                "key": "status",
+                "value": "open",
+                "enabled": false
+              }
+            ],
+            "headers": [
+              {
+                "key": "Accept",
+                "value": "application/json",
+                "enabled": true
+              }
+            ],
+            "bodyMode": "none",
+            "body": "",
+            "formData": [],
+            "auth": {
+              "type": "apikey",
+              "key": "X-Key",
+              "value": "secret",
+              "in": "header"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": [
+              {
+                "name": "ok",
+                "status": 200,
+                "headers": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json",
+                    "enabled": true
+                  }
+                ],
+                "body": "[]"
+              }
+            ]
+          },
+          {
+            "folder": "Orders",
+            "name": "Create order",
+            "method": "POST",
+            "url": "{{host}}/orders",
+            "params": [],
+            "headers": [],
+            "bodyMode": "json",
+            "body": "{\"sku\": \"a\"}",
+            "formData": [],
+            "auth": {
+              "type": "basic",
+              "username": "u",
+              "password": "p"
+            },
+            "preScript": "",
+            "postScript": "pm.test(1)",
+            "examples": []
+          }
+        ]
+      }
+    }
+  },
+  {
+    "name": "custom",
+    "input": {
+      "name": "Pay Gate / v2!",
+      "description": "Notes",
+      "variables": [
+        {
+          "key": "base",
+          "value": "https://pay.test",
+          "enabled": true
+        }
+      ],
+      "auth": {
+        "type": "oauth2",
+        "grantType": "password",
+        "tokenUrl": "https://t.test/token",
+        "clientId": "cid",
+        "scope": "read write",
+        "clientAuth": "body"
+      },
+      "preScript": "pre()",
+      "postScript": "post()",
+      "requests": [
+        {
+          "folder": "Admin / Users",
+          "name": "Ünïcode request",
+          "method": "get",
+          "url": "{{base}}/u",
+          "params": [
+            {
+              "key": "q",
+              "value": "1",
+              "enabled": false
+            }
+          ],
+          "headers": [],
+          "bodyMode": "none",
+          "body": "",
+          "formData": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "preScript": "",
+          "postScript": "",
+          "examples": []
+        },
+        {
+          "folder": "Admin / Users",
+          "name": "Upload",
+          "method": "POST",
+          "url": "{{base}}/up",
+          "params": [],
+          "headers": [],
+          "bodyMode": "form-data",
+          "body": "",
+          "formData": [
+            {
+              "key": "doc",
+              "value": "",
+              "type": "file",
+              "fileName": "d.pdf",
+              "contentType": "application/pdf",
+              "enabled": true
+            },
+            {
+              "key": "t",
+              "value": "x",
+              "type": "text",
+              "enabled": true
+            }
+          ],
+          "auth": {
+            "type": "inherit"
+          },
+          "preScript": "",
+          "postScript": "",
+          "examples": [
+            {
+              "name": "201",
+              "status": 201,
+              "headers": null,
+              "body": "{}"
+            }
+          ]
+        },
+        {
+          "folder": "Admin / Users",
+          "name": "long name long name long name long name long name long name long name long name long name long name long name long name ",
+          "method": "PUT",
+          "url": "{{base}}/x",
+          "params": [],
+          "headers": [
+            {
+              "key": "X",
+              "value": "1",
+              "enabled": true
+            }
+          ],
+          "bodyMode": "raw",
+          "body": "line one\nline two",
+          "formData": [],
+          "auth": {
+            "type": "bearer",
+            "token": "tok"
+          },
+          "preScript": "",
+          "postScript": "",
+          "examples": []
+        },
+        {
+          "folder": "Billing",
+          "name": "Charge",
+          "method": "POST",
+          "url": "{{base}}/c",
+          "params": [],
+          "headers": [],
+          "bodyMode": "json",
+          "body": "{\"a\": 1}",
+          "formData": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "preScript": "",
+          "postScript": "",
+          "examples": []
+        },
+        {
+          "folder": "",
+          "name": "Root",
+          "method": "GET",
+          "url": "https://root.test",
+          "params": [],
+          "headers": [],
+          "bodyMode": "none",
+          "body": "",
+          "formData": [],
+          "auth": {
+            "type": "inherit"
+          },
+          "preScript": "",
+          "postScript": "",
+          "examples": []
+        }
+      ]
+    },
+    "expected": {
+      "entries": [
+        {
+          "content": "requara: 1\nname: Pay Gate / v2!\ndescription: Notes\nvariables:\n  - key: base\n    value: https://pay.test\nauth:\n  type: oauth2\n  grantType: password\n  tokenUrl: https://t.test/token\n  clientId: cid\n  scope: read write\n  clientAuth: body\npreRequestScript: pre()\ntestScript: post()\nfolders:\n  - Admin / Users\n  - Billing\n",
+          "name": "pay-gate-v2/collection.yaml"
+        },
+        {
+          "content": "name: Ünïcode request\nfolder: Admin / Users\nmethod: GET\nurl: '{{base}}/u'\nparams:\n  - key: q\n    value: \"1\"\n    disabled: true\n",
+          "name": "pay-gate-v2/admin-users/001-n-code-request.yaml"
+        },
+        {
+          "content": "name: Upload\nfolder: Admin / Users\nmethod: POST\nurl: '{{base}}/up'\nbody:\n  mode: form-data\n  formData:\n    - key: doc\n      type: file\n      fileName: d.pdf\n      contentType: application/pdf\n    - key: t\n      value: x\nexamples:\n  - name: \"201\"\n    status: 201\n    body: '{}'\n",
+          "name": "pay-gate-v2/admin-users/002-upload.yaml"
+        },
+        {
+          "content": "name: 'long name long name long name long name long name long name long name long name long name long name long name long name '\nfolder: Admin / Users\nmethod: PUT\nurl: '{{base}}/x'\nheaders:\n  - key: X\n    value: \"1\"\nauth:\n  type: bearer\n  token: tok\nbody:\n  mode: raw\n  content: |-\n    line one\n    line two\n",
+          "name": "pay-gate-v2/admin-users/003-long-name-long-name-long-name-long-name-long-name-long-name.yaml"
+        },
+        {
+          "content": "name: Charge\nfolder: Billing\nmethod: POST\nurl: '{{base}}/c'\nbody:\n  mode: json\n  content: '{\"a\": 1}'\n",
+          "name": "pay-gate-v2/billing/001-charge.yaml"
+        },
+        {
+          "content": "name: Root\nmethod: GET\nurl: https://root.test\n",
+          "name": "pay-gate-v2/001-root.yaml"
+        }
+      ],
+      "roundtrip": {
+        "name": "Pay Gate / v2!",
+        "description": "Notes",
+        "variables": [
+          {
+            "key": "base",
+            "value": "https://pay.test",
+            "enabled": true
+          }
+        ],
+        "auth": {
+          "type": "oauth2",
+          "grantType": "password",
+          "tokenUrl": "https://t.test/token",
+          "clientId": "cid",
+          "scope": "read write",
+          "clientAuth": "body"
+        },
+        "preScript": "pre()",
+        "postScript": "post()",
+        "requests": [
+          {
+            "folder": "",
+            "name": "Root",
+            "method": "GET",
+            "url": "https://root.test",
+            "params": [],
+            "headers": [],
+            "bodyMode": "none",
+            "body": "",
+            "formData": [],
+            "auth": {
+              "type": "inherit"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "Admin / Users",
+            "name": "Ünïcode request",
+            "method": "GET",
+            "url": "{{base}}/u",
+            "params": [
+              {
+                "key": "q",
+                "value": "1",
+                "enabled": false
+              }
+            ],
+            "headers": [],
+            "bodyMode": "none",
+            "body": "",
+            "formData": [],
+            "auth": {
+              "type": "inherit"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "Admin / Users",
+            "name": "Upload",
+            "method": "POST",
+            "url": "{{base}}/up",
+            "params": [],
+            "headers": [],
+            "bodyMode": "form-data",
+            "body": "",
+            "formData": [
+              {
+                "key": "doc",
+                "value": "",
+                "type": "file",
+                "fileName": "d.pdf",
+                "contentType": "application/pdf",
+                "enabled": true
+              },
+              {
+                "key": "t",
+                "value": "x",
+                "type": "text",
+                "enabled": true
+              }
+            ],
+            "auth": {
+              "type": "inherit"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": [
+              {
+                "name": "201",
+                "status": 201,
+                "headers": [],
+                "body": "{}"
+              }
+            ]
+          },
+          {
+            "folder": "Admin / Users",
+            "name": "long name long name long name long name long name long name long name long name long name long name long name long name ",
+            "method": "PUT",
+            "url": "{{base}}/x",
+            "params": [],
+            "headers": [
+              {
+                "key": "X",
+                "value": "1",
+                "enabled": true
+              }
+            ],
+            "bodyMode": "raw",
+            "body": "line one\nline two",
+            "formData": [],
+            "auth": {
+              "type": "bearer",
+              "token": "tok"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          },
+          {
+            "folder": "Billing",
+            "name": "Charge",
+            "method": "POST",
+            "url": "{{base}}/c",
+            "params": [],
+            "headers": [],
+            "bodyMode": "json",
+            "body": "{\"a\": 1}",
+            "formData": [],
+            "auth": {
+              "type": "inherit"
+            },
+            "preScript": "",
+            "postScript": "",
+            "examples": []
+          }
+        ]
+      }
+    }
+  }
+]

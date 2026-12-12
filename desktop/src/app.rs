@@ -434,6 +434,10 @@ enum Dialog {
     MockSettings(String),
     /// Mocks › delete a mock server.
     DeleteMock(String),
+    /// APIs › New API: the Create an API dialog (`pages.rs`).
+    NewApi,
+    /// APIs › Import OpenAPI.
+    ImportApi,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -450,6 +454,10 @@ struct KvRow {
     desc: Entity<InputState>,
     enabled: bool,
 }
+
+/// The response status box is at least this wide. Above that it takes the spare room
+/// (no maximum), and its text is cut with an ellipsis only when the tabs need the room.
+const STATUS_MIN_W: f32 = 72.;
 
 /// A response from a local send or from the organization's server.
 struct Resp {
@@ -1178,9 +1186,6 @@ pub struct RequaraApp {
     /// Whether the request pane is under 480 px wide, as measured in the last
     /// frame: the timeout setting then stacks under its label (#546).
     pane_narrow: std::rc::Rc<std::cell::Cell<bool>>,
-    /// Whether the response tab row is under 480 px wide, as measured in the last
-    /// frame: the response size text then drops out first (as the web .rq-resp-meta).
-    resp_narrow: std::rc::Rc<std::cell::Cell<bool>>,
     /// The request tabs' scroll position; the selected tab is kept in view (#597).
     tabs_scroll: ScrollHandle,
     /// The tab index last scrolled into view.
@@ -1317,7 +1322,6 @@ impl RequaraApp {
             env_spot: Spot::default(),
             grants_fit: Default::default(),
             pane_narrow: Default::default(),
-            resp_narrow: Default::default(),
             tabs_scroll: ScrollHandle::new(),
             tabs_seen: Default::default(),
             tab_focus: (0..6).map(|_| cx.focus_handle().tab_stop(true)).collect(),
@@ -1581,6 +1585,22 @@ impl RequaraApp {
 
     #[cfg(feature = "screenshot")]
     pub fn shot_setup(&mut self, cx: &mut Context<Self>) {
+        // REQUARA_SHOT_SCRIPT_ERROR=1: the open request shows a failing script's notice
+        // (in memory only, no request sent, no file written).
+        if std::env::var_os("REQUARA_SHOT_SCRIPT_ERROR").is_some() {
+            if let Some(e) = self.editors.get_mut(self.active) {
+                let mut r = Resp::from(LocalResponse {
+                    status: 200,
+                    status_text: "OK".into(),
+                    duration_ms: 42,
+                    size_bytes: 26,
+                    headers: vec![("content-type".into(), "text/plain".into())],
+                    body: "Keep it logically awesome.".into(),
+                });
+                r.script_error = Some("Pre-request: token is not defined".into());
+                e.result = Load::Ready(r);
+            }
+        }
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         if let (Some(server), Some(token)) = (var("REQUARA_SHOT_SERVER"), var("REQUARA_SHOT_TOKEN"))
             && let Ok(client) = Client::new(&server, Some(token))
@@ -5431,17 +5451,34 @@ impl RequaraApp {
             .editor()
             .and_then(|e| e.cancelled_after)
             .filter(|_| !state.is_loading());
+        // The web's red "Error" marker for a request that did not complete.
+        let error_pill = || {
+            h_flex()
+                .gap(px(6.))
+                .text_size(px(12.5))
+                .text_color(rgb(tok().err))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(7.))
+                        .rounded_full()
+                        .bg(rgb(tok().err)),
+                )
+                .child("Error")
+                .into_any_element()
+        };
         let status_meta: AnyElement = match &state {
             Load::Loading => div().text_color(p.dim).child("Sending…").into_any_element(),
+            Load::Failed(_) => error_pill(),
+            Load::Ready(r) if r.error.is_some() => error_pill(),
             Load::Ready(r) => {
                 let body = r.body.clone();
                 let status = r.status;
                 let download = body.clone();
                 let _ = status;
-                // Design: dot, status, clock + time, size, copy, download (12.5px, gap 8; gap 6 under the narrow rule, ui.css .rq-resp-meta).
-                let gap = if self.resp_narrow.get() { 6. } else { 8. };
+                // Design: dot, status, clock + time, size, copy, download (12.5px, gap 8).
                 h_flex()
-                    .gap(px(gap))
+                    .gap(px(8.))
                     .items_center()
                     .flex_grow(1.)
                     .flex_shrink_0()
@@ -5450,13 +5487,12 @@ impl RequaraApp {
                     .child(
                         div()
                             .id("resp-status")
-                            // 12 px, weight 600, line 16 px: the web .rq-status (ui.css:303).
-                            .text_size(px(12.))
-                            // As the web .rq-status (ui.css): it takes the spare room, is at least
-                            // 72 px wide and is cut with an ellipsis; the meta icons stay in view.
+                            // As the web's .rq-status: it takes the spare room (never less
+                            // than STATUS_MIN_W) and is clipped, so its text can't paint
+                            // over the tabs.
                             .flex_grow(1.)
                             .flex_shrink(1.)
-                            .min_w(px(72.))
+                            .min_w(px(STATUS_MIN_W))
                             .overflow_hidden()
                             .child(
                                 status_label_fill(r.status, &r.status_text, &p)
@@ -5479,12 +5515,12 @@ impl RequaraApp {
                             .child(icon(IconName::Clock, 13., p.dim))
                             .child(format!("{} ms", r.duration_ms)),
                     )
-                    .children((!self.resp_narrow.get()).then(|| {
+                    .child(
                         div()
                             .flex_none()
                             .text_color(p.dim)
-                            .child(bytes(r.size_bytes))
-                    }))
+                            .child(bytes(r.size_bytes)),
+                    )
                     .child(
                         icon_btn("copy-response", IconName::Copy, 21., &p)
                             .flex_none()
@@ -5526,15 +5562,6 @@ impl RequaraApp {
 
         // As the web's .rq-resp-head: the meta stays on the tab row and keeps its
         // width (nowrap, flex-shrink 0); the tab strip gives up the room and scrolls.
-        // Screenshot only (REQUARA_SHOT_SCROLL=resp-tabs-end): the strip at its end, so
-        // Timeline shows whole beside a long status (as the web .rq-resp-head (ui.css)).
-        #[cfg(feature = "screenshot")]
-        if std::env::var("REQUARA_SHOT_SCROLL").as_deref() == Ok("resp-tabs-end") {
-            let max = self.resp_tabs_scroll.max_offset().x;
-            if max > px(0.) {
-                self.resp_tabs_scroll.set_offset(point(-max, px(0.)));
-            }
-        }
         let tab_pills = h_flex()
             .id("resp-tabs")
             .w_full()
@@ -5605,11 +5632,9 @@ impl RequaraApp {
                 d.child(tab_fade(false, p.canvas))
             });
         let tabs = h_flex()
-            .relative()
             .w_full()
             .min_w_0()
             .items_center()
-            .child(Self::measure_pane(&self.resp_narrow))
             .child(strip)
             .child(
                 h_flex()
@@ -5863,15 +5888,9 @@ impl Render for RequaraApp {
                 self.active = self.editors.len() - 1;
             }
         }
-        // Kept until a request is open to take it: a local request opens after the first frame.
-        if !self.editors.is_empty()
-            && let Some(r) = self.shot_resp.take()
-        {
-            // Screenshot mode: the reference's three tabs, List users in front. With no
-            // team request open (a local one), the response goes to the active request.
-            if self.editors.iter().any(|e| e.origin == Origin::Team) {
-                self.editors.retain(|e| e.origin == Origin::Team);
-            }
+        if let Some(r) = self.shot_resp.take() {
+            // Screenshot mode: the reference's three tabs, List users in front.
+            self.editors.retain(|e| e.origin == Origin::Team);
             self.active = 0;
             if let Some(e) = self.editors.first_mut() {
                 e.result = Load::Ready(r);
@@ -5923,6 +5942,18 @@ impl Render for RequaraApp {
                     }
                 }
                 "new" => self.menu = Some(Menu::NewItem),
+                // The APIs page dialogs (#485): empty, the Create an API one
+                // with its name left out and sent, and Import OpenAPI with a URL.
+                "new-api" => self.open_new_api(window, cx),
+                "new-api-error" => {
+                    self.open_new_api(window, cx);
+                    self.submit_new_api(cx);
+                }
+                "import-api" => self.open_import_api(window, cx),
+                "import-api-url" => {
+                    self.open_import_api(window, cx);
+                    self.shot_import_url(window, cx);
+                }
                 d if d.starts_with("local-menu:") || d.starts_with("local-name:") => {
                     self.shot_local(d, window, cx)
                 }
@@ -6038,9 +6069,9 @@ impl Render for RequaraApp {
             // Environments work on this computer too.
             View::Environments => self.render_environments(cx),
             // So does History: signed out, it lists the sends from this computer.
-            View::History => self.render_history(cx),
-            _ if !signed_in => self.render_needs_sign_in(cx),
+            View::History => self.render_history(window, cx),
             View::Apis => self.render_apis(cx),
+            _ if !signed_in => self.render_needs_sign_in(cx),
             View::Mocks => self.render_mocks(cx),
             View::Monitors => self.render_monitors(cx),
             View::Design => self.render_design(cx),

@@ -140,6 +140,135 @@ pub fn quote(s: &str) -> String {
     out
 }
 
+/// A JSON tree whose fields are written in the order they are listed, for output
+/// whose layout must match Go's struct field order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum J {
+    Null,
+    Bool(bool),
+    /// A number, already written the way Go writes it.
+    Num(String),
+    Str(String),
+    Arr(Vec<J>),
+    Obj(Vec<(String, J)>),
+}
+
+impl J {
+    pub fn str(s: impl Into<String>) -> J {
+        J::Str(s.into())
+    }
+
+    pub fn int(n: i64) -> J {
+        J::Num(n.to_string())
+    }
+}
+
+/// encoding/json.MarshalIndent(v, "", "  ").
+pub fn indent(v: &J) -> String {
+    let mut out = String::new();
+    write_indent(&mut out, v, 0);
+    out
+}
+
+/// encoding/json.Marshal of a J tree.
+pub fn compact(v: &J) -> String {
+    let mut out = String::new();
+    write_j_compact(&mut out, v);
+    out
+}
+
+fn write_j_compact(out: &mut String, v: &J) {
+    match v {
+        J::Null => out.push_str("null"),
+        J::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        J::Num(n) => out.push_str(n),
+        J::Str(s) => write_string(out, s),
+        J::Arr(a) => {
+            out.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_j_compact(out, x);
+            }
+            out.push(']');
+        }
+        J::Obj(m) => {
+            out.push('{');
+            for (i, (k, x)) in m.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                write_string(out, k);
+                out.push(':');
+                write_j_compact(out, x);
+            }
+            out.push('}');
+        }
+    }
+}
+
+fn write_indent(out: &mut String, v: &J, depth: usize) {
+    let pad = "  ".repeat(depth);
+    let inner = "  ".repeat(depth + 1);
+    match v {
+        J::Arr(a) if !a.is_empty() => {
+            out.push_str("[\n");
+            for (i, x) in a.iter().enumerate() {
+                out.push_str(&inner);
+                write_indent(out, x, depth + 1);
+                if i + 1 < a.len() {
+                    out.push(',');
+                }
+                out.push('\n');
+            }
+            out.push_str(&pad);
+            out.push(']');
+        }
+        J::Obj(m) if !m.is_empty() => {
+            out.push_str("{\n");
+            for (i, (k, x)) in m.iter().enumerate() {
+                out.push_str(&inner);
+                write_string(out, k);
+                out.push_str(": ");
+                write_indent(out, x, depth + 1);
+                if i + 1 < m.len() {
+                    out.push(',');
+                }
+                out.push('\n');
+            }
+            out.push_str(&pad);
+            out.push('}');
+        }
+        other => write_j_compact(out, other),
+    }
+}
+
+/// A serde_json Value as a J tree, with object keys sorted as Go's maps are.
+pub fn from_value(v: &Value) -> J {
+    match v {
+        Value::Null => J::Null,
+        Value::Bool(b) => J::Bool(*b),
+        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
+            (Some(i), _, _) => J::Num(i.to_string()),
+            (_, Some(u), _) => J::Num(u.to_string()),
+            (_, _, Some(f)) => J::Num(float(f)),
+            _ => J::Null,
+        },
+        Value::String(s) => J::Str(s.clone()),
+        Value::Array(a) => J::Arr(a.iter().map(from_value).collect()),
+        Value::Object(m) => {
+            let mut keys: Vec<&String> = m.keys().collect();
+            keys.sort();
+            J::Obj(
+                keys.into_iter()
+                    .map(|k| (k.clone(), from_value(&m[k.as_str()])))
+                    .collect(),
+            )
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

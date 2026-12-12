@@ -421,9 +421,22 @@ func signAWS(req *http.Request, body []byte, accessKey, secretKey, sessionToken,
 
 // ----- HTTP Digest -----
 
+// quoteParam writes a Digest header value as an RFC 7230 quoted-string, escaping \ and ".
+func quoteParam(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
 // digestAuthorization answers a WWW-Authenticate: Digest challenge (RFC 7616,
 // MD5 and SHA-256, qop=auth).
 func digestAuthorization(challenge, method, uri, username, password string) (string, error) {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return digestWithCnonce(challenge, method, uri, username, password, hex.EncodeToString(b))
+}
+
+// digestWithCnonce is digestAuthorization with the client nonce given, so the
+// answer can be checked byte for byte (the Rust port's fixtures do that).
+func digestWithCnonce(challenge, method, uri, username, password, cnonce string) (string, error) {
 	params := map[string]string{}
 	rest, ok := strings.CutPrefix(strings.TrimSpace(challenge), "Digest ")
 	if !ok {
@@ -445,9 +458,6 @@ func digestAuthorization(challenge, method, uri, username, password string) (str
 	sum := func(s string) string { x := h(); x.Write([]byte(s)); return hex.EncodeToString(x.Sum(nil)) }
 	ha1 := sum(username + ":" + params["realm"] + ":" + password)
 	ha2 := sum(method + ":" + uri)
-	b := make([]byte, 8)
-	_, _ = rand.Read(b)
-	cnonce := hex.EncodeToString(b)
 	nc := "00000001"
 	var response string
 	qop := ""
@@ -457,12 +467,12 @@ func digestAuthorization(challenge, method, uri, username, password string) (str
 	} else {
 		response = sum(ha1 + ":" + params["nonce"] + ":" + ha2)
 	}
-	out := fmt.Sprintf(`Digest username="%s", realm="%s", nonce="%s", uri="%s", response="%s"`, username, params["realm"], params["nonce"], uri, response)
+	out := fmt.Sprintf(`Digest username=%s, realm=%s, nonce=%s, uri=%s, response="%s"`, quoteParam(username), quoteParam(params["realm"]), quoteParam(params["nonce"]), quoteParam(uri), response)
 	if params["algorithm"] != "" {
 		out += ", algorithm=" + params["algorithm"]
 	}
 	if params["opaque"] != "" {
-		out += fmt.Sprintf(`, opaque="%s"`, params["opaque"])
+		out += ", opaque=" + quoteParam(params["opaque"])
 	}
 	if qop != "" {
 		out += fmt.Sprintf(`, qop=auth, nc=%s, cnonce="%s"`, nc, cnonce)

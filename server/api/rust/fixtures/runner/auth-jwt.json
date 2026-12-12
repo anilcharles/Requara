@@ -1,0 +1,176 @@
+[
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"sub\":\"ana\",\"iat\":1700000000}",
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpYXQiOjE3MDAwMDAwMDAsInN1YiI6ImFuYSJ9.Ca7d4p1gfjnqWCJXAWN7iz_h6mmKkGDcB91_Ap59Ol4"
+  },
+  {
+    "alg": "HS384",
+    "secret": "s3cret",
+    "payload": "{\"iss\":\"requara\",\"aud\":[\"a\",\"b\"],\"exp\":1900000000,\"iat\":1700000000}",
+    "token": "eyJhbGciOiJIUzM4NCIsInR5cCI6IkpXVCJ9.eyJhdWQiOlsiYSIsImIiXSwiZXhwIjoxOTAwMDAwMDAwLCJpYXQiOjE3MDAwMDAwMDAsImlzcyI6InJlcXVhcmEifQ.B8C0HyqJ76Rjumdz3eH05RoW-bhWQBJme9pvr5FMyGONtBKKixKeIie5AKjbx6wR"
+  },
+  {
+    "alg": "HS512",
+    "secret": "k",
+    "payload": "{\"z\":1,\"a\":{\"y\":true,\"x\":null},\"iat\":1700000000}",
+    "token": "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJhIjp7IngiOm51bGwsInkiOnRydWV9LCJpYXQiOjE3MDAwMDAwMDAsInoiOjF9.fe9-GOmUeM3ZVm9CpNrEK1_qLybKI8j4B3pl3oli2GJ9y75p8irJvNTr5o0EyOTxvJPA7ZWkLEivGQXMrUKo8A"
+  },
+  {
+    "alg": "hs512",
+    "secret": "k",
+    "payload": "{\"iat\":1700000000}",
+    "token": "eyJhbGciOiJIUzUxMiIsInR5cCI6IkpXVCJ9.eyJpYXQiOjE3MDAwMDAwMDB9.lR374OyX6k6M6pgXJzB-hxHQdavCOaNOgqxssQBaOXd8RDp5nUZfgPWrrI36J0S3eQmtmbOqa9lmK90-vMEWzw"
+  },
+  {
+    "alg": "",
+    "secret": "k",
+    "payload": "{\"iat\":1700000000}",
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpYXQiOjE3MDAwMDAwMDB9.s09sV7xnVzn72wama2ef_2_T0heEl3_bNBpX3a4iIwk"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"html\":\"\u003ca\u0026b\u003e\",\"ctl\":\"x\\ny\\tz\\u0001\",\"u\":\"\\u2028 é\",\"iat\":1700000000}",
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJjdGwiOiJ4XG55XHR6XHUwMDAxIiwiaHRtbCI6Ilx1MDAzY2FcdTAwMjZiXHUwMDNlIiwiaWF0IjoxNzAwMDAwMDAwLCJ1IjoiXHUyMDI4IMOpIn0.Y0DpvXSkscImC1mfH10j67eXnS5htUnL0hisKS0Rz3Q"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"f\":1.5,\"big\":12345678901234567890,\"tiny\":0.0000001,\"huge\":1e21,\"neg\":-0.25,\"int\":3600,\"iat\":1700000000}",
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJiaWciOjEyMzQ1Njc4OTAxMjM0NTY3MDAwLCJmIjoxLjUsImh1Z2UiOjFlKzIxLCJpYXQiOjE3MDAwMDAwMDAsImludCI6MzYwMCwibmVnIjotMC4yNSwidGlueSI6MWUtN30.VssEy_GoRg_cfEHmMcfQnsZj7_z2JsPOcPUTEU99M5Y"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"sub\":\"ana\",\"iat\":1700000000,\"iat\":1700000001}",
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpYXQiOjE3MDAwMDAwMDEsInN1YiI6ImFuYSJ9.rew_2FL5Kz6rQqEpmdiba7-70gg2pe_u1knVgjjAFdg"
+  },
+  {
+    "alg": "RS256",
+    "secret": "k",
+    "payload": "{\"iat\":1700000000}",
+    "error": "JWT: algorithm RS256 isn't supported (HS256, HS384, HS512)"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":1} x",
+    "error": "JWT payload isn't valid JSON: invalid character 'x' after top-level value"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\" 1}",
+    "error": "JWT payload isn't valid JSON: invalid character '1' after object key"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":1,}",
+    "error": "JWT payload isn't valid JSON: invalid character '}' looking for beginning of object key string"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "[1,]",
+    "error": "JWT payload isn't valid JSON: invalid character ']' looking for beginning of value"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":tru}",
+    "error": "JWT payload isn't valid JSON: invalid character '}' in literal true (expecting 'e')"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":\"x",
+    "error": "JWT payload isn't valid JSON: unexpected end of JSON input"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":1",
+    "error": "JWT payload isn't valid JSON: unexpected end of JSON input"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "01",
+    "error": "JWT payload isn't valid JSON: invalid character '1' after top-level value"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "-",
+    "error": "JWT payload isn't valid JSON: invalid character ' ' in numeric literal"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":1.}",
+    "error": "JWT payload isn't valid JSON: invalid character '}' after decimal point in numeric literal"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":\"\\q\"}",
+    "error": "JWT payload isn't valid JSON: invalid character 'q' in string escape code"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":1e}",
+    "error": "JWT payload isn't valid JSON: invalid character '}' in exponent of numeric literal"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":nul}",
+    "error": "JWT payload isn't valid JSON: invalid character '}' in literal null (expecting 'l')"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":\"\\u12\"}",
+    "error": "JWT payload isn't valid JSON: invalid character '\"' in \\u hexadecimal character escape"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":\"\\x\"}",
+    "error": "JWT payload isn't valid JSON: invalid character 'x' in string escape code"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":\"b\tc\"}",
+    "error": "JWT payload isn't valid JSON: invalid character '\\t' in string literal"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":1,\"iat\":1700000000}  ",
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhIjoxLCJpYXQiOjE3MDAwMDAwMDB9.m5gqZIpLC7L0aqDX_dfQDeXJWXQsli9K5e2wWoybxl8"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "  {\"a\":1,\"iat\":1700000000}  ",
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhIjoxLCJpYXQiOjE3MDAwMDAwMDB9.m5gqZIpLC7L0aqDX_dfQDeXJWXQsli9K5e2wWoybxl8"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"a\":-0.5e+3,\"b\":[true,false,null],\"iat\":1700000000}",
+    "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhIjotNTAwLCJiIjpbdHJ1ZSxmYWxzZSxudWxsXSwiaWF0IjoxNzAwMDAwMDAwfQ.nP192ro9FBGdqDYFYjMN2pvOopmXM5rENV4gE1RmQTc"
+  },
+  {
+    "alg": "HS256",
+    "secret": "k",
+    "payload": "{\"sub\":}",
+    "error": "JWT payload isn't valid JSON: invalid character '}' looking for beginning of value"
+  }
+]

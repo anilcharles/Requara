@@ -1,0 +1,257 @@
+[
+  {
+    "name": "summary only",
+    "input": {
+      "key": "GET /v2/charges",
+      "method": "",
+      "path": "",
+      "summary": " New summary ",
+      "description": "d",
+      "fields": null
+    },
+    "expected": {
+      "error": "",
+      "key": "GET /v2/charges",
+      "operations": [
+        "POST /v2/charges",
+        "GET /v2/charges",
+        "GET /v2/charges/{id}",
+        "DELETE /v2/charges/{id}",
+        "POST /v2/charges/{id}/capture",
+        "POST /v2/refunds",
+        "GET /v2/refunds",
+        "GET /v2/refunds/{id}",
+        "POST /v2/customers",
+        "GET /v2/customers/{id}",
+        "PUT /v2/customers/{id}"
+      ],
+      "status": 0
+    }
+  },
+  {
+    "name": "method and path",
+    "input": {
+      "key": "POST /v2/charges",
+      "method": "put",
+      "path": "/v2/charges/new",
+      "summary": "",
+      "description": "",
+      "fields": null
+    },
+    "expected": {
+      "error": "",
+      "key": "PUT /v2/charges/new",
+      "operations": [
+        "GET /v2/charges",
+        "PUT /v2/charges/new",
+        "GET /v2/charges/{id}",
+        "DELETE /v2/charges/{id}",
+        "POST /v2/charges/{id}/capture",
+        "POST /v2/refunds",
+        "GET /v2/refunds",
+        "GET /v2/refunds/{id}",
+        "POST /v2/customers",
+        "GET /v2/customers/{id}",
+        "PUT /v2/customers/{id}"
+      ],
+      "status": 0
+    }
+  },
+  {
+    "name": "conflict",
+    "input": {
+      "key": "GET /v2/charges",
+      "method": "POST",
+      "path": "/v2/charges",
+      "summary": "",
+      "description": "",
+      "fields": null
+    },
+    "expected": {
+      "error": "POST /v2/charges already exists",
+      "key": "",
+      "operations": [
+        "POST /v2/charges",
+        "GET /v2/charges",
+        "GET /v2/charges/{id}",
+        "DELETE /v2/charges/{id}",
+        "POST /v2/charges/{id}/capture",
+        "POST /v2/refunds",
+        "GET /v2/refunds",
+        "GET /v2/refunds/{id}",
+        "POST /v2/customers",
+        "GET /v2/customers/{id}",
+        "PUT /v2/customers/{id}"
+      ],
+      "status": 409
+    }
+  },
+  {
+    "name": "bad path",
+    "input": {
+      "key": "GET /v2/charges",
+      "method": "PUT",
+      "path": "v2/x",
+      "summary": "",
+      "description": "",
+      "fields": null
+    },
+    "expected": {
+      "error": "Paths start with /",
+      "key": "",
+      "operations": [
+        "POST /v2/charges",
+        "GET /v2/charges",
+        "GET /v2/charges/{id}",
+        "DELETE /v2/charges/{id}",
+        "POST /v2/charges/{id}/capture",
+        "POST /v2/refunds",
+        "GET /v2/refunds",
+        "GET /v2/refunds/{id}",
+        "POST /v2/customers",
+        "GET /v2/customers/{id}",
+        "PUT /v2/customers/{id}"
+      ],
+      "status": 400
+    }
+  },
+  {
+    "name": "unknown",
+    "input": {
+      "key": "GET /nope",
+      "method": "",
+      "path": "",
+      "summary": "",
+      "description": "",
+      "fields": null
+    },
+    "expected": {
+      "error": "unknown path \"/nope\"",
+      "key": "",
+      "operations": [
+        "POST /v2/charges",
+        "GET /v2/charges",
+        "GET /v2/charges/{id}",
+        "DELETE /v2/charges/{id}",
+        "POST /v2/charges/{id}/capture",
+        "POST /v2/refunds",
+        "GET /v2/refunds",
+        "GET /v2/refunds/{id}",
+        "POST /v2/customers",
+        "GET /v2/customers/{id}",
+        "PUT /v2/customers/{id}"
+      ],
+      "status": 404
+    }
+  },
+  {
+    "name": "add field",
+    "input": {
+      "key": "POST /v2/charges",
+      "method": "",
+      "path": "",
+      "summary": "",
+      "description": "",
+      "fields": [
+        {
+          "name": "note",
+          "type": "string",
+          "required": false,
+          "description": "Free text",
+          "depth": 0
+        }
+      ]
+    },
+    "expected": {
+      "error": "",
+      "key": "POST /v2/charges",
+      "operations": [
+        "POST /v2/charges",
+        "GET /v2/charges",
+        "GET /v2/charges/{id}",
+        "DELETE /v2/charges/{id}",
+        "POST /v2/charges/{id}/capture",
+        "POST /v2/refunds",
+        "GET /v2/refunds",
+        "GET /v2/refunds/{id}",
+        "POST /v2/customers",
+        "GET /v2/customers/{id}",
+        "PUT /v2/customers/{id}"
+      ],
+      "status": 0
+    }
+  },
+  {
+    "name": "clear body",
+    "input": {
+      "key": "POST /v2/charges",
+      "method": "",
+      "path": "",
+      "summary": "",
+      "description": "",
+      "fields": []
+    },
+    "expected": {
+      "error": "",
+      "key": "POST /v2/charges",
+      "operations": [
+        "POST /v2/charges",
+        "GET /v2/charges",
+        "GET /v2/charges/{id}",
+        "DELETE /v2/charges/{id}",
+        "POST /v2/charges/{id}/capture",
+        "POST /v2/refunds",
+        "GET /v2/refunds",
+        "GET /v2/refunds/{id}",
+        "POST /v2/customers",
+        "GET /v2/customers/{id}",
+        "PUT /v2/customers/{id}"
+      ],
+      "status": 0
+    }
+  },
+  {
+    "name": "duplicate field",
+    "input": {
+      "key": "POST /v2/charges",
+      "method": "",
+      "path": "",
+      "summary": "",
+      "description": "",
+      "fields": [
+        {
+          "name": "a",
+          "type": "string",
+          "required": false,
+          "description": "",
+          "depth": 0
+        },
+        {
+          "name": "a",
+          "type": "string",
+          "required": false,
+          "description": "",
+          "depth": 0
+        }
+      ]
+    },
+    "expected": {
+      "error": "field \"a\" appears twice",
+      "key": "",
+      "operations": [
+        "POST /v2/charges",
+        "GET /v2/charges",
+        "GET /v2/charges/{id}",
+        "DELETE /v2/charges/{id}",
+        "POST /v2/charges/{id}/capture",
+        "POST /v2/refunds",
+        "GET /v2/refunds",
+        "GET /v2/refunds/{id}",
+        "POST /v2/customers",
+        "GET /v2/customers/{id}",
+        "PUT /v2/customers/{id}"
+      ],
+      "status": 400
+    }
+  }
+]

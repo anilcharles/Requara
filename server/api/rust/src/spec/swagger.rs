@@ -69,9 +69,7 @@ pub fn convert(doc: &Value) -> Result<Value, String> {
             .collect();
         components.insert("securitySchemes".into(), Value::Object(schemes));
     }
-    if !components.is_empty() {
-        out.insert("components".into(), Value::Object(components));
-    }
+    out.insert("components".into(), Value::Object(components));
     Ok(Value::Object(out))
 }
 
@@ -225,7 +223,49 @@ fn convert_response(r: &Value, produces: &[String]) -> Value {
     if !content.is_empty() {
         out.insert("content".into(), Value::Object(content));
     }
+    if let Some(headers) = get(r, "headers").and_then(Value::as_object) {
+        let converted: Map<String, Value> = headers
+            .iter()
+            .map(|(name, h)| (name.clone(), header(h)))
+            .collect();
+        if !converted.is_empty() {
+            out.insert("headers".into(), Value::Object(converted));
+        }
+    }
+    if let Some(obj) = r.as_object() {
+        for (k, v) in obj.iter().filter(|(k, _)| k.starts_with("x-")) {
+            out.insert(k.clone(), v.clone());
+        }
+    }
     Value::Object(out)
+}
+
+/// A response header: its description and the schema of its primitive type. In
+/// kin-openapi a header is a parameter, so its in and name are dropped.
+fn header(h: &Value) -> Value {
+    let mut out = Map::new();
+    if let Some(d) = get(h, "description") {
+        out.insert("description".into(), d.clone());
+    }
+    out.insert("schema".into(), primitive_schema(h));
+    if let Some(obj) = h.as_object() {
+        for (k, v) in obj.iter().filter(|(k, _)| k.starts_with("x-")) {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    Value::Object(out)
+}
+
+/// The OpenAPI 3 style and explode for a query array's collectionFormat. tsv has
+/// no equivalent and gives none (kin-openapi's toV3QueryStyle).
+fn collection_style(format: &str) -> Option<(&'static str, bool)> {
+    match format {
+        "csv" => Some(("form", false)),
+        "ssv" => Some(("spaceDelimited", false)),
+        "pipes" => Some(("pipeDelimited", false)),
+        "multi" => Some(("form", true)),
+        _ => None,
+    }
 }
 
 /// Converts a parameter list. Returns the non-body parameters, the request body
@@ -240,7 +280,6 @@ fn convert_params(
     let mut body = None;
     let mut form_props = Map::new();
     let mut form_required: Vec<String> = Vec::new();
-    let mut form_mime = "application/x-www-form-urlencoded".to_string();
     let mut form_seen = false;
     for raw in list {
         let p = resolve_ref(doc, raw, "/parameters/")?;
@@ -258,6 +297,12 @@ fn convert_params(
                 if let Some(d) = description {
                     req.insert("description".into(), json!(d));
                 }
+                if let Some(name) = get(&p, "name")
+                    .and_then(Value::as_str)
+                    .filter(|n| !n.is_empty())
+                {
+                    req.insert("x-originalParamName".into(), json!(name));
+                }
                 let mut content = Map::new();
                 for mime in consumes {
                     content.insert(mime.clone(), json!({"schema": schema}));
@@ -267,14 +312,18 @@ fn convert_params(
             }
             "formData" => {
                 form_seen = true;
-                if consumes.iter().any(|m| m == "multipart/form-data") {
-                    form_mime = "multipart/form-data".into();
-                }
                 let name = get(&p, "name")
                     .and_then(Value::as_str)
                     .unwrap_or("")
                     .to_string();
-                form_props.insert(name.clone(), primitive_schema(&p));
+                let mut prop = primitive_schema(&p);
+                if let Value::Object(m) = &mut prop {
+                    if let Some(d) = description {
+                        m.insert("description".into(), json!(d));
+                    }
+                    m.insert("x-formData-name".into(), json!(name));
+                }
+                form_props.insert(name.clone(), prop);
                 if required {
                     form_required.push(name);
                 }
@@ -289,8 +338,18 @@ fn convert_params(
                 if let Some(d) = description {
                     param.insert("description".into(), json!(d));
                 }
-                let required = required || location == "path";
-                param.insert("required".into(), json!(required));
+                if required || location == "path" {
+                    param.insert("required".into(), json!(true));
+                }
+                if location == "query" && get(&p, "type").and_then(Value::as_str) == Some("array") {
+                    let format = get(&p, "collectionFormat")
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if let Some((style, explode)) = collection_style(format) {
+                        param.insert("style".into(), json!(style));
+                        param.insert("explode".into(), json!(explode));
+                    }
+                }
                 param.insert("schema".into(), primitive_schema(&p));
                 params.push(Value::Object(param));
             }
@@ -303,7 +362,16 @@ fn convert_params(
         if !form_required.is_empty() {
             schema.insert("required".into(), json!(form_required));
         }
-        json!({"content": {form_mime: {"schema": Value::Object(schema)}}})
+        let content: Map<String, Value> = consumes
+            .iter()
+            .map(|mime| {
+                (
+                    mime.clone(),
+                    json!({"schema": Value::Object(schema.clone())}),
+                )
+            })
+            .collect();
+        json!({"content": content})
     });
     Ok((params, body, form))
 }
