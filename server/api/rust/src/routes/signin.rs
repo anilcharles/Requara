@@ -59,11 +59,13 @@ async fn desktop_token(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    // Go reads this body without a limit.
-    let body = axum::body::to_bytes(body, usize::MAX)
-        .await
-        .unwrap_or_default();
     let bad = || http_error(StatusCode::BAD_REQUEST, "code and verifier are required");
+    // Go's decoder stops after the first JSON value, so it never holds a large
+    // body; a real request is about 150 bytes. Over the cap is not a request
+    // Go could decode into the struct either: the same 400.
+    let Ok(body) = axum::body::to_bytes(body, crate::http::body::MAX_JSON_BODY).await else {
+        return bad();
+    };
     let mut de = serde_json::Deserializer::from_slice(&body);
     let Ok(input) = TokenIn::deserialize(&mut de) else {
         return bad();
