@@ -203,3 +203,5 @@
 @media(max-width:600px){#home .dia-g{margin:0 -20px}}
 #home .con .f{display:inline-flex;align-items:center;height:28px;border:1px solid transparent;border-radius:6px;padding:0 10px}
 #home .con .f.on{background:var(--raise);border-color:var(--line2);color:var(--text)}
+#home .con li{cursor:default}
+#home .con li:hover{background:none}
