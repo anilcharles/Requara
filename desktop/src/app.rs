@@ -5435,8 +5435,26 @@ impl RequaraApp {
             .editor()
             .and_then(|e| e.cancelled_after)
             .filter(|_| !state.is_loading());
+        // The web's red "Error" marker for a request that did not complete.
+        let error_pill = || {
+            h_flex()
+                .gap(px(6.))
+                .text_size(px(12.5))
+                .text_color(rgb(tok().err))
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(7.))
+                        .rounded_full()
+                        .bg(rgb(tok().err)),
+                )
+                .child("Error")
+                .into_any_element()
+        };
         let status_meta: AnyElement = match &state {
             Load::Loading => div().text_color(p.dim).child("Sending…").into_any_element(),
+            Load::Failed(_) => error_pill(),
+            Load::Ready(r) if r.error.is_some() => error_pill(),
             Load::Ready(r) => {
                 let body = r.body.clone();
                 let status = r.status;

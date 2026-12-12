@@ -1755,30 +1755,32 @@ impl RequaraApp {
                                 .text_sm()
                                 .child(url.clone()),
                         )
-                        // Signed out, only a request that still exists can be opened.
-                        .children(
-                            request
-                                .filter(|id| self.client.is_some() || self.ws.request(id).is_some())
-                                .map(|id| {
-                                    Button::new("open-request")
-                                        .outline()
-                                        .small()
-                                        .label("Open request")
-                                        .on_click(cx.listener(move |this, _, window, cx| {
-                                            if this.client.is_none() {
-                                                this.view = View::Requests;
-                                                this.open_local(&id, window, cx);
-                                            } else {
-                                                this.open_team(
-                                                    id.clone(),
-                                                    "Requests".into(),
-                                                    String::new(),
-                                                    cx,
-                                                )
-                                            }
-                                        }))
-                                }),
-                        )
+                        // On every row, as the web. Disabled when the send has no request
+                        // to open, or (signed out) that request is no longer here.
+                        .child({
+                            let target = request.filter(|id| {
+                                self.client.is_some() || self.ws.request(id).is_some()
+                            });
+                            Button::new("open-request")
+                                .outline()
+                                .small()
+                                .label("Open request")
+                                .disabled(target.is_none())
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    let Some(id) = target.clone() else { return };
+                                    if this.client.is_none() {
+                                        this.view = View::Requests;
+                                        this.open_local(&id, window, cx);
+                                    } else {
+                                        this.open_team(
+                                            id.clone(),
+                                            "Requests".into(),
+                                            String::new(),
+                                            cx,
+                                        )
+                                    }
+                                }))
+                        })
                         .child(
                             Button::new("close-detail")
                                 .ghost()
@@ -1800,10 +1802,25 @@ impl RequaraApp {
                 ))
         });
 
+        // The web's dim scrim: a click outside the panel closes it.
         div()
             .relative()
             .size_full()
             .child(h_flex().size_full().child(main))
+            .children(detail.is_some().then(|| {
+                div()
+                    .id("history-scrim")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .bg(gpui::black().opacity(0.45))
+                    .occlude()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.pages.history_open = None;
+                        cx.notify();
+                    }))
+            }))
             .children(detail)
             .into_any_element()
     }
@@ -1878,27 +1895,47 @@ impl RequaraApp {
             ),
         ];
         self.pages.history = Load::Ready(rows.clone());
+        // REQUARA_SHOT_HISTORY_FILTER=method=POST|status=error|status=5xx|env=Staging sets one filter.
+        if let Some((k, v)) = var("REQUARA_SHOT_HISTORY_FILTER")
+            .as_deref()
+            .and_then(|f| f.split_once('='))
+        {
+            match k {
+                "method" => self.pages.history_method = Some(v.into()),
+                "status" => self.pages.history_status = Some(v.into()),
+                "env" => self.pages.history_env = Some(v.into()),
+                _ => {}
+            }
+        }
         match var("REQUARA_SHOT_MENU").as_deref() {
             Some("method") => self.pages.history_menu = Some(HistoryMenu::Method),
             Some("status") => self.pages.history_menu = Some(HistoryMenu::Status),
             Some("env") => self.pages.history_menu = Some(HistoryMenu::Env),
             _ => {}
         }
-        if var("REQUARA_SHOT_OPEN_HISTORY").is_some() {
-            let first = &rows[0];
+        if let Some(open) = var("REQUARA_SHOT_OPEN_HISTORY") {
+            // "error" opens the failed row (the third) with its error text.
+            let failed = open == "error";
+            let shown = if failed { &rows[2] } else { &rows[0] };
             self.pages.history_open =
-                Some((first.id.clone(), first.method.clone(), first.url.clone()));
-            self.pages.history_detail = Load::Ready(
-                LocalResponse {
-                    status: 200,
-                    status_text: "OK".into(),
-                    duration_ms: 42,
-                    size_bytes: 118,
-                    headers: vec![("content-type".into(), "application/json".into())],
-                    body: "{\n  \"data\": [{ \"id\": 7, \"name\": \"Biscuit\" }]\n}".into(),
-                }
-                .into(),
-            );
+                Some((shown.id.clone(), shown.method.clone(), shown.url.clone()));
+            // The fixture's row opens a saved request, so the button has one to open.
+            self.pages.history_request = self.ws.requests().next().map(|r| r.id.clone());
+            self.pages.history_detail = if failed {
+                Load::Failed("connect ECONNREFUSED 127.0.0.1:9".into())
+            } else {
+                Load::Ready(
+                    LocalResponse {
+                        status: 200,
+                        status_text: "OK".into(),
+                        duration_ms: 42,
+                        size_bytes: 118,
+                        headers: vec![("content-type".into(), "application/json".into())],
+                        body: "{\n  \"data\": [{ \"id\": 7, \"name\": \"Biscuit\" }]\n}".into(),
+                    }
+                    .into(),
+                )
+            };
         }
     }
 
