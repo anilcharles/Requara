@@ -1,0 +1,8 @@
+{
+  "dana": "Dana@Fieldline.example",
+  "owners": [
+    "Admin@Example.com",
+    "ops@example.com"
+  ],
+  "public_url": "http://requara.test"
+}

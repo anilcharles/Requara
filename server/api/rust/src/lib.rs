@@ -16,5 +16,6 @@ pub mod migrate;
 pub mod river;
 pub mod runner;
 pub mod sandbox;
+pub mod seed;
 pub mod spec;
 pub mod storage;
