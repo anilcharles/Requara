@@ -1717,7 +1717,7 @@ impl RequaraApp {
                                     .bg(t.muted)
                                     .text_sm()
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .when(!rows.is_empty(), |d| d.border_t_1().border_color(border))
+                                    .when(rows.len() > 1, |d| d.border_t_1().border_color(border))
                                     .child(day.clone())
                                     .into_any_element(),
                             );
