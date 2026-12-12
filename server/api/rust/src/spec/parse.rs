@@ -7,6 +7,10 @@ use serde_json::{Map, Value, json};
 /// Parses a document the way the Go server's spec.Parse does.
 pub fn parse(data: &[u8]) -> Result<Spec, String> {
     let text = std::str::from_utf8(data).map_err(|e| format!("not valid YAML or JSON: {e}"))?;
+    // Accepted difference (#878): Go's yaml.v3 wording and positions for a document
+    // that is not YAML (for example "yaml: line 1: did not find expected ',' or ']'")
+    // are not reproduced; serde_yaml_ng words and places its errors differently. The
+    // prefix is kept, so clients still see a refusal of the same kind.
     let probe: Value =
         serde_yaml_ng::from_str(text).map_err(|e| format!("not valid YAML or JSON: {e}"))?;
     let probe = match normalize(probe) {
@@ -110,6 +114,13 @@ mod tests {
     fn missing_version_field_is_reported_like_go() {
         let err = parse(b"info: {title: t, version: '1'}\n").unwrap_err();
         assert_eq!(err, "missing \"openapi\" or \"swagger\" version field");
+    }
+
+    #[test]
+    fn not_yaml_keeps_the_go_prefix() {
+        // The text after the prefix differs from Go's yaml.v3 wording (see parse).
+        let err = parse(b"openapi: 3.0.3\ninfo: [unclosed\n").unwrap_err();
+        assert!(err.starts_with("not valid YAML or JSON: "), "{err}");
     }
 
     #[test]
