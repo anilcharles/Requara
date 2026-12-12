@@ -50,6 +50,28 @@ pub fn is_event_stream(content_type: &str) -> bool {
         .starts_with("text/event-stream")
 }
 
+/// Decodes bytes as Go does (a range over the string, as encoding/json writes it):
+/// every invalid byte becomes one U+FFFD. Rust's from_utf8_lossy would fold a
+/// truncated sequence such as \xe2\x82 into one U+FFFD.
+pub fn go_lossy(mut b: &[u8]) -> String {
+    let mut out = String::with_capacity(b.len());
+    loop {
+        match std::str::from_utf8(b) {
+            Ok(s) => {
+                out.push_str(s);
+                return out;
+            }
+            Err(e) => {
+                let good = e.valid_up_to();
+                // valid_up_to is always a char boundary, so this slice is valid UTF-8.
+                out.push_str(std::str::from_utf8(&b[..good]).unwrap_or_default());
+                out.push('\u{FFFD}');
+                b = &b[good + 1..];
+            }
+        }
+    }
+}
+
 fn trim_body(mut b: Vec<u8>) -> Vec<u8> {
     b.truncate(MAX_BODY);
     b
@@ -85,7 +107,7 @@ pub fn read_events<R: Read>(body: R, start: Instant, timed_out: &dyn Fn() -> boo
             Err(e) => Some(io::Error::new(e.kind(), e.to_string())),
         };
         buf.extend_from_slice(&raw_line);
-        let text = String::from_utf8_lossy(&raw_line);
+        let text = go_lossy(&raw_line);
         let line = text.trim_end_matches(['\r', '\n']);
         let is_eof = rerr
             .as_ref()
@@ -247,6 +269,19 @@ mod tests {
         assert_eq!(s.events.len(), n);
     }
 
+    /// Go's TestSSEInvalidUTF8IsOneReplacementPerByte: an invalid byte becomes one U+FFFD.
+    #[test]
+    fn an_invalid_byte_run_is_one_replacement_per_byte() {
+        assert_eq!(go_lossy(b"a\xff\xfe\xfd"), "a\u{FFFD}\u{FFFD}\u{FFFD}");
+        assert_eq!(
+            go_lossy(b"cut \xe2\x82 short"),
+            "cut \u{FFFD}\u{FFFD} short"
+        );
+        assert_eq!(go_lossy("é ok".as_bytes()), "é ok");
+        let s = read_events(&b"data: \xff\xfe\xfd\n\n"[..], Instant::now(), &never);
+        assert_eq!(s.events[0].data, "\u{FFFD}\u{FFFD}\u{FFFD}");
+    }
+
     #[test]
     fn event_stream_content_types() {
         assert!(is_event_stream("text/event-stream; charset=utf-8"));
@@ -261,8 +296,12 @@ mod tests {
         let cases = all["sse"].as_array().expect("sse cases");
         assert!(!cases.is_empty());
         for c in cases {
-            let input = c["in"].as_str().unwrap();
-            let s = read_events(input.as_bytes(), Instant::now(), &never);
+            let input = base64::Engine::decode(
+                &base64::engine::general_purpose::STANDARD,
+                c["inB64"].as_str().unwrap(),
+            )
+            .unwrap();
+            let s = read_events(input.as_slice(), Instant::now(), &never);
             assert_eq!(s.ended, c["ended"].as_str().unwrap(), "{c}");
             let want = c["events"].as_array().cloned().unwrap_or_default(); // Go writes null for none
             assert_eq!(s.events.len(), want.len(), "{c}");

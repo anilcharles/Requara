@@ -141,7 +141,7 @@ fn ipv6_literal_ok(inner: &str) -> bool {
 }
 
 /// Go's unescape with no mode checks: %XX becomes its byte.
-fn decode(s: &str) -> Vec<u8> {
+pub(super) fn decode(s: &str) -> Vec<u8> {
     percent_encoding::percent_decode_str(s).collect()
 }
 

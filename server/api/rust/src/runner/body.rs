@@ -6,9 +6,39 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, Utc};
 use serde::Deserialize;
-use url::Url;
 
+use super::gourl::{GoUrl, parse_go_url};
 use super::helpers::substitute;
+
+/// Go's url.URL.Hostname for the authority of a URL as written: no userinfo, no
+/// port, and no brackets around an IPv6 address. The host is not normalised, so
+/// IDN, dot segments and 127.1 stay as the user wrote them, as in Go.
+pub fn go_hostname(authority: &str) -> String {
+    let hostport = match authority.rfind('@') {
+        Some(i) => &authority[i + 1..],
+        None => authority,
+    };
+    let host = if let Some(rest) = hostport.strip_prefix('[') {
+        match rest.find(']') {
+            Some(i) => &rest[..i],
+            None => rest,
+        }
+    } else {
+        match hostport.rfind(':') {
+            Some(i) if hostport[i + 1..].bytes().all(|c| c.is_ascii_digit()) => &hostport[..i],
+            _ => hostport,
+        }
+    };
+    // url.Parse unescapes the host (the authority is written escaped here).
+    String::from_utf8_lossy(&super::gourl::decode(host)).into_owned()
+}
+
+/// The parts of a URL that cookie matching reads, as Go's url.Parse leaves them.
+fn cookie_url(raw_url: &str) -> Option<(GoUrl, String)> {
+    let u = parse_go_url(raw_url)?;
+    let host = go_hostname(&u.authority);
+    Some((u, host))
+}
 
 /// Go's FormField: one row of a multipart form.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -124,11 +154,11 @@ fn base64_decode(s: &str) -> Option<Vec<u8>> {
 
 /// The Cookie header for raw_url from the stored cookies (Go's cookieHeader).
 pub fn cookie_header(cookies: &[Cookie], raw_url: &str, now: DateTime<Utc>) -> String {
-    let Ok(u) = Url::parse(raw_url) else {
+    let Some((u, host)) = cookie_url(raw_url) else {
         return String::new();
     };
-    let host = u.host_str().unwrap_or("").to_lowercase();
-    let mut path = u.path().to_string();
+    let host = host.to_lowercase();
+    let mut path = u.path.clone();
     if path.is_empty() {
         path = "/".into();
     }
@@ -143,7 +173,7 @@ pub fn cookie_header(cookies: &[Cookie], raw_url: &str, now: DateTime<Utc>) -> S
         if !path.starts_with(cp) {
             continue;
         }
-        if c.secure && u.scheme() != "https" {
+        if c.secure && !u.scheme.eq_ignore_ascii_case("https") {
             continue;
         }
         if c.expires.is_some_and(|e| e < now) {
@@ -269,10 +299,11 @@ fn parse_set_cookie(line: &str) -> Option<SetCookie> {
 /// defaults (Go's responseCookies). now is the clock for Max-Age.
 pub fn response_cookies(
     set_cookies: &[&str],
-    request_url: &Url,
+    request_url: &str,
     now: DateTime<Utc>,
 ) -> Vec<Cookie> {
-    let host = request_url.host_str().unwrap_or("").to_string();
+    // Go takes the default domain from the request URL's Hostname.
+    let host = cookie_url(request_url).map(|(_, h)| h).unwrap_or_default();
     let mut out = Vec::new();
     for line in set_cookies {
         let Some(c) = parse_set_cookie(line) else {
@@ -386,8 +417,7 @@ mod tests {
                 .iter()
                 .map(|v| v.as_str().unwrap())
                 .collect();
-            let url = Url::parse(text(c, "url")).unwrap();
-            let got = response_cookies(&lines, &url, fixed_now());
+            let got = response_cookies(&lines, text(c, "url"), fixed_now());
             let want = c["cookies"].as_array().unwrap();
             assert_eq!(got.len(), want.len(), "{c}");
             for (g, w) in got.iter().zip(want) {
@@ -415,8 +445,7 @@ mod tests {
     /// Go's TestResponseCookiesDeleteTimeIsUTC: a deleted cookie is the epoch in UTC.
     #[test]
     fn a_deleted_cookie_is_the_epoch_in_utc() {
-        let url = Url::parse("https://example.com/").unwrap();
-        let got = response_cookies(&["gone=1; Max-Age=0"], &url, fixed_now());
+        let got = response_cookies(&["gone=1; Max-Age=0"], "https://example.com/", fixed_now());
         assert_eq!(
             got[0].expires.unwrap().to_rfc3339(),
             "1970-01-01T00:00:00+00:00"
@@ -427,16 +456,35 @@ mod tests {
     /// give a past expiry (9300000000 seconds wraps when multiplied out).
     #[test]
     fn a_huge_max_age_is_not_in_the_past() {
-        let url = Url::parse("https://example.com/").unwrap();
         let now = Utc::now();
-        let got = response_cookies(&["big=1; Max-Age=9300000000"], &url, now);
+        let got = response_cookies(&["big=1; Max-Age=9300000000"], "https://example.com/", now);
         assert!(got[0].expires.unwrap() >= now);
     }
 
     #[test]
     fn an_invalid_max_age_with_leading_zero_is_ignored() {
-        let url = Url::parse("https://example.com/").unwrap();
-        let got = response_cookies(&["a=1; Max-Age=010"], &url, fixed_now());
+        let got = response_cookies(&["a=1; Max-Age=010"], "https://example.com/", fixed_now());
         assert_eq!(got[0].expires, None);
+    }
+
+    /// Go's cookieHeader matches the raw host, so an IPv6 host has no brackets, and
+    /// a dot segment, IDN or 127.1 is compared as written (fixtures/runner/body.json).
+    #[test]
+    fn an_ipv6_cookie_host_is_sent_back_without_brackets() {
+        let c = Cookie {
+            domain: "::1".into(),
+            path: "/".into(),
+            name: "v6".into(),
+            value: "6".into(),
+            expires: None,
+            secure: false,
+            http_only: false,
+        };
+        assert_eq!(
+            cookie_header(std::slice::from_ref(&c), "http://[::1]:8080/", fixed_now()),
+            "v6=6"
+        );
+        let got = response_cookies(&["v6=6; Path=/"], "http://[::1]:8080/", fixed_now());
+        assert_eq!(got[0].domain, "::1");
     }
 }

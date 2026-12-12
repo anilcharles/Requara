@@ -49,6 +49,7 @@ type fxCookieHeader struct {
 
 type fxSSE struct {
 	In     string    `json:"in"`
+	InB64  string    `json:"inB64"` // the exact bytes: In is JSON, which cannot hold invalid UTF-8
 	Ended  string    `json:"ended"`
 	Events []fxEvent `json:"events"`
 }
@@ -91,19 +92,37 @@ func TestBodyFixtures(t *testing.T) {
 		{Domain: "other.com", Path: "/", Name: "d", Value: "4"},
 		{Domain: "example.com", Path: "/", Name: "old", Value: "5", Expires: &[]time.Time{fixed.Add(-time.Hour)}[0]},
 	}
-	for _, u := range []string{"https://example.com/api/x", "http://example.com/", "https://sub.example.com/"} {
+	// The IPv6, dot-segment, IDN and 127.1 cases compare the raw host and path, as Go does.
+	hostStored := []Cookie{
+		{Domain: "::1", Path: "/", Name: "v6", Value: "6"},
+		{Domain: "example.com", Path: "/api", Name: "api", Value: "7"},
+		{Domain: "bücher.example", Path: "/", Name: "idn", Value: "8"},
+		{Domain: "127.0.0.1", Path: "/", Name: "loop", Value: "9"},
+	}
+	for _, u := range []string{"https://example.com/api/x", "http://example.com/", "https://sub.example.com/",
+		"http://[::1]:8080/", "http://[::1]/x", "https://example.com/api/../x", "https://bücher.example/",
+		"https://xn--bcher-kva.example/", "http://127.1/", "http://127.0.0.1:9000/"} {
 		parsed, _ := url.Parse(u)
-		out.CookieHeader = append(out.CookieHeader, fxCookieHeader{URL: u, Stored: stored, Out: cookieHeader(stored, parsed.String(), fixed)})
+		all := append(append([]Cookie{}, stored...), hostStored...)
+		out.CookieHeader = append(out.CookieHeader, fxCookieHeader{URL: u, Stored: all, Out: cookieHeader(all, parsed.String(), fixed)})
 	}
 
-	sets := [][]string{
-		{"sid=abc; Path=/; HttpOnly", "gone=1; Max-Age=0"},
-		{"tok=xyz; Domain=.example.com; Secure", "exp=9; Expires=Wed, 01 Jan 2031 00:00:00 GMT; Path=/api"},
-		{"d=1; Expires=Wed, 21-Oct-2031 07:28:00 GMT", "p=1; Path=foo", "dom=1; Domain=Example.COM", "dd=1; Domain=..x.com"},
-		{"bad name=1", "badv=x\\y", "q=\"quoted\"", "e=1; Expires=bogus", "f=2; Expires=Wed, 21-Oct-2031 07:28:00 GMT; Expires=nope", "n=1; Max-Age=010"},
+	type respCase struct {
+		url  string
+		sets []string
 	}
-	for _, s := range sets {
-		u, _ := url.Parse("https://example.com/")
+	respCases := []respCase{
+		{"https://example.com/", []string{"sid=abc; Path=/; HttpOnly", "gone=1; Max-Age=0"}},
+		{"https://example.com/", []string{"tok=xyz; Domain=.example.com; Secure", "exp=9; Expires=Wed, 01 Jan 2031 00:00:00 GMT; Path=/api"}},
+		{"https://example.com/", []string{"d=1; Expires=Wed, 21-Oct-2031 07:28:00 GMT", "p=1; Path=foo", "dom=1; Domain=Example.COM", "dd=1; Domain=..x.com"}},
+		{"https://example.com/", []string{"bad name=1", "badv=x\\y", "q=\"quoted\"", "e=1; Expires=bogus", "f=2; Expires=Wed, 21-Oct-2031 07:28:00 GMT; Expires=nope", "n=1; Max-Age=010"}},
+		{"http://[::1]:8080/", []string{"v6=1; Path=/"}},
+		{"https://bücher.example/a", []string{"idn=1"}},
+		{"http://127.1/", []string{"loop=1"}},
+	}
+	for _, rc := range respCases {
+		s := rc.sets
+		u, _ := url.Parse(rc.url)
 		resp := &http.Response{Header: http.Header{"Set-Cookie": s}, Request: &http.Request{URL: u}}
 		var cs []fxCookieOut
 		for _, c := range responseCookies(resp) {
@@ -115,7 +134,7 @@ func TestBodyFixtures(t *testing.T) {
 			}
 			cs = append(cs, o)
 		}
-		out.ResponseCookies = append(out.ResponseCookies, fxResponseCookies{URL: "https://example.com/", SetCookies: s, Cookies: cs})
+		out.ResponseCookies = append(out.ResponseCookies, fxResponseCookies{URL: rc.url, SetCookies: s, Cookies: cs})
 	}
 
 	for _, in := range []string{
@@ -123,9 +142,12 @@ func TestBodyFixtures(t *testing.T) {
 		"data: no newline at the end",
 		"id: 7\ndata: a\n\nid\ndata:b\n\nretry: x\ndata: c\n\nid: a\x00b\ndata: d\n\n",
 		"event: only\n\n",
+		"data: \xff\xfe\xfd\n\n",       // one U+FFFD per invalid byte
+		"data: cut \xe2\x82 short\n\n", // a truncated sequence: one U+FFFD per byte
+		"event: \xc3\n\ndata: ok\n\n",  // the invalid byte is in the event name
 	} {
 		_, evs, ended, _ := readEvents(context.Background(), strings.NewReader(in), time.Now())
-		f := fxSSE{In: in, Ended: ended}
+		f := fxSSE{In: in, InB64: base64.StdEncoding.EncodeToString([]byte(in)), Ended: ended}
 		for _, e := range evs {
 			f.Events = append(f.Events, fxEvent{ID: e.ID, Event: e.Event, Data: e.Data, Retry: e.Retry})
 		}
