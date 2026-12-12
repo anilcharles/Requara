@@ -2,14 +2,14 @@
 //! may not reach a private, loopback, link-local or multicast address, whether
 //! the host is written as an address or resolves to one. The check runs on the
 //! addresses DNS returns, so a name that rebinds to an internal address is
-//! refused as well (Go checks the dialled address; the resolver is the same point
-//! for a name, since reqwest dials what it resolves).
+//! refused as well. reqwest does not resolve IP literals, so those are checked
+//! on the URL before a request (Guarded::check in transport.rs).
 
 use std::error::Error as StdError;
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
@@ -45,18 +45,22 @@ impl fmt::Display for DnsFailure {
 
 impl StdError for DnsFailure {}
 
-/// Go's blocked: loopback, private (RFC 1918 and fc00::/7), link-local, multicast,
-/// unspecified, the IPv4 broadcast address and the cloud metadata address. An
-/// IPv4-mapped IPv6 address is checked as its IPv4 address, as Go does.
-pub fn blocked(ip: IpAddr) -> bool {
-    let ip = match ip {
+/// Go's net.IP.String: an IPv4-mapped IPv6 address prints as its IPv4 form.
+pub fn unmapped(ip: IpAddr) -> IpAddr {
+    match ip {
         IpAddr::V6(v6) => v6
             .to_ipv4_mapped()
             .map(IpAddr::V4)
             .unwrap_or(IpAddr::V6(v6)),
         v4 => v4,
-    };
-    match ip {
+    }
+}
+
+/// Go's blocked: loopback, private (RFC 1918 and fc00::/7), link-local, multicast,
+/// unspecified and the IPv4 broadcast address. An IPv4-mapped IPv6 address is
+/// checked as its IPv4 address, as Go does.
+pub fn blocked(ip: IpAddr) -> bool {
+    match unmapped(ip) {
         IpAddr::V4(v4) => {
             v4.is_loopback()
                 || v4.is_private()
@@ -76,25 +80,54 @@ pub fn blocked(ip: IpAddr) -> bool {
     }
 }
 
-/// Refuses a URL whose host is written as a blocked IP address. reqwest does not
-/// send IP literals through its resolver, so the send path and Fetch call this
-/// first; names are checked by the resolver as they are dialled.
-pub fn check_url(url: &reqwest::Url, allow_private: bool) -> Result<(), BlockedError> {
-    if allow_private {
-        return Ok(());
-    }
-    match url.host_str() {
-        Some(host) => check_literal_host(host),
-        None => Ok(()),
+fn host_ip(host: &str) -> Option<IpAddr> {
+    host.trim_matches(['[', ']']).parse::<IpAddr>().ok()
+}
+
+/// Refuses a host written as a blocked IP address.
+pub fn check_literal_host(host: &str) -> Result<(), BlockedError> {
+    match host_ip(host) {
+        Some(ip) if blocked(ip) => Err(BlockedError { ip: unmapped(ip) }),
+        _ => Ok(()),
     }
 }
 
-/// Refuses a host written as an IP address that is blocked.
-pub fn check_literal_host(host: &str) -> Result<(), BlockedError> {
-    let trimmed = host.trim_start_matches('[').trim_end_matches(']');
-    match trimmed.parse::<IpAddr>() {
-        Ok(ip) if blocked(ip) => Err(BlockedError { ip }),
+/// Refuses a proxy whose address is blocked (Go's dial guard on a proxy). The
+/// operator's own proxies, in trusted, pass.
+pub fn check_proxy_host(
+    host: &str,
+    allow_private: bool,
+    trusted: &[IpAddr],
+) -> Result<(), BlockedError> {
+    if allow_private {
+        return Ok(());
+    }
+    match host_ip(host) {
+        Some(ip) if blocked(ip) && !trusted.contains(&ip) => Err(BlockedError { ip: unmapped(ip) }),
         _ => Ok(()),
+    }
+}
+
+/// Go's checkHost, used when a request goes through a proxy: the target host is
+/// resolved here and refused if any of its addresses is blocked, since the proxy
+/// would otherwise resolve it. A lookup that fails passes, as in Go (the proxy
+/// answers it if it can).
+pub async fn check_proxied_host(host: &str) -> Result<(), BlockedError> {
+    if host_ip(host).is_some() {
+        return Ok(());
+    }
+    match tokio::net::lookup_host((host, 0)).await {
+        Err(_) => Ok(()),
+        Ok(addrs) => {
+            for a in addrs {
+                if blocked(a.ip()) {
+                    return Err(BlockedError {
+                        ip: unmapped(a.ip()),
+                    });
+                }
+            }
+            Ok(())
+        }
     }
 }
 
@@ -141,7 +174,8 @@ impl Resolve for BlockingResolver {
             }
             if allowed.is_empty() {
                 if let Some(ip) = first_blocked {
-                    return Err(Box::new(BlockedError { ip }) as Box<dyn StdError + Send + Sync>);
+                    return Err(Box::new(BlockedError { ip: unmapped(ip) })
+                        as Box<dyn StdError + Send + Sync>);
                 }
                 return Err(Box::new(DnsFailure { name: host }) as Box<dyn StdError + Send + Sync>);
             }
@@ -150,7 +184,7 @@ impl Resolve for BlockingResolver {
     }
 }
 
-/// Walks an error's source chain for a guard or DNS error, or an io error kind.
+/// Walks an error's source chain for a guard or DNS error.
 fn chain_has<'a, T: StdError + 'static>(err: &'a (dyn StdError + 'static)) -> Option<&'a T> {
     let mut cur: Option<&(dyn StdError + 'static)> = Some(err);
     while let Some(e) = cur {
@@ -173,14 +207,15 @@ fn chain_refused(err: &(dyn StdError + 'static)) -> bool {
     false
 }
 
-/// Go's friendlyErr: the message a caller shows for a failed send.
-pub fn friendly_err(err: &reqwest::Error, timeout_secs: u64) -> String {
+/// Go's friendlyErr: the message a caller shows for a failed send. timeout is the
+/// send's timeout, printed as Go prints a time.Duration.
+pub fn friendly_err(err: &reqwest::Error, timeout: Duration) -> String {
     let src: &(dyn StdError + 'static) = err;
     if let Some(b) = chain_has::<BlockedError>(src) {
         return b.to_string();
     }
     if err.is_timeout() {
-        return format!("Timed out after {}s", timeout_secs);
+        return format!("Timed out after {}", go_duration(timeout));
     }
     if let Some(d) = chain_has::<DnsFailure>(src) {
         return format!("Could not resolve host {}", d.name);
@@ -192,14 +227,14 @@ pub fn friendly_err(err: &reqwest::Error, timeout_secs: u64) -> String {
 }
 
 /// Go's fetchMessage: a message for a failed Fetch that names no address or port.
-pub fn fetch_message(err: &reqwest::Error, timeout_secs: u64) -> String {
+pub fn fetch_message(err: &reqwest::Error, timeout: Duration) -> String {
     let src: &(dyn StdError + 'static) = err;
     if chain_has::<BlockedError>(src).is_some() {
         return "Blocked: the host is a private or internal address. Requara only calls public hosts."
             .into();
     }
     if err.is_timeout() {
-        return format!("Timed out after {}s", timeout_secs);
+        return format!("Timed out after {}", go_duration(timeout));
     }
     if chain_has::<DnsFailure>(src).is_some() {
         return "Could not resolve the host".into();
@@ -208,4 +243,70 @@ pub fn fetch_message(err: &reqwest::Error, timeout_secs: u64) -> String {
         return "Connection refused".into();
     }
     "Could not connect to the host".into()
+}
+
+/// Go's time.Duration.String: "0s", "1.5s", "30s", "1m0s", "1h0m0s", "1.5ms".
+pub fn go_duration(d: Duration) -> String {
+    let nanos = d.as_nanos();
+    if nanos == 0 {
+        return "0s".into();
+    }
+    if nanos < 1_000_000_000 {
+        let (unit, div) = if nanos < 1_000 {
+            ("ns", 1)
+        } else if nanos < 1_000_000 {
+            ("µs", 1_000)
+        } else {
+            ("ms", 1_000_000)
+        };
+        return format!("{}{}", fraction(nanos, div), unit);
+    }
+    let hours = nanos / 3_600_000_000_000;
+    let rest = nanos % 3_600_000_000_000;
+    let minutes = rest / 60_000_000_000;
+    let secs = rest % 60_000_000_000;
+    let mut out = String::new();
+    if hours > 0 {
+        out.push_str(&format!("{hours}h"));
+    }
+    if hours > 0 || minutes > 0 {
+        out.push_str(&format!("{minutes}m"));
+    }
+    out.push_str(&format!("{}s", fraction(secs, 1_000_000_000)));
+    out
+}
+
+/// value/unit as a decimal with no trailing zeros in the fraction.
+fn fraction(value: u128, unit: u128) -> String {
+    let whole = value / unit;
+    let rem = value % unit;
+    if rem == 0 {
+        return whole.to_string();
+    }
+    let width = unit.ilog10() as usize;
+    let digits = format!("{:0width$}", rem, width = width);
+    format!("{}.{}", whole, digits.trim_end_matches('0'))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn go_duration_prints_like_go() {
+        assert_eq!(go_duration(Duration::from_millis(1500)), "1.5s");
+        assert_eq!(go_duration(Duration::from_secs(30)), "30s");
+        assert_eq!(go_duration(Duration::from_secs(60)), "1m0s");
+        assert_eq!(go_duration(Duration::from_secs(90)), "1m30s");
+        assert_eq!(go_duration(Duration::from_secs(3600)), "1h0m0s");
+        assert_eq!(go_duration(Duration::from_micros(1500)), "1.5ms");
+        assert_eq!(go_duration(Duration::from_nanos(1)), "1ns");
+        assert_eq!(go_duration(Duration::ZERO), "0s");
+    }
+
+    #[test]
+    fn a_mapped_address_prints_as_ipv4() {
+        let e = check_literal_host("[::ffff:127.0.0.1]").unwrap_err();
+        assert!(e.to_string().starts_with("Blocked: 127.0.0.1 is"), "{e}");
+    }
 }
