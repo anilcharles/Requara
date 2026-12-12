@@ -38,13 +38,13 @@
     ],
     "private": false,
     "result": {
-      "body": "{\"authorization\":\"Bearer ••••••••\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo?a=1\u0026b=two+words\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"hello\"}\n",
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"Bearer ••••••••\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo?a=1\u0026b=two+words\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"hello\"}\n",
       "durationMs": 0,
       "headers": [
         {
           "enabled": true,
           "key": "content-length",
-          "value": "167"
+          "value": "191"
         },
         {
           "enabled": true,
@@ -67,7 +67,7 @@
           "value": "hello"
         }
       ],
-      "sizeBytes": 167,
+      "sizeBytes": 191,
       "status": 200,
       "statusText": "OK",
       "tests": [],
@@ -92,13 +92,13 @@
     "secrets": null,
     "private": false,
     "result": {
-      "body": "{\"authorization\":\"\",\"body\":\"{\\\"n\\\":\\\"7\\\"}\",\"contentType\":\"application/json\",\"cookie\":\"\",\"method\":\"POST\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"\",\"body\":\"{\\\"n\\\":\\\"7\\\"}\",\"contentType\":\"application/json\",\"cookie\":\"\",\"method\":\"POST\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
       "durationMs": 0,
       "headers": [
         {
           "enabled": true,
           "key": "content-length",
-          "value": "156"
+          "value": "180"
         },
         {
           "enabled": true,
@@ -116,7 +116,7 @@
           "value": "application/json"
         }
       ],
-      "sizeBytes": 156,
+      "sizeBytes": 180,
       "status": 200,
       "statusText": "OK",
       "tests": [],
@@ -139,13 +139,13 @@
     "secrets": null,
     "private": false,
     "result": {
-      "body": "{\"authorization\":\"\",\"body\":\"a=1\u0026b=2\",\"contentType\":\"application/x-www-form-urlencoded\",\"cookie\":\"\",\"method\":\"POST\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"\",\"body\":\"a=1\u0026b=2\",\"contentType\":\"application/x-www-form-urlencoded\",\"cookie\":\"\",\"method\":\"POST\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
       "durationMs": 0,
       "headers": [
         {
           "enabled": true,
           "key": "content-length",
-          "value": "167"
+          "value": "191"
         },
         {
           "enabled": true,
@@ -163,7 +163,7 @@
           "value": "application/x-www-form-urlencoded"
         }
       ],
-      "sizeBytes": 167,
+      "sizeBytes": 191,
       "status": 200,
       "statusText": "OK",
       "tests": [],
@@ -193,13 +193,13 @@
     ],
     "private": false,
     "result": {
-      "body": "{\"authorization\":\"••••••••\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"••••••••\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
       "durationMs": 0,
       "headers": [
         {
           "enabled": true,
           "key": "content-length",
-          "value": "156"
+          "value": "180"
         },
         {
           "enabled": true,
@@ -217,7 +217,7 @@
           "value": "••••••••"
         }
       ],
-      "sizeBytes": 156,
+      "sizeBytes": 180,
       "status": 200,
       "statusText": "OK",
       "tests": [],
@@ -246,13 +246,13 @@
     ],
     "private": false,
     "result": {
-      "body": "{\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo?key=••••••••\u0026x=1\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo?key=••••••••\u0026x=1\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
       "durationMs": 0,
       "headers": [
         {
           "enabled": true,
           "key": "content-length",
-          "value": "145"
+          "value": "169"
         },
         {
           "enabled": true,
@@ -264,7 +264,7 @@
       "method": "GET",
       "requestBody": "",
       "requestHeaders": [],
-      "sizeBytes": 145,
+      "sizeBytes": 169,
       "status": 200,
       "statusText": "OK",
       "tests": [],
@@ -328,13 +328,13 @@
     ],
     "private": false,
     "result": {
-      "body": "{\"authorization\":\"Bearer ••••••••\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"Bearer ••••••••\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
       "durationMs": 0,
       "headers": [
         {
           "enabled": true,
           "key": "content-length",
-          "value": "244"
+          "value": "268"
         },
         {
           "enabled": true,
@@ -352,7 +352,7 @@
           "value": "Bearer ••••••••"
         }
       ],
-      "sizeBytes": 244,
+      "sizeBytes": 268,
       "status": 200,
       "statusText": "OK",
       "tests": [],
@@ -410,13 +410,13 @@
     "secrets": null,
     "private": false,
     "result": {
-      "body": "{\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"from-script\"}\n",
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"from-script\"}\n",
       "durationMs": 0,
       "headers": [
         {
           "enabled": true,
           "key": "content-length",
-          "value": "137"
+          "value": "161"
         },
         {
           "enabled": true,
@@ -437,7 +437,7 @@
           "value": "from-script"
         }
       ],
-      "sizeBytes": 137,
+      "sizeBytes": 161,
       "status": 200,
       "statusText": "OK",
       "tests": [
@@ -474,13 +474,13 @@
     "secrets": null,
     "private": false,
     "result": {
-      "body": "{\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
       "durationMs": 0,
       "headers": [
         {
           "enabled": true,
           "key": "content-length",
-          "value": "126"
+          "value": "150"
         },
         {
           "enabled": true,
@@ -493,7 +493,7 @@
       "requestBody": "",
       "requestHeaders": [],
       "scriptError": "Pre-request: boom",
-      "sizeBytes": 126,
+      "sizeBytes": 150,
       "status": 200,
       "statusText": "OK",
       "tests": [],
@@ -523,13 +523,13 @@
     "secrets": null,
     "private": false,
     "result": {
-      "body": "{\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo?q={{g}}\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo?q={{g}}\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
       "durationMs": 0,
       "headers": [
         {
           "enabled": true,
           "key": "content-length",
-          "value": "134"
+          "value": "158"
         },
         {
           "enabled": true,
@@ -541,7 +541,7 @@
       "method": "GET",
       "requestBody": "",
       "requestHeaders": [],
-      "sizeBytes": 134,
+      "sizeBytes": 158,
       "status": 200,
       "statusText": "OK",
       "tests": [],
@@ -629,13 +629,13 @@
     "secrets": null,
     "private": false,
     "result": {
-      "body": "{\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo?z=1\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo?z=1\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
       "durationMs": 0,
       "headers": [
         {
           "enabled": true,
           "key": "content-length",
-          "value": "130"
+          "value": "154"
         },
         {
           "enabled": true,
@@ -647,7 +647,7 @@
       "method": "GET",
       "requestBody": "",
       "requestHeaders": [],
-      "sizeBytes": 130,
+      "sizeBytes": 154,
       "status": 200,
       "statusText": "OK",
       "tests": [],
@@ -912,13 +912,13 @@
     "secrets": null,
     "private": false,
     "result": {
-      "body": "{\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"s=1\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"s=1\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
       "durationMs": 0,
       "headers": [
         {
           "enabled": true,
           "key": "content-length",
-          "value": "129"
+          "value": "153"
         },
         {
           "enabled": true,
@@ -936,7 +936,7 @@
           "value": "s=1"
         }
       ],
-      "sizeBytes": 129,
+      "sizeBytes": 153,
       "status": 200,
       "statusText": "OK",
       "tests": [],
@@ -1101,13 +1101,13 @@
     "secrets": null,
     "private": false,
     "result": {
-      "body": "{\"authorization\":\"\",\"body\":\"hello\",\"contentType\":\"text/plain\",\"cookie\":\"\",\"method\":\"PUT\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"\",\"body\":\"hello\",\"contentType\":\"text/plain\",\"cookie\":\"\",\"method\":\"PUT\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
       "durationMs": 0,
       "headers": [
         {
           "enabled": true,
           "key": "content-length",
-          "value": "141"
+          "value": "165"
         },
         {
           "enabled": true,
@@ -1125,7 +1125,7 @@
           "value": "text/plain"
         }
       ],
-      "sizeBytes": 141,
+      "sizeBytes": 165,
       "status": 200,
       "statusText": "OK",
       "tests": [],
@@ -1169,6 +1169,132 @@
     "envChanges": null,
     "globalChanges": null,
     "collectionChanges": null
+  },
+  {
+    "name": "a gzip answer is decoded",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/gzip"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "zipped body",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "text/plain"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 11,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/gzip"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "Accept-Encoding set by the user is kept",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/echo",
+      "headers": [
+        {
+          "key": "Accept-Encoding",
+          "value": "identity",
+          "enabled": true
+        }
+      ]
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "{\"acceptEncoding\":\"identity\",\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/echo\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "154"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [
+        {
+          "enabled": true,
+          "key": "Accept-Encoding",
+          "value": "identity"
+        }
+      ],
+      "sizeBytes": 154,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/echo"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "dot segments stay in the path",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/a/./b/../echo?x=1"
+    },
+    "vars": null,
+    "secrets": null,
+    "knownDifference": "the Rust HTTP client (url crate) resolves ./ and ../ before sending; tracked on #784",
+    "private": false,
+    "result": {
+      "body": "{\"acceptEncoding\":\"gzip\",\"authorization\":\"\",\"body\":\"\",\"contentType\":\"\",\"cookie\":\"\",\"method\":\"GET\",\"uri\":\"/a/./b/../echo?x=1\",\"userAgent\":\"Requara/1.0\",\"xTest\":\"\"}\n",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "163"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "application/json"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 163,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/a/./b/../echo?x=1"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
   },
   {
     "name": "a refused connection",

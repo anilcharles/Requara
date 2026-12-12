@@ -2,6 +2,7 @@ package runner
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"io"
@@ -24,8 +25,10 @@ type fxSendCase struct {
 	Spec    json.RawMessage   `json:"spec"`
 	Vars    map[string]string `json:"vars"`
 	Secrets []string          `json:"secrets"`
-	Private bool              `json:"private"` // the operator allows private networks
-	Result  map[string]any    `json:"result"`
+	// KnownDifference: the Rust port answers differently on purpose; the text says why.
+	KnownDifference string         `json:"knownDifference,omitempty"`
+	Private         bool           `json:"private"` // the operator allows private networks
+	Result          map[string]any `json:"result"`
 	// What scripts set, which the JSON answer leaves out.
 	EnvChanges        map[string]string `json:"envChanges"`
 	GlobalChanges     map[string]string `json:"globalChanges"`
@@ -63,6 +66,16 @@ func fxServer() *httptest.Server {
 				return
 			}
 			text(200, "text/plain", "digest-ok")
+		case "/gzip":
+			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Header().Set("Content-Type", "text/plain")
+				zw := gzip.NewWriter(w)
+				_, _ = zw.Write([]byte("zipped body"))
+				_ = zw.Close()
+				return
+			}
+			text(200, "text/plain", "zipped body")
 		case "/secret":
 			text(200, "application/json", `{"token":"`+r.URL.Query().Get("t")+`"}`)
 		default:
@@ -73,7 +86,7 @@ func fxServer() *httptest.Server {
 			_ = enc.Encode(map[string]string{
 				"method": r.Method, "uri": r.RequestURI, "contentType": r.Header.Get("Content-Type"),
 				"authorization": r.Header.Get("Authorization"), "cookie": r.Header.Get("Cookie"),
-				"xTest": r.Header.Get("X-Test"), "userAgent": r.Header.Get("User-Agent"), "body": string(b),
+				"xTest": r.Header.Get("X-Test"), "acceptEncoding": r.Header.Get("Accept-Encoding"), "userAgent": r.Header.Get("User-Agent"), "body": string(b),
 			})
 			text(200, "application/json", buf.String())
 		}
@@ -109,6 +122,9 @@ var fxSendCases = []fxSendCase{
 	{Name: "a secret the endpoint echoes is masked", Spec: json.RawMessage(`{"method":"GET","url":"http://HOSTPORT/secret?t=sup3rS3cretValue"}`), Secrets: []string{"sup3rS3cretValue"}},
 	{Name: "binary body from a file", Spec: json.RawMessage(`{"method":"PUT","url":"http://HOSTPORT/echo","bodyMode":"binary","bodyFile":{"name":"a.txt","contentType":"text/plain","data":"aGVsbG8="}}`)},
 	{Name: "a binary body that is not base64", Spec: json.RawMessage(`{"method":"PUT","url":"http://HOSTPORT/echo","bodyMode":"binary","bodyFile":{"name":"a.txt","data":"%%%"}}`)},
+	{Name: "a gzip answer is decoded", Spec: json.RawMessage(`{"method":"GET","url":"http://HOSTPORT/gzip"}`)},
+	{Name: "Accept-Encoding set by the user is kept", Spec: json.RawMessage(`{"method":"GET","url":"http://HOSTPORT/echo","headers":[{"key":"Accept-Encoding","value":"identity","enabled":true}]}`)},
+	{Name: "dot segments stay in the path", KnownDifference: "the Rust HTTP client (url crate) resolves ./ and ../ before sending; tracked on #784", Spec: json.RawMessage(`{"method":"GET","url":"http://HOSTPORT/a/./b/../echo?x=1"}`)},
 	{Name: "a refused connection", Spec: json.RawMessage(`{"method":"GET","url":"http://127.0.0.1:1/x"}`)},
 	{Name: "the guard blocks a private address", Spec: json.RawMessage(`{"method":"GET","url":"http://HOSTPORT/echo"}`), Private: true},
 	{Name: "a proxy with the wrong scheme", Spec: json.RawMessage(`{"method":"GET","url":"http://HOSTPORT/echo","settings":{"proxy":"ftp://p.example:21"}}`)},

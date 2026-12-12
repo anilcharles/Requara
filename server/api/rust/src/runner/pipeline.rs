@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::IpAddr;
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -31,7 +32,7 @@ use super::spec::{KV, Settings, Spec};
 use super::sse::{go_lossy, is_event_stream, read_events};
 use super::timings::phases;
 use super::transport::{Guarded, NetOpts};
-use crate::sandbox::run::run_with_async;
+use crate::sandbox::run::run_with_async_cancel;
 use crate::sandbox::types::{Input, Output, Request, Response, Scopes, SubRequest, SubResponse};
 
 /// Go's Runner: what the operator allows and the operator's own proxy.
@@ -40,8 +41,98 @@ pub struct Runner {
     /// The operator allows private networks: the guard is off.
     pub allow_private_network: bool,
     /// The operator's outbound proxy (HTTPS_PROXY and HTTP_PROXY). Unlike a
-    /// request's own proxy it may be on a private network. NO_PROXY is not read.
+    /// request's own proxy it may be on a private network.
     pub proxy: Option<Url>,
+    /// HTTPS_PROXY: the operator's proxy for https targets (Go picks by scheme).
+    pub https_proxy: Option<Url>,
+    /// The operator's NO_PROXY list: hosts that are reached direct, in Go's
+    /// httpproxy rules (names, domains, IPs, CIDRs, optional ports, "*").
+    pub no_proxy: String,
+}
+
+/// Go's httpproxy NO_PROXY rules: loopback and localhost are never proxied; "*"
+/// turns the proxy off; an entry is a host (and its subdomains), a ".domain"
+/// (subdomains only), an IP, or a CIDR, each with an optional port.
+pub fn no_proxy_matches(list: &str, host: &str, port: Option<u16>) -> bool {
+    let host = host
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_lowercase();
+    let ip: Option<IpAddr> = host.parse().ok();
+    if host == "localhost" || ip.is_some_and(|i| i.is_loopback()) {
+        return true;
+    }
+    for raw in list.split(',') {
+        let e = raw.trim().to_lowercase();
+        if e.is_empty() {
+            continue;
+        }
+        if e == "*" {
+            return true;
+        }
+        if let Some((net, bits)) = e.split_once('/') {
+            if let (Some(ip), Ok(net), Ok(bits)) = (ip, net.parse::<IpAddr>(), bits.parse::<u32>())
+                && cidr_contains(net, bits, ip)
+            {
+                return true;
+            }
+            continue;
+        }
+        // An optional :port (not part of a bare IPv6 address).
+        let (name, eport) = match e.rsplit_once(':') {
+            Some((n, p)) if !e.ends_with(']') && !n.contains(':') => {
+                (n.to_string(), p.parse::<u16>().ok())
+            }
+            _ => (e.clone(), None),
+        };
+        if let (Some(ep), Some(p)) = (eport, port)
+            && ep != p
+        {
+            continue;
+        }
+        let name = name
+            .trim_start_matches('[')
+            .trim_end_matches(']')
+            .to_string();
+        if let (Some(ip), Ok(eip)) = (ip, name.parse::<IpAddr>()) {
+            if ip == eip {
+                return true;
+            }
+            continue;
+        }
+        let name = name.strip_prefix('*').unwrap_or(&name).to_string();
+        if let Some(dom) = name.strip_prefix('.') {
+            // ".example.com": the subdomains only.
+            if host.ends_with(&format!(".{dom}")) {
+                return true;
+            }
+        } else if host == name || host.ends_with(&format!(".{name}")) {
+            return true;
+        }
+    }
+    false
+}
+
+fn cidr_contains(net: IpAddr, bits: u32, ip: IpAddr) -> bool {
+    match (net, ip) {
+        (IpAddr::V4(n), IpAddr::V4(i)) if bits <= 32 => {
+            let mask = if bits == 0 {
+                0
+            } else {
+                u32::MAX << (32 - bits)
+            };
+            u32::from(n) & mask == u32::from(i) & mask
+        }
+        (IpAddr::V6(n), IpAddr::V6(i)) if bits <= 128 => {
+            let mask = if bits == 0 {
+                0
+            } else {
+                u128::MAX << (128 - bits)
+            };
+            u128::from(n) & mask == u128::from(i) & mask
+        }
+        _ => false,
+    }
 }
 
 type Vars = HashMap<String, String>;
@@ -312,36 +403,46 @@ struct Wire<'a> {
 impl Runner {
     /// The operator proxy's addresses, which the guard lets through.
     async fn operator_ips(&self) -> Vec<IpAddr> {
-        let Some(host) = self
-            .proxy
-            .as_ref()
-            .and_then(|p| p.host_str().map(String::from))
-        else {
-            return Vec::new();
-        };
-        let host = host
-            .trim_start_matches('[')
-            .trim_end_matches(']')
-            .to_string();
-        tokio::net::lookup_host((host.as_str(), 0))
-            .await
-            .map(|a| a.map(|s| s.ip()).collect())
-            .unwrap_or_default()
+        let mut out = Vec::new();
+        for p in [&self.proxy, &self.https_proxy].into_iter().flatten() {
+            let Some(host) = p.host_str() else { continue };
+            let host = host.trim_start_matches('[').trim_end_matches(']');
+            if let Ok(found) = tokio::net::lookup_host((host, 0)).await {
+                out.extend(found.map(|s| s.ip()));
+            }
+        }
+        out
     }
 
     /// For Requara's own calls (OAuth token, scripts' sub-requests): the operator's
     /// proxy, no client certificate.
-    async fn own_client(&self, verify: bool) -> Result<Guarded, String> {
+    async fn own_client(&self, verify: bool, target: Option<&Url>) -> Result<Guarded, String> {
         let mut o = NetOpts {
             verify,
             allow_private: self.allow_private_network,
             ..Default::default()
         };
-        if self.proxy.is_some() {
-            o.proxy = self.proxy.clone();
+        if let Some(p) = self.operator_proxy_for(target) {
+            o.proxy = Some(p);
             o.trusted = self.operator_ips().await;
         }
         Guarded::new(o).map_err(|e| e.to_string())
+    }
+
+    /// The operator's proxy for a target, as Go's ProxyFromEnvironment picks it: by
+    /// scheme, and none when NO_PROXY names the target.
+    fn operator_proxy_for(&self, target: Option<&Url>) -> Option<Url> {
+        let Some(t) = target else {
+            return self.proxy.clone().or_else(|| self.https_proxy.clone());
+        };
+        let chosen = if t.scheme() == "https" {
+            &self.https_proxy
+        } else {
+            &self.proxy
+        };
+        let proxy = chosen.clone()?;
+        let host = t.host_str()?;
+        (!no_proxy_matches(&self.no_proxy, host, t.port_or_known_default())).then_some(proxy)
     }
 
     /// Go's requestTransport: the client for one send from its settings.
@@ -350,6 +451,7 @@ impl Runner {
         s: &Settings,
         vars: &Vars,
         lookup: LookupTimer,
+        target: Option<&Url>,
     ) -> Result<Guarded, String> {
         let mut o = NetOpts {
             verify: s.verify(),
@@ -370,8 +472,8 @@ impl Runner {
                 return Err(bad.into());
             }
             o.proxy = Some(pu);
-        } else if self.proxy.is_some() {
-            o.proxy = self.proxy.clone();
+        } else if let Some(p) = self.operator_proxy_for(target) {
+            o.proxy = Some(p);
             o.trusted = self.operator_ips().await;
         }
         let cert = substitute(&s.client_cert, vars);
@@ -418,23 +520,41 @@ impl Runner {
     /// guard and proxy as Requara's own calls. It runs on the blocking pool.
     async fn sub_sender(&self) -> Box<dyn FnMut(SubRequest) -> SubResponse + Send> {
         let handle = tokio::runtime::Handle::current();
-        let client = self.own_client(true).await.map(Arc::new);
-        Box::new(move |sr: SubRequest| match &client {
-            Err(e) => SubResponse {
-                error: e.clone(),
-                ..Default::default()
-            },
-            Ok(g) => handle.block_on(sub_request(g, sr)),
+        let runner = self.clone();
+        Box::new(move |sr: SubRequest| {
+            let target = Url::parse(&sr.url).ok();
+            handle.block_on(async {
+                match runner.own_client(true, target.as_ref()).await {
+                    Err(e) => SubResponse {
+                        error: e,
+                        ..Default::default()
+                    },
+                    Ok(g) => sub_request(&g, sr).await,
+                }
+            })
         })
     }
 
     /// Send runs the full pipeline. vars holds every variable value, including
     /// decrypted secrets; secrets lists the ones to redact from what's stored.
     pub async fn send(&self, spec: Spec, vars: Vars, secrets: Vec<String>) -> SendResult {
+        self.send_cancellable(spec, vars, secrets, None).await
+    }
+
+    /// As send, but a script run whose cancel flag is set (the caller went away)
+    /// stops before its next pm.sendRequest, as Go's ctx stops it.
+    pub async fn send_cancellable(
+        &self,
+        spec: Spec,
+        vars: Vars,
+        secrets: Vec<String>,
+        cancel: Option<Arc<AtomicBool>>,
+    ) -> SendResult {
         let mut res = SendResult::new(&spec.method);
         let mut vars = vars;
         let mut secrets = secrets;
-        self.run(&spec, &mut vars, &mut secrets, &mut res).await;
+        self.run(&spec, &mut vars, &mut secrets, &mut res, cancel)
+            .await;
         // A secret the endpoint echoes back is masked too, before anything is stored;
         // scripts still saw the real response. Tokens the auth step added count.
         mask_response(&mut res, &response_masker(&secrets));
@@ -447,6 +567,7 @@ impl Runner {
         vars: &mut Vars,
         secrets: &mut Vec<String>,
         res: &mut SendResult,
+        cancel: Option<Arc<AtomicBool>>,
     ) {
         let mut redact: Redactor = redactor(secrets);
 
@@ -485,7 +606,14 @@ impl Runner {
         // 2. Pre-request script may change the request and set variables.
         if !s.pre_script.trim().is_empty() {
             let input = sandbox_input(&req, None, vars, &ch);
-            match run_with_async(s.pre_script.clone(), input, Some(self.sub_sender().await)).await {
+            match run_with_async_cancel(
+                s.pre_script.clone(),
+                input,
+                Some(self.sub_sender().await),
+                cancel.clone(),
+            )
+            .await
+            {
                 Err(e) => {
                     res.error = format!("Pre-request script failed: {e}");
                     return;
@@ -668,7 +796,8 @@ impl Runner {
                 }
             }
             "oauth2" => {
-                let client = match self.own_client(true).await {
+                let token_url = Url::parse(&substitute(&a.token_url, vars)).ok();
+                let client = match self.own_client(true, token_url.as_ref()).await {
                     Ok(g) => g,
                     Err(e) => {
                         res.error = e;
@@ -844,7 +973,15 @@ impl Runner {
             body: &raw_body,
         };
         let lookup: LookupTimer = Arc::new(Mutex::new(None));
-        let guarded = match self.request_client(&s.settings, vars, lookup.clone()).await {
+        let guarded = match self
+            .request_client(
+                &s.settings,
+                vars,
+                lookup.clone(),
+                Url::parse(&req.url).ok().as_ref(),
+            )
+            .await
+        {
             Ok(g) => g,
             Err(e) => {
                 res.error = e;
@@ -1031,7 +1168,13 @@ impl Runner {
                 time: res.duration_ms,
             };
             let input = sandbox_input(&req, Some(response), vars, &ch);
-            match run_with_async(s.post_script.clone(), input, Some(self.sub_sender().await)).await
+            match run_with_async_cancel(
+                s.post_script.clone(),
+                input,
+                Some(self.sub_sender().await),
+                cancel.clone(),
+            )
+            .await
             {
                 Err(e) => res.script_error = format!("Tests: {e}"),
                 Ok(out) => {
@@ -1386,6 +1529,13 @@ mod tests {
                                 )
                             }
                         }
+                        "/gzip" if hdr("accept-encoding").contains("gzip") => (
+                            200,
+                            "text/plain",
+                            String::new(),
+                            vec![("Content-Encoding", "gzip")],
+                        ),
+                        "/gzip" => (200, "text/plain", "zipped body".into(), vec![]),
                         "/secret" => {
                             let t = query
                                 .split('&')
@@ -1406,6 +1556,7 @@ mod tests {
                             m.insert("authorization", hdr("authorization"));
                             m.insert("cookie", hdr("cookie"));
                             m.insert("xTest", hdr("x-test"));
+                            m.insert("acceptEncoding", hdr("accept-encoding"));
                             m.insert("userAgent", hdr("user-agent"));
                             m.insert("body", body.clone());
                             (
@@ -1416,17 +1567,27 @@ mod tests {
                             )
                         }
                     };
+                    // Go gzips "zipped body" for /gzip when the client accepts it.
+                    let payload: Vec<u8> = if path == "/gzip" && !text.contains("zipped") {
+                        vec![
+                            31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 171, 202, 44, 40, 72, 77, 81, 72,
+                            202, 79, 169, 4, 0, 192, 19, 205, 119, 11, 0, 0, 0,
+                        ]
+                    } else {
+                        text.into_bytes()
+                    };
                     let mut out = format!(
                         "HTTP/1.1 {code} {}\r\nContent-Type: {ct}\r\nContent-Length: {}\r\n",
                         status_text(code),
-                        text.len()
+                        payload.len()
                     );
                     for (k, v) in extra {
                         out.push_str(&format!("{k}: {v}\r\n"));
                     }
                     out.push_str("\r\n");
-                    out.push_str(&text);
-                    let _ = sock.write_all(out.as_bytes()).await;
+                    let mut bytes = out.into_bytes();
+                    bytes.extend_from_slice(&payload);
+                    let _ = sock.write_all(&bytes).await;
                     let _ = sock.shutdown().await;
                 });
             }
@@ -1487,10 +1648,19 @@ mod tests {
                 .unwrap_or_default();
             let runner = Runner {
                 allow_private_network: !c["private"].as_bool().unwrap_or(false),
-                proxy: None,
+                ..Default::default()
             };
             let res = runner.send(spec, vars, secrets).await;
             let got = normalize(serde_json::to_value(&res).unwrap(), &addr);
+            if let Some(why) = c["knownDifference"].as_str() {
+                // Go's answer is kept as the target; this fails when the port starts
+                // matching, so the mark is removed then.
+                assert_ne!(
+                    got, c["result"],
+                    "{name}: now matches Go, drop knownDifference ({why})"
+                );
+                continue;
+            }
             assert_eq!(got, c["result"], "{name}");
             if c["result"]["error"].is_null() || !c["envChanges"].is_null() {
                 assert_eq!(res.env_changes, map(&c["envChanges"]), "{name}: env");
@@ -1506,6 +1676,43 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Go's httpproxy NO_PROXY rules (golang.org/x/net/http/httpproxy TestUseProxy).
+    #[test]
+    fn no_proxy_follows_go_rules() {
+        let list = "foo.com, .bar.com, 10.0.0.0/8, 192.168.1.5, baz.org:8080, [::1]";
+        assert!(no_proxy_matches(list, "foo.com", Some(80)));
+        assert!(no_proxy_matches(list, "a.foo.com", Some(80)));
+        assert!(!no_proxy_matches(list, "xfoo.com", Some(80)));
+        assert!(no_proxy_matches(list, "a.bar.com", None));
+        assert!(!no_proxy_matches(list, "bar.com", None));
+        assert!(no_proxy_matches(list, "10.2.3.4", None));
+        assert!(!no_proxy_matches(list, "11.2.3.4", None));
+        assert!(no_proxy_matches(list, "192.168.1.5", None));
+        assert!(no_proxy_matches(list, "baz.org", Some(8080)));
+        assert!(!no_proxy_matches(list, "baz.org", Some(80)));
+        assert!(no_proxy_matches("*", "anything.test", None));
+        assert!(no_proxy_matches("", "localhost", None));
+        assert!(no_proxy_matches("", "127.0.0.1", None));
+        assert!(!no_proxy_matches("", "example.com", None));
+    }
+
+    #[test]
+    fn operator_proxy_is_chosen_by_scheme_and_no_proxy() {
+        let r = Runner {
+            proxy: Some("http://p1:3128".parse().unwrap()),
+            https_proxy: Some("http://p2:3128".parse().unwrap()),
+            no_proxy: "internal.test".into(),
+            ..Default::default()
+        };
+        let pick = |u: &str| {
+            r.operator_proxy_for(Some(&u.parse().unwrap()))
+                .map(|p| p.host_str().unwrap().to_string())
+        };
+        assert_eq!(pick("http://a.test/").as_deref(), Some("p1"));
+        assert_eq!(pick("https://a.test/").as_deref(), Some("p2"));
+        assert_eq!(pick("https://x.internal.test/"), None);
     }
 
     #[test]
