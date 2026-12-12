@@ -1,0 +1,353 @@
+{
+  "sse": [
+    {
+      "in": ": comment, ignored\nretry: 1500\n\nid: 1\ndata: {\"delta\":\"Hel\"}\n\nevent: token\ndata: line one\r\ndata: line two\r\n\r\ndata: [DONE]\n\n",
+      "ended": "closed",
+      "events": [
+        {
+          "id": "1",
+          "data": "{\"delta\":\"Hel\"}"
+        },
+        {
+          "id": "1",
+          "event": "token",
+          "data": "line one\nline two"
+        },
+        {
+          "id": "1",
+          "data": "[DONE]"
+        }
+      ]
+    },
+    {
+      "in": "data: no newline at the end",
+      "ended": "closed",
+      "events": [
+        {
+          "data": "no newline at the end"
+        }
+      ]
+    },
+    {
+      "in": "id: 7\ndata: a\n\nid\ndata:b\n\nretry: x\ndata: c\n\nid: a\u0000b\ndata: d\n\n",
+      "ended": "closed",
+      "events": [
+        {
+          "id": "7",
+          "data": "a"
+        },
+        {
+          "data": "b"
+        },
+        {
+          "data": "c"
+        },
+        {
+          "data": "d"
+        }
+      ]
+    },
+    {
+      "in": "event: only\n\n",
+      "ended": "closed",
+      "events": null
+    }
+  ],
+  "multipart": [
+    {
+      "boundary": "fixedboundary",
+      "fields": [
+        {
+          "key": "name",
+          "value": "Ana {{who}}",
+          "type": "text",
+          "enabled": true
+        },
+        {
+          "key": "off",
+          "value": "no",
+          "type": "text",
+          "enabled": false
+        },
+        {
+          "key": "doc",
+          "value": "aGkgdGhlcmU=",
+          "type": "file",
+          "fileName": "a\"b\\\\c.txt",
+          "contentType": "text/plain",
+          "enabled": true
+        },
+        {
+          "key": "raw",
+          "value": "AAEC",
+          "type": "file",
+          "enabled": true
+        }
+      ],
+      "vars": {
+        "who": "Okafor"
+      },
+      "body": "--fixedboundary\r\nContent-Disposition: form-data; name=\"name\"\r\n\r\nAna Okafor\r\n--fixedboundary\r\nContent-Disposition: form-data; name=\"doc\"; filename=\"a\\\"b\\\\\\\\c.txt\"\r\nContent-Type: text/plain\r\n\r\nhi there\r\n--fixedboundary\r\nContent-Disposition: form-data; name=\"raw\"; filename=\"file\"\r\nContent-Type: application/octet-stream\r\n\r\n\u0000\u0001\u0002\r\n--fixedboundary--\r\n",
+      "contentType": "multipart/form-data; boundary=fixedboundary"
+    }
+  ],
+  "cookieHeader": [
+    {
+      "url": "https://example.com/api/x",
+      "stored": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "a",
+          "value": "1"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "b",
+          "value": "2",
+          "secure": true
+        },
+        {
+          "domain": "sub.example.com",
+          "path": "/",
+          "name": "c",
+          "value": "3"
+        },
+        {
+          "domain": "other.com",
+          "path": "/",
+          "name": "d",
+          "value": "4"
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "old",
+          "value": "5",
+          "expires": "2026-12-12T08:00:00Z"
+        }
+      ],
+      "out": "a=1; b=2"
+    },
+    {
+      "url": "http://example.com/",
+      "stored": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "a",
+          "value": "1"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "b",
+          "value": "2",
+          "secure": true
+        },
+        {
+          "domain": "sub.example.com",
+          "path": "/",
+          "name": "c",
+          "value": "3"
+        },
+        {
+          "domain": "other.com",
+          "path": "/",
+          "name": "d",
+          "value": "4"
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "old",
+          "value": "5",
+          "expires": "2026-12-12T08:00:00Z"
+        }
+      ],
+      "out": "a=1"
+    },
+    {
+      "url": "https://sub.example.com/",
+      "stored": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "a",
+          "value": "1"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "b",
+          "value": "2",
+          "secure": true
+        },
+        {
+          "domain": "sub.example.com",
+          "path": "/",
+          "name": "c",
+          "value": "3"
+        },
+        {
+          "domain": "other.com",
+          "path": "/",
+          "name": "d",
+          "value": "4"
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "old",
+          "value": "5",
+          "expires": "2026-12-12T08:00:00Z"
+        }
+      ],
+      "out": "a=1; c=3"
+    }
+  ],
+  "responseCookies": [
+    {
+      "url": "https://example.com/",
+      "setCookies": [
+        "sid=abc; Path=/; HttpOnly",
+        "gone=1; Max-Age=0"
+      ],
+      "cookies": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "sid",
+          "value": "abc",
+          "secure": false,
+          "httpOnly": true
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "gone",
+          "value": "1",
+          "secure": false,
+          "httpOnly": false,
+          "expires": "1970-01-01T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "url": "https://example.com/",
+      "setCookies": [
+        "tok=xyz; Domain=.example.com; Secure",
+        "exp=9; Expires=Wed, 01 Jan 2031 00:00:00 GMT; Path=/api"
+      ],
+      "cookies": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "tok",
+          "value": "xyz",
+          "secure": true,
+          "httpOnly": false
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "exp",
+          "value": "9",
+          "secure": false,
+          "httpOnly": false,
+          "expires": "2031-01-01T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "url": "https://example.com/",
+      "setCookies": [
+        "d=1; Expires=Wed, 21-Oct-2031 07:28:00 GMT",
+        "p=1; Path=foo",
+        "dom=1; Domain=Example.COM",
+        "dd=1; Domain=..x.com"
+      ],
+      "cookies": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "d",
+          "value": "1",
+          "secure": false,
+          "httpOnly": false,
+          "expires": "2031-10-21T07:28:00Z"
+        },
+        {
+          "domain": "example.com",
+          "path": "foo",
+          "name": "p",
+          "value": "1",
+          "secure": false,
+          "httpOnly": false
+        },
+        {
+          "domain": "Example.COM",
+          "path": "/",
+          "name": "dom",
+          "value": "1",
+          "secure": false,
+          "httpOnly": false
+        },
+        {
+          "domain": ".x.com",
+          "path": "/",
+          "name": "dd",
+          "value": "1",
+          "secure": false,
+          "httpOnly": false
+        }
+      ]
+    },
+    {
+      "url": "https://example.com/",
+      "setCookies": [
+        "bad name=1",
+        "badv=x\\y",
+        "q=\"quoted\"",
+        "e=1; Expires=bogus",
+        "f=2; Expires=Wed, 21-Oct-2031 07:28:00 GMT; Expires=nope",
+        "n=1; Max-Age=010"
+      ],
+      "cookies": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "q",
+          "value": "quoted",
+          "secure": false,
+          "httpOnly": false
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "e",
+          "value": "1",
+          "secure": false,
+          "httpOnly": false
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "f",
+          "value": "2",
+          "secure": false,
+          "httpOnly": false
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "n",
+          "value": "1",
+          "secure": false,
+          "httpOnly": false
+        }
+      ]
+    }
+  ]
+}
