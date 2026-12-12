@@ -1283,15 +1283,21 @@ pub fn digest_with_cnonce(
     } else {
         sum(&format!("{ha1}:{nonce}:{ha2}"))
     };
+    // Go's quoteParam: quoted-string with \ and " escaped (RFC 7616), as #874 made Go do.
+    let q = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
     let mut out = format!(
-        r#"Digest username="{username}", realm="{realm}", nonce="{nonce}", uri="{uri}", response="{response}""#
+        "Digest username={}, realm={}, nonce={}, uri={}, response=\"{response}\"",
+        q(username),
+        q(&realm),
+        q(&nonce),
+        q(uri)
     );
     if !algorithm.is_empty() {
         out += &format!(", algorithm={algorithm}");
     }
     let opaque = p("opaque");
     if !opaque.is_empty() {
-        out += &format!(r#", opaque="{opaque}""#);
+        out += &format!(", opaque={}", q(&opaque));
     }
     if qop {
         out += &format!(r#", qop=auth, nc={nc}, cnonce="{cnonce}""#);
