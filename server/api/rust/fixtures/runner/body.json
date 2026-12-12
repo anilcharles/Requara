@@ -184,6 +184,12 @@
           "path": "/",
           "name": "loop",
           "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
       "out": "a=1; b=2; api=7"
@@ -246,6 +252,12 @@
           "path": "/",
           "name": "loop",
           "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
       "out": "a=1"
@@ -308,6 +320,12 @@
           "path": "/",
           "name": "loop",
           "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
       "out": "a=1; c=3"
@@ -370,6 +388,12 @@
           "path": "/",
           "name": "loop",
           "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
       "out": "v6=6"
@@ -432,6 +456,12 @@
           "path": "/",
           "name": "loop",
           "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
       "out": "v6=6"
@@ -494,6 +524,12 @@
           "path": "/",
           "name": "loop",
           "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
       "out": "a=1; b=2; api=7"
@@ -556,6 +592,12 @@
           "path": "/",
           "name": "loop",
           "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
       "out": "idn=8"
@@ -618,6 +660,12 @@
           "path": "/",
           "name": "loop",
           "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
       "out": ""
@@ -680,6 +728,12 @@
           "path": "/",
           "name": "loop",
           "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
       "out": ""
@@ -742,9 +796,83 @@
           "path": "/",
           "name": "loop",
           "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
         }
       ],
       "out": "loop=9"
+    },
+    {
+      "url": "https://İSTANBUL.example/",
+      "stored": [
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "a",
+          "value": "1"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "b",
+          "value": "2",
+          "secure": true
+        },
+        {
+          "domain": "sub.example.com",
+          "path": "/",
+          "name": "c",
+          "value": "3"
+        },
+        {
+          "domain": "other.com",
+          "path": "/",
+          "name": "d",
+          "value": "4"
+        },
+        {
+          "domain": "example.com",
+          "path": "/",
+          "name": "old",
+          "value": "5",
+          "expires": "2026-12-12T08:00:00Z"
+        },
+        {
+          "domain": "::1",
+          "path": "/",
+          "name": "v6",
+          "value": "6"
+        },
+        {
+          "domain": "example.com",
+          "path": "/api",
+          "name": "api",
+          "value": "7"
+        },
+        {
+          "domain": "bücher.example",
+          "path": "/",
+          "name": "idn",
+          "value": "8"
+        },
+        {
+          "domain": "127.0.0.1",
+          "path": "/",
+          "name": "loop",
+          "value": "9"
+        },
+        {
+          "domain": "istanbul.example",
+          "path": "/",
+          "name": "dotted",
+          "value": "10"
+        }
+      ],
+      "out": "dotted=10"
     }
   ],
   "responseCookies": [

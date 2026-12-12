@@ -269,7 +269,7 @@ mod tests {
         assert_eq!(s.events.len(), n);
     }
 
-    /// Go's TestSSEInvalidUTF8IsOneReplacementPerByte: an invalid byte becomes one U+FFFD.
+    /// TestBodyFixtures (sse cases with invalid bytes): an invalid byte becomes one U+FFFD.
     #[test]
     fn an_invalid_byte_run_is_one_replacement_per_byte() {
         assert_eq!(go_lossy(b"a\xff\xfe\xfd"), "a\u{FFFD}\u{FFFD}\u{FFFD}");

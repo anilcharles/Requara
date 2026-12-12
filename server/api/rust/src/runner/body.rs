@@ -152,19 +152,36 @@ fn base64_decode(s: &str) -> Option<Vec<u8>> {
     base64::engine::general_purpose::STANDARD.decode(s).ok()
 }
 
+/// Go's strings.ToLower: each rune gets its simple case mapping, so a single
+/// rune never grows (U+0130 becomes "i") and a final sigma is not special-cased.
+pub fn go_lower(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c == '\u{130}' {
+                return 'i';
+            }
+            let mut lower = c.to_lowercase();
+            match (lower.next(), lower.next()) {
+                (Some(l), None) => l,
+                _ => c,
+            }
+        })
+        .collect()
+}
+
 /// The Cookie header for raw_url from the stored cookies (Go's cookieHeader).
 pub fn cookie_header(cookies: &[Cookie], raw_url: &str, now: DateTime<Utc>) -> String {
     let Some((u, host)) = cookie_url(raw_url) else {
         return String::new();
     };
-    let host = host.to_lowercase();
+    let host = go_lower(&host);
     let mut path = u.path.clone();
     if path.is_empty() {
         path = "/".into();
     }
     let mut parts = Vec::new();
     for c in cookies {
-        let d = c.domain.to_lowercase();
+        let d = go_lower(&c.domain);
         let d = d.strip_prefix('.').unwrap_or(&d);
         if host != d && !host.ends_with(&format!(".{d}")) {
             continue;
@@ -467,7 +484,7 @@ mod tests {
         assert_eq!(got[0].expires, None);
     }
 
-    /// Go's cookieHeader matches the raw host, so an IPv6 host has no brackets, and
+    /// TestBodyFixtures (cookieHeader cases): cookieHeader matches the raw host, so an IPv6 host has no brackets, and
     /// a dot segment, IDN or 127.1 is compared as written (fixtures/runner/body.json).
     #[test]
     fn an_ipv6_cookie_host_is_sent_back_without_brackets() {

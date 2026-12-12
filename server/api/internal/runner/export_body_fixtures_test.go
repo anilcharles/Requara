@@ -98,10 +98,11 @@ func TestBodyFixtures(t *testing.T) {
 		{Domain: "example.com", Path: "/api", Name: "api", Value: "7"},
 		{Domain: "bücher.example", Path: "/", Name: "idn", Value: "8"},
 		{Domain: "127.0.0.1", Path: "/", Name: "loop", Value: "9"},
+		{Domain: "istanbul.example", Path: "/", Name: "dotted", Value: "10"},
 	}
 	for _, u := range []string{"https://example.com/api/x", "http://example.com/", "https://sub.example.com/",
 		"http://[::1]:8080/", "http://[::1]/x", "https://example.com/api/../x", "https://bücher.example/",
-		"https://xn--bcher-kva.example/", "http://127.1/", "http://127.0.0.1:9000/"} {
+		"https://xn--bcher-kva.example/", "http://127.1/", "http://127.0.0.1:9000/", "https://İSTANBUL.example/"} {
 		parsed, _ := url.Parse(u)
 		all := append(append([]Cookie{}, stored...), hostStored...)
 		out.CookieHeader = append(out.CookieHeader, fxCookieHeader{URL: u, Stored: all, Out: cookieHeader(all, parsed.String(), fixed)})
