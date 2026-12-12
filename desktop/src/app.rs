@@ -6096,8 +6096,10 @@ impl Render for RequaraApp {
             // So does History: signed out, it lists the sends from this computer.
             View::History => self.render_history(window, cx),
             View::Apis => self.render_apis(cx),
-            _ if !signed_in => self.render_needs_sign_in(cx),
+            // Mock servers run on this computer too: signed out, the page shows the
+            // empty lists, as the web does (#922).
             View::Mocks => self.render_mocks(cx),
+            _ if !signed_in => self.render_needs_sign_in(cx),
             View::Monitors => self.render_monitors(cx),
             View::Design => self.render_design(cx),
             View::Docs => self.render_docs(cx),

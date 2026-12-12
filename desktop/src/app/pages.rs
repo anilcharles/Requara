@@ -1582,6 +1582,7 @@ impl RequaraApp {
             self.pages.history_rows = kept;
         }
         let method_select = self.history_select(HistoryMenu::Method, cx);
+        let pl = pal(cx);
         let status_select = self.history_select(HistoryMenu::Status, cx);
         let env_select = self.history_select(HistoryMenu::Env, cx);
         let t = cx.theme();
@@ -1897,7 +1898,11 @@ impl RequaraApp {
                             .flex_1()
                             .min_w(px(200.))
                             .max_w(px(320.))
-                            .child(Input::new(&p.history_search)),
+                            .child(Input::new(&p.history_search).prefix(icon(
+                                IconName::Search,
+                                14.,
+                                pl.mute,
+                            ))),
                     )
                     .child(method_select)
                     .child(status_select)
@@ -2831,6 +2836,10 @@ impl RequaraApp {
     // ----- Mock servers -----
 
     fn load_mocks(&mut self, cx: &mut Context<Self>) {
+        // Signed out there is no server to read: the page shows empty lists (#922).
+        if self.client.is_none() {
+            return;
+        }
         self.start_mock_feed(cx);
         self.fetch(
             cx,
@@ -3374,8 +3383,14 @@ impl RequaraApp {
         let t = cx.theme();
         let (muted, border) = (t.muted_foreground, t.border);
         let p = &self.pages;
+        // Signed out there is no server: the page shows the empty lists, as the web (#922).
+        let signed_in = self.client.is_some();
+        let no_mocks = Load::Ready(Vec::new());
+        let no_calls = Load::Ready(Vec::new());
+        let mocks_data = if signed_in { &p.mocks } else { &no_mocks };
+        let calls_data = if signed_in { &p.mock_calls } else { &no_calls };
 
-        let cards: AnyElement = match &p.mocks {
+        let cards: AnyElement = match mocks_data {
             Load::Ready(m) if m.is_empty() => div()
                 .py_10()
                 .text_center()
@@ -3568,7 +3583,7 @@ impl RequaraApp {
         };
 
         let live = p.mock_live;
-        let calls: AnyElement = match &p.mock_calls {
+        let calls: AnyElement = match calls_data {
             Load::Ready(c) if c.is_empty() => div()
                 .py_8()
                 .text_center()
@@ -3632,15 +3647,24 @@ impl RequaraApp {
                     "Serve example responses from your specs. Send Prefer: code=402 to get a specific documented response.",
                     muted,
                 )
-                .when(self.client.is_some(), |d| {
-                    d.child(
-                        Button::new("new-mock")
-                            .primary()
-                            .label("New mock server")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_new_mock(window, cx)
-                            })),
-                    )
+                .child(if signed_in {
+                    Button::new("new-mock")
+                        .primary()
+                        .label("New mock server")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_new_mock(window, cx)
+                        }))
+                        .into_any_element()
+                } else {
+                    btn("new-mock", Btn::Primary, false, &pl)
+                        .opacity(DISABLED)
+                        .cursor_default()
+                        .child("New mock server")
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_MOCK)
+                                .build(window, cx)
+                        })
+                        .into_any_element()
                 }),
             )
             .child(cards)
@@ -3678,6 +3702,8 @@ const CELL_INSET: f32 = 1.;
 /// form rules).
 /// Shown on the create buttons while signed out: a new API needs the organization's server.
 const SIGN_IN_TO_CREATE: &str = "Sign in to create APIs";
+/// Shown on the New mock server button while signed out.
+const SIGN_IN_TO_MOCK: &str = "Sign in to create mock servers";
 const NAME_REQUIRED: &str = "Give it a name";
 const URL_INVALID: &str = "Enter a full URL";
 
