@@ -10,5 +10,6 @@ pub mod guards;
 pub mod identify;
 pub mod mcp;
 pub mod params;
+pub mod probe;
 pub mod request_log;
 pub mod workspace;
