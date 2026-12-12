@@ -68,16 +68,28 @@ fn history_matches(
 
 /// Whether a history entry is on screen: it matches the search and the three filters.
 fn history_shown(p: &Pages, q: &str, h: &HistoryItem) -> bool {
+    history_shown_with(
+        p.history_method.as_deref(),
+        p.history_status.as_deref(),
+        p.history_env.as_deref(),
+        q,
+        h,
+    )
+}
+
+/// The same test as `history_shown`, from the filter values, so Clear can ask it too.
+fn history_shown_with(
+    method: Option<&str>,
+    status: Option<&str>,
+    env: Option<&str>,
+    q: &str,
+    h: &HistoryItem,
+) -> bool {
     (q.is_empty()
         || format!("{} {} {}", h.url, h.status, h.method)
             .to_lowercase()
             .contains(q))
-        && history_matches(
-            h,
-            p.history_method.as_deref(),
-            p.history_status.as_deref(),
-            p.history_env.as_deref(),
-        )
+        && history_matches(h, method, status, env)
 }
 
 /// The search box's starting text: REQUARA_SHOT_HISTORY_QUERY in a screenshot build, so a
@@ -1576,7 +1588,18 @@ impl RequaraApp {
         let (muted, border) = (t.muted_foreground, t.border);
         let p = &self.pages;
         let q = p.history_search.read(cx).value().to_lowercase();
-        let has_items = p.history.ready().is_some_and(|h| !h.is_empty());
+        // Clear follows the rows the filter leaves, as the web's Clear follows its filtered list.
+        let has_items = p.history.ready().is_some_and(|h| {
+            h.iter().any(|h| {
+                history_shown_with(
+                    p.history_method.as_deref(),
+                    p.history_status.as_deref(),
+                    p.history_env.as_deref(),
+                    &q,
+                    h,
+                )
+            })
+        });
 
         let clear: AnyElement = if p.confirm_clear {
             h_flex()
@@ -3963,7 +3986,7 @@ mod tests {
 
 #[cfg(test)]
 mod history_filter_tests {
-    use super::history_matches;
+    use super::{history_matches, history_shown_with};
     use crate::api::HistoryItem;
 
     fn item(method: &str, status: i64, env: &str) -> HistoryItem {
@@ -3975,6 +3998,21 @@ mod history_filter_tests {
             env_name: env.into(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn a_search_hit_under_a_hiding_filter_is_not_a_shown_row() {
+        // Clear asks this same test: a search that only matches a 200 row, with the 5xx filter on,
+        // leaves no row on screen, so Clear must be disabled.
+        let row = item("GET", 200, "");
+        assert!(!history_shown_with(
+            None,
+            Some("5xx"),
+            None,
+            "example",
+            &row
+        ));
+        assert!(history_shown_with(None, Some("2xx"), None, "example", &row));
     }
 
     #[test]
