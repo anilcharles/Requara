@@ -1,162 +1,161 @@
 <main id="home">
-  <section class="vh" aria-label="Requara in use">
-    <div class="g">
-      <div class="hc">
-          <h1 class="display">The API client you can run yourself.</h1>
-          <p>Collections, tests, mocks and monitors for your team, on your own server, with your own sign-in.</p>
-          <div class="acts"><a class="btn btn-ink" href="%BASE%download/"><span class="lg">Download for macOS</span><span class="sm">Download</span> <span class="arr">→</span></a><a class="btn" href="%BASE%self-host/">Self-host</a></div>
-          <div class="cap"><span>Recorded in the web app · 25 s · Sign-in is handled by your organization’s identity provider</span></div>
-        </div>
-      <div class="stage"><div class="win"><div class="bar"><i></i><i></i><i></i><span>localhost:8080 · Requara</span></div><div class="screen">
-        <video id="hv" muted loop playsinline preload="metadata" poster="%BASE%media/hero-poster.png" aria-label="Recording of the Requara web app: sign in to the Fieldline Logistics workspace, send List shipments on Staging (200 OK), then Create shipment (201 Created).">
-      <source src="%BASE%media/hero.webm" type="video/webm"><source src="%BASE%media/hero.mp4" type="video/mp4">
-    </video><button class="pp" id="pp" aria-label="Pause video"><svg viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="1" width="3.5" height="12"/><rect x="8.5" y="1" width="3.5" height="12"/></svg></button>
-      </div></div></div>
-    </div>
-  </section>
-
-  <div class="facts rv">
-    <dl class="g">
-      <div class="fact"><dt>Runs on</dt><dd>Web, macOS, Windows, Linux</dd></div>
-      <div class="fact"><dt>Deploy</dt><dd>Docker Compose or Helm</dd></div>
-      <div class="fact"><dt>Data</dt><dd>PostgreSQL, on your servers</dd></div>
-      <div class="fact"><dt>Licence</dt><dd>Open source</dd></div>
-    </dl>
+<section class="hero home">
+ <div class="w hh">
+ <div class="hcopy">
+ <h1>The API client you run yourself.</h1>
+ <p class="lead">Collections, tests, mocks and monitors for your team, on your own servers, with your own sign-in. Open source, with a native desktop app.</p>
+ <div class="row"><a class="btn pri" href="%BASE%download/">Download for macOS</a><a class="btn" href="%BASE%self-host/">Self-host with Docker</a></div>
+ <p class="plat">Also for <a href="%BASE%download/">Windows</a>, <a href="%BASE%download/">Linux</a> and <a href="%BASE%download/">macOS Intel</a>. Or <a href="%BASE%download/">open the web app</a> without an account.</p>
+ </div>
+ <div class="stage">
+  <div class="win">
+   <div class="wbar" aria-hidden="true"><i></i><i></i><i></i></div>
+   <div class="screen"><video id="hv" tabindex="-1" aria-describedby="hero-cap" muted loop playsinline preload="auto" poster="%BASE%media/hero-poster.png" data-dark="media/hero" data-light="media/hero-light" aria-label="Recording of the Requara web app: signing in to Fieldline Logistics through its single sign-on, then sending List shipments (200 OK) and Create a shipment (201 Created) to the Staging environment"><source src="%BASE%media/hero.webm" type="video/webm"><source src="%BASE%media/hero.mp4" type="video/mp4"></video><img class="still" hidden src="%BASE%media/hero-still.png" alt="The Requara web app after Create a shipment was sent to Staging: 201 Created with the new shipment"></div>
   </div>
+  <div class="vbar"><p class="cap" id="hero-cap">The web app: sign in with your company's single sign-on, then send List shipments and Create a shipment to Staging. Sample data.</p>
+  <button class="vp" id="pp" type="button" aria-label="Pause the recording"><svg viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="1" width="3.5" height="12" rx="1"/><rect x="8.5" y="1" width="3.5" height="12" rx="1"/></svg><span>Pause</span></button></div>
+ </div>
+ </div>
+</section>
 
-  <section class="sec" id="features">
-    <div class="g">
-      <div class="num rv"><b>§ 1</b>Features</div>
-      <h2 class="display rv">Send, test, mock and monitor your APIs.</h2>
-      <div class="body rv"><p>What Requara does today. Team work runs on your own server.</p></div>
-      <div class="feat rv">
-        <div class="fc"><span class="ix">1.1</span><h3>Any request</h3><p>HTTP with JSON, form, file or GraphQL bodies, WebSocket connections, and server-sent event streams.</p><div class="chips"><span class="chip">HTTP</span><span class="chip">GraphQL</span><span class="chip">WebSocket</span><span class="chip">SSE</span></div></div>
-        <div class="fc"><span class="ix">1.2</span><h3>Auth built in</h3><p>Set auth once on a collection and let its requests inherit it.</p><div class="chips"><span class="chip">Bearer</span><span class="chip">Basic</span><span class="chip">API key</span><span class="chip">OAuth 2.0</span><span class="chip">JWT</span><span class="chip">AWS Signature</span><span class="chip">Digest</span></div></div>
-        <div class="fc"><span class="ix">1.3</span><h3>Collections and environments</h3><p>Saved requests in folders, <code>{{variables}}</code> per environment, and secrets encrypted by OpenBao. Bring Postman collections and cURL commands; export a collection as files.</p><div class="chips"><span class="chip">Postman</span><span class="chip">cURL</span><span class="chip">Files (.zip)</span></div></div>
-        <div class="fc"><span class="ix">1.4</span><h3>Scripts and tests</h3><p>Scripts run before and after each request with the <code>pm.*</code> API, so Postman tests carry over. The Runner runs a whole collection, with a CSV or JSON file for data.</p><div class="chips"><span class="chip">pm.test</span><span class="chip">pm.expect</span><span class="chip">pm.environment</span><span class="chip">pm.sendRequest</span></div></div>
-        <div class="fc"><span class="ix">1.5</span><h3>API catalog and mocks</h3><p>Import OpenAPI specs into a catalog with versions and status. Mock servers answer with the spec's examples; send <code>Prefer: code=402</code> to get one response.</p><div class="chips"><span class="chip">OpenAPI</span><span class="chip">Mock servers</span></div></div>
-        <div class="fc"><span class="ix">1.6</span><h3>Monitors</h3><p>Run a collection on a schedule on the server, and email people when a test fails or a request errors.</p><div class="chips"><span class="chip">Schedules</span><span class="chip">Email alerts</span></div></div>
-        <div class="fc"><span class="ix">1.7</span><h3>Teams and sign-in</h3><p>Workspaces with Owner, Can edit and Can view roles. People sign in with Google, Microsoft, GitHub, GitLab, Okta, Auth0, Keycloak, any OIDC or SAML provider, or an email link.</p><div class="chips"><span class="chip">OIDC</span><span class="chip">SAML</span><span class="chip">Email link</span></div></div>
-        <div class="fc"><span class="ix">1.8</span><h3>Admin</h3><p>SCIM provisioning, an admin console for users, workspaces and tokens, and an audit log you can export as CSV. Admins are named on the server, never from the browser.</p><div class="chips"><span class="chip">SCIM</span><span class="chip">Audit log</span><span class="chip">CSV export</span></div></div>
-        <div class="fc"><span class="ix">1.9</span><h3>Desktop and web</h3><p>A native app for macOS, Windows and Linux that works without an account, and a web app with nothing to install.</p><div class="chips"><span class="chip">macOS</span><span class="chip">Windows</span><span class="chip">Linux</span><span class="chip">Web</span></div></div>
-      </div>
-    </div>
-  </section>
+<section class="band"><div class="w sec-h">
+ <div><h2>Bring what you have</h2><p class="lead">Import from Postman, OpenAPI, curl and HAR. Your <code>pm.*</code> scripts keep working.</p>
+  <div class="chips" style="margin-top:24px"><span class="chip a">Postman v2.1</span><span class="chip a">OpenAPI 3 / Swagger</span><span class="chip a">curl</span><span class="chip a">HAR</span></div></div>
+ <div class="code"><div class="bar">Tests · List shipments<button class="copy" type="button">Copy</button></div><pre><span class="k">pm</span>.test(<span class="s">"returns 200"</span>, () =&gt; {
+  <span class="k">pm</span>.response.to.have.status(200);
+});
+<span class="k">pm</span>.test(<span class="s">"every shipment has an id"</span>, () =&gt; {
+  <span class="k">pm</span>.expect(<span class="k">pm</span>.response.json().every(s =&gt; s.id)).to.be.true;
+});
+<span class="k">pm</span>.environment.set(<span class="s">"shipment_id"</span>, <span class="k">pm</span>.response.json()[0].id);</pre></div>
+</div></section>
 
-  <section class="sec" id="deploy">
-    <div class="g">
-      <div class="num rv"><b>§ 2</b>Self-host</div>
-      <h2 class="display rv">Four containers, one command.</h2>
-      <div class="body rv"><p>The Compose bundle starts the Requara server with Postgres, OpenBao and S3 storage next to it, wired together. Your requests, secrets and responses stay on your network.</p></div>
-      <dl class="side rv"><dt>File</dt><dd><code>docker-compose.yml</code>, project <code>requara-selfhost</code></dd><dt>Kubernetes</dt><dd>The Helm chart runs the same four</dd></dl>
-%ARCH%      <div class="inst rv">
-        <div class="seg" role="tablist" aria-label="Install method"><button role="tab" aria-selected="true" data-t="compose">Docker Compose</button><button role="tab" aria-selected="false" data-t="helm">Helm</button></div>
-        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div>
-<pre id="t-compose"><span class="l"><span class="k">tar</span> xzf requara-selfhost-0.1.5.tar.gz &amp;&amp; <span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env    <span class="c"># your URL, sign-in providers, admins</span></span><span class="l"><span class="k">docker compose</span> up -d</span></pre>
-<pre id="t-helm" hidden><span class="l"><span class="k">helm</span> install requara oci://ghcr.io/anilcharles/charts/requara --version 0.1.2 \</span><span class="l">  --namespace requara --create-namespace \</span><span class="l">  --set url=https://requara.your-company.com --set <span class="s">'admins={you@your-company.com}'</span></span></pre>
-        </div>
-      </div>
-    </div>
-  </section>
+<section class="band alt"><div class="w">
+ <h2>Every protocol, every auth</h2>
+ <p class="lead" style="margin-top:16px">Send HTTP, GraphQL, WebSocket and server-sent events, with sign-in schemes built in. A local agent reaches localhost and skips CORS from the browser.</p>
+ <div class="grid3">
+  <div class="card"><h3>Protocols</h3><p>One request screen for all of them, with history and a console.</p><div class="chips"><span class="chip">HTTP</span><span class="chip">GraphQL</span><span class="chip">WebSocket</span><span class="chip">SSE</span></div></div>
+  <div class="card"><h3>Auth</h3><p>Set once on a collection, inherited by every request.</p><div class="chips"><span class="chip">OAuth 2.0</span><span class="chip">AWS SigV4</span><span class="chip">JWT</span><span class="chip">Digest</span><span class="chip">Bearer</span><span class="chip">API key</span><span class="chip">Basic</span></div></div>
+  <div class="card"><h3>Environments</h3><p>Staging and Production side by side. Secrets are encrypted by OpenBao and never shown again.</p><div class="chips"><span class="chip">{{base_url}}</span><span class="chip">{{token}}</span></div></div>
+ </div>
+</div></section>
 
-  <section class="sec" id="mcp">
-    <div class="g">
-      <div class="num rv"><b>§ 3</b>Claude Code</div>
-      <h2 class="display rv">Let Claude Code work in your workspace.</h2>
-      <div class="body rv"><p>Turn on MCP access in Settings and add Requara to Claude Code with one command. Claude can then read and change your collections, environments and history with the API key you create for it. To let Claude send saved requests and run collections, tick <code>runs:write</code> when you create the key in the MCP access card. It is off by default.</p>
-        <p style="margin-top:12px"><a href="%BASE%docs/mcp/">Use Requara from Claude Code</a></p></div>
-      <dl class="side rv"><dt>Turn on</dt><dd>Settings › Preferences › AI assistants</dd><dt>Key scopes</dt><dd>Read by default. Writes only when you tick them.</dd><dt>Secrets</dt><dd>By name only, never their value</dd></dl>
-      <div class="rv" style="grid-column:3/13;margin-top:40px">
-        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div>
-<pre><span class="l"><span class="k">claude mcp add</span> requara -- <span class="k">requara-cli</span> mcp \</span><span class="l">  --server https://requara.example.com --key rk_live_…</span></pre>
-        </div>
-      </div>
-    </div>
-  </section>
 
-  <section class="sec" id="console">
-    <div class="g">
-      <div class="num rv"><b>§ 4</b>Console</div>
-      <h2 class="display rv">See every request you send</h2>
-      <div class="body wide rv"><p>The Console logs each request with its headers, body and timing, next to your script's <code>console.log</code> output and any errors. Filter to what you need; open it with ⌘⌥C or Ctrl Alt C.</p></div>
-      <figure class="rv cons-fig">
-        <div class="con" role="img" aria-label="The Console with three requests, a script log line and a failed test. The Get user request is selected and its Timing tab shows seven phases as bars: socket wait, DNS lookup, TCP connect, TLS handshake, request sent, waiting (TTFB) and content download, 309 ms in total.">
-          <div class="hd"><b>Console</b><span class="f on">All</span><span class="f">Network</span><span class="f">Logs</span><span class="f">Errors</span><span class="sp"></span><kbd>⌘⌥C</kbd><span class="ib" title="Clear console"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg></span></div>
-          <div class="bd">
-            <ul>
-              <li><span class="t">10:42:07</span><span class="k">GET</span><span class="u">{{base_url}}/get?limit=20</span><span class="ok">200</span><span class="r">282 ms</span></li>
-              <li class="log"><span class="t">10:42:07</span><span class="u">limit 20</span></li>
-              <li><span class="t">10:42:09</span><span class="k">POST</span><span class="u">{{base_url}}/post</span><span class="ok">200</span><span class="r">331 ms</span></li>
-              <li class="sel"><span class="t">10:42:11</span><span class="k">GET</span><span class="u">{{base_url}}/status/404</span><span class="x">404</span><span class="r">308 ms</span></li>
-              <li class="log er"><span class="t">10:42:11</span><span class="u">Test failed: status is 200 — expected 404 to equal 200</span></li>
-            </ul>
-            <div class="dt">
-              <div class="tabs"><span>Request</span><span>Response</span><span class="on">Timing</span><span>Tests 0/1</span></div>
-            <div class="ph"><span>Socket wait</span><i><b style="left:0.0%;width:1.0%"></b></i><span>0.03 ms</span></div>
-            <div class="ph"><span>DNS lookup</span><i><b style="left:0.0%;width:1.0%"></b></i><span>1 ms</span></div>
-            <div class="ph"><span>TCP connect</span><i><b style="left:0.5%;width:18.5%"></b></i><span>57 ms</span></div>
-            <div class="ph"><span>TLS handshake</span><i><b style="left:18.9%;width:21.7%"></b></i><span>67 ms</span></div>
-            <div class="ph"><span>Request sent</span><i><b style="left:40.7%;width:1.0%"></b></i><span>0.09 ms</span></div>
-            <div class="ph"><span>Waiting (TTFB)</span><i><b style="left:40.7%;width:59.3%"></b></i><span>183 ms</span></div>
-            <div class="ph"><span>Content download</span><i><b style="left:99.0%;width:1.0%"></b></i><span>0.06 ms</span></div>
-              <div class="phT"><span>Total</span><span class="mono">308 ms</span></div>
-            </div>
-          </div>
-        </div>
-      </figure>
-      <p class="cap rv">The same phases appear in the response's Timeline tab. Every send is also kept in History. <a href="%BASE%docs/console/">Console docs</a></p>
-    </div>
-  </section>
+<section class="band"><div class="w">
+ <div class="sec-h"><div><h2>See every request you send</h2></div><p class="lead">The Console logs each request with its headers, body and timing, next to your script's <code>console.log</code> output and any errors. Filter to what you need; open it with ⌘⌥C or Ctrl Alt C.</p></div>
+ <div class="con" role="img" aria-label="Console example: a log of requests, script output and a failed test, with the timing of the selected request">
+  <div class="hd"><b>Console</b><span class="f on">All</span><span class="f">Network</span><span class="f">Logs</span><span class="f">Errors</span><span class="sp"></span><kbd>⌘⌥C</kbd><span class="f">Clear</span></div>
+  <div class="bd">
+   <ul>
+    <li><span class="t">10:42:07</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users?limit=20</span><span class="ok">200</span><span class="r">84 ms</span></li>
+    <li class="log"><span class="t">10:42:07</span><span class="u">log  "first user" "usr_1042"</span></li>
+    <li class="sel"><span class="t">10:42:11</span><span class="k">POST</span><span class="u">{{base_url}}/v1/users</span><span class="x">422</span><span class="r">63 ms</span></li>
+    <li class="log er"><span class="t">10:42:11</span><span class="u">FAIL  returns 201: expected 422 to equal 201</span></li>
+    <li><span class="t">10:42:15</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users/usr_1042</span><span class="ok">200</span><span class="r">41 ms</span></li>
+   </ul>
+   <div class="dt">
+    <div class="tabs"><span>Request</span><span>Response</span><span class="on">Timing</span><span>Tests 1/2</span></div>
+    <div class="ph"><span>Socket wait</span><i><b style="left:0;width:2%"></b></i><span>0.41 ms</span></div>
+    <div class="ph"><span>DNS lookup</span><i><b style="left:1%;width:9%"></b></i><span>6 ms</span></div>
+    <div class="ph"><span>TCP connect</span><i><b style="left:10%;width:13%"></b></i><span>8 ms</span></div>
+    <div class="ph"><span>TLS handshake</span><i><b style="left:23%;width:24%"></b></i><span>15 ms</span></div>
+    <div class="ph"><span>Request sent</span><i><b style="left:47%;width:2%"></b></i><span>0.62 ms</span></div>
+    <div class="ph"><span>Waiting (TTFB)</span><i><b style="left:49%;width:45%"></b></i><span>28 ms</span></div>
+    <div class="ph"><span>Content download</span><i><b style="left:94%;width:6%"></b></i><span>4 ms</span></div>
+    <div class="phT"><span>Total</span><span class="mono">63 ms</span></div>
+   </div>
+  </div>
+ </div>
+ <p class="cap">The same phases appear in the response's Timeline tab. Every send is also kept in History. <a href="%BASE%docs/" data-d="console">Console docs</a></p>
+</div></section>
+<section class="band alt"><div class="w sec-h">
+ <div><h2>Run the same tests in CI</h2><p class="lead">Run a collection in the app's Runner with a data file, or from a terminal with <code>requara-cli</code>. It runs on your server, prints each request and test, writes JUnit for your CI, and sets the exit code.</p>
+ <div class="ex"><div><b>0</b>every test passed</div><div><b class="e">1</b>a test failed or a request errored</div><div><b>2</b>wrong flags or can't reach the server</div></div>
+ <p class="cap"><a href="%BASE%docs/" data-d="cli">Command line docs</a></p></div>
+ <div class="stack">
+ <div class="term" role="img" aria-label="Terminal running requara-cli on the Shipments API: one test fails, exit code 1"><div class="bar"><i></i><i></i><i></i><span>terminal</span></div><pre><span class="c">$</span> requara-cli run <span class="s">"Shipments API"</span> --env Staging \
+    --reporter junit --out results.xml
+<span class="s">✓</span> GET List shipments  200  84ms
+    <span class="s">✓</span> returns 200
+    <span class="s">✓</span> has shipments
+<span class="s">✓</span> GET Get shipment  200  41ms
+    <span class="s">✓</span> returns 200
+<span class="e">✗</span> POST Create shipment  422  63ms
+    <span class="e">✗</span> returns 201: <span class="e">expected 422 to equal 201</span>
 
-  <section class="sec" id="cli">
-    <div class="g">
-      <div class="num rv"><b>§ 5</b>Terminal</div>
-      <h2 class="display rv">Run the same tests in CI</h2>
-      <div class="cli-l rv"><p class="lead">Run a collection in the app's Runner with a data file, or from a terminal with <code>requara-cli</code>. It runs on your server, prints each request and test, writes JUnit for your CI, and sets the exit code.</p>
-        <div class="ex"><div><b>0</b>every test passed</div><div><b>1</b>a test failed or a request errored</div><div><b>2</b>wrong flags or can't reach the server</div></div>
-        <p class="cap"><a href="%BASE%docs/cli/">Command line docs</a></p></div>
-      <div class="cli-r rv">
-        <div class="term" role="img" aria-label="Terminal running requara-cli on the Users API: one test fails, exit code 1"><div class="bar"><i></i><i></i><i></i><span>terminal</span></div><pre><span class="c">$</span> requara-cli run <span class="s">"Users API"</span> --env Staging
-<span class="s">✓</span> GET List users  200  474ms
-    <span class="s">✓</span> status is 200
-<span class="s">✓</span> POST Create user  200  272ms
-    <span class="s">✓</span> status is 200
-<span class="e">✗</span> GET Get user  404  285ms
-    <span class="e">✗</span> status is 200: <span class="e">expected 404 to equal 200</span>
-
-<span class="k">2 passed, 1 failed, 0 errors in 1.5s</span>
+<span class="k">3 passed, 1 failed, 0 errors in 0.4s</span>
 <span class="c">$</span> echo $?
 1</pre></div>
-        <div class="code"><div class="code-h"><span>.github/workflows/api-tests.yml</span><button class="copy">Copy</button></div><pre class="plain"><span class="k">- run:</span> requara-cli run "Users API" --env Staging \
+ <div class="code"><div class="bar">.github/workflows/api-tests.yml<button class="copy" type="button">Copy</button></div><pre><span class="k">- run:</span> requara-cli run "Shipments API" --env Staging \
     --reporter junit --out results.xml
   <span class="k">env:</span>
     REQUARA_URL: https://requara.example.com
     REQUARA_API_KEY: ${{ secrets.REQUARA_API_KEY }}</pre></div>
-      </div>
-    </div>
-  </section>
+ </div>
+</div></section>
 
-  <section class="sec" id="small">
-    <div class="g">
-      <div class="num rv"><b>§ 6</b>Details</div>
-      <h2 class="display rv">The small things you reach for</h2>
-      <div class="cards rv">
-        <div class="card"><h3>History</h3><p>Every request you sent, grouped by day. Filter by URL, method, status or environment, and open it again.</p></div>
-        <div class="card"><h3>Code snippets</h3><p>Copy any request as code, with its auth and body.</p><div class="chips"><span class="chip">cURL</span><span class="chip">JavaScript</span><span class="chip">Python</span><span class="chip">Go</span><span class="chip">HTTPie</span></div></div>
-        <div class="card"><h3>Examples</h3><p>Save a response as an example of its request, and open it again later.</p></div>
-        <div class="card"><h3>Cookies</h3><p>Cookies a site sets are kept and sent with later requests to it. See and delete them by domain.</p></div>
-        <div class="card"><h3>Jump anywhere</h3><p>The command palette (⌘K or Ctrl K) jumps to a page, request or API.</p></div>
-        <div class="card"><h3>Local agent</h3><p><code>requara-agent</code> lets the web app reach <code>localhost</code> without CORS. It listens on 127.0.0.1 only and pairs with a token.</p></div>
-      </div>
-    </div>
-  </section>
+<section class="band"><div class="w">
+ <h2>The small things you reach for</h2>
+ <div class="grid3">
+  <div class="card"><h3>History</h3><p>Every request you sent, grouped by day. Filter by URL, method, status or environment, and open it again.</p></div>
+  <div class="card"><h3>Code snippets</h3><p>Copy any request as code, with its auth and body.</p><div class="chips"><span class="chip">cURL</span><span class="chip">JavaScript</span><span class="chip">Python</span><span class="chip">Go</span><span class="chip">HTTPie</span></div></div>
+  <div class="card"><h3>Examples</h3><p>Save a response as an example. Mock servers answer with them.</p></div>
+  <div class="card"><h3>Cookies</h3><p>Cookies a site sets are kept and sent with later requests to it. See and delete them by domain.</p></div>
 
-  <section class="close">
-    <div class="g">
-      <div class="rv" style="grid-column:1/3;font:400 12px var(--mono);color:var(--mute);padding-top:14px"><b style="display:block;font-weight:500;color:var(--text)">§ 7</b>Begin</div>
-      <h2 class="display rv">Send the first request.</h2>
-      <div class="acts rv"><a class="btn btn-ink" href="%BASE%download/">Download <span class="arr">→</span></a><a class="btn" href="%BASE%docs/">Read the docs</a></div>
-    </div>
-  </section>
+  <div class="card"><h3>Jump anywhere</h3><p>The command palette (⌘K or Ctrl K) jumps to a page, request or API.</p></div>
+  <div class="card"><h3>Local agent</h3><p><code>requara-agent</code> lets the web app reach <code>localhost</code> without CORS. It listens on 127.0.0.1 only and pairs with a token.</p></div>
+ </div>
+</div></section>
+<section class="band alt"><div class="w">
+ <h2>Mock it, watch it, design it</h2>
+ <p class="lead" style="margin-top:16px">Mock servers, scheduled monitors and the API catalog run on the same server as your requests.</p>
+ <div class="grid3">
+  <div class="card"><h3>Mock servers</h3><p>Serve saved examples at a stable address before the backend exists.</p><div class="code" style="margin-top:16px"><pre>GET /mock/users-api/v1/users</pre></div></div>
+  <div class="card"><h3>Monitors</h3><p>Run a collection on a schedule and get an email when it breaks.</p><div class="tl" aria-label="Last 12 runs, one failed"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="x"></i><i></i><i></i><i></i><i></i></div><div class="tlk"><span>every 15 min</span><span>11 passed · 1 failed</span></div></div>
+  <div class="card"><h3>API catalog</h3><p>Keep OpenAPI designs next to the requests that call them, searchable by the whole team.</p><div class="chips"><span class="chip">Users API</span><span class="chip">Billing API</span><span class="chip">Orders API</span></div></div>
+ </div>
+</div></section>
+
+<section class="band"><div class="w sec-h">
+ <div><h2>Built for teams</h2><p class="lead">Workspaces and roles, sign-in through your own provider, SCIM provisioning and an audit log. Admins are named in a file on the server, never promoted from the browser.</p></div>
+ <div><div class="chips"><span class="chip">Okta</span><span class="chip">Microsoft</span><span class="chip">Google</span><span class="chip">GitHub</span><span class="chip">GitLab</span><span class="chip">Auth0</span><span class="chip">Keycloak</span><span class="chip">Any OIDC</span><span class="chip">SAML</span><span class="chip">Email link</span></div>
+ <table style="margin-top:24px"><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>
+ <tr><td class="mono">10:42</td><td>Alex Morgan</td><td>Updated environment Staging</td></tr>
+ <tr><td class="mono">10:31</td><td>SCIM</td><td>Added user to workspace Payments</td></tr>
+ <tr><td class="mono">09:58</td><td>Sam Lee</td><td>Created mock server Users API</td></tr></tbody></table><p class="cap">Sample audit log</p></div>
+</div></section>
+
+<section class="band alt"><div class="w">
+ <h2>Self-host it in one command</h2>
+ <p class="lead" style="margin-top:16px">Four containers on your own machine. Requests, secrets and responses never leave your network.</p>
+ <div class="dia" data-dia></div>
+ <div class="facts">
+  <div><b>Backed up first</b>Before every upgrade that migrates the database, to a file, S3 or SFTP.</div>
+  <div><b>Upgrade</b>Change <code>REQUARA_VERSION</code>, then <code>docker compose pull &amp;&amp; up -d</code>.</div>
+  <div><b>Sign-in in .env</b>Providers are set with environment variables, no file edits.</div>
+  <div><b>Kubernetes</b>The Helm chart runs the same parts, or points at your own Postgres, S3 and OpenBao.</div>
+ </div>
+ <div class="row" style="margin-top:32px"><a class="btn" href="%BASE%self-host/">Read the self-host guide</a></div>
+</div></section>
+
+<section class="band"><div class="w sec-h">
+ <div><h2>Your desk or your browser</h2><p class="lead">A native desktop app for macOS, Windows and Linux, built in Rust. The web app works too, even without an account: your data stays in the browser.</p></div>
+ <div class="vid" style="margin-top:0"><img class="shot-desk" src="%BASE%img/desktop-dark.png" alt="Requara desktop app with the List users request open"></div>
+</div></section>
+
+<section class="band alt"><div class="w sec-h">
+ <h2>Questions</h2>
+ <div>
+  <details open><summary>Is it free?</summary><p>Yes. Requara is open source. The desktop app, the web app and the server cost nothing; you pay only for where you run it.</p></details>
+  <details><summary>Can I move from Postman?</summary><p>Export your collections and environments from Postman and import them. Scripts that use <code>pm.*</code> run unchanged.</p></details>
+  <details><summary>Does it work offline?</summary><p>The desktop app works on its own as a local client. Signing in to a server adds sharing.</p></details>
+  <details><summary>What do I have to run?</summary><p>Docker and about 1 GB of memory: the Requara server, Postgres, OpenBao and SeaweedFS, all from one Compose file.</p></details>
+  <details><summary>How do I upgrade safely?</summary><p>Bump the version and restart. Requara backs up the database before it migrates, and stops if the backup fails.</p></details>
+ </div>
+</div></section>
+
+<section class="band alt cta"><div class="w">
+ <h2>Send your first request in a minute.</h2>
+ <div class="row"><a class="btn pri" href="%BASE%download/">Download for macOS</a><a class="btn" href="%BASE%self-host/">docker compose up -d</a></div>
+</div></section>
 </main>
-
