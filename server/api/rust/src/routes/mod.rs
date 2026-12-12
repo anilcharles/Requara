@@ -116,11 +116,16 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
         ("REQUARA_ADMIN_EMAILS", &env_admins),
         (&file_path, &file_admins),
         (
-            "emails",
+            &format!("secret/requara/{}/admins", cfg.env),
             bao_admins.get("emails").map(String::as_str).unwrap_or(""),
         ),
     ])
     .map_err(anyhow::Error::msg)?;
+    if admins.is_empty() {
+        tracing::warn!(
+            "no instance admins: set REQUARA_ADMIN_EMAILS or REQUARA_ADMIN_EMAILS_FILE to manage users, workspaces and the audit log"
+        );
+    }
     let (admin_groups, _) = crate::config_providers::group_settings(getenv);
     let signin = Manager::new(providers, &cfg.frontend_url, key.into_bytes(), http);
     signin.warm_up();

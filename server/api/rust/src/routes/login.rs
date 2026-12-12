@@ -39,7 +39,10 @@ pub fn routes() -> Router<Arc<AppState>> {
 pub fn redirect(to: &str, cookies: &[String]) -> Response {
     let mut loc = String::new();
     for b in to.bytes() {
-        if b >= 0x80 {
+        // Go's header writer sends a newline as a space.
+        if b == b'\r' || b == b'\n' {
+            loc.push(' ');
+        } else if b >= 0x80 {
             loc.push_str(&format!("%{b:02X}"));
         } else {
             loc.push(b as char);
@@ -427,6 +430,15 @@ mod tests {
             "http://app/signin?error=a+b&x=\"y\""
         );
         assert_eq!(r.headers()[header::SET_COOKIE], "c=1; Path=/");
+    }
+
+    #[test]
+    fn a_newline_in_the_target_is_a_space_in_location() {
+        let r = redirect("http://app/signin?error=line1\nline2", &[]);
+        assert_eq!(
+            r.headers()[header::LOCATION],
+            "http://app/signin?error=line1 line2"
+        );
     }
 
     #[test]
