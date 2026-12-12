@@ -1825,6 +1825,14 @@ impl RequaraApp {
         div()
             .relative()
             .size_full()
+            // Escape closes the detail panel, as the web's drawer does.
+            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                if e.keystroke.key == "escape" && this.pages.history_open.is_some() {
+                    cx.stop_propagation();
+                    this.pages.history_open = None;
+                    cx.notify();
+                }
+            }))
             .child(h_flex().size_full().child(main))
             .children(detail.is_some().then(|| {
                 div()
