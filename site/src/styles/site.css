@@ -148,7 +148,7 @@ figcaption b{font-weight:500;color:var(--text);white-space:nowrap}
 .colo{border-top:1px solid var(--line);padding:40px 0;font:400 14px/1.6 var(--sans);color:var(--mute)}
 .colo .a{grid-column:1/5}.colo .b{grid-column:5/9}.colo .c{grid-column:9/13;justify-self:end;text-align:right}
 .colo a{color:var(--mute)}
-@media(max-width:600px){.colo .a,.colo .c{grid-column:1/-1;justify-self:start;text-align:left}.colo .c{margin-top:16px}}
+@media(max-width:600px){.colo .a,.colo .c{grid-column:1/-1;justify-self:start;text-align:left}.colo .c{margin-top:23px}}
 
 /* download */
 .dl-top{padding:80px 0 40px}
