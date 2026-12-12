@@ -2007,9 +2007,14 @@ impl RequaraApp {
             _ => {}
         }
         if let Some(open) = var("REQUARA_SHOT_OPEN_HISTORY") {
-            // "error" opens the failed row (the third) with its error text.
+            // "error" opens the failed row with its error text: the third row, or the
+            // fourth in the web set (the one with no status).
             let failed = open == "error";
-            let shown = if failed { &rows[2] } else { &rows[0] };
+            let shown = match (failed, web) {
+                (true, true) => &rows[3],
+                (true, false) => &rows[2],
+                _ => &rows[0],
+            };
             self.pages.history_open =
                 Some((shown.id.clone(), shown.method.clone(), shown.url.clone()));
             self.pages.history_focus_due = true;
