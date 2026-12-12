@@ -22,7 +22,17 @@ pub fn parse(data: &[u8]) -> Result<Spec, String> {
     if !probe.contains_key("openapi") {
         return Err("missing \"openapi\" or \"swagger\" version field".into());
     }
+    if let Some(err) = probe
+        .get("openapi")
+        .filter(|v| v.is_number())
+        .and_then(|_| openapi_number_error(text))
+    {
+        return Err(err);
+    }
     let spec = Spec::new(Value::Object(probe));
+    // The loader's own refusals (external and unresolvable references) are reported as they are, without the prefix.
+    check_external_refs(spec.root())?;
+    check_refs(spec.root(), spec.root())?;
     validate(&spec).map_err(|e| format!("invalid OpenAPI: {e}"))?;
     Ok(spec)
 }
@@ -43,42 +53,173 @@ pub(crate) fn normalize(v: Value) -> Value {
 
 pub(crate) fn validate(spec: &Spec) -> Result<(), String> {
     let root = spec.root();
-    match get(root, "openapi").and_then(Value::as_str) {
-        Some(v) if v.starts_with("3.") => {}
+    let minor = match get(root, "openapi").and_then(Value::as_str) {
+        Some(v) if v.starts_with("3.") => minor_version(v),
         Some(v) => return Err(format!("unsupported openapi version {v:?}")),
         None => return Err("openapi must be a string".into()),
-    }
+    };
     let info = get(root, "info")
         .filter(|i| i.is_object())
-        .ok_or("info is required")?;
-    for key in ["title", "version"] {
+        .ok_or("invalid info: must be an object")?;
+    // kin-openapi checks version before title.
+    for key in ["version", "title"] {
         if get(info, key)
             .and_then(Value::as_str)
             .is_none_or(str::is_empty)
         {
-            return Err(format!("info.{key} is required"));
+            return Err(format!(
+                "invalid info: value of {key} must be a non-empty string"
+            ));
         }
     }
-    if root.get("paths").is_some_and(|p| !p.is_object()) {
-        return Err("paths must be an object".into());
-    }
-    check_refs(spec, root)
-}
-
-fn check_refs(spec: &Spec, v: &Value) -> Result<(), String> {
-    match v {
-        Value::Object(m) => {
-            if let Some(r) = m.get("$ref").and_then(Value::as_str) {
-                let Some(ptr) = r.strip_prefix("#/") else {
-                    return Err(format!("external reference {r:?} is not allowed"));
-                };
-                if spec.root().pointer(&format!("/{ptr}")).is_none() {
-                    return Err(format!("reference {r:?} does not resolve"));
+    // paths is required before 3.1 only (kin-openapi's openapi3.go).
+    match root.get("paths") {
+        None if minor >= 1 => {}
+        paths => {
+            let paths = paths
+                .filter(|p| p.is_object())
+                .ok_or("invalid paths: must be an object")?;
+            if let Some(map) = paths.as_object() {
+                for (path, item) in map.iter().filter(|(p, _)| !p.starts_with("x-")) {
+                    check_operations(path, item, minor)?;
                 }
             }
-            m.values().try_for_each(|x| check_refs(spec, x))
         }
-        Value::Array(a) => a.iter().try_for_each(|x| check_refs(spec, x)),
+    }
+    check_refs(root, root)
+}
+
+/// The operations, in the order kin-openapi checks them (sorted, upper case).
+const METHODS: [&str; 10] = [
+    "connect", "delete", "get", "head", "options", "patch", "post", "put", "query", "trace",
+];
+
+/// The minor version of "3.x.y".
+fn minor_version(v: &str) -> u32 {
+    v.split('.')
+        .nth(1)
+        .and_then(|m| m.parse().ok())
+        .unwrap_or(0)
+}
+
+/// kin-openapi's path checks: each operation is an object with a responses object
+/// that has at least one response code. A null operation is no operation; the
+/// responses object is required before 3.1, and from 3.1 only an explicit null is refused.
+fn check_operations(path: &str, item: &Value, minor: u32) -> Result<(), String> {
+    let Some(item) = item.as_object() else {
+        return Ok(());
+    };
+    for method in METHODS {
+        let Some(op) = item.get(method).filter(|op| !op.is_null()) else {
+            continue;
+        };
+        let prefix = format!(
+            "invalid paths: invalid path {path}: invalid operation {}",
+            method.to_uppercase()
+        );
+        let Some(op) = op.as_object() else {
+            return Err(format!("{prefix}: value of responses must be an object"));
+        };
+        match op.get("responses") {
+            None if minor >= 1 => {}
+            Some(Value::Object(r)) if r.keys().any(|k| !k.starts_with("x-")) => {}
+            Some(Value::Object(_)) => {
+                return Err(format!(
+                    "{prefix}: the responses object MUST contain at least one response code"
+                ));
+            }
+            _ => return Err(format!("{prefix}: value of responses must be an object")),
+        }
+    }
+    Ok(())
+}
+
+/// Go's loader refuses an external reference before validation, with its own text.
+fn check_external_refs(v: &Value) -> Result<(), String> {
+    match v {
+        Value::Object(m) => {
+            if let Some(r) = m
+                .get("$ref")
+                .and_then(Value::as_str)
+                .filter(|r| !r.starts_with("#/"))
+            {
+                return Err(format!("encountered disallowed external reference: {r:?}"));
+            }
+            m.values().try_for_each(check_external_refs)
+        }
+        Value::Array(a) => a.iter().try_for_each(check_external_refs),
+        _ => Ok(()),
+    }
+}
+
+/// Go's YAML decode refuses a numeric openapi field, naming its tag and line. The
+/// line is found from the text; None (the gap stays) when the line can't be read.
+fn openapi_number_error(text: &str) -> Option<String> {
+    let (idx, value) = text.lines().enumerate().find_map(|(i, l)| {
+        let rest = l.strip_prefix("openapi")?.trim_start();
+        Some((i, rest.strip_prefix(':')?.trim()))
+    })?;
+    let tag = if value.parse::<i64>().is_ok() {
+        "int"
+    } else if value.parse::<f64>().is_ok() {
+        "float"
+    } else {
+        return None;
+    };
+    Some(format!(
+        "failed to unmarshal data: yaml error: yaml: construct errors: line {}: cannot unmarshal !!{tag} into string field \"openapi\"",
+        idx + 1
+    ))
+}
+
+/// The error kin-openapi gives for a $ref that does not resolve: the first missing
+/// segment of the fragment. A missing components object is named alone; a missing
+/// section under components is an empty map, so the key after it is named.
+fn ref_error(r: &str, root: &Value) -> Option<String> {
+    let ptr = r.strip_prefix("#/")?;
+    let segs: Vec<String> = ptr
+        .split('/')
+        .map(|s| s.replace("~1", "/").replace("~0", "~"))
+        .collect();
+    let empty = Value::Object(Map::new());
+    let mut cur = root;
+    for (i, seg) in segs.iter().enumerate() {
+        if i == 1 && segs[0] == "components" && cur.get(seg).is_none() {
+            cur = &empty;
+            continue;
+        }
+        let next = match cur {
+            Value::Array(a) => seg.parse::<usize>().ok().and_then(|n| a.get(n)),
+            _ => cur.get(seg),
+        };
+        match next {
+            Some(n) => cur = n,
+            None if i == 0 => {
+                return Some(format!(
+                    "failed to resolve {seg:?} in fragment in URI: {r:?}"
+                ));
+            }
+            None => {
+                return Some(format!(
+                    "failed to resolve {seg:?} in fragment in URI: {r:?}: map key {seg:?} not found"
+                ));
+            }
+        }
+    }
+    None
+}
+
+fn check_refs(v: &Value, root: &Value) -> Result<(), String> {
+    match v {
+        Value::Object(m) => {
+            if let Some(r) = m.get("$ref").and_then(Value::as_str)
+                && let Some(err) = ref_error(r, root)
+            {
+                return Err(err);
+            }
+            m.values().try_for_each(|x| check_refs(x, root))
+        }
+        Value::Array(a) => a.iter().try_for_each(|x| check_refs(x, root)),
         _ => Ok(()),
     }
 }
@@ -116,8 +257,32 @@ mod tests {
     fn external_refs_are_refused() {
         let err = parse(b"openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /x:\n    get:\n      responses:\n        '200': {$ref: 'other.yaml#/x'}\n").unwrap_err();
         assert!(
-            err.starts_with("invalid OpenAPI: external reference"),
+            err.starts_with("encountered disallowed external reference"),
             "{err}"
+        );
+    }
+
+    #[test]
+    fn validation_follows_kin_openapi() {
+        // 3.1 needs no paths, and a null operation is no operation.
+        assert!(parse(b"openapi: 3.1.0\ninfo: {title: t, version: '1'}\nwebhooks: {}\n").is_ok());
+        assert!(parse(b"openapi: 3.0.3\ninfo: {title: t, version: '1'}\n").is_err());
+        assert!(
+            parse(b"openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /x:\n    get:\n")
+                .is_ok()
+        );
+        // 3.1 accepts a missing responses object, but not an explicit null.
+        let ok = "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths:\n  /x:\n    get: {}\n";
+        assert!(parse(ok.as_bytes()).is_ok());
+        let null = "openapi: 3.1.0\ninfo: {title: t, version: '1'}\npaths:\n  /x:\n    get: {responses: ~}\n";
+        assert!(parse(null.as_bytes()).is_err());
+        // Extension keys are not paths, operations or responses.
+        let ext = "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  x-internal: {get: bad}\n  /x:\n    get:\n      responses: {x-a: 1}\n";
+        assert!(parse(ext.as_bytes()).is_err());
+        // The first error is the one kin-openapi reports: version before title, delete before get.
+        assert_eq!(
+            parse(b"openapi: 3.0.3\ninfo: {}\n").unwrap_err(),
+            "invalid OpenAPI: invalid info: value of version must be a non-empty string"
         );
     }
 

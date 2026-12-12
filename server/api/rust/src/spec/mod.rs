@@ -813,7 +813,7 @@ mod tests {
     #[test]
     fn required_fields_come_first_then_alphabetical() {
         let spec = doc(
-            "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /x:\n    post:\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                b: {type: string}\n                a: {type: string}\n                c: {type: string}\n              required: [c]\n      responses: {}\n",
+            "openapi: 3.0.3\ninfo: {title: t, version: '1'}\npaths:\n  /x:\n    post:\n      requestBody:\n        content:\n          application/json:\n            schema:\n              type: object\n              properties:\n                b: {type: string}\n                a: {type: string}\n                c: {type: string}\n              required: [c]\n      responses: {'200': {description: ok}}\n",
         );
         let (op, _) = find(&spec, "POST /x").unwrap();
         let names: Vec<String> = fields(&spec, op).into_iter().map(|f| f.name).collect();
