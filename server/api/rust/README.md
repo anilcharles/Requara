@@ -31,10 +31,9 @@ a 404 until its phase lands. The Go server is unchanged and still serves everyth
   A GET or HEAD that no API route matches is the web UI: it goes to Rust when
   `parity/static_paths.json` has `"claimed": true`.
 - **Web UI**: with `REQUARA_STATIC_DIR` set, every path no route answers is the built web app
-  (`server/web/dist`), with the same status, content types, cache headers, redirects and 304s as the
-  Go server. Paths on the route list are never the app shell. Not done: byte ranges (Go answers
-  206), and content types for unknown extensions are guessed from the bytes (Go uses the system
-  mime table there).
+  (`server/web/dist`), with the same status, content types, cache headers, redirects, 304s and
+  single byte ranges (206, 416) as the Go server. Paths on the route list are never the app shell.
+  Not done: several ranges in one request get the whole file (Go answers multipart).
 - **Browser core and CLI/agent**: stay Go (`cmd/requara-wasm`, `cmd/requara-cli`, `cmd/requara-agent`)
   until their phase (#789).
 
