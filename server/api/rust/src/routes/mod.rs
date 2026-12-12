@@ -86,14 +86,18 @@ pub fn remote_addr(headers: &HeaderMap, peer: Option<SocketAddr>) -> String {
         headers
             .get(n)
             .and_then(|v| v.to_str().ok())
-            .map(str::trim)
             .filter(|v| !v.is_empty())
     };
-    if let Some(v) = get("true-client-ip").or_else(|| get("x-real-ip")) {
-        return v.to_string();
-    }
-    if let Some(v) = get("x-forwarded-for") {
-        return v.split(',').next().unwrap_or("").trim().to_string();
+    // The first header present wins; a value that is not an IP address leaves
+    // the socket's address, as chi does (it does not try the next header).
+    let from_header = get("true-client-ip")
+        .or_else(|| get("x-real-ip"))
+        .map(str::to_string)
+        .or_else(|| get("x-forwarded-for").map(|v| v.split(',').next().unwrap_or("").to_string()));
+    if let Some(v) = from_header
+        && v.parse::<std::net::IpAddr>().is_ok()
+    {
+        return v;
     }
     peer.map(|p| p.to_string()).unwrap_or_default()
 }
@@ -199,5 +203,10 @@ mod tests {
         assert_eq!(remote_addr(&h, Some(peer)), "1.2.3.4");
         h.insert("x-real-ip", "9.9.9.9".parse().unwrap());
         assert_eq!(remote_addr(&h, Some(peer)), "9.9.9.9");
+        h.insert("x-real-ip", "not an ip".parse().unwrap());
+        assert_eq!(remote_addr(&h, Some(peer)), "10.0.0.1:5555");
+        h.remove("x-real-ip");
+        h.insert("x-forwarded-for", " 1.2.3.4".parse().unwrap());
+        assert_eq!(remote_addr(&h, Some(peer)), "10.0.0.1:5555");
     }
 }

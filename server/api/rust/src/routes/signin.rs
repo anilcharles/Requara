@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use axum::{
     Router,
-    body::Bytes,
+    body::Body,
     extract::{ConnectInfo, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
@@ -57,8 +57,12 @@ async fn desktop_token(
     State(s): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Body,
 ) -> Response {
+    // Go reads this body without a limit.
+    let body = axum::body::to_bytes(body, usize::MAX)
+        .await
+        .unwrap_or_default();
     let bad = || http_error(StatusCode::BAD_REQUEST, "code and verifier are required");
     let mut de = serde_json::Deserializer::from_slice(&body);
     let Ok(input) = TokenIn::deserialize(&mut de) else {

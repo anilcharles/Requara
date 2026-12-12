@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use axum::{
     Router,
-    body::Bytes,
+    body::Body,
     extract::State,
     http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header},
     response::{IntoResponse, Response},
@@ -77,9 +77,11 @@ async fn me(
     .await
     .ok()
     .flatten();
-    let last_login = row
+    let last_login_raw = row
         .as_ref()
-        .and_then(|r| r.try_get::<String, _>("last_login").ok())
+        .and_then(|r| r.try_get::<String, _>("last_login").ok());
+    let last_login_known = last_login_raw.is_some();
+    let last_login = last_login_raw
         .map(|t| go_time(&t))
         .unwrap_or_else(|| "0001-01-01T00:00:00Z".into());
     let provider_id: String = row
@@ -87,6 +89,8 @@ async fn me(
         .and_then(|r| r.try_get("provider").ok())
         .unwrap_or_default();
     let info = s.signin.info(&provider_id);
+    // Go reads last_login_at and provider in one scan: a NULL time loses both.
+    let info = if last_login_known { info } else { None };
     let (name, account_url) = match info {
         Some(i) if !i.name.is_empty() => (i.name.clone(), i.account_url.clone()),
         Some(i) => ("your identity provider".to_string(), i.account_url.clone()),
@@ -156,11 +160,38 @@ async fn update_prefs(
     method: Method,
     uri: Uri,
     headers: HeaderMap,
-    body: Bytes,
+    body: Body,
 ) -> Response {
     let p = match authenticate(&s, &method, uri.path(), &headers).await {
         Ok(p) => p,
         Err(r) => return r,
+    };
+    // Authenticated first, then read, as Go does; one byte over the limit shows it is over.
+    let body = match axum::body::to_bytes(body, MAX_JSON_BODY + 1).await {
+        Ok(b) => b,
+        Err(e) => {
+            let mut text = e.to_string();
+            let mut src = std::error::Error::source(&e);
+            while let Some(s) = src {
+                text.push_str(&s.to_string());
+                src = s.source();
+            }
+            let too_big = text.contains("length limit");
+            return if too_big {
+                http_error(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    &format!(
+                        "The request is too large: it can be up to {} MB",
+                        MAX_JSON_BODY >> 20
+                    ),
+                )
+            } else {
+                http_error(
+                    StatusCode::BAD_REQUEST,
+                    "The request was cut short before all of it arrived",
+                )
+            };
+        }
     };
     // A body of null is a nil map in Go: it changes nothing.
     let input: Option<Map<String, Value>> = match decode_json(&body, MAX_JSON_BODY) {
