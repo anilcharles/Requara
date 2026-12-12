@@ -3401,11 +3401,12 @@ impl RequaraApp {
         let calls_data = if signed_in { &p.mock_calls } else { &no_calls };
 
         let cards: AnyElement = match mocks_data {
-            Load::Ready(m) if m.is_empty() => div()
+            Load::Ready(m) if m.is_empty() => v_flex()
                 .py_10()
-                .text_center()
+                .items_center()
                 .text_sm()
                 .text_color(muted)
+                .child(icon(IconName::Inbox, 22., muted).opacity(0.7).mb_2())
                 .child("No mock servers yet")
                 .into_any_element(),
             Load::Ready(mocks) => h_flex()
