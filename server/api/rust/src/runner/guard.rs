@@ -305,6 +305,30 @@ mod tests {
     }
 
     #[test]
+    fn blocked_covers_the_addresses_go_blocks() {
+        for ip in [
+            "127.0.0.1",
+            "10.1.2.3",
+            "172.16.0.9",
+            "192.168.1.1",
+            "169.254.169.254",
+            "0.0.0.0",
+            "224.0.0.1",
+            "255.255.255.255",
+            "::1",
+            "fc00::1",
+            "fe80::1",
+            "::ffff:127.0.0.1",
+            "::",
+        ] {
+            assert!(blocked(ip.parse().unwrap()), "{ip} should be blocked");
+        }
+        for ip in ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111", "172.32.0.1"] {
+            assert!(!blocked(ip.parse().unwrap()), "{ip} should be allowed");
+        }
+    }
+
+    #[test]
     fn a_mapped_address_prints_as_ipv4() {
         let e = check_literal_host("[::ffff:127.0.0.1]").unwrap_err();
         assert!(e.to_string().starts_with("Blocked: 127.0.0.1 is"), "{e}");
