@@ -397,29 +397,16 @@ pub fn authorize_url(
     state: &str,
     code_verifier: &str,
 ) -> Result<String, String> {
+    // Go's url.Parse decides what is accepted; url.String writes it back.
     let auth_url = substitute(&a.auth_url, vars);
-    // Go's url.String keeps the URL as written apart from its query: the host,
-    // the port and the path are not normalised. The scheme is lower-cased.
-    let parsed = url::Url::parse(&auth_url)
-        .ok()
-        .filter(|u| u.host_str().is_some_and(|h| !h.is_empty()))
-        .ok_or(
-            "OAuth 2.0: set the authorization URL, for example https://auth.example.com/authorize",
-        )?;
+    let parsed = super::gourl::parse_go_url(&auth_url).ok_or(
+        "OAuth 2.0: set the authorization URL, for example https://auth.example.com/authorize",
+    )?;
     let client_id = substitute(&a.client_id, vars);
     if client_id.is_empty() {
         return Err("OAuth 2.0: set the client ID".into());
     }
-    let rest = &auth_url[auth_url.find(':').unwrap_or(0) + 1..];
-    let (before_fragment, fragment) = match rest.split_once('#') {
-        Some((b, f)) => (b, Some(f)),
-        None => (rest, None),
-    };
-    let (base, old_query) = match before_fragment.split_once('?') {
-        Some((b, q)) => (b, q),
-        None => (before_fragment, ""),
-    };
-    let (mut q, _) = parse_query(old_query);
+    let (mut q, _) = parse_query(parsed.raw_query.as_deref().unwrap_or(""));
     let mut set = |k: &str, v: String| {
         q.insert(k.as_bytes().to_vec(), vec![v.into_bytes()]);
     };
@@ -452,13 +439,10 @@ pub fn authorize_url(
                 .map(move |v| format!("{}={}", escape_bytes(k, true), escape_bytes(v, true)))
         })
         .collect();
-    let raw = pairs.join("&");
-    let mut out = format!("{}:{base}", parsed.scheme());
-    if !raw.is_empty() {
-        out.push('?');
-        out.push_str(&raw);
-    }
-    if let Some(f) = fragment {
+    let mut out = format!("{}://{}{}", parsed.scheme, parsed.authority, parsed.path);
+    out.push('?');
+    out.push_str(&pairs.join("&"));
+    if let Some(f) = &parsed.fragment {
         out.push('#');
         out.push_str(f);
     }

@@ -15,8 +15,19 @@ import (
 
 // multipartBody builds a multipart/form-data body. File fields carry base64 data.
 func multipartBody(fields []FormField, vars map[string]string) ([]byte, string, error) {
+	return multipartBodyWithBoundary(fields, vars, "")
+}
+
+// multipartBodyWithBoundary is multipartBody with the boundary given; "" lets the
+// writer choose a random one. Tests use a fixed boundary so the output is stable.
+func multipartBodyWithBoundary(fields []FormField, vars map[string]string, boundary string) ([]byte, string, error) {
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
+	if boundary != "" {
+		if err := w.SetBoundary(boundary); err != nil {
+			return nil, "", err
+		}
+	}
 	for _, f := range fields {
 		if !f.Enabled || f.Key == "" {
 			continue
