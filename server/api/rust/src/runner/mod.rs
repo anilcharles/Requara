@@ -14,6 +14,7 @@ pub mod json_tree;
 pub mod query;
 pub mod redact;
 pub mod scheme;
+pub mod spec;
 pub mod sse;
 pub mod timings;
 pub mod transport;
