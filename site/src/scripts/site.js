@@ -21,6 +21,30 @@ function applyTheme(){const t=LQ.matches?'light':'dark';const h=document.documen
   h.dataset.theme=t;$$('.shot-web').forEach(i=>i.src=B+'img/web-'+t+'.png');$$('.shot-desk').forEach(i=>i.src=B+'img/desktop-'+t+'.png');heroSrc(t)}
 LQ.addEventListener('change',applyTheme);
 
+/* self-host diagram (approved design): drawn into [data-dia] on Home */
+{
+const N=(x,y,w,t,d,c='')=>`<g class="n ${c}"><rect x="${x}" y="${y}" width="${w}" height="64" rx="8"/><text class="t" x="${x+16}" y="${y+28}">${t}</text><text class="d" x="${x+16}" y="${y+48}">${d}</text></g>`;
+const desk=`<svg class="dia-d" viewBox="0 0 1040 470" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses postgres, openbao and s3, and writes backups">
+<path class="ln" d="M520 74 V150"/><text class="lb" x="530" y="118">HTTPS :8080</text>
+<path class="ln o" d="M640 174 L780 142"/><path class="ln o" d="M640 196 L780 222"/>
+<path class="ln" d="M520 214 V280 M520 280 H190 V300 M520 280 V300 M520 280 H850 V300"/>
+<path class="ln o" d="M190 364 V400"/><text class="lb" x="200" y="388">pg_dump before each migration</text>
+${N(320,10,400,'Browser · Desktop · requara-cli','your people and CI')}
+${N(400,150,240,'requara','Go server · web UI · API','m')}
+${N(780,110,250,'Identity provider','OIDC · SAML · email','v')}
+${N(780,190,250,'Your APIs','requests · monitors','v')}
+${N(70,300,240,'postgres','postgres:17 · data')}
+${N(400,300,240,'openbao','openbao:2.4 · secrets')}
+${N(730,300,240,'s3','seaweedfs · bodies')}
+${N(70,400,360,'backups','volume · or S3 bucket · or SFTP','v')}
+</svg>`;
+const mob=`<svg class="dia-m" viewBox="0 0 320 560" role="img" aria-label="Self-host diagram">
+<path class="ln" d="M160 74 V110 M160 174 V200 M40 200 H160 M40 200 V560 M40 260 H60 M40 350 H60 M40 440 H60"/>
+${N(20,10,280,'Browser · Desktop · CLI',':8080')}${N(40,110,240,'requara','Go server','m')}
+${N(60,228,240,'postgres','data')}${N(60,318,240,'openbao','secrets')}${N(60,408,240,'s3','response bodies')}
+${N(60,494,240,'backups','file · S3 · SFTP','v')}</svg>`;
+document.querySelectorAll('[data-dia]').forEach(d=>d.innerHTML=desk+mob);
+}
 /* hero video: autoplay muted loop; reduced motion = poster only */
 if(hv){
   const PAUSE='<svg viewBox="0 0 14 14" aria-hidden="true"><rect x="2" y="1" width="3.5" height="12"/><rect x="8.5" y="1" width="3.5" height="12"/></svg>',PLAY='<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M3 1l10 6-10 6z"/></svg>';

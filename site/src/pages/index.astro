@@ -1,8 +1,7 @@
 ---
 import Site from '../layouts/Site.astro';
-import arch from '../content/compose-diagram.html?raw';
 import raw from '../content/home.html?raw';
 import '../styles/home.css';
 const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
 ---
-<Site title="Requara — the API client you can run yourself" current="home"><Fragment set:html={raw.replace('%ARCH%', arch).replaceAll('%BASE%', base)} /></Site>
+<Site title="Requara — the API client you can run yourself" current="home"><Fragment set:html={raw.replaceAll('%BASE%', base)} /></Site>
