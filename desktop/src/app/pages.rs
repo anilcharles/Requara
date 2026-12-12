@@ -105,6 +105,9 @@ pub(super) struct Pages {
     history_search: Entity<InputState>,
     /// The entry shown in the side panel: id, method, URL.
     history_open: Option<(String, String, String)>,
+    /// The History detail panel's focus; set to move the keyboard into it on open.
+    history_panel: FocusHandle,
+    history_focus_due: bool,
     history_detail: Load<Resp>,
     history_request: Option<String>,
     history_tab: RespTab,
@@ -198,6 +201,8 @@ impl Pages {
                 cx,
             ),
             history_open: None,
+            history_panel: cx.focus_handle(),
+            history_focus_due: false,
             history_detail: Load::Idle,
             history_request: None,
             history_tab: RespTab::Body,
@@ -1447,6 +1452,7 @@ impl RequaraApp {
     fn open_history(&mut self, h: &HistoryItem, cx: &mut Context<Self>) {
         let id = h.id.clone();
         self.pages.history_open = Some((h.id.clone(), h.method.clone(), h.url.clone()));
+        self.pages.history_focus_due = true;
         self.pages.history_detail = Load::Loading;
         self.pages.history_request = None;
         if self.client.is_none() {
@@ -1474,7 +1480,17 @@ impl RequaraApp {
         cx.notify();
     }
 
-    pub(super) fn render_history(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn render_history(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // Opening the detail panel moves the keyboard into it, so Escape reaches it.
+        if self.pages.history_focus_due && self.pages.history_open.is_some() {
+            self.pages.history_focus_due = false;
+            let handle = self.pages.history_panel.clone();
+            window.focus(&handle, cx);
+        }
         let method_select = self.history_select(HistoryMenu::Method, cx);
         let status_select = self.history_select(HistoryMenu::Status, cx);
         let env_select = self.history_select(HistoryMenu::Env, cx);
@@ -1748,11 +1764,20 @@ impl RequaraApp {
         let detail = p.history_open.as_ref().map(|(_, method, url)| {
             let request = p.history_request.clone();
             v_flex()
+                .id("history-panel")
+                .track_focus(&p.history_panel)
                 .absolute()
                 .top_0()
                 .bottom_0()
                 .right_0()
                 .w(px(720.))
+                .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
+                    if e.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        this.pages.history_open = None;
+                        cx.notify();
+                    }
+                }))
                 .shadow_lg()
                 .border_l_1()
                 .border_color(border)
@@ -1825,14 +1850,6 @@ impl RequaraApp {
         div()
             .relative()
             .size_full()
-            // Escape closes the detail panel, as the web's drawer does.
-            .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" && this.pages.history_open.is_some() {
-                    cx.stop_propagation();
-                    this.pages.history_open = None;
-                    cx.notify();
-                }
-            }))
             .child(h_flex().size_full().child(main))
             .children(detail.is_some().then(|| {
                 div()
@@ -1946,6 +1963,7 @@ impl RequaraApp {
             let shown = if failed { &rows[2] } else { &rows[0] };
             self.pages.history_open =
                 Some((shown.id.clone(), shown.method.clone(), shown.url.clone()));
+            self.pages.history_focus_due = true;
             // The fixture's row opens a saved request, so the button has one to open.
             self.pages.history_request = self.ws.requests().next().map(|r| r.id.clone());
             // REQUARA_SHOT_HISTORY_NO_REQUEST=1: a row without a saved request, for the disabled button.
