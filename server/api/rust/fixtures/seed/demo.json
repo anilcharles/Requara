@@ -1,0 +1,4029 @@
+{
+  "api_versions": [
+    {
+      "api": "notifications",
+      "changes": [],
+      "published_by": null,
+      "spec": {
+        "info": {
+          "title": "Notifications",
+          "version": "3.1.0"
+        },
+        "openapi": "3.0.3",
+        "paths": {
+          "/v3/messages": {
+            "post": {
+              "operationId": "sendAMessage",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "example": {
+                      "channel": "email",
+                      "template": "out_for_delivery",
+                      "to": "jo@example.com"
+                    },
+                    "schema": {
+                      "properties": {
+                        "channel": {
+                          "type": "string"
+                        },
+                        "template": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "msg_91aZ",
+                        "status": "queued"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Send a message",
+              "tags": [
+                "Messages"
+              ]
+            }
+          },
+          "/v3/messages/{id}": {
+            "get": {
+              "operationId": "retrieveAMessage",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "msg_91aZ",
+                        "status": "delivered"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Retrieve a message",
+              "tags": [
+                "Messages"
+              ]
+            },
+            "parameters": [
+              {
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "/v3/templates": {
+            "get": {
+              "operationId": "listTemplates",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "data": [
+                          {
+                            "channel": "email",
+                            "id": "out_for_delivery"
+                          }
+                        ]
+                      },
+                      "schema": {
+                        "properties": {
+                          "data": {
+                            "items": {
+                              "properties": {
+                                "channel": {
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "List templates",
+              "tags": [
+                "Templates"
+              ]
+            }
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.fieldline.example"
+          }
+        ],
+        "tags": [
+          {
+            "name": "Messages"
+          },
+          {
+            "name": "Templates"
+          }
+        ]
+      },
+      "version": "v3.1.0"
+    },
+    {
+      "api": "reports-api",
+      "changes": [],
+      "published_by": null,
+      "spec": {
+        "info": {
+          "title": "Reports API",
+          "version": "1.0.3"
+        },
+        "openapi": "3.0.3",
+        "paths": {
+          "/v1/exports": {
+            "post": {
+              "operationId": "createAnExport",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "example": {
+                      "format": "csv",
+                      "type": "deliveries"
+                    },
+                    "schema": {
+                      "properties": {
+                        "format": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "exp_3",
+                        "status": "pending"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Create an export",
+              "tags": [
+                "Exports"
+              ]
+            }
+          },
+          "/v1/exports/{id}": {
+            "get": {
+              "operationId": "retrieveAnExport",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "exp_3",
+                        "status": "ready"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Retrieve an export",
+              "tags": [
+                "Exports"
+              ]
+            },
+            "parameters": [
+              {
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.fieldline.example"
+          }
+        ],
+        "tags": [
+          {
+            "name": "Exports"
+          }
+        ]
+      },
+      "version": "v1.0.3"
+    },
+    {
+      "api": "shipments-api",
+      "changes": [],
+      "published_by": null,
+      "spec": {
+        "components": {
+          "responses": {
+            "Problem": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              },
+              "description": "Problem details (RFC 9457)"
+            }
+          },
+          "schemas": {
+            "Label": {
+              "properties": {
+                "expires_at": {
+                  "example": 1795194912,
+                  "type": "integer"
+                },
+                "format": {
+                  "example": "pdf",
+                  "type": "string"
+                },
+                "id": {
+                  "example": "lbl_7Hn2",
+                  "type": "string"
+                },
+                "object": {
+                  "example": "label",
+                  "type": "string"
+                },
+                "shipment": {
+                  "example": "shp_3PqL9bK2eZ",
+                  "type": "string"
+                },
+                "url": {
+                  "example": "https://files.fieldline.example/labels/lbl_7Hn2.pdf",
+                  "type": "string"
+                }
+              },
+              "type": "object",
+              "x-order": [
+                "id",
+                "object",
+                "shipment",
+                "format",
+                "url",
+                "expires_at"
+              ]
+            },
+            "Pickup": {
+              "properties": {
+                "date": {
+                  "example": "2026-12-08",
+                  "type": "string"
+                },
+                "id": {
+                  "example": "pck_1Lk9a2",
+                  "type": "string"
+                },
+                "location": {
+                  "example": "loc_Rtd01",
+                  "type": "string"
+                },
+                "object": {
+                  "example": "pickup",
+                  "type": "string"
+                },
+                "status": {
+                  "example": "scheduled",
+                  "type": "string"
+                }
+              },
+              "type": "object",
+              "x-order": [
+                "id",
+                "object",
+                "location",
+                "date",
+                "status"
+              ]
+            },
+            "Problem": {
+              "properties": {
+                "detail": {
+                  "example": "weight_grams must be a positive integer",
+                  "type": "string"
+                },
+                "status": {
+                  "example": 400,
+                  "type": "integer"
+                },
+                "title": {
+                  "example": "Invalid request",
+                  "type": "string"
+                },
+                "type": {
+                  "example": "https://docs.fieldline.example/errors/invalid-request",
+                  "type": "string"
+                }
+              },
+              "type": "object",
+              "x-order": [
+                "type",
+                "title",
+                "status",
+                "detail"
+              ]
+            },
+            "Shipment": {
+              "properties": {
+                "created": {
+                  "example": 1794590112,
+                  "type": "integer"
+                },
+                "destination_postcode": {
+                  "example": "3011 AB",
+                  "type": "string"
+                },
+                "id": {
+                  "example": "shp_3PqL9bK2eZ",
+                  "type": "string"
+                },
+                "livemode": {
+                  "example": true,
+                  "type": "boolean"
+                },
+                "object": {
+                  "example": "shipment",
+                  "type": "string"
+                },
+                "origin": {
+                  "example": "loc_Rtd01",
+                  "type": "string"
+                },
+                "service": {
+                  "example": "express",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "booked",
+                    "in_transit",
+                    "delivered",
+                    "cancelled"
+                  ],
+                  "example": "booked",
+                  "type": "string"
+                },
+                "tracking_number": {
+                  "example": "FL482093311NL",
+                  "type": "string"
+                },
+                "weight_grams": {
+                  "example": 4200,
+                  "type": "integer"
+                }
+              },
+              "type": "object",
+              "x-order": [
+                "id",
+                "object",
+                "service",
+                "weight_grams",
+                "origin",
+                "destination_postcode",
+                "status",
+                "tracking_number",
+                "created",
+                "livemode"
+              ]
+            },
+            "ShipmentCreate": {
+              "properties": {
+                "destination": {
+                  "description": "Where the parcel goes",
+                  "properties": {
+                    "city": {
+                      "example": "Rotterdam",
+                      "type": "string"
+                    },
+                    "country": {
+                      "description": "Two-letter ISO code",
+                      "example": "NL",
+                      "type": "string"
+                    },
+                    "name": {
+                      "example": "Jo Park",
+                      "type": "string"
+                    },
+                    "postcode": {
+                      "example": "3011 AB",
+                      "type": "string"
+                    },
+                    "street": {
+                      "example": "Coolsingel 40",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object",
+                  "x-order": [
+                    "name",
+                    "street",
+                    "postcode",
+                    "city",
+                    "country"
+                  ]
+                },
+                "metadata": {
+                  "description": "Up to 50 key-value pairs",
+                  "properties": {
+                    "channel": {
+                      "description": "web, ios or android",
+                      "enum": [
+                        "web",
+                        "ios",
+                        "android"
+                      ],
+                      "example": "web",
+                      "type": "string"
+                    },
+                    "order_id": {
+                      "description": "Your internal order reference",
+                      "example": "ord_8Kx2Lm",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object",
+                  "x-order": [
+                    "order_id",
+                    "channel"
+                  ]
+                },
+                "origin": {
+                  "description": "ID of the location the parcel leaves from",
+                  "example": "loc_Rtd01",
+                  "type": "string"
+                },
+                "reference": {
+                  "description": "Printed on the label and shown in tracking",
+                  "example": "Order 1042",
+                  "type": "string"
+                },
+                "service": {
+                  "description": "One of ground, express, overnight",
+                  "enum": [
+                    "ground",
+                    "express",
+                    "overnight"
+                  ],
+                  "example": "express",
+                  "type": "string"
+                },
+                "weight_grams": {
+                  "description": "Parcel weight in grams, e.g. 4200 = 4.2 kg",
+                  "example": 4200,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "service",
+                "weight_grams",
+                "origin",
+                "destination"
+              ],
+              "type": "object",
+              "x-order": [
+                "service",
+                "weight_grams",
+                "origin",
+                "destination",
+                "reference",
+                "metadata"
+              ]
+            }
+          }
+        },
+        "info": {
+          "description": "Book shipments, print labels and schedule pickups.",
+          "title": "Shipments API",
+          "version": "2.4.0"
+        },
+        "openapi": "3.0.3",
+        "paths": {
+          "/v2/pickups": {
+            "get": {
+              "description": "Returns scheduled pickups, soonest first.",
+              "operationId": "listPickups",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "properties": {
+                          "data": {
+                            "items": {
+                              "$ref": "#/components/schemas/Pickup"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "A page of pickups"
+                }
+              },
+              "summary": "List pickups",
+              "tags": [
+                "Pickups"
+              ]
+            },
+            "post": {
+              "description": "Asks a driver to collect shipments from one of your locations.",
+              "operationId": "createPickup",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "properties": {
+                        "date": {
+                          "description": "Collection day",
+                          "example": "2026-12-08",
+                          "format": "date",
+                          "type": "string"
+                        },
+                        "location": {
+                          "description": "ID of the location to collect from",
+                          "example": "loc_Rtd01",
+                          "type": "string"
+                        },
+                        "shipments": {
+                          "description": "Shipments to collect. Defaults to every booked shipment at the location.",
+                          "items": {
+                            "example": "shp_3PqL9bK2eZ",
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "location",
+                        "date"
+                      ],
+                      "type": "object",
+                      "x-order": [
+                        "location",
+                        "date",
+                        "shipments"
+                      ]
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "#/components/schemas/Pickup"
+                      }
+                    }
+                  },
+                  "description": "Pickup scheduled"
+                }
+              },
+              "summary": "Schedule a pickup",
+              "tags": [
+                "Pickups"
+              ]
+            }
+          },
+          "/v2/pickups/{id}": {
+            "get": {
+              "description": "Returns a pickup by ID.",
+              "operationId": "retrievePickup",
+              "parameters": [
+                {
+                  "description": "The pickup ID.",
+                  "in": "path",
+                  "name": "id",
+                  "required": true,
+                  "schema": {
+                    "example": "pck_1Lk9a2",
+                    "type": "string"
+                  }
+                }
+              ],
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "#/components/schemas/Pickup"
+                      }
+                    }
+                  },
+                  "description": "The pickup"
+                }
+              },
+              "summary": "Retrieve a pickup",
+              "tags": [
+                "Pickups"
+              ]
+            }
+          },
+          "/v2/shipments": {
+            "get": {
+              "description": "Returns shipments, newest first.",
+              "operationId": "listShipments",
+              "parameters": [
+                {
+                  "description": "How many shipments to return, 1 to 100.",
+                  "in": "query",
+                  "name": "limit",
+                  "schema": {
+                    "example": 25,
+                    "type": "integer"
+                  }
+                },
+                {
+                  "description": "Only shipments with this status.",
+                  "in": "query",
+                  "name": "status",
+                  "schema": {
+                    "enum": [
+                      "booked",
+                      "in_transit",
+                      "delivered",
+                      "cancelled"
+                    ],
+                    "type": "string"
+                  }
+                }
+              ],
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "properties": {
+                          "data": {
+                            "items": {
+                              "$ref": "#/components/schemas/Shipment"
+                            },
+                            "type": "array"
+                          },
+                          "has_more": {
+                            "example": false,
+                            "type": "boolean"
+                          },
+                          "object": {
+                            "example": "list",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "A page of shipments"
+                }
+              },
+              "summary": "List shipments",
+              "tags": [
+                "Shipments"
+              ]
+            },
+            "post": {
+              "description": "Books a shipment from one of your locations to a destination address.",
+              "operationId": "createShipment",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/ShipmentCreate"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "created": 1794590112,
+                        "destination_postcode": "3011 AB",
+                        "id": "shp_3PqL9bK2eZ",
+                        "livemode": true,
+                        "object": "shipment",
+                        "origin": "loc_Rtd01",
+                        "service": "express",
+                        "status": "booked",
+                        "tracking_number": "FL482093311NL",
+                        "weight_grams": 4200
+                      },
+                      "schema": {
+                        "$ref": "#/components/schemas/Shipment"
+                      }
+                    }
+                  },
+                  "description": "Shipment booked"
+                },
+                "400": {
+                  "$ref": "#/components/responses/Problem"
+                }
+              },
+              "summary": "Create a shipment",
+              "tags": [
+                "Shipments"
+              ]
+            }
+          },
+          "/v2/shipments/{id}": {
+            "delete": {
+              "description": "Cancels a shipment that hasn't been picked up yet. Shipments in transit can't be cancelled.",
+              "operationId": "cancelShipment",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "#/components/schemas/Shipment"
+                      }
+                    }
+                  },
+                  "description": "The cancelled shipment"
+                },
+                "409": {
+                  "$ref": "#/components/responses/Problem"
+                }
+              },
+              "summary": "Cancel a shipment",
+              "tags": [
+                "Shipments"
+              ]
+            },
+            "get": {
+              "description": "Returns a shipment by ID.",
+              "operationId": "retrieveShipment",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "#/components/schemas/Shipment"
+                      }
+                    }
+                  },
+                  "description": "The shipment"
+                },
+                "404": {
+                  "$ref": "#/components/responses/Problem"
+                }
+              },
+              "summary": "Retrieve a shipment",
+              "tags": [
+                "Shipments"
+              ]
+            },
+            "parameters": [
+              {
+                "description": "The shipment ID.",
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "example": "shp_3PqL9bK2eZ",
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "/v2/shipments/{id}/labels": {
+            "parameters": [
+              {
+                "description": "The shipment ID.",
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "example": "shp_3PqL9bK2eZ",
+                  "type": "string"
+                }
+              }
+            ],
+            "post": {
+              "description": "Creates the shipping label for a booked shipment. Labels expire after 7 days.",
+              "operationId": "createLabel",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "properties": {
+                        "format": {
+                          "description": "File format of the label",
+                          "enum": [
+                            "pdf",
+                            "zpl",
+                            "png"
+                          ],
+                          "example": "pdf",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object",
+                      "x-order": [
+                        "format"
+                      ]
+                    }
+                  }
+                }
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "#/components/schemas/Label"
+                      }
+                    }
+                  },
+                  "description": "Label created"
+                }
+              },
+              "summary": "Create a label",
+              "tags": [
+                "Labels"
+              ]
+            }
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.fieldline.example"
+          }
+        ],
+        "tags": [
+          {
+            "name": "Shipments"
+          },
+          {
+            "name": "Labels"
+          },
+          {
+            "name": "Pickups"
+          }
+        ]
+      },
+      "version": "v2.4.0"
+    },
+    {
+      "api": "tracking-api",
+      "changes": [],
+      "published_by": null,
+      "spec": {
+        "info": {
+          "title": "Tracking API",
+          "version": "1.9.2"
+        },
+        "openapi": "3.0.3",
+        "paths": {
+          "/v1/proof_of_delivery": {
+            "post": {
+              "operationId": "requestProofOfDelivery",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "example": {
+                      "tracking_number": "FL482093311NL"
+                    },
+                    "schema": {
+                      "properties": {
+                        "tracking_number": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "pod_Qx81",
+                        "status": "pending"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Request proof of delivery",
+              "tags": [
+                "Proof of delivery"
+              ]
+            }
+          },
+          "/v1/proof_of_delivery/{id}": {
+            "get": {
+              "operationId": "retrieveProofOfDelivery",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "pod_Qx81",
+                        "signed_by": "J. Park"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "signed_by": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Retrieve proof of delivery",
+              "tags": [
+                "Proof of delivery"
+              ]
+            },
+            "parameters": [
+              {
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "/v1/trackers": {
+            "post": {
+              "operationId": "createATracker",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "example": {
+                      "notify": true,
+                      "tracking_number": "FL482093311NL"
+                    },
+                    "schema": {
+                      "properties": {
+                        "notify": {
+                          "type": "boolean"
+                        },
+                        "tracking_number": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "FL482093311NL",
+                        "status": "booked"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Create a tracker",
+              "tags": [
+                "Trackers"
+              ]
+            }
+          },
+          "/v1/trackers/{id}": {
+            "get": {
+              "operationId": "retrieveATracker",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "eta": "2026-12-09",
+                        "id": "FL482093311NL",
+                        "status": "in_transit"
+                      },
+                      "schema": {
+                        "properties": {
+                          "eta": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Retrieve a tracker",
+              "tags": [
+                "Trackers"
+              ]
+            },
+            "parameters": [
+              {
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "/v1/trackers/{id}/events": {
+            "get": {
+              "operationId": "listScanEvents",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "data": [
+                          {
+                            "at": "Rotterdam hub",
+                            "event": "sorted"
+                          }
+                        ]
+                      },
+                      "schema": {
+                        "properties": {
+                          "data": {
+                            "items": {
+                              "properties": {
+                                "at": {
+                                  "type": "string"
+                                },
+                                "event": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "List scan events",
+              "tags": [
+                "Trackers"
+              ]
+            },
+            "parameters": [
+              {
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.fieldline.example"
+          }
+        ],
+        "tags": [
+          {
+            "name": "Trackers"
+          },
+          {
+            "name": "Proof of delivery"
+          }
+        ]
+      },
+      "version": "v1.9.2"
+    },
+    {
+      "api": "webhooks",
+      "changes": [],
+      "published_by": null,
+      "spec": {
+        "info": {
+          "title": "Webhooks",
+          "version": "2.0.0"
+        },
+        "openapi": "3.0.3",
+        "paths": {
+          "/v2/deliveries": {
+            "get": {
+              "operationId": "listDeliveries",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "data": [
+                          {
+                            "id": "dlv_8Kq",
+                            "status": 200
+                          }
+                        ]
+                      },
+                      "schema": {
+                        "properties": {
+                          "data": {
+                            "items": {
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "List deliveries",
+              "tags": [
+                "Deliveries"
+              ]
+            }
+          },
+          "/v2/webhook_endpoints": {
+            "get": {
+              "operationId": "listEndpoints",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "data": []
+                      },
+                      "schema": {
+                        "properties": {
+                          "data": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "List endpoints",
+              "tags": [
+                "Endpoints"
+              ]
+            },
+            "post": {
+              "operationId": "createAnEndpoint",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "example": {
+                      "events": [
+                        "shipment.delivered"
+                      ],
+                      "url": "https://example.com/hooks"
+                    },
+                    "schema": {
+                      "properties": {
+                        "events": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "url": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "we_12Lm",
+                        "url": "https://example.com/hooks"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Create an endpoint",
+              "tags": [
+                "Endpoints"
+              ]
+            }
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.fieldline.example"
+          }
+        ],
+        "tags": [
+          {
+            "name": "Endpoints"
+          },
+          {
+            "name": "Deliveries"
+          }
+        ]
+      },
+      "version": "v2.0.0"
+    }
+  ],
+  "apis": [
+    {
+      "base_url": "https://api.fieldline.example",
+      "current_version": "v3.1.0",
+      "description": "Delivery emails, SMS and push",
+      "draft_spec": {
+        "info": {
+          "title": "Notifications",
+          "version": "3.1.0"
+        },
+        "openapi": "3.0.3",
+        "paths": {
+          "/v3/messages": {
+            "post": {
+              "operationId": "sendAMessage",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "example": {
+                      "channel": "email",
+                      "template": "out_for_delivery",
+                      "to": "jo@example.com"
+                    },
+                    "schema": {
+                      "properties": {
+                        "channel": {
+                          "type": "string"
+                        },
+                        "template": {
+                          "type": "string"
+                        },
+                        "to": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "msg_91aZ",
+                        "status": "queued"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Send a message",
+              "tags": [
+                "Messages"
+              ]
+            }
+          },
+          "/v3/messages/{id}": {
+            "get": {
+              "operationId": "retrieveAMessage",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "msg_91aZ",
+                        "status": "delivered"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Retrieve a message",
+              "tags": [
+                "Messages"
+              ]
+            },
+            "parameters": [
+              {
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "/v3/templates": {
+            "get": {
+              "operationId": "listTemplates",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "data": [
+                          {
+                            "channel": "email",
+                            "id": "out_for_delivery"
+                          }
+                        ]
+                      },
+                      "schema": {
+                        "properties": {
+                          "data": {
+                            "items": {
+                              "properties": {
+                                "channel": {
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "List templates",
+              "tags": [
+                "Templates"
+              ]
+            }
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.fieldline.example"
+          }
+        ],
+        "tags": [
+          {
+            "name": "Messages"
+          },
+          {
+            "name": "Templates"
+          }
+        ]
+      },
+      "draft_version": "v3.1.0",
+      "name": "Notifications",
+      "owner": "Customer care",
+      "slug": "notifications",
+      "status": "published"
+    },
+    {
+      "base_url": "https://api.fieldline.example",
+      "current_version": "v1.0.3",
+      "description": "CSV and scheduled delivery reports",
+      "draft_spec": {
+        "info": {
+          "title": "Reports API",
+          "version": "1.0.3"
+        },
+        "openapi": "3.0.3",
+        "paths": {
+          "/v1/exports": {
+            "post": {
+              "operationId": "createAnExport",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "example": {
+                      "format": "csv",
+                      "type": "deliveries"
+                    },
+                    "schema": {
+                      "properties": {
+                        "format": {
+                          "type": "string"
+                        },
+                        "type": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "exp_3",
+                        "status": "pending"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Create an export",
+              "tags": [
+                "Exports"
+              ]
+            }
+          },
+          "/v1/exports/{id}": {
+            "get": {
+              "operationId": "retrieveAnExport",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "exp_3",
+                        "status": "ready"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Retrieve an export",
+              "tags": [
+                "Exports"
+              ]
+            },
+            "parameters": [
+              {
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.fieldline.example"
+          }
+        ],
+        "tags": [
+          {
+            "name": "Exports"
+          }
+        ]
+      },
+      "draft_version": "v1.0.3",
+      "name": "Reports API",
+      "owner": "Operations",
+      "slug": "reports-api",
+      "status": "deprecated"
+    },
+    {
+      "base_url": "https://api.fieldline.example",
+      "current_version": "v2.4.0",
+      "description": "Book shipments, print labels and schedule pickups",
+      "draft_spec": {
+        "components": {
+          "responses": {
+            "Problem": {
+              "content": {
+                "application/problem+json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/Problem"
+                  }
+                }
+              },
+              "description": "Problem details (RFC 9457)"
+            }
+          },
+          "schemas": {
+            "Label": {
+              "properties": {
+                "expires_at": {
+                  "example": 1795194912,
+                  "type": "integer"
+                },
+                "format": {
+                  "example": "pdf",
+                  "type": "string"
+                },
+                "id": {
+                  "example": "lbl_7Hn2",
+                  "type": "string"
+                },
+                "object": {
+                  "example": "label",
+                  "type": "string"
+                },
+                "shipment": {
+                  "example": "shp_3PqL9bK2eZ",
+                  "type": "string"
+                },
+                "url": {
+                  "example": "https://files.fieldline.example/labels/lbl_7Hn2.pdf",
+                  "type": "string"
+                }
+              },
+              "type": "object",
+              "x-order": [
+                "id",
+                "object",
+                "shipment",
+                "format",
+                "url",
+                "expires_at"
+              ]
+            },
+            "Pickup": {
+              "properties": {
+                "date": {
+                  "example": "2026-12-08",
+                  "type": "string"
+                },
+                "id": {
+                  "example": "pck_1Lk9a2",
+                  "type": "string"
+                },
+                "location": {
+                  "example": "loc_Rtd01",
+                  "type": "string"
+                },
+                "object": {
+                  "example": "pickup",
+                  "type": "string"
+                },
+                "status": {
+                  "example": "scheduled",
+                  "type": "string"
+                }
+              },
+              "type": "object",
+              "x-order": [
+                "id",
+                "object",
+                "location",
+                "date",
+                "status"
+              ]
+            },
+            "Problem": {
+              "properties": {
+                "detail": {
+                  "example": "weight_grams must be a positive integer",
+                  "type": "string"
+                },
+                "status": {
+                  "example": 400,
+                  "type": "integer"
+                },
+                "title": {
+                  "example": "Invalid request",
+                  "type": "string"
+                },
+                "type": {
+                  "example": "https://docs.fieldline.example/errors/invalid-request",
+                  "type": "string"
+                }
+              },
+              "type": "object",
+              "x-order": [
+                "type",
+                "title",
+                "status",
+                "detail"
+              ]
+            },
+            "Shipment": {
+              "properties": {
+                "created": {
+                  "example": 1794590112,
+                  "type": "integer"
+                },
+                "destination_postcode": {
+                  "example": "3011 AB",
+                  "type": "string"
+                },
+                "id": {
+                  "example": "shp_3PqL9bK2eZ",
+                  "type": "string"
+                },
+                "livemode": {
+                  "example": true,
+                  "type": "boolean"
+                },
+                "object": {
+                  "example": "shipment",
+                  "type": "string"
+                },
+                "origin": {
+                  "example": "loc_Rtd01",
+                  "type": "string"
+                },
+                "service": {
+                  "example": "express",
+                  "type": "string"
+                },
+                "status": {
+                  "enum": [
+                    "booked",
+                    "in_transit",
+                    "delivered",
+                    "cancelled"
+                  ],
+                  "example": "booked",
+                  "type": "string"
+                },
+                "tracking_number": {
+                  "example": "FL482093311NL",
+                  "type": "string"
+                },
+                "weight_grams": {
+                  "example": 4200,
+                  "type": "integer"
+                }
+              },
+              "type": "object",
+              "x-order": [
+                "id",
+                "object",
+                "service",
+                "weight_grams",
+                "origin",
+                "destination_postcode",
+                "status",
+                "tracking_number",
+                "created",
+                "livemode"
+              ]
+            },
+            "ShipmentCreate": {
+              "properties": {
+                "destination": {
+                  "description": "Where the parcel goes",
+                  "properties": {
+                    "city": {
+                      "example": "Rotterdam",
+                      "type": "string"
+                    },
+                    "country": {
+                      "description": "Two-letter ISO code",
+                      "example": "NL",
+                      "type": "string"
+                    },
+                    "name": {
+                      "example": "Jo Park",
+                      "type": "string"
+                    },
+                    "postcode": {
+                      "example": "3011 AB",
+                      "type": "string"
+                    },
+                    "street": {
+                      "example": "Coolsingel 40",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object",
+                  "x-order": [
+                    "name",
+                    "street",
+                    "postcode",
+                    "city",
+                    "country"
+                  ]
+                },
+                "metadata": {
+                  "description": "Up to 50 key-value pairs",
+                  "properties": {
+                    "channel": {
+                      "description": "web, ios or android",
+                      "enum": [
+                        "web",
+                        "ios",
+                        "android"
+                      ],
+                      "example": "web",
+                      "type": "string"
+                    },
+                    "order_id": {
+                      "description": "Your internal order reference",
+                      "example": "ord_8Kx2Lm",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object",
+                  "x-order": [
+                    "order_id",
+                    "channel"
+                  ]
+                },
+                "origin": {
+                  "description": "ID of the location the parcel leaves from",
+                  "example": "loc_Rtd01",
+                  "type": "string"
+                },
+                "reference": {
+                  "description": "Printed on the label and shown in tracking",
+                  "example": "Order 1042",
+                  "type": "string"
+                },
+                "service": {
+                  "description": "One of ground, express, overnight",
+                  "enum": [
+                    "ground",
+                    "express",
+                    "overnight"
+                  ],
+                  "example": "express",
+                  "type": "string"
+                },
+                "signature_required": {
+                  "description": "Ask for a signature on delivery. Defaults to false",
+                  "example": true,
+                  "type": "boolean"
+                },
+                "weight_grams": {
+                  "description": "Parcel weight in grams, e.g. 4200 = 4.2 kg",
+                  "example": 4200,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "service",
+                "weight_grams",
+                "origin",
+                "destination"
+              ],
+              "type": "object",
+              "x-order": [
+                "service",
+                "weight_grams",
+                "origin",
+                "destination",
+                "signature_required",
+                "reference",
+                "metadata"
+              ]
+            }
+          }
+        },
+        "info": {
+          "description": "Book shipments, print labels and schedule pickups.",
+          "title": "Shipments API",
+          "version": "2.5.0"
+        },
+        "openapi": "3.0.3",
+        "paths": {
+          "/v2/pickups": {
+            "get": {
+              "description": "Returns scheduled pickups, soonest first.",
+              "operationId": "listPickups",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "properties": {
+                          "data": {
+                            "items": {
+                              "$ref": "#/components/schemas/Pickup"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "A page of pickups"
+                }
+              },
+              "summary": "List pickups",
+              "tags": [
+                "Pickups"
+              ]
+            },
+            "post": {
+              "description": "Asks a driver to collect shipments from one of your locations.",
+              "operationId": "createPickup",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "properties": {
+                        "date": {
+                          "description": "Collection day",
+                          "example": "2026-12-08",
+                          "format": "date",
+                          "type": "string"
+                        },
+                        "location": {
+                          "description": "ID of the location to collect from",
+                          "example": "loc_Rtd01",
+                          "type": "string"
+                        },
+                        "shipments": {
+                          "description": "Shipments to collect. Defaults to every booked shipment at the location.",
+                          "items": {
+                            "example": "shp_3PqL9bK2eZ",
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "location",
+                        "date"
+                      ],
+                      "type": "object",
+                      "x-order": [
+                        "location",
+                        "date",
+                        "shipments"
+                      ]
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "#/components/schemas/Pickup"
+                      }
+                    }
+                  },
+                  "description": "Pickup scheduled"
+                }
+              },
+              "summary": "Schedule a pickup",
+              "tags": [
+                "Pickups"
+              ]
+            }
+          },
+          "/v2/pickups/{id}": {
+            "get": {
+              "description": "Returns a pickup by ID.",
+              "operationId": "retrievePickup",
+              "parameters": [
+                {
+                  "description": "The pickup ID.",
+                  "in": "path",
+                  "name": "id",
+                  "required": true,
+                  "schema": {
+                    "example": "pck_1Lk9a2",
+                    "type": "string"
+                  }
+                }
+              ],
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "#/components/schemas/Pickup"
+                      }
+                    }
+                  },
+                  "description": "The pickup"
+                }
+              },
+              "summary": "Retrieve a pickup",
+              "tags": [
+                "Pickups"
+              ]
+            }
+          },
+          "/v2/shipments": {
+            "get": {
+              "description": "Returns shipments, newest first.",
+              "operationId": "listShipments",
+              "parameters": [
+                {
+                  "description": "How many shipments to return, 1 to 100.",
+                  "in": "query",
+                  "name": "limit",
+                  "schema": {
+                    "example": 25,
+                    "type": "integer"
+                  }
+                },
+                {
+                  "description": "Only shipments with this status.",
+                  "in": "query",
+                  "name": "status",
+                  "schema": {
+                    "enum": [
+                      "booked",
+                      "in_transit",
+                      "delivered",
+                      "cancelled"
+                    ],
+                    "type": "string"
+                  }
+                }
+              ],
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "properties": {
+                          "data": {
+                            "items": {
+                              "$ref": "#/components/schemas/Shipment"
+                            },
+                            "type": "array"
+                          },
+                          "has_more": {
+                            "example": false,
+                            "type": "boolean"
+                          },
+                          "object": {
+                            "example": "list",
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "A page of shipments"
+                }
+              },
+              "summary": "List shipments",
+              "tags": [
+                "Shipments"
+              ]
+            },
+            "post": {
+              "description": "Books a shipment from one of your locations to a destination address. Pass signature_required: true for parcels that need a signature on delivery.",
+              "operationId": "createShipment",
+              "parameters": [
+                {
+                  "description": "Inline related objects in the response",
+                  "in": "query",
+                  "name": "expand[]",
+                  "schema": {
+                    "enum": [
+                      "label"
+                    ],
+                    "type": "string"
+                  }
+                }
+              ],
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "$ref": "#/components/schemas/ShipmentCreate"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "created": 1794590112,
+                        "destination_postcode": "3011 AB",
+                        "id": "shp_3PqL9bK2eZ",
+                        "livemode": true,
+                        "object": "shipment",
+                        "origin": "loc_Rtd01",
+                        "service": "express",
+                        "status": "booked",
+                        "tracking_number": "FL482093311NL",
+                        "weight_grams": 4200
+                      },
+                      "schema": {
+                        "$ref": "#/components/schemas/Shipment"
+                      }
+                    }
+                  },
+                  "description": "Shipment booked"
+                },
+                "400": {
+                  "$ref": "#/components/responses/Problem"
+                },
+                "422": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "detail": "unknown_postcode",
+                        "status": 422,
+                        "title": "Address not deliverable",
+                        "type": "https://docs.fieldline.example/errors/undeliverable"
+                      },
+                      "schema": {
+                        "$ref": "#/components/schemas/Problem"
+                      }
+                    }
+                  },
+                  "description": "The destination can't be delivered to"
+                }
+              },
+              "summary": "Create a shipment",
+              "tags": [
+                "Shipments"
+              ]
+            }
+          },
+          "/v2/shipments/{id}": {
+            "delete": {
+              "description": "Cancels a shipment that hasn't been picked up yet. Shipments in transit can't be cancelled.",
+              "operationId": "cancelShipment",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "#/components/schemas/Shipment"
+                      }
+                    }
+                  },
+                  "description": "The cancelled shipment"
+                },
+                "409": {
+                  "$ref": "#/components/responses/Problem"
+                }
+              },
+              "summary": "Cancel a shipment",
+              "tags": [
+                "Shipments"
+              ]
+            },
+            "get": {
+              "description": "Returns a shipment by ID.",
+              "operationId": "retrieveShipment",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "#/components/schemas/Shipment"
+                      }
+                    }
+                  },
+                  "description": "The shipment"
+                },
+                "404": {
+                  "$ref": "#/components/responses/Problem"
+                }
+              },
+              "summary": "Retrieve a shipment",
+              "tags": [
+                "Shipments"
+              ]
+            },
+            "parameters": [
+              {
+                "description": "The shipment ID.",
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "example": "shp_3PqL9bK2eZ",
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "/v2/shipments/{id}/labels": {
+            "parameters": [
+              {
+                "description": "The shipment ID.",
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "example": "shp_3PqL9bK2eZ",
+                  "type": "string"
+                }
+              }
+            ],
+            "post": {
+              "description": "Creates the shipping label for a booked shipment. Labels expire after 7 days.",
+              "operationId": "createLabel",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "schema": {
+                      "properties": {
+                        "format": {
+                          "description": "File format of the label",
+                          "enum": [
+                            "pdf",
+                            "zpl",
+                            "png"
+                          ],
+                          "example": "pdf",
+                          "type": "string"
+                        }
+                      },
+                      "type": "object",
+                      "x-order": [
+                        "format"
+                      ]
+                    }
+                  }
+                }
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "schema": {
+                        "$ref": "#/components/schemas/Label"
+                      }
+                    }
+                  },
+                  "description": "Label created"
+                }
+              },
+              "summary": "Create a label",
+              "tags": [
+                "Labels"
+              ]
+            }
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.fieldline.example"
+          }
+        ],
+        "tags": [
+          {
+            "name": "Shipments"
+          },
+          {
+            "name": "Labels"
+          },
+          {
+            "name": "Pickups"
+          }
+        ]
+      },
+      "draft_version": "v2.5.0",
+      "name": "Shipments API",
+      "owner": "Shipping",
+      "slug": "shipments-api",
+      "status": "published"
+    },
+    {
+      "base_url": "https://api.fieldline.example",
+      "current_version": "v1.9.2",
+      "description": "Shipment status and scan events",
+      "draft_spec": {
+        "info": {
+          "title": "Tracking API",
+          "version": "1.9.2"
+        },
+        "openapi": "3.0.3",
+        "paths": {
+          "/v1/proof_of_delivery": {
+            "post": {
+              "operationId": "requestProofOfDelivery",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "example": {
+                      "tracking_number": "FL482093311NL"
+                    },
+                    "schema": {
+                      "properties": {
+                        "tracking_number": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "pod_Qx81",
+                        "status": "pending"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Request proof of delivery",
+              "tags": [
+                "Proof of delivery"
+              ]
+            }
+          },
+          "/v1/proof_of_delivery/{id}": {
+            "get": {
+              "operationId": "retrieveProofOfDelivery",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "pod_Qx81",
+                        "signed_by": "J. Park"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "signed_by": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Retrieve proof of delivery",
+              "tags": [
+                "Proof of delivery"
+              ]
+            },
+            "parameters": [
+              {
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "/v1/trackers": {
+            "post": {
+              "operationId": "createATracker",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "example": {
+                      "notify": true,
+                      "tracking_number": "FL482093311NL"
+                    },
+                    "schema": {
+                      "properties": {
+                        "notify": {
+                          "type": "boolean"
+                        },
+                        "tracking_number": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "FL482093311NL",
+                        "status": "booked"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Create a tracker",
+              "tags": [
+                "Trackers"
+              ]
+            }
+          },
+          "/v1/trackers/{id}": {
+            "get": {
+              "operationId": "retrieveATracker",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "eta": "2026-12-09",
+                        "id": "FL482093311NL",
+                        "status": "in_transit"
+                      },
+                      "schema": {
+                        "properties": {
+                          "eta": {
+                            "type": "string"
+                          },
+                          "id": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Retrieve a tracker",
+              "tags": [
+                "Trackers"
+              ]
+            },
+            "parameters": [
+              {
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          },
+          "/v1/trackers/{id}/events": {
+            "get": {
+              "operationId": "listScanEvents",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "data": [
+                          {
+                            "at": "Rotterdam hub",
+                            "event": "sorted"
+                          }
+                        ]
+                      },
+                      "schema": {
+                        "properties": {
+                          "data": {
+                            "items": {
+                              "properties": {
+                                "at": {
+                                  "type": "string"
+                                },
+                                "event": {
+                                  "type": "string"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "List scan events",
+              "tags": [
+                "Trackers"
+              ]
+            },
+            "parameters": [
+              {
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.fieldline.example"
+          }
+        ],
+        "tags": [
+          {
+            "name": "Trackers"
+          },
+          {
+            "name": "Proof of delivery"
+          }
+        ]
+      },
+      "draft_version": "v1.9.2",
+      "name": "Tracking API",
+      "owner": "Platform",
+      "slug": "tracking-api",
+      "status": "published"
+    },
+    {
+      "base_url": "https://api.fieldline.example",
+      "current_version": "",
+      "description": "Stock levels and pick lists",
+      "draft_spec": {
+        "info": {
+          "title": "Warehouse API",
+          "version": "0.7.0"
+        },
+        "openapi": "3.0.3",
+        "paths": {
+          "/v1/pick_lists": {
+            "post": {
+              "operationId": "createAPickList",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "example": {
+                      "location": "loc_Rtd01",
+                      "orders": [
+                        "ord_8Kx2Lm"
+                      ]
+                    },
+                    "schema": {
+                      "properties": {
+                        "location": {
+                          "type": "string"
+                        },
+                        "orders": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "pl_1",
+                        "lines": 3
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "lines": {
+                            "type": "integer"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Create a pick list",
+              "tags": [
+                "Pick lists"
+              ]
+            }
+          },
+          "/v1/stock/{id}": {
+            "get": {
+              "operationId": "getAStockLevel",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "on_hand": 420,
+                        "sku": "BOX-M"
+                      },
+                      "schema": {
+                        "properties": {
+                          "on_hand": {
+                            "type": "integer"
+                          },
+                          "sku": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Get a stock level",
+              "tags": [
+                "Stock"
+              ]
+            },
+            "parameters": [
+              {
+                "in": "path",
+                "name": "id",
+                "required": true,
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.fieldline.example"
+          }
+        ],
+        "tags": [
+          {
+            "name": "Pick lists"
+          },
+          {
+            "name": "Stock"
+          }
+        ]
+      },
+      "draft_version": "v0.7.0",
+      "name": "Warehouse API",
+      "owner": "Fulfilment",
+      "slug": "warehouse-api",
+      "status": "draft"
+    },
+    {
+      "base_url": "https://api.fieldline.example",
+      "current_version": "v2.0.0",
+      "description": "Event subscriptions and delivery logs",
+      "draft_spec": {
+        "info": {
+          "title": "Webhooks",
+          "version": "2.0.0"
+        },
+        "openapi": "3.0.3",
+        "paths": {
+          "/v2/deliveries": {
+            "get": {
+              "operationId": "listDeliveries",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "data": [
+                          {
+                            "id": "dlv_8Kq",
+                            "status": 200
+                          }
+                        ]
+                      },
+                      "schema": {
+                        "properties": {
+                          "data": {
+                            "items": {
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "type": "integer"
+                                }
+                              },
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "List deliveries",
+              "tags": [
+                "Deliveries"
+              ]
+            }
+          },
+          "/v2/webhook_endpoints": {
+            "get": {
+              "operationId": "listEndpoints",
+              "responses": {
+                "200": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "data": []
+                      },
+                      "schema": {
+                        "properties": {
+                          "data": {
+                            "items": {
+                              "type": "string"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "List endpoints",
+              "tags": [
+                "Endpoints"
+              ]
+            },
+            "post": {
+              "operationId": "createAnEndpoint",
+              "requestBody": {
+                "content": {
+                  "application/json": {
+                    "example": {
+                      "events": [
+                        "shipment.delivered"
+                      ],
+                      "url": "https://example.com/hooks"
+                    },
+                    "schema": {
+                      "properties": {
+                        "events": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "url": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    }
+                  }
+                },
+                "required": true
+              },
+              "responses": {
+                "201": {
+                  "content": {
+                    "application/json": {
+                      "example": {
+                        "id": "we_12Lm",
+                        "url": "https://example.com/hooks"
+                      },
+                      "schema": {
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "url": {
+                            "type": "string"
+                          }
+                        },
+                        "type": "object"
+                      }
+                    }
+                  },
+                  "description": "OK"
+                }
+              },
+              "summary": "Create an endpoint",
+              "tags": [
+                "Endpoints"
+              ]
+            }
+          }
+        },
+        "servers": [
+          {
+            "url": "https://api.fieldline.example"
+          }
+        ],
+        "tags": [
+          {
+            "name": "Endpoints"
+          },
+          {
+            "name": "Deliveries"
+          }
+        ]
+      },
+      "draft_version": "v2.0.0",
+      "name": "Webhooks",
+      "owner": "Shipping",
+      "slug": "webhooks",
+      "status": "published"
+    }
+  ],
+  "env_vars": [
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Production",
+      "key": "base_url",
+      "kind": "default",
+      "sort": 0,
+      "value": "http://requara.test/mock/shipments-sandbox"
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Production",
+      "key": "tracking_url",
+      "kind": "default",
+      "sort": 1,
+      "value": "http://requara.test/mock/tracking-local"
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Production",
+      "key": "webhooks_url",
+      "kind": "default",
+      "sort": 2,
+      "value": "http://requara.test/mock/webhooks-replay"
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Production",
+      "key": "notifications_url",
+      "kind": "default",
+      "sort": 3,
+      "value": "https://api.fieldline.example"
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Production",
+      "key": "warehouse_url",
+      "kind": "default",
+      "sort": 4,
+      "value": "https://api.fieldline.example"
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Production",
+      "key": "reports_url",
+      "kind": "default",
+      "sort": 5,
+      "value": "https://api.fieldline.example"
+    },
+    {
+      "ciphertext": "vault:v1:ZGVtby1saXZlLXNlY3JldC1ub3QtYS1yZWFsLWtleQ==",
+      "enabled": true,
+      "env": "Production",
+      "key": "secret_key",
+      "kind": "secret",
+      "sort": 6,
+      "value": ""
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Production",
+      "key": "location_id",
+      "kind": "default",
+      "sort": 7,
+      "value": "loc_Rtd01"
+    },
+    {
+      "ciphertext": "vault:v1:ZGVtby13ZWJob29rLXNlY3JldC1ub3QtcmVhbA==",
+      "enabled": true,
+      "env": "Production",
+      "key": "webhook_secret",
+      "kind": "secret",
+      "sort": 8,
+      "value": ""
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Production",
+      "key": "timeout_ms",
+      "kind": "default",
+      "sort": 9,
+      "value": "30000"
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Staging",
+      "key": "base_url",
+      "kind": "default",
+      "sort": 0,
+      "value": "http://requara.test/mock/shipments-sandbox"
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Staging",
+      "key": "tracking_url",
+      "kind": "default",
+      "sort": 1,
+      "value": "http://requara.test/mock/tracking-local"
+    },
+    {
+      "ciphertext": "vault:v1:ZGVtby1zdGFnaW5nLXNlY3JldC1ub3QtYS1yZWFsLWtleQ==",
+      "enabled": true,
+      "env": "Staging",
+      "key": "secret_key",
+      "kind": "secret",
+      "sort": 2,
+      "value": ""
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Staging",
+      "key": "location_id",
+      "kind": "default",
+      "sort": 3,
+      "value": "loc_Stg01"
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Local",
+      "key": "base_url",
+      "kind": "default",
+      "sort": 0,
+      "value": "http://localhost:4010"
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Local",
+      "key": "tracking_url",
+      "kind": "default",
+      "sort": 1,
+      "value": "http://localhost:4011"
+    },
+    {
+      "ciphertext": "vault:v1:ZGVtby1sb2NhbC1zZWNyZXQ=",
+      "enabled": true,
+      "env": "Local",
+      "key": "secret_key",
+      "kind": "secret",
+      "sort": 2,
+      "value": ""
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Local",
+      "key": "location_id",
+      "kind": "default",
+      "sort": 3,
+      "value": "loc_Local01"
+    },
+    {
+      "ciphertext": "",
+      "enabled": true,
+      "env": "Globals",
+      "key": "fieldline_version",
+      "kind": "default",
+      "sort": 0,
+      "value": "2026-10-01"
+    }
+  ],
+  "environments": [
+    {
+      "color": "#52C41A",
+      "is_global": false,
+      "name": "Production",
+      "sort": 0
+    },
+    {
+      "color": "#FAAD14",
+      "is_global": false,
+      "name": "Staging",
+      "sort": 1
+    },
+    {
+      "color": "#BFBFBF",
+      "is_global": false,
+      "name": "Local",
+      "sort": 2
+    },
+    {
+      "color": "#BFBFBF",
+      "is_global": true,
+      "name": "Globals",
+      "sort": 3
+    }
+  ],
+  "invites": [
+    {
+      "email": "admin@example.com",
+      "invited_by": null,
+      "role": "owner",
+      "workspace": "fieldline-logistics"
+    },
+    {
+      "email": "dana@fieldline.example",
+      "invited_by": null,
+      "role": "owner",
+      "workspace": "fieldline-logistics"
+    },
+    {
+      "email": "ops@example.com",
+      "invited_by": null,
+      "role": "owner",
+      "workspace": "fieldline-logistics"
+    }
+  ],
+  "mock_servers": [
+    {
+      "api": "shipments-api",
+      "enabled": true,
+      "error_rate": 0,
+      "latency_ms": 120,
+      "name": "Shipments sandbox",
+      "slug": "shipments-sandbox"
+    },
+    {
+      "api": "tracking-api",
+      "enabled": true,
+      "error_rate": 0,
+      "latency_ms": 40,
+      "name": "Tracking local",
+      "slug": "tracking-local"
+    },
+    {
+      "api": "webhooks",
+      "enabled": false,
+      "error_rate": 0,
+      "latency_ms": 0,
+      "name": "Webhooks replay",
+      "slug": "webhooks-replay"
+    }
+  ],
+  "requests": [
+    {
+      "api": "notifications",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Messages",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "Retrieve a message",
+      "operation_key": "GET /v3/messages/{id}",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 1,
+      "url": "{{notifications_url}}/v3/messages/{{id}}"
+    },
+    {
+      "api": "notifications",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Templates",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "List templates",
+      "operation_key": "GET /v3/templates",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 2,
+      "url": "{{notifications_url}}/v3/templates"
+    },
+    {
+      "api": "notifications",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "{\n  \"channel\": \"email\",\n  \"template\": \"out_for_delivery\",\n  \"to\": \"jo@example.com\"\n}",
+      "body_file": {},
+      "body_mode": "json",
+      "collection_id": null,
+      "folder": "Messages",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "POST",
+      "name": "Send a message",
+      "operation_key": "POST /v3/messages",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 0,
+      "url": "{{notifications_url}}/v3/messages"
+    },
+    {
+      "api": "reports-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Exports",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "Retrieve an export",
+      "operation_key": "GET /v1/exports/{id}",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 1,
+      "url": "{{reports_url}}/v1/exports/{{id}}"
+    },
+    {
+      "api": "reports-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "{\n  \"format\": \"csv\",\n  \"type\": \"deliveries\"\n}",
+      "body_file": {},
+      "body_mode": "json",
+      "collection_id": null,
+      "folder": "Exports",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "POST",
+      "name": "Create an export",
+      "operation_key": "POST /v1/exports",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 0,
+      "url": "{{reports_url}}/v1/exports"
+    },
+    {
+      "api": "shipments-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Shipments",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "DELETE",
+      "name": "Cancel a shipment",
+      "operation_key": "DELETE /v2/shipments/{id}",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 3,
+      "url": "{{base_url}}/v2/shipments/{{id}}"
+    },
+    {
+      "api": "shipments-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Pickups",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "List pickups",
+      "operation_key": "GET /v2/pickups",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 6,
+      "url": "{{base_url}}/v2/pickups"
+    },
+    {
+      "api": "shipments-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Pickups",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "Retrieve a pickup",
+      "operation_key": "GET /v2/pickups/{id}",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 7,
+      "url": "{{base_url}}/v2/pickups/{{id}}"
+    },
+    {
+      "api": "shipments-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Shipments",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "List shipments",
+      "operation_key": "GET /v2/shipments",
+      "params": [
+        {
+          "description": "How many shipments to return, 1 to 100.",
+          "enabled": false,
+          "key": "limit",
+          "value": ""
+        },
+        {
+          "description": "Only shipments with this status.",
+          "enabled": false,
+          "key": "status",
+          "value": ""
+        }
+      ],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 1,
+      "url": "{{base_url}}/v2/shipments"
+    },
+    {
+      "api": "shipments-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Shipments",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "Retrieve a shipment",
+      "operation_key": "GET /v2/shipments/{id}",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 2,
+      "url": "{{base_url}}/v2/shipments/{{id}}"
+    },
+    {
+      "api": "shipments-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "{\n  \"location\": \"loc_Rtd01\",\n  \"date\": \"2026-12-08\",\n  \"shipments\": [\n    \"shp_3PqL9bK2eZ\"\n  ]\n}",
+      "body_file": {},
+      "body_mode": "json",
+      "collection_id": null,
+      "folder": "Pickups",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "POST",
+      "name": "Schedule a pickup",
+      "operation_key": "POST /v2/pickups",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 5,
+      "url": "{{base_url}}/v2/pickups"
+    },
+    {
+      "api": "shipments-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "{\n  \"service\": \"express\",\n  \"weight_grams\": 4200,\n  \"origin\": \"{{location_id}}\",\n  \"destination\": {\n    \"name\": \"Jo Park\",\n    \"street\": \"Coolsingel 40\",\n    \"postcode\": \"3011 AB\",\n    \"city\": \"Rotterdam\",\n    \"country\": \"NL\"\n  },\n  \"reference\": \"Order 1042\",\n  \"metadata\": {\n    \"order_id\": \"ord_8Kx2Lm\",\n    \"channel\": \"web\"\n  }\n}",
+      "body_file": {},
+      "body_mode": "json",
+      "collection_id": null,
+      "folder": "Shipments",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "description": "New value on every send",
+          "enabled": true,
+          "key": "Idempotency-Key",
+          "value": "{{$uuid}}"
+        },
+        {
+          "description": "Pins the API version",
+          "enabled": true,
+          "key": "Fieldline-Version",
+          "value": "{{fieldline_version}}"
+        },
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "POST",
+      "name": "Create a shipment",
+      "operation_key": "POST /v2/shipments",
+      "params": [
+        {
+          "description": "Inline the shipping label",
+          "enabled": true,
+          "key": "expand[]",
+          "value": "label"
+        },
+        {
+          "description": "Retry safely on network errors",
+          "enabled": true,
+          "key": "idempotent",
+          "value": "true"
+        },
+        {
+          "description": "Ignored by this endpoint",
+          "enabled": false,
+          "key": "livemode",
+          "value": "false"
+        }
+      ],
+      "post_script": "test(\"returns 201\", () =\u003e expect(res.status).toBe(201));\ntest(\"is booked\", () =\u003e expect(res.json.status).toBe(\"booked\"));\ntest(\"weight matches\", () =\u003e expect(res.json.weight_grams).toBe(4200));\ntest(\"under 500 ms\", () =\u003e expect(res.time).toBeLessThan(500));\n\nenv.set(\"shipment_id\", res.json.id);",
+      "pre_script": "",
+      "settings": {},
+      "sort": -1,
+      "url": "{{base_url}}/v2/shipments"
+    },
+    {
+      "api": "shipments-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "{\n  \"format\": \"pdf\"\n}",
+      "body_file": {},
+      "body_mode": "json",
+      "collection_id": null,
+      "folder": "Labels",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "POST",
+      "name": "Create a label",
+      "operation_key": "POST /v2/shipments/{id}/labels",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 4,
+      "url": "{{base_url}}/v2/shipments/{{id}}/labels"
+    },
+    {
+      "api": "tracking-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Proof of delivery",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "Retrieve proof of delivery",
+      "operation_key": "GET /v1/proof_of_delivery/{id}",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 4,
+      "url": "{{tracking_url}}/v1/proof_of_delivery/{{id}}"
+    },
+    {
+      "api": "tracking-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Trackers",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "Retrieve a tracker",
+      "operation_key": "GET /v1/trackers/{id}",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 1,
+      "url": "{{tracking_url}}/v1/trackers/{{id}}"
+    },
+    {
+      "api": "tracking-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Trackers",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "List scan events",
+      "operation_key": "GET /v1/trackers/{id}/events",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 2,
+      "url": "{{tracking_url}}/v1/trackers/{{id}}/events"
+    },
+    {
+      "api": "tracking-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "{\n  \"tracking_number\": \"FL482093311NL\"\n}",
+      "body_file": {},
+      "body_mode": "json",
+      "collection_id": null,
+      "folder": "Proof of delivery",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "POST",
+      "name": "Request proof of delivery",
+      "operation_key": "POST /v1/proof_of_delivery",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 3,
+      "url": "{{tracking_url}}/v1/proof_of_delivery"
+    },
+    {
+      "api": "tracking-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "{\n  \"notify\": true,\n  \"tracking_number\": \"FL482093311NL\"\n}",
+      "body_file": {},
+      "body_mode": "json",
+      "collection_id": null,
+      "folder": "Trackers",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "POST",
+      "name": "Create a tracker",
+      "operation_key": "POST /v1/trackers",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 0,
+      "url": "{{tracking_url}}/v1/trackers"
+    },
+    {
+      "api": "warehouse-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Stock",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "Get a stock level",
+      "operation_key": "GET /v1/stock/{id}",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 1,
+      "url": "{{warehouse_url}}/v1/stock/{{id}}"
+    },
+    {
+      "api": "warehouse-api",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "{\n  \"location\": \"loc_Rtd01\",\n  \"orders\": [\n    \"ord_8Kx2Lm\"\n  ]\n}",
+      "body_file": {},
+      "body_mode": "json",
+      "collection_id": null,
+      "folder": "Pick lists",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "POST",
+      "name": "Create a pick list",
+      "operation_key": "POST /v1/pick_lists",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 0,
+      "url": "{{warehouse_url}}/v1/pick_lists"
+    },
+    {
+      "api": "webhooks",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Deliveries",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "List deliveries",
+      "operation_key": "GET /v2/deliveries",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 2,
+      "url": "{{webhooks_url}}/v2/deliveries"
+    },
+    {
+      "api": "webhooks",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "",
+      "body_file": {},
+      "body_mode": "none",
+      "collection_id": null,
+      "folder": "Endpoints",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "GET",
+      "name": "List endpoints",
+      "operation_key": "GET /v2/webhook_endpoints",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 1,
+      "url": "{{webhooks_url}}/v2/webhook_endpoints"
+    },
+    {
+      "api": "webhooks",
+      "auth": {
+        "type": "inherit"
+      },
+      "body": "{\n  \"events\": [\n    \"shipment.delivered\"\n  ],\n  \"url\": \"https://example.com/hooks\"\n}",
+      "body_file": {},
+      "body_mode": "json",
+      "collection_id": null,
+      "folder": "Endpoints",
+      "form_data": [],
+      "headers": [
+        {
+          "enabled": true,
+          "key": "Content-Type",
+          "value": "application/json"
+        },
+        {
+          "enabled": true,
+          "key": "Accept",
+          "value": "application/json"
+        }
+      ],
+      "kind": "http",
+      "messages": [],
+      "method": "POST",
+      "name": "Create an endpoint",
+      "operation_key": "POST /v2/webhook_endpoints",
+      "params": [],
+      "post_script": "",
+      "pre_script": "",
+      "settings": {},
+      "sort": 0,
+      "url": "{{webhooks_url}}/v2/webhook_endpoints"
+    }
+  ],
+  "workspaces": [
+    {
+      "auto_join": false,
+      "name": "Fieldline Logistics",
+      "slug": "fieldline-logistics"
+    }
+  ]
+}
