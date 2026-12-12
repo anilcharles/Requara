@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
@@ -113,7 +114,12 @@ func responseCookies(resp *http.Response) []Cookie {
 			t := time.Unix(0, 0).UTC()
 			x.Expires = &t // delete
 		case c.MaxAge > 0:
-			t := time.Now().Add(time.Duration(c.MaxAge) * time.Second)
+			// Clamp so the seconds-to-Duration multiplication cannot overflow into a past date.
+			secs := int64(c.MaxAge)
+			if limit := int64(math.MaxInt64 / int64(time.Second)); secs > limit {
+				secs = limit
+			}
+			t := time.Now().Add(time.Duration(secs) * time.Second)
 			x.Expires = &t
 		case !c.Expires.IsZero():
 			t := c.Expires

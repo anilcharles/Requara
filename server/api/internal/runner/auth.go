@@ -421,6 +421,11 @@ func signAWS(req *http.Request, body []byte, accessKey, secretKey, sessionToken,
 
 // ----- HTTP Digest -----
 
+// quoteParam writes a Digest header value as an RFC 7230 quoted-string, escaping \ and ".
+func quoteParam(s string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
+}
+
 // digestAuthorization answers a WWW-Authenticate: Digest challenge (RFC 7616,
 // MD5 and SHA-256, qop=auth).
 func digestAuthorization(challenge, method, uri, username, password string) (string, error) {
@@ -462,12 +467,12 @@ func digestWithCnonce(challenge, method, uri, username, password, cnonce string)
 	} else {
 		response = sum(ha1 + ":" + params["nonce"] + ":" + ha2)
 	}
-	out := fmt.Sprintf(`Digest username="%s", realm="%s", nonce="%s", uri="%s", response="%s"`, username, params["realm"], params["nonce"], uri, response)
+	out := fmt.Sprintf(`Digest username=%s, realm=%s, nonce=%s, uri=%s, response="%s"`, quoteParam(username), quoteParam(params["realm"]), quoteParam(params["nonce"]), quoteParam(uri), response)
 	if params["algorithm"] != "" {
 		out += ", algorithm=" + params["algorithm"]
 	}
 	if params["opaque"] != "" {
-		out += fmt.Sprintf(`, opaque="%s"`, params["opaque"])
+		out += ", opaque=" + quoteParam(params["opaque"])
 	}
 	if qop != "" {
 		out += fmt.Sprintf(`, qop=auth, nc=%s, cnonce="%s"`, nc, cnonce)

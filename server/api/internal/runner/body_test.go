@@ -27,3 +27,16 @@ func TestResponseCookiesDeleteTimeIsUTC(t *testing.T) {
 		t.Fatalf("deleted-cookie time %s, want UTC", s)
 	}
 }
+
+// A huge Max-Age must not overflow into a past expiry.
+func TestResponseCookiesHugeMaxAgeIsNotInThePast(t *testing.T) {
+	u, _ := url.Parse("https://example.com/")
+	resp := &http.Response{Header: http.Header{"Set-Cookie": {"big=1; Max-Age=9300000000"}}, Request: &http.Request{URL: u}}
+	cs := responseCookies(resp)
+	if len(cs) != 1 || cs[0].Expires == nil {
+		t.Fatalf("cookies: %+v", cs)
+	}
+	if cs[0].Expires.Before(time.Now()) {
+		t.Fatalf("expiry in the past: %v", *cs[0].Expires)
+	}
+}
