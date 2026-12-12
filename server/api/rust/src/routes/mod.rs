@@ -17,6 +17,7 @@ use crate::auth::manager::Manager;
 use crate::http::{errors::http_error, identify, workspace};
 
 pub mod account;
+pub mod login;
 pub mod signin;
 pub mod version;
 
@@ -27,7 +28,46 @@ pub struct AppState {
     pub frontend_url: String,
     pub org_name: String,
     pub publisher_groups: Vec<String>,
+    pub admin_groups: Vec<String>,
+    /// Instance admins' emails (lower-case): REQUARA_ADMIN_EMAILS, its _FILE and OpenBao.
+    pub admins: Vec<String>,
+    pub allowed_domains: Vec<String>,
     pub signin: Manager,
+}
+
+impl AppState {
+    /// Go's IsAdminEmail.
+    pub fn is_admin_email(&self, email: &str) -> bool {
+        let e = email.trim().to_lowercase();
+        self.admins.contains(&e)
+    }
+}
+
+/// Go's loadAdmins: the emails from the three sources, added up. A list may be
+/// separated by commas, spaces or new lines; lines starting with # are skipped.
+pub fn parse_admins(sources: &[(&str, &str)]) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for (name, raw) in sources {
+        for line in raw.split('\n') {
+            if line.trim().starts_with('#') {
+                continue;
+            }
+            for e in crate::config::list(line) {
+                let e = e.trim().to_lowercase();
+                if e.is_empty() {
+                    continue;
+                }
+                match e.find('@') {
+                    Some(at) if at > 0 && at < e.len() - 1 => {}
+                    _ => return Err(format!("{name}: {e:?} is not an email address")),
+                }
+                if !out.contains(&e) {
+                    out.push(e);
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 pub type State = axum::extract::State<Arc<AppState>>;
@@ -58,13 +98,40 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
-    let signin = Manager::new(providers, &cfg.frontend_url, http);
+    let session = read("session".into()).await;
+    let key = session.get("hash_key").cloned().unwrap_or_default();
+    if key.len() < 32 {
+        anyhow::bail!("session hash_key in OpenBao is too short");
+    }
+    let bao_admins = read("admins".into()).await;
+    let env_admins = getenv("REQUARA_ADMIN_EMAILS");
+    let file_path = getenv("REQUARA_ADMIN_EMAILS_FILE");
+    let file_admins = if file_path.is_empty() {
+        String::new()
+    } else {
+        std::fs::read_to_string(&file_path)
+            .map_err(|e| anyhow::anyhow!("REQUARA_ADMIN_EMAILS_FILE: {e}"))?
+    };
+    let admins = parse_admins(&[
+        ("REQUARA_ADMIN_EMAILS", &env_admins),
+        (&file_path, &file_admins),
+        (
+            "emails",
+            bao_admins.get("emails").map(String::as_str).unwrap_or(""),
+        ),
+    ])
+    .map_err(anyhow::Error::msg)?;
+    let (admin_groups, _) = crate::config_providers::group_settings(getenv);
+    let signin = Manager::new(providers, &cfg.frontend_url, key.into_bytes(), http);
     signin.warm_up();
     Ok(AppState {
         pool,
         frontend_url: cfg.frontend_url.clone(),
         org_name: cfg.org_name.clone(),
         publisher_groups,
+        admin_groups,
+        admins,
+        allowed_domains: cfg.allowed_domains.clone(),
         signin,
     })
 }
@@ -74,6 +141,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
     let routes = Router::new()
         .merge(version::routes())
         .merge(signin::routes())
+        .merge(login::routes())
         .merge(account::routes())
         .with_state(state);
     router.merge(routes)
@@ -181,6 +249,20 @@ pub async fn authenticate(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn admins_add_up_from_every_source() {
+        let got = parse_admins(&[
+            ("env", "Ana@Acme.com, ops@acme.com"),
+            ("file", "# comment\nana@acme.com\nnew@acme.com ok@x.io"),
+        ])
+        .unwrap();
+        assert_eq!(
+            got,
+            ["ana@acme.com", "ops@acme.com", "new@acme.com", "ok@x.io"]
+        );
+        assert!(parse_admins(&[("env", "nobody")]).is_err());
+    }
 
     #[test]
     fn go_time_has_no_trailing_zeros() {

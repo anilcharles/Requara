@@ -5,5 +5,7 @@
   {"method": "POST", "path": "/auth/desktop/token"},
   {"method": "POST", "path": "/auth/logout"},
   {"method": "GET", "path": "/api/me"},
-  {"method": "PATCH", "path": "/api/me/preferences"}
+  {"method": "PATCH", "path": "/api/me/preferences"},
+  {"method": "GET", "path": "/auth/login"},
+  {"method": "GET", "path": "/auth/callback"}
 ]
