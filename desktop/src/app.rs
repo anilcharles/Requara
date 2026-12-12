@@ -1585,6 +1585,23 @@ impl RequaraApp {
 
     #[cfg(feature = "screenshot")]
     pub fn shot_setup(&mut self, cx: &mut Context<Self>) {
+        // REQUARA_SHOT_SCRIPT_ERROR=1: the open request shows a failing script's notice
+        // (in memory only, no request sent, no file written).
+        if std::env::var_os("REQUARA_SHOT_SCRIPT_ERROR").is_some() {
+            if let Some(e) = self.editors.get_mut(self.active) {
+                let mut r = Resp::from(LocalResponse {
+                    status: 200,
+                    status_text: "OK".into(),
+                    duration_ms: 42,
+                    size_bytes: 26,
+                    headers: vec![("content-type".into(), "text/plain".into())],
+                    body: "Keep it logically awesome.".into(),
+                });
+                r.script_error =
+                    Some("pre-request script: ReferenceError: token is not defined".into());
+                e.result = Load::Ready(r);
+            }
+        }
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         if let (Some(server), Some(token)) = (var("REQUARA_SHOT_SERVER"), var("REQUARA_SHOT_TOKEN"))
             && let Ok(client) = Client::new(&server, Some(token))
