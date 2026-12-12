@@ -37,9 +37,14 @@ async fn run() -> Result<()> {
     if let Some(dir) = &static_dir {
         tracing::info!(dir = %dir.display(), "serving the web UI");
     }
-    axum::serve(listener, app::router_with(static_dir))
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    let state = std::sync::Arc::new(requara_server::routes::build_state(&cfg, pool.clone()).await?);
+    let router = app::router_with_state(static_dir, Some(state));
+    axum::serve(
+        listener,
+        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     tracing::info!("requara shutting down");
     pool.close().await;
     Ok(())
