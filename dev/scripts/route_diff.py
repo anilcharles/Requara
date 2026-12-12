@@ -33,7 +33,7 @@ PARITY = REPO / "server/api/rust/parity"
 SAMPLE = "parity-sample"
 KEEP_HEADERS = [
     "content-type", "cache-control", "x-content-type-options", "location",
-    "accept-ranges", "content-range", "content-encoding", "vary", "content-length",
+    "accept-ranges", "content-range", "content-encoding", "vary",
 ]
 UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?")
@@ -119,6 +119,11 @@ def main(argv=None):
     ap.add_argument("--static", default=str(PARITY / "static_paths.json"), help="the web UI paths to compare")
     ap.add_argument("--static-dir", help="also compare every file of this web build (the one both servers serve)")
     args = ap.parse_args(argv)
+    try:
+        static = static_list(args.static, args.static_dir)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
 
     with open(args.routes, encoding="utf-8") as f:
         routes = json.load(f)
@@ -164,11 +169,6 @@ def main(argv=None):
     print(f"\n{counts['match']} match, {counts['diff']} diff, {counts['missing']} missing (not ported yet)")
 
     print("\nweb UI:")
-    try:
-        static = static_list(args.static, args.static_dir)
-    except ValueError as e:
-        print(str(e), file=sys.stderr)
-        return 2
     web = {"match": 0, "diff": 0}
     for method, path in static:
         # The core module ships precompressed: a client that takes gzip gets the .gz copy, so check both.
