@@ -3,7 +3,7 @@
 //! when REQUARA_STATIC_DIR is set (static_files.rs).
 
 use std::path::PathBuf;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 use axum::{
     Router,
@@ -14,6 +14,7 @@ use axum::{
 };
 use tower_http::catch_panic::CatchPanicLayer;
 
+use crate::routes::{self, AppState};
 use crate::static_files;
 
 /// The router of the Rust server, without the web UI.
@@ -24,7 +25,16 @@ pub fn router() -> Router {
 /// The router of the Rust server. With static_dir set, every path no route
 /// answers is the built web UI in that directory, as the Go server serves it.
 pub fn router_with(static_dir: Option<PathBuf>) -> Router {
-    let router = Router::new().route("/healthz", get_only(on(MethodFilter::GET, healthz)));
+    router_with_state(static_dir, None)
+}
+
+/// The router with the route groups ported so far mounted (routes::mount);
+/// without state only /healthz answers.
+pub fn router_with_state(static_dir: Option<PathBuf>, state: Option<Arc<AppState>>) -> Router {
+    let mut router = Router::new().route("/healthz", get_only(on(MethodFilter::GET, healthz)));
+    if let Some(state) = state {
+        router = routes::mount(router, state);
+    }
     let router = match static_dir {
         Some(dir) => router.fallback(move |req: Request| {
             let dir = dir.clone();
@@ -53,7 +63,9 @@ pub fn router_with(static_dir: Option<PathBuf>) -> Router {
 
 /// A GET route as chi's r.Get registers it: axum would also answer HEAD from the
 /// GET handler, chi answers HEAD and every other method with its 405 (Allow: GET).
-fn get_only(route: MethodRouter) -> MethodRouter {
+pub(crate) fn get_only<S: Clone + Send + Sync + 'static>(
+    route: MethodRouter<S>,
+) -> MethodRouter<S> {
     route
         .on(MethodFilter::HEAD, method_not_allowed_get)
         .fallback(method_not_allowed_get)
