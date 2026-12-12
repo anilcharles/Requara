@@ -3406,7 +3406,7 @@ impl RequaraApp {
                 .items_center()
                 .text_sm()
                 .text_color(muted)
-                .child(icon(IconName::Inbox, 22., muted).opacity(0.7).mb_2())
+                .child(icon(IconName::Inbox, 22., muted).opacity(0.7).mb_3())
                 .child("No mock servers yet")
                 .into_any_element(),
             Load::Ready(mocks) => h_flex()
@@ -3596,11 +3596,13 @@ impl RequaraApp {
         // Signed out there is no feed, so no live state (#922).
         let live = signed_in && p.mock_live;
         let calls: AnyElement = match calls_data {
-            Load::Ready(c) if c.is_empty() => div()
-                .py_8()
-                .text_center()
+            // The web's table empty row: one left-aligned line with a 12 px inset (#922).
+            Load::Ready(c) if c.is_empty() => h_flex()
+                .min_h(px(32.))
+                .px(px(12.))
+                .items_center()
                 .text_sm()
-                .text_color(muted)
+                .text_color(t.foreground)
                 .child("No calls yet. Send a request to a mock URL.")
                 .into_any_element(),
             Load::Ready(calls) => v_flex()
@@ -3687,7 +3689,7 @@ impl RequaraApp {
                     .border_color(border)
                     .child(
                         h_flex()
-                            .h(px(56.))
+                            .h(px(44.))
                             .px_6()
                             .justify_between()
                             .border_b_1()
