@@ -18,6 +18,7 @@ servers. Both must be started with REQUARA_STATIC_DIR set to the same build.
 """
 
 import argparse
+import hashlib
 import http.client
 import json
 import re
@@ -32,7 +33,7 @@ PARITY = REPO / "server/api/rust/parity"
 SAMPLE = "parity-sample"
 KEEP_HEADERS = [
     "content-type", "cache-control", "x-content-type-options", "location",
-    "accept-ranges", "content-range", "content-encoding", "vary",
+    "accept-ranges", "content-range", "content-encoding", "vary", "content-length",
 ]
 UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?")
@@ -45,6 +46,15 @@ def concrete(path):
 
 def normalise(text):
     return TIME.sub("<time>", UUID.sub("<uuid>", text))
+
+
+def body_key(body):
+    """Text bodies are compared with IDs and timestamps normalised; any other bytes (wasm, png, woff2)
+    are compared by length and sha256 of the raw bytes, so invalid UTF-8 cannot hide a difference."""
+    try:
+        return normalise(body.decode("utf-8"))
+    except UnicodeDecodeError:
+        return {"binary-sha256": hashlib.sha256(body).hexdigest(), "length": len(body)}
 
 
 def send(base, method, path, timeout=15):
@@ -62,7 +72,7 @@ def send(base, method, path, timeout=15):
             "status": resp.status,
             "headers": {k: headers[k] for k in KEEP_HEADERS if k in headers},
             "set-cookie": cookies,
-            "body": normalise(body.decode("utf-8", "replace")),
+            "body": body_key(body),
         }
     finally:
         conn.close()
@@ -82,13 +92,19 @@ def load(name):
 
 
 def static_list(spec_path, build_dir):
-    """(method, path) of the web UI checks: the listed paths, and every file of build_dir."""
+    """(method, path) of the web UI checks: the listed paths, and every file of build_dir.
+    Raises ValueError when build_dir is missing or holds no files, so nothing is silently skipped."""
     with open(spec_path, encoding="utf-8") as f:
         spec = json.load(f)
     out = [(p["method"], p["path"]) for p in spec["paths"]]
     if build_dir:
         root = Path(build_dir)
-        for f in sorted(p for p in root.rglob("*") if p.is_file()):
+        if not root.is_dir():
+            raise ValueError(f"--static-dir {build_dir} does not exist (build the web UI first)")
+        files = sorted(p for p in root.rglob("*") if p.is_file())
+        if not files:
+            raise ValueError(f"--static-dir {build_dir} holds no files (build the web UI first)")
+        for f in files:
             out.append(("GET", "/" + quote(f.relative_to(root).as_posix())))
     return out
 
@@ -119,7 +135,7 @@ def main(argv=None):
         try:
             go = send(args.go, method, path)
             rust = send(args.rust, method, path)
-        except OSError as e:
+        except (OSError, http.client.HTTPException) as e:
             print(f"diff    {label}  (connection: {e})")
             return False
         field = compare(go, rust)
@@ -147,8 +163,13 @@ def main(argv=None):
     print(f"\n{counts['match']} match, {counts['diff']} diff, {counts['missing']} missing (not ported yet)")
 
     print("\nweb UI:")
+    try:
+        static = static_list(args.static, args.static_dir)
+    except ValueError as e:
+        print(str(e), file=sys.stderr)
+        return 2
     web = {"match": 0, "diff": 0}
-    for method, path in static_list(args.static, args.static_dir):
+    for method, path in static:
         if check(f"{method:<6} {path}", method, path):
             web["match"] += 1
         else:
