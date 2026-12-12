@@ -62,7 +62,7 @@ impl seed::Encrypter for Sealer {
     }
 }
 
-/// Stands in for api.SyncRequests: one saved request for the shipment creation,
+/// TEMPORARY stand-in for api.SyncRequests (the real port is #783): one saved request for the shipment creation,
 /// which the seed then fills in. It records the calls it got.
 #[derive(Default)]
 struct OneRequest {

@@ -19,8 +19,10 @@ use crate::spec::{self, Spec};
 pub const SLUG: &str = "fieldline-logistics";
 const LEGACY_SLUG: &str = "acme-payments";
 
-/// The Shipments API's document. Go embeds the same file.
-const SHIPMENTS_YAML: &[u8] = include_bytes!("../../internal/seed/specs/shipments.yaml");
+/// The Shipments API's document. Go embeds internal/seed/specs/shipments.yaml; this
+/// copy lives in the Rust crate so the release image's Rust stage has it. The Go
+/// export test fails when the two differ.
+const SHIPMENTS_YAML: &[u8] = include_bytes!("../fixtures/seed/shipments.yaml");
 
 /// Encrypts a secret for storage (OpenBao Transit in production).
 pub trait Encrypter: Sync {
@@ -34,6 +36,9 @@ impl Encrypter for crate::bao::Client {
 }
 
 /// Saves the saved requests of an API from its document (Go: api.SyncRequests).
+///
+/// TEMPORARY: the real api.SyncRequests port is tracked in #783. Until it lands,
+/// the tests pass a stand-in and the seed writes no saved requests of its own.
 /// url_prefix is the variable the request URLs start with, "{{base_url}}" for the
 /// Shipments API.
 pub trait Syncer: Sync {

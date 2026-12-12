@@ -74,6 +74,19 @@ func fixtureRows(t *testing.T, pool *pgxpool.Pool, query string) []map[string]an
 }
 
 func TestExportFixtures(t *testing.T) {
+	// The Rust crate embeds its own copy of the spec (the release image's Rust
+	// stage cannot see internal/); the two must stay identical.
+	goSpec, err := os.ReadFile("specs/shipments.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, err := os.ReadFile("../../rust/fixtures/seed/shipments.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(goSpec, copied) {
+		t.Fatal("rust/fixtures/seed/shipments.yaml differs from internal/seed/specs/shipments.yaml; copy the file over")
+	}
 	pool := testdb.Migrated(t)
 	b, _ := baoClient(t)
 	ctx := context.Background()
