@@ -1,0 +1,1 @@
+invalid OpenAPI: invalid paths: invalid path /a: invalid operation GET: value of responses must be an object
