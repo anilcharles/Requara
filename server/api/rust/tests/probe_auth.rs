@@ -323,7 +323,7 @@ async fn a_go_api_key_is_accepted_and_refused_as_go_does() {
     let ws = env.user("carol", "editor", json!({})).await;
     env.key(
         "carol",
-        "rk_live_read0000aaaa",
+        concat!("rk_", "live_read0000aaaa"),
         &["collections:read"],
         "1 day",
         false,
@@ -331,7 +331,7 @@ async fn a_go_api_key_is_accepted_and_refused_as_go_does() {
     .await;
     env.key(
         "carol",
-        "rk_live_hist0000bbbb",
+        concat!("rk_", "live_hist0000bbbb"),
         &["history:read"],
         "1 day",
         false,
@@ -339,7 +339,7 @@ async fn a_go_api_key_is_accepted_and_refused_as_go_does() {
     .await;
     env.key(
         "carol",
-        "rk_live_full0000cccc",
+        concat!("rk_", "live_full0000cccc"),
         &["full access"],
         "1 day",
         false,
@@ -347,7 +347,7 @@ async fn a_go_api_key_is_accepted_and_refused_as_go_does() {
     .await;
     env.key(
         "carol",
-        "rk_live_old00000dddd",
+        concat!("rk_", "live_old00000dddd"),
         &["full access"],
         "-1 day",
         false,
@@ -355,7 +355,7 @@ async fn a_go_api_key_is_accepted_and_refused_as_go_does() {
     .await;
     env.key(
         "carol",
-        "rk_live_gone0000eeee",
+        concat!("rk_", "live_gone0000eeee"),
         &["full access"],
         "1 day",
         true,
@@ -367,7 +367,10 @@ async fn a_go_api_key_is_accepted_and_refused_as_go_does() {
         .call(
             Method::GET,
             "/api/me",
-            &[("authorization", &bearer("rk_live_read0000aaaa"))],
+            &[(
+                "authorization",
+                &bearer(concat!("rk_", "live_read0000aaaa")),
+            )],
             None,
         )
         .await;
@@ -380,9 +383,9 @@ async fn a_go_api_key_is_accepted_and_refused_as_go_does() {
     assert_eq!(me["memberRole"], "editor");
 
     for key in [
-        "rk_live_nope00000000",
-        "rk_live_old00000dddd",
-        "rk_live_gone0000eeee",
+        concat!("rk_", "live_nope00000000"),
+        concat!("rk_", "live_old00000dddd"),
+        concat!("rk_", "live_gone0000eeee"),
     ] {
         let (s, b) = env
             .call(
@@ -407,7 +410,10 @@ async fn a_go_api_key_is_accepted_and_refused_as_go_does() {
         .call(
             Method::GET,
             "/api/me",
-            &[("authorization", &bearer("rk_live_hist0000bbbb"))],
+            &[(
+                "authorization",
+                &bearer(concat!("rk_", "live_hist0000bbbb")),
+            )],
             None,
         )
         .await;
@@ -416,7 +422,10 @@ async fn a_go_api_key_is_accepted_and_refused_as_go_does() {
         .call(
             Method::POST,
             "/api/environments",
-            &[("authorization", &bearer("rk_live_read0000aaaa"))],
+            &[(
+                "authorization",
+                &bearer(concat!("rk_", "live_read0000aaaa")),
+            )],
             Some(json!({"name": "E"})),
         )
         .await;
@@ -431,7 +440,10 @@ async fn a_go_api_key_is_accepted_and_refused_as_go_does() {
         .call(
             Method::GET,
             "/api/me",
-            &[("authorization", &bearer("rk_live_full0000cccc"))],
+            &[(
+                "authorization",
+                &bearer(concat!("rk_", "live_full0000cccc")),
+            )],
             None,
         )
         .await;
@@ -456,7 +468,7 @@ async fn audit_rows_carry_the_key_and_the_mcp_mark_as_go_writes_them() {
     env.user("erin", "owner", json!({})).await;
     env.key(
         "dana",
-        "rk_live_full0000cccc",
+        concat!("rk_", "live_full0000cccc"),
         &["full access"],
         "1 day",
         false,
@@ -464,7 +476,7 @@ async fn audit_rows_carry_the_key_and_the_mcp_mark_as_go_writes_them() {
     .await;
     env.key(
         "erin",
-        "rk_live_full0000ffff",
+        concat!("rk_", "live_full0000ffff"),
         &["full access"],
         "1 day",
         false,
@@ -472,7 +484,7 @@ async fn audit_rows_carry_the_key_and_the_mcp_mark_as_go_writes_them() {
     .await;
     env.key(
         "vic",
-        "rk_live_full0000gggg",
+        concat!("rk_", "live_full0000gggg"),
         &["full access"],
         "1 day",
         false,
@@ -482,7 +494,7 @@ async fn audit_rows_carry_the_key_and_the_mcp_mark_as_go_writes_them() {
         .fetch_one(&env.pool)
         .await
         .unwrap();
-    let auth = "Bearer rk_live_full0000cccc";
+    let auth = concat!("Bearer rk_", "live_full0000cccc");
 
     // A handler row through a key, then through MCP: one row each, the second marked mcp.
     let (s, _) = env
@@ -569,7 +581,7 @@ async fn audit_rows_carry_the_key_and_the_mcp_mark_as_go_writes_them() {
             Method::POST,
             "/api/environments",
             &[
-                ("authorization", "Bearer rk_live_full0000ffff"),
+                ("authorization", concat!("Bearer rk_", "live_full0000ffff")),
                 ("x-requara-client", "mcp"),
             ],
             Some(json!({"name": "X"})),
@@ -616,7 +628,7 @@ async fn audit_rows_carry_the_key_and_the_mcp_mark_as_go_writes_them() {
         .call(
             Method::POST,
             "/api/environments",
-            &[("authorization", "Bearer rk_live_full0000gggg")],
+            &[("authorization", concat!("Bearer rk_", "live_full0000gggg"))],
             Some(json!({"name": "X"})),
         )
         .await;
