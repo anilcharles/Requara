@@ -11,9 +11,9 @@ use anyhow::{Result, anyhow};
 use chrono::{Local, Utc};
 use serde::Serialize;
 use serde_json::json;
-use sqlx::{Executor, PgPool, Postgres};
+use sqlx::{Executor, PgPool, Postgres, postgres::PgListener};
 use tokio::{
-    sync::{Semaphore, watch},
+    sync::{Notify, Semaphore, watch},
     task::JoinHandle,
 };
 
@@ -29,6 +29,12 @@ pub const QUEUE: &str = "default";
 pub const MAX_WORKERS: usize = 5;
 /// How often the rescuer and the cleaner run (River's maintenance runs about once a minute).
 const MAINTENANCE: Duration = Duration::from_secs(60);
+/// The advisory lock that makes one instance the maintenance leader at a time.
+pub const MAINTENANCE_LOCK: i64 = 0x7265_7175_6172_6121;
+/// The channel River's inserts notify on, and the wake-up this client listens for.
+const INSERT_CHANNEL: &str = "river_insert";
+/// How long the listener waits before it reconnects after an error.
+const LISTEN_RETRY: Duration = Duration::from_secs(5);
 /// A job still running after this is taken back (River's RescueStuckJobsAfter default).
 pub const STUCK_AFTER: Duration = Duration::from_secs(60 * 60);
 /// How often the client looks for new jobs.
@@ -43,9 +49,12 @@ where
     E: Executor<'c, Database = Postgres>,
 {
     let args = serde_json::to_string(args)?;
+    // The notify is sent when the transaction commits, so a listening client wakes up then.
     let id = sqlx::query_scalar(
-        "INSERT INTO river_job (args, kind, max_attempts, metadata, priority, queue, scheduled_at, state, tags) \
-         VALUES ($1::text::jsonb, $2, $3, '{}'::jsonb, 1, $4, now(), 'available', '{}') RETURNING id",
+        "WITH ins AS ( \
+           INSERT INTO river_job (args, kind, max_attempts, metadata, priority, queue, scheduled_at, state, tags) \
+           VALUES ($1::text::jsonb, $2, $3, '{}'::jsonb, 1, $4, now(), 'available', '{}') RETURNING id) \
+         SELECT ins.id FROM ins, LATERAL (SELECT pg_notify('river_insert', $4)) AS n",
     )
     .bind(args)
     .bind(kind)
@@ -89,20 +98,20 @@ struct Job {
 async fn run(pool: PgPool, smtp: Smtp, mut stop: watch::Receiver<bool>) {
     let slots = Arc::new(Semaphore::new(MAX_WORKERS));
     let client_id = format!("requara-rs-{}", uuid::Uuid::new_v4());
+    let wake = Arc::new(Notify::new());
+    let listener = tokio::spawn(listen(pool.clone(), Arc::clone(&wake)));
     let mut tick = tokio::time::interval(POLL);
     let mut last_maintenance: Option<Instant> = None;
     loop {
         tokio::select! {
             _ = stop.changed() => break,
             _ = tick.tick() => {}
+            _ = wake.notified() => {}
         }
         if last_maintenance.is_none_or(|t| t.elapsed() >= MAINTENANCE) {
             last_maintenance = Some(Instant::now());
-            if let Err(e) = rescue_stuck(&pool, STUCK_AFTER).await {
-                tracing::warn!(error = %format!("{e:#}"), "rescuing stuck jobs");
-            }
-            if let Err(e) = clean(&pool).await {
-                tracing::warn!(error = %format!("{e:#}"), "cleaning finished jobs");
+            if let Err(e) = maintain(&pool).await {
+                tracing::warn!(error = %format!("{e:#}"), "running maintenance");
             }
         }
         if let Err(e) = promote(&pool).await {
@@ -131,8 +140,57 @@ async fn run(pool: PgPool, smtp: Smtp, mut stop: watch::Receiver<bool>) {
             });
         }
     }
+    listener.abort();
     // Wait for the running jobs: they hold every permit until they finish.
     let _ = slots.acquire_many(MAX_WORKERS as u32).await;
+}
+
+/// Wakes the client when a job is inserted (River's LISTEN/NOTIFY). Polling still runs, so a
+/// lost notification only delays a job by one poll. Reconnects after an error.
+async fn listen(pool: PgPool, wake: Arc<Notify>) {
+    loop {
+        let mut listener = match PgListener::connect_with(&pool).await {
+            Ok(l) => l,
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "connecting the job listener");
+                tokio::time::sleep(LISTEN_RETRY).await;
+                continue;
+            }
+        };
+        if let Err(e) = listener.listen(INSERT_CHANNEL).await {
+            tracing::warn!(error = %format!("{e:#}"), "listening for job inserts");
+            tokio::time::sleep(LISTEN_RETRY).await;
+            continue;
+        }
+        loop {
+            match listener.recv().await {
+                Ok(_) => wake.notify_one(),
+                Err(e) => {
+                    tracing::warn!(error = %format!("{e:#}"), "the job listener lost its connection");
+                    break;
+                }
+            }
+        }
+        tokio::time::sleep(LISTEN_RETRY).await;
+    }
+}
+
+/// Runs the maintenance (rescue, then clean) if this instance holds the leader lock. Other
+/// instances skip it, so it runs on one instance at a time (River's leader election).
+pub async fn maintain(pool: &PgPool) -> Result<()> {
+    let mut tx = pool.begin().await?;
+    let leader: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock($1)")
+        .bind(MAINTENANCE_LOCK)
+        .fetch_one(&mut *tx)
+        .await?;
+    if !leader {
+        tx.rollback().await?;
+        return Ok(());
+    }
+    rescue_stuck(&mut *tx, STUCK_AFTER).await?;
+    clean(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Moves retryable and scheduled jobs that are due to available (River's maintenance does
@@ -140,7 +198,10 @@ async fn run(pool: PgPool, smtp: Smtp, mut stop: watch::Receiver<bool>) {
 /// Takes back jobs left in 'running' after a crash or a worker that never returned: they are
 /// retried, discarded when no attempt is left, or cancelled when a cancel was asked for
 /// (River's rescuer does the same). Returns how many were taken back.
-pub async fn rescue_stuck(pool: &PgPool, after: Duration) -> Result<u64> {
+pub async fn rescue_stuck<'c, E>(exec: E, after: Duration) -> Result<u64>
+where
+    E: Executor<'c, Database = Postgres>,
+{
     let n = sqlx::query(
         "UPDATE river_job SET \
            state = CASE WHEN metadata ? 'cancel_attempted_at' THEN 'cancelled' \
@@ -154,7 +215,7 @@ pub async fn rescue_stuck(pool: &PgPool, after: Duration) -> Result<u64> {
          WHERE state = 'running' AND attempted_at < now() - make_interval(secs => $1::float8)",
     )
     .bind(after.as_secs_f64())
-    .execute(pool)
+    .execute(exec)
     .await?
     .rows_affected();
     Ok(n)
@@ -162,13 +223,16 @@ pub async fn rescue_stuck(pool: &PgPool, after: Duration) -> Result<u64> {
 
 /// Deletes finished jobs past River's retention: completed and cancelled after a day,
 /// discarded after a week. A thousand rows at most per run. Returns how many were deleted.
-pub async fn clean(pool: &PgPool) -> Result<u64> {
+pub async fn clean<'c, E>(exec: E) -> Result<u64>
+where
+    E: Executor<'c, Database = Postgres>,
+{
     let n = sqlx::query(
         "DELETE FROM river_job WHERE id IN (SELECT id FROM river_job WHERE \
            (state IN ('completed', 'cancelled') AND finalized_at < now() - interval '24 hours') OR \
            (state = 'discarded' AND finalized_at < now() - interval '7 days') LIMIT 1000)",
     )
-    .execute(pool)
+    .execute(exec)
     .await?
     .rows_affected();
     Ok(n)
@@ -285,9 +349,16 @@ async fn fail(pool: &PgPool, job: &Job, message: &str) -> Result<()> {
     Ok(())
 }
 
-/// River's default back-off: attempt⁴ seconds plus a few, so the retries spread out.
+/// River's default back-off (attempt⁴ seconds plus a few) with up to 10% random jitter added,
+/// so retries of jobs that failed together spread out.
 pub fn retry_delay_secs(attempt: i16) -> f64 {
-    f64::from(attempt).powi(4) + 3.0
+    retry_delay_with_jitter(attempt, rand::random::<f64>())
+}
+
+/// The back-off for a given jitter, unit in [0, 1): the jitter is unit × 10% of the delay.
+pub fn retry_delay_with_jitter(attempt: i16, unit: f64) -> f64 {
+    let base = f64::from(attempt).powi(4) + 3.0;
+    base + base * 0.1 * unit.clamp(0.0, 1.0)
 }
 
 #[cfg(test)]
@@ -296,8 +367,17 @@ mod tests {
 
     #[test]
     fn back_off_grows_with_each_attempt() {
-        assert_eq!(retry_delay_secs(1), 4.0);
-        assert_eq!(retry_delay_secs(2), 19.0);
-        assert!(retry_delay_secs(3) > retry_delay_secs(2));
+        assert_eq!(retry_delay_with_jitter(1, 0.0), 4.0);
+        assert_eq!(retry_delay_with_jitter(2, 0.0), 19.0);
+        assert!(retry_delay_with_jitter(3, 0.0) > retry_delay_with_jitter(2, 0.0));
+    }
+
+    #[test]
+    fn back_off_adds_at_most_ten_percent_jitter() {
+        assert_eq!(retry_delay_with_jitter(2, 0.0), 19.0);
+        assert!((retry_delay_with_jitter(2, 1.0) - 20.9).abs() < 1e-9);
+        assert!((retry_delay_with_jitter(2, 0.5) - 19.95).abs() < 1e-9);
+        let random = retry_delay_secs(2);
+        assert!((19.0..=20.9).contains(&random), "{random}");
     }
 }

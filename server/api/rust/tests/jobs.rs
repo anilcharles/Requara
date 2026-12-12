@@ -534,3 +534,105 @@ async fn concurrent_river_migrations_both_finish() {
     p2.close().await;
     drop_db(&db_name).await;
 }
+
+/// Only the instance holding the maintenance lock rescues: while another one holds it, a
+/// stuck job stays running, and the next maintenance run after the lock is released takes it back.
+#[tokio::test]
+async fn only_the_maintenance_leader_rescues_stuck_jobs() {
+    let Some((pool, url, db_name)) = migrated("leader").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    let args = EmailArgs {
+        to: "ada@example.test".into(),
+        subject: "s".into(),
+        body: "b".into(),
+    };
+    let stuck = queue::insert(&pool, jobs::args::KIND_EMAIL, &args)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE river_job SET state = 'running', attempt = 1, attempted_at = now() - interval '2 hours' WHERE id = $1")
+        .bind(stuck)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Another instance holds the leader lock.
+    let mut other = PgConnection::connect(&url).await.unwrap();
+    let held: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock($1)")
+        .bind(queue::MAINTENANCE_LOCK)
+        .fetch_one(&mut other)
+        .await
+        .unwrap();
+    assert!(held);
+    queue::maintain(&pool).await.unwrap();
+    let state: String = sqlx::query_scalar("SELECT state::text FROM river_job WHERE id = $1")
+        .bind(stuck)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "running", "a follower must not rescue");
+
+    sqlx::query("SELECT pg_advisory_unlock($1)")
+        .bind(queue::MAINTENANCE_LOCK)
+        .execute(&mut other)
+        .await
+        .unwrap();
+    let _ = other.close().await;
+    queue::maintain(&pool).await.unwrap();
+    let state: String = sqlx::query_scalar("SELECT state::text FROM river_job WHERE id = $1")
+        .bind(stuck)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "retryable", "the leader rescues the stuck job");
+    pool.close().await;
+    drop_db(&db_name).await;
+}
+
+/// A worker that died mid-run leaves its job 'running'. The client takes it back and runs it
+/// again. This simulates the dead worker by backdating attempted_at; it does not kill a process.
+#[tokio::test]
+async fn job_of_a_dead_worker_runs_again() {
+    let Some((pool, _url, db_name)) = migrated("dead-worker").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    let (smtp_addr, mut mails) = smtp_server().await;
+    let id = queue::insert(
+        &pool,
+        jobs::args::KIND_EMAIL,
+        &EmailArgs {
+            to: "ada@example.test".into(),
+            subject: "Again".into(),
+            body: "b".into(),
+        },
+    )
+    .await
+    .unwrap();
+    sqlx::query("UPDATE river_job SET state = 'running', attempt = 1, attempted_at = now() - interval '2 hours' WHERE id = $1")
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let client = jobs::start(
+        pool.clone(),
+        Smtp {
+            addr: smtp_addr,
+            from: FROM.into(),
+        },
+    )
+    .await
+    .unwrap();
+    let m = next_mail(&mut mails).await;
+    assert_eq!(m.to, "ada@example.test");
+    client.stop().await;
+    let state: String = sqlx::query_scalar("SELECT state::text FROM river_job WHERE id = $1")
+        .bind(id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "completed");
+    pool.close().await;
+    drop_db(&db_name).await;
+}
