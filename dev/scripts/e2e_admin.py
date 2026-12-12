@@ -33,6 +33,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+def headers_of(h):
+    """A response's headers with the names in the usual capitalisation (Location)."""
+    return {k.title(): v for k, v in h.items()}
+
+
 class Browser:
     """A cookie jar and no automatic redirects, like stepping through a browser."""
 
@@ -41,12 +46,13 @@ class Browser:
         self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar), NoRedirect)
 
     def raw(self, method, url, data=None, headers=None):
+        # Header names are case-insensitive; the Rust server sends them in lower case.
         req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
         try:
             r = self.opener.open(req)
-            out = (r.status, dict(r.headers), r.read())
+            out = (r.status, headers_of(r.headers), r.read())
         except urllib.error.HTTPError as e:
-            out = (e.code, dict(e.headers), e.read())
+            out = (e.code, headers_of(e.headers), e.read())
         except OSError as e:  # refused, reset, timed out: nobody answered
             no_answer(method, url, e)
         for c in self.jar:  # browsers treat localhost as secure; Python's jar doesn't
