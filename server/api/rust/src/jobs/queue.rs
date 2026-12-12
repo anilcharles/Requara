@@ -31,8 +31,6 @@ pub const MAX_WORKERS: usize = 5;
 const MAINTENANCE: Duration = Duration::from_secs(60);
 /// The advisory lock that makes one instance the maintenance leader at a time.
 pub const MAINTENANCE_LOCK: i64 = 0x7265_7175_6172_6121;
-/// The channel River's inserts notify on, and the wake-up this client listens for.
-const INSERT_CHANNEL: &str = "river_insert";
 /// How long the listener waits before it reconnects after an error.
 const LISTEN_RETRY: Duration = Duration::from_secs(5);
 /// A job still running after this is taken back (River's RescueStuckJobsAfter default).
@@ -54,7 +52,7 @@ where
         "WITH ins AS ( \
            INSERT INTO river_job (args, kind, max_attempts, metadata, priority, queue, scheduled_at, state, tags) \
            VALUES ($1::text::jsonb, $2, $3, '{}'::jsonb, 1, $4, now(), 'available', '{}') RETURNING id) \
-         SELECT ins.id FROM ins, LATERAL (SELECT pg_notify('river_insert', $4)) AS n",
+         SELECT ins.id FROM ins, LATERAL (SELECT pg_notify(current_schema() || '.river_insert', '{\"queue\":' || to_json($4::text)::text || '}')) AS n",
     )
     .bind(args)
     .bind(kind)
@@ -157,7 +155,19 @@ async fn listen(pool: PgPool, wake: Arc<Notify>) {
                 continue;
             }
         };
-        if let Err(e) = listener.listen(INSERT_CHANNEL).await {
+        // River notifies on <schema>.river_insert, where schema is the connection's current schema.
+        let channel = match sqlx::query_scalar::<_, String>("SELECT current_schema()::text")
+            .fetch_one(&pool)
+            .await
+        {
+            Ok(schema) => format!("{schema}.river_insert"),
+            Err(e) => {
+                tracing::warn!(error = %format!("{e:#}"), "reading the current schema");
+                tokio::time::sleep(LISTEN_RETRY).await;
+                continue;
+            }
+        };
+        if let Err(e) = listener.listen(&channel).await {
             tracing::warn!(error = %format!("{e:#}"), "listening for job inserts");
             tokio::time::sleep(LISTEN_RETRY).await;
             continue;
@@ -349,16 +359,18 @@ async fn fail(pool: &PgPool, job: &Job, message: &str) -> Result<()> {
     Ok(())
 }
 
-/// River's default back-off (attempt⁴ seconds plus a few) with up to 10% random jitter added,
-/// so retries of jobs that failed together spread out.
+/// River's default back-off: attempt⁴ seconds, with up to 10% jitter either way, so retries
+/// of jobs that failed together spread out. attempt is the number of the failed attempt
+/// (River's errorCount).
 pub fn retry_delay_secs(attempt: i16) -> f64 {
     retry_delay_with_jitter(attempt, rand::random::<f64>())
 }
 
-/// The back-off for a given jitter, unit in [0, 1): the jitter is unit × 10% of the delay.
+/// The back-off for a given jitter, unit in [0, 1]: the delay is base × (1 ± 10%), with
+/// unit 0 the lowest and 1 the highest.
 pub fn retry_delay_with_jitter(attempt: i16, unit: f64) -> f64 {
-    let base = f64::from(attempt).powi(4) + 3.0;
-    base + base * 0.1 * unit.clamp(0.0, 1.0)
+    let base = f64::from(attempt).powi(4);
+    base * (1.0 + 0.1 * (2.0 * unit.clamp(0.0, 1.0) - 1.0))
 }
 
 #[cfg(test)]
@@ -367,17 +379,16 @@ mod tests {
 
     #[test]
     fn back_off_grows_with_each_attempt() {
-        assert_eq!(retry_delay_with_jitter(1, 0.0), 4.0);
-        assert_eq!(retry_delay_with_jitter(2, 0.0), 19.0);
-        assert!(retry_delay_with_jitter(3, 0.0) > retry_delay_with_jitter(2, 0.0));
+        assert_eq!(retry_delay_with_jitter(1, 0.5), 1.0);
+        assert_eq!(retry_delay_with_jitter(2, 0.5), 16.0);
+        assert!(retry_delay_with_jitter(3, 0.5) > retry_delay_with_jitter(2, 0.5));
     }
 
     #[test]
-    fn back_off_adds_at_most_ten_percent_jitter() {
-        assert_eq!(retry_delay_with_jitter(2, 0.0), 19.0);
-        assert!((retry_delay_with_jitter(2, 1.0) - 20.9).abs() < 1e-9);
-        assert!((retry_delay_with_jitter(2, 0.5) - 19.95).abs() < 1e-9);
+    fn back_off_jitters_ten_percent_either_way() {
+        assert!((retry_delay_with_jitter(2, 0.0) - 14.4).abs() < 1e-9);
+        assert!((retry_delay_with_jitter(2, 1.0) - 17.6).abs() < 1e-9);
         let random = retry_delay_secs(2);
-        assert!((19.0..=20.9).contains(&random), "{random}");
+        assert!((14.4..=17.6).contains(&random), "{random}");
     }
 }

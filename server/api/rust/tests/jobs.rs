@@ -537,6 +537,42 @@ async fn concurrent_river_migrations_both_finish() {
 
 /// Only the instance holding the maintenance lock rescues: while another one holds it, a
 /// stuck job stays running, and the next maintenance run after the lock is released takes it back.
+/// Inserts notify River's channel with River's payload, so Go and Rust can wake each other.
+#[tokio::test]
+async fn insert_notifies_rivers_channel_with_its_payload() {
+    let Some((pool, url, db_name)) = migrated("notify").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    let mut listener = sqlx::postgres::PgListener::connect(&url).await.unwrap();
+    let schema: String = sqlx::query_scalar("SELECT current_schema()::text")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    listener
+        .listen(&format!("{schema}.river_insert"))
+        .await
+        .unwrap();
+    queue::insert(
+        &pool,
+        jobs::args::KIND_EMAIL,
+        &EmailArgs {
+            to: "ada@example.test".into(),
+            subject: "s".into(),
+            body: "b".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let n = tokio::time::timeout(Duration::from_secs(5), listener.recv())
+        .await
+        .expect("a notification arrives")
+        .unwrap();
+    assert_eq!(n.payload(), r#"{"queue":"default"}"#);
+    pool.close().await;
+    drop_db(&db_name).await;
+}
+
 #[tokio::test]
 async fn only_the_maintenance_leader_rescues_stuck_jobs() {
     let Some((pool, url, db_name)) = migrated("leader").await else {
@@ -591,7 +627,8 @@ async fn only_the_maintenance_leader_rescues_stuck_jobs() {
 }
 
 /// A worker that died mid-run leaves its job 'running'. The client takes it back and runs it
-/// again. This simulates the dead worker by backdating attempted_at; it does not kill a process.
+/// again. This simulates the dead worker by backdating attempted_at. It does not kill a
+/// process, so a real crash is not covered by this test.
 #[tokio::test]
 async fn job_of_a_dead_worker_runs_again() {
     let Some((pool, _url, db_name)) = migrated("dead-worker").await else {
