@@ -7,6 +7,7 @@
 
 pub mod auth;
 pub mod body;
+pub mod gourl;
 pub mod helpers;
 pub mod json_tree;
 pub mod query;

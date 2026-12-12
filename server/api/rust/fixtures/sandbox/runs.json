@@ -1,0 +1,385 @@
+[
+  {
+    "name": "set an environment variable",
+    "script": "pm.environment.set('a', '1');",
+    "input": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {
+        "b": "2"
+      },
+      "info": {
+        "requestName": "r",
+        "requestId": "",
+        "iteration": 0
+      }
+    },
+    "send": false,
+    "output": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {
+        "a": "1"
+      },
+      "tests": [],
+      "logs": []
+    }
+  },
+  {
+    "name": "tests and expect",
+    "script": "tests['ok'] = 1 + 1 === 2;\npm.test('adds', () => pm.expect(2).to.equal(2));\npm.test('fails', () => pm.expect(1).to.equal(2));",
+    "input": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/r",
+        "headers": {},
+        "body": ""
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "body": "{\"id\":7,\"token\":\"abcdef123\"}",
+        "time": 40
+      },
+      "env": {},
+      "info": {
+        "requestName": "",
+        "requestId": "",
+        "iteration": 0
+      }
+    },
+    "send": false,
+    "output": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/r",
+        "headers": {},
+        "body": ""
+      },
+      "env": {},
+      "tests": [
+        {
+          "name": "adds",
+          "pass": true,
+          "ms": 0
+        },
+        {
+          "name": "fails",
+          "pass": false,
+          "error": "expected 1 to equal 2",
+          "ms": 0
+        },
+        {
+          "name": "ok",
+          "pass": true,
+          "ms": 0
+        }
+      ],
+      "logs": []
+    }
+  },
+  {
+    "name": "a thrown error",
+    "script": "throw new Error('boom');",
+    "input": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {
+        "b": "2"
+      },
+      "info": {
+        "requestName": "r",
+        "requestId": "",
+        "iteration": 0
+      }
+    },
+    "send": false,
+    "output": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {},
+      "tests": [],
+      "logs": [],
+      "error": "boom"
+    }
+  },
+  {
+    "name": "a syntax error",
+    "script": "let x = ;",
+    "input": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {
+        "b": "2"
+      },
+      "info": {
+        "requestName": "r",
+        "requestId": "",
+        "iteration": 0
+      }
+    },
+    "send": false,
+    "output": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {},
+      "tests": null,
+      "logs": null,
+      "error": "SyntaxError: unexpected token in expression: ';'"
+    }
+  },
+  {
+    "name": "an endless loop times out",
+    "script": "while (true) {}",
+    "input": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {
+        "b": "2"
+      },
+      "info": {
+        "requestName": "r",
+        "requestId": "",
+        "iteration": 0
+      }
+    },
+    "send": false,
+    "output": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {},
+      "tests": null,
+      "logs": null,
+      "error": "script timed out after 2s"
+    }
+  },
+  {
+    "name": "logs and scopes",
+    "script": "console.log('hi', 1, {a: 1});\npm.globals.set('g2', 'v');\npm.collectionVariables.set('c2', 'w');\npm.environment.set('e2', 'x');",
+    "input": {
+      "request": {
+        "method": "POST",
+        "url": "https://x.example/p",
+        "headers": {},
+        "body": "{}"
+      },
+      "env": {
+        "e": "1"
+      },
+      "scopes": {
+        "globals": {
+          "g": "gv"
+        },
+        "collection": {
+          "c": "cv"
+        },
+        "environment": {
+          "e": "1"
+        },
+        "data": {
+          "d": "dv"
+        }
+      },
+      "info": {
+        "requestName": "scoped",
+        "requestId": "id-1",
+        "iteration": 1
+      }
+    },
+    "send": false,
+    "output": {
+      "request": {
+        "method": "POST",
+        "url": "https://x.example/p",
+        "headers": {},
+        "body": "{}"
+      },
+      "env": {
+        "e2": "x"
+      },
+      "globals": {
+        "g2": "v"
+      },
+      "collection": {
+        "c2": "w"
+      },
+      "tests": [],
+      "logs": [
+        "hi 1 {\"a\":1}"
+      ]
+    }
+  },
+  {
+    "name": "pm.sendRequest with a sender",
+    "script": "pm.sendRequest('https://x.example/ping', function (err, res) { pm.environment.set('pong', res.text()); pm.test('ok', () => pm.expect(res.code).to.equal(200)); });",
+    "input": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {
+        "b": "2"
+      },
+      "info": {
+        "requestName": "r",
+        "requestId": "",
+        "iteration": 0
+      }
+    },
+    "send": true,
+    "output": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {
+        "pong": "pong"
+      },
+      "tests": [
+        {
+          "name": "ok",
+          "pass": true,
+          "ms": 0
+        }
+      ],
+      "logs": []
+    }
+  },
+  {
+    "name": "pm.sendRequest without a sender",
+    "script": "pm.sendRequest('https://x.example/ping', function () {});",
+    "input": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {
+        "b": "2"
+      },
+      "info": {
+        "requestName": "r",
+        "requestId": "",
+        "iteration": 0
+      }
+    },
+    "send": false,
+    "output": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {},
+      "tests": [],
+      "logs": [],
+      "error": "pm.sendRequest isn't available here"
+    }
+  },
+  {
+    "name": "request headers are changed",
+    "script": "pm.request.headers.add({key: 'X-A', value: '1'});",
+    "input": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {
+        "b": "2"
+      },
+      "info": {
+        "requestName": "r",
+        "requestId": "",
+        "iteration": 0
+      }
+    },
+    "send": false,
+    "output": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {
+          "X-A": "1"
+        },
+        "body": ""
+      },
+      "env": {},
+      "tests": [],
+      "logs": []
+    }
+  },
+  {
+    "name": "an empty script",
+    "script": "   ",
+    "input": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {
+        "b": "2"
+      },
+      "info": {
+        "requestName": "r",
+        "requestId": "",
+        "iteration": 0
+      }
+    },
+    "send": false,
+    "output": {
+      "request": {
+        "method": "GET",
+        "url": "https://x.example/a",
+        "headers": {},
+        "body": ""
+      },
+      "env": {},
+      "tests": null,
+      "logs": null
+    }
+  }
+]
