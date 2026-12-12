@@ -109,6 +109,11 @@ impl OidcProvider {
         }
     }
 
+    /// Looks the issuer up now (Go's discover, run at start).
+    pub async fn warm(&self) -> Result<(), String> {
+        self.discover().await.map(|_| ())
+    }
+
     fn cached(&self) -> Option<Arc<Discovered>> {
         self.discovered.read().ok().and_then(|g| g.clone())
     }

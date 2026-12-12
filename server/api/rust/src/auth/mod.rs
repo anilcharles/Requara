@@ -6,6 +6,7 @@ use sha2::{Digest, Sha256};
 
 pub mod claims;
 pub mod github;
+pub mod manager;
 pub mod oidc;
 pub mod query;
 
