@@ -7,5 +7,8 @@
   {"method": "GET", "path": "/api/me"},
   {"method": "PATCH", "path": "/api/me/preferences"},
   {"method": "GET", "path": "/auth/login"},
-  {"method": "GET", "path": "/auth/callback"}
+  {"method": "GET", "path": "/auth/callback"},
+  {"method": "GET", "path": "/auth/email"},
+  {"method": "POST", "path": "/auth/email/start"},
+  {"method": "POST", "path": "/auth/email/verify"}
 ]

@@ -37,6 +37,11 @@ pub fn routes() -> Router<Arc<AppState>> {
 /// Go's http.Redirect for a GET: the Location (non-ASCII bytes hex-escaped), a
 /// small HTML body, and the cookies to set.
 pub fn redirect(to: &str, cookies: &[String]) -> Response {
+    redirect_for(true, to, cookies)
+}
+
+/// Go writes the HTML body only for GET and HEAD; `get` is false for a POST.
+pub fn redirect_for(get: bool, to: &str, cookies: &[String]) -> Response {
     let mut loc = String::new();
     for b in to.bytes() {
         // Go's header writer sends a newline as a space.
@@ -54,15 +59,19 @@ pub fn redirect(to: &str, cookies: &[String]) -> Response {
         .replace('>', "&gt;")
         .replace('"', "&#34;")
         .replace('\'', "&#39;");
-    let mut res = (
-        StatusCode::FOUND,
-        [(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("text/html; charset=utf-8"),
-        )],
-        format!("<a href=\"{esc}\">Found</a>.\n\n"),
-    )
-        .into_response();
+    let mut res = if get {
+        (
+            StatusCode::FOUND,
+            [(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("text/html; charset=utf-8"),
+            )],
+            format!("<a href=\"{esc}\">Found</a>.\n\n"),
+        )
+            .into_response()
+    } else {
+        StatusCode::FOUND.into_response()
+    };
     if let Ok(v) = HeaderValue::from_str(&loc) {
         res.headers_mut().insert(header::LOCATION, v);
     }
@@ -115,7 +124,8 @@ async fn login(State(s): State<Arc<AppState>>, RawQuery(raw): RawQuery) -> Respo
 }
 
 fn failed_redirect(s: &AppState, msg: &str) -> Response {
-    redirect(
+    redirect_for(
+        true,
         &format!("{}/signin?error={}", s.frontend_url, url_query(msg)),
         &[],
     )
@@ -137,6 +147,7 @@ async fn callback(
     let ctx = Ctx {
         remote: remote_addr(&headers, Some(peer)),
         ua: user_agent(&headers),
+        get: true,
     };
     match s.signin.finish(cookie.as_deref(), &q, now_unix()).await {
         Ok(res) => complete_sign_in(&s, &ctx, res, cookies).await,
@@ -148,6 +159,8 @@ async fn callback(
 pub struct Ctx {
     pub remote: String,
     pub ua: String,
+    /// The request is a GET (a POST's redirect has no body).
+    pub get: bool,
 }
 
 /// Sends the browser back to where the sign-in started with the reason, and
@@ -177,7 +190,8 @@ pub async fn sign_in_failed(
     if let Some(r) = res
         && r.desktop_port != 0
     {
-        return redirect(
+        return redirect_for(
+            ctx.get,
             &format!(
                 "http://127.0.0.1:{}/callback?error={}",
                 r.desktop_port,
@@ -186,7 +200,8 @@ pub async fn sign_in_failed(
             &cookies,
         );
     }
-    redirect(
+    redirect_for(
+        ctx.get,
         &format!("{}/signin?error={}", s.frontend_url, url_query(msg)),
         &cookies,
     )
@@ -194,7 +209,7 @@ pub async fn sign_in_failed(
 
 /// Whether someone who signed in may use this install (Go's joinDecision):
 /// (allowed, why not).
-async fn join_decision(
+pub async fn join_decision(
     s: &AppState,
     tx: &mut Transaction<'_, Postgres>,
     subject: &str,
@@ -381,7 +396,8 @@ pub async fn complete_sign_in(
             .details
             .insert("client".into(), Value::String("desktop".into()));
         audit::write(&s.pool, None, None, &ctx.remote, &ctx.ua, signed_in).await;
-        return redirect(
+        return redirect_for(
+            ctx.get,
             &format!("http://127.0.0.1:{}/callback?code={code}", res.desktop_port),
             &cookies,
         );
@@ -411,7 +427,11 @@ pub async fn complete_sign_in(
         "{SESSION_COOKIE}={token}; Path=/; Max-Age=43200; HttpOnly;{} SameSite=Lax",
         if secure(s) { " Secure;" } else { "" }
     ));
-    redirect(&format!("{}{}", s.frontend_url, res.redirect), &cookies)
+    redirect_for(
+        ctx.get,
+        &format!("{}{}", s.frontend_url, res.redirect),
+        &cookies,
+    )
 }
 
 #[cfg(test)]
@@ -420,7 +440,8 @@ mod tests {
 
     #[test]
     fn redirect_is_gos() {
-        let r = redirect(
+        let r = redirect_for(
+            true,
             "http://app/signin?error=a+b&x=\"y\"",
             &["c=1; Path=/".into()],
         );

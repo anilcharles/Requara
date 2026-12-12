@@ -347,6 +347,53 @@ impl Manager {
         self.result(&st, cl, id_token)
     }
 
+    fn load_state(raw: Option<Vec<u8>>, now: i64) -> Result<SignInState, String> {
+        let expired = "sign-in expired, please try again";
+        let raw = raw.ok_or(expired)?;
+        serde_json::from_slice::<SignInState>(&raw)
+            .ok()
+            .filter(|s| now <= s.exp)
+            .ok_or_else(|| expired.to_string())
+    }
+
+    fn is_email(&self, provider: &str) -> bool {
+        self.cfgs.get(provider).is_some_and(|c| c.kind == "email")
+    }
+
+    /// The provider of a pending email sign-in and whether the desktop app
+    /// started it (Go's EmailFlow); `raw` is the stored state, if any.
+    pub fn email_flow(&self, raw: Option<Vec<u8>>, now: i64) -> Result<(String, bool), String> {
+        let st = Self::load_state(raw, now)?;
+        if !self.is_email(&st.provider) {
+            return Err("state mismatch".into());
+        }
+        Ok((st.provider, st.desktop_port != 0))
+    }
+
+    /// Completes an email sign-in once the link was opened (Go's FinishEmail).
+    pub fn finish_email(
+        &self,
+        raw: Option<Vec<u8>>,
+        email: &str,
+        now: i64,
+    ) -> Result<SignInResult, String> {
+        let st = Self::load_state(raw, now)?;
+        if !self.is_email(&st.provider) {
+            return Err("state mismatch".into());
+        }
+        let email = email.trim().to_lowercase();
+        let local = email.split('@').next().unwrap_or("").to_string();
+        let cl = Claims {
+            subject: email.clone(),
+            email: email.clone(),
+            username: email,
+            name: local,
+            email_verified: true,
+            ..Default::default()
+        };
+        self.result(&st, cl, String::new())
+    }
+
     /// Finishes any provider's sign-in: namespaced subject, a name, and the
     /// email Requara needs (Go's result).
     pub fn result(
