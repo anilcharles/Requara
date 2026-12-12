@@ -2,9 +2,8 @@
 //! URLs parse, and how the scheme, authority, path and fragment come back out
 //! of url.String. The query is handled by the caller.
 
-/// A URL as Go's url.Parse splits it. The authority and path are kept as they
-/// were written when Go would keep them; a path or fragment with characters
-/// that must be escaped is escaped as url.String does.
+/// A URL as Go's url.Parse splits it. The path and fragment are written as
+/// url.String writes them: kept as written when valid, otherwise escaped.
 #[derive(Debug, Clone, PartialEq)]
 pub struct GoUrl {
     pub scheme: String,
@@ -22,8 +21,13 @@ fn is_unreserved(c: u8) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.' | b'~')
 }
 
-/// Go's shouldEscape for encodePath: sub-delims, ':', '@', '/' and unreserved bytes
-/// stay, the rest are escaped.
+/// Go's validEncoded: bytes that may stay as written in a path or fragment.
+fn valid_as_written(c: u8) -> bool {
+    is_unreserved(c) || b"!$&'()*+,;=:@[]%".contains(&c)
+}
+
+/// Go's shouldEscape for encodePath: sub-delims (but not !()*), ':', '@', '/' and
+/// unreserved bytes stay when escaping; the rest are escaped.
 fn path_keeps(c: u8) -> bool {
     is_unreserved(c)
         || matches!(
@@ -32,17 +36,18 @@ fn path_keeps(c: u8) -> bool {
         )
 }
 
-fn is_hex(c: u8) -> bool {
-    c.is_ascii_hexdigit()
+/// Go's shouldEscape for encodeFragment: the reserved set and !()* stay.
+fn fragment_keeps(c: u8) -> bool {
+    is_unreserved(c) || b"!$&'()*+,/:;=?@".contains(&c)
 }
 
-/// Go's unescape with an escape check: every % must be followed by two hex digits.
+/// Go's unescape check: every % must be followed by two hex digits.
 fn escapes_ok(s: &str) -> bool {
     let b = s.as_bytes();
     let mut i = 0;
     while i < b.len() {
         if b[i] == b'%' {
-            if i + 2 >= b.len() || !is_hex(b[i + 1]) || !is_hex(b[i + 2]) {
+            if i + 2 >= b.len() || !b[i + 1].is_ascii_hexdigit() || !b[i + 2].is_ascii_hexdigit() {
                 return false;
             }
             i += 3;
@@ -53,10 +58,17 @@ fn escapes_ok(s: &str) -> bool {
     true
 }
 
+/// Go's validUserinfo, plus its escape check.
+fn userinfo_ok(s: &str) -> bool {
+    escapes_ok(s)
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-._:~!$&'()*+,;=%@".contains(&c))
+}
+
 /// Go's parseHost: a bracketed IPv6 literal must close, every ASCII byte must be a
 /// host byte (Go's encodeHost set, or a valid escape), and the port must be digits.
-fn host_ok(authority_host: &str) -> bool {
-    let (host, port) = if let Some(rest) = authority_host.strip_prefix('[') {
+fn host_ok(host_part: &str) -> bool {
+    let (host, port) = if let Some(rest) = host_part.strip_prefix('[') {
         let Some(end) = rest.find(']') else {
             return false;
         };
@@ -68,9 +80,9 @@ fn host_ok(authority_host: &str) -> bool {
         };
         (&rest[..end], port)
     } else {
-        match authority_host.rsplit_once(':') {
+        match host_part.rsplit_once(':') {
             Some((h, p)) => (h, p),
-            None => (authority_host, ""),
+            None => (host_part, ""),
         }
     };
     if !port.bytes().all(|b| b.is_ascii_digit()) {
@@ -79,40 +91,21 @@ fn host_ok(authority_host: &str) -> bool {
     if !escapes_ok(host) {
         return false;
     }
-    host.bytes().all(|c| {
-        c >= 0x80
-            || is_unreserved(c)
-            || matches!(
-                c,
-                b'!' | b'$'
-                    | b'&'
-                    | b'\''
-                    | b'('
-                    | b')'
-                    | b'*'
-                    | b'+'
-                    | b','
-                    | b';'
-                    | b'='
-                    | b':'
-                    | b'['
-                    | b']'
-                    | b'<'
-                    | b'>'
-                    | b'"'
-                    | b'%'
-            )
-    })
+    // Brackets belong only to an IPv6 literal.
+    if !host_part.starts_with('[') && host.contains(['[', ']']) {
+        return false;
+    }
+    host.bytes()
+        .all(|c| c >= 0x80 || is_unreserved(c) || b"!$&'()*+,;=:[]<>\"%".contains(&c))
 }
 
-/// Go's EscapedPath, for a path as written: kept when every byte is already
-/// valid in a path, otherwise re-escaped from its decoded form.
+/// Go's EscapedPath: the path as written when every byte is valid there, otherwise
+/// the decoded path escaped.
 fn escaped_path(raw: &str) -> Option<String> {
     if !escapes_ok(raw) {
         return None;
     }
-    let valid = raw.bytes().all(|c| path_keeps(c) || c == b'%');
-    if valid {
+    if raw.bytes().all(|c| valid_as_written(c) || c == b'/') {
         return Some(raw.to_string());
     }
     let decoded = percent_encoding::percent_decode_str(raw).collect::<Vec<u8>>();
@@ -127,18 +120,44 @@ fn escaped_path(raw: &str) -> Option<String> {
     Some(out)
 }
 
+/// Go's EscapedFragment: the same rule as the path, with the fragment's set.
+fn escaped_fragment(raw: &str) -> Option<String> {
+    if !escapes_ok(raw) {
+        return None;
+    }
+    if raw
+        .bytes()
+        .all(|c| valid_as_written(c) || fragment_keeps(c))
+    {
+        return Some(raw.to_string());
+    }
+    let decoded = percent_encoding::percent_decode_str(raw).collect::<Vec<u8>>();
+    let mut out = String::new();
+    for c in decoded {
+        if fragment_keeps(c) {
+            out.push(c as char);
+        } else {
+            out.push_str(&format!("%{c:02X}"));
+        }
+    }
+    Some(out)
+}
+
 /// Parses like Go's url.Parse for the shapes an authorize URL can take. None is
 /// a URL Go refuses (or one with no scheme).
 pub fn parse_go_url(raw: &str) -> Option<GoUrl> {
+    // Go refuses any control byte (below 0x20, or 0x7f) anywhere in the URL.
+    if raw.bytes().any(|c| c < 0x20 || c == 0x7f) {
+        return None;
+    }
     let (before_fragment, fragment) = match raw.split_once('#') {
         Some((b, f)) => (b, Some(f)),
         None => (raw, None),
     };
-    if let Some(f) = fragment
-        && !escapes_ok(f)
-    {
-        return None;
-    }
+    let fragment = match fragment {
+        Some(f) => Some(escaped_fragment(f)?),
+        None => None,
+    };
     let (before_query, raw_query) = match before_fragment.split_once('?') {
         Some((b, q)) => (b, Some(q.to_string())),
         None => (before_fragment, None),
@@ -155,7 +174,15 @@ pub fn parse_go_url(raw: &str) -> Option<GoUrl> {
         Some(i) => (&rest[..i], &rest[i..]),
         None => (rest, ""),
     };
-    let host_part = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host_part = match authority.rsplit_once('@') {
+        Some((userinfo, h)) => {
+            if !userinfo_ok(userinfo) {
+                return None;
+            }
+            h
+        }
+        None => authority,
+    };
     if !host_ok(host_part) {
         return None;
     }
@@ -164,14 +191,11 @@ pub fn parse_go_url(raw: &str) -> Option<GoUrl> {
         return None;
     }
     let path = escaped_path(path)?;
-    if !escapes_ok(authority) {
-        return None;
-    }
     Some(GoUrl {
         scheme: scheme.to_lowercase(),
         authority: authority.to_string(),
         path,
         raw_query,
-        fragment: fragment.map(|f| f.to_string()),
+        fragment,
     })
 }
