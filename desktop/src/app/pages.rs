@@ -1674,6 +1674,38 @@ impl RequaraApp {
                         .into_any_element()
                 } else {
                     let mut rows: Vec<AnyElement> = vec![];
+                    // The column heads, as the web's table header (#912).
+                    rows.push(
+                        h_flex()
+                            .min_h(px(32.))
+                            .bg(t.muted)
+                            .border_b_1()
+                            .border_color(border)
+                            .text_xs()
+                            .text_color(muted)
+                            .font_weight(FontWeight::MEDIUM)
+                            .child(div().w(px(72.)).flex_none().px(px(12.)).child("Time"))
+                            .child(div().w(px(72.)).flex_none().px(px(12.)).child("Method"))
+                            .child(div().flex_1().min_w_0().px(px(12.)).child("URL"))
+                            .child(div().w(px(110.)).flex_none().px(px(12.)).child("Status"))
+                            .child(
+                                div()
+                                    .w(px(90.))
+                                    .flex_none()
+                                    .px(px(12.))
+                                    .text_right()
+                                    .child("Duration"),
+                            )
+                            .child(
+                                div()
+                                    .w(px(125.))
+                                    .flex_none()
+                                    .px(px(12.))
+                                    .text_right()
+                                    .child("Environment"),
+                            )
+                            .into_any_element(),
+                    );
                     let mut last = String::new();
                     for h in shown {
                         let day = time::day_label(&h.created_at);
@@ -1855,7 +1887,10 @@ impl RequaraApp {
             .child(
                 // One row at 1024 px as on the web: the search gives up width
                 // (320 down to 200) before the selects wrap.
+                // The row wraps to a second line when the window is too narrow, as the
+                // web's wrapping Space does at 960 px (#912).
                 h_flex()
+                    .flex_wrap()
                     .gap_2()
                     .child(
                         div()
