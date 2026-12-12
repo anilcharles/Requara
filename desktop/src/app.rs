@@ -5875,6 +5875,7 @@ impl Render for RequaraApp {
         self.after_transfer(window, cx);
         self.after_import(window, cx);
         self.update_focus(window, cx);
+        self.history_focus(window, cx);
         self.hold_for_return(cx);
         self.back_focus(window, cx);
         self.sign_in_focus_at_open(window, cx);

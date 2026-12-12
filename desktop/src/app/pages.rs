@@ -5,6 +5,7 @@ use super::*;
 use crate::api::{ApiList, Client, HistoryItem, Mock, MockCall, Variable, is_conflict};
 use crate::time;
 use crate::varpatch::{VarEdit, VariablesPatch, variables_patch};
+use gpui_kit::base::FocusTrapElement as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -101,6 +102,15 @@ pub(super) struct Pages {
     history_status: Option<String>,
     history_env: Option<String>,
     history_menu: Option<HistoryMenu>,
+    /// Each row's focus handle, by entry id: closing the panel returns the focus to the row.
+    history_rows: HashMap<String, FocusHandle>,
+    /// The row that opened the panel.
+    history_return: Option<FocusHandle>,
+    /// The panel's focus trap: Tab and Shift+Tab stay inside it while it is open.
+    history_panel: FocusHandle,
+    /// Move the focus into the panel, or back to its row, on the next frame.
+    history_focus_due: bool,
+    history_restore_due: bool,
 
     // Environments
     env_selected: Option<String>,
@@ -187,6 +197,11 @@ impl Pages {
             history_status: None,
             history_env: None,
             history_menu: None,
+            history_rows: HashMap::new(),
+            history_return: None,
+            history_panel: cx.focus_handle(),
+            history_focus_due: false,
+            history_restore_due: false,
             env_selected: None,
             env_vars: Load::Idle,
             env_rows: None,
@@ -222,6 +237,7 @@ impl Pages {
         self.import_api_busy = false;
         self.history = Load::Idle;
         self.history_open = None;
+        self.history_return = None;
         self.history_detail = Load::Idle;
         self.confirm_clear = false;
         self.env_selected = None;
@@ -1425,8 +1441,12 @@ impl RequaraApp {
         self.pages.history = Load::Ready(self.sent.entries.iter().map(|e| e.item()).collect());
     }
 
-    fn open_history(&mut self, h: &HistoryItem, cx: &mut Context<Self>) {
+    fn open_history(&mut self, h: &HistoryItem, row: FocusHandle, cx: &mut Context<Self>) {
         let id = h.id.clone();
+        if self.pages.history_open.is_none() {
+            self.pages.history_return = Some(row);
+        }
+        self.pages.history_focus_due = true;
         self.pages.history_open = Some((h.id.clone(), h.method.clone(), h.url.clone()));
         self.pages.history_detail = Load::Loading;
         self.pages.history_request = None;
@@ -1455,7 +1475,36 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Closes the panel and returns the focus to the row that opened it.
+    pub(super) fn close_history(&mut self, cx: &mut Context<Self>) {
+        self.pages.history_open = None;
+        self.pages.history_restore_due = true;
+        cx.notify();
+    }
+
+    /// Moves the focus into the History panel when it opens, and back to its row when it closes.
+    pub(super) fn history_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.pages.history_focus_due) && self.pages.history_open.is_some() {
+            window.focus(&self.pages.history_panel, cx);
+        }
+        if std::mem::take(&mut self.pages.history_restore_due)
+            && let Some(row) = self.pages.history_return.take()
+        {
+            window.focus(&row, cx);
+        }
+    }
+
     pub(super) fn render_history(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        // Every shown row gets a focus handle, so the panel can return the focus to it.
+        if let Some(items) = self.pages.history.ready() {
+            let ids: Vec<String> = items.iter().map(|h| h.id.clone()).collect();
+            for id in ids {
+                self.pages
+                    .history_rows
+                    .entry(id)
+                    .or_insert_with(|| cx.focus_handle().tab_stop(true));
+            }
+        }
         let method_select = self.history_select(HistoryMenu::Method, cx);
         let status_select = self.history_select(HistoryMenu::Status, cx);
         let env_select = self.history_select(HistoryMenu::Env, cx);
@@ -1568,109 +1617,118 @@ impl RequaraApp {
                             last = day;
                         }
                         let item = h.clone();
+                        let row_focus = p
+                            .history_rows
+                            .get(&h.id)
+                            .cloned()
+                            .unwrap_or_else(|| cx.focus_handle().tab_stop(true));
+                        let open_focus = row_focus.clone();
                         let open = p
                             .history_open
                             .as_ref()
                             .is_some_and(|(id, _, _)| *id == h.id);
                         rows.push(
-                            h_flex()
-                                .id(SharedString::from(format!("h-{}", h.id)))
-                                // The web's row is 32 px.
-                                .min_h(px(32.))
-                                // The web's table at 1024 px, measured in Firefox: six cells,
-                                // no gaps, each 12 px padding on both sides inside its width
-                                // (Time 72, Method 72, URL 239 of the 708 px table, Status 110,
-                                // Duration 90, Environment 125).
-                                .gap_0()
-                                .border_t_1()
-                                .border_color(border)
-                                .when(open, |d| d.bg(t.muted))
-                                .hover(|d| d.bg(t.muted))
-                                .child(
-                                    div()
-                                        .w(px(72.))
-                                        .flex_none()
-                                        .px(px(12.))
-                                        .text_sm()
-                                        .text_color(muted)
-                                        .child(time::clock(&h.created_at, false)),
-                                )
-                                // The method sits in its 72 px cell, with 12 px before the URL.
-                                .child(
-                                    div()
-                                        .w(px(72.))
-                                        .flex_none()
-                                        .px(px(12.))
-                                        .child(method_badge(&h.method, 0.)),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .font_family(MONO)
-                                        .text_sm()
-                                        .px(px(12.))
-                                        .child(h.url.clone()),
-                                )
-                                .child(div().w(px(110.)).flex_none().px(px(12.)).child(
-                                    if h.status > 0 {
-                                        status_tag(h.status, "").into_any_element()
-                                    } else {
-                                        // The error text shows on hover, as the web's tooltip does.
-                                        h_flex()
-                                            .id(SharedString::from(format!("h-err-{}", h.id)))
-                                            .gap(px(6.))
+                            focus_ring_inset(
+                                h_flex()
+                                    .id(SharedString::from(format!("h-{}", h.id)))
+                                    // The web's row is 32 px.
+                                    .min_h(px(32.))
+                                    // The web's table at 1024 px, measured in Firefox: six cells,
+                                    // no gaps, each 12 px padding on both sides inside its width
+                                    // (Time 72, Method 72, URL 239 of the 708 px table, Status 110,
+                                    // Duration 90, Environment 125).
+                                    .gap_0()
+                                    .border_t_1()
+                                    .border_color(border)
+                                    .when(open, |d| d.bg(t.muted))
+                                    .hover(|d| d.bg(t.muted))
+                                    .child(
+                                        div()
+                                            .w(px(72.))
+                                            .flex_none()
+                                            .px(px(12.))
                                             .text_sm()
-                                            .text_color(t.danger)
-                                            .child(
-                                                div()
-                                                    .flex_none()
-                                                    .size(px(7.))
-                                                    .rounded_full()
-                                                    .bg(t.danger),
-                                            )
-                                            .child("Failed")
-                                            .tooltip({
-                                                let tip = if h.error.is_empty() {
-                                                    "Failed".to_string()
-                                                } else {
-                                                    h.error.clone()
-                                                };
-                                                move |window, cx| {
-                                                    gpui_kit::component::tooltip::Tooltip::new(
-                                                        tip.clone(),
-                                                    )
-                                                    .build(window, cx)
-                                                }
-                                            })
-                                            .into_any_element()
-                                    },
-                                ))
-                                .child(
-                                    div()
-                                        .w(px(90.))
-                                        .flex_none()
-                                        .px(px(12.))
-                                        .text_right()
-                                        .text_sm()
-                                        .child(format!("{} ms", h.duration_ms)),
-                                )
-                                .child(
-                                    div()
-                                        .w(px(125.))
-                                        .flex_none()
-                                        .px(px(12.))
-                                        .text_right()
-                                        .text_sm()
-                                        .text_color(muted)
-                                        .truncate()
-                                        .child(h.env_name.clone()),
-                                )
-                                .on_click(
-                                    cx.listener(move |this, _, _, cx| this.open_history(&item, cx)),
-                                )
-                                .into_any_element(),
+                                            .text_color(muted)
+                                            .child(time::clock(&h.created_at, false)),
+                                    )
+                                    // The method sits in its 72 px cell, with 12 px before the URL.
+                                    .child(
+                                        div()
+                                            .w(px(72.))
+                                            .flex_none()
+                                            .px(px(12.))
+                                            .child(method_badge(&h.method, 0.)),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .font_family(MONO)
+                                            .text_sm()
+                                            .px(px(12.))
+                                            .child(h.url.clone()),
+                                    )
+                                    .child(div().w(px(110.)).flex_none().px(px(12.)).child(
+                                        if h.status > 0 {
+                                            status_tag(h.status, "").into_any_element()
+                                        } else {
+                                            // The error text shows on hover, as the web's tooltip does.
+                                            h_flex()
+                                                .id(SharedString::from(format!("h-err-{}", h.id)))
+                                                .gap(px(6.))
+                                                .text_sm()
+                                                .text_color(t.danger)
+                                                .child(
+                                                    div()
+                                                        .flex_none()
+                                                        .size(px(7.))
+                                                        .rounded_full()
+                                                        .bg(t.danger),
+                                                )
+                                                .child("Failed")
+                                                .tooltip({
+                                                    let tip = if h.error.is_empty() {
+                                                        "Failed".to_string()
+                                                    } else {
+                                                        h.error.clone()
+                                                    };
+                                                    move |window, cx| {
+                                                        gpui_kit::component::tooltip::Tooltip::new(
+                                                            tip.clone(),
+                                                        )
+                                                        .build(window, cx)
+                                                    }
+                                                })
+                                                .into_any_element()
+                                        },
+                                    ))
+                                    .child(
+                                        div()
+                                            .w(px(90.))
+                                            .flex_none()
+                                            .px(px(12.))
+                                            .text_right()
+                                            .text_sm()
+                                            .child(format!("{} ms", h.duration_ms)),
+                                    )
+                                    .child(
+                                        div()
+                                            .w(px(125.))
+                                            .flex_none()
+                                            .px(px(12.))
+                                            .text_right()
+                                            .text_sm()
+                                            .text_color(muted)
+                                            .truncate()
+                                            .child(h.env_name.clone()),
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.open_history(&item, open_focus.clone(), cx)
+                                    })),
+                                &row_focus,
+                            )
+                            .into_any_element(),
                         );
                     }
                     v_flex()
@@ -1728,6 +1786,7 @@ impl RequaraApp {
         // The response of the selected entry, in a panel on the right.
         let detail = p.history_open.as_ref().map(|(_, method, url)| {
             let request = p.history_request.clone();
+            let panel = p.history_panel.clone();
             v_flex()
                 .absolute()
                 .top_0()
@@ -1784,10 +1843,7 @@ impl RequaraApp {
                                 .ghost()
                                 .small()
                                 .label("✕")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.pages.history_open = None;
-                                    cx.notify();
-                                })),
+                                .on_click(cx.listener(|this, _, _, cx| this.close_history(cx))),
                         ),
                 )
                 .child(div().flex_1().min_h_0().px(px(20.)).pt(px(10.)).child(
@@ -1798,6 +1854,7 @@ impl RequaraApp {
                         cx,
                     ),
                 ))
+                .focus_trap("history-detail", &panel)
         });
 
         div()
