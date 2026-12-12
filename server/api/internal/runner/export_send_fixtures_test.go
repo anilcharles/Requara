@@ -2,7 +2,6 @@ package runner
 
 import (
 	"bytes"
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"io"
@@ -70,9 +69,7 @@ func fxServer() *httptest.Server {
 			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 				w.Header().Set("Content-Encoding", "gzip")
 				w.Header().Set("Content-Type", "text/plain")
-				zw := gzip.NewWriter(w)
-				_, _ = zw.Write([]byte("zipped body"))
-				_ = zw.Close()
+				_, _ = w.Write([]byte{31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 171, 202, 44, 40, 72, 77, 81, 72, 202, 79, 169, 4, 0, 192, 19, 205, 119, 11, 0, 0, 0})
 				return
 			}
 			text(200, "text/plain", "zipped body")
@@ -124,6 +121,8 @@ var fxSendCases = []fxSendCase{
 	{Name: "a binary body that is not base64", Spec: json.RawMessage(`{"method":"PUT","url":"http://HOSTPORT/echo","bodyMode":"binary","bodyFile":{"name":"a.txt","data":"%%%"}}`)},
 	{Name: "a gzip answer is decoded", Spec: json.RawMessage(`{"method":"GET","url":"http://HOSTPORT/gzip"}`)},
 	{Name: "Accept-Encoding set by the user is kept", Spec: json.RawMessage(`{"method":"GET","url":"http://HOSTPORT/echo","headers":[{"key":"Accept-Encoding","value":"identity","enabled":true}]}`)},
+	{Name: "a user Accept-Encoding gzip is not decoded", Spec: json.RawMessage(`{"method":"GET","url":"http://HOSTPORT/gzip","headers":[{"key":"Accept-Encoding","value":"gzip","enabled":true}]}`)},
+	{Name: "a HEAD request asks for no gzip", Spec: json.RawMessage(`{"method":"HEAD","url":"http://HOSTPORT/gzip"}`)},
 	{Name: "dot segments stay in the path", KnownDifference: "the Rust HTTP client (url crate) resolves ./ and ../ before sending; tracked on #784", Spec: json.RawMessage(`{"method":"GET","url":"http://HOSTPORT/a/./b/../echo?x=1"}`)},
 	{Name: "a refused connection", Spec: json.RawMessage(`{"method":"GET","url":"http://127.0.0.1:1/x"}`)},
 	{Name: "the guard blocks a private address", Spec: json.RawMessage(`{"method":"GET","url":"http://HOSTPORT/echo"}`), Private: true},

@@ -1257,6 +1257,102 @@
     "collectionChanges": {}
   },
   {
+    "name": "a user Accept-Encoding gzip is not decoded",
+    "spec": {
+      "method": "GET",
+      "url": "http://HOSTPORT/gzip",
+      "headers": [
+        {
+          "key": "Accept-Encoding",
+          "value": "gzip",
+          "enabled": true
+        }
+      ]
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "\u001f�\b\u0000\u0000\u0000\u0000\u0000\u0002���,(HMQH�O�\u0004\u0000�\u0013�w\u000b\u0000\u0000\u0000",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-encoding",
+          "value": "gzip"
+        },
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "31"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "text/plain"
+        }
+      ],
+      "logs": [],
+      "method": "GET",
+      "requestBody": "",
+      "requestHeaders": [
+        {
+          "enabled": true,
+          "key": "Accept-Encoding",
+          "value": "gzip"
+        }
+      ],
+      "sizeBytes": 31,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/gzip"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
+    "name": "a HEAD request asks for no gzip",
+    "spec": {
+      "method": "HEAD",
+      "url": "http://HOSTPORT/gzip"
+    },
+    "vars": null,
+    "secrets": null,
+    "private": false,
+    "result": {
+      "body": "",
+      "durationMs": 0,
+      "headers": [
+        {
+          "enabled": true,
+          "key": "content-length",
+          "value": "11"
+        },
+        {
+          "enabled": true,
+          "key": "content-type",
+          "value": "text/plain"
+        }
+      ],
+      "logs": [],
+      "method": "HEAD",
+      "requestBody": "",
+      "requestHeaders": [],
+      "sizeBytes": 0,
+      "status": 200,
+      "statusText": "OK",
+      "tests": [],
+      "truncated": false,
+      "url": "http://HOSTPORT/gzip"
+    },
+    "envChanges": {},
+    "globalChanges": {},
+    "collectionChanges": {}
+  },
+  {
     "name": "dot segments stay in the path",
     "spec": {
       "method": "GET",

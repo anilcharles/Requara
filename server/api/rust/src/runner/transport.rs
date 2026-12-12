@@ -44,7 +44,16 @@ pub struct NetOpts {
     pub no_redirect: bool,
     /// Records when the DNS lookup ran, for the timeline.
     pub lookup: Option<LookupTimer>,
+    /// The operator's proxy, chosen per request (and per redirect hop) as Go's
+    /// Proxy func is; used when proxy is None.
+    pub proxy_fn: Option<ProxyFn>,
+    /// Go sends Accept-Encoding: gzip, and decodes, only when the request has no
+    /// Accept-Encoding or Range header and is not a HEAD; otherwise this is on.
+    pub no_gzip: bool,
 }
+
+/// Picks the proxy for a URL; None sends direct.
+pub type ProxyFn = Arc<dyn Fn(&Url) -> Option<Url> + Send + Sync>;
 
 /// Builds the client for one send. Keep-alive is off, as in Go (every send
 /// measures a fresh connection).
@@ -53,6 +62,7 @@ pub fn build_client(o: NetOpts) -> Result<reqwest::Client, BoxErr> {
         .danger_accept_invalid_certs(!o.verify)
         .connect_timeout(CONNECT_TIMEOUT)
         .pool_max_idle_per_host(0)
+        .gzip(!o.no_gzip)
         .redirect(if o.no_redirect {
             Policy::none()
         } else {
@@ -65,7 +75,10 @@ pub fn build_client(o: NetOpts) -> Result<reqwest::Client, BoxErr> {
             }
             b.proxy(reqwest::Proxy::all(u.as_str())?)
         }
-        None => b.no_proxy(),
+        None => match o.proxy_fn.clone() {
+            Some(f) => b.proxy(reqwest::Proxy::custom(move |u| f(u))),
+            None => b.no_proxy(),
+        },
     };
     if let Some(id) = o.identity {
         b = b.identity(id);
@@ -101,16 +114,19 @@ pub struct Guarded {
     client: reqwest::Client,
     allow_private: bool,
     proxied: bool,
+    proxy_fn: Option<ProxyFn>,
 }
 
 impl Guarded {
     pub fn new(o: NetOpts) -> Result<Self, BoxErr> {
         let allow_private = o.allow_private;
         let proxied = o.proxy.is_some();
+        let proxy_fn = o.proxy_fn.clone();
         Ok(Self {
             client: build_client(o)?,
             allow_private,
             proxied,
+            proxy_fn,
         })
     }
 
@@ -128,7 +144,8 @@ impl Guarded {
             return Ok(());
         };
         check_literal_host(host)?;
-        if self.proxied {
+        let via_fn = self.proxy_fn.as_ref().is_some_and(|f| f(url).is_some());
+        if self.proxied || via_fn {
             check_proxied_host(host).await?;
         }
         Ok(())

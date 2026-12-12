@@ -79,11 +79,22 @@ pub fn no_proxy_matches(list: &str, host: &str, port: Option<u16>) -> bool {
             continue;
         }
         // An optional :port (not part of a bare IPv6 address).
-        let (name, eport) = match e.rsplit_once(':') {
-            Some((n, p)) if !e.ends_with(']') && !n.contains(':') => {
-                (n.to_string(), p.parse::<u16>().ok())
+        let (name, eport) = match e.rsplit_once(']') {
+            Some((n, rest)) if e.starts_with('[') => (
+                format!("{n}]"),
+                rest.strip_prefix(':').and_then(|p| p.parse::<u16>().ok()),
+            ),
+            _ => (String::new(), None),
+        };
+        let (name, eport) = if !name.is_empty() {
+            (name, eport)
+        } else {
+            match e.rsplit_once(':') {
+                Some((n, p)) if !e.ends_with(']') && !n.contains(':') => {
+                    (n.to_string(), p.parse::<u16>().ok())
+                }
+                _ => (e.clone(), None),
             }
-            _ => (e.clone(), None),
         };
         if let (Some(ep), Some(p)) = (eport, port)
             && ep != p
@@ -416,17 +427,25 @@ impl Runner {
 
     /// For Requara's own calls (OAuth token, scripts' sub-requests): the operator's
     /// proxy, no client certificate.
-    async fn own_client(&self, verify: bool, target: Option<&Url>) -> Result<Guarded, String> {
+    async fn own_client(&self, verify: bool) -> Result<Guarded, String> {
         let mut o = NetOpts {
             verify,
             allow_private: self.allow_private_network,
             ..Default::default()
         };
-        if let Some(p) = self.operator_proxy_for(target) {
-            o.proxy = Some(p);
-            o.trusted = self.operator_ips().await;
-        }
+        self.operator_proxy(&mut o).await;
         Guarded::new(o).map_err(|e| e.to_string())
+    }
+
+    /// Sets the operator's proxy on o: chosen for every request and redirect hop, and
+    /// its addresses trusted by the guard (Go: r.Proxy and operatorProxyIPs).
+    async fn operator_proxy(&self, o: &mut NetOpts) {
+        if self.proxy.is_none() && self.https_proxy.is_none() {
+            return;
+        }
+        let runner = self.clone();
+        o.proxy_fn = Some(Arc::new(move |u: &Url| runner.operator_proxy_for(Some(u))));
+        o.trusted = self.operator_ips().await;
     }
 
     /// The operator's proxy for a target, as Go's ProxyFromEnvironment picks it: by
@@ -451,13 +470,14 @@ impl Runner {
         s: &Settings,
         vars: &Vars,
         lookup: LookupTimer,
-        target: Option<&Url>,
+        plain_encoding: bool,
     ) -> Result<Guarded, String> {
         let mut o = NetOpts {
             verify: s.verify(),
             allow_private: self.allow_private_network,
             no_redirect: !s.follow(),
             lookup: Some(lookup),
+            no_gzip: plain_encoding,
             ..Default::default()
         };
         let p = substitute(&s.proxy, vars);
@@ -472,9 +492,8 @@ impl Runner {
                 return Err(bad.into());
             }
             o.proxy = Some(pu);
-        } else if let Some(p) = self.operator_proxy_for(target) {
-            o.proxy = Some(p);
-            o.trusted = self.operator_ips().await;
+        } else {
+            self.operator_proxy(&mut o).await;
         }
         let cert = substitute(&s.client_cert, vars);
         let key = substitute(&s.client_key, vars);
@@ -522,9 +541,8 @@ impl Runner {
         let handle = tokio::runtime::Handle::current();
         let runner = self.clone();
         Box::new(move |sr: SubRequest| {
-            let target = Url::parse(&sr.url).ok();
             handle.block_on(async {
-                match runner.own_client(true, target.as_ref()).await {
+                match runner.own_client(true).await {
                     Err(e) => SubResponse {
                         error: e,
                         ..Default::default()
@@ -796,8 +814,7 @@ impl Runner {
                 }
             }
             "oauth2" => {
-                let token_url = Url::parse(&substitute(&a.token_url, vars)).ok();
-                let client = match self.own_client(true, token_url.as_ref()).await {
+                let client = match self.own_client(true).await {
                     Ok(g) => g,
                     Err(e) => {
                         res.error = e;
@@ -972,14 +989,13 @@ impl Runner {
             headers: &req.headers,
             body: &raw_body,
         };
+        // Go decodes gzip only when it asked for it itself.
+        let plain_encoding = method_name == "HEAD"
+            || header_lookup(&req.headers, "Accept-Encoding").is_some_and(|v| !v.is_empty())
+            || header_lookup(&req.headers, "Range").is_some_and(|v| !v.is_empty());
         let lookup: LookupTimer = Arc::new(Mutex::new(None));
         let guarded = match self
-            .request_client(
-                &s.settings,
-                vars,
-                lookup.clone(),
-                Url::parse(&req.url).ok().as_ref(),
-            )
+            .request_client(&s.settings, vars, lookup.clone(), plain_encoding)
             .await
         {
             Ok(g) => g,
@@ -1691,6 +1707,16 @@ mod tests {
         assert!(!no_proxy_matches(list, "11.2.3.4", None));
         assert!(no_proxy_matches(list, "192.168.1.5", None));
         assert!(no_proxy_matches(list, "baz.org", Some(8080)));
+        assert!(no_proxy_matches(
+            "[2001:db8::1]:8080",
+            "2001:db8::1",
+            Some(8080)
+        ));
+        assert!(!no_proxy_matches(
+            "[2001:db8::1]:8080",
+            "2001:db8::1",
+            Some(80)
+        ));
         assert!(!no_proxy_matches(list, "baz.org", Some(80)));
         assert!(no_proxy_matches("*", "anything.test", None));
         assert!(no_proxy_matches("", "localhost", None));
