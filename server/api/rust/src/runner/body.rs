@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::gourl::{GoUrl, parse_go_url};
 use super::helpers::substitute;
@@ -55,16 +55,35 @@ pub struct FormField {
     pub enabled: bool,
 }
 
-/// Go's Cookie: one stored cookie.
-#[derive(Debug, Clone, PartialEq)]
+/// Go's Cookie: one stored cookie, with Go's JSON names and omitted fields.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Cookie {
     pub domain: String,
     pub path: String,
     pub name: String,
     pub value: String,
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "ser_time")]
     pub expires: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "is_false")]
     pub secure: bool,
+    #[serde(rename = "httpOnly", skip_serializing_if = "is_false")]
     pub http_only: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// RFC 3339 with the fraction trimmed of trailing zeros, as Go writes a time.
+fn ser_time<S: serde::Serializer>(t: &Option<DateTime<Utc>>, s: S) -> Result<S::Ok, S::Error> {
+    let t = t.expect("skipped when None");
+    let mut out = t.format("%Y-%m-%dT%H:%M:%S").to_string();
+    let nanos = t.timestamp_subsec_nanos();
+    if nanos != 0 {
+        out.push_str(format!(".{nanos:09}").trim_end_matches('0'));
+    }
+    out.push('Z');
+    s.serialize_str(&out)
 }
 
 /// Go's quoteEscaper: \\ and \" inside a quoted form name or file name.

@@ -11,6 +11,7 @@ pub mod gourl;
 pub mod guard;
 pub mod helpers;
 pub mod json_tree;
+pub mod pipeline;
 pub mod query;
 pub mod redact;
 pub mod scheme;
