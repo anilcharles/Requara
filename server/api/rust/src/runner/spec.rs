@@ -2,17 +2,18 @@
 //! and Spec (internal/runner/runner.go), read from the same JSON. Field names
 //! are Go's json tags. Settings' defaults follow Go: a setting left out is on.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::body::FormField;
 use crate::sandbox::types::{Info, Scopes};
 
 /// One header, query parameter or form row (Go's KV).
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct KV {
     pub key: String,
     pub value: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub description: String,
     pub enabled: bool,
 }
