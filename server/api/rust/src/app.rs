@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use axum::{
     Router,
     extract::Request,
-    http::{HeaderValue, StatusCode, header},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
     routing::{MethodFilter, MethodRouter, on},
 };
@@ -29,15 +29,22 @@ pub fn router_with(static_dir: Option<PathBuf>) -> Router {
         Some(dir) => router.fallback(move |req: Request| {
             let dir = dir.clone();
             async move {
-                // The route list decides: an API path is never the app shell.
-                if is_route_path(req.uri().path()) {
+                // The route list decides: a path of a route is never the app shell.
+                if let Some(allowed) = method_mismatch(req.method().as_str(), req.uri().path()) {
+                    method_not_allowed(allowed)
+                } else if is_route_path(req.uri().path()) {
                     not_found().await
                 } else {
                     static_files::serve(&dir, req).await
                 }
             }
         }),
-        None => router.fallback(not_found),
+        None => router.fallback(|req: Request| async move {
+            match method_mismatch(req.method().as_str(), req.uri().path()) {
+                Some(allowed) => method_not_allowed(allowed),
+                None => not_found().await,
+            }
+        }),
     };
     router
         // Recoverer: a panic in a handler is a 500, not a dropped connection.
@@ -54,11 +61,18 @@ fn get_only(route: MethodRouter) -> MethodRouter {
 
 /// chi's methodNotAllowedHandler: 405, an Allow header, no body.
 async fn method_not_allowed_get() -> Response {
-    (
-        StatusCode::METHOD_NOT_ALLOWED,
-        [(header::ALLOW, HeaderValue::from_static("GET"))],
-    )
-        .into_response()
+    method_not_allowed(&["GET".to_string()])
+}
+
+/// The 405 chi sends for a path that has a route, with one Allow header per method.
+fn method_not_allowed(allowed: &[String]) -> Response {
+    let mut h = HeaderMap::new();
+    for m in allowed {
+        if let Ok(v) = HeaderValue::from_str(m) {
+            h.append(header::ALLOW, v);
+        }
+    }
+    (StatusCode::METHOD_NOT_ALLOWED, h).into_response()
 }
 
 const TEXT: HeaderValue = HeaderValue::from_static("text/plain; charset=utf-8");
@@ -67,26 +81,69 @@ async fn healthz() -> Response {
     ([(header::CONTENT_TYPE, TEXT)], "ok").into_response()
 }
 
-/// The route patterns of the Go router (parity/routes.json), split into segments.
-static ROUTE_PATTERNS: LazyLock<Vec<Vec<String>>> = LazyLock::new(|| {
+/// A route pattern of the Go router: its segments and the methods registered on it.
+struct Pattern {
+    segs: Vec<String>,
+    methods: Vec<String>,
+}
+
+/// The route patterns of the Go router (parity/routes.json), split into segments,
+/// with the methods each pattern has (sorted).
+static ROUTE_PATTERNS: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
     #[derive(serde::Deserialize)]
     struct Route {
+        method: String,
         path: String,
     }
     let routes: Vec<Route> = serde_json::from_str(include_str!("../parity/routes.json"))
         .expect("parity/routes.json is a list of routes");
-    routes
+    let mut by_path: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
+        Default::default();
+    for r in routes {
+        by_path.entry(r.path).or_default().insert(r.method);
+    }
+    by_path
         .into_iter()
-        .map(|r| r.path.split('/').map(str::to_string).collect())
+        .map(|(path, methods)| Pattern {
+            segs: path.split('/').map(str::to_string).collect(),
+            methods: methods.into_iter().collect(),
+        })
         .collect()
 });
 
 /// Whether a path is one the Go router has a route for, whatever the method.
 fn is_route_path(path: &str) -> bool {
+    matching_pattern(path).is_some()
+}
+
+/// The pattern chi picks for a path, when the path matches one: static segments
+/// rank before {params}, and a trailing * ranks last.
+fn matching_pattern(path: &str) -> Option<&'static Pattern> {
     let segs: Vec<&str> = path.split('/').collect();
     ROUTE_PATTERNS
         .iter()
-        .any(|pattern| matches_pattern(pattern, &segs))
+        .filter(|p| matches_pattern(&p.segs, &segs))
+        .min_by_key(|p| {
+            p.segs
+                .iter()
+                .map(|s| {
+                    if s == "*" {
+                        2
+                    } else if s.starts_with('{') && s.ends_with('}') {
+                        1
+                    } else {
+                        0
+                    }
+                })
+                .collect::<Vec<u8>>()
+        })
+}
+
+/// The methods of the route a path matches, when the request's method is not one of them:
+/// chi answers that with a 405 and an Allow header.
+fn method_mismatch(method: &str, path: &str) -> Option<&'static [String]> {
+    let pattern = matching_pattern(path)?;
+    (!pattern.methods.iter().any(|m| m == method)).then_some(pattern.methods.as_slice())
 }
 
 /// chi's matching for one pattern: a fixed segment, a {param} (not empty), or a
@@ -207,6 +264,53 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(resp.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_wrong_method_on_a_route_is_the_chi_405_with_allow() {
+        let resp = send("POST", "/api/version").await;
+        assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(resp.headers()[header::ALLOW], "GET");
+        assert!(resp.headers().get(header::CONTENT_TYPE).is_none());
+        let body = axum::body::to_bytes(resp.into_body(), 1024).await.unwrap();
+        assert!(body.is_empty());
+
+        let resp = send("HEAD", "/api/version").await;
+        assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+
+        // Every method the route has is listed, one Allow header each.
+        let resp = send("POST", "/api/requests/parity-sample").await;
+        assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+        let allow: Vec<_> = resp
+            .headers()
+            .get_all(header::ALLOW)
+            .iter()
+            .map(|v| v.to_str().unwrap().to_string())
+            .collect();
+        assert!(allow.contains(&"GET".to_string()), "{allow:?}");
+        assert!(!allow.contains(&"POST".to_string()), "{allow:?}");
+    }
+
+    #[tokio::test]
+    async fn a_wrong_method_on_a_route_is_405_with_the_web_ui_too() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("index.html"), b"app").unwrap();
+        let app = || router_with(Some(dir.path().to_path_buf()));
+        let req = |m: &str, p: &str| {
+            Request::builder()
+                .method(m)
+                .uri(p)
+                .body(axum::body::Body::empty())
+                .unwrap()
+        };
+        let resp = app().oneshot(req("POST", "/api/version")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::METHOD_NOT_ALLOWED);
+        assert_eq!(resp.headers()[header::ALLOW], "GET");
+        // A path no route has is not the 405: POST never reaches the app shell.
+        let resp = app().oneshot(req("POST", "/apis")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+        let resp = app().oneshot(req("POST", "/api/nope")).await.unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]
