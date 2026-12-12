@@ -19,4 +19,5 @@ pub mod river;
 pub mod runner;
 pub mod sandbox;
 pub mod spec;
+pub mod static_files;
 pub mod storage;
