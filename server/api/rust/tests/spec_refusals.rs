@@ -1,11 +1,12 @@
 //! The Rust parser refuses each document in fixtures/spec/refused with the text
 //! Go's Parse gives (written by internal/spec/refusals_export_test.go, -update).
-//! Rows listed in KNOWN_GAPS differ in wording only (the YAML and loader texts
-//! come from different libraries) and are checked for refusal alone.
+//! Rows listed in KNOWN_GAPS differ in wording only (the YAML parser's texts for
+//! a document that is not YAML come from a different library) and are checked for
+//! refusal alone.
 
 use std::path::PathBuf;
 
-const KNOWN_GAPS: [&str; 4] = ["c_bad_ref", "d_version", "e_bad_yaml", "f_no_version"];
+const KNOWN_GAPS: [&str; 1] = ["e_bad_yaml"];
 
 #[test]
 fn refused_documents_fail_with_go_text() {

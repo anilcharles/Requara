@@ -22,9 +22,17 @@ pub fn parse(data: &[u8]) -> Result<Spec, String> {
     if !probe.contains_key("openapi") {
         return Err("missing \"openapi\" or \"swagger\" version field".into());
     }
+    if let Some(err) = probe
+        .get("openapi")
+        .filter(|v| v.is_number())
+        .and_then(|_| openapi_number_error(text))
+    {
+        return Err(err);
+    }
     let spec = Spec::new(Value::Object(probe));
-    // The loader's own refusal (external references) is reported as it is, without the prefix.
+    // The loader's own refusals (external and unresolvable references) are reported as they are, without the prefix.
     check_external_refs(spec.root())?;
+    check_refs(spec.root(), spec.root())?;
     validate(&spec).map_err(|e| format!("invalid OpenAPI: {e}"))?;
     Ok(spec)
 }
@@ -78,7 +86,7 @@ pub(crate) fn validate(spec: &Spec) -> Result<(), String> {
             }
         }
     }
-    check_refs(spec, root)
+    check_refs(root, root)
 }
 
 /// The operations, in the order kin-openapi checks them (sorted, upper case).
@@ -144,20 +152,74 @@ fn check_external_refs(v: &Value) -> Result<(), String> {
     }
 }
 
-fn check_refs(spec: &Spec, v: &Value) -> Result<(), String> {
+/// Go's YAML decode refuses a numeric openapi field, naming its tag and line. The
+/// line is found from the text; None (the gap stays) when the line can't be read.
+fn openapi_number_error(text: &str) -> Option<String> {
+    let (idx, value) = text.lines().enumerate().find_map(|(i, l)| {
+        let rest = l.strip_prefix("openapi")?.trim_start();
+        Some((i, rest.strip_prefix(':')?.trim()))
+    })?;
+    let tag = if value.parse::<i64>().is_ok() {
+        "int"
+    } else if value.parse::<f64>().is_ok() {
+        "float"
+    } else {
+        return None;
+    };
+    Some(format!(
+        "failed to unmarshal data: yaml error: yaml: construct errors: line {}: cannot unmarshal !!{tag} into string field \"openapi\"",
+        idx + 1
+    ))
+}
+
+/// The error kin-openapi gives for a $ref that does not resolve: the first missing
+/// segment of the fragment. A missing components object is named alone; a missing
+/// section under components is an empty map, so the key after it is named.
+fn ref_error(r: &str, root: &Value) -> Option<String> {
+    let ptr = r.strip_prefix("#/")?;
+    let segs: Vec<String> = ptr
+        .split('/')
+        .map(|s| s.replace("~1", "/").replace("~0", "~"))
+        .collect();
+    let empty = Value::Object(Map::new());
+    let mut cur = root;
+    for (i, seg) in segs.iter().enumerate() {
+        if i == 1 && segs[0] == "components" && cur.get(seg).is_none() {
+            cur = &empty;
+            continue;
+        }
+        let next = match cur {
+            Value::Array(a) => seg.parse::<usize>().ok().and_then(|n| a.get(n)),
+            _ => cur.get(seg),
+        };
+        match next {
+            Some(n) => cur = n,
+            None if i == 0 => {
+                return Some(format!(
+                    "failed to resolve {seg:?} in fragment in URI: {r:?}"
+                ));
+            }
+            None => {
+                return Some(format!(
+                    "failed to resolve {seg:?} in fragment in URI: {r:?}: map key {seg:?} not found"
+                ));
+            }
+        }
+    }
+    None
+}
+
+fn check_refs(v: &Value, root: &Value) -> Result<(), String> {
     match v {
         Value::Object(m) => {
-            if let Some(r) = m.get("$ref").and_then(Value::as_str) {
-                let Some(ptr) = r.strip_prefix("#/") else {
-                    return Err(format!("encountered disallowed external reference: {r:?}"));
-                };
-                if spec.root().pointer(&format!("/{ptr}")).is_none() {
-                    return Err(format!("reference {r:?} does not resolve"));
-                }
+            if let Some(r) = m.get("$ref").and_then(Value::as_str)
+                && let Some(err) = ref_error(r, root)
+            {
+                return Err(err);
             }
-            m.values().try_for_each(|x| check_refs(spec, x))
+            m.values().try_for_each(|x| check_refs(x, root))
         }
-        Value::Array(a) => a.iter().try_for_each(|x| check_refs(spec, x)),
+        Value::Array(a) => a.iter().try_for_each(|x| check_refs(x, root)),
         _ => Ok(()),
     }
 }
