@@ -44,6 +44,39 @@ pub fn go_json_string(s: &str) -> String {
     out
 }
 
+/// Go's writeJSON: the value as Go's encoder writes it (HTML-escaped, newline at
+/// the end) with the status and application/json.
+pub fn write_json<T: serde::Serialize>(status: StatusCode, v: &T) -> Response {
+    let body = match serde_json::to_string(v) {
+        Ok(s) => go_escape(&s) + "\n",
+        Err(e) => return server_error(&e),
+    };
+    (
+        status,
+        [(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json"),
+        )],
+        body,
+    )
+        .into_response()
+}
+
+/// Escapes what Go's encoder escapes outside of strings' own escapes. These
+/// characters only occur inside JSON strings, so a plain replace is exact.
+fn go_escape(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    for c in json.chars() {
+        match c {
+            '<' | '>' | '&' | '\u{2028}' | '\u{2029}' => {
+                out.push_str(&format!("\\u{:04x}", c as u32))
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// The answer for an unexpected failure. The cause goes to the log only.
 pub fn server_error(err: &dyn std::fmt::Display) -> Response {
     tracing::error!(error = %err, "request failed");

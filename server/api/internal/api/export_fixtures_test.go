@@ -101,7 +101,11 @@ func TestExportHTTPFixtures(t *testing.T) {
 	writeHTTPFixture(t, "http_error.json", errs)
 
 	type bodyCase struct {
-		Body   string `json:"body"`
+		Body   string `json:"body,omitempty"`
+		Prefix string `json:"prefix,omitempty"`
+		Fill   string `json:"fill,omitempty"`
+		Repeat int    `json:"repeat,omitempty"`
+		Suffix string `json:"suffix,omitempty"`
 		Max    int64  `json:"max"`
 		Status int    `json:"status"`
 		Msg    string `json:"msg"`
@@ -112,16 +116,39 @@ func TestExportHTTPFixtures(t *testing.T) {
 		max  int64
 	}{
 		{`{"a":1}`, maxJSONBody}, {"", maxJSONBody}, {"  \n", maxJSONBody}, {`{"a":`, maxJSONBody}, {`{"a":1} garbage`, maxJSONBody},
-		{`not json`, maxJSONBody}, {`{"a":"b"`, maxJSONBody}, {`[1,2]`, maxJSONBody}, {`{"a":1}`, 1}, {`{"a":"` + strings.Repeat("x", 3<<20) + `"}`, 2 << 20},
+		{`not json`, maxJSONBody}, {`{"a":"b"`, maxJSONBody}, {`[1,2]`, maxJSONBody}, {`{"a":1}`, 1}, {"", 2 << 20},
 		{`{"a":1}`, 3 << 20},
 	} {
+		bc := bodyCase{Body: c.body, Max: c.max}
+		if c.max == 2<<20 {
+			// Over the limit: built from parts so the fixture stays small.
+			bc = bodyCase{Prefix: `{"a":"`, Fill: "x", Repeat: 3 << 20, Suffix: `"}`, Max: c.max}
+			c.body = bc.Prefix + strings.Repeat(bc.Fill, bc.Repeat) + bc.Suffix
+		}
 		var v map[string]any
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("POST", "/", io.NopCloser(strings.NewReader(c.body)))
-		status, msg := decodeBody(w, r, &v, c.max)
-		bodies = append(bodies, bodyCase{c.body, c.max, status, msg})
+		bc.Status, bc.Msg = decodeBody(w, r, &v, c.max)
+		bodies = append(bodies, bc)
 	}
 	writeHTTPFixture(t, "decode_body.json", bodies)
+
+	// writeJSON.
+	type jsonCase struct {
+		Value  any    `json:"value"`
+		Status int    `json:"status"`
+		Body   string `json:"body"`
+	}
+	var jsons []jsonCase
+	for _, v := range []any{
+		map[string]any{"url": "https://x.test/?a=1&b=<2>", "n": 1, "ok": true, "list": []any{"a", nil}},
+		map[string]any{"s": "line\nbreak \xe2\x80\xa8 \x01 é"}, []any{}, map[string]any{}, "plain", nil,
+	} {
+		w := httptest.NewRecorder()
+		writeJSON(w, 201, v)
+		jsons = append(jsons, jsonCase{v, w.Code, w.Body.String()})
+	}
+	writeHTTPFixture(t, "write_json.json", jsons)
 
 	// sessionOnly and requireEdit.
 	type guardCase struct {

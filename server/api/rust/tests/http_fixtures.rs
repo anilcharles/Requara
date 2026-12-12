@@ -14,7 +14,7 @@ use axum::body::to_bytes;
 use axum::http::{Method, StatusCode};
 use requara_server::http::{
     body::decode_json,
-    errors::http_error,
+    errors::{http_error, write_json},
     guards::{require_edit, session_only},
     identify::{Principal, key_allows},
     mcp::mcp_action,
@@ -76,7 +76,16 @@ async fn http_error_is_byte_for_byte_go() {
 
 #[derive(Deserialize)]
 struct BodyCase {
+    #[serde(default)]
     body: String,
+    #[serde(default)]
+    prefix: String,
+    #[serde(default)]
+    fill: String,
+    #[serde(default)]
+    repeat: usize,
+    #[serde(default)]
+    suffix: String,
     max: usize,
     status: u16,
     msg: String,
@@ -86,21 +95,49 @@ struct BodyCase {
 fn decode_body_matches_go() {
     let cases: Vec<BodyCase> = load("decode_body.json");
     for c in cases {
+        let input = if c.repeat > 0 {
+            format!("{}{}{}", c.prefix, c.fill.repeat(c.repeat), c.suffix)
+        } else {
+            c.body.clone()
+        };
         let r: Result<std::collections::HashMap<String, serde_json::Value>, _> =
-            decode_json(c.body.as_bytes(), c.max);
+            decode_json(input.as_bytes(), c.max);
         match r {
             Ok(_) => assert_eq!(c.status, 0, "{:?}", c.body),
             Err((s, m)) => {
                 assert_eq!(s.as_u16(), c.status, "{:?}", c.body);
                 // The decoder's own wording (a bad character, a wrong type) is Go's
                 // encoding/json text and cannot be the same; the fixed texts are exact.
-                if m.starts_with("Invalid JSON: ") && !m.contains("body") {
-                    assert!(c.msg.starts_with("Invalid JSON: "), "{:?}", c.body);
-                } else {
+                let fixed = c.msg.starts_with("The request is too large")
+                    || c.msg == "Invalid JSON: the body is empty"
+                    || c.msg == "Invalid JSON: the body ends before the JSON does";
+                if fixed {
                     assert_eq!(m, c.msg, "{:?}", c.body);
+                } else {
+                    assert!(m.starts_with("Invalid JSON: "), "{:?}", c.body);
+                    assert!(c.msg.starts_with("Invalid JSON: "), "{:?}", c.body);
                 }
             }
         }
+    }
+}
+
+#[derive(Deserialize)]
+struct JsonCase {
+    value: serde_json::Value,
+    status: u16,
+    body: String,
+}
+
+#[tokio::test]
+async fn write_json_is_byte_for_byte_go() {
+    let cases: Vec<JsonCase> = load("write_json.json");
+    for c in cases {
+        let r = write_json(StatusCode::from_u16(c.status).unwrap(), &c.value);
+        assert_eq!(r.status().as_u16(), c.status);
+        assert_eq!(r.headers()["content-type"], "application/json");
+        let b = to_bytes(r.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(String::from_utf8(b.to_vec()).unwrap(), c.body);
     }
 }
 
