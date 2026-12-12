@@ -1662,55 +1662,61 @@ impl RequaraApp {
                 .into_any_element()
         };
 
+        // The column heads, as the web's table header (#912). Shown with the empty state too (#922).
+        let head = || {
+            h_flex()
+                .min_h(px(32.))
+                .bg(t.muted)
+                .border_b_1()
+                .border_color(border)
+                .text_xs()
+                .text_color(muted)
+                .font_weight(FontWeight::MEDIUM)
+                .child(div().w(px(72.)).flex_none().px(px(12.)).child("Time"))
+                .child(div().w(px(72.)).flex_none().px(px(12.)).child("Method"))
+                .child(div().flex_1().min_w_0().px(px(12.)).child("URL"))
+                .child(div().w(px(110.)).flex_none().px(px(12.)).child("Status"))
+                .child(
+                    div()
+                        .w(px(90.))
+                        .flex_none()
+                        .px(px(12.))
+                        .text_right()
+                        .child("Duration"),
+                )
+                .child(
+                    div()
+                        .w(px(125.))
+                        .flex_none()
+                        .px(px(12.))
+                        .text_right()
+                        .child("Environment"),
+                )
+                .into_any_element()
+        };
         let list: AnyElement = match &p.history {
             Load::Ready(items) => {
                 let shown: Vec<_> = items.iter().filter(|h| history_shown(p, &q, h)).collect();
                 if shown.is_empty() {
-                    div()
-                        .py_10()
-                        .text_center()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(if self.client.is_none() {
-                            "Nothing sent yet. Requests you send show up here."
-                        } else {
-                            "Nothing sent yet. Requests you send through your organization's server show up here."
-                        })
+                    v_flex()
+                        .child(head())
+                        .child(
+                            div()
+                                .py_10()
+                                .text_center()
+                                .text_sm()
+                                .text_color(muted)
+                                .child(if self.client.is_none() {
+                                    "Nothing sent yet. Requests you send show up here."
+                                } else {
+                                    "Nothing sent yet. Requests you send through your organization's server show up here."
+                                }),
+                        )
                         .into_any_element()
                 } else {
                     let mut rows: Vec<AnyElement> = vec![];
                     // The column heads, as the web's table header (#912).
-                    rows.push(
-                        h_flex()
-                            .min_h(px(32.))
-                            .bg(t.muted)
-                            .border_b_1()
-                            .border_color(border)
-                            .text_xs()
-                            .text_color(muted)
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(div().w(px(72.)).flex_none().px(px(12.)).child("Time"))
-                            .child(div().w(px(72.)).flex_none().px(px(12.)).child("Method"))
-                            .child(div().flex_1().min_w_0().px(px(12.)).child("URL"))
-                            .child(div().w(px(110.)).flex_none().px(px(12.)).child("Status"))
-                            .child(
-                                div()
-                                    .w(px(90.))
-                                    .flex_none()
-                                    .px(px(12.))
-                                    .text_right()
-                                    .child("Duration"),
-                            )
-                            .child(
-                                div()
-                                    .w(px(125.))
-                                    .flex_none()
-                                    .px(px(12.))
-                                    .text_right()
-                                    .child("Environment"),
-                            )
-                            .into_any_element(),
-                    );
+                    rows.push(head());
                     let mut last = String::new();
                     for h in shown {
                         let day = time::day_label(&h.created_at);
