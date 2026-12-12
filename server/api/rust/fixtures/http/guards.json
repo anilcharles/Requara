@@ -1,0 +1,44 @@
+[
+  {
+    "guard": "requireEdit",
+    "role": "owner",
+    "session": false,
+    "status": 200,
+    "body": ""
+  },
+  {
+    "guard": "requireEdit",
+    "role": "editor",
+    "session": false,
+    "status": 200,
+    "body": ""
+  },
+  {
+    "guard": "requireEdit",
+    "role": "viewer",
+    "session": false,
+    "status": 403,
+    "body": "{\"error\":\"You have view-only access to this workspace\"}\n"
+  },
+  {
+    "guard": "requireEdit",
+    "role": "",
+    "session": false,
+    "status": 403,
+    "body": "{\"error\":\"You have view-only access to this workspace\"}\n"
+  },
+  {
+    "guard": "sessionOnly",
+    "role": "",
+    "session": true,
+    "status": 204,
+    "body": ""
+  },
+  {
+    "guard": "sessionOnly",
+    "role": "",
+    "session": false,
+    "status": 403,
+    "body": "{\"error\":\"Manage keys and sessions from the Requara app, not with an API key\"}\n"
+  }
+]

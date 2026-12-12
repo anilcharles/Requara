@@ -1,0 +1,42 @@
+[
+  {
+    "value": {
+      "list": [
+        "a",
+        null
+      ],
+      "n": 1,
+      "ok": true,
+      "url": "https://x.test/?a=1&b=<2>"
+    },
+    "status": 201,
+    "body": "{\"list\":[\"a\",null],\"n\":1,\"ok\":true,\"url\":\"https://x.test/?a=1\\u0026b=\\u003c2\\u003e\"}\n"
+  },
+  {
+    "value": {
+      "s": "line\nbreak \u2028 \u0001 é"
+    },
+    "status": 201,
+    "body": "{\"s\":\"line\\nbreak \\u2028 \\u0001 é\"}\n"
+  },
+  {
+    "value": [],
+    "status": 201,
+    "body": "[]\n"
+  },
+  {
+    "value": {},
+    "status": 201,
+    "body": "{}\n"
+  },
+  {
+    "value": "plain",
+    "status": 201,
+    "body": "\"plain\"\n"
+  },
+  {
+    "value": null,
+    "status": 201,
+    "body": "null\n"
+  }
+]

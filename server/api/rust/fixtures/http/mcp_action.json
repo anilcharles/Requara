@@ -1,0 +1,650 @@
+[
+  {
+    "method": "POST",
+    "path": "/api/me/preferences",
+    "userId": "me",
+    "action": "account.preferences_changed",
+    "targetType": "user",
+    "id": "me",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/me/keys/k1",
+    "userId": "me",
+    "action": "account.keys_changed",
+    "targetType": "user",
+    "id": "me",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/collections/c1",
+    "userId": "me",
+    "action": "collection.created",
+    "targetType": "collection",
+    "id": "c1",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/collections",
+    "userId": "me",
+    "action": "collection.created",
+    "targetType": "collection",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/collections/import",
+    "userId": "me",
+    "action": "collection.imported",
+    "targetType": "collection",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/members/invite",
+    "userId": "me",
+    "action": "invite.created",
+    "targetType": "invite",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/members/u1",
+    "userId": "me",
+    "action": "member.created",
+    "targetType": "member",
+    "id": "u1",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/members/me",
+    "userId": "me",
+    "action": "member.created",
+    "targetType": "member",
+    "id": "me",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/cookies",
+    "userId": "me",
+    "action": "cookie.created",
+    "targetType": "cookie",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/oauth2/token",
+    "userId": "me",
+    "action": "oauth2.token_requested",
+    "targetType": "oauth2",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/requests/r1/send",
+    "userId": "me",
+    "action": "request.sent",
+    "targetType": "request",
+    "id": "r1",
+    "call": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/collections/c1/run",
+    "userId": "me",
+    "action": "collection.run",
+    "targetType": "collection",
+    "id": "c1",
+    "call": true
+  },
+  {
+    "method": "POST",
+    "path": "/api/environments/e1/variables",
+    "userId": "me",
+    "action": "environment.variables_changed",
+    "targetType": "environment",
+    "id": "e1",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/requests/r1/examples",
+    "userId": "me",
+    "action": "example.created",
+    "targetType": "example",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/requests/r1/publish",
+    "userId": "me",
+    "action": "request.published",
+    "targetType": "request",
+    "id": "r1",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/requests/r1/discard",
+    "userId": "me",
+    "action": "request.discarded",
+    "targetType": "request",
+    "id": "r1",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/mocks/m1",
+    "userId": "me",
+    "action": "mock.created",
+    "targetType": "mock",
+    "id": "m1",
+    "call": false
+  },
+  {
+    "method": "POST",
+    "path": "/api/requests/r1/other",
+    "userId": "me",
+    "action": "request.created",
+    "targetType": "request",
+    "id": "r1",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/me/preferences",
+    "userId": "me",
+    "action": "account.preferences_changed",
+    "targetType": "user",
+    "id": "me",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/me/keys/k1",
+    "userId": "me",
+    "action": "account.keys_changed",
+    "targetType": "user",
+    "id": "me",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/collections/c1",
+    "userId": "me",
+    "action": "collection.updated",
+    "targetType": "collection",
+    "id": "c1",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/collections",
+    "userId": "me",
+    "action": "collection.updated",
+    "targetType": "collection",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/collections/import",
+    "userId": "me",
+    "action": "collection.imported",
+    "targetType": "collection",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/members/invite",
+    "userId": "me",
+    "action": "invite.created",
+    "targetType": "invite",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/members/u1",
+    "userId": "me",
+    "action": "member.updated",
+    "targetType": "member",
+    "id": "u1",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/members/me",
+    "userId": "me",
+    "action": "member.updated",
+    "targetType": "member",
+    "id": "me",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/cookies",
+    "userId": "me",
+    "action": "cookie.updated",
+    "targetType": "cookie",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/oauth2/token",
+    "userId": "me",
+    "action": "oauth2.token_requested",
+    "targetType": "oauth2",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/requests/r1/send",
+    "userId": "me",
+    "action": "request.sent",
+    "targetType": "request",
+    "id": "r1",
+    "call": true
+  },
+  {
+    "method": "PUT",
+    "path": "/api/collections/c1/run",
+    "userId": "me",
+    "action": "collection.run",
+    "targetType": "collection",
+    "id": "c1",
+    "call": true
+  },
+  {
+    "method": "PUT",
+    "path": "/api/environments/e1/variables",
+    "userId": "me",
+    "action": "environment.variables_changed",
+    "targetType": "environment",
+    "id": "e1",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/requests/r1/examples",
+    "userId": "me",
+    "action": "example.created",
+    "targetType": "example",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/requests/r1/publish",
+    "userId": "me",
+    "action": "request.published",
+    "targetType": "request",
+    "id": "r1",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/requests/r1/discard",
+    "userId": "me",
+    "action": "request.discarded",
+    "targetType": "request",
+    "id": "r1",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/mocks/m1",
+    "userId": "me",
+    "action": "mock.updated",
+    "targetType": "mock",
+    "id": "m1",
+    "call": false
+  },
+  {
+    "method": "PUT",
+    "path": "/api/requests/r1/other",
+    "userId": "me",
+    "action": "request.updated",
+    "targetType": "request",
+    "id": "r1",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/me/preferences",
+    "userId": "me",
+    "action": "account.preferences_changed",
+    "targetType": "user",
+    "id": "me",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/me/keys/k1",
+    "userId": "me",
+    "action": "account.keys_changed",
+    "targetType": "user",
+    "id": "me",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/collections/c1",
+    "userId": "me",
+    "action": "collection.renamed",
+    "targetType": "collection",
+    "id": "c1",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/collections",
+    "userId": "me",
+    "action": "collection.updated",
+    "targetType": "collection",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/collections/import",
+    "userId": "me",
+    "action": "collection.renamed",
+    "targetType": "collection",
+    "id": "import",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/members/invite",
+    "userId": "me",
+    "action": "invite.created",
+    "targetType": "invite",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/members/u1",
+    "userId": "me",
+    "action": "member.role_set",
+    "targetType": "user",
+    "id": "u1",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/members/me",
+    "userId": "me",
+    "action": "member.role_set",
+    "targetType": "user",
+    "id": "me",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/cookies",
+    "userId": "me",
+    "action": "cookie.updated",
+    "targetType": "cookie",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/oauth2/token",
+    "userId": "me",
+    "action": "oauth2.token_requested",
+    "targetType": "oauth2",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/requests/r1/send",
+    "userId": "me",
+    "action": "request.sent",
+    "targetType": "request",
+    "id": "r1",
+    "call": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/collections/c1/run",
+    "userId": "me",
+    "action": "collection.run",
+    "targetType": "collection",
+    "id": "c1",
+    "call": true
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/environments/e1/variables",
+    "userId": "me",
+    "action": "environment.variables_changed",
+    "targetType": "environment",
+    "id": "e1",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/requests/r1/examples",
+    "userId": "me",
+    "action": "example.created",
+    "targetType": "example",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/requests/r1/publish",
+    "userId": "me",
+    "action": "request.published",
+    "targetType": "request",
+    "id": "r1",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/requests/r1/discard",
+    "userId": "me",
+    "action": "request.discarded",
+    "targetType": "request",
+    "id": "r1",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/mocks/m1",
+    "userId": "me",
+    "action": "mock.updated",
+    "targetType": "mock",
+    "id": "m1",
+    "call": false
+  },
+  {
+    "method": "PATCH",
+    "path": "/api/requests/r1/other",
+    "userId": "me",
+    "action": "request.updated",
+    "targetType": "request",
+    "id": "r1",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/me/preferences",
+    "userId": "me",
+    "action": "account.preferences_changed",
+    "targetType": "user",
+    "id": "me",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/me/keys/k1",
+    "userId": "me",
+    "action": "account.keys_changed",
+    "targetType": "user",
+    "id": "me",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/collections/c1",
+    "userId": "me",
+    "action": "collection.deleted",
+    "targetType": "collection",
+    "id": "c1",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/collections",
+    "userId": "me",
+    "action": "collection.deleted",
+    "targetType": "collection",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/collections/import",
+    "userId": "me",
+    "action": "collection.imported",
+    "targetType": "collection",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/members/invite",
+    "userId": "me",
+    "action": "invite.revoked",
+    "targetType": "invite",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/members/u1",
+    "userId": "me",
+    "action": "member.removed",
+    "targetType": "user",
+    "id": "u1",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/members/me",
+    "userId": "me",
+    "action": "member.left",
+    "targetType": "user",
+    "id": "me",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/cookies",
+    "userId": "me",
+    "action": "cookies.deleted",
+    "targetType": "cookie",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/oauth2/token",
+    "userId": "me",
+    "action": "oauth2.token_requested",
+    "targetType": "oauth2",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/requests/r1/send",
+    "userId": "me",
+    "action": "request.sent",
+    "targetType": "request",
+    "id": "r1",
+    "call": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/collections/c1/run",
+    "userId": "me",
+    "action": "collection.run",
+    "targetType": "collection",
+    "id": "c1",
+    "call": true
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/environments/e1/variables",
+    "userId": "me",
+    "action": "environment.variables_changed",
+    "targetType": "environment",
+    "id": "e1",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/requests/r1/examples",
+    "userId": "me",
+    "action": "example.created",
+    "targetType": "example",
+    "id": "",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/requests/r1/publish",
+    "userId": "me",
+    "action": "request.published",
+    "targetType": "request",
+    "id": "r1",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/requests/r1/discard",
+    "userId": "me",
+    "action": "request.discarded",
+    "targetType": "request",
+    "id": "r1",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/mocks/m1",
+    "userId": "me",
+    "action": "mock.deleted",
+    "targetType": "mock",
+    "id": "m1",
+    "call": false
+  },
+  {
+    "method": "DELETE",
+    "path": "/api/requests/r1/other",
+    "userId": "me",
+    "action": "request.deleted",
+    "targetType": "request",
+    "id": "r1",
+    "call": false
+  }
+]
