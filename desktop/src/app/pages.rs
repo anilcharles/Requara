@@ -5,6 +5,7 @@ use super::*;
 use crate::api::{ApiList, Client, HistoryItem, Mock, MockCall, Variable, is_conflict};
 use crate::time;
 use crate::varpatch::{VarEdit, VariablesPatch, variables_patch};
+use gpui_kit::base::FocusTrapElement as _;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -65,6 +66,20 @@ fn history_matches(
         && env.is_none_or(|e| h.env_name == e)
 }
 
+/// Whether a history entry is on screen: it matches the search and the three filters.
+fn history_shown(p: &Pages, q: &str, h: &HistoryItem) -> bool {
+    (q.is_empty()
+        || format!("{} {} {}", h.url, h.status, h.method)
+            .to_lowercase()
+            .contains(q))
+        && history_matches(
+            h,
+            p.history_method.as_deref(),
+            p.history_status.as_deref(),
+            p.history_env.as_deref(),
+        )
+}
+
 /// The search box's starting text: REQUARA_SHOT_HISTORY_QUERY in a screenshot build, so a
 /// run can show a search with entries (shot mode cannot type).
 fn history_query() -> String {
@@ -105,9 +120,6 @@ pub(super) struct Pages {
     history_search: Entity<InputState>,
     /// The entry shown in the side panel: id, method, URL.
     history_open: Option<(String, String, String)>,
-    /// The History detail panel's focus; set to move the keyboard into it on open.
-    history_panel: FocusHandle,
-    history_focus_due: bool,
     history_detail: Load<Resp>,
     history_request: Option<String>,
     history_tab: RespTab,
@@ -117,6 +129,15 @@ pub(super) struct Pages {
     history_status: Option<String>,
     history_env: Option<String>,
     history_menu: Option<HistoryMenu>,
+    /// Each row's focus handle, by entry id: closing the panel returns the focus to the row.
+    history_rows: HashMap<String, FocusHandle>,
+    /// The entry that opened the panel, and its row.
+    history_return: Option<(String, FocusHandle)>,
+    /// The panel's focus trap: Tab and Shift+Tab stay inside it while it is open.
+    history_panel: FocusHandle,
+    /// Move the focus into the panel, or back to its row, on the next frame.
+    history_focus_due: bool,
+    history_restore_due: bool,
 
     // Environments
     env_selected: Option<String>,
@@ -201,8 +222,6 @@ impl Pages {
                 cx,
             ),
             history_open: None,
-            history_panel: cx.focus_handle(),
-            history_focus_due: false,
             history_detail: Load::Idle,
             history_request: None,
             history_tab: RespTab::Body,
@@ -211,6 +230,11 @@ impl Pages {
             history_status: None,
             history_env: None,
             history_menu: None,
+            history_rows: HashMap::new(),
+            history_return: None,
+            history_panel: cx.focus_handle(),
+            history_focus_due: false,
+            history_restore_due: false,
             env_selected: None,
             env_vars: Load::Idle,
             env_rows: None,
@@ -246,6 +270,8 @@ impl Pages {
         self.import_api_busy = false;
         self.history = Load::Idle;
         self.history_open = None;
+        self.history_return = None;
+        self.history_rows.clear();
         self.history_detail = Load::Idle;
         self.confirm_clear = false;
         self.env_selected = None;
@@ -1449,10 +1475,12 @@ impl RequaraApp {
         self.pages.history = Load::Ready(self.sent.entries.iter().map(|e| e.item()).collect());
     }
 
-    fn open_history(&mut self, h: &HistoryItem, cx: &mut Context<Self>) {
+    fn open_history(&mut self, h: &HistoryItem, row: FocusHandle, cx: &mut Context<Self>) {
         let id = h.id.clone();
-        self.pages.history_open = Some((h.id.clone(), h.method.clone(), h.url.clone()));
+        // Every open returns the focus to the row that was just clicked.
+        self.pages.history_return = Some((h.id.clone(), row));
         self.pages.history_focus_due = true;
+        self.pages.history_open = Some((h.id.clone(), h.method.clone(), h.url.clone()));
         self.pages.history_detail = Load::Loading;
         self.pages.history_request = None;
         if self.client.is_none() {
@@ -1480,6 +1508,40 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Closes the panel and returns the focus to the row that opened it.
+    pub(super) fn close_history(&mut self, cx: &mut Context<Self>) {
+        self.pages.history_open = None;
+        self.pages.history_restore_due = true;
+        cx.notify();
+    }
+
+    /// Moves the focus back to the row that opened the History panel when it closes.
+    pub(super) fn history_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if std::mem::take(&mut self.pages.history_restore_due)
+            && let Some((id, row)) = self.pages.history_return.take()
+        {
+            // The row may have been filtered out, or left the list, since the panel opened.
+            // Fall back to the first row on screen, or to no focus when none is shown.
+            let q = self.pages.history_search.read(cx).value().to_lowercase();
+            let p = &self.pages;
+            let items = p.history.ready().map(Vec::as_slice).unwrap_or_default();
+            let on_screen = items.iter().any(|h| h.id == id && history_shown(p, &q, h));
+            if on_screen {
+                window.focus(&row, cx);
+            } else {
+                let first = items
+                    .iter()
+                    .find(|h| history_shown(p, &q, h))
+                    .and_then(|h| p.history_rows.get(&h.id))
+                    .cloned();
+                match first {
+                    Some(h) => window.focus(&h, cx),
+                    None => window.blur(cx),
+                }
+            }
+        }
+    }
+
     pub(super) fn render_history(
         &mut self,
         window: &mut Window,
@@ -1490,6 +1552,22 @@ impl RequaraApp {
             self.pages.history_focus_due = false;
             let handle = self.pages.history_panel.clone();
             window.focus(&handle, cx);
+        }
+        // Every listed row gets a focus handle, so the panel can return the focus to it.
+        // Rows filtered out by the search keep theirs; handles for entries that left the list
+        // (reload, sign-out) are dropped. history_focus checks a row is shown before using it.
+        if let Some(items) = self.pages.history.ready() {
+            let ids: Vec<String> = items.iter().map(|h| h.id.clone()).collect();
+            let mut kept = HashMap::new();
+            for id in ids {
+                let handle = self
+                    .pages
+                    .history_rows
+                    .remove(&id)
+                    .unwrap_or_else(|| cx.focus_handle().tab_stop(true));
+                kept.insert(id, handle);
+            }
+            self.pages.history_rows = kept;
         }
         let method_select = self.history_select(HistoryMenu::Method, cx);
         let status_select = self.history_select(HistoryMenu::Status, cx);
@@ -1516,6 +1594,8 @@ impl RequaraApp {
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.pages.confirm_clear = false;
                             this.pages.history_open = None;
+                            this.pages.history_return = None;
+                            this.pages.history_rows.clear();
                             if this.client.is_none() {
                                 this.sent.clear();
                                 if let Err(e) = this.sent.save() {
@@ -1556,21 +1636,7 @@ impl RequaraApp {
 
         let list: AnyElement = match &p.history {
             Load::Ready(items) => {
-                let shown: Vec<_> = items
-                    .iter()
-                    .filter(|h| {
-                        (q.is_empty()
-                            || format!("{} {} {}", h.url, h.status, h.method)
-                                .to_lowercase()
-                                .contains(&q))
-                            && history_matches(
-                                h,
-                                p.history_method.as_deref(),
-                                p.history_status.as_deref(),
-                                p.history_env.as_deref(),
-                            )
-                    })
-                    .collect();
+                let shown: Vec<_> = items.iter().filter(|h| history_shown(p, &q, h)).collect();
                 if shown.is_empty() {
                     div()
                         .py_10()
@@ -1603,109 +1669,130 @@ impl RequaraApp {
                             last = day;
                         }
                         let item = h.clone();
+                        let row_focus = p
+                            .history_rows
+                            .get(&h.id)
+                            .cloned()
+                            .unwrap_or_else(|| cx.focus_handle().tab_stop(true));
+                        let open_focus = row_focus.clone();
+                        let key_item = item.clone();
+                        let key_focus = row_focus.clone();
                         let open = p
                             .history_open
                             .as_ref()
                             .is_some_and(|(id, _, _)| *id == h.id);
                         rows.push(
-                            h_flex()
-                                .id(SharedString::from(format!("h-{}", h.id)))
-                                // The web's row is 32 px.
-                                .min_h(px(32.))
-                                // The web's table at 1024 px, measured in Firefox: six cells,
-                                // no gaps, each 12 px padding on both sides inside its width
-                                // (Time 72, Method 72, URL 239 of the 708 px table, Status 110,
-                                // Duration 90, Environment 125).
-                                .gap_0()
-                                .border_t_1()
-                                .border_color(border)
-                                .when(open, |d| d.bg(t.muted))
-                                .hover(|d| d.bg(t.muted))
-                                .child(
-                                    div()
-                                        .w(px(72.))
-                                        .flex_none()
-                                        .px(px(12.))
-                                        .text_sm()
-                                        .text_color(muted)
-                                        .child(time::clock(&h.created_at, false)),
-                                )
-                                // The method sits in its 72 px cell, with 12 px before the URL.
-                                .child(
-                                    div()
-                                        .w(px(72.))
-                                        .flex_none()
-                                        .px(px(12.))
-                                        .child(method_badge(&h.method, 0.)),
-                                )
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .font_family(MONO)
-                                        .text_sm()
-                                        .px(px(12.))
-                                        .child(h.url.clone()),
-                                )
-                                .child(div().w(px(110.)).flex_none().px(px(12.)).child(
-                                    if h.status > 0 {
-                                        status_tag(h.status, "").into_any_element()
-                                    } else {
-                                        // The error text shows on hover, as the web's tooltip does.
-                                        h_flex()
-                                            .id(SharedString::from(format!("h-err-{}", h.id)))
-                                            .gap(px(6.))
+                            focus_ring_inset(
+                                h_flex()
+                                    .id(SharedString::from(format!("h-{}", h.id)))
+                                    // The web's row is 32 px.
+                                    .min_h(px(32.))
+                                    // The web's table at 1024 px, measured in Firefox: six cells,
+                                    // no gaps, each 12 px padding on both sides inside its width
+                                    // (Time 72, Method 72, URL 239 of the 708 px table, Status 110,
+                                    // Duration 90, Environment 125).
+                                    .gap_0()
+                                    .border_t_1()
+                                    .border_color(border)
+                                    .when(open, |d| d.bg(t.muted))
+                                    .hover(|d| d.bg(t.muted))
+                                    .child(
+                                        div()
+                                            .w(px(72.))
+                                            .flex_none()
+                                            .px(px(12.))
                                             .text_sm()
-                                            .text_color(t.danger)
-                                            .child(
-                                                div()
-                                                    .flex_none()
-                                                    .size(px(7.))
-                                                    .rounded_full()
-                                                    .bg(t.danger),
-                                            )
-                                            .child("Failed")
-                                            .tooltip({
-                                                let tip = if h.error.is_empty() {
-                                                    "Failed".to_string()
-                                                } else {
-                                                    h.error.clone()
-                                                };
-                                                move |window, cx| {
-                                                    gpui_kit::component::tooltip::Tooltip::new(
-                                                        tip.clone(),
-                                                    )
-                                                    .build(window, cx)
-                                                }
-                                            })
-                                            .into_any_element()
-                                    },
-                                ))
-                                .child(
-                                    div()
-                                        .w(px(90.))
-                                        .flex_none()
-                                        .px(px(12.))
-                                        .text_right()
-                                        .text_sm()
-                                        .child(format!("{} ms", h.duration_ms)),
-                                )
-                                .child(
-                                    div()
-                                        .w(px(125.))
-                                        .flex_none()
-                                        .px(px(12.))
-                                        .text_right()
-                                        .text_sm()
-                                        .text_color(muted)
-                                        .truncate()
-                                        .child(h.env_name.clone()),
-                                )
-                                .on_click(
-                                    cx.listener(move |this, _, _, cx| this.open_history(&item, cx)),
-                                )
-                                .into_any_element(),
+                                            .text_color(muted)
+                                            .child(time::clock(&h.created_at, false)),
+                                    )
+                                    // The method sits in its 72 px cell, with 12 px before the URL.
+                                    .child(
+                                        div()
+                                            .w(px(72.))
+                                            .flex_none()
+                                            .px(px(12.))
+                                            .child(method_badge(&h.method, 0.)),
+                                    )
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .font_family(MONO)
+                                            .text_sm()
+                                            .px(px(12.))
+                                            .child(h.url.clone()),
+                                    )
+                                    .child(div().w(px(110.)).flex_none().px(px(12.)).child(
+                                        if h.status > 0 {
+                                            status_tag(h.status, "").into_any_element()
+                                        } else {
+                                            // The error text shows on hover, as the web's tooltip does.
+                                            h_flex()
+                                                .id(SharedString::from(format!("h-err-{}", h.id)))
+                                                .gap(px(6.))
+                                                .text_sm()
+                                                .text_color(t.danger)
+                                                .child(
+                                                    div()
+                                                        .flex_none()
+                                                        .size(px(7.))
+                                                        .rounded_full()
+                                                        .bg(t.danger),
+                                                )
+                                                .child("Failed")
+                                                .tooltip({
+                                                    let tip = if h.error.is_empty() {
+                                                        "Failed".to_string()
+                                                    } else {
+                                                        h.error.clone()
+                                                    };
+                                                    move |window, cx| {
+                                                        gpui_kit::component::tooltip::Tooltip::new(
+                                                            tip.clone(),
+                                                        )
+                                                        .build(window, cx)
+                                                    }
+                                                })
+                                                .into_any_element()
+                                        },
+                                    ))
+                                    .child(
+                                        div()
+                                            .w(px(90.))
+                                            .flex_none()
+                                            .px(px(12.))
+                                            .text_right()
+                                            .text_sm()
+                                            .child(format!("{} ms", h.duration_ms)),
+                                    )
+                                    .child(
+                                        div()
+                                            .w(px(125.))
+                                            .flex_none()
+                                            .px(px(12.))
+                                            .text_right()
+                                            .text_sm()
+                                            .text_color(muted)
+                                            .truncate()
+                                            .child(h.env_name.clone()),
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.open_history(&item, open_focus.clone(), cx)
+                                    }))
+                                    // A row is a Tab stop, so Enter and Space open it too.
+                                    .on_key_down(cx.listener(
+                                        move |this, e: &KeyDownEvent, _, cx| {
+                                            if matches!(e.keystroke.key.as_str(), "enter" | "space")
+                                            {
+                                                cx.stop_propagation();
+                                                this.open_history(&key_item, key_focus.clone(), cx);
+                                            }
+                                        },
+                                    )),
+                                &row_focus,
+                            )
+                            .into_any_element(),
                         );
                     }
                     v_flex()
@@ -1763,6 +1850,7 @@ impl RequaraApp {
         // The response of the selected entry, in a panel on the right.
         let detail = p.history_open.as_ref().map(|(_, method, url)| {
             let request = p.history_request.clone();
+            let panel = p.history_panel.clone();
             v_flex()
                 .id("history-panel")
                 .track_focus(&p.history_panel)
@@ -1774,8 +1862,7 @@ impl RequaraApp {
                 .on_key_down(cx.listener(|this, e: &KeyDownEvent, _, cx| {
                     if e.keystroke.key == "escape" {
                         cx.stop_propagation();
-                        this.pages.history_open = None;
-                        cx.notify();
+                        this.close_history(cx);
                     }
                 }))
                 .shadow_lg()
@@ -1830,10 +1917,7 @@ impl RequaraApp {
                                 .ghost()
                                 .small()
                                 .label("✕")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.pages.history_open = None;
-                                    cx.notify();
-                                })),
+                                .on_click(cx.listener(|this, _, _, cx| this.close_history(cx))),
                         ),
                 )
                 .child(div().flex_1().min_h_0().px(px(20.)).pt(px(10.)).child(
@@ -1844,6 +1928,7 @@ impl RequaraApp {
                         cx,
                     ),
                 ))
+                .focus_trap("history-detail", &panel)
         });
 
         // The web's dim scrim: a click outside the panel closes it.
@@ -1860,10 +1945,7 @@ impl RequaraApp {
                     .size_full()
                     .bg(gpui::black().opacity(0.45))
                     .occlude()
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.pages.history_open = None;
-                        cx.notify();
-                    }))
+                    .on_click(cx.listener(|this, _, _, cx| this.close_history(cx)))
             }))
             .children(detail)
             .into_any_element()
@@ -3613,7 +3695,7 @@ mod tests {
     use super::super::tests::{frame, open};
     use super::super::{Dialog, Load, View};
     use crate::api::Variable;
-    use gpui_kit::{self as gpui, TestAppContext};
+    use gpui_kit::{self as gpui, TestAppContext, VisualTestContext};
 
     fn var(id: &str, key: &str, value: &str) -> Variable {
         Variable {
@@ -3624,6 +3706,137 @@ mod tests {
             enabled: true,
             has_value: true,
         }
+    }
+
+    fn history_item(id: &str) -> crate::api::HistoryItem {
+        serde_json::from_str(&format!(
+            r#"{{"id":"{id}","method":"GET","url":"https://example.test/{id}"}}"#
+        ))
+        .unwrap()
+    }
+
+    #[gpui::test]
+    fn history_panel_takes_the_focus_and_returns_it_to_the_row_that_opened_it(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, mut cx) = open(vec![], cx);
+        let (a, b) = (history_item("a"), history_item("b"));
+        app.update(&mut cx, |app, cx| {
+            app.open_view(View::History, cx);
+            app.pages.history = Load::Ready(vec![a.clone(), b.clone()]);
+        });
+        frame(&mut cx);
+        let focused = |id: &'static str, cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                let handle = app.read(cx).pages.history_rows[id].clone();
+                handle.is_focused(window)
+            })
+        };
+        let panel_focused = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| app.read(cx).pages.history_panel.is_focused(window))
+        };
+
+        // Opening row a moves the focus into the panel.
+        let row_a = app.read_with(&cx, |app, _| app.pages.history_rows["a"].clone());
+        app.update(&mut cx, |app, cx| app.open_history(&a, row_a, cx));
+        frame(&mut cx);
+        assert!(panel_focused(&mut cx), "the panel has the focus while open");
+
+        // Opening row b without closing still returns the focus to b, the last row clicked.
+        let row_b = app.read_with(&cx, |app, _| app.pages.history_rows["b"].clone());
+        app.update(&mut cx, |app, cx| app.open_history(&b, row_b, cx));
+        frame(&mut cx);
+        app.update(&mut cx, |app, cx| app.close_history(cx));
+        frame(&mut cx);
+        assert!(focused("b", &mut cx), "closing returns the focus to row b");
+        assert!(!focused("a", &mut cx));
+
+        // Enter on a focused row opens it, as a click does.
+        app.update(&mut cx, |app, cx| app.close_history(cx));
+        frame(&mut cx);
+        let row_b = app.read_with(&cx, |app, _| app.pages.history_rows["b"].clone());
+        cx.update(|window, cx| window.focus(&row_b, cx));
+        frame(&mut cx);
+        let stroke = gpui::Keystroke::parse("enter").unwrap();
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: stroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui::KeyUpEvent { keystroke: stroke });
+        frame(&mut cx);
+        assert!(
+            app.read_with(&cx, |app, _| app
+                .pages
+                .history_open
+                .as_ref()
+                .is_some_and(|o| o.0 == "b")),
+            "Enter on row b opens it"
+        );
+        app.update(&mut cx, |app, cx| app.close_history(cx));
+        frame(&mut cx);
+
+        // Escape on the panel closes it and returns the focus to the row, as the close button does.
+        let row_a = app.read_with(&cx, |app, _| app.pages.history_rows["a"].clone());
+        app.update(&mut cx, |app, cx| app.open_history(&a, row_a, cx));
+        frame(&mut cx);
+        assert!(
+            panel_focused(&mut cx),
+            "the panel has the focus before Escape"
+        );
+        let stroke = gpui::Keystroke::parse("escape").unwrap();
+        cx.simulate_event(gpui::KeyDownEvent {
+            keystroke: stroke.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        cx.simulate_event(gpui::KeyUpEvent { keystroke: stroke });
+        frame(&mut cx);
+        assert!(app.read_with(&cx, |app, _| app.pages.history_open.is_none()));
+        assert!(focused("a", &mut cx), "Escape returns the focus to row a");
+
+        // Signing out with the panel open drops the row it would return to.
+        let row_a = app.read_with(&cx, |app, _| app.pages.history_rows["a"].clone());
+        app.update(&mut cx, |app, cx| app.open_history(&a, row_a, cx));
+        app.update(&mut cx, |app, _| app.pages.reset());
+        assert!(app.read_with(&cx, |app, _| app.pages.history_return.is_none()));
+        assert!(app.read_with(&cx, |app, _| app.pages.history_rows.is_empty()));
+    }
+
+    #[gpui::test]
+    fn closing_history_skips_a_row_the_filters_hid(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        let a = history_item("a");
+        let mut b = history_item("b");
+        b.method = "POST".into();
+        app.update(&mut cx, |app, cx| {
+            app.open_view(View::History, cx);
+            app.pages.history = Load::Ready(vec![a.clone(), b.clone()]);
+        });
+        frame(&mut cx);
+        let row_a = app.read_with(&cx, |app, _| app.pages.history_rows["a"].clone());
+        app.update(&mut cx, |app, cx| app.open_history(&a, row_a, cx));
+        frame(&mut cx);
+        // Filter out a (GET) while the panel is open; only b (POST) stays on screen.
+        app.update(&mut cx, |app, cx| {
+            app.pages.history_method = Some("POST".into());
+            app.close_history(cx);
+        });
+        frame(&mut cx);
+        let focused = |id: &'static str, cx: &mut VisualTestContext| {
+            cx.update(|window, cx| {
+                let handle = app.read(cx).pages.history_rows[id].clone();
+                handle.is_focused(window)
+            })
+        };
+        assert!(
+            !focused("a", &mut cx),
+            "a filtered-out row must not get the focus"
+        );
+        assert!(
+            focused("b", &mut cx),
+            "closing falls back to the first row on screen"
+        );
     }
 
     #[gpui::test]
