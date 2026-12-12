@@ -2469,6 +2469,8 @@ impl RequaraApp {
                         this.client = Some(client);
                         this.sign_in = SignIn::Closed;
                         this.load_organization(cx);
+                        // The page open at sign-in (Mock servers, for one) loads its own data (#922).
+                        this.load_page(this.view, cx);
                     }
                     Err(e) => {
                         this.sign_in = SignIn::Server { back: None };
@@ -6621,6 +6623,42 @@ mod tests {
             cx.debug_bounds("url-view").is_none(),
             "the view gave way to the input"
         );
+    }
+
+    /// Signed out, Mock servers loads nothing and starts no live feed (#922).
+    #[gpui::test]
+    fn mock_servers_signed_out_start_no_feed(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, cx| app.load_page(View::Mocks, cx));
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.client.is_none(), "the test runs signed out");
+            assert!(
+                matches!(app.pages.mocks, Load::Idle),
+                "no mock servers are fetched"
+            );
+            assert!(
+                matches!(app.pages.mock_calls, Load::Idle),
+                "no calls are fetched"
+            );
+            assert!(app.pages.mock_feed_session.is_none(), "no live feed starts");
+        });
+    }
+
+    /// Signing out clears the live flag and the feed session, so the old tag can't stay Live (#922).
+    #[gpui::test]
+    fn sign_out_clears_the_mock_feed(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, _| {
+            app.pages.mock_live = true;
+            app.pages.mock_feed_session = Some(1);
+            app.pages.reset();
+            assert!(!app.pages.mock_live, "the live flag is cleared");
+            assert!(
+                app.pages.mock_feed_session.is_none(),
+                "the feed session is cleared"
+            );
+        });
     }
 
     /// A link to the server already signed in to opens nothing, and takes no focus.

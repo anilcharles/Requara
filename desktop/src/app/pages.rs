@@ -167,11 +167,11 @@ pub(super) struct Pages {
 
     // Mock servers
     pub(super) mocks: Load<Vec<Mock>>,
-    mock_calls: Load<Vec<MockCall>>,
+    pub(super) mock_calls: Load<Vec<MockCall>>,
     /// The live calls stream is connected.
-    mock_live: bool,
+    pub(super) mock_live: bool,
     /// Which sign-in the live feed serves (see `Client::session_key`).
-    mock_feed_session: Option<u64>,
+    pub(super) mock_feed_session: Option<u64>,
     /// The live feed's generation: a newer feed bumps it, and the older
     /// thread and its task stop.
     mock_feed_gen: Arc<AtomicU64>,
@@ -298,6 +298,10 @@ impl Pages {
         self.mock_apis = Load::Idle;
         self.mock_saving = false;
         self.mock_error = None;
+        // Stop the old sign-in's live feed (#922): a new generation makes its thread and task stop.
+        self.mock_live = false;
+        self.mock_feed_session = None;
+        self.mock_feed_gen.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -3582,7 +3586,8 @@ impl RequaraApp {
             other => status(other, "Loading mock servers…", muted, t.danger).into_any_element(),
         };
 
-        let live = p.mock_live;
+        // Signed out there is no feed, so the tag reads Reconnecting (#922).
+        let live = signed_in && p.mock_live;
         let calls: AnyElement = match calls_data {
             Load::Ready(c) if c.is_empty() => div()
                 .py_8()
