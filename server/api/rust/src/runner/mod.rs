@@ -15,6 +15,7 @@ pub mod query;
 pub mod redact;
 pub mod scheme;
 pub mod sse;
+pub mod timings;
 pub mod transport;
 
 #[cfg(test)]

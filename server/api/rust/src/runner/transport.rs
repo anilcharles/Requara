@@ -32,6 +32,8 @@ pub struct NetOpts {
     pub roots: Vec<reqwest::Certificate>,
     /// The operator allows private networks: the guard is off.
     pub allow_private: bool,
+    /// Records when the DNS lookup ran, for the timeline.
+    pub lookup: Option<crate::runner::guard::LookupTimer>,
 }
 
 /// Builds the client for one send. Keep-alive is off, as in Go (every send
@@ -52,9 +54,11 @@ pub fn build_client(o: NetOpts) -> reqwest::Result<reqwest::Client> {
     for r in o.roots {
         b = b.add_root_certificate(r);
     }
-    if !o.allow_private {
-        b = b.dns_resolver(std::sync::Arc::new(BlockingResolver { trusted: o.trusted }));
-    }
+    b = b.dns_resolver(std::sync::Arc::new(BlockingResolver {
+        trusted: o.trusted,
+        enforce: !o.allow_private,
+        lookup: o.lookup,
+    }));
     b.build()
 }
 

@@ -8,6 +8,8 @@
 use std::error::Error as StdError;
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
@@ -96,23 +98,38 @@ pub fn check_literal_host(host: &str) -> Result<(), BlockedError> {
     }
 }
 
-/// The DNS resolver for a guarded client. Addresses the guard blocks are dropped
-/// (the operator's own proxy addresses in trusted are let through). If every
-/// address is blocked, the lookup fails with BlockedError.
+/// When a DNS lookup started and finished (Go's DNSStart and DNSDone).
+pub type LookupTimer = Arc<Mutex<Option<(Instant, Instant)>>>;
+
+/// The DNS resolver for a client. With enforce on, addresses the guard blocks are
+/// dropped (the operator's own proxy addresses in trusted are let through); if
+/// every address is blocked, the lookup fails with BlockedError. With it off the
+/// lookup only runs, so the timing still counts.
 #[derive(Debug, Clone, Default)]
 pub struct BlockingResolver {
     pub trusted: Vec<IpAddr>,
+    pub enforce: bool,
+    pub lookup: Option<LookupTimer>,
 }
 
 impl Resolve for BlockingResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_string();
         let trusted = self.trusted.clone();
+        let enforce = self.enforce;
+        let timer = self.lookup.clone();
         Box::pin(async move {
-            let found: Vec<SocketAddr> = tokio::net::lookup_host((host.as_str(), 0))
-                .await
+            let began = Instant::now();
+            let looked = tokio::net::lookup_host((host.as_str(), 0)).await;
+            if let Some(t) = &timer {
+                *t.lock().unwrap_or_else(|e| e.into_inner()) = Some((began, Instant::now()));
+            }
+            let found: Vec<SocketAddr> = looked
                 .map_err(|_| DnsFailure { name: host.clone() })?
                 .collect();
+            if !enforce {
+                return Ok(Box::new(found.into_iter()) as Addrs);
+            }
             let mut allowed = Vec::new();
             let mut first_blocked = None;
             for a in found {
