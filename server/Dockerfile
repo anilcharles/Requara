@@ -89,6 +89,8 @@ RUN set -eux; \
     fi
 WORKDIR /src
 COPY api/internal/db/migrations ./internal/db/migrations
+# qjs.wasm is embedded by include_bytes! at ../../../internal/sandbox/qjs.wasm (from rust/src/sandbox).
+COPY api/internal/sandbox/qjs.wasm ./internal/sandbox/qjs.wasm
 COPY api/rust ./rust
 WORKDIR /src/rust
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
