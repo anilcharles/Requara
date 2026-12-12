@@ -7,9 +7,12 @@
 
 use std::time::Instant;
 
+use serde::Serialize;
+
 /// One timeline phase (Go's Phase): the name, where it starts and its length, in ms
 /// from the start of the request.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Phase {
     pub name: &'static str,
     pub start_ms: f64,
