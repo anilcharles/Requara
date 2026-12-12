@@ -1666,7 +1666,6 @@ impl RequaraApp {
         let head = || {
             h_flex()
                 .min_h(px(32.))
-                .bg(t.muted)
                 .border_b_1()
                 .border_color(border)
                 .text_xs()
