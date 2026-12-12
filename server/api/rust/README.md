@@ -127,3 +127,21 @@ backup keys for `s3` and `sftp`.
   directory), `port`, `user`, `password`, `dbname`, `sslmode`, `sslrootcert`, `sslcert`, `sslkey`,
   `application_name`, `options` and `hostaddr`. Other keys, and several hosts, are refused.
 - Routes follow chi, not axum, for methods: `HEAD` on a GET route is chi's 405 (`Allow: GET`).
+
+## Shared request plumbing (#797)
+
+The route groups import the request plumbing from `src/http/` instead of writing their own:
+
+| Module | Go source | What it gives a group |
+|---|---|---|
+| `identify.rs` | `server.go` identify, keyAllows | Who is calling (cookie, API key, admin token) |
+| `workspace.rs` | `server.go` authenticate | The workspace: X-Workspace, then the saved preference, then the first membership |
+| `guards.rs` | adminOnly, sessionOnly, requireEdit, CanEdit | Refusals for the guards |
+| `errors.rs`, `body.rs` | httpError, serverError, decodeBody | Error answers and JSON size limits |
+| `params.rs` | urlParam, notFound | Unescaped path ids; "no row" told apart from other errors |
+| `audit.rs` | audit.go | The audit writer |
+| `mcp.rs` | auditMCP, mcpAction | The audit row for an MCP change the handler did not write |
+| `request_log.rs` | requestLog | One info line per request; streams are skipped |
+
+One route group per module. Each group adds its own module and one line in the router and in
+`parity/claims.json`, so the groups do not touch each other's files.
