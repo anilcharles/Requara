@@ -1,0 +1,257 @@
+[
+  {
+    "in": "https://auth.example.com/authorize",
+    "ok": true,
+    "out": "https://auth.example.com/authorize?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://a b.com/x",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://[::1/x",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https:///x",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://a.com:99999/x",
+    "ok": true,
+    "out": "https://a.com:99999/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "http://%zz/",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "//x.com/a",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "mailto:x@y.z",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://user:pw@h.com/p",
+    "ok": true,
+    "out": "https://user:pw@h.com/p?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "HTTPS://H.COM/P?b=1\u0026a=2#frag",
+    "ok": true,
+    "out": "https://H.COM/P?a=2\u0026b=1\u0026client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st#frag"
+  },
+  {
+    "in": "https://h.com/a b",
+    "ok": true,
+    "out": "https://h.com/a%20b?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://h.com/%41/x",
+    "ok": true,
+    "out": "https://h.com/%41/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://h.com:443",
+    "ok": true,
+    "out": "https://h.com:443?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://h.com/x?y=a+b\u0026z=%20",
+    "ok": true,
+    "out": "https://h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st\u0026y=a+b\u0026z=+"
+  },
+  {
+    "in": "https://h.com/x?bad=%zz",
+    "ok": true,
+    "out": "https://h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "http://[::1]:8080/cb",
+    "ok": true,
+    "out": "http://[::1]:8080/cb?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://h.com/été",
+    "ok": true,
+    "out": "https://h.com/%C3%A9t%C3%A9?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "ftp://h.com/x",
+    "ok": true,
+    "out": "ftp://h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://h.com/x?",
+    "ok": true,
+    "out": "https://h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://:80/x",
+    "ok": true,
+    "out": "https://:80/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://h.com/x#%zz",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://h.com/x?k=1;2",
+    "ok": true,
+    "out": "https://h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://h.com/x?prompt=login\u0026scope=old",
+    "ok": true,
+    "out": "https://h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026prompt=login\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026scope=old\u0026state=st"
+  },
+  {
+    "in": "https://h.com/a(b)*!",
+    "ok": true,
+    "out": "https://h.com/a(b)*!?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://h.com/x#a b",
+    "ok": true,
+    "out": "https://h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st#a%20b"
+  },
+  {
+    "in": "https://h.com/x#(ok)",
+    "ok": true,
+    "out": "https://h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st#(ok)"
+  },
+  {
+    "in": "https://a b@h.com/x",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://u%zz@h.com/",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://h.com/\tx",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://h[1].com/",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://h.com/x#it's here",
+    "ok": true,
+    "out": "https://h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st#it%27s%20here"
+  },
+  {
+    "in": "https://h.com/x#",
+    "ok": true,
+    "out": "https://h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://bücher.de/auth",
+    "ok": true,
+    "out": "https://b%C3%BCcher.de/auth?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://%c3%a9.com/x",
+    "ok": true,
+    "out": "https://%C3%A9.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://u:p:q@h.com/x",
+    "ok": true,
+    "out": "https://u:p%3Aq@h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://a!b@h.com/",
+    "ok": true,
+    "out": "https://a%21b@h.com/?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://us%65r@h.com/",
+    "ok": true,
+    "out": "https://user@h.com/?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://%41uth.example.com/authorize",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://h.com/x#a\tb",
+    "ok": true,
+    "out": "https://h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st#a%09b"
+  },
+  {
+    "in": "https://[example]/x",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://[1.2.3.4]/x",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://h%2e.com/x",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://[127.0.0.1]/x",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://[foo]/x",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://h.com:80:90/x",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://::1/x",
+    "ok": false,
+    "out": ""
+  },
+  {
+    "in": "https://café.example/a",
+    "ok": true,
+    "out": "https://caf%C3%A9.example/a?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://a@b@h.com/x",
+    "ok": true,
+    "out": "https://a%40b@h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://u!x@h.com/",
+    "ok": true,
+    "out": "https://u%21x@h.com/?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://u%41@h.com/",
+    "ok": true,
+    "out": "https://uA@h.com/?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  },
+  {
+    "in": "https://h.com/x#",
+    "ok": true,
+    "out": "https://h.com/x?client_id=cid\u0026code_challenge=47DEQpj8HBSa-_TImW-5JCeuQeRkm5NMpJWZG3hSuFU\u0026code_challenge_method=S256\u0026redirect_uri=http%3A%2F%2F127.0.0.1%2Fcb\u0026response_type=code\u0026state=st"
+  }
+]

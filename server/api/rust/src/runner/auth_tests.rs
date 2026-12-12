@@ -502,3 +502,34 @@ fn digest_escapes_quoted_values_as_go_does() {
     assert!(out.contains(r#"username="a\"b\\c""#), "{out}");
     assert!(out.contains(r#"realm="test""#), "{out}");
 }
+
+/// Mirrors Go's TestAuthorizeURLFixtures: AuthorizeURL accepted and refused, as
+/// written in fixtures/runner/authorize-urls.json (#858).
+#[test]
+fn authorize_urls_match_go_url_parse() {
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("../../fixtures/runner/authorize-urls.json")).unwrap();
+    let cases = cases.as_array().expect("authorize url cases");
+    assert!(!cases.is_empty());
+    for c in cases {
+        let input = c["in"].as_str().unwrap();
+        let a = OAuth2 {
+            auth_url: input.into(),
+            client_id: "cid".into(),
+            ..Default::default()
+        };
+        let got = authorize_url(&a, &HashMap::new(), "http://127.0.0.1/cb", "st", "");
+        if c["ok"].as_bool().unwrap() {
+            assert_eq!(
+                got.as_deref(),
+                Ok(c["out"].as_str().unwrap()),
+                "input {input:?}"
+            );
+        } else {
+            assert!(
+                got.is_err(),
+                "input {input:?} should be refused, got {got:?}"
+            );
+        }
+    }
+}
