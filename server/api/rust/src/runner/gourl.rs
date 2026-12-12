@@ -91,7 +91,7 @@ fn userinfo_ok(s: &str) -> bool {
 /// optional %25 zone; otherwise the host, port and escapes must be valid.
 fn host_ok(host_part: &str) -> bool {
     let (host, port) = if let Some(rest) = host_part.strip_prefix('[') {
-        let Some(end) = rest.find(']') else {
+        let Some(end) = rest.rfind(']') else {
             return false;
         };
         let after = &rest[end + 1..];
@@ -105,6 +105,10 @@ fn host_ok(host_part: &str) -> bool {
         }
         (&rest[..end], port)
     } else {
+        // Go refuses more than one ':' outside brackets (a host with a port has one).
+        if host_part.matches(':').count() > 1 {
+            return false;
+        }
         match host_part.rsplit_once(':') {
             Some((h, p)) => (h, p),
             None => (host_part, ""),

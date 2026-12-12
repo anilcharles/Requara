@@ -31,6 +31,8 @@ func TestAuthorizeURLFixtures(t *testing.T) {
 		"https://h.com/x#it's here", "https://h.com/x#", "https://bücher.de/auth", "https://%c3%a9.com/x",
 		"https://u:p:q@h.com/x", "https://a!b@h.com/", "https://us%65r@h.com/", "https://%41uth.example.com/authorize",
 		"https://h.com/x#a\tb", "https://[example]/x", "https://[1.2.3.4]/x",
+		"https://h%2e.com/x", "https://[127.0.0.1]/x", "https://[foo]/x", "https://h.com:80:90/x", "https://::1/x",
+		"https://café.example/a", "https://a@b@h.com/x", "https://u!x@h.com/", "https://u%41@h.com/", "https://h.com/x#",
 	}
 	var out []fxAuthorizeURL
 	for _, in := range inputs {

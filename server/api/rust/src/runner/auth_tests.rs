@@ -503,7 +503,8 @@ fn digest_escapes_quoted_values_as_go_does() {
     assert!(out.contains(r#"realm="test""#), "{out}");
 }
 
-/// Go's AuthorizeURL, accepted and refused (fixtures/runner/authorize-urls.json, #858).
+/// Mirrors Go's TestAuthorizeURLFixtures: AuthorizeURL accepted and refused, as
+/// written in fixtures/runner/authorize-urls.json (#858).
 #[test]
 fn authorize_urls_match_go_url_parse() {
     let cases: serde_json::Value =
