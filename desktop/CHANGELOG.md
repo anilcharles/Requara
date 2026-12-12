@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.2.0](https://github.com/anilcharles/Requara/compare/desktop-v0.1.8...desktop-v0.2.0) (2026-12-12)
+
+
+### Features
+
+* **desktop:** APIs header, Create an API and Import OpenAPI dialogs, and table states match the web ([#860](https://github.com/anilcharles/Requara/issues/860)) ([7eb64bb](https://github.com/anilcharles/Requara/commit/7eb64bb235f64fac9e61a9f13c49fc29bd5b897a))
+* **desktop:** the APIs page works signed out and shows the web's empty table ([#866](https://github.com/anilcharles/Requara/issues/866)) ([7916798](https://github.com/anilcharles/Requara/commit/791679898680024b7df00c2e70e18eb4b8b73091))
+
+
+### Bug Fixes
+
+* **desktop:** Clear history follows the filtered History rows ([#879](https://github.com/anilcharles/Requara/issues/879)) ([#913](https://github.com/anilcharles/Requara/issues/913)) ([48d14e6](https://github.com/anilcharles/Requara/commit/48d14e6eeb8a8d33e7f1aed9a0beadd73ee0b229))
+* **desktop:** History and request-screen leftovers ([#879](https://github.com/anilcharles/Requara/issues/879)) ([#888](https://github.com/anilcharles/Requara/issues/888)) ([7e84bf4](https://github.com/anilcharles/Requara/commit/7e84bf40b58c1507a110dc7b719ee2678ede00b5))
+* **desktop:** History is a list, web is a table with a wrapping filter row ([#919](https://github.com/anilcharles/Requara/issues/919)) ([7b478b5](https://github.com/anilcharles/Requara/commit/7b478b5472b694b03018e16623f4851004a5fbaa))
+* **desktop:** History panel traps focus and returns it to the opening row ([#891](https://github.com/anilcharles/Requara/issues/891)) ([f4daff8](https://github.com/anilcharles/Requara/commit/f4daff83080b7d2a1aea4714374654d2d6064abc))
+* **desktop:** response meta row and status match the web ([#850](https://github.com/anilcharles/Requara/issues/850)) ([c2cca16](https://github.com/anilcharles/Requara/commit/c2cca1616ceb9e4b91e2a9d9b33a768b141fb034))
+* **desktop:** response tab row fades at its cut edge instead of staying stale ([#911](https://github.com/anilcharles/Requara/issues/911)) ([#918](https://github.com/anilcharles/Requara/issues/918)) ([b074db7](https://github.com/anilcharles/Requara/commit/b074db7c505b594db175da4f6982812deb14b0fb))
+* **desktop:** restore the response meta row from [#850](https://github.com/anilcharles/Requara/issues/850), lost in the [#859](https://github.com/anilcharles/Requara/issues/859) squash merge ([#902](https://github.com/anilcharles/Requara/issues/902)) ([d84c22f](https://github.com/anilcharles/Requara/commit/d84c22f902b3ff34f5784521d363e7b4d6079a80)), closes [#897](https://github.com/anilcharles/Requara/issues/897)
+* **desktop:** share dialog avatars use the kit Avatar tokens, 28 px (Part of [#345](https://github.com/anilcharles/Requara/issues/345)) ([#869](https://github.com/anilcharles/Requara/issues/869)) ([d6e7498](https://github.com/anilcharles/Requara/commit/d6e749858732530214bb4ee4992a169c720d3403))
+* **desktop:** Share dialog matches the web (one invite row, Invite off on an empty email, focus, avatars) ([#847](https://github.com/anilcharles/Requara/issues/847)) ([075967a](https://github.com/anilcharles/Requara/commit/075967a0e39288ce4b397e5953d129f994ef9238))
+* **desktop:** sign-in buttons show the real provider logos, as the web does ([#840](https://github.com/anilcharles/Requara/issues/840)) ([0dded37](https://github.com/anilcharles/Requara/commit/0dded3773504717613b8b4c282357d71af4143fb))
+
 ## [0.1.8](https://github.com/anilcharles/Requara/compare/desktop-v0.1.7...desktop-v0.1.8) (2026-12-11)
 
 
