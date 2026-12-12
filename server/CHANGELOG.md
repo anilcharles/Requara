@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.2.0](https://github.com/anilcharles/Requara/compare/server-v0.1.8...server-v0.2.0) (2026-12-12)
+
+
+### Features
+
+* **server:** phase 0 of the Rust server: scaffold, migrations, route list, parity harness ([#814](https://github.com/anilcharles/Requara/issues/814)) ([da03fc2](https://github.com/anilcharles/Requara/commit/da03fc2408d9c72bb5fcd11502062f206f324751))
+* **server:** port the job queue, live events hub and S3 storage to Rust ([#843](https://github.com/anilcharles/Requara/issues/843)) ([1de388b](https://github.com/anilcharles/Requara/commit/1de388bc942446d85dd7bed0de5e98966697ef79))
+* **server:** SAML sign-in steps run in the spec-tools sidecar ([#820](https://github.com/anilcharles/Requara/issues/820)) ([#845](https://github.com/anilcharles/Requara/issues/845)) ([55a43c8](https://github.com/anilcharles/Requara/commit/55a43c8e264b0b69429744f6697f0b095462b8d7))
+* **server:** serve the web UI from the Rust server ([#855](https://github.com/anilcharles/Requara/issues/855)) ([3e2935d](https://github.com/anilcharles/Requara/commit/3e2935de3e7aeaf15ef349d3f79c5cbe29e33afd))
+* **server:** spec-tools sidecar serves vacuum lint and oasdiff ([#819](https://github.com/anilcharles/Requara/issues/819)) ([#822](https://github.com/anilcharles/Requara/issues/822)) ([8d70917](https://github.com/anilcharles/Requara/commit/8d709179a72c2d52967fe625120ffe84051023d5))
+
+
+### Bug Fixes
+
+* **server:** a JWT payload of null is an error, not a panic ([#834](https://github.com/anilcharles/Requara/issues/834)) ([895ca3b](https://github.com/anilcharles/Requara/commit/895ca3b5cb674025f3fc3e3ef96d178f71d9487e)), closes [#827](https://github.com/anilcharles/Requara/issues/827)
+* **server:** a wrong method on a route is the chi 405 with Allow in Rust ([#910](https://github.com/anilcharles/Requara/issues/910)) ([9a4f755](https://github.com/anilcharles/Requara/commit/9a4f755c2f5eee4439ec76552ac3cb7f38635a3c)), closes [#907](https://github.com/anilcharles/Requara/issues/907)
+* **server:** backup check finds the goose version table through search_path ([#798](https://github.com/anilcharles/Requara/issues/798)) ([15efdf0](https://github.com/anilcharles/Requara/commit/15efdf0458d4771b713b8ab05a02acfb813afa20)), closes [#792](https://github.com/anilcharles/Requara/issues/792)
+* **server:** copy qjs.wasm into the Rust image build ([#899](https://github.com/anilcharles/Requara/issues/899)) ([2458728](https://github.com/anilcharles/Requara/commit/2458728f52f21cc770d027aa843757dae411fc3a))
+* **server:** restore the Rust web UI wiring dropped by [#859](https://github.com/anilcharles/Requara/issues/859) ([#900](https://github.com/anilcharles/Requara/issues/900)) ([3931c63](https://github.com/anilcharles/Requara/commit/3931c63e3308d5972270406987051b191c2e147b))
+* **server:** River maintenance on the Rust job client: leader lock, LISTEN wake-up, retry jitter ([#884](https://github.com/anilcharles/Requara/issues/884)) ([6c676b4](https://github.com/anilcharles/Requara/commit/6c676b460cb33538cf2c1b47953acbd3727c8453))
+* **server:** runner cookie hosts, host and path matching and SSE replacement match Go ([#906](https://github.com/anilcharles/Requara/issues/906)) ([b971a00](https://github.com/anilcharles/Requara/commit/b971a00e91b13d85f18d5fbdb34a272ab3f7bea8))
+* **server:** runner Digest header quotes its values, Max-Age cannot overflow ([#874](https://github.com/anilcharles/Requara/issues/874)) ([247ac35](https://github.com/anilcharles/Requara/commit/247ac359f7b981a4682567c93993681389422e3d))
+* **server:** runner proxies accept socks5 as Go does ([#905](https://github.com/anilcharles/Requara/issues/905)) ([409f15b](https://github.com/anilcharles/Requara/commit/409f15bd6d69cff73ef257355455a4d059752b96))
+* **server:** Rust authorize URL parses and writes back like Go url.Parse ([#890](https://github.com/anilcharles/Requara/issues/890)) ([470a618](https://github.com/anilcharles/Requara/commit/470a6185712943c34bbc89b8ff7bfafd26e4d3cc))
+* **server:** Rust runner Digest header quotes its values as Go does ([#882](https://github.com/anilcharles/Requara/issues/882)) ([534b4ec](https://github.com/anilcharles/Requara/commit/534b4ece6da64cca002ffbe5d34c8bc783bc9f06))
+* **server:** Rust spec parse refuses what kin-openapi refuses, with its text ([#885](https://github.com/anilcharles/Requara/issues/885)) ([945d80f](https://github.com/anilcharles/Requara/commit/945d80f23e14dab1815f58dd00431854f143b34a))
+* **server:** the runner's SSE reader counts only the bytes it parsed ([#832](https://github.com/anilcharles/Requara/issues/832)) ([f5e152f](https://github.com/anilcharles/Requara/commit/f5e152ff6c4630e815e76949573c825294729ffb))
+* **server:** token answers pass Go's JSON scanner and deep answers read on a big stack (Part of [#816](https://github.com/anilcharles/Requara/issues/816)) ([#871](https://github.com/anilcharles/Requara/issues/871)) ([563ffa0](https://github.com/anilcharles/Requara/commit/563ffa06aabb6b5c6530394b41b61d723f28c958))
+* **server:** write the runner's deleted-cookie time in UTC ([#829](https://github.com/anilcharles/Requara/issues/829)) ([297df74](https://github.com/anilcharles/Requara/commit/297df7403cb385317d76728c8b68fdbe5d1a69ba))
+* **web:** History fits all six columns at 960 px ([#920](https://github.com/anilcharles/Requara/issues/920)) ([dd1022d](https://github.com/anilcharles/Requara/commit/dd1022dd0f6d01cf38181f69b6763fd8bf5498d0))
+* **web:** share dialog avatars use the kit Avatar colour ([#872](https://github.com/anilcharles/Requara/issues/872)) ([472a3f1](https://github.com/anilcharles/Requara/commit/472a3f14f55015e463743c0821297c49e2ad0c6e))
+* **web:** share dialog role picker uses the 2px focus ring ([#841](https://github.com/anilcharles/Requara/issues/841)) ([b273de2](https://github.com/anilcharles/Requara/commit/b273de29b1a34933ec09e6f2f9f968b32e6df05b))
+
 ## [0.1.8](https://github.com/anilcharles/Requara/compare/server-v0.1.7...server-v0.1.8) (2026-12-11)
 
 
