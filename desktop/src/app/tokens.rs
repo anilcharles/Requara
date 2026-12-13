@@ -155,8 +155,13 @@ pub mod size {
     pub const SIDEBAR: f32 = 232.;
     pub const SIDEBAR_MIN: f32 = 216.;
     pub const SIDEBAR_MAX: f32 = 360.;
-    /// The inset of the page card from the window's edges, as the web's .rq-canvas (10 px).
-    pub const CANVAS_INSET: f32 = 10.;
+    /// The page card's margin from the window edges: 9 px, plus its 1 px ring drawn inside
+    /// the margin, gives the web's .rq-canvas 10 px (its ring sits outside the box).
+    pub const CANVAS_INSET: f32 = 9.;
+    /// Page padding, as the web's pages: 28 px top, 32 px sides and bottom.
+    pub const PAGE_PAD_X: f32 = 32.;
+    pub const PAGE_PAD_TOP: f32 = 28.;
+    pub const PAGE_PAD_BOTTOM: f32 = 32.;
     pub const TAB_PILL: f32 = 32.;
     pub const SUBTAB_PILL: f32 = 28.;
     pub const CONTROL_SM: f32 = 28.;

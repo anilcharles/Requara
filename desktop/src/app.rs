@@ -6260,20 +6260,11 @@ impl Render for RequaraApp {
                                 .mx(px(tokens::size::CANVAS_INSET))
                                 .mb(px(tokens::size::CANVAS_INSET))
                                 .rounded(px(12.))
+                                .border_1()
+                                .border_color(p.line2)
                                 .bg(p.canvas)
                                 .overflow_hidden()
-                                .child(page)
-                                // The 1 px ring is laid over the card, not inside its box, so
-                                // the page starts where the web's page does (the web ring is a
-                                // box-shadow and takes no room either).
-                                .child(
-                                    div()
-                                        .absolute()
-                                        .inset_0()
-                                        .rounded(px(12.))
-                                        .border_1()
-                                        .border_color(p.line2),
-                                ),
+                                .child(page),
                         )
                         // The console docks in the main column, under the card. Its bottom
                         // bar stays when the console is closed (#771, as the web #767).
