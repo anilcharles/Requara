@@ -195,6 +195,17 @@ func TestRequestCannotUseAnotherWorkspacesAPI(t *testing.T) {
 	}
 }
 
+// A database error while saving an API is the server's, not a 400 with its text.
+func TestCreateAPIDatabaseErrorIs500(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	e.exec(`ALTER TABLE apis ADD CONSTRAINT apis_never CHECK (false) NOT VALID`)
+	rec := e.call(owner, "POST", "/api/apis", map[string]any{"name": "Pets"})
+	want(t, rec, http.StatusInternalServerError)
+	if errorOf(rec) != "Something went wrong on our side" {
+		t.Errorf("error = %q", errorOf(rec))
+	}
+}
+
 func TestRequestRefusals(t *testing.T) {
 	e, _, owner := oneWorkspace(t)
 	other := e.workspace("Other")
