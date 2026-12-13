@@ -163,6 +163,38 @@ func TestRequestsAreListedInTheTree(t *testing.T) {
 	}
 }
 
+// A request can't be attached to another workspace's API, and a stray row that
+// is can't show in the tree.
+func TestRequestCannotUseAnotherWorkspacesAPI(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	other := e.user("otto")
+	ws2 := e.workspace("Other")
+	e.join(ws2, "otto", "owner")
+	var api struct {
+		ID string `json:"id"`
+	}
+	decode(t, e.call(other, "POST", "/api/apis", map[string]any{"name": "Theirs", "startFrom": "template"}), http.StatusCreated, &api)
+	rec := e.call(owner, "POST", "/api/requests", map[string]any{"name": "x", "apiId": api.ID})
+	want(t, rec, http.StatusBadRequest)
+	if errorOf(rec) != "API not found" {
+		t.Errorf("error = %q", errorOf(rec))
+	}
+	// A row that got there some other way still stays out of the owner's tree.
+	var mine struct {
+		ID string `json:"id"`
+	}
+	decode(t, e.call(owner, "POST", "/api/apis", map[string]any{"name": "Mine"}), http.StatusCreated, &mine)
+	e.exec(`INSERT INTO requests (workspace_id, api_id, name, method, url) SELECT workspace_id, $1::uuid, 'foreign', 'GET', 'x' FROM apis WHERE id::text = $2`, mine.ID, api.ID)
+	if e.count(`SELECT count(*) FROM requests WHERE api_id::text = $1 AND name = 'foreign'`, mine.ID) != 1 {
+		t.Fatal("setup: the foreign row is missing")
+	}
+	rec = e.call(owner, "GET", "/api/collections", nil)
+	want(t, rec, http.StatusOK)
+	if strings.Contains(rec.Body.String(), "foreign") {
+		t.Errorf("the tree shows another workspace's request: %s", rec.Body.String())
+	}
+}
+
 func TestRequestRefusals(t *testing.T) {
 	e, _, owner := oneWorkspace(t)
 	other := e.workspace("Other")

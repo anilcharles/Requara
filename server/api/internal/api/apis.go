@@ -240,7 +240,7 @@ func (s *Server) saveNewAPI(ctx context.Context, p *Principal, name, description
 // SyncRequests creates a saved request for every operation that lacks one.
 func SyncRequests(ctx context.Context, tx pgx.Tx, ws, apiID string, doc *openapi3.T, urlPrefix string) error {
 	existing := map[string]bool{}
-	rows, err := tx.Query(ctx, `SELECT operation_key FROM requests WHERE api_id=$1`, apiID)
+	rows, err := tx.Query(ctx, `SELECT operation_key FROM requests WHERE api_id=$1 AND workspace_id=$2`, apiID, ws)
 	if err != nil {
 		return err
 	}
