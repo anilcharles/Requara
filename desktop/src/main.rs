@@ -13,6 +13,7 @@ mod backup;
 mod history;
 mod imports;
 mod local;
+mod local_mocks;
 mod mask;
 mod move_org;
 mod oauth;

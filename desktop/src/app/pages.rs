@@ -181,6 +181,8 @@ pub(super) struct Pages {
     mock_apis: Load<ApiList>,
     mock_saving: bool,
     pub(super) mock_error: Option<String>,
+    /// Mock servers saved on this computer, used while signed out (#926).
+    local_mocks: crate::local_mocks::Local,
 }
 
 /// The fields of the mock server dialog. `editing` is the mock being changed;
@@ -265,6 +267,7 @@ impl Pages {
             mock_apis: Load::Idle,
             mock_saving: false,
             mock_error: None,
+            local_mocks: crate::local_mocks::Local::load(),
         }
     }
 
@@ -2974,11 +2977,30 @@ impl RequaraApp {
 
     /// The New mock server dialog, empty, with the APIs to pick from.
     fn open_new_mock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.client.is_none() {
-            return;
-        }
         let form = self.mock_form_with(None, "", "0", "0", window, cx);
         self.open_mock_form(form, Dialog::NewMock, cx);
+        if self.client.is_none() {
+            // Signed out, the APIs are the ones on this computer (#926).
+            let items = self
+                .ws
+                .api_collections()
+                .into_iter()
+                .filter_map(|c| {
+                    serde_json::from_value::<api::ApiItem>(serde_json::json!({
+                        "id": c.id,
+                        "name": c.name,
+                        "status": "",
+                        "version": c.version,
+                    }))
+                    .ok()
+                })
+                .collect();
+            self.pages.mock_apis = Load::Ready(api::ApiList {
+                items,
+                counts: Default::default(),
+            });
+            return;
+        }
         self.pages.mock_apis = Load::Loading;
         self.fetch(
             cx,
@@ -2989,13 +3011,7 @@ impl RequaraApp {
 
     /// The settings dialog for a mock server, filled in from the page.
     fn open_mock_settings(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(m) = self
-            .pages
-            .mocks
-            .ready()
-            .and_then(|ms| ms.iter().find(|m| m.id == id))
-            .cloned()
-        else {
+        let Some(m) = self.mock_rows().into_iter().find(|m| m.id == id) else {
             return;
         };
         let form = self.mock_form_with(
@@ -3088,6 +3104,49 @@ impl RequaraApp {
             cx.notify();
             return;
         }
+        if self.client.is_none() {
+            // Signed out, the mock server is saved and run on this computer (#926).
+            // The name defaults to the API's name, as the web does when it is left out.
+            let (api_name, api_version) = match &api {
+                Some((id, label)) => self
+                    .ws
+                    .api_collections()
+                    .into_iter()
+                    .find(|c| &c.id == id)
+                    .map(|c| (c.name, c.version))
+                    .unwrap_or_else(|| (label.clone(), String::new())),
+                None => (String::new(), String::new()),
+            };
+            let name = if name.is_empty() {
+                api_name.clone()
+            } else {
+                name
+            };
+            let result = match &editing {
+                Some(id) => self
+                    .pages
+                    .local_mocks
+                    .update(id, &name, latency, error_rate),
+                None if name.is_empty() => Err("Pick the API to mock".to_string()),
+                None => self.pages.local_mocks.create(
+                    &name,
+                    &api_name,
+                    &api_version,
+                    latency,
+                    error_rate,
+                ),
+            };
+            match result {
+                Ok(()) => {
+                    self.pages.mock_error = None;
+                    self.pages.mock_form = None;
+                    self.dialog = None;
+                }
+                Err(e) => self.pages.mock_error = Some(e),
+            }
+            cx.notify();
+            return;
+        }
         self.pages.mock_saving = true;
         self.pages.mock_error = None;
         self.fetch(
@@ -3119,6 +3178,14 @@ impl RequaraApp {
 
     /// Deletes a mock server, then reloads the list and the calls.
     fn delete_mock(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.client.is_none() {
+            match self.pages.local_mocks.delete(&id) {
+                Ok(()) => self.dialog = None,
+                Err(e) => self.pages.mock_error = Some(e),
+            }
+            cx.notify();
+            return;
+        }
         if self.pages.mock_saving {
             return;
         }
@@ -3143,6 +3210,15 @@ impl RequaraApp {
             },
         );
         cx.notify();
+    }
+
+    /// The mock servers the page lists: the server's when signed in, this computer's when not.
+    fn mock_rows(&self) -> Vec<api::Mock> {
+        if self.client.is_some() {
+            self.pages.mocks.ready().cloned().unwrap_or_default()
+        } else {
+            self.pages.local_mocks.rows()
+        }
     }
 
     /// The New mock server and Mock server settings dialog.
@@ -3321,11 +3397,10 @@ impl RequaraApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let name = self
-            .pages
-            .mocks
-            .ready()
-            .and_then(|ms| ms.iter().find(|m| m.id == id))
-            .map(|m| m.name.clone())
+            .mock_rows()
+            .into_iter()
+            .find(|m| m.id == id)
+            .map(|m| m.name)
             .unwrap_or_else(|| "this mock server".into());
         let id = id.to_string();
         let saving = self.pages.mock_saving;
@@ -3362,6 +3437,13 @@ impl RequaraApp {
     }
 
     fn toggle_mock(&mut self, id: String, enabled: bool, cx: &mut Context<Self>) {
+        if self.client.is_none() {
+            if let Err(e) = self.pages.local_mocks.set_enabled(&id, enabled) {
+                self.pages.mock_error = Some(e);
+            }
+            cx.notify();
+            return;
+        }
         // Show the change straight away; reload to confirm what the server did.
         if let Load::Ready(mocks) = &mut self.pages.mocks
             && let Some(m) = mocks.iter_mut().find(|m| m.id == id)
@@ -3380,10 +3462,11 @@ impl RequaraApp {
     }
 
     pub(super) fn render_mocks(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let keys: Vec<String> = match &self.pages.mocks {
-            Load::Ready(ms) => ms.iter().map(|m| format!("mock-{}", m.id)).collect(),
-            _ => vec![],
-        };
+        let keys: Vec<String> = self
+            .mock_rows()
+            .iter()
+            .map(|m| format!("mock-{}", m.id))
+            .collect();
         let handles: HashMap<String, FocusHandle> = keys
             .into_iter()
             .map(|k| {
@@ -3397,9 +3480,9 @@ impl RequaraApp {
         let p = &self.pages;
         // Signed out there is no server: the page shows the empty lists, as the web (#922).
         let signed_in = self.client.is_some();
-        let no_mocks = Load::Ready(Vec::new());
+        let local_rows = Load::Ready(self.pages.local_mocks.rows());
         let no_calls = Load::Ready(Vec::new());
-        let mocks_data = if signed_in { &p.mocks } else { &no_mocks };
+        let mocks_data = if signed_in { &p.mocks } else { &local_rows };
         let calls_data = if signed_in { &p.mock_calls } else { &no_calls };
 
         let cards: AnyElement = match mocks_data {
@@ -3597,7 +3680,12 @@ impl RequaraApp {
         };
 
         // Signed out there is no feed, so no live state (#922).
-        let live = signed_in && p.mock_live;
+        // Signed out, the tag reads Live while a local mock server runs (#926).
+        let live = if signed_in {
+            p.mock_live
+        } else {
+            self.pages.local_mocks.any_running()
+        };
         let calls: AnyElement = match calls_data {
             // The web's table empty row: one left-aligned line with a 12 px inset (#922).
             Load::Ready(c) if c.is_empty() => h_flex()
@@ -3664,25 +3752,15 @@ impl RequaraApp {
                     "Serve example responses from your specs. Send Prefer: code=402 to get a specific documented response.",
                     muted,
                 )
-                .child(if signed_in {
+                .child(
                     Button::new("new-mock")
                         .primary()
                         .label("New mock server")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.open_new_mock(window, cx)
                         }))
-                        .into_any_element()
-                } else {
-                    btn("new-mock", Btn::Primary, false, &pl)
-                        .opacity(DISABLED)
-                        .cursor_default()
-                        .child("New mock server")
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_MOCK)
-                                .build(window, cx)
-                        })
-                        .into_any_element()
-                }),
+                        .into_any_element(),
+                )
             )
             .child(cards)
             .child(
@@ -3698,13 +3776,12 @@ impl RequaraApp {
                             .border_b_1()
                             .border_color(border)
                             .child(div().font_weight(FontWeight::SEMIBOLD).child("Recent mock calls"))
-                            // Signed out no feed runs, so there is no tag (planner, #922).
-                            .child(if !signed_in {
-                                div().into_any_element()
-                            } else if live {
+                            .child(if live {
                                 tag("Live", rgb(tok().ok).into()).into_any_element()
-                            } else {
+                            } else if signed_in {
                                 tag_plain("Reconnecting", &pl).into_any_element()
+                            } else {
+                                div().into_any_element()
                             }),
                     )
                     .child(calls),
@@ -3722,8 +3799,6 @@ const CELL_INSET: f32 = 1.;
 /// form rules).
 /// Shown on the create buttons while signed out: a new API needs the organization's server.
 const SIGN_IN_TO_CREATE: &str = "Sign in to create APIs";
-/// Shown on the New mock server button while signed out.
-const SIGN_IN_TO_MOCK: &str = "Sign in to create mock servers";
 const NAME_REQUIRED: &str = "Give it a name";
 const URL_INVALID: &str = "Enter a full URL";
 
