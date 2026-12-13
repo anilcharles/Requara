@@ -109,7 +109,7 @@ impl Sink {
         let Some(dir) = &self.history_dir else {
             return Arc::default();
         };
-        let key = std::fs::metadata(dir.join("history-v1.json"))
+        let key = std::fs::metadata(dir.join(crate::history::FILE))
             .ok()
             .and_then(|m| Some((m.modified().ok()?, m.len())));
         let Ok(mut c) = self.cache.lock() else {
