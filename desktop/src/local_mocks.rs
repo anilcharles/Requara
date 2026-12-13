@@ -1,21 +1,27 @@
 //! Signed-out mock servers (#926). They live on this computer: a list saved
 //! in the config folder, and one listener on 127.0.0.1 per enabled mock. A
 //! listener answers each request with a JSON body after the added latency.
-//! Error injection answers 500 for the given share of requests.
+//! Error injection answers 500 for the given share of requests. Each answered
+//! request is kept in a short call log for the Recent mock calls panel.
 //!
 //! Mocks come back stopped at launch: nothing listens until the user turns one on.
 
-use std::collections::HashMap;
+use std::cell::Cell;
+use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::api::MockCall;
+
 pub const FILE: &str = "mocks-v1.json";
+/// How many calls the panel keeps, newest first.
+const CALL_LOG_MAX: usize = 100;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -68,6 +74,50 @@ impl MockList {
     }
 }
 
+/// The calls answered so far, newest first (capped), each with the mock's id, and the
+/// calls each mock has taken on the current local day.
+#[derive(Default)]
+struct Log {
+    entries: VecDeque<(String, MockCall)>,
+    /// mock id -> (local day, calls that day).
+    today: HashMap<String, (String, i64)>,
+}
+
+type CallLog = Arc<Mutex<Log>>;
+
+/// What a listener writes to the call log for each request it answers.
+#[derive(Clone)]
+struct Sink {
+    id: String,
+    name: String,
+    log: CallLog,
+    version: Arc<AtomicU64>,
+}
+
+impl Sink {
+    fn record(&self, method: String, path: String, status: u16) {
+        let now = jiff::ZonedDateTime::now();
+        let day = now.date().to_string();
+        let call = MockCall {
+            method,
+            path,
+            status: i64::from(status),
+            mock_name: self.name.clone(),
+            created_at: now.timestamp().to_string(),
+        };
+        if let Ok(mut log) = self.log.lock() {
+            let count = match log.today.get(&self.id) {
+                Some((d, n)) if *d == day => n + 1,
+                _ => 1,
+            };
+            log.today.insert(self.id.clone(), (day, count));
+            log.entries.push_front((self.id.clone(), call));
+            log.entries.truncate(CALL_LOG_MAX);
+        }
+        self.version.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
 /// One running listener. Dropping it tells the accept loop to stop; it does not
 /// wait, so a reply still in progress finishes on its own thread.
 struct Running {
@@ -81,10 +131,12 @@ impl Drop for Running {
     }
 }
 
-/// The enabled mocks, each on its own port.
+/// The enabled mocks, each on its own port, and the log of their calls.
 #[derive(Default)]
 pub struct Servers {
     running: HashMap<String, Running>,
+    log: CallLog,
+    version: Arc<AtomicU64>,
 }
 
 impl Servers {
@@ -101,6 +153,12 @@ impl Servers {
         let latency = mock.latency_ms.clamp(0, 10_000) as u64;
         let error_rate = mock.error_rate.clamp(0, 100) as u64;
         let requests = Arc::new(AtomicU64::new(0));
+        let sink = Sink {
+            id: mock.id.clone(),
+            name: mock.name.clone(),
+            log: self.log.clone(),
+            version: self.version.clone(),
+        };
         std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
@@ -110,7 +168,8 @@ impl Servers {
                         let k = requests.fetch_add(1, Ordering::SeqCst) + 1;
                         let fail = k * error_rate / 100 > (k - 1) * error_rate / 100;
                         // One thread per connection: a slow client holds up no other.
-                        std::thread::spawn(move || answer(stream, latency, fail));
+                        let sink = sink.clone();
+                        std::thread::spawn(move || answer(stream, latency, fail, &sink));
                     }
                     Err(_) => std::thread::sleep(Duration::from_millis(20)),
                 }
@@ -131,10 +190,47 @@ impl Servers {
     pub fn port(&self, id: &str) -> Option<u16> {
         self.running.get(id).map(|r| r.port)
     }
+
+    /// Every logged call, newest first, with its mock's id.
+    pub fn recent(&self) -> Vec<(String, MockCall)> {
+        self.log
+            .lock()
+            .map(|log| log.entries.iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// The calls a mock has taken today (local day). Not capped by the panel's log.
+    pub fn calls_today(&self, id: &str) -> i64 {
+        let day = jiff::ZonedDateTime::now().date().to_string();
+        self.log
+            .lock()
+            .ok()
+            .and_then(|log| {
+                log.today
+                    .get(id)
+                    .filter(|(d, _)| *d == day)
+                    .map(|(_, n)| *n)
+            })
+            .unwrap_or(0)
+    }
+
+    /// Drops a mock's calls and its count (the mock was deleted, and its history goes with it).
+    pub fn forget(&self, id: &str) {
+        if let Ok(mut log) = self.log.lock() {
+            log.entries.retain(|(mock, _)| mock != id);
+            log.today.remove(id);
+        }
+    }
+
+    /// Whether a call was logged since the last time this was asked.
+    fn version(&self) -> u64 {
+        self.version.load(Ordering::SeqCst)
+    }
 }
 
-/// Reads the whole request (head and any body), waits for the latency and writes the reply.
-fn answer(mut stream: TcpStream, latency_ms: u64, fail: bool) {
+/// Reads the whole request (head and any body), waits for the latency, writes the
+/// reply and logs the call before the connection closes.
+fn answer(mut stream: TcpStream, latency_ms: u64, fail: bool, sink: &Sink) {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let mut buf: Vec<u8> = Vec::new();
@@ -151,6 +247,7 @@ fn answer(mut stream: TcpStream, latency_ms: u64, fail: bool) {
             Ok(n) => buf.extend_from_slice(&chunk[..n]),
         }
     };
+    let (method, path) = request_line(&buf[..head_end]);
     // Drain the body, so the socket isn't closed with unread data (which resets the client).
     let want = content_length(&buf[..head_end]);
     let mut have = buf.len() - head_end;
@@ -166,16 +263,26 @@ fn answer(mut stream: TcpStream, latency_ms: u64, fail: bool) {
     } else {
         "{\"mock\":true}"
     };
-    let status = if fail {
-        "500 Internal Server Error"
+    let (status, code) = if fail {
+        ("500 Internal Server Error", 500)
     } else {
-        "200 OK"
+        ("200 OK", 200)
     };
     let reply = format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let _ = stream.write_all(reply.as_bytes());
+    sink.record(method, path, code);
+}
+
+/// The method and path of a request head ("GET", "/orders"); empty when unreadable.
+fn request_line(head: &[u8]) -> (String, String) {
+    let text = String::from_utf8_lossy(head);
+    let mut parts = text.lines().next().unwrap_or("").split_whitespace();
+    let method = parts.next().unwrap_or("").to_string();
+    let path = parts.next().unwrap_or("").to_string();
+    (method, path)
 }
 
 /// The Content-Length of a request head, or 0 (capped at 1 MiB).
@@ -198,6 +305,8 @@ pub struct Local {
     list: MockList,
     servers: Servers,
     path: Option<PathBuf>,
+    /// The call-log version the page last drew.
+    seen: Cell<u64>,
 }
 
 impl Local {
@@ -215,6 +324,7 @@ impl Local {
             list,
             servers: Servers::default(),
             path,
+            seen: Cell::new(0),
         }
     }
 
@@ -236,9 +346,30 @@ impl Local {
                 enabled: m.enabled,
                 latency_ms: m.latency_ms,
                 error_rate: m.error_rate,
-                calls_today: 0,
+                calls_today: self.servers.calls_today(&m.id),
             })
             .collect()
+    }
+
+    /// The Recent mock calls panel's rows: every mock's calls, newest first.
+    pub fn recent_calls(&self) -> Vec<MockCall> {
+        self.servers
+            .recent()
+            .into_iter()
+            .filter(|(id, _)| self.list.mocks.iter().any(|m| &m.id == id))
+            .map(|(_, c)| c)
+            .take(CALL_LOG_MAX)
+            .collect()
+    }
+
+    /// Whether any call was logged since the last time this was asked.
+    pub fn take_new_calls(&self) -> bool {
+        let v = self.servers.version();
+        if v == self.seen.get() {
+            return false;
+        }
+        self.seen.set(v);
+        true
     }
 
     /// Whether any mock is listening now.
@@ -327,9 +458,10 @@ impl Local {
         self.save()
     }
 
-    /// Stops a mock server and removes it.
+    /// Stops a mock server, removes it and its call history.
     pub fn delete(&mut self, id: &str) -> Result<(), String> {
         self.servers.stop(id);
+        self.servers.forget(id);
         self.list.mocks.retain(|m| m.id != id);
         self.save()
     }
@@ -368,6 +500,15 @@ mod tests {
             .join(FILE)
     }
 
+    fn empty() -> Local {
+        Local {
+            list: MockList::default(),
+            servers: Servers::default(),
+            path: None,
+            seen: Cell::new(0),
+        }
+    }
+
     #[test]
     fn list_round_trips_through_its_file() {
         let file = temp_file("round");
@@ -401,11 +542,7 @@ mod tests {
 
     #[test]
     fn local_mock_is_created_called_and_deleted() {
-        let mut l = Local {
-            list: MockList::default(),
-            servers: Servers::default(),
-            path: None,
-        };
+        let mut l = empty();
         l.create("Orders", "Shop", "v1", 0, 0).unwrap();
         let rows = l.rows();
         assert_eq!(rows.len(), 1);
@@ -421,6 +558,64 @@ mod tests {
         assert!(l.rows()[0].url.is_empty());
         l.delete(&id).unwrap();
         assert!(l.rows().is_empty());
+    }
+
+    #[test]
+    fn a_call_is_logged_with_its_method_path_and_status() {
+        let mut l = empty();
+        l.create("Orders", "Shop", "v1", 0, 0).unwrap();
+        let port = l.rows()[0]
+            .url
+            .rsplit(':')
+            .next()
+            .unwrap()
+            .parse::<u16>()
+            .unwrap();
+        call(port);
+        let calls = l.recent_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].method, "GET");
+        assert_eq!(calls[0].path, "/orders");
+        assert_eq!(calls[0].status, 200);
+        assert_eq!(calls[0].mock_name, "Orders");
+        assert_eq!(l.rows()[0].calls_today, 1);
+        assert!(l.take_new_calls());
+        assert!(!l.take_new_calls());
+    }
+
+    #[test]
+    fn calls_today_counts_past_the_panel_cap_per_mock() {
+        let mut l = empty();
+        l.create("A", "Shop", "v1", 0, 0).unwrap();
+        l.create("B", "Shop", "v1", 0, 0).unwrap();
+        let (a, b) = (l.rows()[0].clone(), l.rows()[1].clone());
+        let pa: u16 = a.url.rsplit(':').next().unwrap().parse().unwrap();
+        let pb: u16 = b.url.rsplit(':').next().unwrap().parse().unwrap();
+        for _ in 0..(CALL_LOG_MAX + 5) {
+            call(pa);
+        }
+        call(pb);
+        let rows = l.rows();
+        assert_eq!(rows[0].calls_today, (CALL_LOG_MAX + 5) as i64);
+        assert_eq!(rows[1].calls_today, 1);
+        assert_eq!(l.recent_calls().len(), CALL_LOG_MAX);
+    }
+
+    #[test]
+    fn deleting_a_mock_drops_its_calls() {
+        let mut l = empty();
+        l.create("Orders", "Shop", "v1", 0, 0).unwrap();
+        let id = l.rows()[0].id.clone();
+        let port = l.rows()[0]
+            .url
+            .rsplit(':')
+            .next()
+            .unwrap()
+            .parse::<u16>()
+            .unwrap();
+        call(port);
+        l.delete(&id).unwrap();
+        assert!(l.recent_calls().is_empty());
     }
 
     #[test]

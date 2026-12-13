@@ -183,6 +183,8 @@ pub(super) struct Pages {
     pub(super) mock_error: Option<String>,
     /// Mock servers saved on this computer, used while signed out (#926).
     local_mocks: crate::local_mocks::Local,
+    /// Whether the Mocks page is polling the local mock servers for calls.
+    local_poll: bool,
 }
 
 /// The fields of the mock server dialog. `editing` is the mock being changed;
@@ -268,6 +270,7 @@ impl Pages {
             mock_saving: false,
             mock_error: None,
             local_mocks: crate::local_mocks::Local::load(),
+            local_poll: false,
         }
     }
 
@@ -2975,6 +2978,37 @@ impl RequaraApp {
         }
     }
 
+    /// Repaints the Mocks page while a local mock server runs, when it logs a call (#926).
+    /// The listeners run on their own threads, so the page checks a few times a second.
+    /// The loop ends once no mock runs, and a mock that starts restarts it.
+    pub(super) fn start_local_mock_poll(&mut self, cx: &mut Context<Self>) {
+        if self.pages.local_poll {
+            return;
+        }
+        self.pages.local_poll = true;
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(250))
+                    .await;
+                let keep = this.update(cx, |this, cx| {
+                    if this.pages.local_mocks.take_new_calls() {
+                        cx.notify();
+                    }
+                    let running = this.pages.local_mocks.any_running();
+                    if !running {
+                        this.pages.local_poll = false;
+                    }
+                    running
+                });
+                if !matches!(keep, Ok(true)) {
+                    return;
+                }
+            }
+        })
+        .detach();
+    }
+
     /// The New mock server dialog, empty, with the APIs to pick from.
     fn open_new_mock(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let form = self.mock_form_with(None, "", "0", "0", window, cx);
@@ -3136,6 +3170,7 @@ impl RequaraApp {
                     error_rate,
                 ),
             };
+            self.start_local_mock_poll(cx);
             match result {
                 Ok(()) => {
                     self.pages.mock_error = None;
@@ -3438,6 +3473,7 @@ impl RequaraApp {
 
     fn toggle_mock(&mut self, id: String, enabled: bool, cx: &mut Context<Self>) {
         if self.client.is_none() {
+            self.start_local_mock_poll(cx);
             if let Err(e) = self.pages.local_mocks.set_enabled(&id, enabled) {
                 self.pages.mock_error = Some(e);
             }
@@ -3483,9 +3519,14 @@ impl RequaraApp {
         // Signed out there is no server: the page shows the empty lists, as the web (#922).
         let signed_in = self.client.is_some();
         let local_rows = Load::Ready(self.pages.local_mocks.rows());
-        let no_calls = Load::Ready(Vec::new());
+        // Signed out, the calls are this computer's mock servers' calls (#926).
+        let local_calls = Load::Ready(self.pages.local_mocks.recent_calls());
         let mocks_data = if signed_in { &p.mocks } else { &local_rows };
-        let calls_data = if signed_in { &p.mock_calls } else { &no_calls };
+        let calls_data = if signed_in {
+            &p.mock_calls
+        } else {
+            &local_calls
+        };
 
         let cards: AnyElement = match mocks_data {
             Load::Ready(m) if m.is_empty() => v_flex()
