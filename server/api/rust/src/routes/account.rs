@@ -155,20 +155,11 @@ fn check_prefs(input: &Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 
-async fn update_prefs(
-    State(s): State<Arc<AppState>>,
-    method: Method,
-    uri: Uri,
-    headers: HeaderMap,
-    body: Body,
-) -> Response {
-    let p = match authenticate(&s.pool, &method, uri.path(), &headers).await {
-        Ok(p) => p,
-        Err(r) => return r,
-    };
-    // Authenticated first, then read, as Go does; one byte over the limit shows it is over.
-    let body = match axum::body::to_bytes(body, MAX_JSON_BODY + 1).await {
-        Ok(b) => b,
+/// Reads a request body up to the JSON limit; one byte over the limit shows it is over.
+/// The refusal is Go's: 413 for a large body, 400 for one cut short.
+pub(super) async fn read_body(body: Body) -> Result<axum::body::Bytes, Response> {
+    match axum::body::to_bytes(body, MAX_JSON_BODY + 1).await {
+        Ok(b) => Ok(b),
         Err(e) => {
             let mut text = e.to_string();
             let mut src = std::error::Error::source(&e);
@@ -176,8 +167,7 @@ async fn update_prefs(
                 text.push_str(&s.to_string());
                 src = s.source();
             }
-            let too_big = text.contains("length limit");
-            return if too_big {
+            Err(if text.contains("length limit") {
                 http_error(
                     StatusCode::PAYLOAD_TOO_LARGE,
                     &format!(
@@ -190,8 +180,26 @@ async fn update_prefs(
                     StatusCode::BAD_REQUEST,
                     "The request was cut short before all of it arrived",
                 )
-            };
+            })
         }
+    }
+}
+
+async fn update_prefs(
+    State(s): State<Arc<AppState>>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    body: Body,
+) -> Response {
+    let p = match authenticate(&s.pool, &method, uri.path(), &headers).await {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    // Authenticated first, then read, as Go does.
+    let body = match read_body(body).await {
+        Ok(b) => b,
+        Err(r) => return r,
     };
     // A body of null is a nil map in Go: it changes nothing.
     let input: Option<Map<String, Value>> = match decode_json(&body, MAX_JSON_BODY) {

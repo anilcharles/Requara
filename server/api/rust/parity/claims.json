@@ -10,5 +10,11 @@
   {"method": "GET", "path": "/auth/callback"},
   {"method": "GET", "path": "/auth/email"},
   {"method": "POST", "path": "/auth/email/start"},
-  {"method": "POST", "path": "/auth/email/verify"}
+  {"method": "POST", "path": "/auth/email/verify"},
+  {"method": "GET", "path": "/api/me/sessions"},
+  {"method": "DELETE", "path": "/api/me/sessions"},
+  {"method": "DELETE", "path": "/api/me/sessions/{id}"},
+  {"method": "GET", "path": "/api/me/keys"},
+  {"method": "POST", "path": "/api/me/keys"},
+  {"method": "DELETE", "path": "/api/me/keys/{id}"}
 ]
