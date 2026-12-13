@@ -120,6 +120,7 @@ async fn setup(name: &str) -> Option<Env> {
         admin_groups: vec![],
         admins: vec![],
         allowed_domains: vec![],
+        admin: Default::default(),
         signin: Manager::new(
             vec![corp, other],
             FRONTEND,

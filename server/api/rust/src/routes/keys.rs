@@ -75,7 +75,7 @@ struct Session {
 }
 
 /// Go's device: a User-Agent as "Chrome on macOS".
-fn device(ua: &str) -> String {
+pub(super) fn device(ua: &str) -> String {
     let has = |x: &str| ua.contains(x);
     let browser = if has("Edg/") {
         "Edge"
