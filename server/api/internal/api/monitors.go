@@ -140,12 +140,6 @@ func (s *Server) listMonitors(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Server) apiInWorkspace(ctx context.Context, ws, id string) bool {
-	var ok bool
-	_ = s.db.QueryRow(ctx, `SELECT true FROM apis WHERE workspace_id=$1 AND id::text=$2`, ws, id).Scan(&ok)
-	return ok
-}
-
 type monitorIn struct {
 	Name          *string `json:"name"`
 	Target        *string `json:"target"`
