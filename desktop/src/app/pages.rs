@@ -1775,7 +1775,7 @@ impl RequaraApp {
                                             .w(px(72.))
                                             .flex_none()
                                             .px(px(12.))
-                                            .text_sm()
+                                            .text_size(fs())
                                             .text_color(muted)
                                             .child(time::clock(&h.created_at, false)),
                                     )
@@ -1793,7 +1793,8 @@ impl RequaraApp {
                                             .min_w_0()
                                             .truncate()
                                             .font_family(MONO)
-                                            .text_sm()
+                                            // The web's code-sm: 12 / 16.
+                                            .text_size(px(12.))
                                             .px(px(12.))
                                             .child(h.url.clone()),
                                     )
@@ -1837,7 +1838,7 @@ impl RequaraApp {
                                             .flex_none()
                                             .px(px(12.))
                                             .text_right()
-                                            .text_sm()
+                                            .text_size(fs())
                                             .child(format!("{} ms", h.duration_ms)),
                                     )
                                     .child(
@@ -1869,13 +1870,8 @@ impl RequaraApp {
                             .into_any_element(),
                         );
                     }
-                    v_flex()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(border)
-                        .overflow_hidden()
-                        .children(rows)
-                        .into_any_element()
+                    // No outer frame, as on the web: the rows' rules only.
+                    v_flex().overflow_hidden().children(rows).into_any_element()
                 }
             }
             other => status(other, "Loading history…", muted, t.danger).into_any_element(),
