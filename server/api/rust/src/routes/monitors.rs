@@ -110,7 +110,7 @@ async fn list_monitors(
     };
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT m.id::text, m.name, m.target,
-                COALESCE((SELECT name FROM collections c WHERE c.id::text = m.target), (SELECT name FROM apis a WHERE a.id::text = m.target), 'Scratch'),
+                COALESCE((SELECT name FROM collections c WHERE c.id::text = m.target AND c.workspace_id = m.workspace_id), (SELECT name FROM apis a WHERE a.id::text = m.target AND a.workspace_id = m.workspace_id), 'Scratch'),
                 m.environment_id::text, m.interval_min, m.enabled, m.notify,
                 to_char(m.next_run_at AT TIME ZONE 'UTC', {TS}),
                 to_char(lr.started_at AT TIME ZONE 'UTC', {TS}), lr.failed, lr.errors, lr.passed
@@ -225,6 +225,22 @@ async fn create_monitor(
         Some(t) if !t.is_empty() => t.to_string(),
         _ => return http_error(StatusCode::BAD_REQUEST, "Pick a collection to monitor"),
     };
+    // A target is "scratch" or a collection or API of this workspace.
+    if target != "scratch" {
+        let known: Result<bool, _> = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM collections WHERE id::text=$1 AND workspace_id::text=$2)
+                 OR EXISTS (SELECT 1 FROM apis WHERE id::text=$1 AND workspace_id::text=$2)",
+        )
+        .bind(&target)
+        .bind(&p.workspace_id)
+        .fetch_one(&s.pool)
+        .await;
+        match known {
+            Ok(true) => {}
+            Ok(false) => return http_error(StatusCode::BAD_REQUEST, "Collection not found"),
+            Err(e) => return server_error(&e),
+        }
+    }
     let name = match input.name.as_deref().map(str::trim) {
         Some(n) if !n.is_empty() => n.to_string(),
         _ => "Monitor".to_string(),

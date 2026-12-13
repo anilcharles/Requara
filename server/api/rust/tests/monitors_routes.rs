@@ -248,8 +248,67 @@ async fn monitors_are_managed_as_go_does() {
         .await;
     assert_eq!(st, StatusCode::CREATED);
     let id = v["id"].as_str().unwrap().to_string();
+    // a target must be scratch or a collection of this workspace
+    let ws: String = sqlx::query_scalar("SELECT id::text FROM workspaces LIMIT 1")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    let other: String = sqlx::query_scalar(
+        "INSERT INTO workspaces (name, slug) VALUES ('Other', 'other') RETURNING id::text",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    let mine: String = sqlx::query_scalar(
+        "INSERT INTO collections (workspace_id, name) VALUES ($1::uuid, 'Mine') RETURNING id::text",
+    )
+    .bind(&ws)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    let foreign: String = sqlx::query_scalar(
+        "INSERT INTO collections (workspace_id, name) VALUES ($1::uuid, 'Foreign') RETURNING id::text",
+    )
+    .bind(&other)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    let (st, v) = env
+        .call(
+            Method::POST,
+            "/api/monitors",
+            a,
+            Some(json!({"target": foreign})),
+        )
+        .await;
+    assert_eq!(
+        (st, v),
+        (
+            StatusCode::BAD_REQUEST,
+            json!({"error": "Collection not found"})
+        )
+    );
+    let (st, _) = env
+        .call(
+            Method::POST,
+            "/api/monitors",
+            a,
+            Some(json!({"target": mine, "name": "Own"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    // a stray row with a foreign target lists as Scratch, not the foreign name
+    sqlx::query("INSERT INTO monitors (workspace_id, name, target) VALUES ($1::uuid, 'Stray', $2)")
+        .bind(&ws)
+        .bind(&foreign)
+        .execute(&env.pool)
+        .await
+        .unwrap();
     let (st, list) = env.call(Method::GET, "/api/monitors", a, None).await;
     assert_eq!(st, StatusCode::OK);
+    assert_eq!(list.as_array().unwrap().len(), 3);
+    assert_eq!(list[1]["targetName"], "Mine");
+    assert_eq!(list[2]["targetName"], "Scratch");
     assert_eq!(list[0]["name"], "Nightly");
     assert_eq!(list[0]["targetName"], "Scratch");
     assert_eq!(list[0]["intervalMin"], 60);
