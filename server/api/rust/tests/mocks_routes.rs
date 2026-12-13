@@ -248,7 +248,7 @@ async fn mocks_are_managed_and_served_as_go_does() {
     // the public endpoint answers from the spec, with CORS, and records the call
     let (st, body, h) = env.raw(Method::GET, "/mock/pets-mock/pets", &[]).await;
     assert_eq!(st, StatusCode::OK);
-    assert_eq!(body.trim(), r#"{"id":1}"#);
+    assert_eq!(body.trim(), "{\n  \"id\": 1\n}");
     assert_eq!(h["x-requara-mock"], "true");
     assert_eq!(h["access-control-allow-origin"], "*");
     let (st, _, _) = env.raw(Method::OPTIONS, "/mock/pets-mock/pets", &[]).await;
