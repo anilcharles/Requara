@@ -45,6 +45,24 @@ impl AppState {
     }
 }
 
+/// Go's SyncAdmins: makes the admin flags in the database match the admin list at start. People
+/// added become admins (when their email is verified), people removed stop being admins, and an
+/// admin is never left disabled. Returns how many flags changed.
+pub async fn sync_admins(pool: &PgPool, admins: &[String]) -> Result<u64, sqlx::Error> {
+    let changed = sqlx::query(
+        "UPDATE users SET is_admin = (email_verified AND lower(email) = ANY($1))
+         WHERE is_admin <> (email_verified AND lower(email) = ANY($1))",
+    )
+    .bind(admins)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    sqlx::query("UPDATE users SET disabled_at = NULL WHERE is_admin AND disabled_at IS NOT NULL")
+        .execute(pool)
+        .await?;
+    Ok(changed)
+}
+
 /// Go's loadAdmins: the emails from the three sources, added up. A list may be
 /// separated by commas, spaces or new lines; lines starting with # are skipped.
 pub fn parse_admins(sources: &[(&str, &str)]) -> Result<Vec<String>, String> {
