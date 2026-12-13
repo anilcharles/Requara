@@ -3236,16 +3236,17 @@ impl RequaraApp {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(text.to_string())
         };
-        let mut body = dialog(480., p)
-            .child(dialog_title(
+        let mut body = dialog(480., p).child(
+            dialog_title(
                 if creating {
                     "New mock server"
                 } else {
                     "Mock server settings"
                 },
                 p,
-            ))
-            .child(self.close_button(p, cx));
+            )
+            .child(self.close_button(p, cx)),
+        );
         if creating {
             body = body.child(
                 v_flex()
@@ -3405,8 +3406,7 @@ impl RequaraApp {
         let id = id.to_string();
         let saving = self.pages.mock_saving;
         let mut body = dialog(440., p)
-            .child(dialog_title(format!("Delete {name}?"), p))
-            .child(self.close_button(p, cx))
+            .child(dialog_title(format!("Delete {name}?"), p).child(self.close_button(p, cx)))
             .child(div().text_sm().text_color(p.mute).child(
                 "Its URL stops working and its call history is deleted too. This can't be undone.",
             ));
@@ -3462,6 +3462,8 @@ impl RequaraApp {
     }
 
     pub(super) fn render_mocks(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        // A card's tooltip stays drawn over an open dialog, so no tooltip is attached then (#924).
+        let dialog_open = self.dialog.is_some();
         let keys: Vec<String> = self
             .mock_rows()
             .iter()
@@ -3550,11 +3552,13 @@ impl RequaraApp {
                                         16.,
                                         &pl,
                                     )
-                                    .tooltip(|window, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(
-                                            "Mock server settings",
-                                        )
-                                        .build(window, cx)
+                                    .when(!dialog_open, |b| {
+                                        b.tooltip(|window, cx| {
+                                            gpui_kit::component::tooltip::Tooltip::new(
+                                                "Mock server settings",
+                                            )
+                                            .build(window, cx)
+                                        })
                                     })
                                     .on_click(cx.listener(
                                         move |this, _, window, cx| {
@@ -3570,11 +3574,13 @@ impl RequaraApp {
                                         16.,
                                         &pl,
                                     )
-                                    .tooltip(|window, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(
-                                            "Delete mock server",
-                                        )
-                                        .build(window, cx)
+                                    .when(!dialog_open, |b| {
+                                        b.tooltip(|window, cx| {
+                                            gpui_kit::component::tooltip::Tooltip::new(
+                                                "Delete mock server",
+                                            )
+                                            .build(window, cx)
+                                        })
                                     })
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
