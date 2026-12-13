@@ -227,13 +227,13 @@ pub fn go_time(sql: &str) -> String {
 /// Go's authenticate middleware, for a handler: who is calling and which
 /// workspace they act in, or the refusal as the answer.
 pub async fn authenticate(
-    state: &AppState,
+    pool: &sqlx::PgPool,
     method: &Method,
     path: &str,
     headers: &HeaderMap,
 ) -> Result<identify::Principal, Response> {
     let refuse = |(status, msg): identify::Refusal| http_error(status, &msg);
-    let mut p = identify::identify(&state.pool, headers, method, path)
+    let mut p = identify::identify(pool, headers, method, path)
         .await
         .map_err(refuse)?;
     if p.kind == "token" {
@@ -242,14 +242,9 @@ pub async fn authenticate(
             "Admin tokens work only with /api/admin and /scim/v2",
         ));
     }
-    workspace::resolve_workspace(
-        &state.pool,
-        &mut p,
-        headers,
-        identify::no_workspace_ok(path),
-    )
-    .await
-    .map_err(refuse)?;
+    workspace::resolve_workspace(pool, &mut p, headers, identify::no_workspace_ok(path))
+        .await
+        .map_err(refuse)?;
     Ok(p)
 }
 

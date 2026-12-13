@@ -18,3 +18,25 @@ fb81825e79000f6bb10fd2fcb410a9ed3e508880:server/api/internal/api/mcp_test.go:gen
 
 # Throwaway test value, not a secret: the same cURL auth case, as the squash commit of #584 on main (desktop/src/imports.rs).
 ffcc7e76e582283c97ba6b7c1cb2984cdecba621:desktop/src/imports.rs:curl-auth-user:943
+
+# Throwaway test value, not a secret: the Rust probe test's fake read-only key, built with concat!() (server/api/rust/tests/probe_auth.rs), commit b8fac072 on this PR's branch.
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:326
+
+# The same throwaway fake key used in the probe test's cases, commit b8fac072 on this PR's branch: one fingerprint per line the scan reports.
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:334
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:342
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:350
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:358
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:370
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:383
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:384
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:385
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:410
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:419
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:434
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:459
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:467
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:475
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:485
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:572
+b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:592

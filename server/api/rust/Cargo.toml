@@ -4,6 +4,18 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 
+[features]
+# Test-only routes (src/http/probe.rs); never in a shipped build.
+probe = []
+
+[[example]]
+name = "probe_server"
+required-features = ["probe"]
+
+[[test]]
+name = "probe_auth"
+required-features = ["probe"]
+
 [dependencies]
 tempfile = "3.27.0"
 anyhow = "1.0.105"

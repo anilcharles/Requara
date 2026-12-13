@@ -64,7 +64,7 @@ async fn me(
     uri: Uri,
     headers: HeaderMap,
 ) -> Response {
-    let p = match authenticate(&s, &method, uri.path(), &headers).await {
+    let p = match authenticate(&s.pool, &method, uri.path(), &headers).await {
         Ok(p) => p,
         Err(r) => return r,
     };
@@ -162,7 +162,7 @@ async fn update_prefs(
     headers: HeaderMap,
     body: Body,
 ) -> Response {
-    let p = match authenticate(&s, &method, uri.path(), &headers).await {
+    let p = match authenticate(&s.pool, &method, uri.path(), &headers).await {
         Ok(p) => p,
         Err(r) => return r,
     };

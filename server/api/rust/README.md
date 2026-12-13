@@ -57,7 +57,9 @@ a 404 until its phase lands. The Go server is unchanged and still serves everyth
 | `parity/claims.json` | Routes the Rust server answers (added as each phase lands) |
 | `parity/static_paths.json` | Web UI paths both servers are compared on; `claimed` tells the proxy Rust serves the UI |
 | `examples/start_db.rs` | Runs the start-up against one database, without OpenBao (for checking a copy) |
-| `tests/` | Route claims; database start-up against a real Postgres |
+| `src/http/probe.rs` | Test-only routes (GET /api/me, POST /api/environments, PATCH /api/collections/{id}) that run the shared identify, workspace and audit plumbing; not mounted by the server (#921) |
+| `examples/probe_server.rs` | The Rust server plus those routes; `dev/scripts/e2e_rust_auth.py` runs it behind the strangler proxy to check Go sessions, API keys and audit rows |
+| `tests/` | Route claims; database start-up against a real Postgres; `probe_auth.rs` checks sessions, keys and audit rows with Go's hashes and texts |
 
 ## Build, test, run
 
