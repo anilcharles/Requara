@@ -38,6 +38,8 @@ async fn run() -> Result<()> {
         tracing::info!(dir = %dir.display(), "serving the web UI");
     }
     let state = std::sync::Arc::new(requara_server::routes::build_state(&cfg, pool.clone()).await?);
+    let changed = requara_server::routes::sync_admins(&pool, &state.admins).await?;
+    tracing::info!(configured = state.admins.len(), changed, "instance admins");
     let router = app::router_with_state(static_dir, Some(state));
     axum::serve(
         listener,
