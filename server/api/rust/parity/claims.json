@@ -18,5 +18,21 @@
   {"method": "DELETE", "path": "/api/me/sessions/{id}"},
   {"method": "GET", "path": "/api/me/keys"},
   {"method": "POST", "path": "/api/me/keys"},
-  {"method": "DELETE", "path": "/api/me/keys/{id}"}
+  {"method": "DELETE", "path": "/api/me/keys/{id}"},
+  {"method": "GET", "path": "/api/mocks"},
+  {"method": "POST", "path": "/api/mocks"},
+  {"method": "GET", "path": "/api/mocks/calls"},
+  {"method": "GET", "path": "/api/mocks/stream"},
+  {"method": "DELETE", "path": "/api/mocks/{id}"},
+  {"method": "PATCH", "path": "/api/mocks/{id}"},
+  {"method": "CONNECT", "path": "/mock/{slug}/*"},
+  {"method": "DELETE", "path": "/mock/{slug}/*"},
+  {"method": "GET", "path": "/mock/{slug}/*"},
+  {"method": "HEAD", "path": "/mock/{slug}/*"},
+  {"method": "OPTIONS", "path": "/mock/{slug}/*"},
+  {"method": "PATCH", "path": "/mock/{slug}/*"},
+  {"method": "POST", "path": "/mock/{slug}/*"},
+  {"method": "PUT", "path": "/mock/{slug}/*"},
+  {"method": "QUERY", "path": "/mock/{slug}/*"},
+  {"method": "TRACE", "path": "/mock/{slug}/*"}
 ]
