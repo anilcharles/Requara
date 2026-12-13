@@ -50,6 +50,7 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["logg
 tower-http = { version = "0.7.1", features = ["catch-panic"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+tower = "0.5.3"
 url = "2.5.9"
 wasmtime = "50"
 wasmtime-wasi = "50"
@@ -57,4 +58,5 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
-tower = "0.5.3"
+rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+

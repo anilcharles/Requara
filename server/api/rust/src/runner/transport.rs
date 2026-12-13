@@ -11,6 +11,7 @@ use std::time::Duration;
 use reqwest::Url;
 use reqwest::redirect::Policy;
 
+use super::conn_timing::{ConnTimer, TimingLayer, tls_config};
 use super::guard::{
     BlockedError, BlockingResolver, LookupTimer, check_literal_host, check_proxied_host,
     check_proxy_host, friendly_err, go_duration,
@@ -44,6 +45,11 @@ pub struct NetOpts {
     pub no_redirect: bool,
     /// Records when the DNS lookup ran, for the timeline.
     pub lookup: Option<LookupTimer>,
+    /// Records the connect and TLS marks, for the timeline.
+    pub conn: Option<ConnTimer>,
+    /// The PEM texts behind roots and identity, so the timing TLS config can be built.
+    pub roots_pem: Vec<String>,
+    pub identity_pem: Option<String>,
     /// The operator's proxy, chosen per request (and per redirect hop) as Go's
     /// Proxy func is; used when proxy is None.
     pub proxy_fn: Option<ProxyFn>,
@@ -80,11 +86,31 @@ pub fn build_client(o: NetOpts) -> Result<reqwest::Client, BoxErr> {
             None => b.no_proxy(),
         },
     };
-    if let Some(id) = o.identity {
-        b = b.identity(id);
+    // Built once: it reads the system certificates.
+    let timed_cfg = o.conn.as_ref().and_then(|marks| {
+        tls_config(
+            o.verify,
+            &o.roots_pem,
+            o.identity_pem.as_deref(),
+            marks.clone(),
+        )
+    });
+    if timed_cfg.is_none() {
+        if let Some(id) = o.identity {
+            b = b.identity(id);
+        }
+        for r in o.roots {
+            b = b.add_root_certificate(r);
+        }
     }
-    for r in o.roots {
-        b = b.add_root_certificate(r);
+    if let Some(marks) = o.conn.clone() {
+        if let Some(cfg) = timed_cfg {
+            b = b.use_preconfigured_tls(cfg);
+        }
+        b = b.connector_layer(TimingLayer {
+            marks,
+            lookup: o.lookup.clone(),
+        });
     }
     b = b.dns_resolver(Arc::new(BlockingResolver {
         trusted: o.trusted,
@@ -424,5 +450,296 @@ mod tests {
             .await
             .unwrap_err();
         assert!(!err.to_string().contains("builder error"), "{err}");
+    }
+
+    // --- timeline phases (#904): each test replaces the Go tracer's httptrace
+    // checks; Go has no test of its own for them, so these are new.
+
+    use crate::runner::conn_timing::ConnTimer;
+    use crate::runner::guard::LookupTimer;
+    use crate::runner::timings::{Phase, phases};
+    use std::time::Instant;
+
+    struct Timed {
+        phases: Vec<Phase>,
+    }
+
+    impl Timed {
+        fn names(&self) -> Vec<&'static str> {
+            self.phases.iter().map(|p| p.name).collect()
+        }
+    }
+
+    /// Sends one GET through a client built with the timing hooks and returns the
+    /// timeline the pipeline would build.
+    async fn timed_get(url: &str, proxy: Option<Url>, verify: bool) -> Timed {
+        let lookup: LookupTimer = Default::default();
+        let conn: ConnTimer = Default::default();
+        let g = Guarded::new(NetOpts {
+            verify,
+            allow_private: true,
+            lookup: Some(lookup.clone()),
+            conn: Some(conn.clone()),
+            proxy,
+            ..Default::default()
+        })
+        .unwrap();
+        let start = Instant::now();
+        let resp = g.client().get(url).send().await.unwrap();
+        let first = Instant::now();
+        let _ = resp.bytes().await.unwrap();
+        let end = Instant::now();
+        let dns = *lookup.lock().unwrap();
+        let marks = *conn.lock().unwrap();
+        Timed {
+            phases: phases(start, dns, marks, Some(first), end),
+        }
+    }
+
+    fn assert_ordered(t: &Timed) {
+        let mut at = 0.0;
+        for p in &t.phases {
+            assert!(
+                p.start_ms + 1e-6 >= at - 1e-6 || p.name == "Request sent",
+                "{:?}",
+                t.phases
+            );
+            assert!(p.ms >= 0.0);
+            at = at.max(p.start_ms);
+        }
+    }
+
+    #[tokio::test]
+    async fn an_http_send_has_the_connect_and_sent_phases() {
+        let addr = serve(vec![("/", ok("hi"))]).await;
+        // A name, so the lookup runs.
+        let t = timed_get(&format!("http://localhost:{}/", addr.port()), None, true).await;
+        assert_eq!(
+            t.names(),
+            [
+                "Socket wait",
+                "DNS lookup",
+                "TCP connect",
+                "Request sent",
+                "Waiting (TTFB)",
+                "Content download"
+            ],
+            "{:?}",
+            t.phases
+        );
+        assert_ordered(&t);
+        // An IP literal has no lookup.
+        let t = timed_get(&format!("http://{addr}/"), None, true).await;
+        assert!(!t.names().contains(&"DNS lookup"), "{:?}", t.phases);
+        assert!(t.names().contains(&"TCP connect"));
+    }
+
+    /// A throwaway self-signed certificate for localhost, made once per test run.
+    fn test_cert() -> &'static (String, String) {
+        static CERT: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+        CERT.get_or_init(|| {
+            let k =
+                rcgen::generate_simple_self_signed(vec!["localhost".into(), "127.0.0.1".into()])
+                    .unwrap();
+            (k.cert.pem(), k.signing_key.serialize_pem())
+        })
+    }
+
+    fn tls_server_config() -> Arc<rustls::ServerConfig> {
+        use rustls::pki_types::pem::PemObject;
+        let (cert, key) = test_cert();
+        let chain: Vec<_> = rustls::pki_types::CertificateDer::pem_slice_iter(cert.as_bytes())
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let key = rustls::pki_types::PrivateKeyDer::from_pem_slice(key.as_bytes()).unwrap();
+        #[allow(deprecated)]
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        Arc::new(
+            rustls::ServerConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(chain, key)
+                .unwrap(),
+        )
+    }
+
+    /// A local https server with the fixture certificate.
+    async fn serve_tls() -> SocketAddr {
+        let acceptor = tokio_rustls::TlsAcceptor::from(tls_server_config());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((s, _)) = listener.accept().await else {
+                    return;
+                };
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let Ok(mut s) = acceptor.accept(s).await else {
+                        return;
+                    };
+                    let mut buf = vec![0u8; 4096];
+                    let _ = s.read(&mut buf).await;
+                    let _ = s.write_all(ok("secure").as_bytes()).await;
+                    let _ = s.shutdown().await;
+                });
+            }
+        });
+        addr
+    }
+
+    #[tokio::test]
+    async fn an_https_send_has_a_tls_phase_after_the_connect() {
+        let addr = serve_tls().await;
+        let t = timed_get(&format!("https://localhost:{}/", addr.port()), None, false).await;
+        assert_eq!(
+            t.names(),
+            [
+                "Socket wait",
+                "DNS lookup",
+                "TCP connect",
+                "TLS handshake",
+                "Request sent",
+                "Waiting (TTFB)",
+                "Content download"
+            ],
+            "{:?}",
+            t.phases
+        );
+        assert_ordered(&t);
+        let tls = t.phases.iter().find(|p| p.name == "TLS handshake").unwrap();
+        let tcp = t.phases.iter().find(|p| p.name == "TCP connect").unwrap();
+        assert!(
+            tls.start_ms + 1e-6 >= tcp.start_ms + tcp.ms,
+            "{:?}",
+            t.phases
+        );
+        assert!(tls.ms > 0.0);
+    }
+
+    #[tokio::test]
+    async fn a_trusted_ca_certificate_is_checked_for_verified_https() {
+        let addr = serve_tls().await;
+        let pem = test_cert().0.clone();
+        let conn: ConnTimer = Default::default();
+        let mk = |roots_pem: Vec<String>| {
+            Guarded::new(NetOpts {
+                verify: true,
+                allow_private: true,
+                conn: Some(conn.clone()),
+                roots_pem,
+                ..Default::default()
+            })
+            .unwrap()
+        };
+        let url = format!("https://localhost:{}/", addr.port());
+        // Unknown to the system: refused.
+        assert!(mk(vec![]).client().get(&url).send().await.is_err());
+        // Given as the request's CA certificate: accepted, and timed.
+        let resp = mk(vec![pem]).client().get(&url).send().await.unwrap();
+        assert_eq!(resp.bytes().await.unwrap(), "secure");
+        assert!(conn.lock().unwrap().tls_done.is_some());
+    }
+
+    /// A minimal CONNECT proxy: it tunnels to the host in the request line.
+    async fn serve_proxy() -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut c, _)) = listener.accept().await else {
+                    return;
+                };
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 4096];
+                    let n = c.read(&mut buf).await.unwrap_or(0);
+                    let head = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let target = head.split_whitespace().nth(1).unwrap_or("").to_string();
+                    let Ok(mut up) = tokio::net::TcpStream::connect(&target).await else {
+                        return;
+                    };
+                    let _ = c
+                        .write_all(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                        .await;
+                    let _ = tokio::io::copy_bidirectional(&mut c, &mut up).await;
+                });
+            }
+        });
+        addr
+    }
+
+    #[tokio::test]
+    async fn an_https_send_through_a_proxy_keeps_the_tls_phase() {
+        let addr = serve_tls().await;
+        let proxy = serve_proxy().await;
+        let t = timed_get(
+            &format!("https://127.0.0.1:{}/", addr.port()),
+            Some(format!("http://{proxy}").parse().unwrap()),
+            false,
+        )
+        .await;
+        for n in [
+            "TCP connect",
+            "TLS handshake",
+            "Request sent",
+            "Content download",
+        ] {
+            assert!(t.names().contains(&n), "{n} in {:?}", t.phases);
+        }
+        assert_ordered(&t);
+    }
+
+    /// A minimal SOCKS5 proxy: no authentication, CONNECT to an IPv4 address.
+    async fn serve_socks() -> SocketAddr {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move {
+            loop {
+                let Ok((mut c, _)) = listener.accept().await else {
+                    return;
+                };
+                tokio::spawn(async move {
+                    let mut b = [0u8; 262];
+                    let _ = c.read(&mut b).await; // greeting
+                    let _ = c.write_all(&[5, 0]).await;
+                    let n = c.read(&mut b).await.unwrap_or(0);
+                    if n < 10 || b[3] != 1 {
+                        return;
+                    }
+                    let target = SocketAddr::from((
+                        [b[4], b[5], b[6], b[7]],
+                        u16::from_be_bytes([b[8], b[9]]),
+                    ));
+                    let Ok(mut up) = tokio::net::TcpStream::connect(target).await else {
+                        return;
+                    };
+                    let _ = c.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await;
+                    let _ = tokio::io::copy_bidirectional(&mut c, &mut up).await;
+                });
+            }
+        });
+        addr
+    }
+
+    #[tokio::test]
+    async fn a_socks5_send_has_the_connect_and_tls_phases() {
+        let addr = serve_tls().await;
+        let socks = serve_socks().await;
+        let t = timed_get(
+            &format!("https://127.0.0.1:{}/", addr.port()),
+            Some(format!("socks5://{socks}").parse().unwrap()),
+            false,
+        )
+        .await;
+        for n in [
+            "TCP connect",
+            "TLS handshake",
+            "Request sent",
+            "Content download",
+        ] {
+            assert!(t.names().contains(&n), "{n} in {:?}", t.phases);
+        }
+        assert_ordered(&t);
     }
 }

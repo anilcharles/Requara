@@ -19,6 +19,7 @@ use tokio::time::timeout_at;
 
 use super::auth::{self, AwsCredentials, AwsRequest, OAuth2};
 use super::body::{self, Cookie};
+use super::conn_timing::ConnTimer;
 use super::gourl::{GoUrl, parse_go_url};
 use super::guard::{LookupTimer, friendly_err, go_duration};
 use super::helpers::{MAX_BODY, substitute};
@@ -470,6 +471,7 @@ impl Runner {
         s: &Settings,
         vars: &Vars,
         lookup: LookupTimer,
+        conn: ConnTimer,
         plain_encoding: bool,
     ) -> Result<Guarded, String> {
         let mut o = NetOpts {
@@ -477,6 +479,7 @@ impl Runner {
             allow_private: self.allow_private_network,
             no_redirect: !s.follow(),
             lookup: Some(lookup),
+            conn: Some(conn),
             no_gzip: plain_encoding,
             ..Default::default()
         };
@@ -513,6 +516,7 @@ impl Runner {
             let id = reqwest::Identity::from_pem(format!("{cert}\n{key}\n").as_bytes())
                 .map_err(|e| wrap(&e.to_string()))?;
             o.identity = Some(id);
+            o.identity_pem = Some(format!("{cert}\n{key}\n"));
         }
         let ca = substitute(&s.ca_cert, vars);
         let ca = ca.trim();
@@ -524,6 +528,7 @@ impl Runner {
                 };
                 let pem = format!("-----BEGIN CERTIFICATE-----{body}-----END CERTIFICATE-----\n");
                 if let Ok(c) = reqwest::Certificate::from_pem(pem.as_bytes()) {
+                    o.roots_pem.push(pem.clone());
                     roots.push(c);
                 }
             }
@@ -994,8 +999,15 @@ impl Runner {
             || header_lookup(&req.headers, "Accept-Encoding").is_some_and(|v| !v.is_empty())
             || header_lookup(&req.headers, "Range").is_some_and(|v| !v.is_empty());
         let lookup: LookupTimer = Arc::new(Mutex::new(None));
+        let conn: ConnTimer = Default::default();
         let guarded = match self
-            .request_client(&s.settings, vars, lookup.clone(), plain_encoding)
+            .request_client(
+                &s.settings,
+                vars,
+                lookup.clone(),
+                conn.clone(),
+                plain_encoding,
+            )
             .await
         {
             Ok(g) => g,
@@ -1073,11 +1085,12 @@ impl Runner {
             };
         }
         let dns = *lookup.lock().unwrap_or_else(|e| e.into_inner());
+        let conn_marks = *conn.lock().unwrap_or_else(|e| e.into_inner());
         let mut resp = match resp {
             Err(text) => {
                 res.duration_ms = start.elapsed().as_millis() as i64;
                 res.error = text;
-                res.timeline = phases(start, dns, start, None, Instant::now());
+                res.timeline = phases(start, dns, conn_marks, None, Instant::now());
                 return;
             }
             Ok(r) => r,
@@ -1167,7 +1180,7 @@ impl Runner {
         res.duration_ms = end.duration_since(start).as_millis() as i64;
         res.size_bytes = body_bytes.len() as i64;
         res.body = go_lossy(&body_bytes);
-        res.timeline = phases(start, dns, start, first_byte, end);
+        res.timeline = phases(start, dns, conn_marks, first_byte, end);
         res.headers = headers;
 
         // 4. Tests script.
