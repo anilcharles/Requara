@@ -165,6 +165,22 @@ mod tests {
     }
 
     #[test]
+    fn a_wrong_type_in_a_list_has_no_item_position() {
+        #[derive(serde::Deserialize, Debug)]
+        struct T {
+            #[allow(dead_code)]
+            key: i64,
+        }
+        let r: Result<Vec<T>, _> = decode_json(br#"[{"key":"x"}]"#, MAX_JSON_BODY);
+        let m = r.unwrap_err().1;
+        assert_eq!(
+            m,
+            "Invalid JSON: json: cannot unmarshal string into Go value of type int"
+        );
+        assert!(!m.contains("[0]"));
+    }
+
+    #[test]
     fn valid_json_decodes() {
         let v: serde_json::Value = decode_json(br#"{"a":1}"#, MAX_JSON_BODY).unwrap();
         assert_eq!(v["a"], 1);
