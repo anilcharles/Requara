@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::api::HistoryItem;
 use crate::local::LocalResponse;
 
-const FILE: &str = "history-v1.json";
+pub(crate) const FILE: &str = "history-v1.json";
 /// The oldest entries go once there are more than this.
 pub const LIMIT: usize = 200;
 /// A longer response body is cut to this many bytes when it is stored.

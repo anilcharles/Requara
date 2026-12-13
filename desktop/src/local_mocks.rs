@@ -1,6 +1,8 @@
 //! Signed-out mock servers (#926). They live on this computer: a list saved
 //! in the config folder, and one listener on 127.0.0.1 per enabled mock. A
-//! listener answers each request with a JSON body after the added latency.
+//! listener answers each request after the added latency, with the most recent
+//! History response for that method and path (`Prefer: code=N` picks status N), or a
+//! fixed JSON body when History has none.
 //! Error injection answers 500 for the given share of requests. Each answered
 //! request is kept in a short call log for the Recent mock calls panel.
 //!
@@ -18,6 +20,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use crate::api::MockCall;
+use crate::history::{Entry, History};
 
 pub const FILE: &str = "mocks-v1.json";
 /// How many calls the panel keeps, newest first.
@@ -92,9 +95,37 @@ struct Sink {
     name: String,
     log: CallLog,
     version: Arc<AtomicU64>,
+    /// The folder holding History, read on each call so new sends are served at once.
+    history_dir: Option<PathBuf>,
+    cache: HistoryCache,
 }
 
+/// The parsed History, with the modified time and size of the file it came from.
+type HistoryCache = Arc<Mutex<Option<((std::time::SystemTime, u64), Arc<Vec<Entry>>)>>>;
+
 impl Sink {
+    /// History's entries, re-read only when the file changed.
+    fn entries(&self) -> Arc<Vec<Entry>> {
+        let Some(dir) = &self.history_dir else {
+            return Arc::default();
+        };
+        let key = std::fs::metadata(dir.join(crate::history::FILE))
+            .ok()
+            .and_then(|m| Some((m.modified().ok()?, m.len())));
+        let Ok(mut c) = self.cache.lock() else {
+            return Arc::default();
+        };
+        match (&*c, key) {
+            (Some((k, e)), Some(now)) if *k == now => e.clone(),
+            (_, Some(now)) => {
+                let e = Arc::new(History::load_from(dir).entries);
+                *c = Some((now, e.clone()));
+                e
+            }
+            _ => Arc::default(),
+        }
+    }
+
     fn record(&self, method: String, path: String, status: u16) {
         let now = jiff::ZonedDateTime::now();
         let day = now.date().to_string();
@@ -137,6 +168,9 @@ pub struct Servers {
     running: HashMap<String, Running>,
     log: CallLog,
     version: Arc<AtomicU64>,
+    /// Where History is kept; saved responses are served from it.
+    history_dir: Option<PathBuf>,
+    history_cache: HistoryCache,
 }
 
 impl Servers {
@@ -158,6 +192,8 @@ impl Servers {
             name: mock.name.clone(),
             log: self.log.clone(),
             version: self.version.clone(),
+            history_dir: self.history_dir.clone(),
+            cache: self.history_cache.clone(),
         };
         std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
@@ -248,6 +284,7 @@ fn answer(mut stream: TcpStream, latency_ms: u64, fail: bool, sink: &Sink) {
         }
     };
     let (method, path) = request_line(&buf[..head_end]);
+    let prefer = prefer_code(&buf[..head_end]);
     // Drain the body, so the socket isn't closed with unread data (which resets the client).
     let want = content_length(&buf[..head_end]);
     let mut have = buf.len() - head_end;
@@ -258,22 +295,108 @@ fn answer(mut stream: TcpStream, latency_ms: u64, fail: bool, sink: &Sink) {
         }
     }
     std::thread::sleep(Duration::from_millis(latency_ms));
-    let body = if fail {
-        "{\"error\":\"injected\"}"
+    let saved = if fail {
+        None
     } else {
-        "{\"mock\":true}"
+        saved_reply(&sink.entries(), &method, &path, prefer)
     };
-    let (status, code) = if fail {
-        ("500 Internal Server Error", 500)
-    } else {
-        ("200 OK", 200)
+    let (code, reply) = match saved {
+        Some(e) => (e.status, saved_bytes(&e)),
+        None => {
+            let (status, code, body) = if fail {
+                ("500 Internal Server Error", 500, "{\"error\":\"injected\"}")
+            } else {
+                ("200 OK", 200, "{\"mock\":true}")
+            };
+            let reply = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            (code, reply.into_bytes())
+        }
     };
-    let reply = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-        body.len()
-    );
-    let _ = stream.write_all(reply.as_bytes());
+    let _ = stream.write_all(&reply);
     sink.record(method, path, code);
+}
+
+/// The N of a `Prefer: code=N` header, if the request has one.
+fn prefer_code(head: &[u8]) -> Option<u16> {
+    String::from_utf8_lossy(head).lines().find_map(|line| {
+        let (name, value) = line.split_once(':')?;
+        if !name.trim().eq_ignore_ascii_case("prefer") {
+            return None;
+        }
+        value
+            .split([',', ';'])
+            .find_map(|p| p.trim().strip_prefix("code=")?.trim().parse().ok())
+    })
+}
+
+/// The path of a URL as saved in History ("{{base}}/orders?x=1" -> "/orders"), or of a
+/// request target. Scheme, host, variable prefix, query and fragment are dropped.
+fn path_of(url: &str) -> String {
+    let mut s = url.trim();
+    if let Some(i) = s.find("://") {
+        s = &s[i + 3..];
+        s = s.find('/').map_or("", |j| &s[j..]);
+    } else if s.starts_with("{{") {
+        s = s.find("}}").map_or(s, |i| &s[i + 2..]);
+    }
+    let s = s.split(['?', '#']).next().unwrap_or("");
+    let s = s.trim_end_matches('/');
+    if s.starts_with('/') {
+        s.to_string()
+    } else {
+        format!("/{s}")
+    }
+}
+
+/// The most recent History entry that answered this method and path (with status
+/// `prefer` when given). Failed sends are never served.
+fn saved_reply(entries: &[Entry], method: &str, path: &str, prefer: Option<u16>) -> Option<Entry> {
+    let want = path_of(path);
+    entries
+        .iter() // newest first
+        .find(|e| {
+            e.status != 0
+                && e.method.eq_ignore_ascii_case(method)
+                && path_of(&e.url) == want
+                && prefer.is_none_or(|c| e.status == c)
+        })
+        .cloned()
+}
+
+/// The saved response as HTTP bytes. Headers that describe the original transfer are
+/// replaced by ones that fit this reply.
+fn saved_bytes(e: &Entry) -> Vec<u8> {
+    let text = if e.status_text.is_empty() {
+        "OK"
+    } else {
+        e.status_text
+            .trim_start_matches(|c: char| c.is_ascii_digit() || c == ' ')
+    };
+    let mut out = format!("HTTP/1.1 {} {text}\r\n", e.status);
+    for (k, v) in &e.headers {
+        let k = k.trim();
+        let skip = [
+            "content-length",
+            "transfer-encoding",
+            "connection",
+            "content-encoding",
+        ]
+        .iter()
+        .any(|n| k.eq_ignore_ascii_case(n));
+        if !skip && !k.is_empty() && !k.contains(['\r', '\n', ':']) && !v.contains(['\r', '\n']) {
+            out.push_str(&format!("{k}: {v}\r\n"));
+        }
+    }
+    out.push_str(&format!(
+        "Content-Length: {}\r\nConnection: close\r\n\r\n",
+        e.body.len()
+    ));
+    let mut bytes = out.into_bytes();
+    bytes.extend_from_slice(e.body.as_bytes());
+    bytes
 }
 
 /// The method and path of a request head ("GET", "/orders"); empty when unreadable.
@@ -312,7 +435,9 @@ pub struct Local {
 impl Local {
     /// Loads the saved list from the config folder. Every mock comes back stopped.
     pub fn load() -> Self {
-        Self::load_from(path())
+        let mut l = Self::load_from(path());
+        l.servers.history_dir = crate::settings::config_dir();
+        l
     }
 
     pub fn load_from(path: Option<PathBuf>) -> Self {
@@ -616,6 +741,88 @@ mod tests {
         call(port);
         l.delete(&id).unwrap();
         assert!(l.recent_calls().is_empty());
+    }
+
+    fn entry(method: &str, url: &str, status: u16, body: &str) -> Entry {
+        Entry {
+            method: method.into(),
+            url: url.into(),
+            status,
+            status_text: "Created".into(),
+            headers: vec![
+                ("content-type".into(), "text/plain".into()),
+                ("content-length".into(), "999".into()),
+            ],
+            body: body.into(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn path_of_drops_host_variable_and_query() {
+        assert_eq!(path_of("{{base}}/orders?x=1"), "/orders");
+        assert_eq!(path_of("https://h.io/orders/"), "/orders");
+        assert_eq!(path_of("/orders"), "/orders");
+    }
+
+    #[test]
+    fn newest_match_wins_and_prefer_code_picks_a_status() {
+        let h = vec![
+            entry("GET", "{{b}}/orders", 404, "new"),
+            entry("GET", "{{b}}/orders", 200, "mid"),
+            entry("GET", "{{b}}/other", 200, "x"),
+            entry("GET", "{{b}}/orders", 200, "old"),
+        ];
+        assert_eq!(
+            saved_reply(&h, "GET", "/orders?a=1", None).unwrap().body,
+            "new"
+        );
+        assert_eq!(
+            saved_reply(&h, "GET", "/orders", Some(200)).unwrap().body,
+            "mid"
+        );
+        assert!(saved_reply(&h, "POST", "/orders", None).is_none());
+        assert!(saved_reply(&h, "GET", "/orders", Some(500)).is_none());
+        assert_eq!(
+            prefer_code(b"GET / HTTP/1.1\r\nPrefer: code=404\r\n\r\n"),
+            Some(404)
+        );
+    }
+
+    #[test]
+    fn mock_answers_from_history_and_falls_back() {
+        let dir = std::env::temp_dir().join(format!("rq-mocks-{}-hist", std::process::id()));
+        let mut h = History::default();
+        h.push(entry("GET", "{{b}}/orders", 200, "ok-body"));
+        h.push(entry("GET", "{{b}}/orders", 418, "teapot"));
+        h.save_to(&dir).unwrap();
+        let mut s = Servers {
+            history_dir: Some(dir.clone()),
+            ..Default::default()
+        };
+        let port = s.start(&mock("m5")).unwrap();
+        let r = call(port);
+        assert!(r.starts_with("HTTP/1.1 418 Created"), "{r}");
+        assert!(r.ends_with("teapot"), "{r}");
+        assert!(r.contains("content-type: text/plain"), "{r}");
+        assert!(r.contains("Content-Length: 6"), "{r}");
+        assert!(!r.contains("999"), "{r}");
+        let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        c.write_all(b"GET /orders HTTP/1.1\r\nPrefer: code=200\r\n\r\n")
+            .unwrap();
+        let mut r2 = String::new();
+        c.read_to_string(&mut r2).unwrap();
+        assert!(r2.ends_with("ok-body"), "{r2}");
+        let mut c = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        c.write_all(b"GET /nothing HTTP/1.1\r\n\r\n").unwrap();
+        let mut r3 = String::new();
+        c.read_to_string(&mut r3).unwrap();
+        assert!(r3.ends_with("{\"mock\":true}"), "{r3}");
+        let mut h2 = h.clone();
+        h2.push(entry("GET", "{{b}}/orders", 201, "fresh"));
+        h2.save_to(&dir).unwrap();
+        assert!(call(port).ends_with("fresh"));
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
