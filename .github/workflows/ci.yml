@@ -212,8 +212,7 @@ jobs:
           build-contexts: |
             branding=${{ github.workspace }}/branding
           push: false
-          cache-from: type=gha,scope=server-image-rs
-          cache-to: type=gha,mode=max,scope=server-image-rs
+          # No cache: GitHub's cache download stalls and expires on this runner (#668).
 
   # Required by the rules for main (see the top of this file).
   image-required:
