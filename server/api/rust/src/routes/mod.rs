@@ -20,6 +20,7 @@ pub mod account;
 pub mod admin;
 pub mod audit;
 pub mod email;
+pub mod environments;
 pub mod gofields;
 pub mod keys;
 pub mod login;
@@ -49,6 +50,8 @@ pub struct AppState {
     pub public_url: String,
     /// Live events for the browsers of a workspace (mock calls).
     pub hub: Arc<crate::events::Hub>,
+    /// OpenBao, for the workspace Transit keys (secret variables). None where there is no OpenBao (tests).
+    pub bao: Option<Arc<crate::bao::Client>>,
 }
 
 impl AppState {
@@ -208,6 +211,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
         admin,
         public_url: cfg.public_url.trim_end_matches('/').to_string(),
         hub: crate::events::Hub::new(),
+        bao: Some(Arc::new(client)),
     })
 }
 
@@ -227,6 +231,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(scim::routes())
         .merge(mocks::routes())
         .merge(workspaces::routes())
+        .merge(environments::routes())
         .with_state(state);
     router.merge(routes)
 }

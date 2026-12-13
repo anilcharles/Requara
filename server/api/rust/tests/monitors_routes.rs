@@ -59,6 +59,7 @@ async fn setup(name: &str) -> Option<Env> {
         allowed_domains: vec![],
         admin: Default::default(),
         public_url: String::new(),
+        bao: None,
         hub: requara_server::events::Hub::new(),
         signin: Manager::new(
             vec![],
