@@ -64,7 +64,7 @@ def sql(statement):
 # --- the Rust test server and the proxy ------------------------------------
 step("start the Rust test server and the proxy")
 rust_dir = os.path.join(REPO, "server/api/rust")
-subprocess.run(["cargo", "build", "--example", "probe_server"], cwd=rust_dir, check=True)
+subprocess.run(["cargo", "build", "--features", "probe", "--example", "probe_server"], cwd=rust_dir, check=True)
 procs.append(subprocess.Popen([os.path.join(rust_dir, "target/debug/examples/probe_server"), DB_URL, f"127.0.0.1:{RUST_PORT}"]))
 claims = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"rust-auth-claims-{os.getpid()}.json")
 json.dump([{"method": "GET", "path": "/api/me"}, {"method": "POST", "path": "/api/environments"},
@@ -177,15 +177,15 @@ oidc_signin(admin, "alex.chen")
 full = bearer(keys["full"])
 mcp = {**full, "X-Requara-Client": "mcp"}
 tag = secrets.token_hex(3)
-ghost = "11111111-2222-3333-4444-555555555555"
+ghosts = {"go": "11111111-2222-3333-4444-555555555501", "rust": "11111111-2222-3333-4444-555555555502"}  # one each, so each row is found by its path
 calls = {  # name: (headers, method, path, body, status)
     "plain": (full, "POST", "/api/environments", lambda who: {"name": f"{who}-plain-{tag}"}, 201),
     "mcp": (mcp, "POST", "/api/environments", lambda who: {"name": f"{who}-mcp-{tag}"}, 201),
-    "mcp-failed": (mcp, "PATCH", f"/api/collections/{ghost}", lambda who: {"name": f"{who}-{tag}"}, 404),
+    "mcp-failed": (mcp, "PATCH", lambda who: f"/api/collections/{ghosts[who]}", lambda who: {"name": f"{who}-{tag}"}, 404),
 }
 for name, (headers, method, path, body, want) in calls.items():
     for who, base in (("go", BACKEND), ("rust", PROXY)):
-        st, out, _ = raw(base, method, path, headers, body(who))
+        st, out, _ = raw(base, method, path(who) if callable(path) else path, headers, body(who))
         if st != want:
             fail(f"{who} {name}: want {want}, got {st} {out[:200]!r}")
 time.sleep(1)  # the audit insert is detached from the request
@@ -198,9 +198,9 @@ def rows(action):
 
 def shape(e, who):
     """A row without what differs by design: id, time, the new environment's id, the names the two calls used."""
-    d = dict(e["details"])
+    d = json.loads(json.dumps(e["details"]).replace(ghosts[who], "<ghost>"))
     out = {k: e[k] for k in ("actorKind", "actorId", "actorLabel", "action", "outcome", "targetType", "workspaceId", "ip", "userAgent")}
-    out["targetId"] = e["targetId"] if e["targetType"] != "environment" else "<uuid>"
+    out["targetId"] = e["targetId"].replace(ghosts[who], "<ghost>") if e["targetType"] != "environment" else "<uuid>"
     out["targetLabel"] = e["targetLabel"].replace(who, "<who>")
     out["details"] = d
     return out
@@ -210,9 +210,8 @@ for name, action, label in [("plain", "environment.created", "plain"), ("mcp", "
     per = {}
     for who in ("go", "rust"):
         hits = [e for e in rows(action) if label and f"{who}-{label}-{tag}" == e["targetLabel"]]
-        if label is None:  # the failed MCP write has no label: tell the two by order
-            hits = [e for e in rows(action) if e["details"].get("path") == f"/api/collections/{ghost}"]
-            hits = hits[1:] if who == "go" else hits[:1]  # newest first: rust wrote last
+        if label is None:  # the failed MCP write has no label: found by its own ghost id in the path
+            hits = [e for e in rows(action) if e["details"].get("path") == f"/api/collections/{ghosts[who]}"]
         if len(hits) != 1:
             fail(f"{name}: {len(hits)} {action} rows for {who}, wanted 1")
         per[who] = shape(hits[0], who)

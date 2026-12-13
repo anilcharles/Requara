@@ -167,11 +167,11 @@ pub(super) struct Pages {
 
     // Mock servers
     pub(super) mocks: Load<Vec<Mock>>,
-    mock_calls: Load<Vec<MockCall>>,
+    pub(super) mock_calls: Load<Vec<MockCall>>,
     /// The live calls stream is connected.
-    mock_live: bool,
+    pub(super) mock_live: bool,
     /// Which sign-in the live feed serves (see `Client::session_key`).
-    mock_feed_session: Option<u64>,
+    pub(super) mock_feed_session: Option<u64>,
     /// The live feed's generation: a newer feed bumps it, and the older
     /// thread and its task stop.
     mock_feed_gen: Arc<AtomicU64>,
@@ -298,6 +298,10 @@ impl Pages {
         self.mock_apis = Load::Idle;
         self.mock_saving = false;
         self.mock_error = None;
+        // Stop the old sign-in's live feed (#922): a new generation makes its thread and task stop.
+        self.mock_live = false;
+        self.mock_feed_session = None;
+        self.mock_feed_gen.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -1582,6 +1586,7 @@ impl RequaraApp {
             self.pages.history_rows = kept;
         }
         let method_select = self.history_select(HistoryMenu::Method, cx);
+        let pl = pal(cx);
         let status_select = self.history_select(HistoryMenu::Status, cx);
         let env_select = self.history_select(HistoryMenu::Env, cx);
         let t = cx.theme();
@@ -1657,55 +1662,63 @@ impl RequaraApp {
                 .into_any_element()
         };
 
+        // The column heads, as the web's table header (#912). Shown with the empty state too (#922).
+        let head = || {
+            h_flex()
+                .min_h(px(32.))
+                .items_center()
+                .pb(px(4.))
+                .border_b_1()
+                .border_color(border)
+                .text_xs()
+                .text_color(muted)
+                .font_weight(FontWeight::MEDIUM)
+                .child(div().w(px(72.)).flex_none().px(px(12.)).child("Time"))
+                .child(div().w(px(72.)).flex_none().px(px(12.)).child("Method"))
+                .child(div().flex_1().min_w_0().px(px(12.)).child("URL"))
+                .child(div().w(px(110.)).flex_none().px(px(12.)).child("Status"))
+                .child(
+                    div()
+                        .w(px(90.))
+                        .flex_none()
+                        .px(px(12.))
+                        .text_right()
+                        .child("Duration"),
+                )
+                .child(
+                    div()
+                        .w(px(125.))
+                        .flex_none()
+                        .px(px(12.))
+                        .text_right()
+                        .child("Environment"),
+                )
+                .into_any_element()
+        };
         let list: AnyElement = match &p.history {
             Load::Ready(items) => {
                 let shown: Vec<_> = items.iter().filter(|h| history_shown(p, &q, h)).collect();
                 if shown.is_empty() {
-                    div()
-                        .py_10()
-                        .text_center()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(if self.client.is_none() {
-                            "Nothing sent yet. Requests you send show up here."
-                        } else {
-                            "Nothing sent yet. Requests you send through your organization's server show up here."
-                        })
+                    v_flex()
+                        .child(head())
+                        .child(
+                            h_flex()
+                                .min_h(px(32.))
+                                .px(px(12.))
+                                .items_center()
+                                .text_sm()
+                                .text_color(t.foreground)
+                                .child(if self.client.is_none() {
+                                    "Nothing sent yet. Requests you send show up here."
+                                } else {
+                                    "Nothing sent yet. Requests you send through your organization's server show up here."
+                                }),
+                        )
                         .into_any_element()
                 } else {
                     let mut rows: Vec<AnyElement> = vec![];
                     // The column heads, as the web's table header (#912).
-                    rows.push(
-                        h_flex()
-                            .min_h(px(32.))
-                            .bg(t.muted)
-                            .border_b_1()
-                            .border_color(border)
-                            .text_xs()
-                            .text_color(muted)
-                            .font_weight(FontWeight::MEDIUM)
-                            .child(div().w(px(72.)).flex_none().px(px(12.)).child("Time"))
-                            .child(div().w(px(72.)).flex_none().px(px(12.)).child("Method"))
-                            .child(div().flex_1().min_w_0().px(px(12.)).child("URL"))
-                            .child(div().w(px(110.)).flex_none().px(px(12.)).child("Status"))
-                            .child(
-                                div()
-                                    .w(px(90.))
-                                    .flex_none()
-                                    .px(px(12.))
-                                    .text_right()
-                                    .child("Duration"),
-                            )
-                            .child(
-                                div()
-                                    .w(px(125.))
-                                    .flex_none()
-                                    .px(px(12.))
-                                    .text_right()
-                                    .child("Environment"),
-                            )
-                            .into_any_element(),
-                    );
+                    rows.push(head());
                     let mut last = String::new();
                     for h in shown {
                         let day = time::day_label(&h.created_at);
@@ -1897,7 +1910,11 @@ impl RequaraApp {
                             .flex_1()
                             .min_w(px(200.))
                             .max_w(px(320.))
-                            .child(Input::new(&p.history_search)),
+                            .child(Input::new(&p.history_search).prefix(icon(
+                                IconName::Search,
+                                14.,
+                                pl.mute,
+                            ))),
                     )
                     .child(method_select)
                     .child(status_select)
@@ -2831,6 +2848,10 @@ impl RequaraApp {
     // ----- Mock servers -----
 
     fn load_mocks(&mut self, cx: &mut Context<Self>) {
+        // Signed out there is no server to read: the page shows empty lists (#922).
+        if self.client.is_none() {
+            return;
+        }
         self.start_mock_feed(cx);
         self.fetch(
             cx,
@@ -3374,13 +3395,21 @@ impl RequaraApp {
         let t = cx.theme();
         let (muted, border) = (t.muted_foreground, t.border);
         let p = &self.pages;
+        // Signed out there is no server: the page shows the empty lists, as the web (#922).
+        let signed_in = self.client.is_some();
+        let no_mocks = Load::Ready(Vec::new());
+        let no_calls = Load::Ready(Vec::new());
+        let mocks_data = if signed_in { &p.mocks } else { &no_mocks };
+        let calls_data = if signed_in { &p.mock_calls } else { &no_calls };
 
-        let cards: AnyElement = match &p.mocks {
-            Load::Ready(m) if m.is_empty() => div()
-                .py_10()
-                .text_center()
+        let cards: AnyElement = match mocks_data {
+            Load::Ready(m) if m.is_empty() => v_flex()
+                .pt(px(36.))
+                .pb(px(34.))
+                .items_center()
                 .text_sm()
                 .text_color(muted)
+                .child(icon(IconName::Inbox, 22., muted).opacity(0.7).mb_3())
                 .child("No mock servers yet")
                 .into_any_element(),
             Load::Ready(mocks) => h_flex()
@@ -3567,13 +3596,16 @@ impl RequaraApp {
             other => status(other, "Loading mock servers…", muted, t.danger).into_any_element(),
         };
 
-        let live = p.mock_live;
-        let calls: AnyElement = match &p.mock_calls {
-            Load::Ready(c) if c.is_empty() => div()
-                .py_8()
-                .text_center()
+        // Signed out there is no feed, so no live state (#922).
+        let live = signed_in && p.mock_live;
+        let calls: AnyElement = match calls_data {
+            // The web's table empty row: one left-aligned line with a 12 px inset (#922).
+            Load::Ready(c) if c.is_empty() => h_flex()
+                .min_h(px(32.))
+                .px(px(12.))
+                .items_center()
                 .text_sm()
-                .text_color(muted)
+                .text_color(t.foreground)
                 .child("No calls yet. Send a request to a mock URL.")
                 .into_any_element(),
             Load::Ready(calls) => v_flex()
@@ -3632,15 +3664,24 @@ impl RequaraApp {
                     "Serve example responses from your specs. Send Prefer: code=402 to get a specific documented response.",
                     muted,
                 )
-                .when(self.client.is_some(), |d| {
-                    d.child(
-                        Button::new("new-mock")
-                            .primary()
-                            .label("New mock server")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.open_new_mock(window, cx)
-                            })),
-                    )
+                .child(if signed_in {
+                    Button::new("new-mock")
+                        .primary()
+                        .label("New mock server")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_new_mock(window, cx)
+                        }))
+                        .into_any_element()
+                } else {
+                    btn("new-mock", Btn::Primary, false, &pl)
+                        .opacity(DISABLED)
+                        .cursor_default()
+                        .child("New mock server")
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_MOCK)
+                                .build(window, cx)
+                        })
+                        .into_any_element()
                 }),
             )
             .child(cards)
@@ -3651,16 +3692,19 @@ impl RequaraApp {
                     .border_color(border)
                     .child(
                         h_flex()
-                            .h(px(56.))
+                            .h(px(44.))
                             .px_6()
                             .justify_between()
                             .border_b_1()
                             .border_color(border)
                             .child(div().font_weight(FontWeight::SEMIBOLD).child("Recent mock calls"))
-                            .child(if live {
-                                tag("Live", rgb(tok().ok).into())
+                            // Signed out no feed runs, so there is no tag (planner, #922).
+                            .child(if !signed_in {
+                                div().into_any_element()
+                            } else if live {
+                                tag("Live", rgb(tok().ok).into()).into_any_element()
                             } else {
-                                tag_plain("Reconnecting", &pl)
+                                tag_plain("Reconnecting", &pl).into_any_element()
                             }),
                     )
                     .child(calls),
@@ -3678,6 +3722,8 @@ const CELL_INSET: f32 = 1.;
 /// form rules).
 /// Shown on the create buttons while signed out: a new API needs the organization's server.
 const SIGN_IN_TO_CREATE: &str = "Sign in to create APIs";
+/// Shown on the New mock server button while signed out.
+const SIGN_IN_TO_MOCK: &str = "Sign in to create mock servers";
 const NAME_REQUIRED: &str = "Give it a name";
 const URL_INVALID: &str = "Enter a full URL";
 

@@ -17,9 +17,9 @@ def raw(method, url, data=None, headers=None):
     req = urllib.request.Request(url, data=data, method=method, headers=headers or {})
     try:
         r = opener.open(req)
-        return r.status, dict(r.headers), r.read()
+        return r.status, {k.title(): v for k, v in r.headers.items()}, r.read()
     except urllib.error.HTTPError as e:
-        return e.code, dict(e.headers), e.read()
+        return e.code, {k.title(): v for k, v in e.headers.items()}, e.read()
 
 def api(method, path, body=None, headers=None, expect=None):
     h = {"X-Requested-With": "requara", **(headers or {})}

@@ -1,3 +1,14 @@
 [
-  {"method": "GET", "path": "/healthz"}
+  {"method": "GET", "path": "/healthz"},
+  {"method": "GET", "path": "/api/version"},
+  {"method": "GET", "path": "/auth/providers"},
+  {"method": "POST", "path": "/auth/desktop/token"},
+  {"method": "POST", "path": "/auth/logout"},
+  {"method": "GET", "path": "/api/me"},
+  {"method": "PATCH", "path": "/api/me/preferences"},
+  {"method": "GET", "path": "/auth/login"},
+  {"method": "GET", "path": "/auth/callback"},
+  {"method": "GET", "path": "/auth/email"},
+  {"method": "POST", "path": "/auth/email/start"},
+  {"method": "POST", "path": "/auth/email/verify"}
 ]

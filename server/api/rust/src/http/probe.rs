@@ -6,8 +6,8 @@
 //! texts, and write the audit rows Go writes. They change nothing else: no
 //! environment or collection is created, renamed or looked up.
 //!
-//! They are not part of the server: `app::router` does not mount them, and only
-//! `examples/probe_server.rs` and the tests do.
+//! They are not part of the server: they exist only with the `probe` cargo feature (off by
+//! default), and only `examples/probe_server.rs` and the tests mount them.
 
 use std::net::SocketAddr;
 
@@ -15,7 +15,7 @@ use axum::{
     Router,
     body::Body,
     extract::{ConnectInfo, Request, State},
-    http::{HeaderMap, Method, StatusCode},
+    http::{Method, StatusCode},
     response::Response,
     routing::any,
 };
@@ -27,9 +27,9 @@ use super::audit::{self, AuditEntry, AuditedFlag};
 use super::body::{MAX_JSON_BODY, decode_json};
 use super::errors::{http_error, write_json};
 use super::guards::require_edit;
-use super::identify::{Principal, identify, no_workspace_ok};
+use super::identify::Principal;
 use super::mcp::mcp_audit_row;
-use super::workspace::resolve_workspace;
+use crate::routes::authenticate;
 
 /// The test routes, to merge into a router that has the pool.
 pub fn router(pool: PgPool) -> Router {
@@ -40,33 +40,11 @@ pub fn router(pool: PgPool) -> Router {
         .with_state(pool)
 }
 
-/// Go's authenticate: who is calling and in which workspace, or the refusal.
-async fn authenticate(
-    pool: &PgPool,
-    headers: &HeaderMap,
-    method: &Method,
-    path: &str,
-) -> Result<Principal, Response> {
-    let mut p = identify(pool, headers, method, path)
-        .await
-        .map_err(|(s, m)| http_error(s, &m))?;
-    if p.kind == "token" {
-        return Err(http_error(
-            StatusCode::FORBIDDEN,
-            "Admin tokens work only with /api/admin and /scim/v2",
-        ));
-    }
-    resolve_workspace(pool, &mut p, headers, no_workspace_ok(path))
-        .await
-        .map_err(|(s, m)| http_error(s, &m))?;
-    Ok(p)
-}
-
 async fn handle(State(pool): State<PgPool>, req: Request) -> Response {
     let method = req.method().clone();
     let path = req.uri().path().to_string();
     let headers = req.headers().clone();
-    let p = match authenticate(&pool, &headers, &method, &path).await {
+    let p = match authenticate(&pool, &method, &path, &headers).await {
         Ok(p) => p,
         Err(res) => return res,
     };
