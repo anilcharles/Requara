@@ -143,10 +143,10 @@ mod tests {
 
     #[test]
     fn a_syntax_error_names_the_character_as_go_does() {
-        let r: Result<serde_json::Value, _> = decode_json(br#"{"name": nope}"#, MAX_JSON_BODY);
+        let r: Result<serde_json::Value, _> = decode_json(br#"{"name": xyz}"#, MAX_JSON_BODY);
         assert_eq!(
             r.unwrap_err().1,
-            "Invalid JSON: invalid character 'o' looking for beginning of value"
+            "Invalid JSON: invalid character 'x' looking for beginning of value"
         );
     }
 
