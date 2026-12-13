@@ -20,6 +20,7 @@ pub mod account;
 pub mod email;
 pub mod keys;
 pub mod login;
+pub mod saml;
 pub mod signin;
 pub mod version;
 
@@ -149,6 +150,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
     let (admin_groups, _) = crate::config_providers::group_settings(getenv);
     let signin = Manager::new(providers, &cfg.frontend_url, key.into_bytes(), http);
     signin.warm_up();
+    signin.warm_up_saml();
     Ok(AppState {
         pool,
         frontend_url: cfg.frontend_url.clone(),
@@ -168,6 +170,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(signin::routes())
         .merge(login::routes())
         .merge(email::routes())
+        .merge(saml::routes())
         .merge(account::routes())
         .merge(keys::routes())
         .with_state(state);

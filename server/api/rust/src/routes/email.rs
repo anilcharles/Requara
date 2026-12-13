@@ -30,7 +30,7 @@ use crate::http::{
 const EMAIL_LINK_MINUTES: i64 = 15;
 const LINK_GONE: &str = "This sign-in link expired or was already used. Request a new one.";
 /// Go's ParseForm reads at most 10 MB.
-const MAX_FORM_BODY: usize = 10 << 20;
+pub(super) const MAX_FORM_BODY: usize = 10 << 20;
 
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
@@ -39,7 +39,7 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/auth/email/verify", on(MethodFilter::POST, verify))
 }
 
-fn now_unix() -> i64 {
+pub(super) fn now_unix() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
@@ -60,7 +60,7 @@ async fn state_get(pool: &PgPool, id: &str) -> Option<Vec<u8>> {
 }
 
 /// Go's StateStore.Take: reads and deletes.
-async fn state_take(pool: &PgPool, id: &str) -> Option<Vec<u8>> {
+pub(super) async fn state_take(pool: &PgPool, id: &str) -> Option<Vec<u8>> {
     sqlx::query_scalar::<_, String>(
         "DELETE FROM auth_states WHERE id = $1 AND expires_at > now() RETURNING state::text",
     )

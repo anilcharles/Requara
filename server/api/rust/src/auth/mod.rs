@@ -9,6 +9,7 @@ pub mod github;
 pub mod manager;
 pub mod oidc;
 pub mod query;
+pub mod saml;
 
 use serde::Deserialize;
 

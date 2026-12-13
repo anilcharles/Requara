@@ -25,7 +25,7 @@ pub struct Change {
     pub breaking: bool,
 }
 
-fn binary() -> String {
+pub(crate) fn binary() -> String {
     std::env::var(ENV)
         .ok()
         .filter(|s| !s.is_empty())
@@ -34,7 +34,7 @@ fn binary() -> String {
 
 /// Runs the sidecar with args and stdin, without blocking the async runtime, and
 /// returns its stdout as written.
-async fn run(bin: &str, args: &[&str], stdin: Vec<u8>) -> Result<Vec<u8>, String> {
+pub(crate) async fn run(bin: &str, args: &[&str], stdin: Vec<u8>) -> Result<Vec<u8>, String> {
     let mut child = Command::new(bin)
         .args(args)
         .stdin(Stdio::piped())

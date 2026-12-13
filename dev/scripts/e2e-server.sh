@@ -123,13 +123,13 @@ if ! psql -c 'select 1' >/dev/null 2>&1 || ! curl -sf "http://localhost:$MAILPIT
   exit 1
 fi
 
-server_pid= bao_pid= last_line=
+server_pid= rust_pid= bao_pid= last_line=
 # The logs outlive a failed run: without them a server that stopped on its own
 # can't be diagnosed.
 keep_logs() {
   mkdir -p "$KEPT"
   docker logs "$KC_NAME" > "$KEPT/keycloak.log" 2>&1 || rm -f "$KEPT/keycloak.log"
-  for f in server.log bao.log script.out; do
+  for f in server.log rust.log bao.log script.out; do
     [ -f "$STATE/$f" ] && cp "$STATE/$f" "$KEPT/$f"
   done
   [ -n "$(ls -A "$KEPT")" ] || { rmdir "$KEPT"; return 1; }
@@ -139,6 +139,7 @@ cleanup() {
   trap - EXIT INT TERM
   echo "stopping the end-to-end server and removing what it used"
   [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && wait "$server_pid" 2>/dev/null
+  [ -n "$rust_pid" ] && kill "$rust_pid" 2>/dev/null
   [ -n "$bao_pid" ] && kill "$bao_pid" 2>/dev/null
   # 130 is Ctrl-C, the normal way to stop.
   if [ "$status" != 0 ] && [ "$status" != 130 ] && keep_logs; then kept=1; fi
@@ -230,6 +231,18 @@ export REQUARA_ENV=dev REQUARA_ADDR=127.0.0.1:$PORT REQUARA_FRONTEND_URL=$FRONTE
 export REQUARA_STATIC_DIR=$STATIC
 
 (cd server/api && go build -o "$STATE/requara" ./cmd/requara && go build -o "$STATE/requara-cli" ./cmd/requara-cli)
+# REQUARA_E2E_RUST=1 starts the Rust server (server/api/rust) in place of the Go one, with the
+# Go sidecar it needs for SAML. Only the routes the Rust server has answer; the scripts that
+# need the others (admin, collections) fail against it. dev/scripts/e2e_rust_saml.py is for it.
+# REQUARA_E2E_RUST=both keeps Go on the port and starts Rust next to it on the port + 10, with
+# the same settings and database (the same public address), for dev/scripts/route_diff.py.
+rust_bin=
+if [ -n "${REQUARA_E2E_RUST:-}" ]; then
+  (cd server/api && go build -o "$STATE/spec-tools" ./cmd/spec-tools)
+  cargo build --manifest-path server/api/rust/Cargo.toml --bin requara-server
+  rust_bin=$PWD/server/api/rust/target/debug/requara-server
+  export REQUARA_SPEC_TOOLS=$STATE/spec-tools
+fi
 
 # The server reads Keycloak's metadata when it starts, so Keycloak first.
 # Keycloak imports the realm before it answers, so once its own realm "master"
@@ -253,7 +266,9 @@ if ! kc_has acme; then
   die "Keycloak is not answering at $KC after 5 minutes (its log is above)"
 fi
 
-(cd server/api && exec "$STATE/requara") > "$STATE/server.log" 2>&1 &
+go_bin=$STATE/requara
+[ "${REQUARA_E2E_RUST:-}" = both ] || go_bin=${rust_bin:-$STATE/requara}
+(cd server/api && exec "$go_bin") > "$STATE/server.log" 2>&1 &
 server_pid=$!
 printf "waiting for the server"
 for _ in $(seq 1 60); do
@@ -262,6 +277,13 @@ for _ in $(seq 1 60); do
   printf .; sleep 1
 done; echo
 curl -sf "$URL/healthz" >/dev/null || { tail -n 40 "$STATE/server.log" >&2; die "the server didn't start (its log is above)"; }
+if [ "${REQUARA_E2E_RUST:-}" = both ]; then
+  (cd server/api && REQUARA_ADDR=127.0.0.1:$((PORT + 10)) exec "$rust_bin") > "$STATE/rust.log" 2>&1 &
+  rust_pid=$!
+  for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$((PORT + 10))/healthz" >/dev/null && break; sleep 1; done
+  curl -sf "http://127.0.0.1:$((PORT + 10))/healthz" >/dev/null || { tail -n 40 "$STATE/rust.log" >&2; die "the Rust server didn't start (its log is above)"; }
+  echo "Rust server        http://127.0.0.1:$((PORT + 10))  (same settings and database as the Go server)"
+fi
 
 export REQUARA_E2E_KEYCLOAK=$KC REQUARA_E2E_MAILPIT=http://localhost:$MAILPIT_PORT
 if [ "$mode" = run ]; then

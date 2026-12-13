@@ -11,6 +11,8 @@
   {"method": "GET", "path": "/auth/email"},
   {"method": "POST", "path": "/auth/email/start"},
   {"method": "POST", "path": "/auth/email/verify"},
+  {"method": "GET", "path": "/auth/saml/{id}/metadata"},
+  {"method": "POST", "path": "/auth/saml/{id}/acs"},
   {"method": "GET", "path": "/api/me/sessions"},
   {"method": "DELETE", "path": "/api/me/sessions"},
   {"method": "DELETE", "path": "/api/me/sessions/{id}"},
