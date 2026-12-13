@@ -66,6 +66,32 @@ fn every_claimed_route_is_in_the_go_route_list() {
     }
 }
 
+/// The router as the server builds it: the route groups are mounted with a state.
+/// The pool connects lazily, so a route that needs the database answers 500, not 404.
+fn router() -> axum::Router {
+    use requara_server::{app, auth::manager::Manager, routes::AppState};
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .acquire_timeout(std::time::Duration::from_millis(200))
+        .connect_lazy("postgres://parity@127.0.0.1:1/parity")
+        .unwrap();
+    let state = std::sync::Arc::new(AppState {
+        pool,
+        frontend_url: "http://localhost".into(),
+        org_name: "Test".into(),
+        publisher_groups: vec![],
+        admin_groups: vec![],
+        admins: vec![],
+        allowed_domains: vec![],
+        signin: Manager::new(
+            vec![],
+            "http://localhost",
+            vec![0; 32],
+            reqwest::Client::new(),
+        ),
+    });
+    app::router_with_state(None, Some(state))
+}
+
 #[tokio::test]
 async fn the_router_answers_every_claimed_route() {
     for c in read("claims.json") {
@@ -74,11 +100,16 @@ async fn the_router_answers_every_claimed_route() {
             .uri(concrete(&c.path))
             .body(Body::empty())
             .unwrap();
-        let resp = requara_server::app::router().oneshot(req).await.unwrap();
-        assert_ne!(
-            resp.status(),
-            StatusCode::NOT_FOUND,
-            "{} {} is claimed but answers 404",
+        let resp = router().oneshot(req).await.unwrap();
+        // A handler may answer 404 for an unknown thing (a SAML provider id); only the
+        // router's own "404 page not found" means the route is missing.
+        let status = resp.status();
+        let body = axum::body::to_bytes(resp.into_body(), 1 << 16)
+            .await
+            .unwrap();
+        assert!(
+            !(status == StatusCode::NOT_FOUND && &body[..] == b"404 page not found\n"),
+            "{} {} is claimed but the router answers 404",
             c.method,
             c.path
         );
