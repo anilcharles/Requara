@@ -285,7 +285,7 @@ async fn monitors_are_managed_as_go_does() {
         (st, v),
         (
             StatusCode::BAD_REQUEST,
-            json!({"error": "Collection not found"})
+            json!({"error": "Target not found"})
         )
     );
     let (st, _) = env

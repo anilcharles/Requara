@@ -237,7 +237,7 @@ async fn create_monitor(
         .await;
         match known {
             Ok(true) => {}
-            Ok(false) => return http_error(StatusCode::BAD_REQUEST, "Collection not found"),
+            Ok(false) => return http_error(StatusCode::BAD_REQUEST, "Target not found"),
             Err(e) => return server_error(&e),
         }
     }
