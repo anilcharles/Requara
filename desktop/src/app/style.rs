@@ -513,7 +513,6 @@ pub fn row(id: impl Into<ElementId>, selected: bool, p: &Pal) -> Stateful<Div> {
             d.bg(p.sel_chrome)
                 .text_color(p.text)
                 .font_weight(FontWeight::BOLD)
-                .shadow_xs()
         })
         .when(!selected, |d| d.hover(move |d| d.bg(hover)))
 }
