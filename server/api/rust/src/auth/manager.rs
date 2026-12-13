@@ -17,6 +17,7 @@ use crate::config_providers::AuthProvider;
 use super::claims::Claims;
 use super::github::GitHubProvider;
 use super::oidc::OidcProvider;
+use super::saml::SamlProvider;
 use super::{LoginState, query};
 
 /// The login-state cookie (Go's stateCookie).
@@ -89,6 +90,7 @@ pub struct Manager {
     cfgs: HashMap<String, AuthProvider>,
     oidc: HashMap<String, Arc<OidcProvider>>,
     github: HashMap<String, GitHubProvider>,
+    saml: HashMap<String, Arc<SamlProvider>>,
     key: Vec<u8>,
     frontend: String,
 }
@@ -137,6 +139,7 @@ impl Manager {
             cfgs: HashMap::new(),
             oidc: HashMap::new(),
             github: HashMap::new(),
+            saml: HashMap::new(),
             key,
             frontend: frontend_url.to_string(),
         };
@@ -153,6 +156,12 @@ impl Manager {
                     Arc::new(OidcProvider::new(c.clone(), &redirect, http.clone())),
                 );
             }
+            if c.kind == "saml" {
+                m.saml.insert(
+                    c.id.clone(),
+                    Arc::new(SamlProvider::new(c.clone(), frontend_url)),
+                );
+            }
             m.order.push(c.id.clone());
             m.cfgs.insert(c.id.clone(), c);
         }
@@ -167,6 +176,27 @@ impl Manager {
             tokio::spawn(async move {
                 if let Err(e) = p.warm().await {
                     tracing::error!(provider = %id, error = %e, "sign-in provider unreachable");
+                }
+            });
+        }
+    }
+
+    /// Loads every SAML identity provider's metadata in the background at start, as Go does, so
+    /// a wrong metadata address shows in the log and not at the first sign-in.
+    pub fn warm_up_saml(&self) {
+        for (id, sp) in &self.saml {
+            let (sp, id) = (sp.clone(), id.clone());
+            tokio::spawn(async move {
+                match sp.warm().await {
+                    Err(e) => {
+                        tracing::error!(provider = %id, error = %e, "SAML provider unreachable")
+                    }
+                    Ok(()) => tracing::info!(
+                        provider = %id,
+                        acs = %sp.acs_url(),
+                        entity_id = %sp.entity_id(),
+                        "SAML provider ready"
+                    ),
                 }
             });
         }
@@ -222,7 +252,7 @@ impl Manager {
     }
 
     /// Where to send the browser for ?provider= (optional when only one is
-    /// configured), as Go's Begin. SAML is not ported yet.
+    /// configured), as Go's Begin.
     pub async fn begin(
         &self,
         q: &[(String, String)],
@@ -268,7 +298,22 @@ impl Manager {
                     stored: Some((flow, raw, ttl)),
                 })
             }
-            "saml" => Err("SAML sign-in is not available on this server yet".into()),
+            "saml" => {
+                // Stored server-side under a random id, which is also the RelayState: the
+                // provider posts back from its own origin, without this browser's cookie.
+                let flow = random(18);
+                let sp = self.saml.get(&id).ok_or("choose how to sign in")?;
+                let (to, request_id) = sp.auth_url(&flow).await?;
+                st.saml_request_id = request_id;
+                let ttl = 10 * 60;
+                st.exp = now + ttl;
+                let raw = serde_json::to_vec(&st).map_err(|e| e.to_string())?;
+                Ok(Begun {
+                    to,
+                    cookie: None,
+                    stored: Some((flow, raw, ttl)),
+                })
+            }
             _ => {
                 let ls = LoginState {
                     state: st.state.clone(),
@@ -392,6 +437,49 @@ impl Manager {
             ..Default::default()
         };
         self.result(&st, cl, String::new())
+    }
+
+    /// The checks Go's FinishSAML makes before it uses up the stored state: the provider
+    /// exists and the response carries a RelayState.
+    pub fn saml_precheck(&self, id: &str, relay_state: &str) -> Result<(), String> {
+        let sp = self
+            .saml
+            .get(id)
+            .ok_or("that sign-in option is no longer available")?;
+        if relay_state.is_empty() {
+            return Err(format!(
+                "start signing in from Requara: sign-ins started at {} aren't accepted",
+                sp.name()
+            ));
+        }
+        Ok(())
+    }
+
+    /// Checks the identity provider's POST to /auth/saml/<id>/acs (Go's FinishSAML). `raw` is
+    /// the stored state the RelayState named, already taken; `form` is the body as posted.
+    pub async fn finish_saml(
+        &self,
+        id: &str,
+        raw: Option<Vec<u8>>,
+        form: &str,
+        now: i64,
+    ) -> Result<SignInResult, String> {
+        let sp = self
+            .saml
+            .get(id)
+            .ok_or("that sign-in option is no longer available")?;
+        let st = Self::load_state(raw, now)?;
+        if st.provider != id {
+            return Err("state mismatch".into());
+        }
+        let cl = sp.finish(&st.saml_request_id, form).await?;
+        self.result(&st, cl, String::new())
+    }
+
+    /// This service provider's metadata XML for the identity provider (Go's SAMLMetadata).
+    pub async fn saml_metadata(&self, id: &str) -> Result<Vec<u8>, String> {
+        let sp = self.saml.get(id).ok_or("no such SAML provider")?;
+        sp.metadata().await
     }
 
     /// Finishes any provider's sign-in: namespaced subject, a name, and the

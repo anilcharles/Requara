@@ -7,6 +7,7 @@
 
 pub mod auth;
 pub mod body;
+pub mod conn_timing;
 pub mod gourl;
 pub mod guard;
 pub mod helpers;
