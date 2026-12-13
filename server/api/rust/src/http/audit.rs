@@ -94,56 +94,105 @@ pub async fn write(
     p: Option<&Principal>,
     remote_addr: &str,
     user_agent: &str,
-    mut e: AuditEntry,
+    e: AuditEntry,
 ) {
-    mark(audited, &e);
-    if e.outcome.is_empty() {
-        e.outcome = "success".into();
-    }
-    if e.actor_kind.is_empty() {
-        match p {
-            Some(p) if p.kind == "token" => {
-                e.actor_kind = "token".into();
-                e.actor_id = p.token_id.clone();
-                e.actor_label = p.token_name.clone();
-            }
-            Some(p) => {
-                e.actor_kind = "user".into();
-                e.actor_id = p.user_id.clone();
-                e.actor_label = p.email.clone();
-            }
-            None => e.actor_kind = "system".into(),
+    write_many(pool, audited, p, remote_addr, user_agent, vec![e]).await;
+}
+
+/// Writes several rows in the order given, as Go's one s.audit after another does: one
+/// detached task inserts them, so the rows get their ids in that order.
+pub async fn write_many(
+    pool: &PgPool,
+    audited: Option<&AuditedFlag>,
+    p: Option<&Principal>,
+    remote_addr: &str,
+    user_agent: &str,
+    entries: Vec<AuditEntry>,
+) {
+    let mut rows = Vec::with_capacity(entries.len());
+    for mut e in entries {
+        mark(audited, &e);
+        if e.outcome.is_empty() {
+            e.outcome = "success".into();
         }
+        if e.actor_kind.is_empty() {
+            match p {
+                Some(p) if p.kind == "token" => {
+                    e.actor_kind = "token".into();
+                    e.actor_id = p.token_id.clone();
+                    e.actor_label = p.token_name.clone();
+                }
+                Some(p) => {
+                    e.actor_kind = "user".into();
+                    e.actor_id = p.user_id.clone();
+                    e.actor_label = p.email.clone();
+                }
+                None => e.actor_kind = "system".into(),
+            }
+        }
+        let details = serde_json::to_string(&build_details(std::mem::take(&mut e.details), p))
+            .unwrap_or_else(|_| "{}".into());
+        rows.push((e, details));
     }
-    let details =
-        serde_json::to_string(&build_details(e.details, p)).unwrap_or_else(|_| "{}".into());
-    let workspace: Option<String> = (!e.workspace_id.is_empty()).then_some(e.workspace_id);
     let ip = host_of(remote_addr);
     let pool = pool.clone();
     let user_agent = user_agent.to_string();
     tokio::spawn(async move {
-        let res = sqlx::query(
-            "INSERT INTO audit_events (actor_kind, actor_id, actor_label, action, outcome, target_type, target_id, target_label, workspace_id, ip, user_agent, details)
-             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::uuid,$10,$11,$12::jsonb)",
-        )
-        .bind(&e.actor_kind)
-        .bind(&e.actor_id)
-        .bind(&e.actor_label)
-        .bind(&e.action)
-        .bind(&e.outcome)
-        .bind(&e.target_type)
-        .bind(&e.target_id)
-        .bind(&e.target_label)
-        .bind(workspace)
-        .bind(ip)
-        .bind(user_agent)
-        .bind(details)
-        .execute(&pool)
-        .await;
-        if let Err(err) = res {
-            tracing::error!(action = %e.action, error = %err, "audit log write failed");
+        for (e, details) in rows {
+            let workspace: Option<String> =
+                (!e.workspace_id.is_empty()).then(|| e.workspace_id.clone());
+            let res = sqlx::query(
+                "INSERT INTO audit_events (actor_kind, actor_id, actor_label, action, outcome, target_type, target_id, target_label, workspace_id, ip, user_agent, details)
+                 VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::uuid,$10,$11,$12::jsonb)",
+            )
+            .bind(&e.actor_kind)
+            .bind(&e.actor_id)
+            .bind(&e.actor_label)
+            .bind(&e.action)
+            .bind(&e.outcome)
+            .bind(&e.target_type)
+            .bind(&e.target_id)
+            .bind(&e.target_label)
+            .bind(workspace)
+            .bind(&ip)
+            .bind(&user_agent)
+            .bind(details)
+            .execute(&pool)
+            .await;
+            if let Err(err) = res {
+                tracing::error!(action = %e.action, error = %err, "audit log write failed");
+            }
         }
     });
+}
+
+/// Go's callerClient: how the caller authenticated, for audit rows: mcp (requara-cli mcp),
+/// desktop (an sd_ session token), web (the session cookie) or api (an API key used
+/// directly). p is None on routes outside authenticate (sign-out); then the session cookie
+/// stands for web.
+pub fn caller_client(headers: &axum::http::HeaderMap, p: Option<&Principal>) -> String {
+    let auth = headers
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    let bearer = auth.strip_prefix("Bearer ").unwrap_or(auth);
+    if let Some(p) = p
+        && !p.client.is_empty()
+    {
+        return p.client.clone();
+    }
+    if bearer.starts_with(super::identify::DESKTOP_TOKEN_PREFIX) {
+        return "desktop".into();
+    }
+    if p.is_some_and(|p| p.session_hash.is_some()) {
+        return "web".into();
+    }
+    if p.is_none()
+        && super::identify::cookie_value(headers, super::identify::SESSION_COOKIE).is_some()
+    {
+        return "web".into();
+    }
+    "api".into()
 }
 
 #[cfg(test)]
@@ -158,6 +207,34 @@ mod tests {
         assert_eq!(host_of("[fe80::1%eth0]:80"), "fe80::1%eth0");
         assert_eq!(host_of("2001:db8::1"), "2001:db8::1");
         assert_eq!(host_of("pipe"), "pipe");
+    }
+
+    /// Go's TestCallerClient (internal/api/caller_client_test.go).
+    #[test]
+    fn caller_client_names_how_the_caller_authenticated() {
+        use axum::http::HeaderMap;
+        let with = |name: &'static str, value: &str| {
+            let mut h = HeaderMap::new();
+            h.insert(name, value.parse().unwrap());
+            h
+        };
+        let desktop = with("authorization", "Bearer sd_abc");
+        let api_key = with("authorization", "Bearer rk_abc");
+        let cookie = with("cookie", "requara_session=x");
+        let session = Principal {
+            session_hash: Some(vec![1]),
+            ..Default::default()
+        };
+        let mcp = Principal {
+            client: "mcp".into(),
+            ..Default::default()
+        };
+        assert_eq!(caller_client(&api_key, Some(&mcp)), "mcp");
+        assert_eq!(caller_client(&desktop, Some(&session)), "desktop");
+        assert_eq!(caller_client(&cookie, Some(&session)), "web");
+        assert_eq!(caller_client(&api_key, Some(&Principal::default())), "api");
+        assert_eq!(caller_client(&desktop, None), "desktop");
+        assert_eq!(caller_client(&cookie, None), "web");
     }
 
     #[test]

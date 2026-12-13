@@ -156,5 +156,19 @@ The route groups import the request plumbing from `src/http/` instead of writing
 | `mcp.rs` | auditMCP, mcpAction | The audit row for an MCP change the handler did not write |
 | `request_log.rs` | requestLog | One info line per request; streams are skipped |
 
+## Admin, audit, SCIM and instance routes (#785)
+
+| Module | Go source | Routes |
+|---|---|---|
+| `routes/admin.rs` | `admin.go` | `/api/admin/*` (overview, users, invites, workspaces and their members, directory, settings, history purge, admin tokens) and `GET /api/instance` |
+| `routes/audit.rs` | `audit.go` | `GET /api/admin/audit` and `/api/admin/audit.csv` |
+| `routes/scim.rs` | `scim.go` | `/scim/v2/*` (users, groups, service provider config, resource types) |
+| `routes/gofields.rs` | `encoding/json` | Reads a body as Go fills a struct: keys match without regard to case, a wrong type is worded as Go words it |
+
+The server's own configuration that the console shows (audit retention, SMTP, where the admin list
+came from, S3) sits in `AppState.admin` (`AdminInfo`). Go writes a map with its keys sorted; the
+handlers do the same (`smap`, `deep_sorted`). Not ported yet: `POST /api/oauth2/authorize` and
+`/token` (they need the environment and collection-variable resolution of the collections phase).
+
 One route group per module. Each group adds its own module and one line in the router and in
 `parity/claims.json`, so the groups do not touch each other's files.

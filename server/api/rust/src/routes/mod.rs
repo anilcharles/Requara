@@ -17,11 +17,15 @@ use crate::auth::manager::Manager;
 use crate::http::{errors::http_error, identify, workspace};
 
 pub mod account;
+pub mod admin;
+pub mod audit;
 pub mod email;
+pub mod gofields;
 pub mod keys;
 pub mod login;
 pub mod mocks;
 pub mod saml;
+pub mod scim;
 pub mod signin;
 pub mod version;
 
@@ -37,6 +41,8 @@ pub struct AppState {
     pub admins: Vec<String>,
     pub allowed_domains: Vec<String>,
     pub signin: Manager,
+    /// What the admin console shows from the server's configuration (admin.rs).
+    pub admin: admin::AdminInfo,
     /// Where mock servers are reachable: REQUARA_PUBLIC_URL, without a trailing slash.
     pub public_url: String,
     /// Live events for the browsers of a workspace (mock calls).
@@ -153,6 +159,38 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
         );
     }
     let (admin_groups, _) = crate::config_providers::group_settings(getenv);
+    // Where the admin list came from, for the admin console (Go's AdminSources).
+    let mut admin_sources: Vec<(String, String)> = Vec::new();
+    for (kind, name, raw) in [
+        (
+            "env",
+            "REQUARA_ADMIN_EMAILS".to_string(),
+            env_admins.as_str(),
+        ),
+        ("file", file_path.clone(), file_admins.as_str()),
+        (
+            "openbao",
+            format!("secret/requara/{}/admins", cfg.env),
+            bao_admins.get("emails").map(String::as_str).unwrap_or(""),
+        ),
+    ] {
+        if parse_admins(&[(name.as_str(), raw)]).is_ok_and(|l| !l.is_empty()) {
+            admin_sources.push((kind.into(), name));
+        }
+    }
+    let smtp = read("smtp".into()).await;
+    let s3 = read("s3".into()).await;
+    let admin = admin::AdminInfo {
+        audit_retention_days: cfg.audit_retention_days,
+        smtp: smtp.get("addr").is_some_and(|a| !a.is_empty()),
+        admin_sources,
+        s3: s3.get("endpoint").map(|endpoint| admin::S3Config {
+            endpoint: endpoint.clone(),
+            access_key: s3.get("access_key").cloned().unwrap_or_default(),
+            secret_key: s3.get("secret_key").cloned().unwrap_or_default(),
+            bucket: s3.get("bucket").cloned().unwrap_or_default(),
+        }),
+    };
     let signin = Manager::new(providers, &cfg.frontend_url, key.into_bytes(), http);
     signin.warm_up();
     signin.warm_up_saml();
@@ -165,6 +203,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
         admins,
         allowed_domains: cfg.allowed_domains.clone(),
         signin,
+        admin,
         public_url: cfg.public_url.trim_end_matches('/').to_string(),
         hub: crate::events::Hub::new(),
     })
@@ -180,6 +219,9 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(saml::routes())
         .merge(account::routes())
         .merge(keys::routes())
+        .merge(admin::routes())
+        .merge(audit::routes())
+        .merge(scim::routes())
         .merge(mocks::routes())
         .with_state(state);
     router.merge(routes)

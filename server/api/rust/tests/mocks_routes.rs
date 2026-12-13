@@ -58,6 +58,7 @@ async fn setup(name: &str) -> Option<Env> {
         admin_groups: vec![],
         admins: vec![],
         allowed_domains: vec![],
+        admin: Default::default(),
         public_url: String::new(),
         hub: hub.clone(),
         signin: Manager::new(

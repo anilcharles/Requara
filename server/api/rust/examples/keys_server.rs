@@ -30,6 +30,7 @@ async fn main() -> anyhow::Result<()> {
         admin_groups: vec![],
         admins: vec![],
         allowed_domains: vec![],
+        admin: Default::default(),
         public_url: String::new(),
         hub: requara_server::events::Hub::new(),
         signin: Manager::new(
