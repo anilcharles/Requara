@@ -30,6 +30,7 @@ async fn main() -> anyhow::Result<()> {
         admin_groups: vec![],
         admins: vec![],
         allowed_domains: vec![],
+        admin: Default::default(),
         signin: Manager::new(
             vec![],
             "http://localhost",
