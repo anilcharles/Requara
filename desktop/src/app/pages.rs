@@ -1670,10 +1670,10 @@ impl RequaraApp {
 
         // The column heads, as the web's table header (#912). Shown with the empty state too (#922).
         let head = || {
+            // The web's th row: 28px with its rule.
             h_flex()
-                .min_h(px(32.))
+                .h(px(28.))
                 .items_center()
-                .pb(px(4.))
                 .border_b_1()
                 .border_color(border)
                 .text_xs()
@@ -1735,7 +1735,8 @@ impl RequaraApp {
                                     .h(px(32.))
                                     .flex_none()
                                     .px(px(12.))
-                                    .bg(t.muted)
+                                    // The web's band fill is --rq-raise.
+                                    .bg(pl.raise)
                                     .text_size(fs())
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .when(rows.len() > 1, |d| d.border_t_1().border_color(border))
