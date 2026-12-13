@@ -3095,8 +3095,8 @@ impl RequaraApp {
                     .ml(px(2.))
                     .justify_center()
                     .rounded_full()
-                    .bg(rgb(0x20304A))
-                    .text_color(rgb(0x9CC3FF))
+                    .bg(p.select)
+                    .text_color(p.accent_text)
                     .text_size(px(10.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(if signed_in {
@@ -6177,7 +6177,7 @@ impl Render for RequaraApp {
                             })
                             .when(self.client.is_some(), |d| d.child(div().flex_1()))
                             .child(
-                                icon_btn("user-settings", IconName::SlidersVertical, 24., &p)
+                                icon_btn("user-settings", IconName::SlidersHorizontal, 24., &p)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.toggle_menu(Menu::Account, cx)
                                     })),

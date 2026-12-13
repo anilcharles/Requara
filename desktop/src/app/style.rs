@@ -159,6 +159,8 @@ pub struct Pal {
     pub on_accent: Hsla,
     /// Accent-coloured text and links (`--rq-accent-text`, also `--rq-var`).
     pub accent_text: Hsla,
+    /// The neutral avatar fill (`--rq-select`).
+    pub select: Hsla,
     /// The translucent accent tint behind accent text and on drop zones
     /// (`--rq-accent-soft`).
     pub accent_soft: Hsla,
@@ -216,6 +218,7 @@ impl Pal {
             accent_press: c(t.accent_press),
             on_accent: c(t.on_accent),
             accent_text: c(t.accent_text),
+            select: c(t.select),
             accent_soft: tokens::accent_soft(dark),
             var: c(t.syn_var),
             ok: c(t.ok),
