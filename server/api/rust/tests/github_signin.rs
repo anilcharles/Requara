@@ -94,6 +94,7 @@ async fn setup(name: &str) -> Option<Env> {
         admin_groups: vec![],
         admins: vec![],
         allowed_domains: vec!["example.com".to_string()],
+        admin: Default::default(),
         signin: Manager::new(
             vec![provider],
             FRONTEND,
