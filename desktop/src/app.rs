@@ -2090,8 +2090,8 @@ impl RequaraApp {
     }
 
     /// Cancel (the Send slot, Esc on it, ⌘. or Ctrl+.): the answer is dropped and
-    /// the request's earlier answer, if any, comes back. The HTTP request itself
-    /// keeps running until #684 aborts it.
+    /// the request's earlier answer, if any, comes back. The abort closes the
+    /// HTTP connection at once (local and server sends).
     fn cancel_active(&mut self, cx: &mut Context<Self>) {
         let Some(e) = self.editors.get_mut(self.active) else {
             return;
