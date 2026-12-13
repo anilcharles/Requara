@@ -1730,11 +1730,13 @@ impl RequaraApp {
                         let day = time::day_label(&h.created_at);
                         if day != last {
                             rows.push(
-                                div()
-                                    .px_4()
-                                    .py_2()
+                                // The web's band: a 32px cell, 12px side padding, 13px bold.
+                                h_flex()
+                                    .h(px(32.))
+                                    .flex_none()
+                                    .px(px(12.))
                                     .bg(t.muted)
-                                    .text_sm()
+                                    .text_size(fs())
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .when(rows.len() > 1, |d| d.border_t_1().border_color(border))
                                     .child(day.clone())
@@ -1775,7 +1777,8 @@ impl RequaraApp {
                                             .w(px(72.))
                                             .flex_none()
                                             .px(px(12.))
-                                            .text_size(fs())
+                                            // The web's table cells measure 14px here (Time 33 px wide, where 13px gives 31).
+                                            .text_size(px(14.))
                                             .text_color(muted)
                                             .child(time::clock(&h.created_at, false)),
                                     )
@@ -1838,7 +1841,7 @@ impl RequaraApp {
                                             .flex_none()
                                             .px(px(12.))
                                             .text_right()
-                                            .text_size(fs())
+                                            .text_size(px(14.))
                                             .child(format!("{} ms", h.duration_ms)),
                                     )
                                     .child(
