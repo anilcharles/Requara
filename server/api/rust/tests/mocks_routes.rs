@@ -21,6 +21,7 @@ struct Env {
     pool: PgPool,
     router: Router,
     db_name: String,
+    hub: Arc<requara_server::events::Hub>,
 }
 
 async fn admin_conn(base: &str) -> PgConnection {
@@ -48,6 +49,7 @@ async fn setup(name: &str) -> Option<Env> {
     let mut u = url::Url::parse(&base).unwrap();
     u.set_path(&format!("/{db_name}"));
     let pool = db::start(u.as_str(), None).await.unwrap();
+    let hub = requara_server::events::Hub::new();
     let state: Arc<AppState> = Arc::new(AppState {
         pool: pool.clone(),
         frontend_url: "http://localhost".into(),
@@ -57,7 +59,7 @@ async fn setup(name: &str) -> Option<Env> {
         admins: vec![],
         allowed_domains: vec![],
         public_url: String::new(),
-        hub: requara_server::events::Hub::new(),
+        hub: hub.clone(),
         signin: Manager::new(
             vec![],
             "http://localhost",
@@ -70,6 +72,7 @@ async fn setup(name: &str) -> Option<Env> {
         pool,
         router,
         db_name,
+        hub,
     })
 }
 
@@ -93,6 +96,28 @@ impl Env {
             .await
             .unwrap();
         (st, String::from_utf8_lossy(&b).into_owned(), h)
+    }
+
+    async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        hdr: &[(&str, &str)],
+        body: Vec<u8>,
+    ) -> (StatusCode, String) {
+        let mut req = Request::builder().method(method).uri(path);
+        for (k, v) in hdr {
+            req = req.header(*k, *v);
+        }
+        let mut req = req.body(Body::from(body)).unwrap();
+        req.extensions_mut()
+            .insert(ConnectInfo("10.0.0.9:5555".parse::<SocketAddr>().unwrap()));
+        let res = self.router.clone().oneshot(req).await.unwrap();
+        let st = res.status();
+        let b = axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        (st, String::from_utf8_lossy(&b).into_owned())
     }
 
     async fn drop_db(self) {
@@ -301,5 +326,85 @@ async fn mocks_are_managed_and_served_as_go_does() {
         .await
         .unwrap();
     assert_eq!(left, 0, "calls go with their mock");
+    env.drop_db().await;
+}
+
+const POST_SPEC: &str = r#"{"openapi":"3.0.3","info":{"title":"T","version":"1.0.0"},"paths":{"/pets":{"post":{"responses":{"201":{"description":"ok","content":{"application/json":{"example":{"name":"example"}}}}}}}}}"#;
+
+#[tokio::test]
+async fn mocks_limit_bodies_and_record_hang_ups_as_go_does() {
+    let Some(env) = setup("mocklimits").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    env.user("u1").await;
+    env.session("u1", "tok", "1 hour").await;
+    let ws: String = sqlx::query_scalar("SELECT id::text FROM workspaces LIMIT 1")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    let api: String = sqlx::query_scalar(
+        "INSERT INTO apis (workspace_id, name, slug, draft_spec, draft_version) VALUES ($1::uuid, 'Pets', 'pets', $2::jsonb, '1.0.0') RETURNING id::text",
+    )
+    .bind(&ws)
+    .bind(POST_SPEC)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    let auth = [
+        ("x-requested-with", "requara"),
+        ("cookie", "requara_session=tok"),
+    ];
+    // a create body over 5 MB is 413, not a cut-short 400
+    let (st, body) = env
+        .send(Method::POST, "/api/mocks", &auth, vec![b' '; (5 << 20) + 2])
+        .await;
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
+    assert!(
+        body.contains("The request is too large: it can be up to 5 MB"),
+        "{body}"
+    );
+    let (st, _) = env
+        .send(
+            Method::POST,
+            "/api/mocks",
+            &auth,
+            json!({"apiId": api, "latencyMs": 2000})
+                .to_string()
+                .into_bytes(),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    // a caller that hangs up during the delay is published as status 499
+    let mut sub = env.hub.subscribe(&ws);
+    let call = env.send(
+        Method::POST,
+        "/mock/pets-mock/pets",
+        &[],
+        br#"{"name":"y"}"#.to_vec(),
+    );
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(200), call)
+            .await
+            .is_err()
+    );
+    let ev = tokio::time::timeout(std::time::Duration::from_secs(2), sub.rx.recv())
+        .await
+        .expect("an event")
+        .expect("open");
+    let ev = String::from_utf8_lossy(&ev).into_owned();
+    assert!(ev.contains("499") && ev.contains("mock_call"), "{ev}");
+    // a body over 1 MiB is cut to its first 1 MiB, as Go's LimitReader does
+    sqlx::query("UPDATE mock_servers SET latency_ms = 0")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let mut big = br#"{"name":"y"}"#.to_vec();
+    big.resize((1 << 20) + 10, b' ');
+    let (st, body) = env
+        .send(Method::POST, "/mock/pets-mock/pets", &[], big)
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert!(body.contains("\"name\": \"y\""), "{body}");
     env.drop_db().await;
 }

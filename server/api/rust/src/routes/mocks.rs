@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, json};
 use sqlx::Row;
 
+use super::account::read_body;
 use super::{AppState, authenticate, go_time, remote_addr, user_agent};
 use crate::app::get_only;
 use crate::events::Event;
@@ -187,16 +188,6 @@ async fn audit_write(
         },
     )
     .await;
-}
-
-async fn read_body(body: Body) -> Result<Vec<u8>, Response> {
-    match axum::body::to_bytes(body, MAX_JSON_BODY + 1).await {
-        Ok(b) => Ok(b.to_vec()),
-        Err(_) => Err(http_error(
-            StatusCode::BAD_REQUEST,
-            "The request was cut short before all of it arrived",
-        )),
-    }
 }
 
 #[derive(Deserialize)]
@@ -548,7 +539,7 @@ async fn serve(
 }
 
 async fn serve_inner(
-    s: &AppState,
+    s: &Arc<AppState>,
     slug: &str,
     rest: &str,
     method: &Method,
@@ -578,12 +569,21 @@ async fn serve_inner(
         );
     }
     let path = format!("/{rest}");
+    let mut guard = HangUp {
+        s: s.clone(),
+        ws: ws.clone(),
+        name: name.clone(),
+        method: method.as_str().to_string(),
+        path: path.clone(),
+        armed: true,
+    };
     let prefer = headers
         .get("prefer")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
     let (mut res, status) =
         answer_mock(s, &api_id, method, &path, prefer, body, latency, err_rate).await;
+    guard.armed = false;
     let call: Result<i64, _> = sqlx::query_scalar(
         "INSERT INTO mock_calls (mock_id, method, path, status) VALUES ($1::uuid,$2,$3,$4) RETURNING id",
     )
@@ -615,6 +615,43 @@ async fn serve_inner(
     res
 }
 
+/// A caller that hangs up while the mock answers: axum drops the handler. Go then answers 499, its
+/// insert of the call fails (the request context is cancelled) and it still publishes the event with
+/// id 0. The guard publishes that event when the handler is dropped before it recorded the call.
+struct HangUp {
+    s: Arc<AppState>,
+    ws: String,
+    name: String,
+    method: String,
+    path: String,
+    armed: bool,
+}
+
+impl Drop for HangUp {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let now = chrono::Utc::now()
+            .format("%Y-%m-%dT%H:%M:%S%.9f")
+            .to_string();
+        self.s.hub.publish(
+            &self.ws,
+            &Event {
+                kind: "mock_call".into(),
+                data: MockCall {
+                    id: 0,
+                    method: std::mem::take(&mut self.method),
+                    path: std::mem::take(&mut self.path),
+                    status: 499,
+                    mock_name: std::mem::take(&mut self.name),
+                    created_at: go_time(&now),
+                },
+            },
+        );
+    }
+}
+
 fn write_mock(res: crate::core::MockResponse) -> (Response, i64) {
     let status = res.status;
     let code = StatusCode::from_u16(status as u16).unwrap_or(StatusCode::OK);
@@ -623,6 +660,22 @@ fn write_mock(res: crate::core::MockResponse) -> (Response, i64) {
         r.headers_mut().insert(header::CONTENT_TYPE, v);
     }
     (r, status)
+}
+
+/// The first `limit` bytes of the body, as Go's io.LimitReader gives them; the rest is dropped, and a
+/// body that fails part way gives what arrived.
+async fn read_limited(body: Body, limit: usize) -> String {
+    use futures::StreamExt;
+    let mut out: Vec<u8> = Vec::new();
+    let mut stream = body.into_data_stream();
+    while let Some(Ok(chunk)) = stream.next().await {
+        let room = limit - out.len();
+        out.extend_from_slice(&chunk[..chunk.len().min(room)]);
+        if out.len() >= limit {
+            break;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Writes the response and returns it with its status code.
@@ -676,10 +729,7 @@ async fn answer_mock(
     // Go reads at most 1 MiB of the body, and only for a POST, PUT or PATCH.
     let mutating = matches!(method.as_str(), "POST" | "PUT" | "PATCH");
     let text = if mutating {
-        match axum::body::to_bytes(body, 1 << 20).await {
-            Ok(b) => Some(String::from_utf8_lossy(&b).into_owned()),
-            Err(_) => None,
-        }
+        Some(read_limited(body, 1 << 20).await)
     } else {
         None
     };
