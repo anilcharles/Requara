@@ -67,6 +67,8 @@ async fn setup(name: &str) -> Option<Env> {
             admin_sources: vec![("env".into(), "REQUARA_ADMIN_EMAILS".into())],
             s3: None,
         },
+        public_url: String::new(),
+        hub: requara_server::events::Hub::new(),
         signin: Manager::new(
             vec![],
             "http://localhost",

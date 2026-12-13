@@ -23,6 +23,7 @@ pub mod email;
 pub mod gofields;
 pub mod keys;
 pub mod login;
+pub mod mocks;
 pub mod saml;
 pub mod scim;
 pub mod signin;
@@ -42,6 +43,10 @@ pub struct AppState {
     pub signin: Manager,
     /// What the admin console shows from the server's configuration (admin.rs).
     pub admin: admin::AdminInfo,
+    /// Where mock servers are reachable: REQUARA_PUBLIC_URL, without a trailing slash.
+    pub public_url: String,
+    /// Live events for the browsers of a workspace (mock calls).
+    pub hub: Arc<crate::events::Hub>,
 }
 
 impl AppState {
@@ -199,6 +204,8 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
         allowed_domains: cfg.allowed_domains.clone(),
         signin,
         admin,
+        public_url: cfg.public_url.trim_end_matches('/').to_string(),
+        hub: crate::events::Hub::new(),
     })
 }
 
@@ -215,6 +222,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(admin::routes())
         .merge(audit::routes())
         .merge(scim::routes())
+        .merge(mocks::routes())
         .with_state(state);
     router.merge(routes)
 }

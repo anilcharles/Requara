@@ -3095,14 +3095,14 @@ impl RequaraApp {
                     .ml(px(2.))
                     .justify_center()
                     .rounded_full()
-                    .bg(p.select)
-                    .text_color(p.accent_text)
+                    .bg(rgb(0x20304A))
+                    .text_color(rgb(0x9CC3FF))
                     .text_size(px(10.5))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(if signed_in {
                         initials(&name)
                     } else {
-                        "?".into()
+                        "Y".into()
                     })
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(Menu::Account, cx))),
             )
@@ -3505,6 +3505,31 @@ impl RequaraApp {
             ),
             Load::Idle => {}
         }
+        if self.client.is_none() && !self.shot_ref {
+            tree.push(
+                v_flex()
+                    .mt(px(10.))
+                    .mx(px(2.))
+                    .p(px(12.))
+                    .gap(px(10.))
+                    .rounded(px(10.))
+                    .border_1()
+                    .border_color(p.line)
+                    .child(
+                        div()
+                            .text_size(fs_sm())
+                            .text_color(p.mute)
+                            .child("Sign in to see your organization's APIs, collections and environments here."),
+                    )
+                    .child(
+                        btn("sidebar-sign-in", Btn::Secondary, false, &p)
+                            .child("Sign in to your organization")
+                            .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx))),
+                    )
+                    .into_any_element(),
+            );
+        }
+
         let new_open = self.menu == Some(Menu::NewItem) && self.dialog.is_none();
         // Measured against the reference: label ink at y 208, first tree row at 238.
         let collections_head = h_flex()
@@ -6144,53 +6169,20 @@ impl Render for RequaraApp {
                     .flex_none()
                     .p(px(8.))
                     .gap(px(4.))
-                    .border_t_1()
-                    .border_color(p.line)
                     .children(update_row)
                     .child(
                         h_flex()
-                            .gap(px(6.))
+                            .gap(px(4.))
                             .items_center()
                             .child(account)
-                            // Signed out, as on the web: the name and where things are kept.
-                            .when(self.client.is_none(), |d| {
-                                d.child(
-                                    v_flex()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .text_size(px(13.))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(p.text)
-                                                .child("Not signed in"),
-                                        )
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .text_size(px(11.))
-                                                .text_color(p.mute)
-                                                .child("Kept on this computer"),
-                                        ),
-                                )
-                            })
-                            .when(self.client.is_some(), |d| d.child(div().flex_1()))
+                            .child(div().flex_1())
                             .child(
-                                icon_btn("user-settings", IconName::SlidersHorizontal, 24., &p)
+                                icon_btn("user-settings", IconName::SlidersVertical, 24., &p)
                                     .on_click(cx.listener(|this, _, _, cx| {
                                         this.toggle_menu(Menu::Account, cx)
                                     })),
                             ),
-                    )
-                    .when(self.client.is_none() && !self.shot_ref, |d| {
-                        d.child(
-                            btn("sidebar-sign-in", Btn::Secondary, false, &p)
-                                .w_full()
-                                .child("Sign in")
-                                .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx))),
-                        )
-                    }),
+                    ),
             );
         // The chrome row: open-request tabs, then the right cluster.
         // Design: the pills sit 14px from the top, the canvas 6px below them.

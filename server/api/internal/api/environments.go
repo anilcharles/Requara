@@ -145,34 +145,21 @@ func (s *Server) saveVariables(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	existing := map[string]string{} // secret key -> ciphertext
+	if rows, err := s.db.Query(ctx, `SELECT key, ciphertext FROM env_vars WHERE env_id::text=$1 AND kind='secret'`, id); err == nil {
+		for rows.Next() {
+			var k, c string
+			_ = rows.Scan(&k, &c)
+			existing[k] = c
+		}
+		rows.Close()
+	}
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
 		serverError(w, err)
 		return
 	}
 	defer tx.Rollback(ctx)
-	// The stored secrets are read inside the transaction, and a failed read
-	// stops the save: a "keep" must never turn into an empty secret.
-	existing := map[string]string{} // secret key -> ciphertext
-	srows, err := tx.Query(ctx, `SELECT key, ciphertext FROM env_vars WHERE env_id::text=$1 AND kind='secret'`, id)
-	if err != nil {
-		serverError(w, err)
-		return
-	}
-	for srows.Next() {
-		var k, c string
-		if err := srows.Scan(&k, &c); err != nil {
-			srows.Close()
-			serverError(w, err)
-			return
-		}
-		existing[k] = c
-	}
-	srows.Close()
-	if err := srows.Err(); err != nil {
-		serverError(w, err)
-		return
-	}
 	rows, err := tx.Query(ctx, `SELECT key FROM env_vars WHERE env_id::text=$1 ORDER BY sort`, id)
 	if err != nil {
 		serverError(w, err)

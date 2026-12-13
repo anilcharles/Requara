@@ -121,6 +121,8 @@ async fn setup(name: &str) -> Option<Env> {
         admins: vec![],
         allowed_domains: vec![],
         admin: Default::default(),
+        public_url: String::new(),
+        hub: requara_server::events::Hub::new(),
         signin: Manager::new(
             vec![corp, other],
             FRONTEND,

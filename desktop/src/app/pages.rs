@@ -1894,7 +1894,11 @@ impl RequaraApp {
             .child(
                 page_header(
                     "History",
-                    "Requests you sent from this workspace. Variables marked Secret and auth credentials are redacted before they're stored. Secrets typed straight into headers, the query or the body are not, and neither are short values.",
+                    if self.client.is_none() {
+                        "Requests you sent from this computer. Variables marked Secret and auth credentials are redacted before they're stored. Secrets typed straight into headers, the query or the body are not, and neither are short values."
+                    } else {
+                        "Requests you sent from this workspace. Variables marked Secret and auth credentials are redacted before they're stored. Secrets typed straight into headers, the query or the body are not, and neither are short values."
+                    },
                     muted,
                 )
                 .child(clear),

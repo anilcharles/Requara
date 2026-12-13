@@ -73,5 +73,21 @@
   {"method": "DELETE", "path": "/scim/v2/Users/{id}"},
   {"method": "GET", "path": "/scim/v2/Users/{id}"},
   {"method": "PATCH", "path": "/scim/v2/Users/{id}"},
-  {"method": "PUT", "path": "/scim/v2/Users/{id}"}
+  {"method": "PUT", "path": "/scim/v2/Users/{id}"},
+  {"method": "GET", "path": "/api/mocks"},
+  {"method": "POST", "path": "/api/mocks"},
+  {"method": "GET", "path": "/api/mocks/calls"},
+  {"method": "GET", "path": "/api/mocks/stream"},
+  {"method": "DELETE", "path": "/api/mocks/{id}"},
+  {"method": "PATCH", "path": "/api/mocks/{id}"},
+  {"method": "CONNECT", "path": "/mock/{slug}/*"},
+  {"method": "DELETE", "path": "/mock/{slug}/*"},
+  {"method": "GET", "path": "/mock/{slug}/*"},
+  {"method": "HEAD", "path": "/mock/{slug}/*"},
+  {"method": "OPTIONS", "path": "/mock/{slug}/*"},
+  {"method": "PATCH", "path": "/mock/{slug}/*"},
+  {"method": "POST", "path": "/mock/{slug}/*"},
+  {"method": "PUT", "path": "/mock/{slug}/*"},
+  {"method": "QUERY", "path": "/mock/{slug}/*"},
+  {"method": "TRACE", "path": "/mock/{slug}/*"}
 ]
