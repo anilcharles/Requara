@@ -17,6 +17,7 @@ use crate::auth::manager::Manager;
 use crate::http::{errors::http_error, identify, workspace};
 
 pub mod account;
+pub mod email;
 pub mod login;
 pub mod signin;
 pub mod version;
@@ -147,6 +148,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(version::routes())
         .merge(signin::routes())
         .merge(login::routes())
+        .merge(email::routes())
         .merge(account::routes())
         .with_state(state);
     router.merge(routes)
