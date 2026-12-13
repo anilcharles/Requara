@@ -1867,9 +1867,11 @@ impl RequaraApp {
             .flex_1()
             .h_full()
             .min_w_0()
-            .px_8()
-            .pt_7()
-            .pb_8()
+            // Explicit pixels, as the web's 28px 32px 32px. The rem-based px_8 and
+            // friends follow the theme font size (14 px), which sat the page 4 px left.
+            .px(px(32.))
+            .pt(px(28.))
+            .pb(px(32.))
             .gap_4()
             .overflow_y_scrollbar()
             .child(
@@ -2790,9 +2792,11 @@ impl RequaraApp {
         v_flex()
             .id("environments")
             .size_full()
-            .px_8()
-            .pt_7()
-            .pb_8()
+            // Explicit pixels, as the web's 28px 32px 32px. The rem-based px_8 and
+            // friends follow the theme font size (14 px), which sat the page 4 px left.
+            .px(px(32.))
+            .pt(px(28.))
+            .pb(px(32.))
             .gap_4()
             .overflow_y_scrollbar()
             .child(
@@ -3621,9 +3625,11 @@ impl RequaraApp {
         v_flex()
             .id("mocks")
             .size_full()
-            .px_8()
-            .pt_7()
-            .pb_8()
+            // Explicit pixels, as the web's 28px 32px 32px. The rem-based px_8 and
+            // friends follow the theme font size (14 px), which sat the page 4 px left.
+            .px(px(32.))
+            .pt(px(28.))
+            .pb(px(32.))
             .gap_5()
             .overflow_y_scrollbar()
             .child(

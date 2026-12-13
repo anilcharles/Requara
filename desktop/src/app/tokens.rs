@@ -155,6 +155,8 @@ pub mod size {
     pub const SIDEBAR: f32 = 232.;
     pub const SIDEBAR_MIN: f32 = 216.;
     pub const SIDEBAR_MAX: f32 = 360.;
+    /// The inset of the page card from the window's edges, as the web's .rq-canvas (10 px).
+    pub const CANVAS_INSET: f32 = 10.;
     pub const TAB_PILL: f32 = 32.;
     pub const SUBTAB_PILL: f32 = 28.;
     pub const CONTROL_SM: f32 = 28.;
