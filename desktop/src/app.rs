@@ -1189,6 +1189,8 @@ pub struct RequaraApp {
     tabs_scroll: ScrollHandle,
     /// The tab index last scrolled into view.
     tabs_seen: std::rc::Rc<std::cell::Cell<Option<usize>>>,
+    /// The request tab that last had the keyboard focus, so Tab onto a tab that is cut off scrolls it into view (#345).
+    tabs_focus_seen: std::rc::Rc<std::cell::Cell<Option<usize>>>,
     /// Keyboard focus for each request tab, in strip order.
     tab_focus: Vec<FocusHandle>,
     /// The response tabs' scroll position: they scroll when the meta takes room (#531).
@@ -1324,6 +1326,7 @@ impl RequaraApp {
             resp_narrow: Default::default(),
             tabs_scroll: ScrollHandle::new(),
             tabs_seen: Default::default(),
+            tabs_focus_seen: Default::default(),
             tab_focus: (0..6).map(|_| cx.focus_handle().tab_stop(true)).collect(),
             resp_tabs_scroll: ScrollHandle::new(),
             resp_tabs_cut: Default::default(),
@@ -3711,7 +3714,7 @@ impl RequaraApp {
         tabs.into_any_element()
     }
 
-    fn render_requests(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_requests(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
 
         let confirm = self.confirm_close.clone().and_then(|id| {
@@ -3760,7 +3763,7 @@ impl RequaraApp {
                 .p(px(24.))
                 .into_any_element()
         } else if self.editor().is_some() {
-            self.render_editor(cx)
+            self.render_editor(window, cx)
         } else {
             v_flex()
                 .mt(px(80.))
@@ -4684,7 +4687,7 @@ impl RequaraApp {
         Some(items)
     }
 
-    fn render_editor(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_editor(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let handles: HashMap<&'static str, FocusHandle> =
             ["followRedirects", "verifySSL", "encodeURL"]
                 .into_iter()
@@ -5006,6 +5009,21 @@ impl RequaraApp {
                 // Not laid out yet: try again on the next frame.
                 cx.notify();
             }
+        }
+        // Tab (not only the arrows) onto a tab that is cut off brings it into view.
+        let focused = (0..6).find(|&i| self.tab_focus[i].is_focused(window));
+        match focused {
+            Some(ix) if self.tabs_focus_seen.get() != focused => {
+                if self.tabs_scroll.bounds_for_item(ix).is_some() {
+                    self.tabs_scroll.scroll_to_item(ix);
+                    self.tabs_focus_seen.set(focused);
+                } else {
+                    // Not laid out yet: try again on the next frame.
+                    cx.notify();
+                }
+            }
+            Some(_) => {}
+            None => self.tabs_focus_seen.set(None),
         }
         let scroll_x = self.tabs_scroll.offset().x;
         let room = self.tabs_scroll.max_offset().x;
@@ -6092,7 +6110,7 @@ impl Render for RequaraApp {
 
         let signed_in = self.client.is_some();
         let page: AnyElement = match self.view {
-            View::Requests => self.render_requests(cx),
+            View::Requests => self.render_requests(window, cx),
             // Environments work on this computer too.
             View::Environments => self.render_environments(cx),
             // So does History: signed out, it lists the sends from this computer.
