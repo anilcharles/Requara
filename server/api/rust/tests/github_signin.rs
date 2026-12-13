@@ -204,6 +204,17 @@ async fn begin(env: &Env) -> (String, String) {
         "{}",
         a.location
     );
+    // what a real GitHub would refuse if it were wrong
+    assert_eq!(query_of(&a.location, "client_id"), "cid");
+    assert_eq!(
+        query_of(&a.location, "redirect_uri"),
+        format!("{FRONTEND}/auth/callback")
+    );
+    assert_eq!(
+        query_of(&a.location, "scope"),
+        "read:user user:email read:org"
+    );
+    assert_eq!(query_of(&a.location, "code_challenge_method"), "S256");
     let login = cookie_value(&a, "requara_login").expect("a login-state cookie");
     (
         format!("requara_login={login}"),
