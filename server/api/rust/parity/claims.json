@@ -89,5 +89,10 @@
   {"method": "POST", "path": "/mock/{slug}/*"},
   {"method": "PUT", "path": "/mock/{slug}/*"},
   {"method": "QUERY", "path": "/mock/{slug}/*"},
-  {"method": "TRACE", "path": "/mock/{slug}/*"}
+  {"method": "TRACE", "path": "/mock/{slug}/*"},
+  {"method": "GET", "path": "/api/monitors"},
+  {"method": "POST", "path": "/api/monitors"},
+  {"method": "PATCH", "path": "/api/monitors/{id}"},
+  {"method": "DELETE", "path": "/api/monitors/{id}"},
+  {"method": "GET", "path": "/api/monitors/{id}/runs"}
 ]
