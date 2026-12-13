@@ -88,9 +88,9 @@ export default function Mocks() {
           columns={[
             { width: 116, onCell: () => ({ style: { paddingLeft: 24 } }), render: (_, c) => <span style={{ ...mono, fontSize: 12, color: token.colorTextTertiary }}>{dayjs(c.createdAt).format("HH:mm:ss")}</span> },
             { width: 70, render: (_, c) => <Method method={c.method} width="auto" /> },
-            { render: (_, c) => <span style={{ ...mono, fontSize: 13 }}>{c.path}</span> },
+            { ellipsis: true, tooltip: (c) => c.path, onCell: () => ({ style: { minWidth: 160 } }), render: (_, c) => <span style={{ ...mono, fontSize: 13 }}>{c.path}</span> },
             { width: 80, render: (_, c) => <StatusTag status={c.status} /> },
-            { width: 196, align: "right", onCell: () => ({ style: { paddingRight: 24 } }), render: (_, c) => <Typography.Text type="secondary">{c.mockName}</Typography.Text> },
+            { width: 196, align: "right", ellipsis: true, tooltip: (c) => c.mockName, onCell: () => ({ style: { paddingRight: 24, minWidth: 120 } }), render: (_, c) => <Typography.Text type="secondary">{c.mockName}</Typography.Text> },
           ]}
         />
       </Card>

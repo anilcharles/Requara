@@ -88,7 +88,7 @@ export default function History() {
           { title: "Status", width: 110, ellipsis: true, tooltip: (r) => (r.status ? String(r.status) : r.error), // A failed send reads "Failed" in the error colour, lined up with the codes; the full error is in the drawer (#509).
           render: (_, r) => (r.status ? <StatusTag status={r.status} /> : <StatusTag status={0} text="Failed" />), onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
           { title: "Duration", width: 90, align: "right", render: (_, r) => <span style={{ fontVariantNumeric: "tabular-nums" }}>{r.durationMs} ms</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
-          { title: "Environment", width: 120, align: "right", render: (_, r) => <Typography.Text type="secondary">{r.envName}</Typography.Text>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          { title: "Environment", width: 120, align: "right", ellipsis: true, tooltip: (r) => r.envName, render: (_, r) => <Typography.Text type="secondary">{r.envName}</Typography.Text>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
         ]}
       />
       <Drawer
