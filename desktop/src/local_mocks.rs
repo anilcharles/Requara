@@ -97,9 +97,35 @@ struct Sink {
     version: Arc<AtomicU64>,
     /// The folder holding History, read on each call so new sends are served at once.
     history_dir: Option<PathBuf>,
+    cache: HistoryCache,
 }
 
+/// The parsed History, with the modified time and size of the file it came from.
+type HistoryCache = Arc<Mutex<Option<((std::time::SystemTime, u64), Arc<Vec<Entry>>)>>>;
+
 impl Sink {
+    /// History's entries, re-read only when the file changed.
+    fn entries(&self) -> Arc<Vec<Entry>> {
+        let Some(dir) = &self.history_dir else {
+            return Arc::default();
+        };
+        let key = std::fs::metadata(dir.join("history-v1.json"))
+            .ok()
+            .and_then(|m| Some((m.modified().ok()?, m.len())));
+        let Ok(mut c) = self.cache.lock() else {
+            return Arc::default();
+        };
+        match (&*c, key) {
+            (Some((k, e)), Some(now)) if *k == now => e.clone(),
+            (_, Some(now)) => {
+                let e = Arc::new(History::load_from(dir).entries);
+                *c = Some((now, e.clone()));
+                e
+            }
+            _ => Arc::default(),
+        }
+    }
+
     fn record(&self, method: String, path: String, status: u16) {
         let now = jiff::ZonedDateTime::now();
         let day = now.date().to_string();
@@ -144,6 +170,7 @@ pub struct Servers {
     version: Arc<AtomicU64>,
     /// Where History is kept; saved responses are served from it.
     history_dir: Option<PathBuf>,
+    history_cache: HistoryCache,
 }
 
 impl Servers {
@@ -166,6 +193,7 @@ impl Servers {
             log: self.log.clone(),
             version: self.version.clone(),
             history_dir: self.history_dir.clone(),
+            cache: self.history_cache.clone(),
         };
         std::thread::spawn(move || {
             while !flag.load(Ordering::SeqCst) {
@@ -270,9 +298,7 @@ fn answer(mut stream: TcpStream, latency_ms: u64, fail: bool, sink: &Sink) {
     let saved = if fail {
         None
     } else {
-        sink.history_dir
-            .as_deref()
-            .and_then(|d| saved_reply(&History::load_from(d).entries, &method, &path, prefer))
+        saved_reply(&sink.entries(), &method, &path, prefer)
     };
     let (code, reply) = match saved {
         Some(e) => (e.status, saved_bytes(&e)),
@@ -792,6 +818,10 @@ mod tests {
         let mut r3 = String::new();
         c.read_to_string(&mut r3).unwrap();
         assert!(r3.ends_with("{\"mock\":true}"), "{r3}");
+        let mut h2 = h.clone();
+        h2.push(entry("GET", "{{b}}/orders", 201, "fresh"));
+        h2.save_to(&dir).unwrap();
+        assert!(call(port).ends_with("fresh"));
         let _ = std::fs::remove_dir_all(dir);
     }
 
