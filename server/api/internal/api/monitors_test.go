@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -57,8 +58,8 @@ func TestMonitorTargetStaysInWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	rec := e.call(owner, "POST", "/api/monitors", map[string]any{"target": foreign})
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("foreign target: status %d, want 400", rec.Code)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Target not found") {
+		t.Fatalf("foreign target: status %d body %s, want 400 Target not found", rec.Code, rec.Body.String())
 	}
 	var c struct{ ID string }
 	decode(t, e.call(owner, "POST", "/api/collections", map[string]any{"name": "Mine"}), http.StatusCreated, &c)

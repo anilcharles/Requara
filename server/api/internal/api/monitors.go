@@ -190,7 +190,7 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if *in.Target != "scratch" && !s.collectionInWorkspace(r.Context(), p.WorkspaceID, *in.Target) && !s.apiInWorkspace(r.Context(), p.WorkspaceID, *in.Target) {
-		httpError(w, http.StatusBadRequest, "Collection not found")
+		httpError(w, http.StatusBadRequest, "Target not found")
 		return
 	}
 	name, interval, notify := "Monitor", 60, ""
