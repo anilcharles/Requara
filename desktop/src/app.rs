@@ -3284,7 +3284,7 @@ impl RequaraApp {
                         // Light only: the web's soft drop under the selected row (ui.css:573).
                         if !cx.theme().is_dark() {
                             shadows.push(BoxShadow {
-                                color: gpui::black().opacity(0.06),
+                                color: gpui::black().opacity(0.04),
                                 // Pulled down and shrunk so the blur stays under the row:
                                 // only the soft edge below shows, nothing above it.
                                 offset: point(px(0.), px(3.)),
