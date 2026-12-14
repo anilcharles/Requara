@@ -3265,9 +3265,11 @@ impl RequaraApp {
             .iter()
             .map(|&v| {
                 let on = self.view == v;
+                // The row helper draws a 1px border inside its padding; 9px here puts
+                // the icon and label 10px from the edge, as the web does.
                 row(v.label(), on, &p)
                     .h(px(32.))
-                    .px(px(10.))
+                    .px(px(9.))
                     .text_size(px(13.5))
                     .child({
                         let c = if on { p.accent } else { p.mute };
