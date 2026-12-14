@@ -1672,7 +1672,9 @@ impl RequaraApp {
         let head = || {
             // The web's th row: 28px with its rule.
             h_flex()
-                .h(px(28.))
+                // Measured against the web's table: 25 here (plus the rule) puts the first
+                // band where the web's is.
+                .h(px(25.))
                 .items_center()
                 .border_b_1()
                 .border_color(border)
@@ -1730,13 +1732,18 @@ impl RequaraApp {
                         let day = time::day_label(&h.created_at);
                         if day != last {
                             rows.push(
-                                // The web's band: a 32px cell, 12px side padding, 13px bold.
+                                // The web's band: a 31px cell, 12px side padding, 13px bold.
                                 h_flex()
-                                    .h(px(32.))
+                                    .h(px(31.))
                                     .flex_none()
                                     .px(px(12.))
-                                    // The web's band fill is --rq-raise.
-                                    .bg(pl.raise)
+                                    // The web's band fill: its --rq-raise (the desktop token of
+                                    // that name is lighter in dark).
+                                    .bg(if cx.theme().is_dark() {
+                                        rgb(0x1A1A1D)
+                                    } else {
+                                        rgb(0xF4F4F6)
+                                    })
                                     .text_size(fs())
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .when(rows.len() > 1, |d| d.border_t_1().border_color(border))
