@@ -3266,8 +3266,8 @@ impl RequaraApp {
             .map(|&v| {
                 let on = self.view == v;
                 row(v.label(), on, &p)
-                    .h(px(31.))
-                    .px(px(8.))
+                    .h(px(32.))
+                    .px(px(10.))
                     .text_size(px(13.5))
                     .child({
                         let c = if on { p.accent } else { p.mute };
@@ -3586,7 +3586,7 @@ impl RequaraApp {
             .px(px(10.))
             .pb(px(8.))
             .bg(p.frame)
-            .child(v_flex().gap(px(2.)).children(nav))
+            .child(v_flex().gap(px(1.)).children(nav))
             .child(collections_head)
             .children((self.filter_open || filtering).then(|| {
                 div()
