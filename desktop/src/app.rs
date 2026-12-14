@@ -3287,7 +3287,7 @@ impl RequaraApp {
                                 color: gpui::black().opacity(0.06),
                                 // Pulled down and shrunk so the blur stays under the row:
                                 // only the soft edge below shows, nothing above it.
-                                offset: point(px(0.), px(4.)),
+                                offset: point(px(0.), px(3.)),
                                 blur_radius: px(2.),
                                 spread_radius: px(-2.),
                                 inset: false,
