@@ -3265,14 +3265,21 @@ impl RequaraApp {
             .iter()
             .map(|&v| {
                 let on = self.view == v;
-                // The web draws the selected ring outside a 32px box, so the row is
-                // 34px with the ring: its top and bottom overhang the 1px gaps, and
-                // its left edge sits 1px out, with content 10px in as on the web.
+                // A 32px box, as the web's .rq-row. The selected ring is a 1px box
+                // shadow outside it (ui.css), so it takes no space and the hover fill stays 32px.
                 row(v.label(), on, &p)
-                    .h(px(34.))
-                    .my(px(-1.))
-                    .ml(px(-1.))
+                    .h(px(32.))
                     .px(px(10.))
+                    .border_0()
+                    .when(on, |d| {
+                        d.shadow(vec![BoxShadow {
+                            color: p.sel_ring,
+                            offset: point(px(0.), px(0.)),
+                            blur_radius: px(0.),
+                            spread_radius: px(1.),
+                            inset: false,
+                        }])
+                    })
                     .text_size(px(13.5))
                     .child({
                         let c = if on { p.accent } else { p.mute };
@@ -3587,7 +3594,7 @@ impl RequaraApp {
             .w(px(tokens::size::SIDEBAR))
             .flex_1()
             .min_h_0()
-            // Design: the sidebar pads 10px; nav rows sit 33px apart (7px 8px, 2px gaps).
+            // Design: the sidebar pads 10px; nav rows sit 33px apart (32px rows, 1px gaps).
             .px(px(10.))
             .pb(px(8.))
             .bg(p.frame)
