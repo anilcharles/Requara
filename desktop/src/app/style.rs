@@ -527,6 +527,30 @@ pub fn row(id: impl Into<ElementId>, selected: bool, p: &Pal) -> Stateful<Div> {
         .when(!selected, |d| d.hover(move |d| d.bg(hover)))
 }
 
+/// The selected row's ring and, in light, the web's soft drop (ui.css:573 and 594).
+/// The ring is a 1px box shadow outside the row, so the row keeps its size. GPUI also
+/// paints a shadow under the box, so callers make the fill opaque (see the nav and tree rows).
+/// Dark has no drop. Tuned on screen against the live web (#345, #965); change it here only.
+pub fn sel_shadows(p: &Pal, dark: bool) -> Vec<BoxShadow> {
+    let mut shadows = vec![BoxShadow {
+        color: p.sel_ring,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(1.),
+        inset: false,
+    }];
+    if !dark {
+        shadows.push(BoxShadow {
+            color: gpui::black().opacity(0.04),
+            offset: point(px(0.), px(3.)),
+            blur_radius: px(2.),
+            spread_radius: px(-2.),
+            inset: false,
+        });
+    }
+    shadows
+}
+
 /// A pill tab (decision 8.2): 32 high, radius 8. Selected is a fill, a 1px ring
 /// and weight 600, never colour alone; unselected is dim with a frame hover.
 pub fn pill_tab(
@@ -1458,5 +1482,37 @@ mod disabled_button_tests {
     #[should_panic(expected = "hover style already set")]
     fn enabled_primary_sets_a_hover_style() {
         let _ = btn("go", Btn::Primary, false, &Pal::dark()).hover(|s| s);
+    }
+
+    /// The selected row's ring is one shadow in dark and two in light (the web's
+    /// drop, ui.css:573). These numbers were tuned on screen (#345, #965): pin them.
+    #[test]
+    fn dark_selected_row_has_only_the_ring() {
+        let p = Pal::dark();
+        let s = super::sel_shadows(&p, true);
+        assert_eq!(s.len(), 1);
+        assert_eq!(s[0].color, p.sel_ring);
+        assert_eq!(s[0].spread_radius, gpui_kit::px(1.));
+        assert_eq!(s[0].blur_radius, gpui_kit::px(0.));
+        assert_eq!(
+            s[0].offset,
+            gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(0.))
+        );
+    }
+
+    #[test]
+    fn light_selected_row_adds_the_soft_drop() {
+        let p = Pal::light();
+        let s = super::sel_shadows(&p, false);
+        assert_eq!(s.len(), 2);
+        assert_eq!(s[0].color, p.sel_ring);
+        assert_eq!(s[0].spread_radius, gpui_kit::px(1.));
+        assert_eq!(s[1].color, gpui_kit::black().opacity(0.04));
+        assert_eq!(
+            s[1].offset,
+            gpui_kit::point(gpui_kit::px(0.), gpui_kit::px(3.))
+        );
+        assert_eq!(s[1].blur_radius, gpui_kit::px(2.));
+        assert_eq!(s[1].spread_radius, gpui_kit::px(-2.));
     }
 }

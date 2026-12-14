@@ -3272,28 +3272,8 @@ impl RequaraApp {
                     .px(px(10.))
                     .border_0()
                     .when(on, |d| {
-                        // The ring is a shadow, which GPUI also paints under the box, so the
-                        // fill is made opaque (the frame under a 9% white) to hide it.
-                        let mut shadows = vec![BoxShadow {
-                            color: p.sel_ring,
-                            offset: point(px(0.), px(0.)),
-                            blur_radius: px(0.),
-                            spread_radius: px(1.),
-                            inset: false,
-                        }];
-                        // Light only: the web's soft drop under the selected row (ui.css:573).
-                        if !cx.theme().is_dark() {
-                            shadows.push(BoxShadow {
-                                color: gpui::black().opacity(0.04),
-                                // Pulled down and shrunk so the blur stays under the row:
-                                // only the soft edge below shows, nothing above it.
-                                offset: point(px(0.), px(3.)),
-                                blur_radius: px(2.),
-                                spread_radius: px(-2.),
-                                inset: false,
-                            });
-                        }
-                        d.bg(p.frame.blend(p.sel_chrome)).shadow(shadows)
+                        d.bg(p.frame.blend(p.sel_chrome))
+                            .shadow(style::sel_shadows(&p, cx.theme().is_dark()))
                     })
                     .text_size(px(13.5))
                     .child({
@@ -3317,15 +3297,26 @@ impl RequaraApp {
         // ----- collections -----
         // Design: requests pad 6px 8px 6px 10px with a 40px method column;
         // collections and folders pad 8px, chevron then a folder icon.
+        // The selected ring is a 1px box shadow outside the 30px box, as the web's
+        // .rq-row--tree (ui.css), so the box stays 30px and the ring takes no space.
+        let dark = cx.theme().is_dark();
         let tree_row = |id: SharedString, depth: f32, active: bool| {
+            // 1px top padding moves the centred text 0.5px down to the web's baseline.
             row(id, active, &p)
+                .pt(px(1.))
                 .gap(px(8.))
                 .text_size(px(13.5))
                 .pl(px(10. + depth * 16.))
                 .pr(px(8.))
+                .border_0()
+                .when(active, |d| {
+                    d.bg(p.frame.blend(p.sel_chrome))
+                        .shadow(style::sel_shadows(&p, dark))
+                })
         };
         let folder_row = |id: SharedString, depth: f32| {
             row(id, false, &p)
+                .border_0()
                 .gap(px(7.))
                 .text_size(px(13.5))
                 .font_weight(FontWeight::SEMIBOLD)
@@ -3641,6 +3632,7 @@ impl RequaraApp {
                     .id("tree")
                     .flex_1()
                     .min_h_0()
+                    .mt(px(-1.))
                     .gap(px(1.))
                     .overflow_y_scrollbar()
                     .children(tree),
