@@ -3286,7 +3286,7 @@ impl RequaraApp {
                             shadows.push(BoxShadow {
                                 color: gpui::black().opacity(0.06),
                                 offset: point(px(0.), px(1.)),
-                                blur_radius: px(2.),
+                                blur_radius: px(1.),
                                 spread_radius: px(0.),
                                 inset: false,
                             });
