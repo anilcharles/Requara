@@ -24,6 +24,7 @@ pub mod gofields;
 pub mod keys;
 pub mod login;
 pub mod mocks;
+pub mod monitors;
 pub mod saml;
 pub mod scim;
 pub mod signin;
@@ -219,6 +220,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(saml::routes())
         .merge(account::routes())
         .merge(keys::routes())
+        .merge(monitors::routes())
         .merge(admin::routes())
         .merge(audit::routes())
         .merge(scim::routes())
