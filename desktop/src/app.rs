@@ -3285,9 +3285,11 @@ impl RequaraApp {
                         if !cx.theme().is_dark() {
                             shadows.push(BoxShadow {
                                 color: gpui::black().opacity(0.06),
-                                offset: point(px(0.), px(1.)),
-                                blur_radius: px(1.),
-                                spread_radius: px(0.),
+                                // Pulled down and shrunk so the blur stays under the row:
+                                // only the soft edge below shows, nothing above it.
+                                offset: point(px(0.), px(4.)),
+                                blur_radius: px(2.),
+                                spread_radius: px(-2.),
                                 inset: false,
                             });
                         }
