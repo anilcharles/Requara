@@ -3272,6 +3272,8 @@ impl RequaraApp {
                     .px(px(10.))
                     .border_0()
                     .when(on, |d| {
+                        // The ring is a shadow, which GPUI also paints under the box, so the
+                        // fill is made opaque (the frame under a 9% white) to hide it.
                         let mut shadows = vec![BoxShadow {
                             color: p.sel_ring,
                             offset: point(px(0.), px(0.)),
@@ -3289,7 +3291,7 @@ impl RequaraApp {
                                 inset: false,
                             });
                         }
-                        d.shadow(shadows)
+                        d.bg(p.frame.blend(p.sel_chrome)).shadow(shadows)
                     })
                     .text_size(px(13.5))
                     .child({
@@ -3609,7 +3611,7 @@ impl RequaraApp {
             .px(px(10.))
             .pb(px(8.))
             .bg(p.frame)
-            .child(v_flex().gap(px(1.)).children(nav))
+            .child(v_flex().gap(px(1.)).mt(px(-1.)).children(nav))
             .child(collections_head)
             .children((self.filter_open || filtering).then(|| {
                 div()
