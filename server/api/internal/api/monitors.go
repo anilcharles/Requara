@@ -122,7 +122,7 @@ type monitorOut struct {
 func (s *Server) listMonitors(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.Query(r.Context(), `
 		SELECT m.id::text, m.name, m.target,
-		       COALESCE((SELECT name FROM collections c WHERE c.id::text = m.target), (SELECT name FROM apis a WHERE a.id::text = m.target), 'Scratch'),
+		       COALESCE((SELECT name FROM collections c WHERE c.id::text = m.target AND c.workspace_id = m.workspace_id AND c.api_id IS NULL), (SELECT name FROM apis a WHERE a.id::text = m.target AND a.workspace_id = m.workspace_id), 'Scratch'),
 		       m.environment_id::text, m.interval_min, m.enabled, m.notify, m.next_run_at,
 		       lr.started_at, lr.failed, lr.errors, lr.passed
 		FROM monitors m
@@ -181,6 +181,10 @@ func (s *Server) createMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Target == nil || *in.Target == "" {
 		httpError(w, http.StatusBadRequest, "Pick a collection to monitor")
+		return
+	}
+	if *in.Target != "scratch" && !s.collectionInWorkspace(r.Context(), p.WorkspaceID, *in.Target) && !s.apiInWorkspace(r.Context(), p.WorkspaceID, *in.Target) {
+		httpError(w, http.StatusBadRequest, "Target not found")
 		return
 	}
 	name, interval, notify := "Monitor", 60, ""

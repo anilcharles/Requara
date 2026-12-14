@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -41,5 +42,40 @@ func TestMonitorCreateEnabled(t *testing.T) {
 		if n := e.count(`SELECT count(*) FROM monitor_runs WHERE monitor_id::text=$1`, id); n != wantRuns {
 			t.Errorf("monitor %s: %d runs, want %d", id, n, wantRuns)
 		}
+	}
+}
+
+// A monitor's target is scratch or a collection or API of the workspace; the
+// list never names a target from another workspace.
+func TestMonitorTargetStaysInWorkspace(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	var other string
+	if err := e.srv.db.QueryRow(context.Background(), `INSERT INTO workspaces (name, slug) VALUES ('Other', 'other') RETURNING id::text`).Scan(&other); err != nil {
+		t.Fatal(err)
+	}
+	var foreign string
+	if err := e.srv.db.QueryRow(context.Background(), `INSERT INTO collections (workspace_id, name) VALUES ($1, 'Foreign') RETURNING id::text`, other).Scan(&foreign); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.call(owner, "POST", "/api/monitors", map[string]any{"target": foreign})
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Target not found") {
+		t.Fatalf("foreign target: status %d body %s, want 400 Target not found", rec.Code, rec.Body.String())
+	}
+	var c struct{ ID string }
+	decode(t, e.call(owner, "POST", "/api/collections", map[string]any{"name": "Mine"}), http.StatusCreated, &c)
+	decode(t, e.call(owner, "POST", "/api/monitors", map[string]any{"target": c.ID}), http.StatusCreated, &struct{ ID string }{})
+	decode(t, e.call(owner, "POST", "/api/monitors", map[string]any{"target": "scratch"}), http.StatusCreated, &struct{ ID string }{})
+	// a stray row with a foreign target
+	if _, err := e.srv.db.Exec(context.Background(), `INSERT INTO monitors (workspace_id, name, target) SELECT workspace_id, 'Stray', $1 FROM monitors LIMIT 1`, foreign); err != nil {
+		t.Fatal(err)
+	}
+	var list []monitorOut
+	decode(t, e.call(owner, "GET", "/api/monitors", nil), http.StatusOK, &list)
+	names := map[string]string{}
+	for _, m := range list {
+		names[m.Name] = m.TargetName
+	}
+	if names["Stray"] != "Scratch" || names["Monitor"] == "Foreign" {
+		t.Errorf("target names = %v, want the stray row listed as Scratch", names)
 	}
 }
