@@ -62,6 +62,7 @@ async fn setup(name: &str) -> Option<Env> {
         admin: Default::default(),
         public_url: String::new(),
         hub: requara_server::events::Hub::new(),
+        bao: None,
         signin: Manager::new(
             vec![],
             "http://localhost",

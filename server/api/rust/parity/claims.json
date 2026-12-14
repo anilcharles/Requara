@@ -101,5 +101,12 @@
   {"method": "POST", "path": "/api/members/invite"},
   {"method": "DELETE", "path": "/api/members/invite"},
   {"method": "PATCH", "path": "/api/members/{userId}"},
-  {"method": "DELETE", "path": "/api/members/{userId}"}
+  {"method": "DELETE", "path": "/api/members/{userId}"},
+  {"method": "GET", "path": "/api/environments"},
+  {"method": "POST", "path": "/api/environments"},
+  {"method": "PATCH", "path": "/api/environments/{id}"},
+  {"method": "DELETE", "path": "/api/environments/{id}"},
+  {"method": "GET", "path": "/api/environments/{id}/variables"},
+  {"method": "PUT", "path": "/api/environments/{id}/variables"},
+  {"method": "PATCH", "path": "/api/environments/{id}/variables"}
 ]
