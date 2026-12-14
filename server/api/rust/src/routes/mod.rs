@@ -29,6 +29,7 @@ pub mod saml;
 pub mod scim;
 pub mod signin;
 pub mod version;
+pub mod workspaces;
 
 /// What the handlers share: the database and the settings Go keeps in its
 /// Server (cfg, db, signin).
@@ -225,6 +226,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(audit::routes())
         .merge(scim::routes())
         .merge(mocks::routes())
+        .merge(workspaces::routes())
         .with_state(state);
     router.merge(routes)
 }
