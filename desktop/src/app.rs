@@ -3272,13 +3272,24 @@ impl RequaraApp {
                     .px(px(10.))
                     .border_0()
                     .when(on, |d| {
-                        d.shadow(vec![BoxShadow {
+                        let mut shadows = vec![BoxShadow {
                             color: p.sel_ring,
                             offset: point(px(0.), px(0.)),
                             blur_radius: px(0.),
                             spread_radius: px(1.),
                             inset: false,
-                        }])
+                        }];
+                        // Light only: the web's soft drop under the selected row (ui.css:573).
+                        if !cx.theme().is_dark() {
+                            shadows.push(BoxShadow {
+                                color: gpui::black().opacity(0.06),
+                                offset: point(px(0.), px(1.)),
+                                blur_radius: px(2.),
+                                spread_radius: px(0.),
+                                inset: false,
+                            });
+                        }
+                        d.shadow(shadows)
                     })
                     .text_size(px(13.5))
                     .child({
