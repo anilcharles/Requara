@@ -6187,6 +6187,11 @@ impl Render for RequaraApp {
                         d.child(
                             btn("sidebar-sign-in", Btn::Secondary, false, &p)
                                 .w_full()
+                                // The web's size="sm" button: 24px, 12px text, radius 6.
+                                .h(px(24.))
+                                .px(px(8.))
+                                .rounded(px(6.))
+                                .text_size(px(12.))
                                 .child("Sign in")
                                 .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx))),
                         )

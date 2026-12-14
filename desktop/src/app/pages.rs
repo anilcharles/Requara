@@ -1670,10 +1670,12 @@ impl RequaraApp {
 
         // The column heads, as the web's table header (#912). Shown with the empty state too (#922).
         let head = || {
+            // The web's th row: 28px with its rule.
             h_flex()
-                .min_h(px(32.))
+                // Measured against the web's table: 25 here (plus the rule) puts the first
+                // band where the web's is.
+                .h(px(25.))
                 .items_center()
-                .pb(px(4.))
                 .border_b_1()
                 .border_color(border)
                 .text_xs()
@@ -1730,11 +1732,19 @@ impl RequaraApp {
                         let day = time::day_label(&h.created_at);
                         if day != last {
                             rows.push(
-                                div()
-                                    .px_4()
-                                    .py_2()
-                                    .bg(t.muted)
-                                    .text_sm()
+                                // The web's band: a 31px cell, 12px side padding, 13px bold.
+                                h_flex()
+                                    .h(px(31.))
+                                    .flex_none()
+                                    .px(px(12.))
+                                    // The web's band fill: its --rq-raise (the desktop token of
+                                    // that name is lighter in dark).
+                                    .bg(if cx.theme().is_dark() {
+                                        rgb(0x1A1A1D)
+                                    } else {
+                                        rgb(0xF4F4F6)
+                                    })
+                                    .text_size(fs())
                                     .font_weight(FontWeight::SEMIBOLD)
                                     .when(rows.len() > 1, |d| d.border_t_1().border_color(border))
                                     .child(day.clone())
@@ -1775,7 +1785,8 @@ impl RequaraApp {
                                             .w(px(72.))
                                             .flex_none()
                                             .px(px(12.))
-                                            .text_sm()
+                                            // The web's table cells measure 14px here (Time 33 px wide, where 13px gives 31).
+                                            .text_size(px(14.))
                                             .text_color(muted)
                                             .child(time::clock(&h.created_at, false)),
                                     )
@@ -1793,7 +1804,8 @@ impl RequaraApp {
                                             .min_w_0()
                                             .truncate()
                                             .font_family(MONO)
-                                            .text_sm()
+                                            // The web's code-sm: 12 / 16.
+                                            .text_size(px(12.))
                                             .px(px(12.))
                                             .child(h.url.clone()),
                                     )
@@ -1837,7 +1849,7 @@ impl RequaraApp {
                                             .flex_none()
                                             .px(px(12.))
                                             .text_right()
-                                            .text_sm()
+                                            .text_size(px(14.))
                                             .child(format!("{} ms", h.duration_ms)),
                                     )
                                     .child(
@@ -1869,13 +1881,8 @@ impl RequaraApp {
                             .into_any_element(),
                         );
                     }
-                    v_flex()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(border)
-                        .overflow_hidden()
-                        .children(rows)
-                        .into_any_element()
+                    // No outer frame, as on the web: the rows' rules only.
+                    v_flex().overflow_hidden().children(rows).into_any_element()
                 }
             }
             other => status(other, "Loading history…", muted, t.danger).into_any_element(),

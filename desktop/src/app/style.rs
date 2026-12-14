@@ -170,6 +170,8 @@ pub struct Pal {
     pub err: Hsla,
     /// The design's subtle line, the URL field fill, line numbers, punctuation.
     pub hairline: Hsla,
+    /// The selected sidebar row's ring: the web draws it outside the row, over the frame.
+    pub sel_ring: Hsla,
     pub field: Hsla,
     /// Selected sub-tab fill (`--sel`).
     pub sel: Hsla,
@@ -225,6 +227,11 @@ impl Pal {
             warn: c(t.warn),
             err: c(t.err),
             hairline: tokens::hairline(dark),
+            sel_ring: if dark {
+                c(t.frame).blend(white().opacity(0.06))
+            } else {
+                c(t.line2)
+            },
             field: tokens::field(dark),
             sel: tokens::sel(dark),
             lnum: tokens::lnum(dark),
@@ -508,7 +515,7 @@ pub fn row(id: impl Into<ElementId>, selected: bool, p: &Pal) -> Stateful<Div> {
         // Design: white with a hairline ring in light, white at 9% in dark.
         .border_1()
         .border_color(if selected {
-            p.hairline
+            p.sel_ring
         } else {
             transparent_black()
         })
