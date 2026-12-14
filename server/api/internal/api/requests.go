@@ -81,7 +81,7 @@ func (s *Server) collections(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	rows, err := s.db.Query(r.Context(), `
 		SELECT a.id, a.name, a.current_version, a.draft_version, a.status, r.id, r.name, r.method, r.folder, r.operation_key
-		FROM apis a LEFT JOIN requests r ON r.api_id = a.id
+		FROM apis a LEFT JOIN requests r ON r.api_id = a.id AND r.workspace_id = a.workspace_id
 		WHERE a.workspace_id = $1
 		ORDER BY a.status = 'deprecated', a.created_at, r.sort, r.name`, p.WorkspaceID)
 	if err != nil {
@@ -149,7 +149,7 @@ func (s *Server) collections(w http.ResponseWriter, r *http.Request) {
 	// Collections people made or imported.
 	crows, err := s.db.Query(r.Context(), `
 		SELECT c.id::text, c.name, r.id::text, r.name, r.method, r.folder, r.kind
-		FROM collections c LEFT JOIN requests r ON r.collection_id = c.id
+		FROM collections c LEFT JOIN requests r ON r.collection_id = c.id AND r.workspace_id = c.workspace_id
 		WHERE c.workspace_id = $1 AND c.api_id IS NULL
 		ORDER BY c.sort, c.created_at, r.sort, r.created_at`, p.WorkspaceID)
 	if err != nil {
@@ -345,6 +345,10 @@ func (s *Server) createRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.CollectionID != nil && !s.collectionInWorkspace(r.Context(), p.WorkspaceID, *in.CollectionID) {
 		httpError(w, http.StatusBadRequest, "Collection not found")
+		return
+	}
+	if in.APIID != nil && !s.apiInWorkspace(r.Context(), p.WorkspaceID, *in.APIID) {
+		httpError(w, http.StatusBadRequest, "API not found")
 		return
 	}
 	params, headers, auth, settings := marshalRequest(&in)

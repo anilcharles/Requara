@@ -173,6 +173,32 @@ func TestSecretVariablesAreWriteOnly(t *testing.T) {
 	}
 }
 
+// A stored secret that can't be read must stop the save: "keep" may never turn
+// it into an empty secret.
+func TestSavingVariablesStopsWhenAStoredSecretCannotBeRead(t *testing.T) {
+	e, _, owner := oneWorkspace(t)
+	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})
+	path := "/api/environments/" + id + "/variables"
+	want(t, e.call(owner, "PUT", path, []map[string]any{{"key": "api_key", "value": "sk-live-1234", "kind": "secret", "enabled": true}}), http.StatusOK)
+	for _, q := range []string{
+		`ALTER TABLE env_vars ALTER COLUMN ciphertext DROP NOT NULL`,
+		`UPDATE env_vars SET ciphertext = NULL WHERE key = 'api_key'`,
+	} {
+		if _, err := e.db.Exec(t.Context(), q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want(t, e.call(owner, "PUT", path, []map[string]any{{"key": "api_key", "kind": "secret", "keep": true, "enabled": true}}), http.StatusInternalServerError)
+	var n int
+	if err := e.db.QueryRow(t.Context(), `SELECT count(*) FROM env_vars WHERE env_id::text = $1 AND key = 'api_key'`, id).Scan(&n); err != nil || n != 1 {
+		t.Errorf("the variable must still be there: count %d, err %v", n, err)
+	}
+	var isNull bool
+	if err := e.db.QueryRow(t.Context(), `SELECT ciphertext IS NULL FROM env_vars WHERE env_id::text = $1 AND key = 'api_key'`, id).Scan(&isNull); err != nil || !isNull {
+		t.Errorf("the stored row must be untouched: null %v, err %v", isNull, err)
+	}
+}
+
 func TestSavingVariablesIsAllOrNothing(t *testing.T) {
 	e, _, owner := oneWorkspace(t)
 	id := newEnvironment(t, e, owner, map[string]any{"name": "Staging"})

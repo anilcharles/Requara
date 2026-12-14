@@ -30,6 +30,12 @@ type collectionSettings struct {
 	PostScript  string      `json:"postScript"`
 }
 
+func (s *Server) apiInWorkspace(ctx context.Context, ws, id string) bool {
+	var ok bool
+	_ = s.db.QueryRow(ctx, `SELECT true FROM apis WHERE workspace_id=$1 AND id::text=$2`, ws, id).Scan(&ok)
+	return ok
+}
+
 func (s *Server) collectionInWorkspace(ctx context.Context, ws, id string) bool {
 	var ok bool
 	_ = s.db.QueryRow(ctx, `SELECT true FROM collections WHERE workspace_id=$1 AND id::text=$2 AND api_id IS NULL`, ws, id).Scan(&ok)
