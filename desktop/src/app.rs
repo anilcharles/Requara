@@ -3265,9 +3265,36 @@ impl RequaraApp {
             .iter()
             .map(|&v| {
                 let on = self.view == v;
+                // A 32px box, as the web's .rq-row. The selected ring is a 1px box
+                // shadow outside it (ui.css), so it takes no space and the hover fill stays 32px.
                 row(v.label(), on, &p)
-                    .h(px(31.))
-                    .px(px(8.))
+                    .h(px(32.))
+                    .px(px(10.))
+                    .border_0()
+                    .when(on, |d| {
+                        // The ring is a shadow, which GPUI also paints under the box, so the
+                        // fill is made opaque (the frame under a 9% white) to hide it.
+                        let mut shadows = vec![BoxShadow {
+                            color: p.sel_ring,
+                            offset: point(px(0.), px(0.)),
+                            blur_radius: px(0.),
+                            spread_radius: px(1.),
+                            inset: false,
+                        }];
+                        // Light only: the web's soft drop under the selected row (ui.css:573).
+                        if !cx.theme().is_dark() {
+                            shadows.push(BoxShadow {
+                                color: gpui::black().opacity(0.04),
+                                // Pulled down and shrunk so the blur stays under the row:
+                                // only the soft edge below shows, nothing above it.
+                                offset: point(px(0.), px(3.)),
+                                blur_radius: px(2.),
+                                spread_radius: px(-2.),
+                                inset: false,
+                            });
+                        }
+                        d.bg(p.frame.blend(p.sel_chrome)).shadow(shadows)
+                    })
                     .text_size(px(13.5))
                     .child({
                         let c = if on { p.accent } else { p.mute };
@@ -3582,11 +3609,11 @@ impl RequaraApp {
             .w(px(tokens::size::SIDEBAR))
             .flex_1()
             .min_h_0()
-            // Design: the sidebar pads 10px; nav rows sit 33px apart (7px 8px, 2px gaps).
+            // Design: the sidebar pads 10px; nav rows sit 33px apart (32px rows, 1px gaps).
             .px(px(10.))
             .pb(px(8.))
             .bg(p.frame)
-            .child(v_flex().gap(px(2.)).children(nav))
+            .child(v_flex().gap(px(1.)).mt(px(-1.)).children(nav))
             .child(collections_head)
             .children((self.filter_open || filtering).then(|| {
                 div()
