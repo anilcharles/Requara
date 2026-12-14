@@ -3265,11 +3265,14 @@ impl RequaraApp {
             .iter()
             .map(|&v| {
                 let on = self.view == v;
-                // The row helper draws a 1px border inside its padding; 9px here puts
-                // the icon and label 10px from the edge, as the web does.
+                // The web draws the selected ring outside a 32px box, so the row is
+                // 34px with the ring: its top and bottom overhang the 1px gaps, and
+                // its left edge sits 1px out, with content 10px in as on the web.
                 row(v.label(), on, &p)
-                    .h(px(32.))
-                    .px(px(9.))
+                    .h(px(34.))
+                    .my(px(-1.))
+                    .ml(px(-1.))
+                    .px(px(10.))
                     .text_size(px(13.5))
                     .child({
                         let c = if on { p.accent } else { p.mute };
