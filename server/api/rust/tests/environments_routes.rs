@@ -1,9 +1,12 @@
 //! The environment and variable routes (src/routes/environments.rs) against a real Postgres, as Go's
-//! environments_test.go runs them (cases that need no OpenBao). Needs REQUARA_TEST_DATABASE_URL; without it
+//! environments_test.go runs them, with a fake OpenBao for the Transit calls. Needs REQUARA_TEST_DATABASE_URL; without it
 //! the test prints a skip and passes.
 
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use axum::{
     Router,
@@ -18,7 +21,64 @@ use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection, PgPool};
 use tower::ServiceExt;
 
+/// A fake OpenBao: approle login and Transit (encrypt seals as Go's testbao does).
+struct FakeBao {
+    fail: AtomicBool,
+    keys: Mutex<Vec<String>>,
+}
+
+fn seal(plain: &str) -> String {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    format!("vault:v1:{}", STANDARD.encode(plain))
+}
+
+async fn serve_bao(state: Arc<FakeBao>) -> String {
+    use axum::{
+        Json,
+        extract::{Path, State},
+        routing::post,
+    };
+    let app = Router::new()
+        .route(
+            "/v1/auth/approle/login",
+            post(|| async { Json(json!({"auth": {"client_token": "tok"}})) }),
+        )
+        .route(
+            "/v1/transit/{op}/{key}",
+            post(
+                |State(st): State<Arc<FakeBao>>,
+                 Path((op, key)): Path<(String, String)>,
+                 Json(body): Json<Value>| async move {
+                    if st.fail.load(Ordering::SeqCst) {
+                        return (
+                            StatusCode::FORBIDDEN,
+                            Json(json!({"errors": ["permission denied"]})),
+                        );
+                    }
+                    if op == "keys" {
+                        st.keys.lock().unwrap().push(key);
+                        return (StatusCode::OK, Json(json!({})));
+                    }
+                    use base64::{Engine, engine::general_purpose::STANDARD};
+                    let plain = body["plaintext"].as_str().unwrap_or("");
+                    let plain = String::from_utf8(STANDARD.decode(plain).unwrap_or_default())
+                        .unwrap_or_default();
+                    (
+                        StatusCode::OK,
+                        Json(json!({"data": {"ciphertext": seal(&plain)}})),
+                    )
+                },
+            ),
+        )
+        .with_state(state);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("http://{addr}")
+}
+
 struct Env {
+    fake: Arc<FakeBao>,
     pool: PgPool,
     router: Router,
     db_name: String,
@@ -49,6 +109,14 @@ async fn setup(name: &str) -> Option<Env> {
     let mut u = url::Url::parse(&base).unwrap();
     u.set_path(&format!("/{db_name}"));
     let pool = db::start(u.as_str(), None).await.unwrap();
+    let fake = Arc::new(FakeBao {
+        fail: AtomicBool::new(false),
+        keys: Mutex::new(vec![]),
+    });
+    let addr = serve_bao(fake.clone()).await;
+    let bao = requara_server::bao::Client::login(&addr, "role", "secret")
+        .await
+        .unwrap();
     let state: Arc<AppState> = Arc::new(AppState {
         pool: pool.clone(),
         frontend_url: "http://localhost".into(),
@@ -60,7 +128,7 @@ async fn setup(name: &str) -> Option<Env> {
         admin: Default::default(),
         public_url: String::new(),
         hub: requara_server::events::Hub::new(),
-        bao: None,
+        bao: Some(Arc::new(bao)),
         signin: Manager::new(
             vec![],
             "http://localhost",
@@ -70,6 +138,7 @@ async fn setup(name: &str) -> Option<Env> {
     });
     let router = app::router_with_state(None, Some(state));
     Some(Env {
+        fake,
         pool,
         router,
         db_name,
@@ -133,6 +202,19 @@ impl Env {
         auth: &str,
         body: Option<Value>,
     ) -> (StatusCode, Value) {
+        let (st, text) = self
+            .call_raw(method, path, auth, body.map(|b| b.to_string()))
+            .await;
+        (st, serde_json::from_str(&text).unwrap_or(Value::Null))
+    }
+
+    async fn call_raw(
+        &self,
+        method: Method,
+        path: &str,
+        auth: &str,
+        body: Option<String>,
+    ) -> (StatusCode, String) {
         let mut req = Request::builder()
             .method(method)
             .uri(path)
@@ -155,11 +237,76 @@ impl Env {
         let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
             .await
             .unwrap();
-        (
-            status,
-            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
-        )
+        (status, String::from_utf8_lossy(&bytes).into_owned())
     }
+
+    async fn count(&self, sql: &str) -> i64 {
+        sqlx::query_scalar(sqlx::AssertSqlSafe(sql.to_string()))
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+
+    /// A user with a workspace of their own (owner) and a session "cookie:t-<id>".
+    async fn owner(&self, id: &str) -> String {
+        self.user(id).await;
+        self.session(id, &format!("t-{id}"), "1 hour").await;
+        format!("cookie:t-{id}")
+    }
+
+    async fn make_env(&self, who: &str, name: &str) -> String {
+        let (st, v) = self
+            .call(
+                Method::POST,
+                "/api/environments",
+                who,
+                Some(json!({"name": name})),
+            )
+            .await;
+        assert_eq!(st, StatusCode::CREATED, "{v}");
+        v["id"].as_str().unwrap().to_string()
+    }
+
+    async fn ciphertext(&self, id: &str, key: &str) -> String {
+        sqlx::query_scalar("SELECT ciphertext FROM env_vars WHERE env_id::text=$1 AND key=$2")
+            .bind(id)
+            .bind(key)
+            .fetch_one(&self.pool)
+            .await
+            .unwrap()
+    }
+}
+
+/// The keys of a variable list, in order, as "key=value".
+fn pairs(v: &Value) -> String {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| {
+            format!(
+                "{}={}",
+                x["key"].as_str().unwrap(),
+                x["value"].as_str().unwrap()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",")
+}
+fn keys(v: &Value) -> String {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .map(|x| x["key"].as_str().unwrap())
+        .collect::<Vec<_>>()
+        .join(",")
+}
+fn by_key(v: &Value, k: &str) -> Value {
+    v.as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["key"] == k)
+        .cloned()
+        .unwrap_or(Value::Null)
 }
 
 #[tokio::test]
@@ -348,5 +495,675 @@ async fn environments_and_variables_behave_as_go_does() {
         .call(Method::DELETE, &format!("/api/environments/{id}"), a, None)
         .await;
     assert_eq!(st, StatusCode::NO_CONTENT);
+    env.drop_db().await;
+}
+
+const PUT_AUTH: &str = "cookie:t-olivia";
+
+#[tokio::test]
+async fn environment_list_refusals_and_updates() {
+    let Some(env) = setup("envlist").await else {
+        return;
+    };
+    let a = env.owner("olivia").await;
+    // TestEnvironmentCreateAndList
+    let (_, v) = env.call(Method::GET, "/api/environments", &a, None).await;
+    assert_eq!(v, json!({"activeId": "", "items": []}));
+    let ws: String = sqlx::query_scalar("SELECT id::text FROM workspaces")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    let (st, v) = env
+        .call(
+            Method::POST,
+            "/api/environments",
+            &a,
+            Some(json!({"name": "  Staging ", "color": "#FAAD14"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let staging = v["id"].as_str().unwrap().to_string();
+    let prod = env.make_env(&a, "Production").await;
+    sqlx::query("INSERT INTO environments (workspace_id, name, is_global, sort) VALUES ($1::uuid, 'Globals', true, 0)")
+        .bind(&ws).execute(&env.pool).await.unwrap();
+    let (st, _) = env.call(Method::PUT, &format!("/api/environments/{prod}/variables"), &a,
+        Some(json!([{"key": "a", "value": "1", "enabled": true}, {"key": "b", "value": "2", "enabled": true}]))).await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, list) = env.call(Method::GET, "/api/environments", &a, None).await;
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 3);
+    assert_eq!(
+        (
+            items[0]["id"].as_str(),
+            items[0]["count"].as_i64(),
+            items[0]["color"].as_str()
+        ),
+        (Some(prod.as_str()), Some(2), Some("#1677FF"))
+    );
+    assert_eq!(
+        (
+            items[1]["id"].as_str(),
+            items[1]["name"].as_str(),
+            items[1]["color"].as_str(),
+            items[1]["count"].as_i64()
+        ),
+        (
+            Some(staging.as_str()),
+            Some("Staging"),
+            Some("#FAAD14"),
+            Some(0)
+        )
+    );
+    assert_eq!(items[2]["isGlobal"], true);
+    assert_eq!(list["activeId"], prod.as_str());
+    let globals = items[2]["id"].as_str().unwrap().to_string();
+    for (pref, want) in [
+        (staging.clone(), staging.clone()),
+        (globals, prod.clone()),
+        ("gone".to_string(), prod.clone()),
+    ] {
+        sqlx::query("UPDATE users SET prefs = jsonb_build_object('activeEnvironmentId', $1::text) WHERE id = 'olivia'")
+            .bind(&pref).execute(&env.pool).await.unwrap();
+        let (_, l) = env.call(Method::GET, "/api/environments", &a, None).await;
+        assert_eq!(l["activeId"], want.as_str(), "preference {pref}");
+    }
+
+    // TestEnvironmentRefusals
+    let missing = "/api/environments/00000000-0000-0000-0000-000000000000/variables";
+    let (st, _) = env
+        .call_raw(Method::POST, "/api/environments", &a, Some("{".into()))
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        env.call(Method::GET, missing, &a, None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        env.call(Method::PUT, missing, &a, Some(json!([]))).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (st, v) = env
+        .call(
+            Method::PUT,
+            &format!("/api/environments/{staging}/variables"),
+            &a,
+            Some(json!({"key": "not a list"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert!(
+        v["error"].as_str().unwrap().starts_with(
+            "Invalid JSON: json: cannot unmarshal object into Go value of type []struct {"
+        ),
+        "{v}"
+    );
+
+    // Go's decoder: null body, key case, null elements and values, wrong types
+    let (st, v) = env
+        .call(Method::POST, "/api/environments", &a, Some(Value::Null))
+        .await;
+    assert_eq!(
+        (st, v["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("Give the environment a name"))
+    );
+    let (st, _) = env
+        .call(
+            Method::POST,
+            "/api/environments",
+            &a,
+            Some(json!({"NAME": "Cased", "color": "#000000"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (st, _) = env
+        .call(
+            Method::PATCH,
+            &format!("/api/environments/{staging}"),
+            &a,
+            Some(Value::Null),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    let (st, v) = env
+        .call(
+            Method::POST,
+            "/api/environments",
+            &a,
+            Some(json!({"name": 5})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        v["error"],
+        "Invalid JSON: json: cannot unmarshal number into Go struct field .Name of type string"
+    );
+    let path = format!("/api/environments/{staging}/variables");
+    let (st, v) = env
+        .call(
+            Method::PUT,
+            &path,
+            &a,
+            Some(json!([null, {"KEY": "k", "Value": "v", "enabled": true}])),
+        )
+        .await;
+    assert_eq!((st, pairs(&v)), (StatusCode::OK, "k=v".to_string()));
+    let (st, v) = env
+        .call(
+            Method::PUT,
+            &path,
+            &a,
+            Some(json!([{"key": "k", "enabled": "yes"}])),
+        )
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        v["error"],
+        "Invalid JSON: json: cannot unmarshal string into Go struct field .enabled of type bool"
+    );
+    let (st, v) = env
+        .call(
+            Method::PATCH,
+            &path,
+            &a,
+            Some(json!({"set": {"a": null}, "enabled": {"k": null}, "remove": [null]})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert_eq!(by_key(&v, "a")["value"], "");
+    assert_eq!(by_key(&v, "k")["enabled"], false);
+    let (st, v) = env
+        .call(Method::PATCH, &path, &a, Some(json!({"SET": {"b": "1"}})))
+        .await;
+    assert_eq!(
+        (st, by_key(&v, "b")["value"].clone()),
+        (StatusCode::OK, json!("1"))
+    );
+    let (st, v) = env
+        .call(Method::PATCH, &path, &a, Some(json!({"set": {"a": 5}})))
+        .await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        v["error"],
+        "Invalid JSON: json: cannot unmarshal number into Go struct field .set of type string"
+    );
+    // a body over the limit is 413
+    let big = format!("{{\"name\": \"{}\"}}", "x".repeat(6 << 20));
+    let (st, _) = env
+        .call_raw(Method::POST, "/api/environments", &a, Some(big))
+        .await;
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
+
+    // TestEnvironmentUpdateErrors
+    let (st, _) = env
+        .call(
+            Method::PATCH,
+            &format!("/api/environments/{staging}"),
+            &a,
+            Some(json!({"name": "Production"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (st, _) = env
+        .call(
+            Method::PATCH,
+            &format!("/api/environments/{staging}"),
+            &a,
+            Some(json!({"name": "bad\u{0}name"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR);
+    let (st, _) = env
+        .call(
+            Method::PATCH,
+            &format!("/api/environments/{staging}"),
+            &a,
+            Some(json!({"name": "QA"})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+
+    // TestDeleteEnvironmentClearsPrefs
+    sqlx::query("UPDATE users SET prefs = jsonb_build_object('activeEnvironmentId', $1::text, 'defaultEnvironmentId', $1::text, 'theme', 'dark') WHERE id = 'olivia'")
+        .bind(&staging).execute(&env.pool).await.unwrap();
+    let (st, _) = env
+        .call(
+            Method::DELETE,
+            &format!("/api/environments/{staging}"),
+            &a,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    assert_eq!(env.count("SELECT count(*) FROM users WHERE id='olivia' AND (prefs ? 'activeEnvironmentId') = false AND (prefs ? 'defaultEnvironmentId') = false AND prefs->>'theme' = 'dark'").await, 1);
+    let _ = PUT_AUTH;
+    env.drop_db().await;
+}
+
+#[tokio::test]
+async fn saved_variables_secrets_and_all_or_nothing() {
+    let Some(env) = setup("envvars").await else {
+        return;
+    };
+    let a = env.owner("olivia").await;
+    let ws: String = sqlx::query_scalar("SELECT id::text FROM workspaces")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    let id = env.make_env(&a, "Staging").await;
+    let path = format!("/api/environments/{id}/variables");
+    // TestVariablesSavedAreWhatIsLoaded
+    let body = json!([
+        {"key": " base_url ", "value": "https://staging.test/ü", "enabled": true},
+        {"key": "", "value": "dropped", "enabled": true},
+        {"key": "disabled", "value": "x", "enabled": false},
+        {"key": "from_script", "value": "s", "kind": "script", "enabled": true},
+        {"key": "empty", "value": "", "kind": "made-up", "enabled": true},
+    ]);
+    let (st, saved) = env.call(Method::PUT, &path, &a, Some(body)).await;
+    assert_eq!(st, StatusCode::OK);
+    let (_, loaded) = env.call(Method::GET, &path, &a, None).await;
+    for got in [&saved, &loaded] {
+        let rows: Vec<(String, String, String, bool, bool)> = got
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| {
+                assert!(!r["id"].as_str().unwrap().is_empty());
+                (
+                    r["key"].as_str().unwrap().into(),
+                    r["value"].as_str().unwrap().into(),
+                    r["kind"].as_str().unwrap().into(),
+                    r["enabled"].as_bool().unwrap(),
+                    r["hasValue"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        let s = |k: &str, v: &str, kind: &str, en: bool, hv: bool| {
+            (k.to_string(), v.to_string(), kind.to_string(), en, hv)
+        };
+        assert_eq!(
+            rows,
+            vec![
+                s("base_url", "https://staging.test/ü", "default", true, true),
+                s("disabled", "x", "default", false, true),
+                s("from_script", "s", "script", true, true),
+                s("empty", "", "default", true, false),
+            ]
+        );
+    }
+    let (_, v) = env
+        .call(
+            Method::PUT,
+            &path,
+            &a,
+            Some(json!([{"key": "only", "value": "1", "enabled": true}])),
+        )
+        .await;
+    assert_eq!(pairs(&v), "only=1");
+    let (_, v) = env.call(Method::PUT, &path, &a, Some(json!([]))).await;
+    assert_eq!(v, json!([]));
+
+    // TestSecretVariablesAreWriteOnly
+    let (st, text) = env
+        .call_raw(
+            Method::PUT,
+            &path,
+            &a,
+            Some(
+                json!([
+                    {"key": "api_key", "value": "sk-live-1234", "kind": "secret", "enabled": true},
+                    {"key": "unset", "value": "", "kind": "secret", "enabled": true},
+                ])
+                .to_string(),
+            ),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(!text.contains("sk-live-1234"), "{text}");
+    let vars: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(
+        (
+            vars[0]["value"].as_str(),
+            vars[0]["hasValue"].as_bool(),
+            vars[0]["kind"].as_str()
+        ),
+        (Some(""), Some(true), Some("secret"))
+    );
+    assert_eq!(
+        (vars[1]["value"].as_str(), vars[1]["hasValue"].as_bool()),
+        (Some(""), Some(false))
+    );
+    let ct = env.ciphertext(&id, "api_key").await;
+    assert_eq!(ct, seal("sk-live-1234"));
+    assert_eq!(
+        env.count("SELECT count(*) FROM env_vars WHERE key='api_key' AND value=''")
+            .await,
+        1
+    );
+    assert!(
+        env.fake.keys.lock().unwrap().contains(&format!("ws-{ws}")),
+        "encrypted under the workspace's key"
+    );
+    let (_, text) = env.call_raw(Method::GET, &path, &a, None).await;
+    assert!(
+        !text.contains("sk-live-1234") && !text.contains(&ct),
+        "{text}"
+    );
+    let keep = json!([{"key": "api_key", "kind": "secret", "keep": true, "enabled": true}]);
+    env.call(Method::PUT, &path, &a, Some(keep)).await;
+    assert_eq!(env.ciphertext(&id, "api_key").await, ct);
+    env.call(
+        Method::PUT,
+        &path,
+        &a,
+        Some(
+            json!([{"key": "api_key", "value": "sk-live-5678", "kind": "secret", "enabled": true}]),
+        ),
+    )
+    .await;
+    assert_eq!(env.ciphertext(&id, "api_key").await, seal("sk-live-5678"));
+    let (_, v) = env
+        .call(
+            Method::PUT,
+            &path,
+            &a,
+            Some(json!([{"key": "api_key", "kind": "secret", "enabled": true}])),
+        )
+        .await;
+    assert_eq!(
+        (
+            env.ciphertext(&id, "api_key").await,
+            v[0]["hasValue"].clone()
+        ),
+        (String::new(), json!(false))
+    );
+
+    // TestSavingVariablesStopsWhenAStoredSecretCannotBeRead
+    env.call(
+        Method::PUT,
+        &path,
+        &a,
+        Some(
+            json!([{"key": "api_key", "value": "sk-live-1234", "kind": "secret", "enabled": true}]),
+        ),
+    )
+    .await;
+    sqlx::raw_sql("ALTER TABLE env_vars ALTER COLUMN ciphertext DROP NOT NULL")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE env_vars SET ciphertext = NULL WHERE key = 'api_key'")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (st, v) = env
+        .call(
+            Method::PUT,
+            &path,
+            &a,
+            Some(json!([{"key": "api_key", "kind": "secret", "keep": true, "enabled": true}])),
+        )
+        .await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(v["error"], "Something went wrong on our side", "{v}");
+    assert_eq!(
+        env.count("SELECT count(*) FROM env_vars WHERE key = 'api_key' AND ciphertext IS NULL")
+            .await,
+        1
+    );
+    env.drop_db().await;
+
+    // TestSavingVariablesIsAllOrNothing
+    let Some(env) = setup("envall").await else {
+        return;
+    };
+    let a = env.owner("olivia").await;
+    let id = env.make_env(&a, "Staging").await;
+    let path = format!("/api/environments/{id}/variables");
+    env.call(
+        Method::PUT,
+        &path,
+        &a,
+        Some(json!([{"key": "kept", "value": "1", "enabled": true}])),
+    )
+    .await;
+    let (st, v) = env.call(Method::PUT, &path, &a, Some(json!([
+        {"key": "new", "value": "1", "enabled": true}, {"key": "twice", "value": "a", "enabled": true}, {"key": "twice", "value": "b", "enabled": true}]))).await;
+    assert_eq!(
+        (st, v["error"].as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            Some("Variable twice appears twice")
+        )
+    );
+    let (_, v) = env.call(Method::GET, &path, &a, None).await;
+    assert_eq!(pairs(&v), "kept=1");
+    env.fake.fail.store(true, Ordering::SeqCst);
+    let (st, _) = env.call(Method::PUT, &path, &a, Some(json!([
+        {"key": "new", "value": "1", "enabled": true}, {"key": "s", "value": "secret", "kind": "secret", "enabled": true}]))).await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR);
+    let (_, v) = env.call(Method::GET, &path, &a, None).await;
+    assert_eq!(pairs(&v), "kept=1");
+    env.drop_db().await;
+}
+
+#[tokio::test]
+async fn patching_variables_as_go_does() {
+    let Some(env) = setup("envpatch").await else {
+        return;
+    };
+    let a = env.owner("olivia").await;
+    let id = env.make_env(&a, "Staging").await;
+    let path = format!("/api/environments/{id}/variables");
+    let put = |rows: Value| env.call(Method::PUT, &path, &a, Some(rows));
+    let patch = |body: Value| async { env.call(Method::PATCH, &path, &a, Some(body)).await };
+
+    // TestEnvironmentPatchVariables
+    put(json!([{"key": "a", "value": "1", "enabled": false}, {"key": "b", "value": "2", "enabled": true}, {"key": "c", "value": "3", "enabled": true}])).await;
+    let (st, v) = patch(json!({"set": {"a": "10", "d": "4"}, "remove": ["b"]})).await;
+    assert_eq!(
+        (st, pairs(&v)),
+        (StatusCode::OK, "a=10,c=3,d=4".to_string())
+    );
+    assert_eq!(v[0]["enabled"], false);
+    assert_eq!(
+        patch(json!({"set": {" ": "x"}})).await.0,
+        StatusCode::BAD_REQUEST
+    );
+    let (st, _) = env
+        .call(
+            Method::PATCH,
+            "/api/environments/00000000-0000-0000-0000-000000000000/variables",
+            &a,
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // TestPatchVariablesEnabled
+    put(json!([{"key": "on", "value": "1", "enabled": true}, {"key": "off", "value": "2", "enabled": false}])).await;
+    let (_, v) = patch(json!({"set": {"on": "10", "off": "20", "new": "3"}})).await;
+    assert_eq!(
+        (
+            by_key(&v, "on")["enabled"].clone(),
+            by_key(&v, "off")["enabled"].clone(),
+            by_key(&v, "new")["enabled"].clone(),
+            by_key(&v, "off")["value"].clone()
+        ),
+        (json!(true), json!(false), json!(true), json!("20"))
+    );
+    let (_, v) = patch(json!({"set": {"fresh": "4"}, "enabled": {"on": false, "off": true, "fresh": false, "missing": true}})).await;
+    assert_eq!(
+        (
+            by_key(&v, "on")["enabled"].clone(),
+            by_key(&v, "off")["enabled"].clone(),
+            by_key(&v, "fresh")["enabled"].clone(),
+            by_key(&v, "new")["enabled"].clone()
+        ),
+        (json!(false), json!(true), json!(false), json!(true))
+    );
+    assert_eq!(v.as_array().unwrap().len(), 4);
+
+    // TestPatchVariablesRename
+    put(json!([{"key": "a", "value": "1", "enabled": true}, {"key": "b", "value": "2", "enabled": false}, {"key": "tok", "value": "sk-1", "kind": "secret", "enabled": true}, {"key": "c", "value": "3", "enabled": true}])).await;
+    let ct = env.ciphertext(&id, "tok").await;
+    let (_, v) = patch(json!({"rename": {"b": "bee", "tok": "token", "gone": "x"}})).await;
+    assert_eq!(keys(&v), "a,bee,token,c");
+    assert_eq!(
+        (
+            v[1]["value"].clone(),
+            v[1]["enabled"].clone(),
+            v[1]["kind"].clone()
+        ),
+        (json!("2"), json!(false), json!("default"))
+    );
+    assert_eq!(
+        (v[2]["kind"].clone(), v[2]["hasValue"].clone()),
+        (json!("secret"), json!(true))
+    );
+    assert_eq!(env.ciphertext(&id, "token").await, ct);
+    let (st, _) =
+        patch(json!({"remove": ["a"], "set": {"token": "changed"}, "rename": {"bee": "c"}})).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    let (_, v) = patch(json!({})).await;
+    assert_eq!(
+        (
+            by_key(&v, "a")["value"].clone(),
+            by_key(&v, "bee")["value"].clone(),
+            by_key(&v, "c")["value"].clone(),
+            by_key(&v, "token")["kind"].clone()
+        ),
+        (json!("1"), json!("2"), json!("3"), json!("secret"))
+    );
+    let (_, v) = patch(json!({"remove": ["c"], "rename": {"bee": "c"}})).await;
+    assert_eq!(
+        (
+            by_key(&v, "bee"),
+            by_key(&v, "c")["value"].clone(),
+            v.as_array().unwrap().len()
+        ),
+        (Value::Null, json!("2"), 3)
+    );
+    let (_, v) = patch(json!({"rename": {"c": "bee"}})).await;
+    assert_eq!(by_key(&v, "bee")["value"], "2");
+    let (_, v) = patch(json!({"rename": {"a": "alpha"}, "set": {"alpha": "9"}})).await;
+    assert_eq!(
+        (by_key(&v, "a"), by_key(&v, "alpha")["value"].clone()),
+        (Value::Null, json!("9"))
+    );
+    assert_eq!(
+        patch(json!({"rename": {"alpha": " "}})).await.0,
+        StatusCode::BAD_REQUEST
+    );
+
+    // TestPatchVariablesRenameTogether
+    put(json!([{"key": "a", "value": "1", "enabled": true}, {"key": "b", "value": "2", "enabled": false}, {"key": "c", "value": "3", "enabled": true}])).await;
+    let (_, v) = patch(json!({"rename": {"a": "b", "b": "a"}})).await;
+    assert_eq!(pairs(&v), "b=1,a=2,c=3");
+    assert_eq!(
+        (
+            by_key(&v, "b")["enabled"].clone(),
+            by_key(&v, "a")["enabled"].clone()
+        ),
+        (json!(true), json!(false))
+    );
+    let (_, v) = patch(json!({"rename": {"b": "a", "a": "c", "c": "d"}})).await;
+    assert_eq!(pairs(&v), "a=1,c=2,d=3");
+    let (_, v) = patch(json!({"rename": {"d": "c", "c": "b", "a": "x"}})).await;
+    assert_eq!(pairs(&v), "x=1,b=2,c=3");
+    assert_eq!(
+        patch(json!({"rename": {"x": "y", "b": "y"}})).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(pairs(&patch(json!({})).await.1), "x=1,b=2,c=3");
+    assert_eq!(
+        patch(json!({"rename": {"x": "b", "b": "c"}})).await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(pairs(&patch(json!({})).await.1), "x=1,b=2,c=3");
+
+    // TestPatchVariablesSecretsAndScript
+    put(json!([{"key": "tok", "value": "sk-1", "kind": "secret", "enabled": true}, {"key": "plain", "value": "p", "enabled": true}])).await;
+    let ct = env.ciphertext(&id, "tok").await;
+    let (_, v) = patch(json!({"secrets": {"tok": ""}, "enabled": {"tok": false}})).await;
+    assert_eq!(
+        (
+            env.ciphertext(&id, "tok").await,
+            by_key(&v, "tok")["hasValue"].clone(),
+            by_key(&v, "tok")["enabled"].clone()
+        ),
+        (ct, json!(true), json!(false))
+    );
+    for key in ["newsecret", "plain"] {
+        assert_eq!(
+            patch(json!({"secrets": {key: ""}})).await.0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert_eq!(
+        env.count(
+            "SELECT count(*) FROM env_vars WHERE key='newsecret' OR kind='secret' AND ciphertext=''"
+        )
+        .await,
+        0
+    );
+    let (_, v) = patch(json!({"script": {"session": "abc", "plain": "q"}})).await;
+    assert_eq!(
+        (
+            by_key(&v, "session")["kind"].clone(),
+            by_key(&v, "session")["value"].clone(),
+            by_key(&v, "session")["enabled"].clone()
+        ),
+        (json!("script"), json!("abc"), json!(true))
+    );
+    assert_eq!(
+        (
+            by_key(&v, "plain")["kind"].clone(),
+            by_key(&v, "plain")["value"].clone()
+        ),
+        (json!("script"), json!("q"))
+    );
+    let (st, v) = patch(json!({"set": {"x": "1"}, "script": {"x": "2"}})).await;
+    assert_eq!(
+        (st, v["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("Variable x appears twice"))
+    );
+
+    // TestPatchVariablesOrder
+    put(json!([])).await;
+    let (_, v) = patch(json!({"set": {"x": "1", "y": "2", "path": "/v1"}, "script": {"base": "b"}, "secrets": {"tok": "sk-1"}, "order": ["x", "y", "tok", "base", "path"]})).await;
+    assert_eq!(keys(&v), "x,y,tok,base,path");
+    let (_, v) = patch(json!({"set": {"x": "10", "b2": "1", "a2": "1", "c2": "1"}, "order": ["c2", "x", "gone", " c2 "]})).await;
+    assert_eq!(keys(&v), "x,y,tok,base,path,c2,a2,b2");
+    let (_, v) = patch(json!({"set": {"zz": "1", "aa": "1"}})).await;
+    assert_eq!(keys(&v), "x,y,tok,base,path,c2,a2,b2,aa,zz");
+
+    // TestPatchVariablesNeedsEditRights
+    env.user("victor").await;
+    let ws: String = sqlx::query_scalar("SELECT id::text FROM workspaces WHERE name = 'W olivia'")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM members WHERE user_id = 'victor'")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO members (workspace_id, user_id, role) VALUES ($1::uuid, 'victor', 'viewer')",
+    )
+    .bind(&ws)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    env.session("victor", "t-victor", "1 hour").await;
+    let (st, _) = env
+        .call(
+            Method::PATCH,
+            &path,
+            "cookie:t-victor",
+            Some(json!({"set": {"a": "1"}})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::FORBIDDEN);
     env.drop_db().await;
 }

@@ -14,10 +14,11 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{MethodFilter, on},
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use sqlx::{PgPool, Row};
 
+use super::gofields::{Fields, read_object};
 use super::{AppState, authenticate, remote_addr, user_agent};
 use crate::http::{
     audit::{self, AuditEntry},
@@ -77,16 +78,72 @@ async fn editor(
     Ok(p)
 }
 
-async fn read_json<T: serde::de::DeserializeOwned>(body: Body) -> Result<T, Response> {
-    let bytes = axum::body::to_bytes(body, MAX_JSON_BODY + 1)
-        .await
-        .map_err(|_| {
-            http_error(
-                StatusCode::BAD_REQUEST,
-                "The request was cut short before all of it arrived",
-            )
-        })?;
+/// The body as the decoded JSON value (Go's readJSON, before it fills a struct).
+async fn body_value(body: Body) -> Result<Value, Response> {
+    let bytes = super::account::read_body(body).await?;
     decode_json(&bytes, MAX_JSON_BODY).map_err(|(st, m)| http_error(st, &m))
+}
+
+/// A body that must be one JSON object (null changes nothing), as Go fills a struct from it.
+async fn body_object(body: Body, go_type: &str) -> Result<Map<String, Value>, Response> {
+    let bytes = super::account::read_body(body).await?;
+    match read_object(&bytes, MAX_JSON_BODY, go_type) {
+        Ok(m) => Ok(m.unwrap_or_default()),
+        Err((status, msg)) => Err(http_error(status, &msg)),
+    }
+}
+
+fn bad_json(msg: String) -> Response {
+    http_error(StatusCode::BAD_REQUEST, &msg)
+}
+
+const CREATE_TYPE: &str = "struct { Name string; Color string }";
+const UPDATE_TYPE: &str =
+    "struct { Name *string \"json:\\\"name\\\"\"; Color *string \"json:\\\"color\\\"\" }";
+const VAR_TYPE: &str = "struct { Key string \"json:\\\"key\\\"\"; Value string \"json:\\\"value\\\"\"; Kind string \"json:\\\"kind\\\"\"; Enabled bool \"json:\\\"enabled\\\"\"; Keep bool \"json:\\\"keep\\\"\" }";
+const PATCH_TYPE: &str = "struct { Set map[string]string \"json:\\\"set\\\"\"; Secrets map[string]string \"json:\\\"secrets\\\"\"; Script map[string]string \"json:\\\"script\\\"\"; Remove []string \"json:\\\"remove\\\"\"; Rename map[string]string \"json:\\\"rename\\\"\"; Enabled map[string]bool \"json:\\\"enabled\\\"\"; Order []string \"json:\\\"order\\\"\" }";
+
+fn kind_name(v: &Value) -> &'static str {
+    match v {
+        Value::Null => "null",
+        Value::Bool(_) => "bool",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
+}
+
+/// A map[string]T field of the patch body: a null value is the zero value, as in Go.
+fn read_map<T>(
+    f: &Fields,
+    name: &str,
+    go_elem: &str,
+    conv: impl Fn(&Value) -> Option<T>,
+    zero: impl Fn() -> T,
+) -> Result<Option<BTreeMap<String, T>>, String> {
+    let mismatch = |v: &Value, ty: &str| {
+        format!(
+            "Invalid JSON: json: cannot unmarshal {} into Go struct field .{name} of type {ty}",
+            kind_name(v)
+        )
+    };
+    match f.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Object(m)) => {
+            let mut out = BTreeMap::new();
+            for (k, v) in m {
+                let val = if v.is_null() {
+                    zero()
+                } else {
+                    conv(v).ok_or_else(|| mismatch(v, go_elem))?
+                };
+                out.insert(k.clone(), val);
+            }
+            Ok(Some(out))
+        }
+        Some(v) => Err(mismatch(v, &format!("map[string]{go_elem}"))),
+    }
 }
 
 async fn write_audit(
@@ -166,11 +223,8 @@ async fn list_environments(
     write_json(StatusCode::OK, &json!({"activeId": active, "items": out}))
 }
 
-#[derive(Deserialize)]
 struct CreateIn {
-    #[serde(default, alias = "Name")]
     name: Option<String>,
-    #[serde(default, alias = "Color")]
     color: Option<String>,
 }
 
@@ -186,9 +240,19 @@ async fn create_environment(
         Ok(p) => p,
         Err(r) => return r,
     };
-    let input: CreateIn = match read_json(body).await {
-        Ok(v) => v,
+    let obj = match body_object(body, CREATE_TYPE).await {
+        Ok(o) => o,
         Err(r) => return r,
+    };
+    let f = Fields::new(&obj, "", "");
+    let input = match (|| -> Result<_, String> {
+        Ok(CreateIn {
+            name: f.string("Name")?,
+            color: f.string("Color")?,
+        })
+    })() {
+        Ok(v) => v,
+        Err(m) => return bad_json(m),
     };
     let name = input.name.unwrap_or_default().trim().to_string();
     if name.is_empty() {
@@ -358,18 +422,56 @@ async fn audit_variables(
     .await;
 }
 
-#[derive(Deserialize)]
 struct VarIn {
-    #[serde(default)]
     key: Option<String>,
-    #[serde(default)]
     value: Option<String>,
-    #[serde(default)]
     kind: Option<String>,
-    #[serde(default)]
     enabled: Option<bool>,
-    #[serde(default)]
     keep: Option<bool>,
+}
+
+/// Go's []struct{...} decode: null is no rows, a null element is an empty row, anything else
+/// that is not an object is Go's error.
+fn read_var_rows(v: Value) -> Result<Vec<VarIn>, String> {
+    let rows = match v {
+        Value::Null => return Ok(vec![]),
+        Value::Array(a) => a,
+        other => {
+            return Err(format!(
+                "Invalid JSON: json: cannot unmarshal {} into Go value of type []{VAR_TYPE}",
+                kind_name(&other)
+            ));
+        }
+    };
+    let mut out = Vec::new();
+    for row in rows {
+        match row {
+            Value::Null => out.push(VarIn {
+                key: None,
+                value: None,
+                kind: None,
+                enabled: None,
+                keep: None,
+            }),
+            Value::Object(m) => {
+                let f = Fields::new(&m, "", "");
+                out.push(VarIn {
+                    key: f.string("key")?,
+                    value: f.string("value")?,
+                    kind: f.string("kind")?,
+                    enabled: f.boolean("enabled")?,
+                    keep: f.boolean("keep")?,
+                });
+            }
+            other => {
+                return Err(format!(
+                    "Invalid JSON: json: cannot unmarshal {} into Go value of type {VAR_TYPE}",
+                    kind_name(&other)
+                ));
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Replaces an environment's variables. Secret values are write-only: send "keep": true to
@@ -390,11 +492,13 @@ async fn save_variables(
     if !env_in_workspace(&s.pool, &p.workspace_id, &id).await {
         return http_error(StatusCode::NOT_FOUND, "Environment not found");
     }
-    let input: Option<Vec<VarIn>> = match read_json(body).await {
-        Ok(v) => v,
+    let input = match body_value(body).await {
+        Ok(v) => match read_var_rows(v) {
+            Ok(rows) => rows,
+            Err(m) => return bad_json(m),
+        },
         Err(r) => return r,
     };
-    let input = input.unwrap_or_default();
     let mut tx = match s.pool.begin().await {
         Ok(t) => t,
         Err(e) => return server_error(&e),
@@ -407,7 +511,18 @@ async fn save_variables(
             .fetch_all(&mut *tx)
             .await;
     let existing: HashMap<String, String> = match secrets {
-        Ok(rows) => rows.iter().map(|r| (r.get(0), r.get(1))).collect(),
+        Ok(rows) => {
+            let mut m = HashMap::new();
+            for r in &rows {
+                match (r.try_get::<String, _>(0), r.try_get::<String, _>(1)) {
+                    (Ok(k), Ok(c)) => {
+                        m.insert(k, c);
+                    }
+                    (Err(e), _) | (_, Err(e)) => return server_error(&e),
+                }
+            }
+            m
+        }
         Err(e) => return server_error(&e),
     };
     let before: Vec<String> =
@@ -493,22 +608,37 @@ async fn save_variables(
     variables_json(&s.pool, &id).await
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Default)]
 struct PatchIn {
-    #[serde(default)]
     set: Option<BTreeMap<String, String>>,
-    #[serde(default)]
     secrets: Option<BTreeMap<String, String>>,
-    #[serde(default)]
     script: Option<BTreeMap<String, String>>,
-    #[serde(default)]
     remove: Option<Vec<String>>,
-    #[serde(default)]
     rename: Option<BTreeMap<String, String>>,
-    #[serde(default)]
     enabled: Option<BTreeMap<String, bool>>,
-    #[serde(default)]
     order: Option<Vec<String>>,
+}
+
+fn read_patch(obj: &Map<String, Value>) -> Result<PatchIn, String> {
+    let f = Fields::new(obj, "", "");
+    let strs = |name: &str| {
+        read_map(
+            &f,
+            name,
+            "string",
+            |v| v.as_str().map(str::to_string),
+            String::new,
+        )
+    };
+    Ok(PatchIn {
+        set: strs("set")?,
+        secrets: strs("secrets")?,
+        script: strs("script")?,
+        remove: f.strings("remove")?,
+        rename: strs("rename")?,
+        enabled: read_map(&f, "enabled", "bool", |v| v.as_bool(), || false)?,
+        order: f.strings("order")?,
+    })
 }
 
 struct Change {
@@ -538,11 +668,14 @@ async fn patch_variables(
     if !env_in_workspace(&s.pool, &p.workspace_id, &id).await {
         return http_error(StatusCode::NOT_FOUND, "Environment not found");
     }
-    let input: Option<PatchIn> = match read_json(body).await {
-        Ok(v) => v,
+    let obj = match body_object(body, PATCH_TYPE).await {
+        Ok(o) => o,
         Err(r) => return r,
     };
-    let input = input.unwrap_or_default();
+    let input = match read_patch(&obj) {
+        Ok(v) => v,
+        Err(m) => return bad_json(m),
+    };
     let mut changes: Vec<Change> = Vec::new();
     let mut seen: HashSet<String> = HashSet::new();
     let groups = [
@@ -782,11 +915,8 @@ async fn rename_variables(
     Ok(None)
 }
 
-#[derive(Deserialize)]
 struct UpdateIn {
-    #[serde(default)]
     name: Option<String>,
-    #[serde(default)]
     color: Option<String>,
 }
 
@@ -804,9 +934,19 @@ async fn update_environment(
         Ok(p) => p,
         Err(r) => return r,
     };
-    let input: UpdateIn = match read_json(body).await {
-        Ok(v) => v,
+    let obj = match body_object(body, UPDATE_TYPE).await {
+        Ok(o) => o,
         Err(r) => return r,
+    };
+    let f = Fields::new(&obj, "", "");
+    let input = match (|| -> Result<_, String> {
+        Ok(UpdateIn {
+            name: f.string("name")?,
+            color: f.string("color")?,
+        })
+    })() {
+        Ok(v) => v,
+        Err(m) => return bad_json(m),
     };
     if input.name.as_deref().is_some_and(|n| n.trim().is_empty()) {
         return http_error(StatusCode::BAD_REQUEST, "Give the environment a name");
