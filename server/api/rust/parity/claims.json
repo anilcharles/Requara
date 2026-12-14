@@ -94,5 +94,12 @@
   {"method": "POST", "path": "/api/monitors"},
   {"method": "PATCH", "path": "/api/monitors/{id}"},
   {"method": "DELETE", "path": "/api/monitors/{id}"},
-  {"method": "GET", "path": "/api/monitors/{id}/runs"}
+  {"method": "GET", "path": "/api/monitors/{id}/runs"},
+  {"method": "GET", "path": "/api/workspaces"},
+  {"method": "POST", "path": "/api/workspaces"},
+  {"method": "GET", "path": "/api/members"},
+  {"method": "POST", "path": "/api/members/invite"},
+  {"method": "DELETE", "path": "/api/members/invite"},
+  {"method": "PATCH", "path": "/api/members/{userId}"},
+  {"method": "DELETE", "path": "/api/members/{userId}"}
 ]

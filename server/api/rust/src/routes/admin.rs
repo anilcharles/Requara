@@ -1022,7 +1022,7 @@ static NON_SLUG: LazyLock<Regex> = LazyLock::new(|| Regex::new("[^a-z0-9]+").exp
 
 /// Go's createWorkspace: a workspace with a unique slug and, when owner is set, that user as
 /// its owner.
-async fn create_workspace(
+pub(super) async fn create_workspace(
     s: &AppState,
     name: &str,
     auto_join: bool,
@@ -1255,11 +1255,15 @@ async fn workspace_members(
     }
 }
 
-const BAD_ROLE: &str = "Role must be owner, editor or viewer";
+pub(super) const BAD_ROLE: &str = "Role must be owner, editor or viewer";
 const LAST_OWNER: &str = "A workspace needs at least one owner. Make someone else owner first.";
 
 /// Go's keepAnOwner: refuses to demote or remove a workspace's last owner.
-async fn keep_an_owner(s: &AppState, ws: &str, user_id: &str) -> Result<(), &'static str> {
+pub(super) async fn keep_an_owner(
+    s: &AppState,
+    ws: &str,
+    user_id: &str,
+) -> Result<(), &'static str> {
     let row = sqlx::query(
         "SELECT EXISTS (SELECT 1 FROM members WHERE workspace_id::text = $1 AND user_id = $2 AND role = 'owner') AS is_owner,
          (SELECT count(*) FROM members WHERE workspace_id::text = $1 AND role = 'owner') AS owners",
