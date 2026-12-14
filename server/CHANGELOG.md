@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.3.0](https://github.com/anilcharles/Requara/compare/server-v0.2.0...server-v0.3.0) (2026-12-14)
+
+
+### Features
+
+* **server:** Rust /auth/login and /auth/callback ([#935](https://github.com/anilcharles/Requara/issues/935)) ([29c09f8](https://github.com/anilcharles/Requara/commit/29c09f8a4c1852fd3303df7d391c07d05a3e138b))
+* **server:** Rust admin, audit, SCIM and instance routes ([#953](https://github.com/anilcharles/Requara/issues/953)) ([57850d4](https://github.com/anilcharles/Requara/commit/57850d45f869ea8523b61bf720bfae1e6a7c4319))
+* **server:** Rust email sign-in routes (part of [#782](https://github.com/anilcharles/Requara/issues/782)) ([#937](https://github.com/anilcharles/Requara/issues/937)) ([039b897](https://github.com/anilcharles/Requara/commit/039b8972cd538d8be87386710c7f02027a31d582))
+* **server:** Rust environment and variable routes ([#969](https://github.com/anilcharles/Requara/issues/969)) ([e4480ea](https://github.com/anilcharles/Requara/commit/e4480ea30dc7f8790fae8995d97d3bb6764c9bd9))
+* **server:** Rust mock servers routes ([#954](https://github.com/anilcharles/Requara/issues/954)) ([b1922c4](https://github.com/anilcharles/Requara/commit/b1922c46616c10bf6de05e6fadfe9c302e5ba25e))
+* **server:** Rust monitor routes ([#961](https://github.com/anilcharles/Requara/issues/961)) ([4165d12](https://github.com/anilcharles/Requara/commit/4165d124a118584d1e1d15b34b26ff081eb29eb8))
+* **server:** Rust runner timeline records connect, TLS and request-sent phases ([#950](https://github.com/anilcharles/Requara/issues/950)) ([f3d877b](https://github.com/anilcharles/Requara/commit/f3d877b8aba569b24c84d90b04ca0d7b16481ebb)), closes [#904](https://github.com/anilcharles/Requara/issues/904)
+* **server:** Rust runs SyncAdmins at start (part of [#782](https://github.com/anilcharles/Requara/issues/782)) ([#944](https://github.com/anilcharles/Requara/issues/944)) ([14d5d7d](https://github.com/anilcharles/Requara/commit/14d5d7d3683c329b6bcd164dffbacd51c2d8f67e))
+* **server:** Rust SAML sign-in routes (part of [#782](https://github.com/anilcharles/Requara/issues/782)) ([#952](https://github.com/anilcharles/Requara/issues/952)) ([cf7ba25](https://github.com/anilcharles/Requara/commit/cf7ba25266a6bb956ac333e7ec3031398c513e44))
+* **server:** Rust sessions and API key routes (part of [#782](https://github.com/anilcharles/Requara/issues/782)) ([#942](https://github.com/anilcharles/Requara/issues/942)) ([1d8ad00](https://github.com/anilcharles/Requara/commit/1d8ad00b1fde1b36b438e4931011c5a38bd874ad))
+* **server:** Rust version, providers, desktop token, logout, me and preferences routes ([#925](https://github.com/anilcharles/Requara/issues/925)) ([f010f79](https://github.com/anilcharles/Requara/commit/f010f791e4db89f5c50948b8329a50531d9bd922))
+* **server:** Rust workspace and member routes ([#962](https://github.com/anilcharles/Requara/issues/962)) ([40df503](https://github.com/anilcharles/Requara/commit/40df503dc85b30c6b7b44d41ba547b58da408711))
+
+
+### Bug Fixes
+
+* restore [#955](https://github.com/anilcharles/Requara/issues/955)-[#957](https://github.com/anilcharles/Requara/issues/957) changes lost in the [#954](https://github.com/anilcharles/Requara/issues/954) merge ([#958](https://github.com/anilcharles/Requara/issues/958)) ([fb8931a](https://github.com/anilcharles/Requara/commit/fb8931a3c2ddc3401d4febf8c0e3f6f688b3d522))
+* **server:** monitors accept only targets in the caller's workspace ([#960](https://github.com/anilcharles/Requara/issues/960)) ([3ad52ce](https://github.com/anilcharles/Requara/commit/3ad52ce8cf38f9770ef0ca050284861f1ba05878))
+* **server:** Rust parity test builds the real router; JSON errors use Go wording ([#957](https://github.com/anilcharles/Requara/issues/957)) ([ceaa60b](https://github.com/anilcharles/Requara/commit/ceaa60b78e5eddb87c73171a99d49fe0c1de92e9))
+* **server:** saving variables keeps stored secrets; requests stay in their workspace; API save errors are 500s ([#956](https://github.com/anilcharles/Requara/issues/956)) ([887c88a](https://github.com/anilcharles/Requara/commit/887c88a2574216691894e17ac55375ba9b4424f9))
+* **web:** Environment and mock-name columns no longer clip at 960 px ([#938](https://github.com/anilcharles/Requara/issues/938)) ([47be2d7](https://github.com/anilcharles/Requara/commit/47be2d77438b4301f855a629cf575c0f149c8aa8)), closes [#932](https://github.com/anilcharles/Requara/issues/932)
+
 ## [0.2.0](https://github.com/anilcharles/Requara/compare/server-v0.1.8...server-v0.2.0) (2026-12-12)
 
 
