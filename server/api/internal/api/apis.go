@@ -195,20 +195,34 @@ func (s *Server) createAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.saveNewAPI(r.Context(), p, in.Name, in.Description, version, doc)
 	if err != nil {
-		httpError(w, http.StatusBadRequest, err.Error())
+		saveAPIFailed(w, err)
 		return
 	}
 	s.auditWrite(r, p, "api.created", "api", id, in.Name)
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id})
 }
 
+// specError marks what is wrong with the document itself (a 400); any other
+// error from saving an API is the server's own (a 500).
+type specError struct{ error }
+
+// saveAPIFailed answers a failed saveNewAPI: 400 for the document, 500 for the rest.
+func saveAPIFailed(w http.ResponseWriter, err error) {
+	var se specError
+	if errors.As(err, &se) {
+		httpError(w, http.StatusBadRequest, se.Error())
+		return
+	}
+	serverError(w, err)
+}
+
 func (s *Server) saveNewAPI(ctx context.Context, p *Principal, name, description, version string, doc *openapi3.T) (string, error) {
 	if err := core.Validate(ctx, doc); err != nil {
-		return "", err
+		return "", specError{err}
 	}
 	raw, err := spec.ToJSON(doc)
 	if err != nil {
-		return "", err
+		return "", specError{err}
 	}
 	if description == "" && doc.Info != nil {
 		description = doc.Info.Description
@@ -240,7 +254,7 @@ func (s *Server) saveNewAPI(ctx context.Context, p *Principal, name, description
 // SyncRequests creates a saved request for every operation that lacks one.
 func SyncRequests(ctx context.Context, tx pgx.Tx, ws, apiID string, doc *openapi3.T, urlPrefix string) error {
 	existing := map[string]bool{}
-	rows, err := tx.Query(ctx, `SELECT operation_key FROM requests WHERE api_id=$1`, apiID)
+	rows, err := tx.Query(ctx, `SELECT operation_key FROM requests WHERE api_id=$1 AND workspace_id=$2`, apiID, ws)
 	if err != nil {
 		return err
 	}
@@ -350,7 +364,7 @@ func (s *Server) importAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := s.saveNewAPI(r.Context(), p, name, desc, version, doc)
 	if err != nil {
-		httpError(w, http.StatusBadRequest, err.Error())
+		saveAPIFailed(w, err)
 		return
 	}
 	s.auditWrite(r, p, "api.imported", "api", id, name)
