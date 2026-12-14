@@ -13,16 +13,16 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{MethodFilter, on},
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Map, json};
 use sqlx::Row;
 
-use super::account::read_body;
 use super::admin::{BAD_ROLE, create_workspace, keep_an_owner, load_settings};
+use super::gofields::{Fields, read_object};
 use super::{AppState, authenticate, remote_addr, user_agent};
 use crate::http::{
     audit::{self, AuditEntry},
-    body::{MAX_JSON_BODY, decode_json},
+    body::MAX_JSON_BODY,
     errors::{http_error, server_error, write_json},
     identify::Principal,
 };
@@ -43,6 +43,22 @@ pub fn routes() -> Router<Arc<AppState>> {
             "/api/members/{userId}",
             on(MethodFilter::PATCH, set_member).on(MethodFilter::DELETE, remove_member),
         )
+}
+
+const NAME_TYPE: &str = "struct { Name string \"json:\\\"name\\\"\" }";
+const INVITE_TYPE: &str =
+    "struct { Email string \"json:\\\"email\\\"\"; Role string \"json:\\\"role\\\"\" }";
+const ROLE_TYPE: &str = "struct { Role string \"json:\\\"role\\\"\" }";
+
+async fn body_object(
+    body: Body,
+    go_type: &str,
+) -> Result<Map<String, serde_json::Value>, Response> {
+    let bytes = super::account::read_body(body).await?;
+    match read_object(&bytes, MAX_JSON_BODY, go_type) {
+        Ok(m) => Ok(m.unwrap_or_default()),
+        Err((status, msg)) => Err(http_error(status, &msg)),
+    }
 }
 
 fn no_content() -> Response {
@@ -131,12 +147,6 @@ async fn list_workspaces(
     }
 }
 
-#[derive(Deserialize)]
-struct NameIn {
-    #[serde(default)]
-    name: Option<String>,
-}
-
 async fn new_workspace(
     State(s): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -152,15 +162,17 @@ async fn new_workspace(
             "Your admin turned off creating workspaces. Ask them to make one for you.",
         );
     }
-    let bytes = match read_body(body).await {
-        Ok(b) => b,
+    let obj = match body_object(body, NAME_TYPE).await {
+        Ok(o) => o,
         Err(r) => return r,
     };
-    let input: NameIn = match decode_json(&bytes, MAX_JSON_BODY) {
-        Ok(v) => v,
-        Err((st, m)) => return http_error(st, &m),
-    };
-    let name = input.name.unwrap_or_default().trim().to_string();
+    let f = Fields::new(&obj, "", "");
+    let (name_in,) =
+        match (|| -> Result<_, String> { Ok((f.string("name")?.unwrap_or_default(),)) })() {
+            Ok(v) => v,
+            Err(m) => return http_error(StatusCode::BAD_REQUEST, &m),
+        };
+    let name = name_in.trim().to_string();
     if name.is_empty() || name.len() > 80 {
         return http_error(
             StatusCode::BAD_REQUEST,
@@ -233,14 +245,6 @@ async fn list_members(
     }
 }
 
-#[derive(Deserialize)]
-struct InviteIn {
-    #[serde(default)]
-    email: Option<String>,
-    #[serde(default)]
-    role: Option<String>,
-}
-
 async fn invite(
     State(s): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -256,16 +260,22 @@ async fn invite(
             "Only workspace owners can invite people",
         );
     }
-    let bytes = match read_body(body).await {
-        Ok(b) => b,
+    let obj = match body_object(body, INVITE_TYPE).await {
+        Ok(o) => o,
         Err(r) => return r,
     };
-    let input: InviteIn = match decode_json(&bytes, MAX_JSON_BODY) {
+    let f = Fields::new(&obj, "", "");
+    let (email_in, role_in) = match (|| -> Result<_, String> {
+        Ok((
+            f.string("email")?.unwrap_or_default(),
+            f.string("role")?.unwrap_or_default(),
+        ))
+    })() {
         Ok(v) => v,
-        Err((st, m)) => return http_error(st, &m),
+        Err(m) => return http_error(StatusCode::BAD_REQUEST, &m),
     };
-    let email = input.email.unwrap_or_default().trim().to_lowercase();
-    let role = input.role.unwrap_or_default();
+    let email = email_in.trim().to_lowercase();
+    let role = role_in;
     if !email.contains('@') || !["owner", "editor", "viewer"].contains(&role.as_str()) {
         return http_error(
             StatusCode::BAD_REQUEST,
@@ -370,12 +380,6 @@ async fn revoke_invite(
     no_content()
 }
 
-#[derive(Deserialize)]
-struct RoleIn {
-    #[serde(default)]
-    role: Option<String>,
-}
-
 async fn set_member(
     State(s): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -392,15 +396,17 @@ async fn set_member(
             "Only workspace owners can change roles",
         );
     }
-    let bytes = match read_body(body).await {
-        Ok(b) => b,
+    let obj = match body_object(body, ROLE_TYPE).await {
+        Ok(o) => o,
         Err(r) => return r,
     };
-    let input: RoleIn = match decode_json(&bytes, MAX_JSON_BODY) {
-        Ok(v) => v,
-        Err((st, m)) => return http_error(st, &m),
-    };
-    let role = input.role.unwrap_or_default();
+    let f = Fields::new(&obj, "", "");
+    let (role_in,) =
+        match (|| -> Result<_, String> { Ok((f.string("role")?.unwrap_or_default(),)) })() {
+            Ok(v) => v,
+            Err(m) => return http_error(StatusCode::BAD_REQUEST, &m),
+        };
+    let role = role_in;
     let email: Option<String> = sqlx::query_scalar(
         "SELECT u.email FROM members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id::text = $1 AND m.user_id::text = $2",
     )
