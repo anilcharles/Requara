@@ -99,9 +99,13 @@ describe("collections tree", () => {
   });
 
   it("says the collections couldn't be loaded, not that there are none", async () => {
-    await setup("/history", { "GET /api/collections": json({ error: "database is down" }, 500) });
-    expect(await screen.findByText(/Couldn't load collections.*database is down/)).toBeTruthy();
+    let calls = 0;
+    await setup("/history", { "GET /api/collections": () => (calls++ ? json(collections) : json({ error: "database is down" }, 500)) });
+    expect(await screen.findByText("Couldn't load your collections")).toBeTruthy();
+    expect(screen.getByText("database is down")).toBeTruthy();
     expect(screen.queryByText(/No collections yet/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText("Couldn't load your collections")).toBeNull());
   });
 });
 

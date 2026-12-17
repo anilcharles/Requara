@@ -42,9 +42,14 @@ describe("cookies", () => {
     expect(await screen.findByText(/Couldn't delete.*read-only/)).toBeTruthy();
   });
 
-  it("says so when the cookies can't be loaded, not that there are none", async () => {
-    await setup({ "GET /api/cookies": json({ error: "database is down" }, 500) });
-    expect(await screen.findByText(/Couldn't load cookies.*database is down/)).toBeTruthy();
+  it("says so when the cookies can't be loaded, not that there are none, and tries again", async () => {
+    let calls = 0;
+    await setup({ "GET /api/cookies": () => (calls++ ? json(jar) : json({ error: "database is down" }, 500)) });
+    expect(await screen.findByText("Couldn't load your cookies")).toBeTruthy();
+    expect(screen.getByText("database is down")).toBeTruthy();
     expect(screen.queryByText("No cookies yet")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect((await screen.findAllByText(jar[0].domain)).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Couldn't load your cookies")).toBeNull();
   });
 });

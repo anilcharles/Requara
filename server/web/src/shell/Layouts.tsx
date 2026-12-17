@@ -417,7 +417,16 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
             </div>
           );
         })}
-        {cols.isError && <div style={{ padding: 10, color: "var(--rq-err)", fontSize: 12.5 }}>Couldn't load collections: {cols.error.message}</div>}
+        {cols.isError && (
+          // Too narrow for the kit Alert: the title, the server's reason in dim, and a small Try again (visual-checker-1, #976).
+          <div role="alert" style={{ padding: 10, fontSize: 12.5 }}>
+            <div style={{ color: "var(--rq-err)" }}>Couldn't load your collections</div>
+            <div style={{ color: "var(--rq-dim)", marginTop: 2 }}>{cols.error.message}</div>
+            <Button variant="ghost" size="sm" loading={cols.isFetching} onClick={() => cols.refetch()} style={{ marginTop: 6, marginLeft: -8 }}>
+              Try again
+            </Button>
+          </div>
+        )}
         {cols.isSuccess && tree.length === 0 && <div style={{ padding: 10, color: "var(--rq-mute)", fontSize: 12.5 }}>{filter ? "Nothing matches." : "No collections yet. Use + to add a request, a collection or an import."}</div>}
       </div>
       <NewCollectionModal open={creating} onClose={() => setCreating(false)} />

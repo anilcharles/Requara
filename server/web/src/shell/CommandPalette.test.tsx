@@ -100,7 +100,7 @@ describe("command palette", () => {
   it("says the search failed instead of that nothing matches", async () => {
     await setup(() => json({ error: "search is down" }, 500));
     type("zzz");
-    expect(await screen.findByText(/Couldn't search requests and APIs.*search is down/)).toBeTruthy();
+    expect(await screen.findByText("Couldn't search requests and APIs. Search is down")).toBeTruthy();
     expect(screen.queryByText(/Nothing matches/)).toBeNull();
   });
 });

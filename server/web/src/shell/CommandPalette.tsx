@@ -117,7 +117,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
           );
         })}
         </div>
-        {search.isError && <Typography.Text type="danger" style={{ display: "block", padding: 16 }}>Couldn't search requests and APIs: {search.error.message}</Typography.Text>}
+        {search.isError && <Typography.Text type="danger" style={{ display: "block", padding: 16 }}>Couldn't search requests and APIs. {search.error.message.charAt(0).toUpperCase() + search.error.message.slice(1)}</Typography.Text>}
       </div>
       <div style={{ display: "flex", gap: 16, padding: "0 16px", height: 36, alignItems: "center", background: token.colorFillQuaternary, borderTop: `1px solid ${token.colorSplit}`, fontSize: 12, color: token.colorTextTertiary }}>
         <span>↑↓ Navigate</span>

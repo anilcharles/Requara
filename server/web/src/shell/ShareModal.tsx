@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Avatar, Button, Input, Modal, Select, Space, Spin, Tag, theme, Typography } from "../ui/kit";
+import { Alert, App, Avatar, Button, Input, Modal, Select, Space, Spin, Tag, theme, Typography } from "../ui/kit";
 import { useState } from "react";
 import { del, get, patch, post, type Member } from "../api";
 import { initials } from "./Header";
@@ -88,7 +88,7 @@ export default function ShareModal({ open, onClose }: { open: boolean; onClose: 
         People with access
       </Typography.Text>
       {members.isLoading && <Spin />}
-      {members.isError && <Typography.Text type="danger">Couldn't load people: {members.error.message}</Typography.Text>}
+      {members.isError && <Alert type="error" showIcon message="Couldn't load the people with access" description={members.error.message} action={<Button size="small" loading={members.isFetching} onClick={() => members.refetch()}>Try again</Button>} />}
       <Space direction="vertical" size={12} style={{ width: "100%" }}>
         {(members.data ?? []).map((m, i) => {
           return (

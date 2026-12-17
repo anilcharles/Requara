@@ -1,6 +1,6 @@
 import { DeleteOutlined } from "../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Empty, Modal, Popconfirm, Table, Typography } from "../ui/kit";
+import { Alert, App, Button, Empty, Modal, Popconfirm, Table, Typography } from "../ui/kit";
 import dayjs from "dayjs";
 import { del, get, personalActive, type Cookie } from "../api";
 import { mono } from "../components/bits";
@@ -21,13 +21,16 @@ export default function CookiesModal({ open, onClose }: { open: boolean; onClose
         Cookies that responses set are kept here and sent with later requests to the same site, like a browser.
         {personalActive() && " In My workspace this needs the local agent: browsers don't let web pages send cookie headers."}
       </Typography.Paragraph>
+      {cookies.isError ? (
+        <Alert type="error" showIcon message="Couldn't load your cookies" description={cookies.error.message} action={<Button size="small" loading={cookies.isFetching} onClick={() => cookies.refetch()}>Try again</Button>} />
+      ) : (
       <Table
         size="small"
         rowKey={(c) => `${c.domain}|${c.path}|${c.name}`}
         loading={cookies.isLoading}
         dataSource={cookies.data ?? []}
         pagination={false}
-        locale={{ emptyText: cookies.isError ? <Typography.Text type="danger">Couldn't load cookies: {cookies.error.message}</Typography.Text> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No cookies yet" /> }}
+        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No cookies yet" /> }}
         columns={[
           { title: "Domain", dataIndex: "domain" },
           { title: "Name", dataIndex: "name", render: (v: string) => <span style={mono}>{v}</span> },
@@ -41,6 +44,7 @@ export default function CookiesModal({ open, onClose }: { open: boolean; onClose
           },
         ]}
       />
+      )}
       {!!cookies.data?.length && (
         <Popconfirm title="Delete all cookies?" onConfirm={() => remove.mutate({})}>
           <Button danger style={{ marginTop: 12 }}>

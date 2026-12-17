@@ -89,8 +89,12 @@ describe("sharing a workspace", () => {
   });
 
   it("says so when the people can't be loaded, instead of showing an empty list", async () => {
-    await setup({ "GET /api/members": json({ error: "database is down" }, 500) });
-    expect(await screen.findByText(/Couldn't load people.*database is down/)).toBeTruthy();
+    let calls = 0;
+    await setup({ "GET /api/members": () => (calls++ ? json(members) : json({ error: "database is down" }, 500)) });
+    expect(await screen.findByText("Couldn't load the people with access")).toBeTruthy();
+    expect(screen.getByText("database is down")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("Sam Lee")).toBeTruthy();
   });
 
   it("says the link was copied only when it was", async () => {
