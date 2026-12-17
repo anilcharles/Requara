@@ -12,6 +12,11 @@ pub(super) struct NewWs {
     busy: bool,
 }
 
+/// The web dialogs' `top: 12vh`, in design pixels.
+fn web_top(window: &Window) -> f32 {
+    f32::from(window.viewport_size().height) * 0.12 / style::zoom()
+}
+
 /// Languages of the Code dialog, as in the web app.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Lang {
@@ -479,8 +484,10 @@ impl RequaraApp {
                 Dialog::Update => (120., self.render_update_dialog(&p, window, cx)),
                 Dialog::Preferences => (90., self.render_preferences(&p, cx)),
                 Dialog::Return => (140., self.render_return(&p, window, cx)),
-                Dialog::NewMock | Dialog::MockSettings(_) => (90., self.render_mock_form(&p, cx)),
-                Dialog::DeleteMock(id) => (70., self.render_mock_delete(&id, &p, cx)),
+                Dialog::NewMock | Dialog::MockSettings(_) => {
+                    (web_top(window), self.render_mock_form(&p, window, cx))
+                }
+                Dialog::DeleteMock(id) => (web_top(window), self.render_mock_delete(&id, &p, cx)),
                 Dialog::NewApi => (90., self.render_new_api(&p, cx)),
                 Dialog::ImportApi => (90., self.render_import_api(&p, cx)),
             }
