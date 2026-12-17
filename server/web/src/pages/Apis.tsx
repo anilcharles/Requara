@@ -1,13 +1,13 @@
 import { InboxOutlined, PlusOutlined, SearchOutlined } from "../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Divider, Form, Input, Layout, Modal, Radio, Segmented, Table, theme, Typography, Upload, type ColumnsType } from "../ui/kit";
+import { Alert, App, Button, Divider, Form, Input, Layout, Modal, Radio, Segmented, Table, theme, titlePage, Typography, Upload, type ColumnsType } from "../ui/kit";
 import { hiddenToFit, useContainerWidth } from "../ui/narrowTable";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, get, post, type ApiSummary, type Collection } from "../api";
 import { importFileError } from "./apiImport";
 import { Dot } from "../components/bits";
-import { compactNumber, timeAgo } from "../lib";
+import { compactNumber, pluralize, timeAgo } from "../lib";
 
 const statusDot: Record<string, string> = { published: "var(--rq-ok)", draft: "var(--rq-text-muted)", deprecated: "var(--rq-warn)" };
 
@@ -20,22 +20,29 @@ const DROP_WIDTHS: Record<string, number> = { requests: 128, p95: 96, owner: 136
 /** Values of the hidden columns, for the name tooltip. */
 function hiddenText(a: ApiSummary, hidden: Set<string>): string[] {
   const out: string[] = [];
-  if (hidden.has("endpoints")) out.push(`${a.endpoints} endpoints`);
-  if (hidden.has("requests") && a.calls24h) out.push(`${compactNumber(a.calls24h)} requests in 24h`);
+  if (hidden.has("endpoints")) out.push(pluralize(a.endpoints, "endpoint"));
+  if (hidden.has("requests") && a.calls24h) out.push(`${compactNumber(a.calls24h)} ${a.calls24h === 1 ? "request" : "requests"} in 24h`);
   if (hidden.has("p95") && a.p95Ms != null) out.push(`p95 ${Math.round(a.p95Ms)} ms`);
   if (hidden.has("errors") && a.errorRate != null && a.calls24h) out.push(`${(a.errorRate * 100).toFixed(2)}% errors`);
   if (hidden.has("owner")) out.push(`owner ${a.owner}`);
   return out;
 }
 
-/** Opens an API: its first request in the Requests view. */
+/** Opens an API: its first request in the Requests view. False when it couldn't (the error is shown). */
 function useOpenApi() {
   const nav = useNavigate();
   const qc = useQueryClient();
-  return async (id: string) => {
-    const cols = await qc.fetchQuery({ queryKey: ["collections"], queryFn: () => get<Collection[]>("/api/collections"), staleTime: 0 });
-    const first = cols.find((c) => c.id === id)?.folders.flatMap((f) => f.requests)[0];
-    nav(first ? `/requests/${first.id}` : "/requests");
+  const { message } = App.useApp();
+  return async (id: string, opts?: { replace?: boolean }) => {
+    try {
+      const cols = await qc.fetchQuery({ queryKey: ["collections"], queryFn: () => get<Collection[]>("/api/collections"), staleTime: 0 });
+      const first = cols.find((c) => c.id === id)?.folders.flatMap((f) => f.requests)[0];
+      nav(first ? `/requests/${first.id}` : "/requests", opts);
+      return true;
+    } catch (e) {
+      message.error((e as Error).message);
+      return false;
+    }
   };
 }
 
@@ -45,10 +52,10 @@ export default function Apis() {
   const boxWidth = useContainerWidth(boxRef);
   const openApi = useOpenApi();
   const [params, setParams] = useSearchParams();
-  // The command palette opens an API with ?open=<id>.
+  // The command palette opens an API with ?open=<id>. The request replaces that entry, so Back leaves it instead of opening the API again.
   useEffect(() => {
     const id = params.get("open");
-    if (id) openApi(id);
+    if (id) openApi(id, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [params]);
   const [filter, setFilter] = useState<string>("all");
@@ -65,6 +72,12 @@ export default function Apis() {
     if (sort === "calls") rows.sort((a, b) => b.calls24h - a.calls24h);
     return rows;
   }, [list.data, q, sort]);
+  // Closing a dialog replaces its entry, so Back doesn't open it again.
+  // A dialog this page opened goes back to the list's own entry; one opened by a link elsewhere replaces its entry. Either way Back neither reopens it nor stays on the page.
+  const location = useLocation();
+  const nav = useNavigate();
+  const openDialog = (name: "new" | "import") => setParams({ [name]: "1" }, { state: { dialog: true } });
+  const closeDialog = () => ((location.state as { dialog?: boolean } | null)?.dialog ? nav(-1) : setParams({}, { replace: true }));
   const counts = list.data?.counts ?? {};
   const total = (list.data?.items ?? []).reduce((n, a) => n + a.endpoints, 0);
   const num = { textAlign: "right" as const, fontVariantNumeric: "tabular-nums" };
@@ -130,7 +143,7 @@ export default function Apis() {
           <Typography.Text type="secondary">—</Typography.Text>
         ),
     },
-    { key: "owner", title: "Owner", width: 136, render: (_, a) => <Typography.Text type="secondary">{a.owner}</Typography.Text> },
+    { key: "owner", title: "Owner", width: 136, ellipsis: true, tooltip: (a) => a.owner, render: (_, a) => <Typography.Text type="secondary">{a.owner}</Typography.Text> },
     { key: "updated", title: "Updated", width: 112, render: (_, a) => <Typography.Text type="secondary">{timeAgo(a.updatedAt)}</Typography.Text> },
   ];
   const columns = all.filter((c) => !hidden.has(c.key ?? ""));
@@ -140,15 +153,15 @@ export default function Apis() {
       {/* Wraps at narrow panes (#653): the title keeps its width, the actions move to the next line. */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12, marginBottom: 20 }}>
         <div style={{ flex: "1 1 auto", minWidth: 0 }}>
-          <Typography.Title level={3} style={{ margin: 0, fontWeight: 600 }}>
+          <Typography.Title level={2} style={{ margin: 0, ...titlePage }}>
             APIs
           </Typography.Title>
-          <Typography.Text type="secondary">{list.data ? `${counts.all ?? 0} APIs and ${total} endpoints${filter !== "all" ? " shown" : ""}` : " "}</Typography.Text>
+          <Typography.Text type="secondary">{list.data ? `${pluralize(filter === "all" ? (counts.all ?? list.data.items.length) : list.data.items.length, "API")} and ${pluralize(total, "endpoint")}${filter !== "all" ? " shown" : ""}` : "\u00a0" /* keeps the line's height while loading or failed, so the header doesn't jump */}</Typography.Text>
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, minWidth: 0 }}>
           <Input prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />} placeholder="Search APIs" allowClear style={{ width: 260, maxWidth: "100%" }} value={q} onChange={(e) => setQ(e.target.value)} />
-          <Button onClick={() => setParams({ import: "1" })}>Import OpenAPI</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => setParams({ new: "1" })}>
+          <Button onClick={() => openDialog("import")}>Import OpenAPI</Button>
+          <Button type="primary" icon={<PlusOutlined />} onClick={() => openDialog("new")}>
             New API
           </Button>
         </div>
@@ -166,7 +179,7 @@ export default function Apis() {
             value,
             label: (
               <span>
-                {label} <span style={{ color: token.colorTextTertiary, fontSize: 12 }}>{counts[value] ?? ""}</span>
+                {label} <span style={{ color: value === filter ? token.colorTextSecondary : token.colorTextTertiary, fontSize: 12 }}>{counts[value] ?? ""}</span>
               </span>
             ),
           }))}
@@ -186,6 +199,20 @@ export default function Apis() {
         </span>
       </div>
       <div ref={boxRef}>
+      {list.error && !list.data ? (
+        // The couldn't-load state of every list page (planner, #977): the kit Alert in place of the table.
+        <Alert
+          type="error"
+          showIcon
+          message="Couldn't load APIs"
+          description={list.error.message}
+          action={
+            <Button size="small" onClick={() => list.refetch()} loading={list.isFetching}>
+              Try again
+            </Button>
+          }
+        />
+      ) : (
       <Table<ApiSummary>
         rowKey="id"
         loading={list.isLoading}
@@ -195,14 +222,16 @@ export default function Apis() {
         locale={{ emptyText: q ? `No APIs match “${q}”` : "No APIs here yet" }}
         columns={columns}
       />
+      )}
       </div>
-      <NewApiModal open={params.get("new") === "1"} onClose={() => setParams({})} />
-      <ImportModal open={params.get("import") === "1"} onClose={() => setParams({})} />
+      {/* Mounted only while open, so each starts empty: no values or error left from last time. */}
+      {params.get("new") === "1" && <NewApiModal onClose={closeDialog} />}
+      {params.get("import") === "1" && <ImportModal onClose={closeDialog} />}
     </Layout.Content>
   );
 }
 
-function NewApiModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+function NewApiModal({ onClose }: { onClose: () => void }) {
   const [form] = Form.useForm();
   const openApi = useOpenApi();
   const qc = useQueryClient();
@@ -214,13 +243,13 @@ function NewApiModal({ open, onClose }: { open: boolean; onClose: () => void }) 
       qc.invalidateQueries({ queryKey: ["apis"] });
       qc.invalidateQueries({ queryKey: ["collections"] });
       message.success("API created");
-      onClose();
-      openApi(id);
+      // The API replaces the dialog's entry, so Back from it doesn't open the dialog again.
+      openApi(id, { replace: true }).then((opened) => opened || onClose());
     },
     onError: (e: Error) => message.error(e.message),
   });
   return (
-    <Modal open={open} title="Create an API" okText="Create API" onCancel={onClose} onOk={() => form.submit()} confirmLoading={create.isPending} width={520} destroyOnHidden>
+    <Modal open title="Create an API" okText="Create API" onCancel={onClose} onOk={() => form.submit()} confirmLoading={create.isPending} width={520} destroyOnHidden>
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ version: "v1.0.0" }} onFinish={(v) => create.mutate(v)} style={{ marginTop: 16 }}>
         <Form.Item name="name" label="Name" rules={[{ required: true, message: "Give it a name" }]}>
           <Input placeholder="Ledger API" autoFocus />
@@ -246,7 +275,7 @@ function NewApiModal({ open, onClose }: { open: boolean; onClose: () => void }) 
   );
 }
 
-function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+function ImportModal({ onClose }: { onClose: () => void }) {
   const openApi = useOpenApi();
   const qc = useQueryClient();
   const { message } = App.useApp();
@@ -268,16 +297,14 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ["apis"] });
       qc.invalidateQueries({ queryKey: ["collections"] });
-      message.success(`Imported ${r.name} with ${r.operations} endpoints`);
-      setFile(null);
-      setUrl("");
-      onClose();
-      openApi(r.id);
+      message.success(`Imported ${r.name} with ${pluralize(r.operations, "endpoint")}`);
+      // The API replaces the dialog's entry, so Back from it doesn't open the dialog again.
+      openApi(r.id, { replace: true }).then((opened) => opened || onClose());
     },
     onError: (e: Error) => setErr(e.message),
   });
   return (
-    <Modal open={open} title="Import OpenAPI" okText="Import" okButtonProps={{ disabled: !file && !url }} onOk={() => (setErr(""), run.mutate())} confirmLoading={run.isPending} onCancel={onClose} width={520} destroyOnHidden>
+    <Modal open title="Import OpenAPI" okText="Import" okButtonProps={{ disabled: !file && !url.trim() }} onOk={() => (setErr(""), run.mutate())} confirmLoading={run.isPending} onCancel={onClose} width={520} destroyOnHidden>
       {err && <Alert type="error" showIcon message={err} style={{ margin: "12px 0" }} />}
       <Upload.Dragger
         accept=".yaml,.yml,.json"
@@ -285,9 +312,10 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
         beforeUpload={(f) => {
           setFile(f);
           setUrl("");
+          setErr("");
           return false;
         }}
-        onRemove={() => setFile(null)}
+        onRemove={() => (setFile(null), setErr(""))}
         fileList={file ? [{ uid: "1", name: file.name, status: "done" }] : []}
         style={{ marginTop: 12 }}
       >
@@ -301,10 +329,11 @@ function ImportModal({ open, onClose }: { open: boolean; onClose: () => void }) 
         or import from a URL
       </Divider>
       <Input
+        aria-label="OpenAPI file URL"
         placeholder="https://example.com/openapi.yaml"
         value={url}
         disabled={!!file}
-        onChange={(e) => setUrl(e.target.value)}
+        onChange={(e) => (setUrl(e.target.value), setErr(""))}
         style={{ fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 13 }}
       />
     </Modal>
