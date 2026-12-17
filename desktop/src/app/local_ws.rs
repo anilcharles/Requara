@@ -544,7 +544,7 @@ impl RequaraApp {
         };
         let (a, b, r, d) = (id.clone(), id.clone(), id.clone(), id.clone());
         vec![
-            item("new-request", "New request")
+            item("new-request", "Add request")
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     this.transfer.menu = None;
