@@ -95,6 +95,19 @@ func TestMCPMasksSecretsInEveryAnswer(t *testing.T) {
 	// A new value with the mask in it, where nothing was read, is refused too.
 	rec = e.call(token, "PATCH", "/api/environments/"+env.ID+"/variables", map[string]any{"set": map[string]string{"a": mcpMask}}, mcp)
 	want(t, rec, http.StatusBadRequest)
+	// The same with the mask written as JSON escapes, as clients that escape
+	// everything but ASCII send it (issue #1031).
+	escaped := strings.Repeat(`\u2022`, 8)
+	rec = e.call(token, "PATCH", "/api/environments/"+env.ID+"/variables", `{"set": {"a": "`+escaped+`"}}`, mcp)
+	want(t, rec, http.StatusBadRequest)
+	read["url"] = "https://other.example.test/?k=" + mcpMask
+	b, _ := json.Marshal(read)
+	rec = e.call(token, "PUT", "/api/requests/"+d.ID, strings.ReplaceAll(string(b), mcpMask, escaped), mcp)
+	want(t, rec, http.StatusBadRequest)
+	e.scan(&url, `SELECT url FROM requests WHERE id=$1`, d.ID)
+	if !strings.Contains(url, secret) {
+		t.Errorf("an escaped mask was stored: url = %q", url)
+	}
 	// Items of a list are matched to the ones they were read from: deleting or
 	// moving a header leaves each secret with its own header.
 	header := func(k, v string) map[string]any { return map[string]any{"key": k, "value": v, "enabled": true} }
