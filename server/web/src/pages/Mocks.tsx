@@ -1,6 +1,6 @@
 import { DeleteOutlined, SettingOutlined } from "../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Card, Empty, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, theme, Typography } from "../ui/kit";
+import { Alert, App, Button, Card, Empty, Form, Input, InputNumber, Modal, Select, Space, Switch, Table, Tag, theme, Typography } from "../ui/kit";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import { del, get, mocksPath, subscribeMockCalls, patch, post, type ApiSummary, type Mock, type MockCall } from "../api";
@@ -17,14 +17,28 @@ export default function Mocks() {
   const [removing, setRemoving] = useState<Mock | null>(null);
 
   // Live log of calls to the mock servers.
-  useEffect(
-    () =>
-      subscribeMockCalls((c) => {
+  useEffect(() => {
+    let dropped = false;
+    return subscribeMockCalls(
+      (c) => {
+        // A refetch can already hold this call.
+        if (qc.getQueryData<MockCall[]>(["mock-calls"])?.some((x) => x.id === c.id)) return;
         qc.setQueryData<MockCall[]>(["mock-calls"], (old) => [c, ...(old ?? [])].slice(0, 50));
-        qc.setQueryData<Mock[]>(["mocks"], (old) => old?.map((m) => (m.name === c.mockName ? { ...m, callsToday: m.callsToday + 1 } : m)));
-      }, setLive),
-    [qc],
-  );
+        // A call names its server, not its id: when two share the name, only the backend knows which one it was.
+        if ((qc.getQueryData<Mock[]>(["mocks"]) ?? []).filter((m) => m.name === c.mockName).length > 1) qc.invalidateQueries({ queryKey: ["mocks"] });
+        else qc.setQueryData<Mock[]>(["mocks"], (old) => old?.map((m) => (m.name === c.mockName ? { ...m, callsToday: m.callsToday + 1 } : m)));
+      },
+      (on) => {
+        setLive(on);
+        // The stream doesn't replay what was missed while it was down.
+        if (on && dropped) {
+          qc.invalidateQueries({ queryKey: ["mock-calls"] });
+          qc.invalidateQueries({ queryKey: ["mocks"] });
+        }
+        dropped = !on;
+      },
+    );
+  }, [qc]);
 
   const toggle = useMutation({
     mutationFn: (m: Mock) => patch(`/api/mocks/${m.id}`, { enabled: !m.enabled }),
@@ -35,12 +49,14 @@ export default function Mocks() {
   return (
     <div style={{ padding: "28px 32px 32px" }}>
       <PageHeader title="Mock servers" subtitle="Serve example responses from your specs. Send Prefer: code=402 to get a specific documented response." extra={<Button type="primary" onClick={() => setEdit("new")}>New mock server</Button>} />
+      {mocks.isError && !mocks.data && <Alert type="error" showIcon message="Couldn't load mock servers." style={{ marginBottom: 20 }} action={<Button size="small" loading={mocks.isFetching} onClick={() => mocks.refetch()}>Retry</Button>} />}
       {mocks.data?.length === 0 && <Empty description="No mock servers yet" />}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", gap: 16, marginBottom: 20 }}>
         {mocks.data?.map((m) => (
           <Card key={m.id} loading={mocks.isLoading}>
             <div style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
-              <div style={{ flex: 1 }}>
+              {/* A long name without spaces breaks, so it never covers the buttons. */}
+              <div style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
                 <Typography.Text strong style={{ fontSize: 16 }}>
                   {m.name}
                 </Typography.Text>
@@ -77,7 +93,9 @@ export default function Mocks() {
         ))}
       </div>
       <Card title="Recent mock calls" extra={live ? <Tag color="success">Live</Tag> : <Tag>Reconnecting</Tag>} styles={{ body: { padding: 0 } }}>
-        <Table
+        {calls.isError && !calls.data ? (
+          <Alert type="error" showIcon message="Couldn't load recent mock calls." style={{ margin: 16 }} action={<Button size="small" loading={calls.isFetching} onClick={() => calls.refetch()}>Retry</Button>} />
+        ) : <Table
           rowKey="id"
           dataSource={calls.data}
           loading={calls.isLoading}
@@ -92,7 +110,7 @@ export default function Mocks() {
             { width: 80, render: (_, c) => <StatusTag status={c.status} /> },
             { width: 196, align: "right", ellipsis: true, tooltip: (c) => c.mockName, onCell: () => ({ style: { paddingRight: 24, minWidth: 120 } }), render: (_, c) => <Typography.Text type="secondary">{c.mockName}</Typography.Text> },
           ]}
-        />
+        />}
       </Card>
       <MockModal mock={edit} onClose={() => setEdit(null)} />
       <DeleteMockDialog mock={removing} onClose={() => setRemoving(null)} />
@@ -100,12 +118,16 @@ export default function Mocks() {
   );
 }
 
-function MockModal({ mock, onClose }: { mock: Mock | "new" | null; onClose: () => void }) {
-  const [form] = Form.useForm();
+export function MockModal({ mock, onClose }: { mock: Mock | "new" | null; onClose: () => void }) {
+  // One form each: a form keeps the rules of fields it no longer shows, so after "New mock server"
+  // a shared one would hold back Save in the settings over the API field, which isn't there.
+  const [newForm] = Form.useForm();
+  const [editForm] = Form.useForm();
   const qc = useQueryClient();
   const { message } = App.useApp();
   const apis = useQuery({ queryKey: ["apis", "all"], queryFn: () => get<{ items: ApiSummary[] }>("/api/apis?status="), enabled: mock === "new" });
   const isNew = mock === "new";
+  const form = isNew ? newForm : editForm;
   useEffect(() => {
     if (mock && mock !== "new") form.setFieldsValue({ name: mock.name, latencyMs: mock.latencyMs, errorRate: mock.errorRate });
     else form.resetFields();
@@ -114,20 +136,31 @@ function MockModal({ mock, onClose }: { mock: Mock | "new" | null; onClose: () =
     mutationFn: (v: { apiId?: string; name: string; latencyMs: number; errorRate: number }) => (isNew ? post("/api/mocks", v) : patch(`/api/mocks/${(mock as Mock).id}`, v)),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["mocks"] });
+      qc.invalidateQueries({ queryKey: ["mock-calls"] }); // they show the server's name
       message.success(isNew ? "Mock server created" : "Saved");
       onClose();
     },
     onError: (e: Error) => message.error(e.message),
   });
+  const submit = (v: { apiId?: string; name?: string; latencyMs: number | null; errorRate: number | null }) => {
+    const name = (v.name ?? "").trim();
+    if (!isNew && !name && v.name) {
+      // Only spaces: empty the field, so its own rule reports it.
+      form.setFieldsValue({ name: "" });
+      return form.submit();
+    }
+    // An emptied number means none; the server would keep the old value for null.
+    save.mutate({ ...v, name, latencyMs: v.latencyMs ?? 0, errorRate: v.errorRate ?? 0 });
+  };
   return (
     <Modal open={!!mock} title={isNew ? "New mock server" : "Mock server settings"} okText={isNew ? "Create" : "Save"} onOk={() => form.submit()} onCancel={onClose} confirmLoading={save.isPending} destroyOnHidden>
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ latencyMs: 0, errorRate: 0 }} onFinish={(v) => save.mutate(v)} style={{ marginTop: 16 }}>
+      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ latencyMs: 0, errorRate: 0 }} onFinish={submit} style={{ marginTop: 16 }}>
         {isNew && (
           <Form.Item name="apiId" label="API" rules={[{ required: true, message: "Pick the API to mock" }]}>
             <Select placeholder="Pick an API" options={apis.data?.items.map((a) => ({ value: a.id, label: `${a.name} ${a.version}` }))} />
           </Form.Item>
         )}
-        <Form.Item name="name" label="Name">
+        <Form.Item name="name" label="Name" rules={isNew ? undefined : [{ required: true, message: "Give it a name" }]}>
           <Input placeholder="Payments sandbox" />
         </Form.Item>
         <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 16 }}>

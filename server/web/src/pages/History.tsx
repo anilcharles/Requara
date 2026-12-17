@@ -1,10 +1,10 @@
 import { SearchOutlined } from "../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Drawer, Input, Select, Space, Spin, Table, theme, Typography } from "../ui/kit";
+import { Alert, App, Button, Drawer, Input, Select, Space, Spin, Table, theme, Typography } from "../ui/kit";
 import dayjs from "dayjs";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { del, get, type HistoryItem, type SendResult } from "../api";
+import { ApiError, del, get, type HistoryItem, type SendResult } from "../api";
 import { Method, mono, PageHeader, StatusTag } from "../components/bits";
 import { useEnvironments } from "../shell/session";
 import ResponsePane from "./requests/ResponsePane";
@@ -19,7 +19,7 @@ function dayLabel(d: string) {
 
 export default function History() {
   const { token } = theme.useToken();
-  const { modal } = App.useApp();
+  const { message, modal } = App.useApp();
   const nav = useNavigate();
   const qc = useQueryClient();
   const envs = useEnvironments();
@@ -33,7 +33,9 @@ export default function History() {
     queryFn: () => get<HistoryItem[]>(`/api/history?q=${encodeURIComponent(q)}&method=${method}&status=${status}&env=${encodeURIComponent(env)}`),
   });
   const detail = useQuery({ queryKey: ["history-item", open], queryFn: () => get<{ requestId: string | null; result: SendResult }>(`/api/history/${open}`), enabled: !!open });
-  const clear = useMutation({ mutationFn: () => del("/api/history"), onSuccess: () => qc.invalidateQueries({ queryKey: ["history"] }) });
+  const clear = useMutation({ mutationFn: () => del("/api/history"), onSuccess: () => qc.invalidateQueries({ queryKey: ["history"] }), onError: (e: Error) => message.error(`Couldn't clear your history. ${e.message}`) });
+  const filtered = !!(q.trim() || method || status || env);
+  const clearFilters = () => (setQ(""), setMethod(""), setStatus(""), setEnv(""));
 
   // Group rows by day, with a header row per day.
   const rows: (HistoryItem & { header?: string })[] = [];
@@ -52,8 +54,9 @@ export default function History() {
         subtitle="Requests you sent from this workspace. Variables marked Secret and auth credentials are redacted before they're stored. Secrets typed straight into headers, the query or the body are not, and neither are short values."
         extra={
           <Button
-            disabled={!list.data?.length}
-            onClick={() => modal.confirm({ title: "Clear your history?", content: "This deletes every request you sent, with stored responses.", okText: "Clear", okButtonProps: { danger: true }, onOk: () => clear.mutateAsync() })}
+            // A filter that matches nothing doesn't mean the history is empty.
+            disabled={!list.data || (!list.data.length && !filtered)}
+            onClick={() => modal.confirm({ title: "Clear your history?", content: "This deletes every request you sent, with stored responses.", okText: "Clear", okButtonProps: { danger: true }, onOk: () => clear.mutateAsync().catch(() => {}) })}
           >
             Clear history
           </Button>
@@ -66,13 +69,22 @@ export default function History() {
         <Select value={status} onChange={setStatus} style={{ width: 140 }} options={[{ value: "", label: "All statuses" }, { value: "2xx", label: "2xx" }, { value: "3xx", label: "3xx" }, { value: "4xx", label: "4xx" }, { value: "5xx", label: "5xx" }, { value: "error", label: "Failed to send" }]} />
         <Select value={env} onChange={setEnv} style={{ width: 160 }} options={[{ value: "", label: "All environments" }, ...(envs.data?.items.filter((e) => !e.isGlobal).map((e) => ({ value: e.name, label: e.name })) ?? [])]} />
       </Space>
-      <Table
+      {list.isError && !list.data ? (
+        <Alert type="error" showIcon message="Couldn't load your history." action={<Button size="small" loading={list.isFetching} onClick={() => list.refetch()}>Retry</Button>} />
+      ) : <Table
         rowKey="id"
         loading={list.isLoading}
         dataSource={rows}
         pagination={false}
         size="md"
-        locale={{ emptyText: "Nothing sent yet. Requests you send show up here." }}
+        locale={{
+          emptyText: filtered ? (
+            <Space size={8}>
+              {q.trim() && !method && !status && !env ? `No requests match “${q.trim()}”.` : "No requests match these filters."}
+              <Button type="text" size="small" onClick={clearFilters}>Clear filters</Button>
+            </Space>
+          ) : "Nothing sent yet. Requests you send show up here.",
+        }}
         onRow={(r) => (r.header ? {} : { onClick: () => setOpen(r.id), style: { cursor: "pointer" } })}
         columns={[
           {
@@ -90,7 +102,7 @@ export default function History() {
           { title: "Duration", width: 90, align: "right", render: (_, r) => <span style={{ fontVariantNumeric: "tabular-nums" }}>{r.durationMs} ms</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
           { title: "Environment", width: 120, align: "right", ellipsis: true, tooltip: (r) => r.envName, render: (_, r) => <Typography.Text type="secondary">{r.envName}</Typography.Text>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
         ]}
-      />
+      />}
       <Drawer
         open={!!open}
         onClose={() => setOpen(null)}
@@ -100,6 +112,9 @@ export default function History() {
         classNames={{ root: "rq-surface" }}
         styles={{ body: { display: "flex", flexDirection: "column" } }}
       >
+        {detail.isError && !detail.data && (detail.error instanceof ApiError && detail.error.status === 404
+          ? <Alert type="error" showIcon message="This request isn't in the history anymore." />
+          : <Alert type="error" showIcon message="Couldn't load this request." action={<Button size="small" loading={detail.isFetching} onClick={() => detail.refetch()}>Retry</Button>} />)}
         {detail.isLoading ? <Spin style={{ margin: 40 }} /> : detail.data && <div style={{ flex: 1, minHeight: 0 }}><ResponsePane result={detail.data.result} sending={false} /></div>}
       </Drawer>
     </div>
