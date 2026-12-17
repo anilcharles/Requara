@@ -3,14 +3,16 @@ import { CODE_FONTS, codeFontChoice } from "../components/codeFonts";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Avatar, Button, Card, Checkbox, Descriptions, Form, Input, InputNumber, Layout, Modal, Segmented, Select, Space, Switch, Table, Tag, theme, Typography } from "../ui/kit";
 import dayjs from "dayjs";
-import { useState, type ReactNode } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
-import { del, get, post, type ApiKey, type Session } from "../api";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { Link, Navigate, useParams } from "react-router-dom";
+import { del, get, post, type ApiKey, type Me, type Session } from "../api";
 import { mono, PageHeader } from "../components/bits";
 import { timeAgo } from "../lib";
 import { initials } from "../shell/Header";
+import { PERSONAL_ID } from "../personal/backend";
 import { useMe, usePrefs } from "../shell/session";
 import { McpCard } from "./settings/McpCard";
+import { SignedOut } from "./settings/SignedOut";
 
 const SECTIONS = [
   { key: "profile", label: "Profile", icon: <UserOutlined /> },
@@ -21,25 +23,29 @@ const SECTIONS = [
 export default function Settings() {
   const { section } = useParams();
   const { token } = theme.useToken();
-  const nav = useNavigate();
   if (!SECTIONS.some((s) => s.key === section)) return <Navigate to="/settings/profile" replace />;
   return (
     <>
       <Layout.Sider width={240} style={{ borderRight: `1px solid ${token.colorSplit}`, padding: "16px 8px" }}>
-        <div onClick={() => nav("/apis")} style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 8px 14px", cursor: "pointer", color: token.colorTextSecondary }}>
+        {/* The padding below the link is a margin, so its focus ring is drawn around the text. */}
+        <Link to="/apis" className="rq-link" style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 8px", marginBottom: 8, borderRadius: 6, textDecoration: "none", color: token.colorTextSecondary }}>
           <LeftOutlined style={{ fontSize: 12 }} /> Back to workspace
-        </div>
+        </Link>
         <div style={{ fontSize: 12, color: token.colorTextTertiary, padding: "4px 12px 6px" }}>Account</div>
-        {SECTIONS.map((s) => (
-          <div
-            key={s.key}
-            onClick={() => nav(`/settings/${s.key}`)}
-            style={{ display: "flex", gap: 10, alignItems: "center", height: 36, padding: "0 12px", borderRadius: 6, cursor: "pointer", background: section === s.key ? token.controlItemBgActive : undefined, color: section === s.key ? token.colorPrimary : undefined, fontWeight: section === s.key ? 500 : 400 }}
-          >
-            {s.icon}
-            {s.label}
-          </div>
-        ))}
+        <nav aria-label="Settings">
+          {SECTIONS.map((s) => (
+            <Link
+              key={s.key}
+              to={`/settings/${s.key}`}
+              className="rq-link"
+              aria-current={section === s.key ? "page" : undefined}
+              style={{ display: "flex", gap: 10, alignItems: "center", height: 36, padding: "0 12px", borderRadius: 6, textDecoration: "none", background: section === s.key ? token.controlItemBgActive : undefined, color: section === s.key ? token.colorPrimary : "inherit", fontWeight: section === s.key ? 500 : 400 }}
+            >
+              {s.icon}
+              {s.label}
+            </Link>
+          ))}
+        </nav>
       </Layout.Sider>
       <Layout.Content style={{ overflow: "auto", padding: "28px 32px 32px" }}>
         <div style={{ maxWidth: section === "keys" ? 1000 : 800 }}>{section === "profile" ? <Profile /> : section === "preferences" ? <Preferences /> : <Keys />}</div>
@@ -48,19 +54,32 @@ export default function Settings() {
   );
 }
 
+/** "Couldn't load …" with a way to ask again, in place of an empty list that would look like "you have none". */
+function LoadError({ what, error, retry, style }: { what: string; error: Error; retry: () => void; style?: CSSProperties }) {
+  return <Alert type="error" showIcon message={`Couldn't load your ${what}`} description={error.message} action={<Button onClick={retry}>Try again</Button>} style={style} />;
+}
+
 function Profile() {
+  const me = useMe();
+  if (!me.data) return null;
+  if (me.data.id === PERSONAL_ID) {
+    return <SignedOut title="Profile" message="You're not signed in" description="Your profile, roles and active sessions come from your organization's server." />;
+  }
+  return <SignedInProfile m={me.data} />;
+}
+
+function SignedInProfile({ m }: { m: Me }) {
   const { token } = theme.useToken();
   const { message, modal } = App.useApp();
   const qc = useQueryClient();
-  const me = useMe();
+  const fail = (e: Error) => message.error(`Couldn't sign out: ${e.message}`);
   const sessions = useQuery({ queryKey: ["sessions"], queryFn: () => get<Session[]>("/api/me/sessions") });
-  const signOut = useMutation({ mutationFn: (id: string) => del(`/api/me/sessions/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ["sessions"] }) });
+  const signOut = useMutation({ mutationFn: (id: string) => del(`/api/me/sessions/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ["sessions"] }), onError: fail });
   const signOutOthers = useMutation({
     mutationFn: () => del<{ signedOut: number }>("/api/me/sessions"),
-    onSuccess: (r) => (message.success(`Signed out ${r?.signedOut ?? 0} other sessions`), qc.invalidateQueries({ queryKey: ["sessions"] })),
+    onSuccess: (r) => (message.success(`Signed out ${r?.signedOut ?? 0} other ${r?.signedOut === 1 ? "session" : "sessions"}`), qc.invalidateQueries({ queryKey: ["sessions"] })),
+    onError: fail,
   });
-  const m = me.data;
-  if (!m) return null;
   return (
     <>
       <PageHeader title="Profile" subtitle={`Your identity comes from ${m.identityProvider}. Change it there and Requara picks up the changes at your next sign-in.`} />
@@ -121,6 +140,7 @@ function Profile() {
           </Descriptions>
         </Card>
         <Card title="Active sessions" styles={{ body: { padding: 0 } }}>
+          {sessions.isError && <LoadError what="sessions" error={sessions.error} retry={() => sessions.refetch()} style={{ margin: "14px 24px 0" }} />}
           {sessions.data?.map((s) => (
             <div key={s.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 24px", borderBottom: `1px solid ${token.colorSplit}` }}>
               <div style={{ flex: 1 }}>
@@ -129,7 +149,7 @@ function Profile() {
                   {s.ip} · started {timeAgo(s.createdAt)} · last active {timeAgo(s.lastSeenAt)}
                 </Typography.Text>
               </div>
-              {s.current ? <Tag color="success">This device</Tag> : <Button type="text" danger onClick={() => signOut.mutate(s.id)}>Sign out</Button>}
+              {s.current ? <Tag color="success">This device</Tag> : <Button type="text" danger aria-label={`Sign out ${s.device}`} onClick={() => signOut.mutate(s.id)}>Sign out</Button>}
             </div>
           ))}
           <div style={{ padding: "12px 24px" }}>
@@ -149,12 +169,13 @@ function Profile() {
   );
 }
 
-function Row({ label, desc, children, last }: { label: string; desc?: string; children: ReactNode; last?: boolean }) {
+/** A setting. Its label has the id `${id}-label`: controls take it with aria-labelledby (a Select with this id does so itself). */
+function Row({ id, label, desc, children, last }: { id: string; label: string; desc?: string; children: ReactNode; last?: boolean }) {
   const { token } = theme.useToken();
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 24, padding: "14px 24px", borderBottom: last ? undefined : `1px solid ${token.colorSplit}` }}>
       <div style={{ flex: 1 }}>
-        <div style={{ fontWeight: 500 }}>{label}</div>
+        <div id={`${id}-label`} style={{ fontWeight: 500 }}>{label}</div>
         {desc && <Typography.Text type="secondary" style={{ fontSize: 13 }}>{desc}</Typography.Text>}
       </div>
       {children}
@@ -162,51 +183,91 @@ function Row({ label, desc, children, last }: { label: string; desc?: string; ch
   );
 }
 
+/** Names a Segmented, which has no label of its own, with its Row's label. */
+const Named = ({ by, children }: { by: string; children: ReactNode }) => (
+  <div role="group" aria-labelledby={`${by}-label`}>
+    {children}
+  </div>
+);
+
+const TIMEOUT = { min: 1000, max: 300000 };
+/** Keeps what is typed, saves it once it is in range, and goes to the nearest allowed value on blur. */
+function DefaultTimeout({ value, onSave }: { value: number; onSave: (ms: number) => void }) {
+  const [typed, setTyped] = useState<number | null | undefined>(); // undefined: not being edited
+  const save = (v: number) => v !== value && onSave(v);
+  return (
+    <InputNumber
+      aria-label="Default timeout"
+      value={typed === undefined ? value : typed}
+      {...TIMEOUT}
+      clamp={false}
+      step={1000}
+      suffix="ms"
+      style={{ width: 160 }}
+      onChange={(v) => {
+        setTyped(v);
+        if (v !== null && Number.isInteger(v) && v >= TIMEOUT.min && v <= TIMEOUT.max) save(v);
+      }}
+      onBlur={() => {
+        if (typed != null) save(Math.min(TIMEOUT.max, Math.max(TIMEOUT.min, Math.round(typed))));
+        setTyped(undefined);
+      }}
+    />
+  );
+}
+
 function Preferences() {
   const { prefs, setPrefs } = usePrefs();
+  const signedOut = useMe().data?.id === PERSONAL_ID;
   const card = { styles: { body: { padding: 0 } } };
   return (
     <>
-      <PageHeader title="Preferences" subtitle="Saved to your account and applied on every device." />
+      <PageHeader title="Preferences" subtitle={signedOut ? "Kept in this browser." : "Saved to your account and applied on every device."} />
       <Space direction="vertical" size={16} style={{ width: "100%" }}>
         <Card title="Appearance" {...card}>
-          <Row label="Theme">
-            <Segmented value={prefs.theme ?? "dark"} onChange={(v) => setPrefs({ theme: v as "light" })} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />
+          <Row id="pref-theme" label="Theme">
+            <Named by="pref-theme">
+              <Segmented value={prefs.theme ?? "dark"} onChange={(v) => setPrefs({ theme: v as "light" })} options={[{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "System" }]} />
+            </Named>
           </Row>
-          <Row label="Density" desc="Compact fits more rows in tables and the sidebar.">
-            <Segmented value={prefs.density ?? "comfortable"} onChange={(v) => setPrefs({ density: v as "compact" })} options={[{ value: "comfortable", label: "Comfortable" }, { value: "compact", label: "Compact" }]} />
+          <Row id="pref-density" label="Density" desc="Compact fits more rows in tables and the sidebar.">
+            <Named by="pref-density">
+              <Segmented value={prefs.density ?? "comfortable"} onChange={(v) => setPrefs({ density: v as "compact" })} options={[{ value: "comfortable", label: "Comfortable" }, { value: "compact", label: "Compact" }]} />
+            </Named>
           </Row>
-          <Row label="Code font" last>
+          <Row id="pref-font" label="Code font" last>
             <Space.Compact>
-              <Select value={codeFontChoice(prefs.codeFont)} style={{ width: 170 }} onChange={(v) => setPrefs({ codeFont: v })} options={CODE_FONTS} />
-              <Select value={prefs.codeFontSize ?? 13} style={{ width: 80 }} onChange={(v) => setPrefs({ codeFontSize: v })} options={[12, 13, 14, 15, 16].map((n) => ({ value: n, label: `${n} px` }))} />
+              <Select id="pref-font" value={codeFontChoice(prefs.codeFont)} style={{ width: 170 }} onChange={(v) => setPrefs({ codeFont: v })} options={CODE_FONTS} />
+              {/* Reads "Code font size, 13 px": the Select looks for its id + "-label". */}
+              <span id="pref-font-size-label" hidden>Code font size</span>
+              <Select id="pref-font-size" value={prefs.codeFontSize ?? 13} style={{ width: 80 }} onChange={(v) => setPrefs({ codeFontSize: v })} options={[12, 13, 14, 15, 16].map((n) => ({ value: n, label: `${n} px` }))} />
             </Space.Compact>
           </Row>
         </Card>
         <Card title="Requests" {...card}>
-          <Row label="Send with ⌘↵" desc="Otherwise ⌘↵ inserts a new line in the body editor.">
-            <Switch checked={prefs.sendWithCmdEnter !== false} onChange={(v) => setPrefs({ sendWithCmdEnter: v })} />
+          <Row id="pref-send" label="Send with ⌘↵" desc="Otherwise ⌘↵ inserts a new line in the body editor.">
+            <Switch aria-labelledby="pref-send-label" checked={prefs.sendWithCmdEnter !== false} onChange={(v) => setPrefs({ sendWithCmdEnter: v })} />
           </Row>
-          <Row label="Save responses to history" desc="Bodies over 64 KB go to object storage.">
-            <Switch checked={prefs.saveResponses !== false} onChange={(v) => setPrefs({ saveResponses: v })} />
+          <Row id="pref-save" label="Save responses to history" desc="Bodies over 64 KB go to object storage.">
+            <Switch aria-labelledby="pref-save-label" checked={prefs.saveResponses !== false} onChange={(v) => setPrefs({ saveResponses: v })} />
           </Row>
-          <Row label="Default timeout" last>
-            <InputNumber value={prefs.defaultTimeoutMs ?? 30000} min={1000} max={300000} step={1000} suffix="ms" style={{ width: 160 }} onChange={(v) => v && setPrefs({ defaultTimeoutMs: v })} />
+          <Row id="pref-timeout" label="Default timeout" last>
+            <DefaultTimeout value={prefs.defaultTimeoutMs ?? 30000} onSave={(v) => setPrefs({ defaultTimeoutMs: v })} />
           </Row>
         </Card>
         <AgentCard card={card} />
         <Card title="Email notifications" {...card}>
-          <Row label="An API in my workspace is published">
-            <Switch checked={prefs.notifyPublished !== false} onChange={(v) => setPrefs({ notifyPublished: v })} />
+          <Row id="pref-published" label="An API in my workspace is published">
+            <Switch aria-labelledby="pref-published-label" checked={prefs.notifyPublished !== false} onChange={(v) => setPrefs({ notifyPublished: v })} />
           </Row>
-          <Row label="A mock server stops">
-            <Switch checked={prefs.notifyMockStopped !== false} onChange={(v) => setPrefs({ notifyMockStopped: v })} />
+          <Row id="pref-mock" label="A mock server stops">
+            <Switch aria-labelledby="pref-mock-label" checked={prefs.notifyMockStopped !== false} onChange={(v) => setPrefs({ notifyMockStopped: v })} />
           </Row>
-          <Row label="Weekly usage digest" last>
-            <Switch checked={!!prefs.weeklyDigest} onChange={(v) => setPrefs({ weeklyDigest: v })} />
+          <Row id="pref-digest" label="Weekly usage digest" last>
+            <Switch aria-labelledby="pref-digest-label" checked={!!prefs.weeklyDigest} onChange={(v) => setPrefs({ weeklyDigest: v })} />
           </Row>
         </Card>
-        <McpCard prefs={prefs} />
+        <McpCard prefs={prefs} signedOut={signedOut} />
       </Space>
     </>
   );
@@ -230,6 +291,7 @@ function AgentCard({ card }: { card: object }) {
   const save = (p: Partial<Agent>) => {
     const next = { ...a, ...p };
     setA(next);
+    if (p.url !== undefined || p.token !== undefined) setStatus(""); // "Connected" was about the old address and token
     localStorage.setItem(AGENT_KEY, JSON.stringify(next));
   };
   const test = async () => {
@@ -254,15 +316,15 @@ function AgentCard({ card }: { card: object }) {
         In My workspace, requests are sent by this browser, so APIs that don't allow other websites (CORS), cookies and some headers don't work. Run <Typography.Text code>requara-agent</Typography.Text> on your
         computer and paste the token it prints: Requara then sends My workspace's requests through it. Team workspaces send from your organization's server and don't need it.
       </Typography.Paragraph>
-      <Row label="Send through the agent">
-        <Switch checked={a.enabled} disabled={!a.token} onChange={(enabled) => save({ enabled })} />
+      <Row id="agent-on" label="Send through the agent">
+        <Switch aria-labelledby="agent-on-label" checked={a.enabled} disabled={!a.token} onChange={(enabled) => save({ enabled })} />
       </Row>
-      <Row label="Agent address">
-        <Input value={a.url} onChange={(e) => save({ url: e.target.value })} style={{ width: 260, fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace" }} />
+      <Row id="agent-url" label="Agent address">
+        <Input aria-labelledby="agent-url-label" value={a.url} onChange={(e) => save({ url: e.target.value })} style={{ width: 260, fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace" }} />
       </Row>
-      <Row label="Pairing token" last>
+      <Row id="agent-token" label="Pairing token" last>
         <Space.Compact>
-          <Input.Password value={a.token} onChange={(e) => save({ token: e.target.value.trim() })} placeholder="ska_…" style={{ width: 260 }} />
+          <Input.Password aria-labelledby="agent-token-label" value={a.token} onChange={(e) => save({ token: e.target.value.trim() })} placeholder="ska_…" style={{ width: 260 }} />
           <Button onClick={test} disabled={!a.token}>
             {status === "ok" ? "Connected" : "Test"}
           </Button>
@@ -284,20 +346,32 @@ export const SCOPES = [
 ];
 
 function Keys() {
+  const me = useMe();
+  if (!me.data) return null;
+  if (me.data.id === PERSONAL_ID) {
+    return <SignedOut title="API keys" subtitle={KEYS_SUBTITLE} message="API keys belong to an organization account" description="Sign in to your organization to create one." />;
+  }
+  return <SignedInKeys />;
+}
+
+const KEYS_SUBTITLE = "Personal keys call the Requara API as you. Use them in CI and scripts.";
+
+function SignedInKeys() {
   const { token } = theme.useToken();
   const { modal, message } = App.useApp();
   const qc = useQueryClient();
   const keys = useQuery({ queryKey: ["keys"], queryFn: () => get<ApiKey[]>("/api/me/keys") });
   const [creating, setCreating] = useState(false);
   const [created, setCreated] = useState<{ key: string; apiKey: ApiKey } | null>(null);
-  const revoke = useMutation({ mutationFn: (id: string) => del(`/api/me/keys/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ["keys"] }) });
+  const revoke = useMutation({ mutationFn: (id: string) => del(`/api/me/keys/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ["keys"] }), onError: (e: Error) => message.error(e.message) });
   const dead = (k: ApiKey) => !!k.revokedAt || (!!k.expiresAt && dayjs(k.expiresAt).isBefore(dayjs()));
 
   return (
     <>
-      <PageHeader title="API keys" subtitle="Personal keys call the Requara API as you. Use them in CI and scripts." extra={<Button type="primary" onClick={() => setCreating(true)}>Create key</Button>} />
+      <PageHeader title="API keys" subtitle={KEYS_SUBTITLE} extra={<Button type="primary" onClick={() => setCreating(true)}>Create key</Button>} />
       <Alert type="info" showIcon message={<span>Keys inherit your roles and groups. Send them as <Typography.Text code>Authorization: Bearer rk_live_…</Typography.Text>. Revoked keys stop working immediately.</span>} style={{ marginBottom: 16 }} />
-      <Table<ApiKey>
+      {keys.isError && <LoadError what="keys" error={keys.error} retry={() => keys.refetch()} style={{ marginBottom: 16 }} />}
+      {(keys.data || !keys.isError) && <Table<ApiKey>
         rowKey="id"
         loading={keys.isLoading}
         dataSource={keys.data}
@@ -321,6 +395,7 @@ function Keys() {
               <Button
                 type="link"
                 danger
+                aria-label={`${dead(k) ? "Delete" : "Revoke"} ${k.name}`}
                 style={{ padding: 0 }}
                 onClick={() =>
                   dead(k)
@@ -339,11 +414,12 @@ function Keys() {
             ),
           },
         ]}
-      />
+      />}
       <CreateKey open={creating} onClose={() => setCreating(false)} onCreated={(c) => (setCreating(false), setCreated(c), qc.invalidateQueries({ queryKey: ["keys"] }))} />
-      <Modal open={!!created} title="Copy your new key" onCancel={() => setCreated(null)} footer={<Button type="primary" onClick={() => setCreated(null)}>Done</Button>}>
+      {/* Only Done closes it: a click outside, Escape or a stray X would lose a key that can't be shown again. */}
+      <Modal open={!!created} title="Copy your new key" closable={false} footer={<Button type="primary" onClick={() => setCreated(null)}>Done</Button>}>
         <Alert type="warning" showIcon message="This is the only time you'll see the full key. Store it in your secrets manager." style={{ margin: "12px 0" }} />
-        <Input readOnly value={created?.key} style={mono} addonAfter={<Typography.Text copyable={{ text: created?.key ?? "" }} />} />
+        <Input readOnly aria-label="New API key" value={created?.key} style={mono} addonAfter={<Typography.Text copyable={{ text: created?.key ?? "" }} />} />
         <Typography.Text type="secondary" style={{ display: "block", marginTop: 12, fontSize: 13 }}>
           {created?.apiKey.name} · {created?.apiKey.scopes.join(", ")} · {created?.apiKey.expiresAt ? `expires ${dayjs(created.apiKey.expiresAt).format("MMM D, YYYY")}` : "never expires"}
         </Typography.Text>

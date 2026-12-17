@@ -12,13 +12,23 @@ export function loadProviders(): Promise<Providers> {
   return cached;
 }
 
+// Every useProviders on the page loads again together: /signin reads it for the org name and for the buttons.
+const reloads = new Set<() => void>();
+const retryProviders = () => reloads.forEach((load) => load());
+
 export function useProviders() {
   const [data, setData] = useState<Providers | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    loadProviders()
-      .then(setData)
-      .catch(() => setError("Couldn't load the sign-in options. Try again in a moment."));
+    const load = () => {
+      setError("");
+      loadProviders()
+        .then(setData)
+        .catch(() => setError("Couldn't load the sign-in options."));
+    };
+    load();
+    reloads.add(load);
+    return () => void reloads.delete(load);
   }, []);
   return { data, error };
 }
@@ -104,13 +114,20 @@ export default function SignInOptions({ redirect, error: initialError = "", auto
   }, [autoFocus, data]);
   const [shown, setShown] = useState(initialError);
   const [going, setGoing] = useState("");
+  // Back from the provider can bring this page back as it was left (the browser's back/forward cache), with every button off.
+  useEffect(() => {
+    const back = (e: PageTransitionEvent) => e.persisted && setGoing("");
+    window.addEventListener("pageshow", back);
+    return () => window.removeEventListener("pageshow", back);
+  }, []);
   const go = (p: Provider) => {
     setGoing(p.id);
     location.assign(`/auth/login?provider=${encodeURIComponent(p.id)}&redirect=${encodeURIComponent(redirect)}`);
   };
   return (
     <>
-      {(shown || error) && <Alert type="error" showIcon message={shown || error} closable onClose={() => setShown("")} style={{ marginBottom: 16 }} />}
+      {shown && <Alert type="error" showIcon message={shown} closable onClose={() => setShown("")} style={{ marginBottom: 16 }} />}
+      {error && <Alert type="error" showIcon message={error} action={<Button size="small" onClick={retryProviders}>Try again</Button>} style={{ marginBottom: 16 }} />}
       {!data && !error && <Skeleton active paragraph={{ rows: 2 }} title={false} />}
       <div ref={list} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {data?.providers.map((p) => (

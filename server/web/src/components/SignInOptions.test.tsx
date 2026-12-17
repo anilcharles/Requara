@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // loadProviders() caches its promise at module level and SignInModal calls it internally,
@@ -34,5 +34,64 @@ describe("SignInModal focus", () => {
     await screen.findByText(/Couldn't load the sign-in options/);
     expect(document.activeElement).not.toBe(closeButton());
     expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+});
+
+describe("SignInOptions", () => {
+  const acme = () => new Response(JSON.stringify({ org: "Acme", providers: [{ id: "a", name: "Acme SSO", type: "oidc" }, { id: "b", name: "GitHub", type: "oauth2", product: "github" }] }));
+  const show = async (props: { redirect: string; error?: string }) => {
+    const { default: SignInOptions } = await import("./SignInOptions");
+    render(<SignInOptions {...props} />);
+  };
+  const button = (name: RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
+
+  it("goes to the chosen provider with the page to come back to, and turns the buttons off meanwhile", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    await show({ redirect: "/requests/1?tab=a&b=c" });
+    resolve(acme());
+    fireEvent.click(await screen.findByRole("button", { name: /GitHub/ }));
+    expect(assign).toHaveBeenCalledWith("/auth/login?provider=b&redirect=%2Frequests%2F1%3Ftab%3Da%26b%3Dc");
+    expect(button(/Acme SSO/).disabled).toBe(true);
+    expect(button(/GitHub/).disabled).toBe(true);
+  });
+
+  it("turns the buttons on again when Back restores the page from the browser's cache", async () => {
+    vi.stubGlobal("location", { ...window.location, assign: vi.fn() });
+    await show({ redirect: "/apis" });
+    resolve(acme());
+    fireEvent.click(await screen.findByRole("button", { name: /GitHub/ }));
+    const back = new Event("pageshow");
+    Object.defineProperty(back, "persisted", { value: true });
+    act(() => void window.dispatchEvent(back));
+    expect(button(/Acme SSO/).disabled).toBe(false);
+    expect(button(/GitHub/).disabled).toBe(false);
+  });
+
+  it("offers to load the options again when that failed", async () => {
+    await show({ redirect: "/apis" });
+    resolve(new Response("", { status: 502 }));
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load the sign-in options");
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    resolve(acme());
+    await screen.findByRole("button", { name: /Continue with Acme SSO/ });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the error the server sent back, until it is closed", async () => {
+    await show({ redirect: "/apis", error: "You're not allowed to join" });
+    resolve(acme());
+    await screen.findByRole("button", { name: /Acme SSO/ });
+    expect(screen.getByRole("alert").textContent).toContain("You're not allowed to join");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says when the server has no sign-in options", async () => {
+    await show({ redirect: "/apis" });
+    resolve(new Response(JSON.stringify({ org: "Acme", providers: [] })));
+    expect(await screen.findByText(/No sign-in options are set up/)).toBeTruthy();
   });
 });

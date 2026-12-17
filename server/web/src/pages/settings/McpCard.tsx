@@ -51,9 +51,10 @@ export function mcpCommand(server: string, key: string) {
   return `claude mcp add requara -- requara-cli mcp --server ${server} --key ${key}`;
 }
 
-export function McpCard({ prefs }: { prefs: Prefs }) {
+export function McpCard({ prefs, signedOut = false }: { prefs: Prefs; signedOut?: boolean }) {
   const qc = useQueryClient();
-  const on = !!prefs.mcpAccess;
+  // MCP clients sign in with an API key, which needs an account.
+  const on = !!prefs.mcpAccess && !signedOut;
   const [wasOn, setWasOn] = useState(false);
   const save = useMutation({
     mutationFn: (mcpAccess: boolean) => patch<Prefs>("/api/me/preferences", { mcpAccess }),
@@ -72,6 +73,7 @@ export function McpCard({ prefs }: { prefs: Prefs }) {
         <div style={{ flex: 1 }}>
           <div style={{ fontWeight: 500 }} id="mcp-label">MCP access</div>
           <div className="rq-mcp-muted">Let Claude Code and other MCP clients read and change your collections, environments and history with an API key.</div>
+          {signedOut && <div className="rq-mcp-muted" style={{ marginTop: 4 }}>Sign in to a Requara server to turn this on.</div>}
           {save.isError && <div className="rq-mcp-err" role="alert">Couldn't save. Check your connection and try again.</div>}
           {!on && wasOn && (
             <div className="rq-mcp-muted" style={{ marginTop: 4 }}>
@@ -80,7 +82,7 @@ export function McpCard({ prefs }: { prefs: Prefs }) {
           )}
         </div>
         {save.isPending && <div className="rq-mcp-spin" role="status" aria-label="Saving" />}
-        <Switch checked={save.isPending ? !!save.variables : on} disabled={save.isPending} onChange={(v) => save.mutate(v)} aria-labelledby="mcp-label" />
+        <Switch checked={save.isPending ? !!save.variables : on} disabled={save.isPending || signedOut} onChange={(v) => save.mutate(v)} aria-labelledby="mcp-label" />
       </div>
       {on && <McpSetup />}
     </Card>
