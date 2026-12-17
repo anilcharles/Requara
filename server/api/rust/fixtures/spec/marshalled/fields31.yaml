@@ -1,0 +1,80 @@
+components:
+    schemas:
+        List:
+            contains:
+                type: string
+            maxContains: 2
+            minContains: 0
+            prefixItems:
+                - type: string
+            type: array
+            unevaluatedItems:
+                type: string
+        Name:
+            contentMediaType: text/plain
+            type: string
+        Pet:
+            $defs:
+                Name:
+                    minLength: 1
+                    type: string
+            $id: https://x.test/pet
+            dependentRequired:
+                a:
+                    - b
+            else: {}
+            examples:
+                - a: 2
+                  z: 1
+            if:
+                properties:
+                    a:
+                        const: 1
+            patternProperties:
+                ^x-:
+                    type: string
+            properties:
+                c:
+                    const: 5
+                "n":
+                    exclusiveMaximum: 10
+                    exclusiveMinimum: 0
+                    type: integer
+                name:
+                    $ref: '#/components/schemas/Name'
+                    deprecated: false
+                    x-sib: 1
+                "no": false
+                "yes": true
+            propertyNames:
+                pattern: ^[a-z]+$
+            then:
+                required:
+                    - b
+            type:
+                - object
+                - "null"
+            unevaluatedProperties: false
+info:
+    license:
+        identifier: MIT
+        name: MIT
+    summary: Short
+    title: Three one
+    version: "1"
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+openapi: 3.1.0
+paths: null
+webhooks:
+    newPet:
+        post:
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/Pet'
+                            description: Described here
+                            minLength: 0
+            responses:
+                "200":
+                    description: ok

@@ -124,7 +124,7 @@ fn auth_or_nil(a: &Auth) -> Option<Y> {
     let m: Vec<(String, Y)> = fields
         .iter()
         .filter(|(_, v)| !v.is_empty())
-        .map(|(k, v)| (k.to_string(), Y::Str(v.to_string())))
+        .map(|(k, v)| (k.to_string(), Y::Raw(v.to_string())))
         .collect();
     Some(Y::Map(m))
 }

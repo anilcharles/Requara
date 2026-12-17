@@ -1036,6 +1036,7 @@ impl World {
             ("GET", r.clone(), Value::Null, 200),
             ("GET", format!("{r}/examples"), Value::Null, 200),
             ("GET", format!("{c}/settings"), Value::Null, 200),
+            ("GET", format!("{c}/export"), Value::Null, 200),
             ("GET", "/api/search?q=acm".into(), Value::Null, 200),
             ("POST", "/api/requests".into(), json!({"name": "new"}), 201),
             (
@@ -1049,6 +1050,12 @@ impl World {
                 "POST",
                 "/api/collections".into(),
                 json!({"name": "new"}),
+                201,
+            ),
+            (
+                "POST",
+                "/api/collections/import".into(),
+                json!({"format": "curl", "data": "curl https://x.test"}),
                 201,
             ),
             ("PATCH", c.clone(), name.clone(), 204),
@@ -1175,15 +1182,16 @@ async fn another_workspaces_member_sees_and_changes_nothing() {
     )
     .await
     .refused(400, "Collection not found");
-    // Mallory's own creations went to Other; nothing of Acme's changed.
-    for table in ["requests", "collections"] {
+    // Mallory's own creations went to Other (two requests: one created, one imported); nothing
+    // of Acme's changed.
+    for (table, made) in [("requests", 2), ("collections", 1)] {
         let n =
             w.e.count(
                 &format!("SELECT count(*) FROM {table} WHERE workspace_id::text = $1"),
                 &[&w.other],
             )
             .await;
-        assert_eq!(n, 1, "{table}");
+        assert_eq!(n, made, "{table}");
         w.e.exec(
             &format!("DELETE FROM {table} WHERE workspace_id::text = $1"),
             &[&w.other],

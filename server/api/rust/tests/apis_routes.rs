@@ -1,0 +1,521 @@
+//! The API catalog and collection import and export (src/routes/{apis,import_export}.rs) against a
+//! real Postgres: Go's apis_test.go, TestCreateAPIDatabaseErrorIs500 (requests_test.go) and a run
+//! through create, edit, publish, discard, docs and download as the web app does it. Lint and
+//! change detection run in the Go sidecar, built here from cmd/spec-tools. Needs
+//! REQUARA_TEST_DATABASE_URL.
+
+mod support;
+
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicUsize, Ordering},
+};
+
+use axum::{
+    Router,
+    body::{Body, Bytes},
+    extract::ConnectInfo,
+    http::{Request, StatusCode},
+};
+use serde_json::{Value, json};
+use support::{Env, setup};
+use tower::ServiceExt;
+
+/// Go's maxImportFile and maxImportBody.
+const MAX_IMPORT_FILE: usize = 10 << 20;
+const MAX_IMPORT_BODY: usize = MAX_IMPORT_FILE + (1 << 20);
+const TOO_LARGE: &str = "Upload a file up to 10 MB";
+
+/// The Go sidecar for lint and changes, built once for this test binary.
+fn spec_tools() -> &'static str {
+    static BIN: OnceLock<String> = OnceLock::new();
+    BIN.get_or_init(|| {
+        let out = format!("{}/spec-tools", env!("CARGO_TARGET_TMPDIR"));
+        let api = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+        let ok = std::process::Command::new("go")
+            .args(["build", "-o", &out, "./cmd/spec-tools"])
+            .current_dir(api)
+            .status()
+            .expect("go build cmd/spec-tools (Go is needed for these tests)");
+        assert!(ok.success(), "go build cmd/spec-tools failed");
+        out
+    })
+}
+
+/// A valid OpenAPI document of exactly n bytes: a small spec padded with one long extension value.
+fn spec_of_size(n: usize) -> Vec<u8> {
+    let head = r#"{"openapi":"3.0.3","info":{"title":"Big API","version":"1.0.0"},"paths":{"/pets":{"get":{"responses":{"200":{"description":"ok"}}}}},"x-pad":""#;
+    let tail = r#""}"#;
+    let pad = n - head.len() - tail.len();
+    format!("{head}{}{tail}", "a".repeat(pad)).into_bytes()
+}
+
+const BOUNDARY: &str = "requara-test-boundary";
+
+/// The opening lines of a multipart form with one file part named field.
+fn form_head(field: &str) -> Vec<u8> {
+    format!(
+        "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"openapi.json\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+    )
+    .into_bytes()
+}
+
+fn form(field: &str, file: &[u8]) -> Vec<u8> {
+    let mut b = form_head(field);
+    b.extend_from_slice(file);
+    b.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+    b
+}
+
+/// Posts a multipart body to the import route; the status and the answer as JSON.
+async fn upload(e: &Env, token: &str, body: Body) -> (StatusCode, Value) {
+    let mut req = Request::builder()
+        .method("POST")
+        .uri("/api/apis/import")
+        .header("authorization", format!("Bearer {token}"))
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={BOUNDARY}"),
+        )
+        .body(body)
+        .unwrap();
+    req.extensions_mut().insert(ConnectInfo(
+        "10.0.0.9:5555".parse::<std::net::SocketAddr>().unwrap(),
+    ));
+    let res = e.router.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+async fn ok(e: &Env, token: &str, method: &str, path: &str, body: Value, status: u16) -> Value {
+    let body = (!body.is_null()).then_some(body);
+    let (st, v) = e.call(token, method, path, body).await;
+    assert_eq!(st.as_u16(), status, "{method} {path}: {v}");
+    v
+}
+
+async fn serve(app: Router) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    format!("http://{addr}")
+}
+
+/// TestImportUploadAtTheLargestSize.
+#[tokio::test]
+async fn an_upload_of_the_largest_size_is_imported() {
+    let Some(e) = setup("import_max").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let (st, out) = upload(
+        &e,
+        &owner,
+        Body::from(form("file", &spec_of_size(MAX_IMPORT_FILE))),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "{out}");
+    assert_eq!(
+        (out["name"].as_str(), out["operations"].as_i64()),
+        (Some("Big API"), Some(1))
+    );
+    let id = out["id"].as_str().unwrap();
+    assert_eq!(e.count("apis WHERE id::text=$1", &[id]).await, 1);
+    e.done().await;
+}
+
+/// TestImportUploadOverTheCap: the server stops reading near the cap.
+#[tokio::test]
+async fn an_upload_over_the_cap_is_refused_without_reading_it_all() {
+    let Some(e) = setup("import_cap").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    const SIZE: usize = 64 << 20;
+    const CHUNK: usize = 64 << 10;
+    let read = Arc::new(AtomicUsize::new(0));
+    let counted = read.clone();
+    let head = form_head("file");
+    let chunks = std::iter::once(Bytes::from(head))
+        .chain((0..SIZE / CHUNK).map(|_| Bytes::from(vec![b'0'; CHUNK])))
+        .map(move |b| {
+            counted.fetch_add(b.len(), Ordering::SeqCst);
+            Ok::<_, std::io::Error>(b)
+        });
+    let body = Body::from_stream(futures::stream::iter(chunks));
+    let (st, out) = upload(&e, &owner, body).await;
+    assert_eq!(st, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(out["error"], TOO_LARGE);
+    let n = read.load(Ordering::SeqCst);
+    assert!(
+        n <= MAX_IMPORT_BODY + (1 << 20),
+        "read {n} bytes of the body"
+    );
+    assert_eq!(e.count("apis", &[]).await, 0);
+    e.done().await;
+}
+
+/// TestImportUploadFileOverTheLimit and TestImportUploadWithoutAFile.
+#[tokio::test]
+async fn a_file_over_the_limit_or_no_file_is_refused() {
+    let Some(e) = setup("import_limit").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let big = form("file", &spec_of_size(MAX_IMPORT_FILE + 1));
+    let (st, out) = upload(&e, &owner, Body::from(big)).await;
+    assert_eq!(
+        (st, out["error"].as_str()),
+        (StatusCode::PAYLOAD_TOO_LARGE, Some(TOO_LARGE))
+    );
+    let other = form("other", &spec_of_size(1024));
+    let (st, out) = upload(&e, &owner, Body::from(other)).await;
+    assert_eq!(
+        (st, out["error"].as_str()),
+        (StatusCode::BAD_REQUEST, Some("Choose a file to import"))
+    );
+    assert_eq!(e.count("apis", &[]).await, 0);
+    e.done().await;
+}
+
+/// TestImportFromURL and TestImportFromURLHidesAddresses (the refused case; the guard's own
+/// refusal is tested with the runner).
+#[tokio::test]
+async fn an_import_from_a_url_reads_it_and_never_names_the_address() {
+    let Some(e) = setup("import_url").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let spec = spec_of_size(1024);
+    let origin = serve(Router::new().fallback(move || {
+        let spec = spec.clone();
+        async move { spec }
+    }))
+    .await;
+    let out = ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/apis/import",
+        json!({"url": origin}),
+        201,
+    )
+    .await;
+    assert_eq!(
+        (out["name"].as_str(), out["operations"].as_i64()),
+        (Some("Big API"), Some(1))
+    );
+
+    let v = ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/apis/import",
+        json!({"url": "ftp://example.test/spec"}),
+        400,
+    )
+    .await;
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap()
+            .starts_with("Couldn't read the spec: "),
+        "{v}"
+    );
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let dead = format!("http://127.0.0.1:{port}/spec.yaml");
+    let v = ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/apis/import",
+        json!({"url": dead}),
+        400,
+    )
+    .await;
+    let msg = v["error"].as_str().unwrap();
+    assert_eq!(msg, "Couldn't read the spec: Connection refused");
+    for leak in ["127.0.0.1", "::1", &port.to_string()] {
+        assert!(!msg.contains(leak), "{msg} names {leak}");
+    }
+    e.done().await;
+}
+
+/// TestCreateAPIDatabaseErrorIs500.
+#[tokio::test]
+async fn a_database_error_while_creating_an_api_is_a_500() {
+    let Some(e) = setup("api_500").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    e.exec(
+        "ALTER TABLE apis ADD CONSTRAINT apis_never CHECK (false) NOT VALID",
+        &[],
+    )
+    .await;
+    let v = ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/apis",
+        json!({"name": "Pets"}),
+        500,
+    )
+    .await;
+    assert_eq!(v["error"], "Something went wrong on our side");
+    let v = ok(&e, &owner, "POST", "/api/apis", json!({"name": " "}), 400).await;
+    assert_eq!(v["error"], "Give the API a name");
+    e.done().await;
+}
+
+/// Create, import, edit an operation, see the changes, publish (a job is queued), edit again, discard,
+/// then docs and the downloaded spec, as the web app does it.
+#[tokio::test]
+async fn an_api_is_designed_published_and_discarded() {
+    let Some(e) = setup("api_flow").await else {
+        return;
+    };
+    // SAFETY: set once, before any sidecar run of this test binary.
+    unsafe { std::env::set_var("REQUARA_SPEC_TOOLS", spec_tools()) };
+    let (_, owner) = e.one_workspace().await;
+    ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/apis",
+        json!({"name": "Blank", "description": "Made empty"}),
+        201,
+    )
+    .await;
+    let pets = r#"{"openapi":"3.0.3","info":{"title":"Pets","version":"0.1.0"},"paths":{"/pets":{"get":{"responses":{"200":{"description":"ok"}}},"post":{"responses":{"201":{"description":"made"}}}}}}"#;
+    let (st, made) = upload(&e, &owner, Body::from(form("file", pets.as_bytes()))).await;
+    assert_eq!(
+        (st, made["operations"].as_i64()),
+        (StatusCode::CREATED, Some(2)),
+        "{made}"
+    );
+    let id = made["id"].as_str().unwrap().to_string();
+    let list = ok(&e, &owner, "GET", "/api/apis", Value::Null, 200).await;
+    assert_eq!(list["items"].as_array().unwrap().len(), 2, "{list}");
+    assert_eq!(list["counts"]["all"], 2, "{list}");
+    let api = format!("/api/apis/{id}");
+    let got = ok(&e, &owner, "GET", &api, Value::Null, 200).await;
+    assert_eq!(got["name"], "Pets", "{got}");
+
+    // An edit of an operation, then its detail.
+    let edit = json!({"key": "GET /pets", "summary": "List pets", "description": ""});
+    let out = ok(&e, &owner, "PUT", &format!("{api}/operation"), edit, 200).await;
+    let key = out["key"].as_str().unwrap_or("GET /pets").to_string();
+    let ops = ok(
+        &e,
+        &owner,
+        "GET",
+        &format!("{api}/operations"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert!(ops.to_string().contains("List pets"), "{ops}");
+    let q = format!("{api}/operation?key={}", key.replace(' ', "%20"));
+    let op = ok(&e, &owner, "GET", &q, Value::Null, 200).await;
+    assert!(op.to_string().contains("List pets"), "{op}");
+    ok(&e, &owner, "GET", &format!("{api}/lint"), Value::Null, 200).await;
+    let changes = ok(
+        &e,
+        &owner,
+        "GET",
+        &format!("{api}/changes"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert!(changes.get("suggestedVersion").is_some(), "{changes}");
+
+    // Publish with notify: a version row and one "published" job; the same version again is
+    // refused, and a publish without notify queues nothing.
+    let published = ok(
+        &e,
+        &owner,
+        "POST",
+        &format!("{api}/publish"),
+        json!({"version": "1.0.0", "notify": true}),
+        200,
+    )
+    .await;
+    assert!(
+        published["version"].as_str().unwrap().contains("1.0.0"),
+        "{published}"
+    );
+    assert_eq!(
+        e.count("api_versions WHERE api_id::text=$1", &[&id]).await,
+        1
+    );
+    assert_eq!(
+        e.count("river_job WHERE kind = 'api_published'", &[]).await,
+        1
+    );
+    ok(
+        &e,
+        &owner,
+        "POST",
+        &format!("{api}/publish"),
+        json!({"version": "1.0.0"}),
+        409,
+    )
+    .await;
+    ok(
+        &e,
+        &owner,
+        "POST",
+        &format!("{api}/publish"),
+        json!({"version": "1.1.0"}),
+        200,
+    )
+    .await;
+    assert_eq!(
+        e.count("river_job WHERE kind = 'api_published'", &[]).await,
+        1
+    );
+
+    // An edit after publishing, then discard goes back to the published document.
+    let edit = json!({"key": "POST /pets", "summary": "Add a pet", "description": ""});
+    ok(&e, &owner, "PUT", &format!("{api}/operation"), edit, 200).await;
+    let ops = ok(
+        &e,
+        &owner,
+        "GET",
+        &format!("{api}/operations"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert!(ops.to_string().contains("Add a pet"), "{ops}");
+    ok(
+        &e,
+        &owner,
+        "POST",
+        &format!("{api}/discard"),
+        Value::Null,
+        204,
+    )
+    .await;
+    let ops = ok(
+        &e,
+        &owner,
+        "GET",
+        &format!("{api}/operations"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert!(!ops.to_string().contains("Add a pet"), "{ops}");
+
+    let (st, docs) = e
+        .raw(&owner, "GET", &format!("{api}/docs"), None, &[])
+        .await;
+    assert_eq!(st, StatusCode::OK, "{docs}");
+    let (st, yaml) = e
+        .raw(&owner, "GET", &format!("{api}/spec?format=yaml"), None, &[])
+        .await;
+    assert_eq!(st, StatusCode::OK, "{yaml}");
+    assert!(yaml.contains("List pets"), "{yaml}");
+
+    // Discard with nothing published is Go's 400.
+    let other = ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/apis",
+        json!({"name": "Fresh"}),
+        201,
+    )
+    .await;
+    let path = format!("/api/apis/{}/discard", other["id"].as_str().unwrap());
+    let v = ok(&e, &owner, "POST", &path, Value::Null, 400).await;
+    assert_eq!(
+        v["error"],
+        "Nothing published yet, so there's nothing to go back to"
+    );
+    e.done().await;
+}
+
+/// POST /api/collections/import (cURL and a Postman collection) and the export back.
+#[tokio::test]
+async fn a_collection_is_imported_and_exported() {
+    let Some(e) = setup("coll_import").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let made = ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/collections/import",
+        json!({"format": "curl", "data": "curl -X POST https://x.test/orders -H 'X-Key: k' -d '{\"a\":1}'"}),
+        201,
+    )
+    .await;
+    // A cURL command becomes one scratch request (Go answers its name and id).
+    assert_eq!(made["name"], "POST /orders", "{made}");
+    assert!(made["requestId"].is_string(), "{made}");
+    assert_eq!(
+        e.count(
+            "requests WHERE method = 'POST' AND url = 'https://x.test/orders'",
+            &[]
+        )
+        .await,
+        1
+    );
+
+    let postman = json!({
+        "info": {"name": "Shop", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+        "variable": [{"key": "base", "value": "https://shop.test"}],
+        "item": [{"name": "List orders", "request": {"method": "GET", "url": "{{base}}/orders"}}]
+    });
+    let made = ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/collections/import",
+        json!({"data": postman.to_string()}),
+        201,
+    )
+    .await;
+    let id = made["id"].as_str().unwrap();
+    let (st, exported) = e
+        .raw(
+            &owner,
+            "GET",
+            &format!("/api/collections/{id}/export"),
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{exported}");
+    let back: Value = serde_json::from_str(&exported).unwrap();
+    assert_eq!(back["info"]["name"], "Shop", "{back}");
+    assert!(
+        exported.contains("List orders") && exported.contains("{{base}}/orders"),
+        "{exported}"
+    );
+    let v = ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/collections/import",
+        json!({"data": "not json"}),
+        400,
+    )
+    .await;
+    assert!(v["error"].is_string(), "{v}");
+    e.done().await;
+}

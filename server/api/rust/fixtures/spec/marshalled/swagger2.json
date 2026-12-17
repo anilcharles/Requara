@@ -1,0 +1,1 @@
+{"components":{},"info":{"title":"Old","version":"1.0"},"openapi":"3.0.3","paths":{"/pets":{"get":{"responses":{"200":{"description":"ok"}},"summary":"List pets"}}},"servers":[{"url":"https://api.example.com/v1"}]}

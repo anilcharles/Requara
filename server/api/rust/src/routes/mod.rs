@@ -18,6 +18,7 @@ use crate::http::{errors::http_error, identify, workspace};
 
 pub mod account;
 pub mod admin;
+pub mod apis;
 pub mod audit;
 pub mod call;
 pub mod collections;
@@ -27,6 +28,8 @@ pub mod email;
 pub mod environments;
 pub mod gofields;
 pub mod history;
+pub mod import_export;
+pub mod import_file;
 pub mod keys;
 pub mod login;
 pub mod mocks;
@@ -267,6 +270,8 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
             (state.clone(), me.clone()),
             crate::http::mcp::audit_layer,
         ))
+        .merge(apis::routes())
+        .merge(import_export::routes())
         .with_state(state);
     let _ = me.set(routes.clone());
     router.merge(routes)

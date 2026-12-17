@@ -1,0 +1,125 @@
+openapi: 3.0.3
+x-root: {b: 1.0, a: [1, 2.50, 1e3], n: null}
+info:
+  title: Every field
+  description: ""
+  termsOfService: https://x.test/tos
+  contact: {name: A, url: "", email: a@x.test, x-c: 1}
+  license: {name: MIT, url: ""}
+  version: "1.0"
+servers:
+  - url: https://{region}.x.test/
+    description: ""
+    variables:
+      region: {default: eu, enum: [eu, us], description: ""}
+  - url: /v1
+    variables: {}
+tags:
+  - {name: Pets, description: "", externalDocs: {url: https://x.test, description: ""}}
+  - {name: Empty}
+externalDocs: {url: https://docs.x.test}
+security: []
+paths:
+  x-path-ext: {z: 1, a: 2}
+  /pets:
+    summary: ""
+    description: The pets
+    servers: []
+    parameters:
+      - $ref: '#/components/parameters/Limit'
+      - {name: q, in: query, required: false, deprecated: false, allowEmptyValue: true, explode: false, style: form, schema: {type: string}, example: null}
+    get:
+      tags: []
+      summary: ""
+      description: ""
+      operationId: listPets
+      deprecated: false
+      security: []
+      servers: []
+      parameters: []
+      callbacks: {}
+      responses:
+        x-resp: 1
+        "200":
+          description: ""
+          headers:
+            X-Rate: {schema: {type: integer}, description: "", required: false}
+            X-Ref: {$ref: '#/components/headers/Trace'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Pet'}
+              examples:
+                one: {summary: "", value: {b: 1.0, a: null}}
+                ref: {$ref: '#/components/examples/Cat'}
+            text/plain: {}
+          links:
+            self: {operationId: listPets, parameters: {id: $response.body#/id}, description: ""}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      deprecated: true
+      security: [{key: []}, {}]
+      externalDocs: {url: https://x.test/post}
+      requestBody:
+        required: false
+        description: ""
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: {type: string, format: binary}
+            encoding:
+              file: {contentType: image/png, explode: false, allowReserved: false, style: ""}
+      callbacks:
+        onEvent:
+          '{$request.body#/url}':
+            post:
+              requestBody: {content: {}}
+              responses: {"200": {description: ok}}
+      responses: {"201": {description: Created}}
+  /empty: {}
+components:
+  x-comp: true
+  schemas:
+    Pet:
+      type: object
+      title: ""
+      required: [id]
+      properties:
+        id: {type: integer, format: int64, minimum: 0, maximum: 10.5, exclusiveMinimum: true, exclusiveMaximum: false, multipleOf: 2}
+        name: {type: string, minLength: 0, maxLength: 0, pattern: "", nullable: false, default: "", example: ""}
+        kind: {type: string, enum: [a, b], default: a, readOnly: true, writeOnly: false, deprecated: false}
+        list: {type: array, items: {type: string}, minItems: 0, maxItems: 5, uniqueItems: false}
+        map: {type: object, additionalProperties: {type: string}, minProperties: 1, maxProperties: 9}
+        any: {}
+        closed: {type: object, additionalProperties: false, properties: {}, required: []}
+        open: {type: object, additionalProperties: {}}
+        nested: {allOf: [{$ref: '#/components/schemas/Cat'}], oneOf: [], not: {type: string}}
+        tag: {type: string, xml: {name: t, attribute: true, wrapped: false, prefix: ""}, externalDocs: {url: https://x.test}}
+        obj: {type: object, example: {z: 1, b: {d: 2.0, c: []}}, x-order: [b, a]}
+    Cat:
+      anyOf: [{$ref: '#/components/schemas/Dog'}, {type: string, enum: []}]
+      discriminator: {propertyName: kind, mapping: {dog: '#/components/schemas/Dog'}}
+    Dog: {type: object, x-nullable: true}
+  parameters:
+    Limit: {name: limit, in: query, required: true, schema: {type: integer, default: 0, example: 10}}
+    Body: {name: filter, in: query, content: {application/json: {schema: {type: object}}}}
+  headers:
+    Trace: {schema: {type: string}, deprecated: true}
+  requestBodies:
+    Pet: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Pet'}, example: {id: 1}}}}
+  responses:
+    Error: {description: Error, headers: {}, content: {}, links: {}}
+  examples:
+    Cat: {summary: A cat, description: "", externalValue: https://x.test/cat.json}
+  links: {}
+  callbacks: {}
+  securitySchemes:
+    key: {type: apiKey, name: X-Key, in: header, description: ""}
+    bearer: {type: http, scheme: bearer, bearerFormat: JWT}
+    oidc: {type: openIdConnect, openIdConnectUrl: https://x.test/oidc}
+    oauth:
+      type: oauth2
+      flows:
+        clientCredentials: {tokenUrl: https://x.test/token, refreshUrl: "", scopes: {}}
+        authorizationCode: {authorizationUrl: https://x.test/auth, tokenUrl: https://x.test/token, scopes: {read: Read, admin: ""}}

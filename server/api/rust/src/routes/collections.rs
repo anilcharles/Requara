@@ -276,7 +276,7 @@ struct NameIn {
     name: String,
 }
 
-async fn rename_collection(mut c: Call) -> Response {
+pub(super) async fn rename_collection(mut c: Call) -> Response {
     if let Err(r) = c.require_edit() {
         return r;
     }
@@ -310,7 +310,7 @@ async fn rename_collection(mut c: Call) -> Response {
     }
 }
 
-async fn delete_collection(c: Call) -> Response {
+pub(super) async fn delete_collection(c: Call) -> Response {
     if let Err(r) = c.require_edit() {
         return r;
     }

@@ -94,7 +94,8 @@ pub fn float(f: f64) -> String {
     let abs = f.abs();
     if (1e-6..1e21).contains(&abs) {
         if f.fract() == 0.0 {
-            return format!("{f:.0}");
+            // The shortest digits that read back as f, then zeros, as strconv writes them.
+            return format!("{f}");
         }
         return format!("{f}");
     }
