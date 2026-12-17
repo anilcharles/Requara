@@ -27,7 +27,8 @@
 }
 .rq-btn svg { width: 15px; height: 15px; stroke-width: 1.7; }
 .rq-btn:focus-visible, .rq-tab:focus-visible, .rq-row:focus-visible,
-.rq-clear:focus-visible, .rq-copy:focus-visible, .rq-link:focus-visible {
+.rq-clear:focus-visible, .rq-copy:focus-visible, .rq-link:focus-visible,
+.rq-check:focus-visible, .rq-dropzone:focus-visible, .rq-tip:focus-visible {
   outline: 2px solid var(--rq-focus);
   outline-offset: 2px;
 }
@@ -88,8 +89,8 @@
 :is(.rq-canvas, .rq-surface) .rq-tab:hover { background: var(--rq-hover); }
 /* Selected pill: fill, weight 600 and a 1 px --rq-control-line ring, both themes; never colour alone (O4, #498).
    The ring is inset, so the 2 px focus outline outside the pill stays distinct. */
-.rq-tab[aria-selected="true"] { background: var(--rq-sel-chrome); color: var(--rq-text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--rq-control-line); }
-:is(.rq-canvas, .rq-surface) .rq-tab[aria-selected="true"] { background: var(--rq-sel-surf); }
+.rq-tab:is([aria-selected="true"], [aria-checked="true"]) { background: var(--rq-sel-chrome); color: var(--rq-text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--rq-control-line); }
+:is(.rq-canvas, .rq-surface) .rq-tab:is([aria-selected="true"], [aria-checked="true"]) { background: var(--rq-sel-surf); }
 .rq-tabs--sm .rq-tab { height: 28px; padding: 0 10px; }
 .rq-count { font-size: 11px; color: var(--rq-mute); }
 .rq-count--ok { color: var(--rq-ok); }
@@ -202,13 +203,20 @@
   user-select: none;
 }
 .rq-menu-item svg { width: 14px; height: 14px; color: var(--rq-mute); stroke-width: 1.7; }
-.rq-menu-item[data-highlighted] { background: var(--rq-hover); }
+/* design/system.md, menu states. --rq-hover is 1.02:1 on the dark popover, so the current item could not be seen. */
+.rq-menu-item[data-highlighted] { background: var(--rq-select); }
+/* Keyboard only (planner, #974): a 2 px --rq-focus bar on the left edge makes the current item 3:1. Pointer hover stays fill only (data-input: trackInputModality in index.tsx). */
+:root[data-input="keyboard"] .rq-menu-item[data-highlighted] { box-shadow: inset 2px 0 0 var(--rq-focus); }
 .rq-menu-item[data-disabled] { opacity: 0.45; cursor: default; }
 .rq-menu-item--danger { color: var(--rq-err); }
 .rq-menu-item .rq-menu-end { margin-left: auto; color: var(--rq-mute); font-size: 12px; }
+.rq-menu-item[data-highlighted] .rq-menu-end { color: var(--rq-dim); }
 .rq-menu-sep { height: 1px; margin: 4px 2px; background: var(--rq-line); }
 .rq-menu-label { padding: 6px 8px 3px; font-size: 12px; color: var(--rq-mute); }
+/* Long text wraps at the toasts' 480 px, or at the room Radix reports in a narrow window. */
 .rq-tooltip {
+  max-width: min(480px, var(--radix-tooltip-content-available-width));
+  overflow-wrap: anywhere;
   padding: 5px 8px;
   border-radius: 6px;
   background: var(--rq-popover);
@@ -272,8 +280,9 @@
 .rq-row[aria-current="page"], .rq-row[aria-selected="true"] { background: var(--rq-raise); color: var(--rq-text); }
 .rq-row[aria-current="page"] > svg:first-child { color: var(--rq-accent-text); }
 .rq-row .rq-row-end { margin-left: auto; display: flex; align-items: center; gap: 2px; }
-.rq-row .rq-reveal { visibility: hidden; }
-.rq-row:hover .rq-reveal, .rq-reveal[data-state="open"] { visibility: visible; }
+/* Hidden with opacity, not visibility, so Tab reaches the actions (accessibility.md A-02). */
+.rq-row .rq-reveal { opacity: 0; }
+.rq-row:hover .rq-reveal, .rq-row:focus-within .rq-reveal, .rq-row .rq-reveal[data-state="open"] { opacity: 1; }
 .rq-section {
   display: flex;
   align-items: center;
@@ -360,6 +369,7 @@ a { color: var(--rq-var); }
   width: 100%; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--rq-control-line); background: var(--rq-raise);
   color: var(--rq-text); font: inherit; line-height: 1.5; outline: none; resize: vertical;
 }
+.rq-textarea::placeholder { color: var(--rq-text-muted); }
 .rq-textarea:focus { border-color: var(--rq-text); }
 .rq-textarea--bare { border-color: transparent; background: transparent; padding: 0; }
 .rq-compact { align-items: stretch; }
@@ -391,7 +401,7 @@ a { color: var(--rq-var); }
 
 /* segmented / radio buttons */
 .rq-segmented { padding: 2px; border-radius: 8px; background: var(--rq-raise); border: 1px solid var(--rq-line); }
-.rq-segmented .rq-tab[aria-selected="true"] { background: var(--rq-hover); box-shadow: 0 0 0 1px var(--rq-line2); }
+.rq-segmented .rq-tab:is([aria-selected="true"], [aria-checked="true"]) { background: var(--rq-hover); box-shadow: 0 0 0 1px var(--rq-line2); }
 .rq-segmented .rq-tabs { min-height: 0; }
 
 /* checkbox line, switch */
@@ -454,6 +464,9 @@ a { color: var(--rq-var); }
 @keyframes rq-slide { from { transform: translateX(24px); opacity: 0; } }
 /* A drawer that holds a canvas surface (History) is one colour, header included, in both themes. */
 .rq-drawer.rq-surface { background: var(--rq-canvas); }
+
+/* A Form.Item's info icon: a button, so its tooltip opens on keyboard focus too. */
+.rq-tip { display: inline-flex; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--rq-mute); cursor: default; }
 
 /* toasts */
 .rq-toasts { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 1300; pointer-events: none; }
@@ -621,6 +634,8 @@ aside .rq-row { font-size: 13.5px; }
 :is(.rq-canvas, .rq-surface) .rq-tabs .rq-tab { height: 26px; padding: 0 10px; font-size: 13px; gap: 3px; }
 :is(.rq-canvas, .rq-surface) .rq-tabs .rq-tab[aria-selected="true"] { font-weight: 700; }
 :is(.rq-canvas, .rq-surface) .rq-count { font-size: 11.5px; color: var(--rq-text-muted); }
+/* On the selected pill the muted count is 4.22:1 in dark; --rq-dim passes AA in both themes. */
+:is(.rq-canvas, .rq-surface) .rq-tab[aria-selected="true"] .rq-count { color: var(--rq-dim); }
 .rq-resp-head .rq-tab { padding: 0 10px; }
 /* The response tabs sit on the same line as the request tabs (top of the row, not centred
    on the 28px meta), and the JSON starts 20px below the row, as in the design picture. */

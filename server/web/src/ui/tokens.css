@@ -34,6 +34,7 @@
   --rq-accent-press: #3580e6;
   --rq-on-accent: #ffffff;
   --rq-accent-text: #8db8ff;
+  --rq-primary-text: #3d8bff; /* the kit's colorPrimary: accent-coloured names and icons */
   --rq-focus: #3d8bff;
   /* status */
   --rq-ok: #4ade80;
@@ -96,6 +97,7 @@
   --rq-accent-press: #3580e6;
   --rq-on-accent: #ffffff;
   --rq-accent-text: #1d4ed8;
+  --rq-primary-text: #1d4ed8; /* --rq-accent is never light text (decision.md 3.3) */
   --rq-focus: #1d4ed8;
   --rq-ok: #15803d;
   --rq-ok-text: #166534; /* text on an OK tint: 5.97:1 on the 13% tint, AA (#620, color.md) */
@@ -106,10 +108,11 @@
   --rq-err-soft: rgba(185, 28, 28, 0.08);
   --rq-ok-soft: rgba(22, 101, 52, 0.12);
   --rq-danger-fill: #b91c1c;
-  --rq-m-get: #15803d;
-  --rq-m-post: #b45309;
-  --rq-m-patch: #0e7490;
-  --rq-m-delete: #dc2626;
+  /* decision.md 3.5 (C7): AA on the frame too, where the tree and the request tabs sit */
+  --rq-m-get: #166534;
+  --rq-m-post: #9a3412;
+  --rq-m-patch: #155e75;
+  --rq-m-delete: #b91c1c;
   --rq-syn-key: #1d5fd6;
   --rq-syn-string: #15803d;
   --rq-syn-number: #b45309;

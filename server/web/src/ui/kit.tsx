@@ -48,7 +48,7 @@ const TOKEN = {
   colorFillQuaternary: "var(--rq-raise)",
   colorFillTertiary: "var(--rq-hover)",
   colorFillSecondary: "var(--rq-hover)",
-  colorPrimary: "var(--rq-accent)",
+  colorPrimary: "var(--rq-primary-text)",
   colorPrimaryBg: "var(--rq-accent-soft)",
   colorPrimaryText: "var(--rq-var)",
   colorError: "var(--rq-err)",
@@ -516,24 +516,48 @@ export function Segmented({ value, onChange, options, disabled, size, block, sty
   const items = (options as any[]).map((o) => (typeof o === "object" ? { key: String(o.value), label: o.label ?? String(o.value), raw: o.value } : { key: String(o), label: o, raw: o }));
   return (
     <div className="rq-segmented" style={{ display: block ? "flex" : "inline-flex", opacity: disabled ? 0.5 : 1, pointerEvents: disabled ? "none" : undefined, ...style }}>
-      <KitTabs size={size === "large" ? undefined : "sm"} label="Options" value={String(value)} onChange={(k) => onChange?.(items.find((i) => i.key === k)!.raw)} items={items.map(({ key, label }) => ({ key, label }))} />
+      <KitTabs disabled={disabled} size={size === "large" ? undefined : "sm"} label="Options" value={String(value)} onChange={(k) => onChange?.(items.find((i) => i.key === k)!.raw)} items={items.map(({ key, label }) => ({ key, label }))} />
     </div>
   );
 }
 
-const RadioCtx = createContext<{ value: any; onChange: (v: any) => void } | null>(null);
+const RadioCtx = createContext<{ value: any; stop: any; onChange: (v: any) => void } | null>(null);
+// The one radio Tab lands on: the checked one, or the first when the value matches none (a stale value, say).
+const radioStop = (value: any, children: ReactNode) => {
+  const values = Children.toArray(children).flatMap((c) => (isValidElement(c) ? [(c.props as any).value] : []));
+  return values.includes(value) ? value : values[0];
+};
 export const Radio = {
-  Group: ({ value, onChange, children, style }: { value?: any; onChange?: (e: { target: { value: any } }) => void; children?: ReactNode; style?: CSSProperties; optionType?: string; buttonStyle?: string }) => (
-    <RadioCtx.Provider value={{ value, onChange: (v) => onChange?.({ target: { value: v } }) }}>
-      <div className="rq-segmented" style={{ display: "inline-flex", gap: 2, ...style }}>
+  // id comes from Form.Item, whose label names the group. The arrow keys move the choice, as in any radio group.
+  Group: ({ id, value, onChange, children, style }: { id?: string; value?: any; onChange?: (e: { target: { value: any } }) => void; children?: ReactNode; style?: CSSProperties; optionType?: string; buttonStyle?: string }) => (
+    <RadioCtx.Provider value={{ value, stop: radioStop(value, children), onChange: (v) => onChange?.({ target: { value: v } }) }}>
+      <div
+        id={id}
+        role="radiogroup"
+        aria-labelledby={id ? `${id}-label` : undefined}
+        className="rq-segmented"
+        style={{ display: "inline-flex", gap: 2, ...style }}
+        onKeyDown={(e) => {
+          const step = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+          if (!step) return;
+          const radios = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+          const at = radios.indexOf(document.activeElement as HTMLButtonElement);
+          if (at < 0) return;
+          e.preventDefault();
+          const next = radios[(at + step + radios.length) % radios.length];
+          next.focus();
+          next.click();
+        }}
+      >
         {children}
       </div>
     </RadioCtx.Provider>
   ),
   Button: function RadioButton({ value, children, style }: { [k: string]: any }) {
     const ctx = useContext(RadioCtx);
+    const on = ctx?.value === value;
     return (
-      <button type="button" role="radio" aria-checked={ctx?.value === value} className="rq-tab" aria-selected={ctx?.value === value} style={{ height: 24, fontSize: 12, ...style }} onClick={() => ctx?.onChange(value)}>
+      <button type="button" role="radio" aria-checked={on} tabIndex={!ctx || ctx.stop === value ? 0 : -1} className="rq-tab" style={{ height: 24, fontSize: 12, ...style }} onClick={() => ctx?.onChange(value)}>
         {children}
       </button>
     );
@@ -541,12 +565,12 @@ export const Radio = {
 };
 
 const CheckGroupCtx = createContext<{ value: any[]; toggle: (v: any) => void } | null>(null);
-function CheckboxBase({ checked, onChange, disabled, value, children, style }: { checked?: boolean; onChange?: (e: { target: { checked: boolean } }) => void; disabled?: boolean; value?: any; children?: ReactNode; style?: CSSProperties }) {
+function CheckboxBase({ checked, onChange, disabled, value, children, style, "aria-label": ariaLabel }: { "aria-label"?: string; checked?: boolean; onChange?: (e: { target: { checked: boolean } }) => void; disabled?: boolean; value?: any; children?: ReactNode; style?: CSSProperties }) {
   const group = useContext(CheckGroupCtx);
   const on = group ? group.value.includes(value) : !!checked;
   return (
     <label className="rq-checkline" style={{ opacity: disabled ? 0.5 : 1, ...style }}>
-      <input type="checkbox" className="rq-check" checked={on} disabled={disabled} onChange={(e) => (group ? group.toggle(value) : onChange?.({ target: { checked: e.target.checked } }))} />
+      <input type="checkbox" className="rq-check" aria-label={ariaLabel} checked={on} disabled={disabled} onChange={(e) => (group ? group.toggle(value) : onChange?.({ target: { checked: e.target.checked } }))} />
       {children && <span>{children}</span>}
     </label>
   );
@@ -793,16 +817,38 @@ export function Tabs({ items = [], activeKey, defaultActiveKey, onChange, size, 
 
 // ===== Overlays: Modal, Drawer, Popconfirm =====
 
-export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText = "Cancel", okButtonProps, cancelButtonProps, confirmLoading, width = 520, footer, children, afterOpenChange, styles, closable = true, style, onOpenAutoFocus }: { onOpenAutoFocus?: (e: Event) => void; open?: boolean; title?: ReactNode; onCancel?: () => void; onOk?: () => unknown; okText?: ReactNode; cancelText?: ReactNode; okButtonProps?: { disabled?: boolean; danger?: boolean; loading?: boolean }; confirmLoading?: boolean; width?: number | string; footer?: ReactNode; children?: ReactNode; afterOpenChange?: (open: boolean) => void; styles?: { body?: CSSProperties; content?: CSSProperties }; closable?: boolean; style?: CSSProperties; destroyOnHidden?: boolean; centered?: boolean; maskClosable?: boolean; cancelButtonProps?: { style?: CSSProperties } }) {
+/** Puts focus back on the element that opened an overlay (#627). Our overlays open from state, without
+ *  a Radix trigger, so Radix itself has nothing to return to and focus would fall to <body>.
+ *  Read in a layout effect: before Radix moves focus into the panel. */
+function useReturnFocus(open: boolean | undefined) {
+  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const el = document.activeElement as HTMLElement | null;
+    // Opened from a menu item: the menu is about to go, so the way back is the button that opened it.
+    const menu = el?.closest('[role="menu"]');
+    opener.current = menu ? document.getElementById(menu.getAttribute("aria-labelledby") ?? "") : el;
+  }, [open]);
+  return (e: Event) => {
+    e.preventDefault();
+    // Closing may have moved focus on purpose (a command that goes to the URL bar): leave it there.
+    const now = document.activeElement;
+    const lost = !now || now === document.body || !!(e.currentTarget as HTMLElement | null)?.contains(now);
+    if (lost && opener.current?.isConnected) opener.current.focus();
+  };
+}
+
+export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText = "Cancel", okButtonProps, cancelButtonProps, confirmLoading, width = 520, footer, children, afterOpenChange, styles, closable = true, style, onOpenAutoFocus, hiddenTitle = "Dialog" }: { /** The accessible name when there is no title and no close button. */ hiddenTitle?: string; onOpenAutoFocus?: (e: Event) => void; open?: boolean; title?: ReactNode; onCancel?: () => void; onOk?: () => unknown; okText?: ReactNode; cancelText?: ReactNode; okButtonProps?: { disabled?: boolean; danger?: boolean; loading?: boolean }; confirmLoading?: boolean; width?: number | string; footer?: ReactNode; children?: ReactNode; afterOpenChange?: (open: boolean) => void; styles?: { body?: CSSProperties; content?: CSSProperties }; closable?: boolean; style?: CSSProperties; destroyOnHidden?: boolean; centered?: boolean; maskClosable?: boolean; cancelButtonProps?: { style?: CSSProperties } }) {
   useEffect(() => {
     afterOpenChange?.(!!open);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  const returnFocus = useReturnFocus(open);
   return (
     <Dialog.Root open={!!open} onOpenChange={(o) => !o && onCancel?.()}>
       <Dialog.Portal>
         <Dialog.Overlay className="rq-overlay" />
-        <Dialog.Content className="rq-dialog" style={{ width: `min(${px(width)}, calc(100vw - 32px))`, ...(style?.top !== undefined ? { top: px(style.top as any) } : {}), ...styles?.content }} aria-describedby={undefined} onOpenAutoFocus={onOpenAutoFocus}>
+        <Dialog.Content className="rq-dialog" style={{ width: `min(${px(width)}, calc(100vw - 32px))`, ...(style?.top !== undefined ? { top: px(style.top as any) } : {}), ...styles?.content }} aria-describedby={undefined} onOpenAutoFocus={onOpenAutoFocus} onCloseAutoFocus={returnFocus}>
           {title || closable ? (
             <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 14 }}>
               <Dialog.Title style={{ flex: 1, margin: 0, fontSize: 15, lineHeight: "20px", fontWeight: 600 }}>{title ?? ""}</Dialog.Title>
@@ -815,7 +861,7 @@ export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText =
               )}
             </div>
           ) : (
-            <Dialog.Title style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Dialog</Dialog.Title>
+            <Dialog.Title style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>{hiddenTitle}</Dialog.Title>
           )}
           <div style={{ ...styles?.body }}>{children}</div>
           {footer === undefined ? (
@@ -838,12 +884,7 @@ export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText =
   );
 }
 export function Drawer({ open, title, onClose, width = 480, children, loading, extra, styles, classNames }: { [k: string]: any }) {
-  // #627: the element that had focus when the drawer opened (the table row, say) gets focus back on close.
-  // Read before Radix moves focus into the panel, so it is the opener, not the panel.
-  const opener = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    if (open) opener.current = document.activeElement as HTMLElement | null;
-  }, [open]);
+  const returnFocus = useReturnFocus(!!open);
   return (
     <Dialog.Root open={!!open} onOpenChange={(o) => !o && onClose?.()}>
       <Dialog.Portal>
@@ -858,13 +899,7 @@ export function Drawer({ open, title, onClose, width = 480, children, loading, e
             e.preventDefault();
             (e.currentTarget as HTMLElement).focus();
           }}
-          onCloseAutoFocus={(e) => {
-            const el = opener.current;
-            if (el?.isConnected) {
-              e.preventDefault();
-              el.focus();
-            }
-          }}
+          onCloseAutoFocus={returnFocus}
         >
           <div style={{ display: "flex", alignItems: "center", gap: 12, height: 52, padding: "0 20px", borderBottom: "1px solid var(--rq-line)", flexShrink: 0 }}>
             <Dialog.Title style={{ flex: 1, margin: 0, fontSize: 15, fontWeight: 600 }}>{title ?? ""}</Dialog.Title>
@@ -884,12 +919,13 @@ export function Drawer({ open, title, onClose, width = 480, children, loading, e
 }
 export function Popconfirm({ title, description, onConfirm, okText = "OK", cancelText = "Cancel", okButtonProps, children }: { [k: string]: any }) {
   const [open, setOpen] = useState(false);
+  const titleId = useId();
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>{children}</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="rq-menu" side="top" sideOffset={6} style={{ padding: 12, maxWidth: 300 }}>
-          <div style={{ fontWeight: 500 }}>{title}</div>
+        <Popover.Content className="rq-menu" aria-labelledby={titleId} side="top" sideOffset={6} style={{ padding: 12, maxWidth: 300 }}>
+          <div id={titleId} style={{ fontWeight: 500 }}>{title}</div>
           {description && <div style={{ color: "var(--rq-dim)", marginTop: 4 }}>{description}</div>}
           <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, marginTop: 12 }}>
             <Button size="small" onClick={() => setOpen(false)}>
@@ -950,11 +986,15 @@ function UploadBase({ beforeUpload, accept, disabled, children, dragger, multipl
     <div style={style}>
     <div
       role="button"
-      tabIndex={0}
+      tabIndex={disabled ? -1 : 0}
       className={cx("rq-dropzone", over && "rq-dropzone--over")}
       aria-disabled={disabled}
       onClick={() => !disabled && input.current?.click()}
-      onKeyDown={(e) => e.key === "Enter" && input.current?.click()}
+      onKeyDown={(e) => {
+        if (disabled || e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+        e.preventDefault(); // Space would scroll the dialog
+        input.current?.click();
+      }}
       onDragOver={(e) => {
         e.preventDefault();
         setOver(true);
@@ -1098,6 +1138,7 @@ export function Table<T = any>({ columns = [], dataSource = [], rowKey = "key", 
                           type="button"
                           className="rq-clear"
                           aria-label={isOpen ? "Collapse row" : "Expand row"}
+                          aria-expanded={isOpen}
                           onClick={(e) => {
                             e.stopPropagation();
                             const n = new Set(open);
@@ -1324,15 +1365,20 @@ function FormItem({ name, label, rules, extra, tooltip, valuePropName = "value",
   return (
     <div className="rq-form-item" style={{ marginBottom: 16, ...style }}>
       {label && (
-        <label htmlFor={controlId} id={controlId ? `${controlId}-label` : undefined} style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6, fontSize: 12.5, color: "var(--rq-dim)" }}>
-          {label}
-          {required && ctx?.requiredMark && <span style={{ color: "var(--rq-mute)" }}>·</span>}
+        <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6, fontSize: 12.5, color: "var(--rq-dim)" }}>
+          <label htmlFor={controlId} id={controlId ? `${controlId}-label` : undefined} style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            {label}
+            {required && ctx?.requiredMark && <span style={{ color: "var(--rq-mute)" }}>·</span>}
+          </label>
           {tooltip && (
-            <KitTooltip content={tooltip}>
-              <Info size={12} color="var(--rq-mute)" />
+            <KitTooltip content={tooltip} side="top">
+              {/* Beside the label, not in it, so it adds nothing to the field's name. */}
+              <button type="button" className="rq-tip" aria-label={typeof label === "string" ? `About ${label}` : "More information"}>
+                <Info size={12} />
+              </button>
             </KitTooltip>
           )}
-        </label>
+        </div>
       )}
       {control}
       {(err || help) && <div id={err ? captionId : undefined} style={{ fontSize: 12, color: err ? "var(--rq-err)" : "var(--rq-mute)", marginTop: 5 }}>{err ?? help}</div>}
