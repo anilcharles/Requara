@@ -638,6 +638,7 @@ impl RequaraApp {
                     .map(|&(_, label, w, right)| cell(w, right).child(label)),
             );
 
+        let failed = matches!(apis, Load::Failed(_));
         let body: AnyElement = match apis {
             Load::Ready(list) => {
                 let mut rows: Vec<_> = list
@@ -846,28 +847,19 @@ impl RequaraApp {
                         .into_any_element()
                 }
             }
-            // Couldn't load: the reason in the error colour on the row, and Try again.
-            Load::Failed(reason) => h_flex()
-                .gap(px(10.))
-                .px(px(12.))
-                .py(px(10.))
-                .border_b_1()
-                .border_color(pl.line)
-                .text_size(fs())
-                .text_color(pl.err)
-                .child(div().flex_1().min_w_0().child(format!(
-                    "Couldn’t load APIs. {reason} Check the connection and try again."
-                )))
-                .child(
-                    btn("apis-retry", Btn::Secondary, false, &pl)
-                        .child("Try again")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.pages.apis = Load::Loading;
-                            this.load_page(View::Apis, cx);
-                            cx.notify();
-                        })),
-                )
-                .into_any_element(),
+            // Couldn't load: the web's error alert in place of the table (#977).
+            Load::Failed(reason) => load_error(
+                "apis-load-error",
+                "Couldn't load APIs",
+                reason.clone(),
+                &pl,
+                cx.listener(|this, _, _, cx| {
+                    this.pages.apis = Load::Loading;
+                    this.load_page(View::Apis, cx);
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
             // Loading: grey bars in the first row only.
             Load::Idle | Load::Loading => {
                 let bar = |w: f32, right: bool, bar: Length| cell(w, right).child(skel(bar));
@@ -975,9 +967,10 @@ impl RequaraApp {
         v_flex()
             .id("apis")
             .size_full()
-            .px_10()
-            .pt_7()
-            .pb_10()
+            // The list pages' padding, as the web's 28 32 32 (#1003).
+            .px(px(tokens::size::PAGE_PAD_X))
+            .pt(px(tokens::size::PAGE_PAD_TOP))
+            .pb(px(tokens::size::PAGE_PAD_BOTTOM))
             .gap_4()
             .overflow_y_scrollbar()
             .child(head)
@@ -994,7 +987,7 @@ impl RequaraApp {
                 v_flex()
                     .relative()
                     .child(mark_spot(&p.api_table))
-                    .child(header)
+                    .when(!failed, |d| d.child(header))
                     .child(body),
             )
             .into_any_element()
@@ -1915,6 +1908,19 @@ impl RequaraApp {
                     v_flex().overflow_hidden().children(rows).into_any_element()
                 }
             }
+            // Couldn't load: the web's error alert in place of the table (#975).
+            Load::Failed(reason) => load_error(
+                "history-load-error",
+                "Couldn't load your history",
+                reason.clone(),
+                &pl,
+                cx.listener(|this, _, _, cx| {
+                    this.pages.history = Load::Loading;
+                    this.load_page(View::History, cx);
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
             other => status(other, "Loading history…", muted, t.danger).into_any_element(),
         };
 
@@ -2848,7 +2854,22 @@ impl RequaraApp {
                     }))
                     .into_any_element()
             }
-            (_, Load::Failed(e), _) => note(e.clone(), t.danger).into_any_element(),
+            // Couldn't load: the web's error alert in place of the table (#975).
+            (_, Load::Failed(e), sel) => {
+                let sel = sel.map(|s| s.id.clone());
+                load_error(
+                    "env-vars-load-error",
+                    "Couldn't load this environment's variables",
+                    e.clone(),
+                    &pl,
+                    cx.listener(move |this, _, _, cx| {
+                        if let Some(id) = sel.clone() {
+                            this.select_env(id, cx);
+                        }
+                    }),
+                )
+                .into_any_element()
+            }
             _ if envs.is_empty() && self.envs.ready().is_some() => {
                 // The web's EnvironmentPane with no environments: a card with the
                 // empty state, and a line that says where to add one.
@@ -3921,6 +3942,23 @@ impl RequaraApp {
                         )
                 }))
                 .into_any_element(),
+            // Couldn't load: the web's error alert where the cards go (#975).
+            Load::Failed(reason) => load_error(
+                "mocks-load-error",
+                "Couldn't load your mock servers",
+                reason.clone(),
+                &pl,
+                cx.listener(|this, _, _, cx| {
+                    this.pages.mocks = Load::Loading;
+                    this.fetch(
+                        cx,
+                        |c| c.mocks(),
+                        |this, r| this.pages.mocks = r.map_or_else(Load::Failed, Load::Ready),
+                    );
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
             other => status(other, "Loading mock servers…", muted, t.danger).into_any_element(),
         };
 
@@ -3991,7 +4029,27 @@ impl RequaraApp {
                     18.,
                 ))
                 .into_any_element(),
-            other => status(other, "Loading calls…", muted, t.danger).into_any_element(),
+            // Couldn't load: the web's error alert in the card, 16 px in (#975).
+            Load::Failed(reason) => div()
+                .p(px(16.))
+                .child(load_error(
+                    "mock-calls-load-error",
+                    "Couldn't load recent mock calls",
+                    reason.clone(),
+                    &pl,
+                    cx.listener(|this, _, _, cx| {
+                        this.pages.mock_calls = Load::Loading;
+                        this.fetch(
+                            cx,
+                            |c| c.mock_calls(),
+                            |this, r| {
+                                this.pages.mock_calls = r.map_or_else(Load::Failed, Load::Ready)
+                            },
+                        );
+                        cx.notify();
+                    }),
+                ))
+                .into_any_element(),
         };
 
         v_flex()

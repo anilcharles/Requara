@@ -863,11 +863,21 @@ fn pm_item(r: &RequestDoc) -> Value {
 /// A collection as Postman Collection v2.1 JSON, as the server's
 /// `ExportPostman`. `folders` are (name, requests); a name "A / B" becomes a
 /// folder inside a folder.
+/// `examples` holds each request's saved responses by request id; they go in as the
+/// items' Postman `response` entries, which the server's import keeps as examples.
 pub fn export_postman(
     name: &str,
     top: &[RequestDoc],
     folders: &[(String, Vec<RequestDoc>)],
+    examples: &std::collections::HashMap<String, Vec<Value>>,
 ) -> Result<String> {
+    let pm_item = |r: &RequestDoc| {
+        let mut v = pm_item(r);
+        if let (Some(list), Some(o)) = (examples.get(&r.id), v.as_object_mut()) {
+            o.insert("response".into(), Value::Array(list.clone()));
+        }
+        v
+    };
     #[derive(Default)]
     struct Node {
         name: String,
@@ -1087,7 +1097,13 @@ mod tests {
             .filter(|(f, _)| !f.is_empty())
             .map(|(_, r)| r.clone())
             .collect();
-        let out = export_postman("Users API", &top, &[("Admin / Nested".into(), nested)]).unwrap();
+        let out = export_postman(
+            "Users API",
+            &top,
+            &[("Admin / Nested".into(), nested)],
+            &std::collections::HashMap::new(),
+        )
+        .unwrap();
         let back = parse_postman(&out).unwrap();
         assert_eq!(back.requests.len(), 3);
         assert_eq!(back.requests[2].0, "Admin / Nested");

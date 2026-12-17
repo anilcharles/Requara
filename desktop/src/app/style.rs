@@ -490,6 +490,69 @@ pub fn alert_warning(text: &str, p: &Pal) -> Div {
         .child(div().flex_1().min_w_0().child(text.to_string()))
 }
 
+/// The couldn't-load state of a list, in place of the list (planner, #975 and #977): the web's
+/// `<Alert type="error" showIcon message="Couldn't load …" description={reason}
+/// action={<Button size="small">Try again</Button>}>`. Error tint at 9% with a 24% edge, the
+/// title in 500, the server's reason in dim under it, and the small Try again button.
+pub fn load_error(
+    id: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    reason: impl Into<SharedString>,
+    p: &Pal,
+    retry: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> Stateful<Div> {
+    let id: SharedString = id.into();
+    let reason: SharedString = reason.into();
+    let selector = id.to_string();
+    h_flex()
+        .id(id.clone())
+        .debug_selector(move || selector.clone())
+        .role(Role::Alert)
+        .flex_none()
+        .items_start()
+        .gap(px(10.))
+        .px(px(12.))
+        .py(px(10.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(p.err.opacity(0.24))
+        .bg(p.err.opacity(0.09))
+        .text_size(fs())
+        .line_height(relative(1.5))
+        .text_color(p.text)
+        .child(
+            div()
+                .flex_none()
+                .mt(px(1.))
+                .child(icon(IconName::CircleX, 15., p.err)),
+        )
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(div().font_weight(FontWeight::MEDIUM).child(title.into()))
+                .when(!reason.is_empty(), |d| {
+                    d.child(div().mt(px(3.)).text_color(p.dim).child(reason))
+                }),
+        )
+        .child(
+            btn(
+                SharedString::from(format!("{id}-retry")),
+                Btn::Secondary,
+                false,
+                p,
+            )
+            .h(px(24.))
+            .px(px(8.))
+            .rounded(px(6.))
+            .text_size(px(12.))
+            .child("Try again")
+            .on_click(retry),
+        )
+}
+
 /// A keyboard hint, like the web's `.rq-kbd`.
 pub fn kbd(text: &str, p: &Pal) -> Div {
     div()
@@ -1149,8 +1212,10 @@ pub fn menu_room(anchor: &Spot, top: Pixels, window_h: Pixels) -> Pixels {
 }
 
 /// A menu row (`.rq-menu-item`).
+/// The highlighted item takes the `--rq-select` fill, as the web's `.rq-menu-item[data-highlighted]`:
+/// `--rq-hover` is too close to the popover to see (design/system.md, #974).
 pub fn menu_item(id: impl Into<ElementId>, p: &Pal) -> Stateful<Div> {
-    let hover = p.hover;
+    let hover = p.select;
     h_flex()
         .id(id)
         .h(px(30.))
@@ -1161,27 +1226,32 @@ pub fn menu_item(id: impl Into<ElementId>, p: &Pal) -> Stateful<Div> {
         .hover(move |d| d.bg(hover))
 }
 
-/// A [`menu_item`] the keyboard reaches: a Tab stop with the ring inside the row, which
-/// Enter and Space click.
+/// A [`menu_item`] the keyboard reaches: a Tab stop which Enter and Space click. Reached by
+/// the keyboard it takes the highlight fill plus a 2 px `--rq-focus` bar on its left edge, the
+/// web's `inset 2px 0 0 var(--rq-focus)` (planner, #974); pointer hover stays the fill only.
 pub fn menu_key_item(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     p: &Pal,
 ) -> Stateful<Div> {
-    let focus: Hsla = rgb(tok().focus).into();
+    let select = p.select;
     menu_item(id, p)
         .role(Role::MenuItem)
         .aria_label(label)
         .tab_index(0)
-        .focus_visible(move |s| {
-            s.shadow(vec![BoxShadow {
-                color: focus,
-                offset: point(px(0.), px(0.)),
-                blur_radius: px(0.),
-                spread_radius: px(2.),
-                inset: true,
-            }])
-        })
+        .focus_visible(move |s| s.bg(select).shadow(vec![menu_key_bar()]))
+}
+
+/// The keyboard highlight's left-edge bar: an inset shadow moved 2 px right, so only a 2 px
+/// strip of `--rq-focus` shows along the left edge (CSS `box-shadow: inset 2px 0 0`).
+pub fn menu_key_bar() -> BoxShadow {
+    BoxShadow {
+        color: rgb(tok().focus).into(),
+        offset: point(px(2.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(0.),
+        inset: true,
+    }
 }
 
 /// A menu's small grey heading (`.rq-menu-label`).
@@ -1496,6 +1566,14 @@ pub fn focus_ring_inset(el: Stateful<Div>, handle: &FocusHandle) -> Stateful<Div
             inset: true,
         }])
     })
+}
+
+/// [`menu_key_item`]'s keyboard highlight for a menu row that owns a focus handle (the
+/// workspace menu, the role pickers): the fill and the 2 px left-edge `--rq-focus` bar.
+pub fn menu_focus(el: Stateful<Div>, handle: &FocusHandle) -> Stateful<Div> {
+    let select: Hsla = rgb(tok().select).into();
+    el.track_focus(handle)
+        .focus_visible(move |s| s.bg(select).shadow(vec![menu_key_bar()]))
 }
 
 /// Which note a [`msg_row`] is.

@@ -65,8 +65,8 @@ const MONITOR_ACTIONS_W: f32 = 176.;
 /// Horizontal padding of a Monitors table row and the gap between its cells
 /// (the web kit's `.rq-table td`, `padding: 6px 12px`).
 const MONITOR_CELL_PAD: f32 = 12.;
-/// Side padding of the Monitors page (the web's `padding: 28px 40px`).
-const MONITORS_PAGE_PAD: f32 = 40.;
+/// Side padding of the Monitors page: the list pages' 32 px (the web's `padding: 28px 32px`, #1003).
+const MONITORS_PAGE_PAD: f32 = tokens::size::PAGE_PAD_X;
 
 /// Applies the Monitors column layout to a header or row cell: an equal
 /// share of the width, allowed to shrink to nothing so the table never
@@ -130,7 +130,7 @@ pub(super) struct Extras {
     pub examples: HashMap<String, Load<Vec<Example>>>,
     example_name: Entity<InputState>,
     /// The response being saved as an example: request id.
-    naming_example: Option<String>,
+    pub(super) naming_example: Option<String>,
 
     /// The "New workspace" dialog: its name field, and whether it is open.
     ws_name: Entity<InputState>,
@@ -992,7 +992,7 @@ impl RequaraApp {
                                                 .map(|(n, (r, label))| {
                                                     let m = m.clone();
                                                     let m2 = m.clone();
-                                                    let el = focus_ring_inset(
+                                                    let el = menu_focus(
                                                         menu_item(
                                                             SharedString::from(format!(
                                                                 "set-{key}-{r}"
@@ -1085,7 +1085,18 @@ impl RequaraApp {
                         .child(control)
                 }))
                 .into_any_element(),
-            Load::Failed(e) => div().text_color(p.err).child(e.clone()).into_any_element(),
+            Load::Failed(e) => load_error(
+                "members-load-error",
+                "Couldn't load the people with access",
+                e.clone(),
+                p,
+                cx.listener(|this, _, _, cx| {
+                    this.extras.members = Load::Loading;
+                    this.load_members(cx);
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
             _ => div()
                 .text_color(p.mute)
                 .child("Loading…")
@@ -1131,7 +1142,7 @@ impl RequaraApp {
                                 .into_iter()
                                 .enumerate()
                                 .map(|(n, (r, label))| {
-                                    let el = focus_ring_inset(
+                                    let el = menu_focus(
                                         menu_item(SharedString::from(format!("inv-{r}")), p)
                                             .child(div().flex_1().child(label))
                                             .when(r == role, |d| {
@@ -1480,7 +1491,17 @@ impl RequaraApp {
                             )
                     }))
                     .into_any_element(),
-                Load::Failed(e) => div().text_color(p.err).child(e.clone()).into_any_element(),
+                Load::Failed(e) => load_error(
+                    "cookies-load-error",
+                    "Couldn't load your cookies",
+                    e.clone(),
+                    p,
+                    cx.listener(|this, _, _, cx| {
+                        this.load_cookies(cx);
+                        cx.notify();
+                    }),
+                )
+                .into_any_element(),
                 _ => div()
                     .text_color(p.mute)
                     .child("Loading…")
@@ -1506,6 +1527,12 @@ impl RequaraApp {
     // ----- examples -----
 
     pub(super) fn load_examples(&mut self, request_id: String, cx: &mut Context<Self>) {
+        // A request on this computer keeps its examples in the local workspace file.
+        if self.ws.request(&request_id).is_some() {
+            let list = self.ws.examples(&request_id);
+            self.extras.examples.insert(request_id, Load::Ready(list));
+            return;
+        }
         let id = request_id.clone();
         self.fetch(
             cx,
@@ -1533,7 +1560,7 @@ impl RequaraApp {
         cx.notify();
     }
 
-    fn save_example(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn save_example(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.extras.naming_example.take() else {
             return;
         };
@@ -1550,6 +1577,15 @@ impl RequaraApp {
             return;
         }
         let (status, headers, body) = (r.status, r.headers.clone(), r.body.clone());
+        if self.ws.request(&id).is_some() {
+            let saved = self.ws_edit(cx, |w| w.add_example(&id, &name, status, &headers, &body));
+            if saved.is_some() {
+                self.set_toast("Saved as an example");
+                self.load_examples(id, cx);
+            }
+            cx.notify();
+            return;
+        }
         let rid = id.clone();
         self.fetch(
             cx,
@@ -1603,13 +1639,18 @@ impl RequaraApp {
     }
 
     fn render_name_example(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let here = self
+            .extras
+            .naming_example
+            .as_deref()
+            .is_some_and(|id| self.ws.request(id).is_some());
         dialog(420., p)
             .child(dialog_title("Save as example", p).child(self.close_button(p, cx)))
-            .child(
-                div()
-                    .text_color(p.dim)
-                    .child("Name this response. Examples are kept with the request on the server."),
-            )
+            .child(div().text_color(p.dim).child(if here {
+                "Name this response. Examples are kept with the request on this computer."
+            } else {
+                "Name this response. Examples are kept with the request on the server."
+            }))
             .child(field(Input::new(&self.extras.example_name)))
             .child(
                 h_flex()
@@ -1806,6 +1847,20 @@ impl RequaraApp {
                         .child("Delete example")
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let id = ex_id.clone();
+                            if this.ws.has_example(&id) {
+                                let deleted = this.ws_edit(cx, |w| {
+                                    w.delete_example(&id);
+                                    Ok(())
+                                });
+                                if deleted.is_some() {
+                                    this.dialog = None;
+                                    if let Some(e) = this.editor() {
+                                        let rid = e.id.clone();
+                                        this.load_examples(rid, cx);
+                                    }
+                                }
+                                return;
+                            }
                             this.fetch(
                                 cx,
                                 move |c| c.delete_example(&id),
@@ -2128,7 +2183,18 @@ impl RequaraApp {
                     }))
                     .into_any_element()
             }
-            Load::Failed(e) => div().text_color(p.err).child(e.clone()).into_any_element(),
+            Load::Failed(e) => load_error(
+                "monitors-load-error",
+                "Couldn't load your monitors",
+                e.clone(),
+                &p,
+                cx.listener(|this, _, _, cx| {
+                    this.extras.monitors = Load::Loading;
+                    this.load_monitors(cx);
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
             _ => div()
                 .text_color(p.mute)
                 .child("Loading…")
@@ -2329,6 +2395,24 @@ impl RequaraApp {
             .into_any_element()
     }
 
+    /// Try again on runs that didn't load: asks for the open monitor's runs again.
+    fn reload_runs(&mut self, cx: &mut Context<Self>) {
+        let Some((id, _, runs)) = self.extras.runs.as_mut() else {
+            return;
+        };
+        *runs = Load::Loading;
+        let id = id.clone();
+        self.fetch(
+            cx,
+            move |c| c.monitor_runs(&id),
+            |this, r| {
+                if let Some(runs) = this.extras.runs.as_mut() {
+                    runs.2 = r.map_or_else(Load::Failed, Load::Ready);
+                }
+            },
+        );
+    }
+
     fn render_runs(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
         let Some((_, name, runs)) = self.extras.runs.as_ref() else {
             return div().into_any_element();
@@ -2385,7 +2469,17 @@ impl RequaraApp {
                         )
                 }))
                 .into_any_element(),
-            Load::Failed(e) => div().text_color(p.err).child(e.clone()).into_any_element(),
+            Load::Failed(e) => load_error(
+                "runs-load-error",
+                "Couldn't load this monitor's runs",
+                e.clone(),
+                p,
+                cx.listener(|this, _, _, cx| {
+                    this.reload_runs(cx);
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
             _ => div()
                 .text_color(p.mute)
                 .child("Loading…")
