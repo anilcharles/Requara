@@ -521,11 +521,16 @@ export function Segmented({ value, onChange, options, disabled, size, block, sty
   );
 }
 
-const RadioCtx = createContext<{ value: any; onChange: (v: any) => void } | null>(null);
+const RadioCtx = createContext<{ value: any; stop: any; onChange: (v: any) => void } | null>(null);
+// The one radio Tab lands on: the checked one, or the first when the value matches none (a stale value, say).
+const radioStop = (value: any, children: ReactNode) => {
+  const values = Children.toArray(children).flatMap((c) => (isValidElement(c) ? [(c.props as any).value] : []));
+  return values.includes(value) ? value : values[0];
+};
 export const Radio = {
   // id comes from Form.Item, whose label names the group. The arrow keys move the choice, as in any radio group.
   Group: ({ id, value, onChange, children, style }: { id?: string; value?: any; onChange?: (e: { target: { value: any } }) => void; children?: ReactNode; style?: CSSProperties; optionType?: string; buttonStyle?: string }) => (
-    <RadioCtx.Provider value={{ value, onChange: (v) => onChange?.({ target: { value: v } }) }}>
+    <RadioCtx.Provider value={{ value, stop: radioStop(value, children), onChange: (v) => onChange?.({ target: { value: v } }) }}>
       <div
         id={id}
         role="radiogroup"
@@ -552,7 +557,7 @@ export const Radio = {
     const ctx = useContext(RadioCtx);
     const on = ctx?.value === value;
     return (
-      <button type="button" role="radio" aria-checked={on} tabIndex={on || ctx?.value === undefined ? 0 : -1} className="rq-tab" style={{ height: 24, fontSize: 12, ...style }} onClick={() => ctx?.onChange(value)}>
+      <button type="button" role="radio" aria-checked={on} tabIndex={!ctx || ctx.stop === value ? 0 : -1} className="rq-tab" style={{ height: 24, fontSize: 12, ...style }} onClick={() => ctx?.onChange(value)}>
         {children}
       </button>
     );

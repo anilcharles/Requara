@@ -58,6 +58,16 @@ describe("Radio group", () => {
     expect(screen.getByRole("radio", { name: "Blank" }).hasAttribute("aria-selected")).toBe(false);
   });
 
+  it("keeps the first radio a tab stop when the value matches none", () => {
+    render(
+      <Radio.Group value="gone">
+        <Radio.Button value="blank">Blank</Radio.Button>
+        <Radio.Button value="template">Template</Radio.Button>
+      </Radio.Group>,
+    );
+    expect(screen.getAllByRole("radio").map((r) => r.tabIndex)).toEqual([0, -1]);
+  });
+
   it("moves the choice and focus with the arrow keys, and wraps", () => {
     render(<Start />);
     const [blank, template] = screen.getAllByRole("radio");
