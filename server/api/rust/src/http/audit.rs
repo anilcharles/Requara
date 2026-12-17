@@ -39,7 +39,11 @@ pub type AuditedFlag = Arc<AtomicBool>;
 
 /// Marks the call as audited, unless the row is a side record.
 pub fn mark(flag: Option<&AuditedFlag>, e: &AuditEntry) {
-    if let (Some(flag), false) = (flag, e.side_record) {
+    if e.side_record {
+        return;
+    }
+    super::mcp::mark_audited();
+    if let Some(flag) = flag {
         flag.store(true, Ordering::SeqCst);
     }
 }

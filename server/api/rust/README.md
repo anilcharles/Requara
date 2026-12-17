@@ -98,6 +98,13 @@ python3 dev/scripts/strangler_proxy.py --listen 127.0.0.1:8088 --go http://127.0
 python3 dev/scripts/strangler_test.py   # unit checks for both scripts
 ```
 
+The end-to-end scripts through the proxy, so claimed routes are answered by Rust and the rest by
+Go (`dev/scripts/e2e-server.sh` starts both servers and the proxy on throwaway data):
+
+```sh
+REQUARA_E2E_RUST=proxy ./dev/scripts/e2e-server.sh run
+```
+
 Checking a copy of a real database (never run against the database you care about first):
 
 ```sh
@@ -152,6 +159,7 @@ The route groups import the request plumbing from `src/http/` instead of writing
 | `workspace.rs` | `server.go` authenticate | The workspace: X-Workspace, then the saved preference, then the first membership |
 | `guards.rs` | adminOnly, sessionOnly, requireEdit, CanEdit | Refusals for the guards |
 | `errors.rs`, `body.rs` | httpError, serverError, decodeBody | Error answers and JSON size limits |
+| `gojson.rs` | encoding/json's scanner and struct decoding | Go's wording for bad JSON, keys without regard to case, null as no change |
 | `params.rs` | urlParam, notFound | Unescaped path ids; "no row" told apart from other errors |
 | `audit.rs` | audit.go | The audit writer |
 | `mcp.rs` | auditMCP, mcpAction | The audit row for an MCP change the handler did not write |

@@ -6,9 +6,11 @@
 pub mod audit;
 pub mod body;
 pub mod errors;
+pub mod gojson;
 pub mod guards;
 pub mod identify;
 pub mod mcp;
+pub mod mcpredact;
 pub mod params;
 #[cfg(feature = "probe")]
 pub mod probe;

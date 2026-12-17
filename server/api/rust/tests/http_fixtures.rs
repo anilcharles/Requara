@@ -106,17 +106,7 @@ fn decode_body_matches_go() {
             Ok(_) => assert_eq!(c.status, 0, "{:?}", c.body),
             Err((s, m)) => {
                 assert_eq!(s.as_u16(), c.status, "{:?}", c.body);
-                // The decoder's own wording (a bad character, a wrong type) is Go's
-                // encoding/json text and cannot be the same; the fixed texts are exact.
-                let fixed = c.msg.starts_with("The request is too large")
-                    || c.msg == "Invalid JSON: the body is empty"
-                    || c.msg == "Invalid JSON: the body ends before the JSON does";
-                if fixed {
-                    assert_eq!(m, c.msg, "{:?}", c.body);
-                } else {
-                    assert!(m.starts_with("Invalid JSON: "), "{:?}", c.body);
-                    assert!(c.msg.starts_with("Invalid JSON: "), "{:?}", c.body);
-                }
+                assert_eq!(m, c.msg, "{:?}", c.body);
             }
         }
     }

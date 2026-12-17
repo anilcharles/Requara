@@ -47,8 +47,8 @@ pub fn go_json_string(s: &str) -> String {
 /// Go's writeJSON: the value as Go's encoder writes it (HTML-escaped, newline at
 /// the end) with the status and application/json.
 pub fn write_json<T: serde::Serialize>(status: StatusCode, v: &T) -> Response {
-    let body = match serde_json::to_string(v) {
-        Ok(s) => go_escape(&s) + "\n",
+    let body = match go_json(v) {
+        Ok(s) => s + "\n",
         Err(e) => return server_error(&e),
     };
     (
@@ -60,6 +60,11 @@ pub fn write_json<T: serde::Serialize>(status: StatusCode, v: &T) -> Response {
         body,
     )
         .into_response()
+}
+
+/// The value as Go's json.Marshal writes it.
+pub fn go_json<T: serde::Serialize>(v: &T) -> serde_json::Result<String> {
+    serde_json::to_string(v).map(|s| go_escape(&s))
 }
 
 /// Escapes what Go's encoder escapes outside of strings' own escapes. These

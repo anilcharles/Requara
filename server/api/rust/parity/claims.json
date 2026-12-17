@@ -1,6 +1,8 @@
 [
   {"method": "GET", "path": "/healthz"},
   {"method": "GET", "path": "/api/version"},
+  {"method": "GET", "path": "/api/downloads/{file}"},
+  {"method": "HEAD", "path": "/api/downloads/{file}"},
   {"method": "GET", "path": "/auth/providers"},
   {"method": "POST", "path": "/auth/desktop/token"},
   {"method": "POST", "path": "/auth/logout"},

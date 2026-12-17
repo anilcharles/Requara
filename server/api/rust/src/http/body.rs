@@ -3,6 +3,8 @@
 use axum::http::StatusCode;
 use serde::de::DeserializeOwned;
 
+use super::gojson::{self, ScanError};
+
 /// Go's maxJSONBody.
 pub const MAX_JSON_BODY: usize = 5 << 20;
 
@@ -19,92 +21,22 @@ pub fn decode_json<T: DeserializeOwned>(body: &[u8], max: usize) -> Result<T, Bo
             format!("The request is too large: it can be up to {} MB", max >> 20),
         ));
     }
-    if body.iter().all(|b| b.is_ascii_whitespace()) {
-        return Err((
-            StatusCode::BAD_REQUEST,
-            "Invalid JSON: the body is empty".into(),
-        ));
+    let bad = |msg: &str| (StatusCode::BAD_REQUEST, format!("Invalid JSON: {msg}"));
+    if body
+        .iter()
+        .all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+    {
+        return Err(bad("the body is empty"));
     }
     // Like Go's json.Decoder: one value is read and anything after it is ignored.
-    let mut de = serde_json::Deserializer::from_slice(body);
-    match T::deserialize(&mut de) {
-        Ok(v) => Ok(v),
-        Err(e) if e.is_eof() => Err((
-            StatusCode::BAD_REQUEST,
-            "Invalid JSON: the body ends before the JSON does".into(),
-        )),
-        Err(e) => Err((
-            StatusCode::BAD_REQUEST,
-            format!("Invalid JSON: {}", go_message(&e, body)),
-        )),
-    }
-}
-
-/// Go's wording of a decode error: "invalid character 'x' looking for beginning
-/// of value" for a syntax error, "json: cannot unmarshal string into Go value of
-/// type int" for a value of the wrong type.
-fn go_message(e: &serde_json::Error, body: &[u8]) -> String {
-    use serde_json::error::Category;
-    match e.classify() {
-        Category::Syntax => {
-            // serde reports the line and column; the byte there is the one Go names.
-            let (mut line, mut col) = (1, 0);
-            for &b in body {
-                if b == b'\n' {
-                    line += 1;
-                    col = 0;
-                } else {
-                    col += 1;
-                }
-                if line == e.line() && col == e.column() {
-                    return format!(
-                        "invalid character {} looking for beginning of value",
-                        quote_byte(b)
-                    );
-                }
-            }
-            e.to_string()
-        }
-        Category::Data => {
-            let text = e.to_string();
-            let text = text.split(" at line ").next().unwrap_or(&text);
-            if let Some(rest) = text.strip_prefix("invalid type: ") {
-                let (got, want) = rest.split_once(", expected ").unwrap_or((rest, "value"));
-                let got = match got.split([' ', '(']).next().unwrap_or(got) {
-                    "integer" | "floating" | "float" => "number",
-                    "boolean" => "bool",
-                    "map" => "object",
-                    "sequence" => "array",
-                    "unit" => "null",
-                    g => g,
-                };
-                let want = match want {
-                    w if w.starts_with(['i', 'u'])
-                        && w[1..].chars().all(|c| c.is_ascii_digit()) =>
-                    {
-                        "int"
-                    }
-                    w if w.starts_with('f') => "float64",
-                    "a boolean" => "bool",
-                    "a string" => "string",
-                    "a sequence" => "slice",
-                    "a map" => "map",
-                    w => w,
-                };
-                return format!("json: cannot unmarshal {got} into Go value of type {want}");
-            }
-            text.to_string()
-        }
-        _ => e.to_string(),
-    }
-}
-
-fn quote_byte(b: u8) -> String {
-    if b == b'\'' {
-        "'\\''".into()
-    } else {
-        format!("'{}'", b as char)
-    }
+    let end = gojson::scan(body).map_err(|e| match e {
+        ScanError::Eof => bad("the body ends before the JSON does"),
+        ScanError::Syntax(msg) => bad(&msg),
+    })?;
+    // Go reads a byte that is not UTF-8 as U+FFFD.
+    let text = String::from_utf8_lossy(&body[..end]);
+    let value = serde_json::from_str(&text).map_err(|e| bad(&e.to_string()))?;
+    gojson::from_value(value).map_err(|e| bad(&e.to_string()))
 }
 
 #[cfg(test)]
@@ -160,7 +92,7 @@ mod tests {
         let r: Result<T, _> = decode_json(br#"{"n":"three"}"#, MAX_JSON_BODY);
         assert_eq!(
             r.unwrap_err().1,
-            "Invalid JSON: json: cannot unmarshal string into Go value of type int"
+            "Invalid JSON: json: cannot unmarshal string into Go struct field .n of type int"
         );
     }
 
@@ -175,7 +107,7 @@ mod tests {
         let m = r.unwrap_err().1;
         assert_eq!(
             m,
-            "Invalid JSON: json: cannot unmarshal string into Go value of type int"
+            "Invalid JSON: json: cannot unmarshal string into Go struct field .key of type int"
         );
         assert!(!m.contains("[0]"));
     }
