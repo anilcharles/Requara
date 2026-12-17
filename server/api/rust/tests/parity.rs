@@ -86,6 +86,7 @@ fn router() -> axum::Router {
         bao: None,
         hub: requara_server::events::Hub::new(),
         admin: Default::default(),
+        services: Default::default(),
         signin: Manager::new(
             vec![],
             "http://localhost",

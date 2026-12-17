@@ -95,6 +95,7 @@ async fn setup(name: &str) -> Option<Env> {
         admins: vec![],
         allowed_domains: vec!["example.com".to_string()],
         admin: Default::default(),
+        services: Default::default(),
         public_url: String::new(),
         hub: requara_server::events::Hub::new(),
         bao: None,

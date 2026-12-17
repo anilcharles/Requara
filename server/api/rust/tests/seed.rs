@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use anyhow::{Result, bail};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use futures::future::BoxFuture;
-use requara_server::{migrate, seed};
+use requara_server::{migrate, routes::sync_requests::SavedRequests, seed};
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection, PgPool};
 
@@ -62,7 +62,7 @@ impl seed::Encrypter for Sealer {
     }
 }
 
-/// TEMPORARY stand-in for api.SyncRequests (the real port is #783): one saved request for the shipment creation,
+/// Stands in for the real syncer (SavedRequests) where the saved requests don't matter: one saved request for the shipment creation,
 /// which the seed then fills in. It records the calls it got.
 #[derive(Default)]
 struct OneRequest {
@@ -236,6 +236,27 @@ async fn seeds_the_rows_the_go_seed_writes() {
         "operation_key",
     ] {
         assert_eq!(have[0][key], want[0][key], "request field {key}");
+    }
+}
+
+/// Every saved request of the demo, with the syncer the server uses.
+#[tokio::test]
+async fn the_saved_requests_are_the_ones_the_go_seed_writes() {
+    let Some(pool) = fresh_db("saved").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    let input = fixture(INPUT);
+    let public_url = input["public_url"].as_str().unwrap();
+    seed::run(&pool, &Sealer, public_url, &owners(), &SavedRequests)
+        .await
+        .unwrap();
+    let have = dump(&pool, "SELECT to_jsonb(r) || jsonb_build_object('api', a.slug) FROM requests r JOIN apis a ON a.id = r.api_id ORDER BY a.slug, r.operation_key").await;
+    let demo = fixture(DEMO);
+    let want = go_rows(&demo, "requests");
+    assert_eq!(have.len(), want.len());
+    for (h, w) in have.iter().zip(want) {
+        assert_eq!(h, w, "{} {}", w["api"], w["operation_key"]);
     }
 }
 

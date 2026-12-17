@@ -20,6 +20,7 @@ pub mod routes;
 pub mod runner;
 pub mod sandbox;
 pub mod seed;
+pub mod services;
 pub mod spec;
 pub mod static_files;
 pub mod storage;
