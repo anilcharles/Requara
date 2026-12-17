@@ -80,7 +80,7 @@ test("an unsaved method change shows in the tab and the sidebar at once, and bac
   await newRequest(page, { name: "Untitled request", method: "POST", url: `${TARGET}/v1/users` });
   await expect(savedChip(page)).toHaveText("Unsaved");
 
-  const tab = page.getByRole("tablist", { name: "Open requests" }).getByRole("tab", { selected: true });
+  const tab = page.getByTestId("open-requests").getByRole("tab", { selected: true });
   await expect(tab.locator(".rq-mlabel")).toHaveText("POST");
   const row = treeRequest(page, "Untitled request").locator("xpath=..");
   await expect(row.locator(".rq-mlabel")).toHaveText("POST");

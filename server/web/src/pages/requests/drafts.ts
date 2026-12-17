@@ -25,5 +25,5 @@ export function useDraftVersion() {
   );
 }
 
-/** The method to show for a request: its unsaved draft's, else the saved one. */
-export const shownMethod = (id: string, saved: string) => drafts.get(id)?.method ?? saved;
+/** The method to show for a request: its unsaved draft's, else the saved one. A WebSocket request is "WS" in the list, whatever its draft's method says. */
+export const shownMethod = (id: string, saved: string) => (saved === "WS" ? saved : (drafts.get(id)?.method ?? saved));

@@ -163,6 +163,27 @@ describe("snippet: body, form and auth", () => {
     expect(snippet(requestDoc({ method: "PUT", bodyMode: "binary", bodyFile: { name: "dump.bin" } }), "curl")).toContain("--data-binary @'dump.bin'");
   });
 
+  // Before, every language but cURL left the file out and gave a request with no body.
+  it("a binary body is in every language, with the file's type", () => {
+    const r = requestDoc({ method: "PUT", bodyMode: "binary", bodyFile: { name: "dump.bin", contentType: "application/zip" } });
+    const want = { curl: "--data-binary @'dump.bin'", httpie: "< 'dump.bin'", fetch: "body: fileInput.files[0], // dump.bin", python: 'data=open("dump.bin", "rb")', go: 'body, err := os.Open("dump.bin")' };
+    for (const lang of LANGS) {
+      expect(snippet(r, lang), lang).toContain(want[lang]);
+      expect(snippet(r, lang), lang).toContain("application/zip");
+    }
+    expect(snippet(requestDoc({ bodyMode: "binary", bodyFile: null }), "curl")).toContain("Content-Type: application/octet-stream");
+    expect(snippet({ ...r, headers: [kv("Content-Type", "x/y")] }, "curl")).not.toContain("application/zip");
+  });
+
+  it("form data in go writes a multipart body", () => {
+    const code = snippet(form, "go");
+    expect(code).toContain('form.WriteField("name", "Ada")');
+    expect(code).toContain('os.ReadFile("a.png")');
+    expect(code).toContain('form.CreateFormFile("avatar", "a.png")');
+    expect(code).toContain('req.Header.Set("Content-Type", form.FormDataContentType())');
+    expect(code).not.toContain("skip");
+  });
+
   it("basic auth never prints the password", () => {
     const code = snippet(requestDoc({ auth: { type: "basic", username: "ada", password: "hunter2" } }), "curl");
     expect(code).toContain("Authorization: Basic <base64 of ada:…>");

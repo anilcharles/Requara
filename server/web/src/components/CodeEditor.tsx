@@ -74,7 +74,7 @@ export type CodeEditorProps = {
   height?: number | string;
   path?: string; // model URI, used to attach a JSON schema
   schema?: object | null;
-  onSubmit?: () => void; // ⌘↵
+  onSubmit?: () => void; // ⌘↵; without it ⌘↵ adds a line
   onSave?: () => void; // ⌘S
   background?: string;
   maxAutoHeight?: number; // grow with the content up to this many px
@@ -107,8 +107,17 @@ export default function CodeEditor({ value, language, onChange, readOnly, height
       editor.onDidContentSizeChange(fit);
       fit();
     }
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => submitRef.current?.());
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => saveRef.current?.());
+    // Not editor.addCommand: its shortcuts are shared by every editor on the page and the last one
+    // added wins, so the response viewer's took ⌘↵ from the body editor. Without a handler the key
+    // goes on to Monaco (⌘↵ adds a line) and then to the page's own shortcuts.
+    editor.onKeyDown((e) => {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey) return;
+      const run = e.keyCode === monaco.KeyCode.Enter ? submitRef.current : e.keyCode === monaco.KeyCode.KeyS ? saveRef.current : undefined;
+      if (!run) return;
+      e.preventDefault();
+      e.stopPropagation();
+      run();
+    });
   };
 
   return (

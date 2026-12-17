@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Modal, theme, Typography } from "../../ui/kit";
+import { App, Button, Modal, theme, Typography } from "../../ui/kit";
 import { useState } from "react";
 import { del, get, type Example } from "../../api";
 import { mono, StatusTag } from "../../components/bits";
@@ -9,12 +9,14 @@ import { prettyBody } from "../../lib";
 /** Saved responses ("examples") of a request: the list for the request's More menu, and the viewer. */
 export function useExamples(requestId: string) {
   const { token } = theme.useToken();
+  const { message } = App.useApp();
   const qc = useQueryClient();
   const examples = useQuery({ queryKey: ["examples", requestId], queryFn: () => get<Example[]>(`/api/requests/${requestId}/examples`) });
   const [open, setOpen] = useState<Example | null>(null);
   const remove = useMutation({
     mutationFn: (id: string) => del(`/api/examples/${id}`),
     onSuccess: () => (qc.invalidateQueries({ queryKey: ["examples", requestId] }), setOpen(null)),
+    onError: (e: Error) => message.error(e.message),
   });
   const list = examples.data ?? [];
   const body = open ? prettyBody(open.body) : null;

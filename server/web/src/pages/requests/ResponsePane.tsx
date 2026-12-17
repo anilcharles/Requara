@@ -3,6 +3,7 @@ import { Check, Clock, Copy, Download, Loader2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { SendResult } from "../../api";
 import CodeEditor from "../../components/CodeEditor";
+import { COPY_FAILED, copyText } from "../../components/copy";
 import { bytes, prettyBody } from "../../lib";
 import { IconButton, Status, Tabs } from "../../ui";
 
@@ -83,7 +84,7 @@ export default function ResponsePane({ result: raw, sending, startingEngine = fa
     [raw],
   );
   const { message } = App.useApp();
-  const [tab, setTab] = useState("body");
+  const [picked, setTab] = useState("body");
   const events = result?.events ?? [];
   // A stream opens on its events.
   useEffect(() => {
@@ -92,6 +93,9 @@ export default function ResponsePane({ result: raw, sending, startingEngine = fa
   }, [result]);
   const body = useMemo(() => (result ? prettyBody(result.body) : null), [result]);
   const tests = result?.tests ?? [];
+  // Tests appear only when the request has test results (C12): its own script's, or its collection's.
+  const hasTests = showTests || tests.length > 0;
+  const tab = picked === "tests" && !hasTests ? "body" : picked;
   const passed = tests.filter((t) => t.pass).length;
   const elapsed = useElapsed(sending);
   // Nothing in the pane changes for the first 150 ms of a send; Cancel (in the Send slot) is the
@@ -118,7 +122,7 @@ export default function ResponsePane({ result: raw, sending, startingEngine = fa
     const ro = new ResizeObserver(check);
     ro.observe(tabsEl);
     return () => ro.disconnect();
-  }, [tab, result, showTests, events.length, tests.length]);
+  }, [tab, result, hasTests, events.length, tests.length]);
   const count = (c: ReactNode) => (c === undefined || c === null || c === 0 ? c : <span data-testid="response-count" style={dim}>{c}</span>);
 
   const meta = progress ? (
@@ -132,10 +136,21 @@ export default function ResponsePane({ result: raw, sending, startingEngine = fa
       <Status status={result.status} text={result.statusText} />
       <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--rq-dim)", fontVariantNumeric: "tabular-nums" }}><Clock size={13} aria-hidden />{result.durationMs} ms</span>
       <span style={{ color: "var(--rq-dim)" }}>{bytes(result.sizeBytes)}</span>
-      <IconButton label="Copy response" style={{ width: 24, height: 24 }} icon={<Copy size={15} />} onClick={() => { navigator.clipboard.writeText(result.body); message.success("Response copied"); }} />
+      <IconButton label="Copy response" style={{ width: 24, height: 24 }} icon={<Copy size={15} />} onClick={async () => ((await copyText(result.body)) ? message.success("Response copied") : message.error(COPY_FAILED))} />
       <IconButton label="Download response" style={{ width: 24, height: 24 }} icon={<Download size={15} />} onClick={() => downloadText(result.body)} />
     </>
   ) : null;
+
+  // What a screen reader hears: once when a send starts, once when it ends. Never the ticking time.
+  const said = sending
+    ? progress ? "Sending" : ""
+    : cancelledMs !== null
+      ? "Cancelled"
+      : !result
+        ? ""
+        : result.error
+          ? `The request didn't complete. ${result.error}`
+          : `${[result.status, result.statusText].filter(Boolean).join(" ")}, ${result.durationMs} ms`;
 
   let content: ReactNode;
   if (progress && !result) {
@@ -256,6 +271,7 @@ export default function ResponsePane({ result: raw, sending, startingEngine = fa
 
   return (
     <div className="rq-resp-pane" data-testid="response-pane" style={{ display: "flex", flexDirection: "column", height: "100%", padding: "0 24px 22px 24px" }}>
+      <div role="status" data-testid="send-status" className="rq-sr-only">{said}</div>
       {/* Tabs and the status share one row; the status wraps to its own row when the pane is too narrow. */}
       <div className="rq-resp-head" ref={headRef}>
         <Tabs
@@ -267,8 +283,7 @@ export default function ResponsePane({ result: raw, sending, startingEngine = fa
             ...(events.length ? [{ key: "events", label: "Events", count: count(events.length) }] : []),
             { key: "headers", label: "Headers", count: count(result?.headers.length) },
             { key: "cookies", label: "Cookies", count: count(result?.cookies?.length) },
-            // Tests appear only when the request has test results (C12).
-            ...(showTests ? [{ key: "tests", label: "Tests", count: tests.length ? count(`${passed}/${tests.length}`) : undefined, tone: passed === tests.length ? ("ok" as const) : ("err" as const) }] : []),
+            ...(hasTests ? [{ key: "tests", label: "Tests", count: tests.length ? count(`${passed}/${tests.length}`) : undefined, tone: passed === tests.length ? ("ok" as const) : ("err" as const) }] : []),
             { key: "timeline", label: "Timeline" },
           ]}
         />

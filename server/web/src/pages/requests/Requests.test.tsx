@@ -493,6 +493,6 @@ describe("request editor: Settings as a viewer or an editor", () => {
     fireEvent.change(timeout, { target: { value: "1500" } });
     fireEvent.blur(timeout);
     fireEvent.keyDown(window, { key: "Enter", metaKey: true });
-    expect(await screen.findByText(/Sending/)).toBeTruthy();
+    expect(await screen.findByText(/Sending…/)).toBeTruthy();
   });
 });
