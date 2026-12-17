@@ -1,8 +1,14 @@
 import { MailOutlined } from "../ui/icons";
 import { Alert, Button, Card, Input, Result, Skeleton, theme, Typography } from "../ui/kit";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Logo } from "../shell/Header";
+
+/** fetch, with a message people can act on when the server can't be reached (browsers only say "NetworkError …"). */
+const ask = (url: string, init?: RequestInit) =>
+  fetch(url, init).catch(() => {
+    throw new Error("Couldn't reach the server. Check your connection and try again.");
+  });
 
 // Email sign-in, two steps on one page:
 //   ?flow=…   enter your address; Requara emails a one-time link
@@ -19,9 +25,15 @@ export default function SignInEmail() {
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<{ to: string; minutes: number } | null>(null);
 
+  // The form goes away with the focused button in it: move focus to what replaced it, which also reads it out.
+  const sentBox = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (sent) sentBox.current?.focus();
+  }, [sent]);
+
   useEffect(() => {
     const q = linkToken ? `token=${encodeURIComponent(linkToken)}` : `flow=${encodeURIComponent(flow)}`;
-    fetch(`/auth/email?${q}`)
+    ask(`/auth/email?${q}`)
       .then(async (r) => {
         const body = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(body.error ?? "This sign-in expired. Start again.");
@@ -34,7 +46,7 @@ export default function SignInEmail() {
     setSending(true);
     setError("");
     try {
-      const r = await fetch("/auth/email/start", {
+      const r = await ask("/auth/email/start", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Requested-With": "requara" },
         body: JSON.stringify({ flow, email }),
@@ -71,6 +83,7 @@ export default function SignInEmail() {
     );
   } else if (sent) {
     body = (
+      <div ref={sentBox} tabIndex={-1} style={{ outline: "none" }}>
       <Result
         icon={<MailOutlined style={{ color: t.colorPrimary }} />}
         title="Check your email"
@@ -82,6 +95,7 @@ export default function SignInEmail() {
         }
         style={{ padding: 0 }}
       />
+      </div>
     );
   } else if (info) {
     body = (
@@ -92,7 +106,7 @@ export default function SignInEmail() {
         }}
       >
         <Typography.Paragraph type="secondary">We'll email you a link that signs you in.</Typography.Paragraph>
-        <Input size="large" type="email" autoFocus autoComplete="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} style={{ marginBottom: 12 }} />
+        <Input size="large" type="email" aria-label="Email address" autoFocus autoComplete="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} style={{ marginBottom: 12 }} />
         <Button type="primary" size="large" block htmlType="submit" loading={sending} disabled={!email.includes("@")}>
           Email me a sign-in link
         </Button>

@@ -8,11 +8,11 @@ import { CLI_RELEASES, cliDownloadUrl, McpCard } from "./McpCard";
 const api = vi.hoisted(() => ({ patch: vi.fn(), post: vi.fn() }));
 vi.mock("../../api", async (orig) => ({ ...(await orig<typeof import("../../api")>()), patch: api.patch, post: api.post }));
 
-function setup(prefs: Prefs) {
+function setup(prefs: Prefs, signedOut = false) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { mutations: { retry: false } } })}>
       <MemoryRouter>
-        <McpCard prefs={prefs} />
+        <McpCard prefs={prefs} signedOut={signedOut} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -33,6 +33,15 @@ describe("MCP access card", () => {
     expect((await screen.findByRole("alert")).textContent).toContain("Couldn't save");
     expect(screen.getByRole("switch", { name: "MCP access" }).getAttribute("aria-checked")).toBe("false");
     expect(screen.queryByText("Create an API key for it")).toBeNull();
+  });
+
+  it("can't be turned on signed out, and says why, even with the setting saved in this browser", () => {
+    setup({ mcpAccess: true }, true);
+    const sw = screen.getByRole("switch", { name: "MCP access" }) as HTMLButtonElement;
+    expect(sw.disabled).toBe(true);
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText("Sign in to a Requara server to turn this on.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Create key" })).toBeNull();
   });
 
   it("checks the read scopes and leaves the write scopes off by default", () => {
