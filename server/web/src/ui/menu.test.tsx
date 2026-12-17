@@ -109,3 +109,22 @@ describe("a Select's menu is as wide as its field", () => {
     expect(screen.getByRole("menu").matches(MATCH_SELECTOR)).toBe(false);
   });
 });
+
+describe("the keyboard-highlighted menu item", () => {
+  // Planner ruling on #974: the --rq-select fill alone is about 1.2:1 on the popover, so a keyboard
+  // highlight also gets a 2 px --rq-focus bar on its left edge. Pointer hover stays fill only.
+  it("has the select fill, and a focus bar only while the keyboard is in use", () => {
+    expect(rule(".rq-menu-item[data-highlighted]")).toContain("background: var(--rq-select)");
+    expect(rule(':root[data-input="keyboard"] .rq-menu-item[data-highlighted]')).toContain("box-shadow: inset 2px 0 0 var(--rq-focus)");
+  });
+
+  it("knows the keyboard from the pointer", () => {
+    const root = document.documentElement;
+    fireEvent.pointerMove(document.body);
+    expect(root.dataset.input).toBeUndefined();
+    fireEvent.keyDown(document.body, { key: "ArrowDown" });
+    expect(root.dataset.input).toBe("keyboard");
+    fireEvent.pointerMove(document.body);
+    expect(root.dataset.input).toBeUndefined();
+  });
+});

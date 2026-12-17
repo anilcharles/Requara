@@ -205,6 +205,8 @@
 .rq-menu-item svg { width: 14px; height: 14px; color: var(--rq-mute); stroke-width: 1.7; }
 /* design/system.md, menu states. --rq-hover is 1.02:1 on the dark popover, so the current item could not be seen. */
 .rq-menu-item[data-highlighted] { background: var(--rq-select); }
+/* Keyboard only (planner, #974): a 2 px --rq-focus bar on the left edge makes the current item 3:1. Pointer hover stays fill only (data-input: trackInputModality in index.tsx). */
+:root[data-input="keyboard"] .rq-menu-item[data-highlighted] { box-shadow: inset 2px 0 0 var(--rq-focus); }
 .rq-menu-item[data-disabled] { opacity: 0.45; cursor: default; }
 .rq-menu-item--danger { color: var(--rq-err); }
 .rq-menu-item .rq-menu-end { margin-left: auto; color: var(--rq-mute); font-size: 12px; }

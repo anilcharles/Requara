@@ -218,6 +218,28 @@ function useScrollFade() {
   }, []);
 }
 
+/** Marks <html data-input="keyboard"> while the keyboard is in use, and removes it on pointer use.
+ *  The menu's keyboard highlight bar (ui.css) reads it: Radix moves focus into menus by script,
+ *  so :focus-visible can't tell a key from the mouse there (planner ruling, #974). */
+export function trackInputModality(doc: Document = document) {
+  const root = doc.documentElement;
+  const keyboard = () => {
+    if (root.dataset.input !== "keyboard") root.dataset.input = "keyboard";
+  };
+  const pointer = () => {
+    if (root.dataset.input) delete root.dataset.input;
+  };
+  doc.addEventListener("keydown", keyboard, true);
+  doc.addEventListener("pointermove", pointer, true);
+  doc.addEventListener("pointerdown", pointer, true);
+  return () => {
+    doc.removeEventListener("keydown", keyboard, true);
+    doc.removeEventListener("pointermove", pointer, true);
+    doc.removeEventListener("pointerdown", pointer, true);
+  };
+}
+if (typeof document !== "undefined") trackInputModality();
+
 export function Menu({
   trigger,
   items,

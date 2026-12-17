@@ -1371,7 +1371,7 @@ function FormItem({ name, label, rules, extra, tooltip, valuePropName = "value",
             {required && ctx?.requiredMark && <span style={{ color: "var(--rq-mute)" }}>·</span>}
           </label>
           {tooltip && (
-            <KitTooltip content={tooltip}>
+            <KitTooltip content={tooltip} side="top">
               {/* Beside the label, not in it, so it adds nothing to the field's name. */}
               <button type="button" className="rq-tip" aria-label={typeof label === "string" ? `About ${label}` : "More information"}>
                 <Info size={12} />
