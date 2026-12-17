@@ -4,6 +4,7 @@ package config
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -173,7 +174,13 @@ func Load(ctx context.Context) (*Config, *bao.Client, error) {
 	if err := c.loadProviders(read); err != nil {
 		return nil, nil, err
 	}
-	admins, _ := read("admins") // optional
+	// Optional, but only a missing secret is an empty list: SyncAdmins takes
+	// admin rights away from everyone who is not listed, so a failed read
+	// must not look like one (issue #971).
+	admins, err := readOptional(read, c.Env, "admins", "can't tell who the instance admins are")
+	if err != nil {
+		return nil, nil, err
+	}
 	if err := c.loadAdmins(os.Getenv, os.ReadFile, admins, "secret/requara/"+c.Env+"/admins"); err != nil {
 		return nil, nil, err
 	}
@@ -194,6 +201,21 @@ func Load(ctx context.Context) (*Config, *bao.Client, error) {
 		}
 	}
 	return c, b, nil
+}
+
+// readOptional reads a secret that may not exist: nil when OpenBao has no such
+// secret. Any other failure is an error that stops the start, because it says
+// nothing about what the secret holds.
+func readOptional(read func(string) (map[string]string, error), appEnv, name, problem string) (map[string]string, error) {
+	s, err := read(name)
+	if errors.Is(err, bao.ErrNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s, so the server does not start: the OpenBao policy must allow read on "+
+			"secret/data/requara/%s/%s, even when that secret isn't used: %w", problem, appEnv, name, err)
+	}
+	return s, nil
 }
 
 // backupSettings reads REQUARA_BACKUP_METHOD and REQUARA_BACKUP_DIR. A

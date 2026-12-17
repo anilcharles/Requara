@@ -123,16 +123,6 @@ struct LoginAuth {
     client_token: String,
 }
 
-#[derive(Deserialize)]
-struct KvResponse {
-    data: KvOuter,
-}
-
-#[derive(Deserialize)]
-struct KvOuter {
-    data: HashMap<String, serde_json::Value>,
-}
-
 /// The Go client's environment lookup (openbao api ReadBaoVariable): BAO_<x>
 /// when it is set, even to "", else VAULT_<x>. "" counts as unset.
 fn bao_var(env: &dyn Fn(&str) -> Option<String>, name: &str) -> Option<String> {
@@ -371,6 +361,14 @@ impl Client {
     /// Reads a KV v2 secret at mount "secret" (secret/data/<path>). Values are
     /// returned as text, as the Go server does with fmt.Sprint.
     pub async fn kv(&self, path: &str) -> Result<HashMap<String, String>> {
+        self.kv_if_present(path)
+            .await?
+            .with_context(|| format!("read secret/{path}: HTTP 404 Not Found"))
+    }
+
+    /// The same for a secret that may not exist: None only when OpenBao says there is no
+    /// such secret (404). Any other failure is an error.
+    pub async fn kv_if_present(&self, path: &str) -> Result<Option<HashMap<String, String>>> {
         let resp = self
             .http
             .get(format!("{}/v1/secret/data/{path}", self.addr))
@@ -378,25 +376,41 @@ impl Client {
             .send()
             .await
             .with_context(|| format!("read secret/{path}"))?;
-        if !resp.status().is_success() {
-            bail!("read secret/{path}: HTTP {}", resp.status());
+        let status = resp.status();
+        let missing = status == reqwest::StatusCode::NOT_FOUND;
+        if !status.is_success() && !missing {
+            bail!("read secret/{path}: HTTP {status}");
         }
-        let body: KvResponse = resp
-            .json()
-            .await
-            .with_context(|| format!("read secret/{path}: response"))?;
-        Ok(body
-            .data
-            .data
-            .into_iter()
-            .map(|(k, v)| {
-                let text = match v {
-                    Value::String(s) => s,
-                    other => other.to_string(),
-                };
-                (k, text)
-            })
-            .collect())
+        let unread = || format!("read secret/{path}: HTTP {status}: response");
+        let text = resp.text().await.with_context(unread)?;
+        if missing && text.trim().is_empty() {
+            return Ok(None);
+        }
+        let body: Value = serde_json::from_str(&text).with_context(unread)?;
+        let warned = body["warnings"].as_array().is_some_and(|w| !w.is_empty());
+        let outer = body["data"].as_object().filter(|d| !d.is_empty());
+        if missing && outer.is_none() && !warned {
+            return Ok(None);
+        }
+        // A deleted version has metadata and no data (a 404 too): a secret without values. An
+        // answer with neither is not a secret at all, e.g. from a proxy in between.
+        let values = match outer.and_then(|d| d.get("data")) {
+            Some(Value::Object(values)) => values.clone(),
+            Some(Value::Null) => Default::default(),
+            _ => bail!("read secret/{path}: HTTP {status}: the answer holds no secret"),
+        };
+        Ok(Some(
+            values
+                .into_iter()
+                .map(|(k, v)| {
+                    let text = match v {
+                        Value::String(s) => s,
+                        other => other.to_string(),
+                    };
+                    (k, text)
+                })
+                .collect(),
+        ))
     }
 
     /// Creates the Transit key (AES-256-GCM) if this client has not yet.

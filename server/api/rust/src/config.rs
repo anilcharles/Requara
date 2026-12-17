@@ -1,13 +1,14 @@
 //! Settings, read the way the Go server reads them (internal/config): plain
 //! settings from environment variables, secrets from OpenBao.
 
+use std::collections::HashMap;
+
 use anyhow::{Context, Result, bail};
 
 use crate::bao;
 
-/// The settings the Rust server uses so far. Sign-in providers, S3, SMTP,
-/// the session key and the instance admins are read when the routes that
-/// need them are ported (see server/api/rust/README.md).
+/// The settings from the environment, and the secrets from OpenBao. routes::build_state turns
+/// the secrets into the sign-in providers, the admin list and the rest.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     pub env: String,
@@ -24,15 +25,78 @@ pub struct Config {
     pub backup_dir: String,
     pub backup_keep: usize,
     pub database_url: String,
+    pub secrets: Secrets,
 }
 
-/// Reads the environment and OpenBao (AppRole, then secret/requara/<env>/postgres).
+/// What the server reads from OpenBao at start (secret/requara/<env>/*), as Go's config.Load reads
+/// it. All of it is read before the database is touched, so a refused start leaves it as it was.
+#[derive(Clone, Default, PartialEq)]
+pub struct Secrets {
+    pub postgres: Secret,
+    pub s3: Secret,
+    pub smtp: Secret,
+    pub session: Secret,
+    /// "<id>_client_secret" per sign-in provider. Optional.
+    pub auth: Secret,
+    /// The older single-provider settings, read only without REQUARA_AUTH_PROVIDERS. Optional.
+    pub oidc: Secret,
+    /// The instance admins, key "emails". Optional.
+    pub admins: Secret,
+}
+
+pub type Secret = HashMap<String, String>;
+
+/// Never prints a value.
+impl std::fmt::Debug for Secrets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secrets(..)")
+    }
+}
+
+impl Secrets {
+    pub async fn read(client: &bao::Client, env: &str, auth_providers: &str) -> Result<Secrets> {
+        let required =
+            |name: &'static str| async move { client.kv(&format!("requara/{env}/{name}")).await };
+        // Optional, but only a missing secret counts as empty. A failed read says nothing about
+        // what the secret holds: an unread admin list would take everyone's admin rights away
+        // (sync_admins), an unread client secret would break sign-in (issue #971).
+        let optional = |name: &'static str, problem: &'static str| async move {
+            let secret = client
+                .kv_if_present(&format!("requara/{env}/{name}"))
+                .await
+                .with_context(|| {
+                    format!(
+                        "{problem}, so the server does not start: the OpenBao policy must allow read on \
+                         secret/data/requara/{env}/{name}, even when that secret isn't used"
+                    )
+                })?;
+            anyhow::Ok(secret.unwrap_or_default())
+        };
+        let mut s = Secrets {
+            postgres: required("postgres").await?,
+            s3: required("s3").await?,
+            smtp: required("smtp").await?,
+            session: required("session").await?,
+            ..Default::default()
+        };
+        if list(auth_providers).is_empty() {
+            s.oidc = optional("oidc", "can't read the sign-in provider's settings").await?;
+        } else {
+            s.auth = optional("auth", "can't read the sign-in providers' client secrets").await?;
+        }
+        s.admins = optional("admins", "can't tell who the instance admins are").await?;
+        Ok(s)
+    }
+}
+
+/// Reads the environment and OpenBao (AppRole, then secret/requara/<env>/*).
 pub async fn load() -> Result<Config> {
     let mut cfg = from_env(|k| std::env::var(k).ok())?;
     let (role_id, secret_id) = bao::credentials()?;
     let client = bao::Client::login(&bao_addr(), &role_id, &secret_id).await?;
-    let pg = client.kv(&format!("requara/{}/postgres", cfg.env)).await?;
-    cfg.database_url = pg.get("url").cloned().unwrap_or_default();
+    let providers = std::env::var("REQUARA_AUTH_PROVIDERS").unwrap_or_default();
+    cfg.secrets = Secrets::read(&client, &cfg.env, &providers).await?;
+    cfg.database_url = cfg.secrets.postgres.get("url").cloned().unwrap_or_default();
     if cfg.database_url.is_empty() {
         bail!("openbao secret/requara/{}/postgres has no url", cfg.env);
     }
@@ -96,6 +160,7 @@ pub fn from_env(getenv: impl Fn(&str) -> Option<String>) -> Result<Config> {
         backup_dir,
         backup_keep,
         database_url: String::new(),
+        secrets: Secrets::default(),
         env: env_name,
     })
 }
@@ -144,7 +209,6 @@ pub fn list(s: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let m: HashMap<String, String> = pairs

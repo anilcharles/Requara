@@ -110,37 +110,24 @@ pub fn parse_admins(sources: &[(&str, &str)]) -> Result<Vec<String>, String> {
 pub type State = axum::extract::State<Arc<AppState>>;
 
 /// Reads the sign-in providers the way Go's loadProviders does (OpenBao's
-/// "auth" and "oidc" secrets are optional) and builds the shared state.
+/// "auth" and "oidc" secrets are optional; config::load has read them) and builds the shared state.
 pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::Result<AppState> {
-    use std::collections::HashMap;
+    let secrets = &cfg.secrets;
     let (role_id, secret_id) = crate::bao::credentials()?;
     let client =
         crate::bao::Client::login(&crate::config::bao_addr(), &role_id, &secret_id).await?;
-    let read = |name: String| {
-        let client = &client;
-        let env = cfg.env.clone();
-        async move {
-            client
-                .kv(&format!("requara/{env}/{name}"))
-                .await
-                .unwrap_or_else(|_| HashMap::new())
-        }
-    };
-    let secrets = read("auth".into()).await;
-    let legacy = read("oidc".into()).await;
     let getenv = |k: &str| std::env::var(k).unwrap_or_default();
-    let providers = crate::config_providers::parse_providers(getenv, &secrets, &legacy)
+    let providers = crate::config_providers::parse_providers(getenv, &secrets.auth, &secrets.oidc)
         .map_err(anyhow::Error::msg)?;
     let (_, publisher_groups) = crate::config_providers::group_settings(getenv);
     let http = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()?;
-    let session = read("session".into()).await;
-    let key = session.get("hash_key").cloned().unwrap_or_default();
+    let key = secrets.session.get("hash_key").cloned().unwrap_or_default();
     if key.len() < 32 {
         anyhow::bail!("session hash_key in OpenBao is too short");
     }
-    let bao_admins = read("admins".into()).await;
+    let bao_admins = secrets.admins.get("emails").map_or("", String::as_str);
     let env_admins = getenv("REQUARA_ADMIN_EMAILS");
     let file_path = getenv("REQUARA_ADMIN_EMAILS_FILE");
     let file_admins = if file_path.is_empty() {
@@ -152,10 +139,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
     let admins = parse_admins(&[
         ("REQUARA_ADMIN_EMAILS", &env_admins),
         (&file_path, &file_admins),
-        (
-            &format!("secret/requara/{}/admins", cfg.env),
-            bao_admins.get("emails").map(String::as_str).unwrap_or(""),
-        ),
+        (&format!("secret/requara/{}/admins", cfg.env), bao_admins),
     ])
     .map_err(anyhow::Error::msg)?;
     if admins.is_empty() {
@@ -176,15 +160,14 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
         (
             "openbao",
             format!("secret/requara/{}/admins", cfg.env),
-            bao_admins.get("emails").map(String::as_str).unwrap_or(""),
+            bao_admins,
         ),
     ] {
         if parse_admins(&[(name.as_str(), raw)]).is_ok_and(|l| !l.is_empty()) {
             admin_sources.push((kind.into(), name));
         }
     }
-    let smtp = read("smtp".into()).await;
-    let s3 = read("s3".into()).await;
+    let (smtp, s3) = (&secrets.smtp, &secrets.s3);
     let admin = admin::AdminInfo {
         audit_retention_days: cfg.audit_retention_days,
         smtp: smtp.get("addr").is_some_and(|a| !a.is_empty()),

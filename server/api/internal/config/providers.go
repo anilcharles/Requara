@@ -132,13 +132,19 @@ func (c *Config) loadProviders(read func(string) (map[string]string, error)) err
 	c.AdminGroups = list(env("REQUARA_ADMIN_GROUPS", "requara-admin"))
 	c.PublisherGroups = list(env("REQUARA_PUBLISHER_GROUPS", "requara-admin,api-designer"))
 
-	secrets, _ := read("auth") // optional: "<id>_client_secret" per provider
-	if secrets == nil {
-		secrets = map[string]string{}
+	// Both are optional, and only the one parseProviders uses is read: "auth"
+	// has "<id>_client_secret" per provider, "oidc" the older single-provider
+	// settings. A failed read stops the start: without the secret, sign-in
+	// would fail until the next restart (issue #971).
+	var secrets, legacy map[string]string
+	var err error
+	if len(list(os.Getenv("REQUARA_AUTH_PROVIDERS"))) > 0 {
+		secrets, err = readOptional(read, c.Env, "auth", "can't read the sign-in providers' client secrets")
+	} else {
+		legacy, err = readOptional(read, c.Env, "oidc", "can't read the sign-in provider's settings")
 	}
-	legacy, _ := read("oidc") // optional: older single-provider settings
-	if legacy == nil {
-		legacy = map[string]string{}
+	if err != nil {
+		return err
 	}
 	providers, err := parseProviders(os.Getenv, secrets, legacy)
 	if err != nil {
