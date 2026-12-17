@@ -487,27 +487,31 @@ impl RequaraApp {
                 .org_name
                 .clone()
                 .unwrap_or_else(|| "organization".into());
-            let mut mv = menu_item(SharedString::from(format!("cm-move-org-{}", c.id)), p).child(
-                if signed_in {
-                    format!("Move to {org}…")
-                } else {
-                    "Move to organization…".to_string()
-                },
-            );
-            if signed_in {
+            let mv_id = SharedString::from(format!("cm-move-org-{}", c.id));
+            let mv = if signed_in {
                 let mid = c.id.clone();
-                mv = mv.on_click(cx.listener(move |this, _, _, cx| {
-                    cx.stop_propagation();
-                    this.open_move_org(&mid, cx)
-                }));
+                menu_item(mv_id, p)
+                    .child(format!("Move to {org}…"))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.open_move_org(&mid, cx)
+                    }))
             } else {
-                mv = mv.opacity(DISABLED).cursor_default().child(
-                    div()
-                        .text_size(px(11.))
-                        .text_color(p.mute)
-                        .child("Sign in to an organization first"),
-                );
-            }
+                // The hint goes under the label, so it stays inside the menu (#995).
+                menu_item(mv_id, p)
+                    .h_auto()
+                    .py(px(5.))
+                    .opacity(DISABLED)
+                    .cursor_default()
+                    .child(
+                        v_flex().min_w_0().child("Move to organization…").child(
+                            div()
+                                .text_size(px(11.))
+                                .text_color(p.mute)
+                                .child("Sign in to an organization first"),
+                        ),
+                    )
+            };
             items.push(mv.into_any_element());
             items.push(
                 menu_item(SharedString::from(format!("cm-export-false-{}", c.id)), p)
@@ -562,6 +566,8 @@ impl RequaraApp {
                     d.invisible()
                         .group_hover(SharedString::from(format!("cg-{}", c.id)), |d| d.visible())
                 })
+                // Open: the pressed fill, as the web's ghost [data-state="open"].
+                .when(open, |d| d.bg(p.hover).text_color(p.text))
                 // Toggles from what was shown, so it agrees with the menu's
                 // own close-on-outside-press, whichever runs first.
                 .on_mouse_down(
