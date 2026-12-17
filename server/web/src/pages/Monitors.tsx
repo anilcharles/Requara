@@ -161,7 +161,7 @@ function monitorColumns(
 
 /** A list that didn't load says so, instead of looking empty. */
 const LoadError = ({ what, error, retry }: { what: string; error: Error; retry: () => void }) => (
-  <Alert type="error" showIcon message={`Couldn't load the ${what}`} description={error.message} action={<Button size="small" onClick={retry}>Try again</Button>} />
+  <Alert type="error" showIcon message={`Couldn't load ${what}`} description={error.message} action={<Button size="small" onClick={retry}>Try again</Button>} />
 );
 
 /** Collections run on a schedule on the server, with email alerts. */
@@ -236,7 +236,7 @@ export default function Monitors() {
         />
         {/* The table keeps its layout's minimum width and scrolls sideways inside the pane below it (proposal, column widths). */}
         {monitors.error && !monitors.data ? (
-          <LoadError what="monitors" error={monitors.error} retry={() => monitors.refetch()} />
+          <LoadError what="your monitors" error={monitors.error} retry={() => monitors.refetch()} />
         ) : (
         <div className="rq-mon-table" style={{ "--rq-mon-min": `${layout === "full" ? 876 : layout === "middle" ? 712 : 628}px` } as CSSProperties}>
           <Table
@@ -293,7 +293,7 @@ function RunsDrawer({ monitor, onClose, token }: { monitor: Monitor; onClose: ()
   const runs = useQuery({ queryKey: ["monitor-runs", monitor.id], queryFn: () => get<MonitorRun[]>(`/api/monitors/${monitor.id}/runs`), refetchInterval: 15000 });
   return (
     <Drawer open onClose={onClose} width={640} title={monitor.name}>
-      {runs.error && !runs.data ? <LoadError what="runs" error={runs.error} retry={() => runs.refetch()} /> : <Table
+      {runs.error && !runs.data ? <LoadError what="this monitor's runs" error={runs.error} retry={() => runs.refetch()} /> : <Table
         size="small"
         rowKey="id"
         loading={runs.isLoading}

@@ -63,6 +63,36 @@ describe("Environments page", () => {
     expect(save().disabled).toBe(true);
   });
 
+  describe("a stored secret switched to set by script", () => {
+    const toScript = async () => {
+      await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Value of host").disabled).toBe(false));
+      fireEvent.keyDown(document.getElementById("e1-type-1")!, { key: "Enter" });
+      fireEvent.click(await screen.findByText("set by script", { selector: "[role^=menuitem], [role^=menuitem] *" }));
+      fireEvent.click(save());
+      return screen.findByRole("alertdialog").catch(() => screen.findByRole("dialog"));
+    };
+
+    it("asks once, naming it, and Remove saves it as a script variable", async () => {
+      const m = await open({ [`PATCH ${VARS}`]: json(vars) });
+      await toScript();
+      expect(screen.getByText("Remove the stored secret of token?")).toBeTruthy();
+      expect(screen.getByText("Scripts set its value when they run.")).toBeTruthy();
+      expect(patches(m)).toHaveLength(0);
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      await waitFor(() => expect(patches(m)).toHaveLength(1));
+      expect(patches(m)[0].body).toEqual({ script: { token: "" }, order: ["token"] });
+    });
+
+    it("Cancel keeps the secret and leaves the edit unsaved", async () => {
+      const m = await open({ [`PATCH ${VARS}`]: json(vars) });
+      await toScript();
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByText("Remove the stored secret of token?")).toBeNull());
+      expect(patches(m)).toHaveLength(0);
+      expect(save().disabled).toBe(false);
+    });
+  });
+
   it("holds edits while a save is on its way, so its answer can't drop them", async () => {
     let answer!: (r: Response) => void;
     await open({ [`PATCH ${VARS}`]: () => new Promise<Response>((r) => (answer = r)) });
@@ -111,7 +141,7 @@ describe("Environments page", () => {
   it("says the variables didn't load, and tries again", async () => {
     let up = false;
     await open({ [`GET ${VARS}`]: () => (up ? json(vars) : json({ error: "Something went wrong" }, 500)) });
-    await screen.findByText("Couldn't load the variables");
+    await screen.findByText("Couldn't load this environment's variables");
     up = true;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await screen.findByLabelText("Value of host");
@@ -119,7 +149,7 @@ describe("Environments page", () => {
 
   it("says the list didn't load instead of looking empty", async () => {
     await open({ "GET /api/environments": json({ error: "Something went wrong" }, 500) });
-    await screen.findByText("Couldn't load the environments");
+    await screen.findByText("Couldn't load your environments");
     expect(screen.queryByText("No environments yet")).toBeNull();
   });
 

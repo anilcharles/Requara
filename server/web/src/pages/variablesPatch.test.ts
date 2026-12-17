@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Variable } from "../api";
-import { isEmptyPatch, type Row, variablesPatch, withKind } from "./variablesPatch";
+import { isEmptyPatch, type Row, secretsDropped, variablesPatch, withKind } from "./variablesPatch";
 
 const base: Variable[] = [
   { id: "1", key: "host", value: "a.test", kind: "default", enabled: true, hasValue: true },
@@ -117,5 +117,12 @@ describe("changing a variable's type", () => {
     const plain = withKind(rows()[1], "default", base);
     expect(() => variablesPatch(base, [rows()[0], plain, rows()[2]])).toThrow(/token has a stored secret/);
     expect(variablesPatch(base, [rows()[0], { ...plain, value: "v" }, rows()[2]])).toEqual({ set: { token: "v" }, order: ["token"] });
+  });
+
+  it("lets a stored secret become an empty script variable, and names it for the page to ask", () => {
+    const script = withKind(rows()[1], "script", base);
+    expect(secretsDropped(base, rows())).toEqual([]);
+    expect(secretsDropped(base, [rows()[0], script, rows()[2]])).toEqual(["token"]);
+    expect(variablesPatch(base, [rows()[0], script, rows()[2]])).toEqual({ script: { token: "" }, order: ["token"] });
   });
 });

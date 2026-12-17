@@ -32,6 +32,14 @@ export function withKind(r: Row, kind: Variable["kind"], base: Variable[]): Row 
   return { ...r, kind, keep: old?.kind === "secret" && old.hasValue, newValue: r.value || undefined };
 }
 
+/** The keys whose stored secret a save would drop: secrets switched to "set by script" with no value. */
+export function secretsDropped(base: Variable[], rows: Row[]): string[] {
+  const byId = new Map(base.filter((v) => v.id).map((v) => [v.id!, v]));
+  return rows
+    .filter((r) => r.kind === "script" && !r.value && r.key.trim() && r.id && byId.get(r.id)?.kind === "secret" && byId.get(r.id)?.hasValue)
+    .map((r) => r.key.trim());
+}
+
 const group = { default: "set", secret: "secrets", script: "script" } as const;
 
 /**
@@ -40,6 +48,7 @@ const group = { default: "set", secret: "secrets", script: "script" } as const;
  * is cleared is removed, and a new row without a key is left out, as before.
  * Throws when two rows end up with the same key, and when a stored secret would
  * become an empty plain variable: its value can't be read back, so it would be lost.
+ * A stored secret that becomes "set by script" may be empty; the page asks first (secretsDropped).
  */
 export function variablesPatch(base: Variable[], rows: Row[]): VariablesPatch {
   const p: Required<VariablesPatch> = { set: {}, secrets: {}, script: {}, remove: [], rename: {}, enabled: {}, order: [] };
@@ -61,7 +70,7 @@ export function variablesPatch(base: Variable[], rows: Row[]): VariablesPatch {
       // A stored secret left as it is isn't sent; a new value, or a variable
       // that just became a secret, is.
       if (r.newValue || !old || old.kind !== "secret") p.secrets[key] = r.newValue ?? "";
-    } else if (old?.kind === "secret" && old.hasValue && !r.value) {
+    } else if (r.kind === "default" && old?.kind === "secret" && old.hasValue && !r.value) {
       throw new Error(`${key} has a stored secret that can't be shown. Type a value for it, or set its type back to secret.`);
     } else if (!old || old.kind !== r.kind || old.value !== r.value) {
       p[group[r.kind]][key] = r.value;

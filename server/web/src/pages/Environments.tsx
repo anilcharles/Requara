@@ -7,7 +7,7 @@ import { ApiError, get, patch, personalActive, post, type Variable } from "../ap
 import { ColorSwatches, defaultEnvColor } from "../ui/swatches";
 import { Dot, mono, PageHeader } from "../components/bits";
 import { useEnvironments, useMe } from "../shell/session";
-import { isEmptyPatch, type Row, variablesPatch, withKind } from "./variablesPatch";
+import { isEmptyPatch, type Row, secretsDropped, variablesPatch, withKind } from "./variablesPatch";
 
 const toRows = (vars: Variable[]): Row[] => vars.map((v) => ({ ...v, keep: v.kind === "secret" && v.hasValue }));
 const changed = (rows: Row[], vars: Variable[]) =>
@@ -24,7 +24,7 @@ export const saveVariables = (envId: string, base: Variable[], rows: Row[]) => {
 
 // A list that didn't load says so, instead of looking empty or loading forever.
 const LoadError = ({ what, error, retry }: { what: string; error: Error; retry: () => void }) => (
-  <Alert type="error" showIcon message={`Couldn't load the ${what}`} description={error.message} action={<Button size="small" onClick={retry}>Try again</Button>} />
+  <Alert type="error" showIcon message={`Couldn't load ${what}`} description={error.message} action={<Button size="small" onClick={retry}>Try again</Button>} />
 );
 
 // The right pane: a spinner only while the list loads; an id that isn't in the
@@ -92,7 +92,7 @@ export default function Environments() {
             {env ? (
               <Variables key={env.id} envId={env.id} name={env.name} active={env.id === envs.data?.activeId} global={env.isGlobal} />
             ) : envs.error && !envs.data ? (
-              <LoadError what="environments" error={envs.error} retry={() => envs.refetch()} />
+              <LoadError what="your environments" error={envs.error} retry={() => envs.refetch()} />
             ) : null}
           </EnvironmentPane>
         </div>
@@ -104,7 +104,7 @@ export default function Environments() {
 
 function Variables({ envId, name, active, global }: { envId: string; name: string; active: boolean; global: boolean }) {
   const { token } = theme.useToken();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const me = useMe();
   const vars = useQuery({ queryKey: ["variables", envId], queryFn: () => get<Variable[]>(`/api/environments/${envId}/variables`) });
@@ -130,14 +130,28 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
     // A 409 is a rename onto a name someone else has since taken; your edits stay on screen.
     onError: (e: Error) => message.error(e instanceof ApiError && e.status === 409 ? `${e.message}. Someone may have added it meanwhile: choose another name and save again.` : e.message),
   });
-  if (!rows) return vars.error ? <LoadError what="variables" error={vars.error} retry={() => vars.refetch()} /> : <Spin />;
+  if (!rows) return vars.error ? <LoadError what="this environment's variables" error={vars.error} retry={() => vars.refetch()} /> : <Spin />;
   const personal = personalActive();
   const canEdit = !!me.data?.canEdit;
   const dirty = changed(rows, base.current);
   const set = (i: number, p: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const all = [...rows, { key: "", value: "", kind: "default", enabled: true } as Row];
-  // In a narrow pane the name column gives way first, so the value, type and delete stay in view.
-  const grid = "44px clamp(96px, calc(100% - 344px), 200px) minmax(0, 1fr) 140px 40px";
+  // A stored secret switched to "set by script" is dropped on save: ask once, naming them all.
+  // Cancel keeps the secrets and the edits, unsaved.
+  const saveAsking = () => {
+    const dropped = secretsDropped(base.current, rows);
+    if (!dropped.length) return save.mutate();
+    const names = dropped.length === 1 ? dropped[0] : `${dropped.slice(0, -1).join(", ")} and ${dropped[dropped.length - 1]}`;
+    modal.confirm({
+      title: dropped.length === 1 ? `Remove the stored secret of ${names}?` : `Remove the stored secrets of ${names}?`,
+      content: dropped.length === 1 ? "Scripts set its value when they run." : "Scripts set their values when they run.",
+      okText: "Remove",
+      okButtonProps: { danger: true },
+      onOk: () => save.mutate(),
+    });
+  };
+  // In a narrow pane the name column gives way first, then the type, so the value, type and delete stay in view.
+  const grid = "44px clamp(96px, calc(100% - 344px), 200px) minmax(0, 1fr) clamp(120px, calc(100% - 440px), 140px) 40px";
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
@@ -147,7 +161,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
         </Typography.Text>
         {active && <Tag color="success">Active</Tag>}
         {global && <Tag>Applies to every environment</Tag>}
-        <Button type="primary" disabled={!dirty || !canEdit} loading={save.isPending} onClick={() => save.mutate()}>
+        <Button type="primary" disabled={!dirty || !canEdit} loading={save.isPending} onClick={saveAsking}>
           Save
         </Button>
       </div>

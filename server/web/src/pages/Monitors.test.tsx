@@ -115,7 +115,7 @@ describe("Monitors page", () => {
   it("says the monitors didn't load instead of looking empty, and tries again", async () => {
     let up = false;
     await open({ "GET /api/monitors": () => (up ? json(two) : json({ error: "Something went wrong" }, 500)) });
-    await screen.findByText("Couldn't load the monitors");
+    await screen.findByText("Couldn't load your monitors");
     expect(screen.queryByText("No monitors yet")).toBeNull();
     up = true;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -125,7 +125,7 @@ describe("Monitors page", () => {
   it("says the runs didn't load", async () => {
     await open({ "GET /api/monitors/m1/runs": json({ error: "Something went wrong" }, 500) });
     fireEvent.click(await screen.findByRole("button", { name: "Health" }));
-    await screen.findByText("Couldn't load the runs");
+    await screen.findByText("Couldn't load this monitor's runs");
   });
 
   it("explains where monitors run in My workspace", async () => {
