@@ -60,6 +60,23 @@ async fn serve_bao(state: Arc<FakeBao>) -> String {
                         return (StatusCode::OK, Json(json!({})));
                     }
                     use base64::{Engine, engine::general_purpose::STANDARD};
+                    if op == "decrypt" {
+                        // seal's ciphertext holds the plaintext in base64, as Transit answers it.
+                        let out: Vec<Value> = body["batch_input"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default()
+                            .iter()
+                            .map(|i| {
+                                let c = i["ciphertext"].as_str().unwrap_or("");
+                                json!({"plaintext": c.strip_prefix("vault:v1:").unwrap_or("")})
+                            })
+                            .collect();
+                        return (
+                            StatusCode::OK,
+                            Json(json!({"data": {"batch_results": out}})),
+                        );
+                    }
                     let plain = body["plaintext"].as_str().unwrap_or("");
                     let plain = String::from_utf8(STANDARD.decode(plain).unwrap_or_default())
                         .unwrap_or_default();
@@ -219,6 +236,14 @@ impl Env {
             .method(method)
             .uri(path)
             .header("x-requested-with", "requara");
+        // "mcp:<auth>" calls as requara-cli mcp does.
+        let auth = match auth.strip_prefix("mcp:") {
+            Some(rest) => {
+                req = req.header("x-requara-client", "mcp");
+                rest
+            }
+            None => auth,
+        };
         req = if let Some(t) = auth.strip_prefix("cookie:") {
             req.header("cookie", format!("requara_session={t}"))
         } else {
@@ -1165,5 +1190,118 @@ async fn patching_variables_as_go_does() {
         )
         .await;
     assert_eq!(st, StatusCode::FORBIDDEN);
+    env.drop_db().await;
+}
+
+/// Issue #980: a workspace secret pasted into a plain variable is masked in every answer to an
+/// MCP caller; other callers and the stored rows are unchanged; a write-back keeps the value, and
+/// a changed value with the mask is refused.
+#[tokio::test]
+async fn answers_to_mcp_callers_mask_the_workspace_secrets() {
+    let Some(env) = setup("mcpmask").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    const S: &str = "tok-980-aaaaaaaa";
+    let a = env.owner("m").await;
+    sqlx::query("UPDATE users SET prefs = prefs || '{\"mcpAccess\": true}' WHERE id = 'm'")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let mcp = format!("mcp:{a}");
+    let id = env.make_env(&a, "Staging").await;
+    let path = format!("/api/environments/{id}/variables");
+    let (st, v) = env
+        .call(
+            Method::PUT,
+            &path,
+            &a,
+            Some(json!([
+                {"key": "tok", "value": S, "kind": "secret", "enabled": true},
+                {"key": "pasted", "value": format!("Bearer {S}"), "enabled": true},
+                {"key": "plain", "value": "x", "enabled": true}
+            ])),
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, text) = env.call_raw(Method::GET, &path, &mcp, None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert!(
+        !text.contains(S) && text.contains("Bearer ••••••••"),
+        "{text}"
+    );
+    let (_, text) = env.call_raw(Method::GET, &path, &a, None).await;
+    assert!(
+        text.contains(&format!("Bearer {S}")),
+        "others get it: {text}"
+    );
+
+    // Written back as read, in another order: the value is kept.
+    let (_, mut read) = env.call(Method::GET, &path, &mcp, None).await;
+    read.as_array_mut().unwrap().reverse();
+    for v in read.as_array_mut().unwrap() {
+        if v["kind"] == "secret" {
+            v["keep"] = json!(true); // the API's way to keep a secret it doesn't show
+        }
+    }
+    let (st, v) = env.call(Method::PUT, &path, &mcp, Some(read.clone())).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    assert!(!v.to_string().contains(S), "the answer is masked: {v}");
+    let (_, text) = env.call_raw(Method::GET, &path, &a, None).await;
+    assert!(text.contains(&format!("Bearer {S}")), "kept: {text}");
+
+    // A changed value, or a new one, with the mask is refused and nothing changes.
+    for body in [
+        json!([{"key": "pasted", "value": "Token ••••••••", "enabled": true}]),
+        json!([{"key": "new", "value": "••••••••", "enabled": true}]),
+    ] {
+        let (st, v) = env.call(Method::PUT, &path, &mcp, Some(body)).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{v}");
+        assert!(
+            v["error"].as_str().unwrap().starts_with("0 holds ••••••••"),
+            "{v}"
+        );
+    }
+    let (st, v) = env
+        .call(
+            Method::PATCH,
+            &path,
+            &mcp,
+            Some(json!({"set": {"a": "••••••••"}})),
+        )
+        .await;
+    assert_eq!(
+        (
+            st,
+            v["error"].as_str().unwrap_or("").starts_with("set.a holds")
+        ),
+        (StatusCode::BAD_REQUEST, true),
+        "{v}"
+    );
+    let (_, text) = env.call_raw(Method::GET, &path, &a, None).await;
+    assert!(
+        text.contains(&format!("Bearer {S}")) && !text.contains("Token"),
+        "{text}"
+    );
+    // Audit rows are written by a detached task.
+    let mut refused = 0;
+    for _ in 0..50 {
+        refused = env
+            .count("SELECT count(*) FROM audit_events WHERE outcome='failure' AND details->>'client'='mcp'")
+            .await;
+        if refused >= 3 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!(refused, 3, "each refused change is audited");
+
+    // When the secrets can't be read, the MCP caller gets an error, not the values.
+    env.fake
+        .fail
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let (st, text) = env.call_raw(Method::GET, &path, &mcp, None).await;
+    assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{text}");
+    assert!(!text.contains(S));
     env.drop_db().await;
 }

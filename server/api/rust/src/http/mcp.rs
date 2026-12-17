@@ -14,6 +14,7 @@ use serde_json::{Map, json};
 
 use super::audit::{self, AuditEntry, AuditedFlag};
 use super::identify::{Principal, is_mcp};
+use super::mcpredact;
 use crate::routes::{AppState, remote_addr, user_agent};
 
 /// What [audit_layer] learns about the call it wraps: who authenticate let in, and whether
@@ -28,10 +29,13 @@ tokio::task_local! {
     static CALL: Arc<Call>;
 }
 
-/// Called by authenticate once it has let p in.
+/// Called by authenticate once it has let p in. The first caller stays: the MCP layer's own
+/// read of what a change replaces (mcpredact::stored_for) authenticates again, not as MCP.
 pub fn let_in(p: &Principal) {
     let _ = CALL.try_with(|c| {
-        if let Ok(mut caller) = c.caller.lock() {
+        if let Ok(mut caller) = c.caller.lock()
+            && caller.is_none()
+        {
             *caller = Some(p.clone());
         }
     });
@@ -42,14 +46,22 @@ pub fn mark_audited() {
     let _ = CALL.try_with(|c| c.audited.store(true, Ordering::SeqCst));
 }
 
-/// Go's auditMCP, around every route: a change made through MCP whose handler wrote no audit
-/// row of its own gets one when it failed, and always when it is a send or a run. A call that
-/// authenticate refused, and one to a route that does not use it (the admin API), gets none.
-pub async fn audit_layer(State(s): State<Arc<AppState>>, req: Request, next: Next) -> Response {
-    let method = req.method().clone();
-    if method == Method::GET || method == Method::HEAD || !is_mcp(req.headers()) {
+/// Go's auditMCP and serveMCP, around every route, for a call that comes through MCP. A change
+/// whose handler wrote no audit row of its own gets one when it failed, and always when it is a
+/// send or a run. A call that authenticate refused, and one to a route that does not use it (the
+/// admin API), gets none. Every JSON answer to a caller authenticate let in has the workspace's
+/// secret values masked, and a change written back from a masked answer keeps what it did not
+/// change (mcpredact, issue #980).
+pub async fn audit_layer(
+    State((s, routes)): State<(Arc<AppState>, mcpredact::Routes)>,
+    req: Request,
+    next: Next,
+) -> Response {
+    if !is_mcp(req.headers()) {
         return next.run(req).await;
     }
+    let method = req.method().clone();
+    let write = method != Method::GET && method != Method::HEAD;
     let path = percent_encoding::percent_decode_str(req.uri().path())
         .decode_utf8_lossy()
         .into_owned();
@@ -59,9 +71,19 @@ pub async fn audit_layer(State(s): State<Arc<AppState>>, req: Request, next: Nex
         .map(|c| c.0);
     let (remote, ua) = (remote_addr(req.headers(), peer), user_agent(req.headers()));
     let call = Arc::new(Call::default());
-    let res = CALL.scope(call.clone(), next.run(req)).await;
+    let res = CALL
+        .scope(call.clone(), async {
+            match mcpredact::unmask_write(&s, &routes, req).await {
+                Ok(req) => next.run(req).await,
+                Err(refused) => refused,
+            }
+        })
+        .await;
     let caller = call.caller.lock().ok().and_then(|mut c| c.take());
-    if let Some(p) = caller
+    let Some(p) = caller else {
+        return res;
+    };
+    if write
         && let Some(row) = mcp_audit_row(
             call.audited.load(Ordering::SeqCst),
             method.as_str(),
@@ -72,7 +94,7 @@ pub async fn audit_layer(State(s): State<Arc<AppState>>, req: Request, next: Nex
     {
         audit::write(&s.pool, None, Some(&p), &remote, &ua, row).await;
     }
-    res
+    mcpredact::mask_answer(&s, &p, res).await
 }
 
 /// The audit names for a path: action, target type, target id, and whether

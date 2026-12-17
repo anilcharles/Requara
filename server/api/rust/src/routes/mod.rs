@@ -201,6 +201,8 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
 
 /// Adds the routes of every ported group.
 pub fn mount(router: Router, state: Arc<AppState>) -> Router {
+    // The routes themselves, for the MCP layer's read of what a change replaces.
+    let me: crate::http::mcpredact::Routes = Default::default();
     let routes = Router::new()
         .merge(version::routes())
         .merge(downloads::routes())
@@ -218,10 +220,11 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(workspaces::routes())
         .merge(environments::routes())
         .layer(axum::middleware::from_fn_with_state(
-            state.clone(),
+            (state.clone(), me.clone()),
             crate::http::mcp::audit_layer,
         ))
         .with_state(state);
+    let _ = me.set(routes.clone());
     router.merge(routes)
 }
 
