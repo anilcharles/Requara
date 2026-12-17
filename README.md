@@ -16,7 +16,7 @@ Design, mock and test APIs with your team. Requara ships as two products from th
 The server is one Docker image:
 
 ```sh
-docker pull ghcr.io/anilcharles/requara:0.1.1   # or :latest
+docker pull ghcr.io/anilcharles/requara:latest   # the newest release; pin one in production with :X.Y.Z
 ```
 
 It needs Postgres, OpenBao (secrets) and S3 storage next to it. The Docker Compose
@@ -25,8 +25,14 @@ all of them, wired together. Each server release attaches it as
 `requara-selfhost-X.Y.Z.tar.gz`, with the version already pinned:
 
 ```sh
-tar xzf requara-selfhost-0.1.1.tar.gz && cd requara
-cp .env.example .env    # your URL, sign-in providers, admins
+tar xzf requara-selfhost-*.tar.gz && cd requara
+cp .env.example .env
+echo you@your-company.com >> admins.txt
+```
+
+In `.env`, set your URL, your sign-in providers, who may join, and every value that says `change-me`. Then start it:
+
+```sh
 docker compose up -d
 ```
 
@@ -35,13 +41,13 @@ On Kubernetes, use the Helm chart. It's versioned with the server, and by defaul
 Postgres, OpenBao and S3 storage, like the Compose setup:
 
 ```sh
-helm install requara oci://ghcr.io/anilcharles/charts/requara --version 0.1.2 \
+helm install requara oci://ghcr.io/anilcharles/charts/requara \
   --namespace requara --create-namespace \
   --set url=https://requara.your-company.com --set 'admins={you@your-company.com}'
 ```
 
 Settings: [`server/deploy/helm/requara/values.yaml`](server/deploy/helm/requara/values.yaml).
-The chart is published from server 0.1.2 on.
+Without `--version`, Helm installs the chart of the newest release.
 
 ## Layout
 

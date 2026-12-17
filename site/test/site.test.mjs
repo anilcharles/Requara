@@ -1,0 +1,73 @@
+// Checks the built site (npm test builds it first): links, claims, versions and the release the Download page offers.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import vm from 'node:vm';
+
+const root = path.join(import.meta.dirname, '..');
+const dist = path.join(root, 'dist');
+const BASE = '/Requara/';
+const noScript = (h) => h.replace(/<script[\s\S]*?<\/script>/g, '');
+const pages = new Map(fs.readdirSync(dist, { recursive: true }).filter((f) => f.endsWith('.html'))
+  .map((f) => [BASE + f.replace(/index\.html$/, ''), noScript(fs.readFileSync(path.join(dist, f), 'utf8'))]));
+const text = (h) => h.replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const home = pages.get(BASE);
+
+test('internal links, images and anchors exist', () => {
+  const bad = [];
+  for (const [page, html] of pages) {
+    for (const [, u] of html.matchAll(/ (?:href|src|poster)="([^"]+)"/g)) {
+      if (/^(https?|data):/.test(u)) continue;
+      const { pathname, hash } = new URL(u, 'http://site' + page);
+      const target = pages.get(pathname);
+      if (!target && !(pathname.startsWith(BASE) && fs.statSync(path.join(dist, pathname.slice(BASE.length)), { throwIfNoEntry: false })?.isFile())) bad.push(`${page}: ${u}`);
+      else if (hash && target && !target.includes(`id="${hash.slice(1)}"`)) bad.push(`${page}: ${u} (no such anchor)`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
+test('links that name a Docs topic open that topic', () => {
+  const href = (label) => home.match(new RegExp(`<a href="([^"]+)"[^>]*>${label}</a>`))?.[1];
+  assert.equal(href('Console docs'), BASE + 'docs/console/');
+  assert.equal(href('Command line docs'), BASE + 'docs/cli/');
+  assert.equal(href('open the web app'), BASE + 'docs/install/#web');
+});
+
+test('no release version is written into a page', () => {
+  for (const [page, html] of pages) {
+    const pinned = text(html).match(/(requara[\w-]*[-_:]|REQUARA_VERSION=|--version |desktop-v|\bv)\d+\.\d+\.\d+/gi);
+    assert.equal(pinned, null, `${page}: ${pinned}`);
+  }
+});
+
+test('home claims only what the app does', () => {
+  const t = text(home);
+  assert.doesNotMatch(t, /\bHAR\b/, 'there is no HAR import');
+  assert.doesNotMatch(t, /collections and environments from Postman/, 'environments are not imported');
+  assert.doesNotMatch(t, /saved examples at|answer with them/, 'mock servers answer from the spec, not from saved examples');
+  assert.doesNotMatch(t, /SCIM\s*Added user to workspace/, 'SCIM does not manage workspace membership');
+});
+
+test('commands can be pasted as they are', () => {
+  for (const [page, html] of pages) assert.doesNotMatch(text(html), /&& up -d/, page);
+  const yaml = text(home.match(/api-tests\.yml[\s\S]*?<pre>([\s\S]*?)<\/pre>/)[1]);
+  // Without "|", YAML folds the lines into one and the shell escapes the space after the backslash.
+  assert.match(yaml, /^- run: \|\n/);
+  assert.match(yaml, /api\/downloads\/requara-cli-linux-amd64\.tar\.gz/);
+});
+
+const { pickRelease } = vm.runInNewContext(fs.readFileSync(path.join(root, 'src/scripts/release.js'), 'utf8') + ';({ pickRelease })');
+const rel = (tag, day, names, more = {}) => ({ tag_name: tag, published_at: `2026-12-${day}T00:00:00Z`, draft: false, prerelease: false, assets: names.map((name) => ({ name })), ...more });
+
+test('the Download page offers the newest desktop release that has its files', () => {
+  const old = rel('desktop-v0.2.0', 12, ['Requara_0.2.0_aarch64.dmg']);
+  const fresh = rel('desktop-v0.3.0', 17, ['Requara_0.3.0_aarch64.dmg']);
+  assert.equal(pickRelease([old, fresh], false), fresh);
+  assert.equal(pickRelease([rel('desktop-v0.3.0', 17, []), old], false), old, 'files not uploaded yet');
+  assert.equal(pickRelease([rel('desktop-v0.3.0', 17, ['PKGBUILD']), old], false), old, 'no installer yet');
+  assert.equal(pickRelease([rel('server-v0.3.0', 17, ['requara-cli-windows-amd64.zip']), old], false), old);
+  assert.equal(pickRelease([{ ...fresh, prerelease: true }, { ...fresh, draft: true }, old], false), old);
+  assert.equal(pickRelease([], false), null);
+});

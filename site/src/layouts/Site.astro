@@ -2,6 +2,7 @@
 import '../styles/site.css';
 import headerRaw from '../chrome/header.html?raw';
 import footerRaw from '../chrome/footer.html?raw';
+import releaseJs from '../scripts/release.js?raw';
 import siteJs from '../scripts/site.js?raw';
 interface Props { title: string; current: 'home' | 'download' | 'self-host' | 'docs' }
 const { title, current } = Astro.props;
@@ -26,6 +27,6 @@ const footer = footerRaw.replaceAll('%BASE%', base);
 <Fragment set:html={header} />
 <slot />
 <Fragment set:html={footer} />
-<script is:inline set:html={siteJs}></script>
+<script is:inline set:html={releaseJs + siteJs}></script>
 </body>
 </html>

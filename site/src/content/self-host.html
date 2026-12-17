@@ -13,10 +13,14 @@
       <h2 class="display rv">Four containers, one command.</h2>
       <div class="body rv"><p>The Compose bundle starts the Requara server with Postgres, OpenBao and S3 storage next to it, wired together. The Helm chart runs the same four on Kubernetes.</p></div>
 %ARCH%      <div class="rv" style="grid-column:3/13;margin-top:48px">
-        <div class="seg" role="tablist" aria-label="Install method"><button role="tab" aria-selected="true" data-t="compose">Docker Compose</button><button role="tab" aria-selected="false" data-t="helm">Helm</button></div>
-        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div>
-<pre id="t-compose"><span class="l"><span class="k">tar</span> xzf requara-selfhost-0.1.5.tar.gz &amp;&amp; <span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env    <span class="c"># your URL, sign-in providers, admins</span></span><span class="l"><span class="k">docker compose</span> up -d</span></pre>
-<pre id="t-helm" hidden><span class="l"><span class="k">helm</span> install requara oci://ghcr.io/anilcharles/charts/requara --version 0.1.2 \</span><span class="l">  --namespace requara --create-namespace \</span><span class="l">  --set url=https://requara.your-company.com --set <span class="s">'admins={you@your-company.com}'</span></span></pre>
+        <div class="seg" role="tablist" aria-label="Install method"><button role="tab" id="tab-compose" aria-controls="t-compose" aria-selected="true" data-t="compose">Docker Compose</button><button role="tab" id="tab-helm" aria-controls="t-helm" aria-selected="false" data-t="helm">Helm</button></div>
+        <div id="t-compose" role="tabpanel" aria-labelledby="tab-compose">
+          <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">tar</span> xzf requara-selfhost-*.tar.gz &amp;&amp; <span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env</span><span class="l"><span class="k">echo</span> you@your-company.com &gt;&gt; admins.txt</span></pre></div>
+          <p style="margin:18px 0;font-size:14px;color:var(--dim)">In <code style="font-size:.9em">.env</code>, set your URL, your sign-in providers, who may join, and every value that says <code style="font-size:.9em">change-me</code>. Then start it:</p>
+          <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">docker compose</span> up -d</span></pre></div>
+        </div>
+        <div id="t-helm" role="tabpanel" aria-labelledby="tab-helm" hidden>
+          <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">helm</span> install requara oci://ghcr.io/anilcharles/charts/requara \</span><span class="l">  --namespace requara --create-namespace \</span><span class="l">  --set url=https://requara.your-company.com --set <span class="s">'admins={you@your-company.com}'</span></span></pre></div>
         </div>
       </div>
     </div>
@@ -27,8 +31,8 @@
       <div class="rv" style="grid-column:3/13"><table class="cat" style="margin-top:0">
           <thead><tr><th>Artifact</th><th>Source</th><th>Use</th></tr></thead>
           <tbody>
-            <tr><td class="fn">ghcr.io/anilcharles/requara:0.1.5</td><td>Container registry</td><td>API and web UI</td></tr>
-            <tr><td class="fn">requara-selfhost-0.1.5.tar.gz</td><td>Release assets</td><td>Docker Compose bundle with Postgres, OpenBao and S3 storage</td></tr>
+            <tr><td class="fn">ghcr.io/anilcharles/requara:X.Y.Z</td><td>Container registry</td><td>API and web UI</td></tr>
+            <tr><td class="fn">requara-selfhost-X.Y.Z.tar.gz</td><td>Release assets</td><td>Docker Compose bundle with Postgres, OpenBao and S3 storage</td></tr>
             <tr><td class="fn">oci://ghcr.io/anilcharles/charts/requara</td><td>Container registry</td><td>Helm chart</td></tr>
           </tbody>
         </table></div>

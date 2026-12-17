@@ -59,7 +59,11 @@ if(hv){
   hv.addEventListener('play',setPP);hv.addEventListener('pause',setPP);
 }else applyTheme();
 
-$$('[data-t]').forEach(b=>b.onclick=()=>{$$('[data-t]').forEach(x=>x.setAttribute('aria-selected',x===b));$('#t-compose').hidden=b.dataset.t!=='compose';$('#t-helm').hidden=b.dataset.t!=='helm'});
+/* self-host tabs: one Tab stop; Left, Right, Home and End move between them */
+const tabs=[...$$('[data-t]')];
+const pickTab=b=>{tabs.forEach(x=>{x.setAttribute('aria-selected',x===b);x.tabIndex=x===b?0:-1});$('#t-compose').hidden=b.dataset.t!=='compose';$('#t-helm').hidden=b.dataset.t!=='helm'};
+tabs.forEach((b,i)=>{b.tabIndex=b.getAttribute('aria-selected')==='true'?0:-1;b.onclick=()=>pickTab(b);
+  b.onkeydown=e=>{const n={ArrowRight:(i+1)%tabs.length,ArrowLeft:(i-1+tabs.length)%tabs.length,Home:0,End:tabs.length-1}[e.key];if(n===undefined)return;e.preventDefault();tabs[n].focus();pickTab(tabs[n])}});
 $$('.copy').forEach(b=>b.onclick=()=>{const t=b.closest('.code').querySelector('pre:not([hidden])').innerText;navigator.clipboard?.writeText(t).catch(()=>{});
   b.textContent='Copied';b.classList.add('ok');clearTimeout(b._t);b._t=setTimeout(()=>{b.textContent='Copy';b.classList.remove('ok')},1400)});
 
@@ -124,13 +128,12 @@ async function latestDesktop(fresh){
   if(!fresh){try{const c=JSON.parse(sessionStorage.getItem(K));if(c&&Date.now()-c.t<6e5)return c.rel}catch(e){}}
   const r=await fetch('https://api.github.com/repos/anilcharles/Requara/releases?per_page=50',{headers:{Accept:'application/vnd.github+json'}});
   if(!r.ok)throw new Error('HTTP '+r.status);
-  const rel=(await r.json()).filter(x=>!x.draft&&!!x.prerelease===BETA&&/^desktop-v/.test(x.tag_name))
-    .sort((a,b)=>new Date(b.published_at)-new Date(a.published_at))[0]||null;
+  const rel=pickRelease(await r.json(),BETA);
   try{sessionStorage.setItem(K,JSON.stringify({t:Date.now(),rel}))}catch(e){}
   return rel;
 }
 const hver=$('#hdr-ver'),fver=$('#ftr-ver');
-const fillHdr=rel=>{if(fver&&rel)fver.textContent=rel.tag_name.replace(/^desktop-/,'');if(hver&&rel){hver.textContent=rel.tag_name.replace(/^desktop-/,'')+' · '+new Date(rel.published_at).toLocaleDateString('en-GB',{month:'short',year:'numeric'});hver.hidden=false}};
+const fillHdr=rel=>{if(fver&&rel){fver.textContent=' · '+rel.tag_name.replace(/^desktop-/,'');fver.hidden=false}if(hver&&rel){hver.textContent=rel.tag_name.replace(/^desktop-/,'')+' · '+new Date(rel.published_at).toLocaleDateString('en-GB',{month:'short',year:'numeric'});hver.hidden=false}};
 
 /* download: newest stable desktop-v* release from the GitHub API, fetched in the browser */
 const cat=$('#cat');
