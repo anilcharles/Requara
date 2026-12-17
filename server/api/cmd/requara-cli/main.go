@@ -92,7 +92,8 @@ func (c *client) do(method, path string, body any, out any) error {
 }
 
 // unmarshal is json.Unmarshal, except that a number read into an any keeps its
-// text (json.Number): as a float64, a large integer would lose digits.
+// text (json.Number): as a float64, a large integer would lose digits. The
+// first pass refuses what Decode would let through, such as trailing text.
 func unmarshal(raw []byte, out any) error {
 	var whole json.RawMessage
 	if err := json.Unmarshal(raw, &whole); err != nil {
