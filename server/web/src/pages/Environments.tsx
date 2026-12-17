@@ -3,11 +3,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Card, Checkbox, Empty, Input, Modal, Select, Space, Spin, Tag, theme, Typography } from "../ui/kit";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ApiError, get, patch, post, type Variable } from "../api";
+import { ApiError, get, patch, personalActive, post, type Variable } from "../api";
 import { ColorSwatches, defaultEnvColor } from "../ui/swatches";
 import { Dot, mono, PageHeader } from "../components/bits";
 import { useEnvironments, useMe } from "../shell/session";
-import { isEmptyPatch, type Row, variablesPatch } from "./variablesPatch";
+import { isEmptyPatch, type Row, secretsDropped, variablesPatch, withKind } from "./variablesPatch";
 
 const toRows = (vars: Variable[]): Row[] => vars.map((v) => ({ ...v, keep: v.kind === "secret" && v.hasValue }));
 const changed = (rows: Row[], vars: Variable[]) =>
@@ -21,6 +21,11 @@ export const saveVariables = (envId: string, base: Variable[], rows: Row[]) => {
   if (isEmptyPatch(body)) return get<Variable[]>(`/api/environments/${envId}/variables`);
   return patch<Variable[]>(`/api/environments/${envId}/variables`, body);
 };
+
+// A list that didn't load says so, instead of looking empty or loading forever.
+const LoadError = ({ what, error, retry }: { what: string; error: Error; retry: () => void }) => (
+  <Alert type="error" showIcon message={`Couldn't load ${what}`} description={error.message} action={<Button size="small" onClick={retry}>Try again</Button>} />
+);
 
 // The right pane: a spinner only while the list loads; an id that isn't in the
 // workspace (or no environments at all) says so instead of spinning forever (#413).
@@ -60,22 +65,37 @@ export default function Environments() {
     <div style={{ padding: "28px 32px 32px" }}>
       <PageHeader title="Environments" subtitle="Variables resolve in URLs, headers, bodies and scripts as {{name}}." extra={<Button type="primary" onClick={() => setCreating(true)}>New environment</Button>} />
       <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
-        <Card style={{ width: 240, flexShrink: 0 }} styles={{ body: { padding: 4 } }}>
-          {envs.data?.items.map((e) => (
-            <div
-              key={e.id}
-              onClick={() => nav(`/environments/${e.id}`)}
-              style={{ display: "flex", alignItems: "center", gap: 10, height: 36, padding: "0 12px", borderRadius: 6, cursor: "pointer", background: e.id === selected ? token.controlItemBgActive : undefined, color: e.id === selected ? token.colorPrimary : undefined }}
-            >
-              {!e.isGlobal && <Dot color={e.color} />}
-              <span style={{ flex: 1, fontWeight: e.id === selected ? 500 : 400 }}>{e.name}</span>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {e.count}
-              </Typography.Text>
-            </div>
-          ))}
-        </Card>
-        <div style={{ flex: 1, minWidth: 0 }}><EnvironmentPane loading={envs.isLoading} hasId={!!envId}>{env && <Variables key={env.id} envId={env.id} name={env.name} active={env.id === envs.data?.activeId} global={env.isGlobal} />}</EnvironmentPane></div>
+        {/* A list that didn't load leaves no empty box: the error beside it says so. */}
+        {!(envs.error && !envs.data) && (
+          <Card style={{ width: 240, flexShrink: 0 }} styles={{ body: { padding: 4 } }}>
+            {envs.data?.items.map((e) => (
+              <button
+                key={e.id}
+                type="button"
+                role="link"
+                aria-current={e.id === selected ? "page" : undefined}
+                className="rq-name-btn"
+                onClick={() => nav(`/environments/${e.id}`)}
+                style={{ display: "flex", alignItems: "center", gap: 10, height: 36, padding: "0 12px", borderRadius: 6, cursor: "pointer", background: e.id === selected ? token.controlItemBgActive : undefined, color: e.id === selected ? token.colorPrimary : undefined }}
+              >
+                {!e.isGlobal && <Dot color={e.color} />}
+                <span style={{ flex: 1, fontWeight: e.id === selected ? 500 : 400 }}>{e.name}</span>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {e.count}
+                </Typography.Text>
+              </button>
+            ))}
+          </Card>
+        )}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <EnvironmentPane loading={envs.isLoading} hasId={!!envId}>
+            {env ? (
+              <Variables key={env.id} envId={env.id} name={env.name} active={env.id === envs.data?.activeId} global={env.isGlobal} />
+            ) : envs.error && !envs.data ? (
+              <LoadError what="your environments" error={envs.error} retry={() => envs.refetch()} />
+            ) : null}
+          </EnvironmentPane>
+        </div>
       </div>
       <NewEnv open={creating} onClose={() => setCreating(false)} onCreated={(id) => nav(`/environments/${id}`)} />
     </div>
@@ -84,7 +104,7 @@ export default function Environments() {
 
 function Variables({ envId, name, active, global }: { envId: string; name: string; active: boolean; global: boolean }) {
   const { token } = theme.useToken();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const me = useMe();
   const vars = useQuery({ queryKey: ["variables", envId], queryFn: () => get<Variable[]>(`/api/environments/${envId}/variables`) });
@@ -110,12 +130,28 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
     // A 409 is a rename onto a name someone else has since taken; your edits stay on screen.
     onError: (e: Error) => message.error(e instanceof ApiError && e.status === 409 ? `${e.message}. Someone may have added it meanwhile: choose another name and save again.` : e.message),
   });
-  if (!rows) return <Spin />;
+  if (!rows) return vars.error ? <LoadError what="this environment's variables" error={vars.error} retry={() => vars.refetch()} /> : <Spin />;
+  const personal = personalActive();
   const canEdit = !!me.data?.canEdit;
   const dirty = changed(rows, base.current);
   const set = (i: number, p: Partial<Row>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const all = [...rows, { key: "", value: "", kind: "default", enabled: true } as Row];
-  const grid = "44px 200px 1fr 140px 40px";
+  // A stored secret switched to "set by script" is dropped on save: ask once, naming them all.
+  // Cancel keeps the secrets and the edits, unsaved.
+  const saveAsking = () => {
+    const dropped = secretsDropped(base.current, rows);
+    if (!dropped.length) return save.mutate();
+    const names = dropped.length === 1 ? dropped[0] : `${dropped.slice(0, -1).join(", ")} and ${dropped[dropped.length - 1]}`;
+    modal.confirm({
+      title: dropped.length === 1 ? `Remove the stored secret of ${names}?` : `Remove the stored secrets of ${names}?`,
+      content: dropped.length === 1 ? "Scripts set its value when they run." : "Scripts set their values when they run.",
+      okText: "Remove",
+      okButtonProps: { danger: true },
+      onOk: () => save.mutate(),
+    });
+  };
+  // In a narrow pane the name column gives way first, then the type, so the value, type and delete stay in view.
+  const grid = "44px clamp(96px, calc(100% - 344px), 200px) minmax(0, 1fr) clamp(120px, calc(100% - 440px), 140px) 40px";
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
@@ -125,11 +161,12 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
         </Typography.Text>
         {active && <Tag color="success">Active</Tag>}
         {global && <Tag>Applies to every environment</Tag>}
-        <Button type="primary" disabled={!dirty || !canEdit} loading={save.isPending} onClick={() => save.mutate()}>
+        <Button type="primary" disabled={!dirty || !canEdit} loading={save.isPending} onClick={saveAsking}>
           Save
         </Button>
       </div>
-      <div style={{ background: token.colorBgContainer, border: `1px solid ${token.colorSplit}`, borderRadius: 8, overflow: "hidden" }}>
+      {/* No edits while a save is on its way: its answer replaces the rows and would drop them. */}
+      <div inert={save.isPending} style={{ position: "relative", background: token.colorBgContainer, border: `1px solid ${token.colorSplit}`, borderRadius: 8, overflow: "hidden" }}>
         <div style={{ display: "grid", gridTemplateColumns: grid, height: 40, alignItems: "center", background: token.colorFillQuaternary, fontSize: 13, fontWeight: 600, color: token.colorTextSecondary }}>
           <span />
           <span style={{ padding: "0 12px" }}>Variable</span>
@@ -139,30 +176,34 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
         </div>
         {all.map((r, i) => {
           const blank = i === rows.length;
+          const named = r.key.trim() || "new variable";
           const update = (p: Partial<Row>) => (blank ? setRows([...rows, { ...r, ...p }]) : set(i, p));
           return (
             <div key={i} style={{ display: "grid", gridTemplateColumns: grid, height: 44, alignItems: "center", borderTop: `1px solid ${token.colorSplit}` }}>
-              <span style={{ display: "grid", placeItems: "center" }}>{!blank && <Checkbox checked={r.enabled} disabled={!canEdit} onChange={(e) => set(i, { enabled: e.target.checked })} />}</span>
-              <Input variant="borderless" placeholder="Add variable" value={r.key} disabled={!canEdit} onChange={(e) => update({ key: e.target.value })} style={{ ...mono, fontSize: 13 }} />
+              <span style={{ display: "grid", placeItems: "center" }}>{!blank && <Checkbox checked={r.enabled} disabled={!canEdit} onChange={(e) => set(i, { enabled: e.target.checked })} style={{ gap: 0 }}><span className="rq-sr-only">{`Enable ${named}`}</span></Checkbox>}</span>
+              <Input variant="borderless" placeholder="Add variable" aria-label={blank ? "New variable name" : `Name of ${named}`} value={r.key} disabled={!canEdit} onChange={(e) => update({ key: e.target.value })} style={{ ...mono, fontSize: 13 }} />
               {r.kind === "secret" ? (
                 <Input.Password
                   variant="borderless"
                   prefix={<LockOutlined style={{ color: token.colorTextTertiary }} />}
-                  placeholder={r.keep ? "•••••••••••• stored in OpenBao · type to replace" : "Enter a secret value"}
+                  placeholder={r.keep ? `•••••••••••• stored in ${personal ? "this browser" : "OpenBao"} · type to replace` : "Enter a secret value"}
+                  aria-label={`Secret value of ${named}`}
                   value={r.newValue ?? ""}
                   disabled={!canEdit}
                   visibilityToggle={false}
-                  onChange={(e) => update({ newValue: e.target.value })}
+                  onChange={(e) => update({ newValue: e.target.value || undefined })}
                   style={{ ...mono, fontSize: 13 }}
                 />
               ) : (
-                <Input variant="borderless" placeholder="Value" value={r.value} disabled={!canEdit} onChange={(e) => update({ value: e.target.value })} style={{ ...mono, fontSize: 13 }} />
+                <Input variant="borderless" placeholder="Value" aria-label={`Value of ${named}`} value={r.value} disabled={!canEdit} onChange={(e) => update({ value: e.target.value })} style={{ ...mono, fontSize: 13 }} />
               )}
+              <span id={`${envId}-type-${i}-label`} className="rq-sr-only">{`Type of ${named}`}</span>
               <Select
+                id={`${envId}-type-${i}`}
                 variant="borderless"
                 value={r.kind}
                 disabled={!canEdit}
-                onChange={(kind) => update({ kind, keep: false, newValue: kind === "secret" ? r.value : undefined, value: kind === "secret" ? "" : r.value })}
+                onChange={(kind) => update(withKind(r, kind, base.current))}
                 options={[
                   { value: "default", label: "default" },
                   { value: "secret", label: "secret" },
@@ -174,7 +215,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
           );
         })}
       </div>
-      <Alert type="warning" showIcon message="Secret values are encrypted with OpenBao Transit and never sent back to the browser, written to history, or included in shared links." />
+      <Alert type="warning" showIcon message={personal ? "Environments in My workspace are kept in this browser, secret values included." : "Secret values are encrypted with OpenBao Transit and never sent back to the browser, written to history, or included in shared links."} />
     </Space>
   );
 }

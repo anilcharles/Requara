@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Variable } from "../api";
-import { isEmptyPatch, type Row, variablesPatch } from "./variablesPatch";
+import { isEmptyPatch, type Row, secretsDropped, variablesPatch, withKind } from "./variablesPatch";
 
 const base: Variable[] = [
   { id: "1", key: "host", value: "a.test", kind: "default", enabled: true, hasValue: true },
@@ -87,5 +87,42 @@ describe("variablesPatch", () => {
   it("leaves order out when nothing is set: renames, removes and switches alone", () => {
     expect(variablesPatch(base, edit(0, { key: "base_url", enabled: false }))).toEqual({ rename: { host: "base_url" }, enabled: { base_url: false } });
     expect(variablesPatch(base, rows().slice(1)).order).toBeUndefined();
+  });
+});
+
+describe("changing a variable's type", () => {
+  it("switching to secret and back keeps the plain value", () => {
+    const secret = withKind(rows()[0], "secret", base);
+    expect(secret).toMatchObject({ kind: "secret", newValue: "a.test" });
+    expect(variablesPatch(base, [secret, ...rows().slice(1)])).toEqual({ secrets: { host: "a.test" }, order: ["host"] });
+    const back = withKind(secret, "default", base);
+    expect(back.value).toBe("a.test");
+    expect(variablesPatch(base, [back, ...rows().slice(1)])).toEqual({});
+  });
+
+  it("switching a stored secret away and back leaves it stored", () => {
+    const plain = withKind(rows()[1], "default", base);
+    expect(plain).toMatchObject({ kind: "default", keep: false });
+    const back = withKind(plain, "secret", base);
+    expect(back.keep).toBe(true);
+    expect(variablesPatch(base, [rows()[0], back, rows()[2]])).toEqual({});
+  });
+
+  it("never moves a typed secret into the plain value", () => {
+    const typed = { ...rows()[1], newValue: "s3cret" };
+    expect(JSON.stringify(withKind(typed, "default", base))).not.toContain("s3cret");
+  });
+
+  it("refuses to replace a stored secret with an empty plain value", () => {
+    const plain = withKind(rows()[1], "default", base);
+    expect(() => variablesPatch(base, [rows()[0], plain, rows()[2]])).toThrow(/token has a stored secret/);
+    expect(variablesPatch(base, [rows()[0], { ...plain, value: "v" }, rows()[2]])).toEqual({ set: { token: "v" }, order: ["token"] });
+  });
+
+  it("lets a stored secret become an empty script variable, and names it for the page to ask", () => {
+    const script = withKind(rows()[1], "script", base);
+    expect(secretsDropped(base, rows())).toEqual([]);
+    expect(secretsDropped(base, [rows()[0], script, rows()[2]])).toEqual(["token"]);
+    expect(variablesPatch(base, [rows()[0], script, rows()[2]])).toEqual({ script: { token: "" }, order: ["token"] });
   });
 });

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Drawer, Dropdown, Empty, Form, Input, Layout, Modal, Select, Space, Switch, Table, Tag, theme, Tooltip, Typography, type ColumnsType } from "../ui/kit";
 import { CheckCircle2, MoreHorizontal, Trash2, XCircle } from "lucide-react";
 import dayjs from "dayjs";
@@ -159,6 +159,11 @@ function monitorColumns(
   return cols;
 }
 
+/** A list that didn't load says so, instead of looking empty. */
+const LoadError = ({ what, error, retry }: { what: string; error: Error; retry: () => void }) => (
+  <Alert type="error" showIcon message={`Couldn't load ${what}`} description={error.message} action={<Button size="small" onClick={retry}>Try again</Button>} />
+);
+
 /** Collections run on a schedule on the server, with email alerts. */
 export default function Monitors() {
   const { token } = theme.useToken();
@@ -189,6 +194,7 @@ export default function Monitors() {
   const toggle = useMutation({ mutationFn: (m: Monitor) => patch(`/api/monitors/${m.id}`, { enabled: !m.enabled }), onSuccess: refresh, onError: fail });
   const remove = useMutation({ mutationFn: (m: Monitor) => del(`/api/monitors/${m.id}`), onSuccess: refresh, onError: fail });
   const runNow = useMutation({
+    mutationKey: ["run-monitor"],
     mutationFn: (m: Monitor) => post<MonitorRun>(`/api/monitors/${m.id}/run`),
     onSuccess: (r) => {
       refresh();
@@ -197,6 +203,9 @@ export default function Monitors() {
     },
     onError: fail,
   });
+
+  // Every run on its way, not only the last one started: two monitors can run at once.
+  const runningIds = useMutationState({ filters: { mutationKey: ["run-monitor"], status: "pending" }, select: (m) => (m.state.variables as Monitor).id });
 
   if (personalActive()) {
     return (
@@ -226,6 +235,9 @@ export default function Monitors() {
           }
         />
         {/* The table keeps its layout's minimum width and scrolls sideways inside the pane below it (proposal, column widths). */}
+        {monitors.error && !monitors.data ? (
+          <LoadError what="your monitors" error={monitors.error} retry={() => monitors.refetch()} />
+        ) : (
         <div className="rq-mon-table" style={{ "--rq-mon-min": `${layout === "full" ? 876 : layout === "middle" ? 712 : 628}px` } as CSSProperties}>
           <Table
             size="md"
@@ -238,12 +250,13 @@ export default function Monitors() {
             columns={monitorColumns(layout, {
               open: (m) => setOpen(m),
               runNow: (m) => runNow.mutate(m),
-              running: (m) => runNow.isPending && runNow.variables?.id === m.id,
+              running: (m) => runningIds.includes(m.id),
               toggle: (m) => toggle.mutate(m),
               askDelete: (m) => setPendingDelete(m),
             })}
           />
         </div>
+        )}
         <Modal title={pendingDelete ? `Delete ${pendingDelete.name}?` : "Delete"} open={!!pendingDelete} onCancel={() => setPendingDelete(null)} okText="Delete" okButtonProps={{ danger: true }} onOk={() => { if (pendingDelete) remove.mutate(pendingDelete); setPendingDelete(null); }} destroyOnHidden>
           <Typography.Text type="secondary">The monitor and its run history are removed.</Typography.Text>
         </Modal>
@@ -280,7 +293,7 @@ function RunsDrawer({ monitor, onClose, token }: { monitor: Monitor; onClose: ()
   const runs = useQuery({ queryKey: ["monitor-runs", monitor.id], queryFn: () => get<MonitorRun[]>(`/api/monitors/${monitor.id}/runs`), refetchInterval: 15000 });
   return (
     <Drawer open onClose={onClose} width={640} title={monitor.name}>
-      <Table
+      {runs.error && !runs.data ? <LoadError what="this monitor's runs" error={runs.error} retry={() => runs.refetch()} /> : <Table
         size="small"
         rowKey="id"
         loading={runs.isLoading}
@@ -316,7 +329,7 @@ function RunsDrawer({ monitor, onClose, token }: { monitor: Monitor; onClose: ()
           { title: "Errors", dataIndex: "errors" },
           { title: "Time", dataIndex: "durationMs", render: (v: number) => `${(v / 1000).toFixed(1)} s` },
         ]}
-      />
+      />}
     </Drawer>
   );
 }
