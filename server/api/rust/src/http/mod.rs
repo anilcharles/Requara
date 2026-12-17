@@ -6,6 +6,7 @@
 pub mod audit;
 pub mod body;
 pub mod errors;
+pub mod gojson;
 pub mod guards;
 pub mod identify;
 pub mod mcp;
