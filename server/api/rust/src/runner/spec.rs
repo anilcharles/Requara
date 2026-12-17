@@ -65,16 +65,18 @@ pub struct File {
 }
 
 /// Go's Cookie as stored: sent back when it matches the URL.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SpecCookie {
     pub domain: String,
     pub path: String,
     pub name: String,
     pub value: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub expires: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub secure: bool,
-    #[serde(rename = "httpOnly")]
+    #[serde(rename = "httpOnly", skip_serializing_if = "std::ops::Not::not")]
     pub http_only: bool,
 }
 

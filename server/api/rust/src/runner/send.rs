@@ -112,7 +112,7 @@ mod tests {
         let v = serde_json::to_value(&p).expect("serializes");
         assert_eq!(
             v,
-            serde_json::json!({"name": "DNS", "startMs": 1.5, "ms": 2.0})
+            serde_json::json!({"name": "DNS", "startMs": 1.5, "ms": 2})
         );
     }
 

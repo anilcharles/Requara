@@ -13,8 +13,19 @@ use super::conn_timing::ConnMarks;
 #[serde(rename_all = "camelCase")]
 pub struct Phase {
     pub name: &'static str,
+    #[serde(serialize_with = "go_float")]
     pub start_ms: f64,
+    #[serde(serialize_with = "go_float")]
     pub ms: f64,
+}
+
+/// A float as Go's encoding/json writes it: a whole number has no fraction.
+pub fn go_float<S: serde::Serializer>(v: &f64, s: S) -> Result<S::Ok, S::Error> {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        s.serialize_i64(*v as i64)
+    } else {
+        s.serialize_f64(*v)
+    }
 }
 
 fn ms(a: Instant, b: Instant) -> f64 {

@@ -24,7 +24,7 @@ pub struct SseEvent {
     #[serde(skip_serializing_if = "is_zero")]
     pub retry: i64,
     /// Milliseconds since the request started.
-    #[serde(rename = "atMs")]
+    #[serde(rename = "atMs", serialize_with = "super::timings::go_float")]
     pub at_ms: f64,
 }
 

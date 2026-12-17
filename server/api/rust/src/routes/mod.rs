@@ -19,10 +19,12 @@ use crate::http::{errors::http_error, identify, workspace};
 pub mod account;
 pub mod admin;
 pub mod audit;
+pub mod cookies;
 pub mod downloads;
 pub mod email;
 pub mod environments;
 pub mod gofields;
+pub mod history;
 pub mod keys;
 pub mod login;
 pub mod mocks;
@@ -249,6 +251,8 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(mocks::routes())
         .merge(workspaces::routes())
         .merge(environments::routes())
+        .merge(history::routes())
+        .merge(cookies::routes())
         .layer(axum::middleware::from_fn_with_state(
             (state.clone(), me.clone()),
             crate::http::mcp::audit_layer,
