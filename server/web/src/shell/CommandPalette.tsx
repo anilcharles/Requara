@@ -102,6 +102,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
               <div
                 id={`palette-${it.key}`}
                 role="option"
+                className="rq-palette-option"
                 aria-selected={i === active}
                 // Move, not enter: scrolling the list under a still mouse must not change the selection.
                 onMouseMove={() => i !== active && setActive(i)}

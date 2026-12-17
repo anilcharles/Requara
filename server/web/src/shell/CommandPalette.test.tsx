@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, stubFetch } from "../test/helpers";
+import styles from "../styles.css?raw";
 import CommandPalette from "./CommandPalette";
 import { ownerMe, renderShell } from "./testing";
 
@@ -101,5 +102,18 @@ describe("command palette", () => {
     type("zzz");
     expect(await screen.findByText(/Couldn't search requests and APIs.*search is down/)).toBeTruthy();
     expect(screen.queryByText(/Nothing matches/)).toBeNull();
+  });
+});
+
+describe("the selected result", () => {
+  // Planner ruling on #974: the fill alone is about 1.2:1, so with the keyboard in use the selected
+  // result also gets the menu's 2 px --rq-focus bar.
+  it("has the keyboard highlight bar", async () => {
+    await setup();
+    type("charge");
+    await screen.findByText("List charges");
+    const selected = document.getElementById(input().getAttribute("aria-activedescendant") ?? "")!;
+    expect(selected.classList.contains("rq-palette-option")).toBe(true);
+    expect(styles).toContain(':root[data-input="keyboard"] .rq-palette-option[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--rq-focus); }');
   });
 });
