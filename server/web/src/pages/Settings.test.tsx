@@ -205,6 +205,9 @@ describe("Preferences", () => {
     page("preferences", { "GET /api/me": signedOutMe() });
     expect(await screen.findByText("Kept in this browser.")).toBeTruthy();
     expect(screen.getByText("Sign in to a Requara server to turn this on.")).toBeTruthy();
+    // Nothing goes to object storage in My workspace.
+    expect(screen.getByText("History stays in this browser.")).toBeTruthy();
+    expect(screen.queryByText(/object storage/)).toBeNull();
   });
 
   it("drops Connected once the agent's token changes", async () => {

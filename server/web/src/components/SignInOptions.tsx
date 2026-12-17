@@ -7,7 +7,10 @@ export type Providers = { org: string; providers: Provider[] };
 let cached: Promise<Providers> | null = null;
 /** The sign-in options this server offers (GET /auth/providers). */
 export function loadProviders(): Promise<Providers> {
-  cached ??= fetch("/auth/providers").then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))));
+  // The reasons read as the Alert's description (the planner's load-error pattern, #992).
+  cached ??= fetch("/auth/providers")
+    .catch(() => Promise.reject(new Error("The server can't be reached. Check your connection.")))
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(`The server answered ${r.status}${r.statusText ? ` ${r.statusText}` : ""}.`))));
   cached.catch(() => (cached = null));
   return cached;
 }
@@ -18,13 +21,13 @@ const retryProviders = () => reloads.forEach((load) => load());
 
 export function useProviders() {
   const [data, setData] = useState<Providers | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error | null>(null);
   useEffect(() => {
     const load = () => {
-      setError("");
+      setError(null);
       loadProviders()
         .then(setData)
-        .catch(() => setError("Couldn't load the sign-in options."));
+        .catch((e: Error) => setError(e));
     };
     load();
     reloads.add(load);
@@ -127,7 +130,7 @@ export default function SignInOptions({ redirect, error: initialError = "", auto
   return (
     <>
       {shown && <Alert type="error" showIcon message={shown} closable onClose={() => setShown("")} style={{ marginBottom: 16 }} />}
-      {error && <Alert type="error" showIcon message={error} action={<Button size="small" onClick={retryProviders}>Try again</Button>} style={{ marginBottom: 16 }} />}
+      {error && <Alert type="error" showIcon message="Couldn't load the sign-in options" description={error.message} action={<Button size="small" onClick={retryProviders}>Try again</Button>} style={{ marginBottom: 16 }} />}
       {!data && !error && <Skeleton active paragraph={{ rows: 2 }} title={false} />}
       <div ref={list} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {data?.providers.map((p) => (

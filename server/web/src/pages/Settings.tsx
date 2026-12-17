@@ -28,7 +28,7 @@ export default function Settings() {
     <>
       <Layout.Sider width={240} style={{ borderRight: `1px solid ${token.colorSplit}`, padding: "16px 8px" }}>
         {/* The padding below the link is a margin, so its focus ring is drawn around the text. */}
-        <Link to="/apis" className="rq-link" style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 8px", marginBottom: 8, borderRadius: 6, textDecoration: "none", color: token.colorTextSecondary }}>
+        <Link to="/apis" className="rq-link" style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 8px", marginBottom: 8, borderRadius: 6, outlineOffset: -2, textDecoration: "none", color: token.colorTextSecondary }}>
           <LeftOutlined style={{ fontSize: 12 }} /> Back to workspace
         </Link>
         <div style={{ fontSize: 12, color: token.colorTextTertiary, padding: "4px 12px 6px" }}>Account</div>
@@ -39,7 +39,8 @@ export default function Settings() {
               to={`/settings/${s.key}`}
               className="rq-link"
               aria-current={section === s.key ? "page" : undefined}
-              style={{ display: "flex", gap: 10, alignItems: "center", height: 36, padding: "0 12px", borderRadius: 6, textDecoration: "none", background: section === s.key ? token.controlItemBgActive : undefined, color: section === s.key ? token.colorPrimary : "inherit", fontWeight: section === s.key ? 500 : 400 }}
+              // The focus ring goes inside the row, clear of the "Account" label (as tree rows, #976).
+              style={{ display: "flex", gap: 10, alignItems: "center", height: 36, padding: "0 12px", borderRadius: 6, outlineOffset: -2, textDecoration: "none", background: section === s.key ? token.controlItemBgActive : undefined, color: section === s.key ? token.colorPrimary : "inherit", fontWeight: section === s.key ? 500 : 400 }}
             >
               {s.icon}
               {s.label}
@@ -248,7 +249,7 @@ function Preferences() {
           <Row id="pref-send" label="Send with ⌘↵" desc="Otherwise ⌘↵ inserts a new line in the body editor.">
             <Switch aria-labelledby="pref-send-label" checked={prefs.sendWithCmdEnter !== false} onChange={(v) => setPrefs({ sendWithCmdEnter: v })} />
           </Row>
-          <Row id="pref-save" label="Save responses to history" desc="Bodies over 64 KB go to object storage.">
+          <Row id="pref-save" label="Save responses to history" desc={signedOut ? "History stays in this browser." : "Bodies over 64 KB go to object storage."}>
             <Switch aria-labelledby="pref-save-label" checked={prefs.saveResponses !== false} onChange={(v) => setPrefs({ saveResponses: v })} />
           </Row>
           <Row id="pref-timeout" label="Default timeout" last>

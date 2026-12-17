@@ -70,8 +70,12 @@ describe("SignInOptions", () => {
 
   it("offers to load the options again when that failed", async () => {
     await show({ redirect: "/apis" });
-    resolve(new Response("", { status: 502 }));
-    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load the sign-in options");
+    resolve(new Response("", { status: 502, statusText: "Bad Gateway" }));
+    const alert = await screen.findByRole("alert");
+    // The ruled load-error pattern: a title without a full stop, the reason under it.
+    expect(alert.textContent).toContain("Couldn't load the sign-in options");
+    expect(alert.textContent).not.toContain("options.");
+    expect(alert.textContent).toContain("The server answered 502 Bad Gateway.");
     expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
@@ -93,5 +97,16 @@ describe("SignInOptions", () => {
     await show({ redirect: "/apis" });
     resolve(new Response(JSON.stringify({ org: "Acme", providers: [] })));
     expect(await screen.findByText(/No sign-in options are set up/)).toBeTruthy();
+  });
+});
+
+describe("SignInOptions when the server can't be reached", () => {
+  it("says so, not the browser's own network error", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => Promise.reject(new TypeError("NetworkError when attempting to fetch resource."))));
+    const { default: SignInOptions } = await import("./SignInOptions");
+    render(<SignInOptions redirect="/apis" />);
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("The server can't be reached. Check your connection.");
+    expect(alert.textContent).not.toContain("NetworkError");
   });
 });
