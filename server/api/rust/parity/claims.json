@@ -131,6 +131,8 @@
   {"method": "GET", "path": "/api/cookies"},
   {"method": "DELETE", "path": "/api/cookies"},
   {"method": "POST", "path": "/api/requests/{id}/send"},
+  {"method": "POST", "path": "/api/oauth2/authorize"},
+  {"method": "POST", "path": "/api/oauth2/token"},
   {"method": "POST", "path": "/api/collections/{id}/run"},
   {"method": "POST", "path": "/api/monitors/{id}/run"},
   {"method": "GET", "path": "/api/apis"},
