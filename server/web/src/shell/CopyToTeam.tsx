@@ -1,15 +1,18 @@
 import { useQuery } from "@tanstack/react-query";
 import { Alert, App, Checkbox, Modal, Progress, Select, Space, Typography } from "../ui/kit";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isSignedIn, serverApi } from "../api";
 import { snapshot } from "../personal/backend";
+import { pluralize } from "../lib";
 
 type Snapshot = Awaited<ReturnType<typeof snapshot>>;
 
 /**
  * Copies things from My workspace (this browser) into a team workspace on the
  * organization's server: APIs (with their specs; the server makes their saved
- * requests), scratch requests and environments. Secret values stay behind.
+ * requests), collections (whole, so their requests keep the auth they inherit),
+ * scratch requests and environments. Secret variables' values and saved
+ * examples stay behind.
  */
 export default function CopyToTeamModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { message } = App.useApp();
@@ -23,15 +26,23 @@ export default function CopyToTeamModal({ open, onClose }: { open: boolean; onCl
   const [pick, setPick] = useState<Set<string>>(new Set());
   const [progress, setProgress] = useState<number | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [snapError, setSnapError] = useState("");
+  // What already reached the chosen workspace, so trying again copies only the rest.
+  const copied = useRef({ done: new Set<string>(), envIds: new Map<string, string>(), collectionIds: new Map<string, string>() });
+  const forget = () => {
+    copied.current = { done: new Set(), envIds: new Map(), collectionIds: new Map() };
+    setErrors([]);
+    setProgress(null);
+  };
 
   useEffect(() => {
     if (!open) return;
-    setErrors([]);
-    setProgress(null);
+    forget();
+    setSnapError("");
     snapshot().then((s) => {
       setSnap(s);
-      setPick(new Set([...s.apis.map((a) => "api:" + a.id), ...(s.scratch.length ? ["scratch"] : []), ...s.environments.map((e) => "env:" + e.name)]));
-    });
+      setPick(new Set([...s.apis.map((a) => "api:" + a.id), ...s.collections.map((c) => "collection:" + c.id), ...(s.scratch.length ? ["scratch"] : []), ...s.environments.map((e) => "env:" + e.name)]));
+    }, (e: Error) => setSnapError(e.message));
   }, [open]);
   const writable = (teams.data ?? []).filter((w) => w.role !== "viewer");
   useEffect(() => {
@@ -41,9 +52,11 @@ export default function CopyToTeamModal({ open, onClose }: { open: boolean; onCl
   const copy = async () => {
     if (!snap || !target) return;
     const ws = { "X-Workspace": target };
-    const steps: [string, () => Promise<unknown>][] = [];
+    const { done, envIds, collectionIds } = copied.current;
+    const all: [key: string, label: string, run: () => Promise<unknown>][] = [];
     for (const a of snap.apis.filter((a) => pick.has("api:" + a.id))) {
-      steps.push([
+      all.push([
+        "api:" + a.id,
         `API ${a.name}`,
         () => {
           const fd = new FormData();
@@ -52,16 +65,40 @@ export default function CopyToTeamModal({ open, onClose }: { open: boolean; onCl
         },
       ]);
     }
+    for (const { id: from, requests, ...settings } of snap.collections.filter((c) => pick.has("collection:" + c.id))) {
+      all.push([
+        "collection:" + from,
+        `Collection ${settings.name}`,
+        async () => {
+          const id = collectionIds.get(from) ?? (await serverApi<{ id: string }>("/api/collections", { method: "POST", headers: ws, json: { name: settings.name, description: settings.description } })).id;
+          collectionIds.set(from, id);
+          await serverApi(`/api/collections/${id}/settings`, { method: "PUT", headers: ws, json: settings });
+        },
+      ]);
+      for (const r of requests) {
+        all.push([
+          "request:" + r.id,
+          `Request ${r.name}`,
+          async () => {
+            const collectionId = collectionIds.get(from);
+            if (!collectionId) return "skipped"; // its collection couldn't be made, which is the error shown
+            await serverApi("/api/requests", { method: "POST", headers: ws, json: { ...r, apiId: null, collectionId } });
+          },
+        ]);
+      }
+    }
     if (pick.has("scratch")) {
       for (const r of snap.scratch) {
-        steps.push([`Request ${r.name}`, () => serverApi("/api/requests", { method: "POST", headers: ws, json: { ...r, apiId: null, folder: r.folder || "Scratch" } })]);
+        all.push(["request:" + r.id, `Request ${r.name}`, () => serverApi("/api/requests", { method: "POST", headers: ws, json: { ...r, apiId: null, folder: r.folder || "Scratch" } })]);
       }
     }
     for (const e of snap.environments.filter((e) => pick.has("env:" + e.name))) {
-      steps.push([
+      all.push([
+        "env:" + e.name,
         `Environment ${e.name}`,
         async () => {
-          const { id } = await serverApi<{ id: string }>("/api/environments", { method: "POST", headers: ws, json: { name: e.name, color: e.color } });
+          const id = envIds.get(e.name) ?? (await serverApi<{ id: string }>("/api/environments", { method: "POST", headers: ws, json: { name: e.name, color: e.color } })).id;
+          envIds.set(e.name, id);
           await serverApi(`/api/environments/${id}/variables`, {
             method: "PUT",
             headers: ws,
@@ -70,13 +107,15 @@ export default function CopyToTeamModal({ open, onClose }: { open: boolean; onCl
         },
       ]);
     }
+    const steps = all.filter(([key]) => !done.has(key));
     const failed: string[] = [];
+    setErrors([]);
     for (let i = 0; i < steps.length; i++) {
       setProgress(Math.round((i / steps.length) * 100));
       try {
-        await steps[i][1]();
+        if ((await steps[i][2]()) !== "skipped") done.add(steps[i][0]);
       } catch (err) {
-        failed.push(`${steps[i][0]}: ${(err as Error).message}`);
+        failed.push(`${steps[i][1]}: ${(err as Error).message}`);
       }
     }
     setProgress(100);
@@ -99,24 +138,34 @@ export default function CopyToTeamModal({ open, onClose }: { open: boolean; onCl
       title="Copy to a team workspace"
       open={open}
       onCancel={onClose}
-      okText="Copy"
+      // After a partial failure the button sends only what failed (copied keeps what reached the team).
+      okText={errors.length ? "Try again" : "Copy"}
       okButtonProps={{ disabled: !target || pick.size === 0 || progress !== null && progress < 100 }}
       confirmLoading={progress !== null && progress < 100}
       onOk={copy}
       width={520}
     >
       <Typography.Paragraph type="secondary">
-        Your personal workspace stays as it is. Team members see the copies. Secret values aren't copied; enter them again in the team workspace.
+        Your personal workspace stays as it is. Team members see the copies. Values of secret variables and saved examples aren't copied; enter the secrets again in the team workspace. Tokens and passwords typed into a request's or collection's auth are copied.
       </Typography.Paragraph>
-      {!teams.isLoading && writable.length === 0 && <Alert type="info" showIcon message="You can't edit any team workspace. Ask an owner to invite you as an editor, or create a team workspace." />}
+      {teams.isError && <Alert type="error" showIcon message={teams.error.message} />}
+      {snapError && <Alert type="error" showIcon message={snapError} style={{ marginBottom: 12 }} />}
+      {teams.isSuccess && writable.length === 0 && <Alert type="info" showIcon message="You can't edit any team workspace. Ask an owner to invite you as an editor, or create a team workspace." />}
       {writable.length > 0 && (
         <Space direction="vertical" style={{ width: "100%" }} size={16}>
-          <Select value={target} onChange={setTarget} style={{ width: "100%" }} options={writable.map((w) => ({ value: w.id, label: w.name }))} />
+          <Select value={target} disabled={progress !== null && progress < 100} onChange={(v) => (setTarget(v), forget())} style={{ width: "100%" }} options={writable.map((w) => ({ value: w.id, label: w.name }))} />
           <div style={{ maxHeight: 280, overflow: "auto" }}>
             {snap?.apis.map((a) => (
               <div key={a.id}>
                 <Checkbox checked={pick.has("api:" + a.id)} onChange={(e) => toggle("api:" + a.id, e.target.checked)}>
                   API: {a.name}
+                </Checkbox>
+              </div>
+            ))}
+            {snap?.collections.map((c) => (
+              <div key={c.id}>
+                <Checkbox checked={pick.has("collection:" + c.id)} onChange={(e) => toggle("collection:" + c.id, e.target.checked)}>
+                  Collection: {c.name} ({pluralize(c.requests.length, "request")})
                 </Checkbox>
               </div>
             ))}
@@ -130,13 +179,13 @@ export default function CopyToTeamModal({ open, onClose }: { open: boolean; onCl
             {snap?.environments.map((e) => (
               <div key={e.name}>
                 <Checkbox checked={pick.has("env:" + e.name)} onChange={(ev) => toggle("env:" + e.name, ev.target.checked)}>
-                  Environment: {e.name} ({e.variables.length} variables)
+                  Environment: {e.name} ({pluralize(e.variables.length, "variable")})
                 </Checkbox>
               </div>
             ))}
-            {snap && !snap.apis.length && !snap.scratch.length && !snap.environments.length && <Typography.Text type="secondary">Your personal workspace is empty.</Typography.Text>}
+            {snap && !snap.apis.length && !snap.collections.length && !snap.scratch.length && !snap.environments.length && <Typography.Text type="secondary">Your personal workspace is empty.</Typography.Text>}
           </div>
-          {progress !== null && <Progress percent={progress} size="small" />}
+          {progress !== null && <Progress percent={progress} size="small" status={errors.length ? "exception" : undefined} />}
           {errors.length > 0 && <Alert type="warning" showIcon message="Some items weren't copied" description={errors.map((e) => <div key={e}>{e}</div>)} />}
         </Space>
       )}

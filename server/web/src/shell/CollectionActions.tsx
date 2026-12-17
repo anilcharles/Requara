@@ -1,29 +1,39 @@
 import { InboxOutlined } from "../ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Input, Modal, Segmented, Typography, Upload } from "../ui/kit";
+import { Alert, App, Input, message as toast, Modal, Segmented, Typography, Upload } from "../ui/kit";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { del, patch, personalActive, post, type Collection, type RequestDoc } from "../api";
 import { exportCollection } from "../personal/backend";
 
-/** Downloads a collection as a Postman Collection v2.1 file. */
 /** Downloads a collection as a Postman v2.1 file, or as a zip of YAML files for Git. */
 export async function downloadCollection(id: string, format: "postman" | "files" = "postman") {
-  if (!personalActive()) {
-    location.assign(`/api/collections/${id}/export${format === "files" ? "?format=files" : ""}`);
-    return;
+  try {
+    const { name, blob } = personalActive() ? await personalExport(id, format) : await teamExport(id, format);
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  } catch (e) {
+    toast.error((e as Error).message);
   }
+}
+
+async function personalExport(id: string, format: "postman" | "files") {
   const f = await exportCollection(id, format);
   const slug = f.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "untitled";
-  const blob =
-    format === "files"
-      ? new Blob([Uint8Array.from(atob(f.text), (ch) => ch.charCodeAt(0))], { type: "application/zip" })
-      : new Blob([f.text], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = format === "files" ? `${slug}.zip` : `${slug}.postman_collection.json`;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  return format === "files"
+    ? { name: `${slug}.zip`, blob: new Blob([Uint8Array.from(atob(f.text), (ch) => ch.charCodeAt(0))], { type: "application/zip" }) }
+    : { name: `${slug}.postman_collection.json`, blob: new Blob([f.text], { type: "application/json" }) };
+}
+
+// Fetched, not opened: a refused export (session ended, collection gone) would replace the app with its error.
+async function teamExport(id: string, format: "postman" | "files") {
+  const res = await fetch(`/api/collections/${id}/export${format === "files" ? "?format=files" : ""}`, { credentials: "same-origin", headers: { "X-Requested-With": "requara" } });
+  if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `The server answered ${res.status}`);
+  const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1];
+  return { name: name ?? (format === "files" ? "collection.zip" : "collection.postman_collection.json"), blob: await res.blob() };
 }
 
 /** The requests a collection run sends, in sidebar order (HTTP only). */
@@ -47,6 +57,7 @@ export function useNewRequest() {
       qc.invalidateQueries({ queryKey: ["collections"] });
       nav(`/requests/${r.id}`);
     },
+    onError: (e: Error) => toast.error(e.message),
   });
 }
 
@@ -69,7 +80,7 @@ export function NewCollectionModal({ open, onClose, onCreated }: { open: boolean
   return (
     <Modal title="New collection" open={open} onCancel={onClose} okText="Create" okButtonProps={{ disabled: !name.trim() }} confirmLoading={create.isPending} onOk={() => create.mutate()} destroyOnHidden>
       <Typography.Paragraph type="secondary">Group requests, and give them shared variables, auth and scripts.</Typography.Paragraph>
-      <Input autoFocus placeholder="Orders" value={name} onChange={(e) => setName(e.target.value)} onPressEnter={() => name.trim() && create.mutate()} />
+      <Input autoFocus placeholder="Orders" value={name} onChange={(e) => setName(e.target.value)} onPressEnter={() => name.trim() && !create.isPending && create.mutate()} />
     </Modal>
   );
 }
@@ -82,6 +93,7 @@ export function RenameCollectionModal({ collection, onClose }: { collection: Col
     mutationFn: () => patch(`/api/collections/${collection!.id}`, { name }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["collections"] });
+      qc.invalidateQueries({ queryKey: ["collection-settings", collection!.id] }); // the settings page shows and saves the name
       onClose();
     },
     onError: (e: Error) => message.error(e.message),
@@ -132,7 +144,7 @@ export function ImportModal({ open, onClose, collectionId }: { open: boolean; on
     onError: (e: Error) => setErr(e.message),
   });
   return (
-    <Modal title="Import" open={open} onCancel={onClose} okText="Import" width={620} okButtonProps={{ disabled: !text.trim() && !zip }} confirmLoading={run.isPending} onOk={() => run.mutate()} destroyOnHidden>
+    <Modal title="Import" open={open} onCancel={() => (setErr(""), onClose())} okText="Import" width={620} okButtonProps={{ disabled: !text.trim() && !(kind === "postman" && zip) }} confirmLoading={run.isPending} onOk={() => run.mutate()} destroyOnHidden>
       <Segmented
         value={kind}
         onChange={(v) => (setKind(v as "postman" | "curl"), setErr(""))}
@@ -168,7 +180,7 @@ export function ImportModal({ open, onClose, collectionId }: { open: boolean; on
             <p className="rq-dz-text">{zip ? zip.name : "Drop a Postman collection (v2.0 or v2.1) or a Requara files .zip here, or click to choose it"}</p>
             <p className="rq-dz-hint">In Postman: ··· on the collection → Export → Collection v2.1. A Git folder from Export as files: zip it first.</p>
           </Upload.Dragger>
-          <Input.TextArea rows={5} style={{ marginTop: 12, fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 12 }} placeholder="…or paste the collection JSON" value={text} onChange={(e) => setText(e.target.value)} />
+          <Input.TextArea rows={5} style={{ marginTop: 12, fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 12 }} placeholder="…or paste the collection JSON" value={text} onChange={(e) => (setText(e.target.value), setZip(null))} />
         </>
       ) : (
         <Input.TextArea
@@ -196,7 +208,12 @@ export function useDeleteCollection() {
       okText: "Delete",
       okButtonProps: { danger: true },
       onOk: async () => {
-        await del(`/api/collections/${c.id}`);
+        try {
+          await del(`/api/collections/${c.id}`);
+        } catch (e) {
+          toast.error((e as Error).message);
+          return;
+        }
         qc.invalidateQueries({ queryKey: ["collections"] });
         nav("/requests");
       },

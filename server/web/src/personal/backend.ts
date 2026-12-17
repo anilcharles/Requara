@@ -1118,7 +1118,24 @@ export async function snapshot() {
   await init();
   return {
     apis: db.all<ApiRow>("apis").map((a) => ({ id: a.id, name: a.name, spec: latest(a.id)?.spec ?? a.draftSpec })),
-    scratch: db.all<RequestRow>("requests").filter((r) => !r.apiId).map(toRequestDoc),
+    // An API's requests and settings come from its spec; these are the collections made or imported here.
+    collections: db
+      .all<CollectionRow>("collections")
+      .filter((c) => !c.apiId)
+      .sort((a, b) => a.sort - b.sort)
+      .map((c) => ({
+        id: c.id, name: c.name, description: c.description, variables: c.variables ?? [], auth: c.auth ?? { type: "inherit" }, preScript: c.preScript, postScript: c.postScript,
+        requests: db
+          .all<RequestRow>("requests")
+          .filter((r) => r.collectionId === c.id)
+          .sort((a, b) => a.sort - b.sort || a.createdAt.localeCompare(b.createdAt))
+          .map(toRequestDoc),
+      })),
+    // Requests without a collection, or whose collection is gone.
+    scratch: db
+      .all<RequestRow>("requests")
+      .filter((r) => !r.apiId && !(r.collectionId && db.get("collections", r.collectionId)))
+      .map((r) => ({ ...toRequestDoc(r), collectionId: null })),
     environments: db
       .all<EnvRow>("environments")
       .filter((e) => !e.isGlobal)

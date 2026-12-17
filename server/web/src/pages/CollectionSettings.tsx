@@ -1,14 +1,25 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Button, Input, Layout, Segmented, Space, Spin, Tabs, theme, Typography } from "../ui/kit";
-import { useEffect, useState } from "react";
+import { Alert, App, Button, Input, Layout, Segmented, Space, Spin, Tabs, theme, Typography } from "../ui/kit";
+import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { get, put, type CollectionSettings as Settings } from "../api";
+import { ApiError, get, put, type CollectionSettings as Settings } from "../api";
 import AuthEditor from "../components/AuthEditor";
 import { PageHeader } from "../components/bits";
 import CodeEditor from "../components/CodeEditor";
 import KeyValueTable from "../components/KeyValueTable";
 import { downloadCollection } from "../shell/CollectionActions";
 import { useMe } from "../shell/session";
+
+// Unsaved edits per collection, kept while you look at other pages (like a request's draft).
+// Only the edited parts: the rest always comes from the saved settings.
+const unsaved = new Map<string, Partial<Settings>>();
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Keeps the edits that differ from `base`; one typed back to it is no edit any more. */
+function keepEdits(id: string, edits: Partial<Settings>, base: Settings) {
+  const left = Object.entries(edits).filter(([k, v]) => !same(v, base[k as keyof Settings]));
+  if (left.length) unsaved.set(id, Object.fromEntries(left));
+  else unsaved.delete(id);
+}
 
 /** A collection's variables, auth and scripts, which its requests inherit. */
 export default function CollectionSettings() {
@@ -19,26 +30,43 @@ export default function CollectionSettings() {
   const qc = useQueryClient();
   const me = useMe();
   const saved = useQuery({ queryKey: ["collection-settings", id], queryFn: () => get<Settings>(`/api/collections/${id}/settings`), enabled: !!id });
-  const [draft, setDraft] = useState<Settings | null>(null);
+  const [, redraw] = useState(0);
   const [tab, setTab] = useState("variables");
   const [script, setScript] = useState<"pre" | "post">("pre");
-  useEffect(() => {
-    if (saved.data) setDraft(saved.data);
-  }, [saved.data]);
   const save = useMutation({
-    mutationFn: (s: Settings) => put<Settings>(`/api/collections/${id}/settings`, s),
-    onSuccess: (s) => {
-      qc.setQueryData(["collection-settings", id], s);
+    mutationFn: (v: { id: string; settings: Settings }) => put<Settings>(`/api/collections/${v.id}/settings`, v.settings),
+    onSuccess: (s, sent) => {
+      qc.setQueryData(["collection-settings", sent.id], s);
+      // What was typed while this was saving is still unsaved.
+      keepEdits(sent.id, unsaved.get(sent.id) ?? {}, sent.settings);
       qc.invalidateQueries({ queryKey: ["collections"] });
       message.success("Saved");
     },
     onError: (e: Error) => message.error(e.message),
   });
-  if (saved.isError) return <Layout.Content style={{ padding: 40 }}>Collection not found.</Layout.Content>;
-  if (!draft) return <Spin style={{ margin: 40 }} />;
+  if (saved.isError && (!saved.data || (saved.error instanceof ApiError && saved.error.status === 404)))
+    return (
+      <Layout.Content style={{ padding: 40 }}>
+        {saved.error instanceof ApiError && saved.error.status === 404 ? (
+          "Collection not found."
+        ) : (
+          // The couldn't-load state of every page (planner, #977): the kit Alert with the reason and Try again.
+          <Alert type="error" showIcon message="Couldn't load this collection's settings" description={saved.error.message} action={<Button size="small" onClick={() => saved.refetch()} loading={saved.isFetching}>Try again</Button>} />
+        )}
+      </Layout.Content>
+    );
+  if (!id || !saved.data) return <Spin style={{ margin: 40 }} />;
+  const edits = unsaved.get(id);
+  const draft: Settings = { ...saved.data, ...edits };
   const readOnly = me.data && !me.data.canEdit;
-  const dirty = JSON.stringify(draft) !== JSON.stringify(saved.data);
-  const set = (p: Partial<Settings>) => setDraft({ ...draft, ...p });
+  const dirty = !same(draft, saved.data);
+  const set = (p: Partial<Settings>) => {
+    const next = { ...unsaved.get(id), ...p };
+    // During a save, going back to the old value is an edit too: the save is about to replace it.
+    if (save.isPending) unsaved.set(id, next);
+    else keepEdits(id, next, saved.data);
+    redraw((n) => n + 1);
+  };
   const key = script === "pre" ? "preScript" : "postScript";
   return (
     <Layout.Content style={{ overflow: "auto", padding: "28px 40px", background: token.colorBgContainer, minHeight: "100%" }}>
@@ -48,8 +76,8 @@ export default function CollectionSettings() {
         extra={
           <>
             <Button onClick={() => nav(`/runner/${id}`)}>Run</Button>
-            <Button onClick={() => downloadCollection(id!)}>Export</Button>
-            <Button type="primary" disabled={!dirty || !!readOnly} loading={save.isPending} onClick={() => save.mutate(draft)}>
+            <Button onClick={() => downloadCollection(id)}>Export</Button>
+            <Button type="primary" disabled={!dirty || !!readOnly} loading={save.isPending} onClick={() => save.mutate({ id, settings: draft })}>
               Save
             </Button>
           </>
@@ -77,7 +105,7 @@ export default function CollectionSettings() {
             children: (
               <>
                 <Typography.Paragraph type="secondary">Requests set to "Inherit from collection" use this.</Typography.Paragraph>
-                <AuthEditor auth={draft.auth} onChange={(auth) => set({ auth })} inheritLabel="None set (requests use their own)" readOnly={!!readOnly} collectionId={draft.id} />
+                <AuthEditor key={id} auth={draft.auth} onChange={(auth) => set({ auth })} inheritLabel="None set (requests use their own)" readOnly={!!readOnly} collectionId={draft.id} />
               </>
             ),
           },
