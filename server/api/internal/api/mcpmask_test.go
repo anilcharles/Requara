@@ -100,6 +100,14 @@ func TestMCPMasksSecretsInEveryAnswer(t *testing.T) {
 	escaped := strings.Repeat(`\u2022`, 8)
 	rec = e.call(token, "PATCH", "/api/environments/"+env.ID+"/variables", `{"set": {"a": "`+escaped+`"}}`, mcp)
 	want(t, rec, http.StatusBadRequest)
+	// And with something after the value, which the handler would ignore.
+	for _, after := range []string{" {}", " x", "\n[1]"} {
+		rec = e.call(token, "PATCH", "/api/environments/"+env.ID+"/variables", `{"set": {"b": "`+mcpMask+`"}}`+after, mcp)
+		want(t, rec, http.StatusBadRequest)
+	}
+	if n := e.count(`SELECT count(*) FROM env_vars WHERE env_id::text=$1 AND key IN ('a', 'b')`, env.ID); n != 0 {
+		t.Errorf("%d masked variables stored", n)
+	}
 	read["url"] = "https://other.example.test/?k=" + mcpMask
 	b, _ := json.Marshal(read)
 	rec = e.call(token, "PUT", "/api/requests/"+d.ID, strings.ReplaceAll(string(b), mcpMask, escaped), mcp)

@@ -193,8 +193,12 @@ func (s *Server) unmaskWrite(w http.ResponseWriter, r *http.Request, p *Principa
 	}
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	// Decoded first, so the mask is found however the client wrote it (issue #1031).
-	in, err := decodeJSON(raw)
-	if err != nil || !holdsMask(in) {
+	// Only the first value, as decodeBody reads it: what follows it is ignored
+	// by the handler, so it must not hide the first from this check.
+	var in any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&in); err != nil || !holdsMask(in) {
 		return r, true // the handler says what is wrong with a body that doesn't decode
 	}
 	var stored any
