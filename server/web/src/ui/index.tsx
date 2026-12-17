@@ -119,6 +119,7 @@ export function Tabs<K extends string>({
   label,
   size,
   end,
+  disabled,
 }: {
   items: TabItem<K>[];
   value: K;
@@ -126,6 +127,7 @@ export function Tabs<K extends string>({
   label: string; // accessible name of the tab list
   size?: "sm";
   end?: ReactNode; // shown at the far right of the row
+  disabled?: boolean; // every tab, by mouse and keyboard
 }) {
   const strip = useRef<HTMLDivElement | null>(null);
   const stripRef = useTabStrip(strip);
@@ -149,6 +151,7 @@ export function Tabs<K extends string>({
             key={t.key}
             type="button"
             role="tab"
+            disabled={disabled}
             className="rq-tab"
             aria-selected={t.key === value}
             tabIndex={t.key === value ? 0 : -1}

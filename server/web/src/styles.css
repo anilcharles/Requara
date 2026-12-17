@@ -16,5 +16,5 @@ body {
   background: var(--rq-hover);
 }
 /* Row actions show on hover. */
-.requara-row .requara-more { visibility: hidden; }
-.requara-row:hover .requara-more, .requara-more[data-state="open"] { visibility: visible; }
+.requara-row .requara-more { opacity: 0; }
+.requara-row:hover .requara-more, .requara-row:focus-within .requara-more, .requara-row .requara-more[data-state="open"] { opacity: 1; }
