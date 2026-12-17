@@ -320,7 +320,7 @@ pub async fn unmask_write(
             ));
         }
     };
-    let input = match J::parse(&raw) {
+    let input = match first_value(&raw) {
         Some(v) if holds_mask(&v) => v,
         // The handler says what is wrong with a body that doesn't decode.
         _ => return Ok(Request::from_parts(parts, Body::from(raw))),
@@ -353,6 +353,13 @@ pub async fn unmask_write(
         .headers
         .insert(header::CONTENT_LENGTH, HeaderValue::from(body.len() as u64));
     Ok(Request::from_parts(parts, Body::from(body)))
+}
+
+/// The first JSON value of a body, read as the handlers read it (http::body::decode_json): what
+/// follows it is ignored, and a byte that isn't UTF-8 is U+FFFD, as in Go.
+fn first_value(raw: &[u8]) -> Option<J> {
+    let end = super::gojson::scan(raw).ok()?;
+    J::parse(String::from_utf8_lossy(&raw[..end]).as_bytes())
 }
 
 /// The first max bytes of body, or all of it when it is shorter.
@@ -533,6 +540,16 @@ mod tests {
         assert_eq!(j(r#"{"k":1,"k":2}"#).text(false), r#"{"k":2}"#);
         assert!(J::parse(b"{\"a\":1} x").is_none());
         assert!(J::parse(b"[1,]").is_none());
+        // The first value is what counts, as the handlers read it.
+        let mask_in = |after: &[u8]| {
+            let mut b = format!(r#"{{"set":{{"a":"{MASK}","x":""#).into_bytes();
+            b.extend_from_slice(b"\xff\"}}");
+            b.extend_from_slice(after);
+            first_value(&b).is_some_and(|v| holds_mask(&v))
+        };
+        assert!(mask_in(b""), "a byte that isn't UTF-8");
+        assert!(mask_in(b" {}"), "something after the value");
+        assert!(mask_in(b" x"));
         // An escaped mask is the mask.
         assert!(holds_mask(&j(r#"{"v":"••••••••"}"#)));
     }

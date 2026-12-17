@@ -1278,6 +1278,14 @@ async fn answers_to_mcp_callers_mask_the_workspace_secrets() {
         (StatusCode::BAD_REQUEST, true),
         "{v}"
     );
+    // With something after the value, which the handler ignores, and with the mask escaped.
+    for body in [
+        "{\"set\":{\"b\":\"••••••••\"}} {}".to_string(),
+        format!("{{\"set\":{{\"b\":\"{}\"}}}}", "\\u2022".repeat(8)),
+    ] {
+        let (st, text) = env.call_raw(Method::PATCH, &path, &mcp, Some(body)).await;
+        assert_eq!(st, StatusCode::BAD_REQUEST, "{text}");
+    }
     let (_, text) = env.call_raw(Method::GET, &path, &a, None).await;
     assert!(
         text.contains(&format!("Bearer {S}")) && !text.contains("Token"),
@@ -1289,12 +1297,12 @@ async fn answers_to_mcp_callers_mask_the_workspace_secrets() {
         refused = env
             .count("SELECT count(*) FROM audit_events WHERE outcome='failure' AND details->>'client'='mcp'")
             .await;
-        if refused >= 3 {
+        if refused >= 5 {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
-    assert_eq!(refused, 3, "each refused change is audited");
+    assert_eq!(refused, 5, "each refused change is audited");
 
     // When the secrets can't be read, the MCP caller gets an error, not the values.
     env.fake
