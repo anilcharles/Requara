@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { get, isSignedIn, post, selectWorkspace, serverApi } from "../api";
 import { SignInModal } from "../components/SignInOptions";
-import { PERSONAL_ID } from "../personal/backend";
+import { PERSONAL_ID, workspaceKept } from "../personal/backend";
 import CopyToTeamModal from "./CopyToTeam";
 import { Button, IconButton, Menu, type MenuItem } from "../ui";
 import CommandPalette from "./CommandPalette";
@@ -166,8 +166,9 @@ export function SidebarUser() {
             <span aria-hidden className="rq-avatar">{signedIn && me.data ? initials(me.data.name) : "?"}</span>
             <span style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
               <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--rq-text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{signedIn ? me.data?.name ?? "Signed in" : "Not signed in"}</span>
-              <span style={{ display: "block", fontSize: 11, color: "var(--rq-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {signedIn ? (personal ? "My workspace" : me.data?.memberRole) : "Kept in this browser"}
+              {/* Storage blocked (#993): the line says so for as long as it is true, not only in the toast; its title says why. */}
+              <span title={!signedIn && !workspaceKept() ? "This browser blocks storage for Requara. Allow cookies and site data to keep My workspace." : undefined} style={{ display: "block", fontSize: 11, color: !signedIn && !workspaceKept() ? "var(--rq-warn)" : "var(--rq-text-muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {signedIn ? (personal ? "My workspace" : me.data?.memberRole) : workspaceKept() ? "Kept in this browser" : "Lost on page close"}
               </span>
             </span>
           </button>

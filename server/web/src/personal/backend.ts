@@ -5,7 +5,7 @@
 // own Go code running as WebAssembly (core.ts). Pages don't know which one
 // they talk to.
 import { core, CoreError, MOCK_BASE } from "./core";
-import { db, newId, ready } from "./db";
+import { commit, db, isKept, newId, ready, SaveError, seed } from "./db";
 
 export const PERSONAL_ID = "personal";
 
@@ -73,6 +73,15 @@ const slugify = (s: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+/** A slug for `name` that none of `rows` has. */
+const freeSlug = (name: string, rows: { slug: string }[]) => {
+  const slug = slugify(name);
+  const taken = new Set(rows.map((r) => r.slug));
+  if (!taken.has(slug)) return slug;
+  let n = 2;
+  while (taken.has(`${slug}-${n}`)) n++;
+  return `${slug}-${n}`;
+};
 const normalizeVersion = (v: string) => {
   v = (v ?? "").trim();
   if (!v) return "v1.0.0";
@@ -110,25 +119,46 @@ export function setPrefs(p: Record<string, any>) {
   db.put("meta", { id: "prefs", value: next });
   return next;
 }
+/** setPrefs once the local database is ready, done when it is stored. */
+export async function savePrefs(p: Record<string, any>) {
+  await init();
+  return commit(() => setPrefs(p));
+}
 
 // ----- first use -----
+
+let onNotKept: () => void = () => {};
+/** Calls fn when the personal workspace is used but the browser won't store it. */
+export const onWorkspaceNotKept = (fn: () => void) => void (onNotKept = fn);
+/** False once the browser has refused to store the personal workspace: it lives in memory until the page closes. */
+let refused = false;
+export const workspaceKept = () => !refused;
 
 let seeded: Promise<void> | null = null;
 function init(): Promise<void> {
   seeded ??= (async () => {
     await ready();
+    if (!isKept()) {
+      refused = true;
+      onNotKept();
+    }
     if (db.get("meta", "seeded")) return;
-    db.put<EnvRow>("environments", { id: newId(), name: "Globals", color: "#BFBFBF", isGlobal: true, sort: 0 });
-    const env = db.put<EnvRow>("environments", { id: newId(), name: "Personal", color: "#3D8BFF", isGlobal: false, sort: 1 });
-    db.put<VarRow>("variables", { id: newId(), envId: env.id, key: "base_url", value: "https://api.github.com", kind: "default", enabled: true, sort: 0 });
-    db.put<RequestRow>("requests", {
+    const globals: EnvRow = { id: newId(), name: "Globals", color: "#BFBFBF", isGlobal: true, sort: 0 };
+    const env: EnvRow = { id: newId(), name: "Personal", color: "#3D8BFF", isGlobal: false, sort: 1 };
+    const baseUrl: VarRow = { id: newId(), envId: env.id, key: "base_url", value: "https://api.github.com", kind: "default", enabled: true, sort: 0 };
+    const example: RequestRow = {
       ...blankRequest(),
       name: "Example request",
       url: "{{base_url}}/zen",
       postScript: 'test("returns 200", () => expect(res.status).toBe(200));',
-    });
-    setPrefs({ activeEnvironmentId: env.id });
-    db.put("meta", { id: "seeded", value: true });
+    };
+    await seed("seeded", [
+      ["environments", globals],
+      ["environments", env],
+      ["variables", baseUrl],
+      ["requests", example],
+      ["meta", { id: "prefs", value: { ...prefs(), activeEnvironmentId: env.id } } as { id: string }],
+    ]);
   })();
   return seeded;
 }
@@ -176,10 +206,14 @@ async function addRequestsFor(api: ApiRow, doc: any, urlPrefix: string) {
     .filter((r) => r.apiId === api.id)
     .map((r) => r.operationKey);
   const fresh = await core<any[]>("requestsFor", { doc, existing, urlPrefix });
+  await commit(() => saveRequestsFor(api.id, fresh));
+}
+
+function saveRequestsFor(apiId: string, fresh: any[]) {
   for (const nr of fresh) {
     db.put<RequestRow>("requests", {
       ...blankRequest(),
-      apiId: api.id,
+      apiId,
       folder: nr.folder,
       name: nr.name,
       method: nr.method,
@@ -195,24 +229,25 @@ async function addRequestsFor(api: ApiRow, doc: any, urlPrefix: string) {
 }
 
 async function saveNewAPI(name: string, description: string, version: string, doc: any): Promise<ApiRow> {
-  let slug = slugify(name);
-  const taken = db.all<ApiRow>("apis").filter((a) => a.slug === slug || a.slug.startsWith(slug + "-")).length;
-  if (taken) slug = `${slug}-${taken + 1}`;
-  const api = db.put<ApiRow>("apis", {
-    id: newId(),
-    name,
-    slug,
-    description,
-    owner: "You",
-    status: "draft",
-    currentVersion: "",
-    draftVersion: version,
-    draftSpec: doc,
-    createdAt: now(),
-    updatedAt: now(),
+  // Everything that can fail comes first: an API is stored with its requests or not at all.
+  const fresh = await core<any[]>("requestsFor", { doc, existing: [], urlPrefix: baseURL(doc) });
+  return commit(() => {
+    const api = db.put<ApiRow>("apis", {
+      id: newId(),
+      name,
+      slug: freeSlug(name, db.all<ApiRow>("apis")),
+      description,
+      owner: "You",
+      status: "draft",
+      currentVersion: "",
+      draftVersion: version,
+      draftSpec: doc,
+      createdAt: now(),
+      updatedAt: now(),
+    });
+    saveRequestsFor(api.id, fresh);
+    return api;
   });
-  await addRequestsFor(api, doc, baseURL(doc));
-  return api;
 }
 
 /** Variables for a send: globals, then the collection's, then the chosen environment's own. */
@@ -284,7 +319,11 @@ function saveImported(collectionId: string | null, r: any, sort: number, folderD
     postScript: r.postScript ?? "",
     sort,
   });
-  for (const ex of r.examples ?? []) db.put<ExampleRow>("examples", { id: newId(), requestId: row.id, name: ex.name, status: ex.status, headers: ex.headers ?? [], body: ex.body ?? "", createdAt: now() });
+  // Examples are listed by age, so each gets its own time: the file's order stays after a reload.
+  const at = Date.now();
+  (r.examples ?? []).forEach((ex: any, i: number) =>
+    db.put<ExampleRow>("examples", { id: newId(), requestId: row.id, name: ex.name, status: ex.status, headers: ex.headers ?? [], body: ex.body ?? "", createdAt: new Date(at + i).toISOString() }),
+  );
   return row;
 }
 
@@ -305,6 +344,18 @@ export function collectionRequestIds(target: string): string[] {
     by.get(r.folder)!.push(r);
   }
   return order.flatMap((f) => by.get(f)!.map((r) => r.id));
+}
+
+const examplesOf = (requestId: string) =>
+  db
+    .all<ExampleRow>("examples")
+    .filter((e) => e.requestId === requestId)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+
+/** Deletes a request with its examples. Its history stays, as on the server. */
+function deleteRequest(id: string) {
+  for (const e of examplesOf(id)) db.del("examples", e.id);
+  db.del("requests", id);
 }
 
 function cookieRows(): CookieRow[] {
@@ -328,6 +379,21 @@ function agentSettings() {
     a = undefined;
   }
   return a?.enabled && a.url && a.token ? { url: a.url, token: a.token } : null;
+}
+
+// A send's response is shown without waiting for storage, so a failed write is reported here
+// instead: once, then again only after a whole send has been stored (a run sends many).
+let onUnsaved: (message: string) => void = () => {};
+export const onSendNotSaved = (fn: (message: string) => void) => void (onUnsaved = fn);
+let toldUnsaved = false;
+function reportUnsaved(writes: Promise<unknown>[]) {
+  Promise.all(writes).then(
+    () => (toldUnsaved = false),
+    (e: Error) => {
+      if (!toldUnsaved) onUnsaved(e.message);
+      toldUnsaved = true;
+    },
+  );
 }
 
 // Live mock calls for the Mock servers page.
@@ -384,6 +450,9 @@ function toRequestDoc(r: RequestRow) {
     updatedAt: r.updatedAt,
   };
 }
+
+/** The request a history entry was sent from; null once it is deleted, as on the server. */
+const existingRequest = (h: HistoryRow) => (h.requestId && db.get("requests", h.requestId) ? h.requestId : null);
 
 // ----- the router -----
 
@@ -480,13 +549,14 @@ const routes: Route[] = [
     async (c, id) => {
       const a = apiOr404(id);
       const out = await core<any>("updateOperation", { doc: a.draftSpec, edit: c.body });
-      db.put<ApiRow>("apis", { ...a, draftSpec: out.doc, updatedAt: now() });
-      if (out.key !== c.body.key) {
+      await commit(() => {
+        db.put<ApiRow>("apis", { ...a, draftSpec: out.doc, updatedAt: now() });
+        if (out.key === c.body.key) return;
         const method = String(out.key).split(" ")[0];
         for (const r of db.all<RequestRow>("requests").filter((r) => r.apiId === id && r.operationKey === c.body.key)) {
           db.put<RequestRow>("requests", { ...r, operationKey: out.key, method });
         }
-      }
+      });
       return { key: out.key };
     },
   ],
@@ -510,8 +580,10 @@ const routes: Route[] = [
       const version = String(c.body?.version ?? "").trim() ? normalizeVersion(c.body.version) : ch.suggestedVersion;
       if (db.all<VersionRow>("versions").some((x) => x.apiId === id && x.version === version)) fail(409, `${version} is already published. Pick a new version.`);
       const { doc } = await core<any>("publish", { doc: a.draftSpec, version });
-      db.put<VersionRow>("versions", { id: newId(), apiId: id, version, spec: doc, changes: ch.changes, publishedAt: now() });
-      const updated = db.put<ApiRow>("apis", { ...a, draftSpec: doc, currentVersion: version, draftVersion: version, status: a.status === "deprecated" ? a.status : "published", updatedAt: now() });
+      const updated = await commit(() => {
+        db.put<VersionRow>("versions", { id: newId(), apiId: id, version, spec: doc, changes: ch.changes, publishedAt: now() });
+        return db.put<ApiRow>("apis", { ...a, draftSpec: doc, currentVersion: version, draftVersion: version, status: a.status === "deprecated" ? a.status : "published", updatedAt: now() });
+      });
       await addRequestsFor(updated, doc, "{{base_url}}");
       return { version, changes: ch.changes };
     },
@@ -637,7 +709,7 @@ const routes: Route[] = [
       );
     },
   ],
-  ["DELETE", /^\/api\/requests\/([^/]+)$/, (_c, id) => void db.del("requests", id)],
+  ["DELETE", /^\/api\/requests\/([^/]+)$/, (_c, id) => deleteRequest(id)],
   [
     "POST",
     /^\/api\/requests\/([^/]+)\/send$/,
@@ -666,53 +738,61 @@ const routes: Route[] = [
         mocks: mockSpecs(),
         agent: agentSettings(),
       }, c.signal);
-      // The jar keeps the real values; result.cookies has secrets masked.
-      saveCookies(out.jarCookies);
       const res = out.result;
       if (res.error && !res.status && !String(res.url).startsWith(MOCK_BASE) && !agentSettings()) {
         res.error +=
           " My workspace sends from this browser, so APIs that don't allow other websites (CORS) can't be reached. Run the Requara agent on your computer and pair it in Preferences, or use a team workspace on your organization's server.";
       }
-      // Variables the scripts set go where their scope lives: globals in the
-      // globals environment, collection variables in the collection.
-      const saveVars = (envId: string, changes: Record<string, string>) => {
-        const existing = db.all<VarRow>("variables").filter((v) => v.envId === envId);
-        for (const [k, v] of Object.entries<string>(changes)) {
-          const row = existing.find((x) => x.key === k);
-          if (row) db.put<VarRow>("variables", { ...row, value: v });
-          else db.put<VarRow>("variables", { id: newId(), envId, key: k, value: v, kind: "script", enabled: true, sort: 1000 });
-        }
-      };
-      let envChanges: Record<string, string> = { ...(out.envChanges ?? {}) };
-      const globalChanges: Record<string, string> = out.globalChanges ?? {};
-      const collectionChanges: Record<string, string> = out.collectionChanges ?? {};
-      if (Object.keys(globalChanges).length) {
-        if (globalEnv) saveVars(globalEnv.id, globalChanges);
-        else envChanges = { ...envChanges, ...globalChanges };
-      }
-      const collId = row.collectionId ?? row.apiId;
-      const coll = collId ? settingsFor(collId) : undefined;
-      if (Object.keys(collectionChanges).length) {
-        if (coll && collId) {
-          const variables = [...(coll.variables ?? [])];
-          for (const [k, v] of Object.entries(collectionChanges)) {
-            const i = variables.findIndex((x) => x.key === k);
-            if (i >= 0) variables[i] = { ...variables[i], value: v };
-            else variables.push({ key: k, value: v, enabled: true });
+      // What the send changed is stored apart from the response: one too big for the browser's
+      // storage must not take a script's token with it.
+      const changes = commit(() => {
+        // The jar keeps the real values; result.cookies has secrets masked.
+        saveCookies(out.jarCookies);
+        // Variables the scripts set go where their scope lives: globals in the
+        // globals environment, collection variables in the collection.
+        const saveVars = (envId: string, changes: Record<string, string>) => {
+          const existing = db.all<VarRow>("variables").filter((v) => v.envId === envId);
+          for (const [k, v] of Object.entries<string>(changes)) {
+            const row = existing.find((x) => x.key === k);
+            if (row) db.put<VarRow>("variables", { ...row, value: v });
+            else db.put<VarRow>("variables", { id: newId(), envId, key: k, value: v, kind: "script", enabled: true, sort: 1000 });
           }
-          // An API's settings row may not exist yet (like PUT .../settings).
-          const existing = db.get<CollectionRow>("collections", collId) ?? db.all<CollectionRow>("collections").find((x) => x.apiId === collId);
-          const { kind, ...base } = coll;
-          void kind;
-          db.put<CollectionRow>("collections", { ...base, id: existing?.id ?? newId(), apiId: coll.kind === "api" ? coll.id : null, variables });
-        } else envChanges = { ...envChanges, ...collectionChanges };
-      }
-      if (env) saveVars(env.id, envChanges);
-      recordMockCalls(out.mockCalls ?? []);
+        };
+        let envChanges: Record<string, string> = { ...(out.envChanges ?? {}) };
+        const globalChanges: Record<string, string> = out.globalChanges ?? {};
+        const collectionChanges: Record<string, string> = out.collectionChanges ?? {};
+        if (Object.keys(globalChanges).length) {
+          if (globalEnv) saveVars(globalEnv.id, globalChanges);
+          else envChanges = { ...envChanges, ...globalChanges };
+        }
+        const collId = row.collectionId ?? row.apiId;
+        const coll = collId ? settingsFor(collId) : undefined;
+        if (Object.keys(collectionChanges).length) {
+          if (coll && collId) {
+            const variables = [...(coll.variables ?? [])];
+            for (const [k, v] of Object.entries(collectionChanges)) {
+              const i = variables.findIndex((x) => x.key === k);
+              if (i >= 0) variables[i] = { ...variables[i], value: v };
+              else variables.push({ key: k, value: v, enabled: true });
+            }
+            // An API's settings row may not exist yet (like PUT .../settings).
+            const existing = db.get<CollectionRow>("collections", collId) ?? db.all<CollectionRow>("collections").find((x) => x.apiId === collId);
+            const { kind, ...base } = coll;
+            void kind;
+            db.put<CollectionRow>("collections", { ...base, id: existing?.id ?? newId(), apiId: coll.kind === "api" ? coll.id : null, variables });
+          } else envChanges = { ...envChanges, ...collectionChanges };
+        }
+        if (env) saveVars(env.id, envChanges);
+        recordMockCalls(out.mockCalls ?? []);
+      });
       const stored = prefs().saveResponses === false ? { ...res, body: "" } : res;
-      const h = db.put<HistoryRow>("history", { id: newId(), requestId: d.id, apiId: d.apiId ?? null, envName: env?.name ?? "", createdAt: now(), result: stored });
-      const all = db.all<HistoryRow>("history").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-      all.slice(1000).forEach((x) => db.del("history", x.id));
+      const h: HistoryRow = { id: newId(), requestId: d.id, apiId: d.apiId ?? null, envName: env?.name ?? "", createdAt: now(), result: stored };
+      const entry = commit(() => {
+        db.put("history", h);
+        const all = db.all<HistoryRow>("history").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        all.slice(1000).forEach((x) => db.del("history", x.id));
+      });
+      reportUnsaved([changes, entry]);
       return { result: res, historyId: h.id, environment: env?.name ?? "" };
     },
   ],
@@ -750,13 +830,16 @@ const routes: Route[] = [
       if (format === "curl") {
         const r = await core<any>("parseCurl", { data });
         const col = collectionId && db.get("collections", collectionId) ? collectionId : null;
-        const row = saveImported(col, { ...r, folder: folder || (col ? "" : "Scratch") }, 1000);
+        const row = await commit(() => saveImported(col, { ...r, folder: folder || (col ? "" : "Scratch") }, 1000));
         return { requestId: row.id, name: row.name };
       }
       const pc = await core<any>(format === "files" ? "parseFiles" : "parsePostman", { data });
-      const sort = db.all<CollectionRow>("collections").reduce((m, x) => Math.max(m, x.sort + 1), 0);
-      const col = db.put<CollectionRow>("collections", { id: newId(), apiId: null, name: pc.name, description: pc.description, variables: pc.variables ?? [], auth: pc.auth, preScript: pc.preScript, postScript: pc.postScript, sort, createdAt: now() });
-      (pc.requests ?? []).forEach((r: any, i: number) => saveImported(col.id, r, i));
+      const col = await commit(() => {
+        const sort = db.all<CollectionRow>("collections").reduce((m, x) => Math.max(m, x.sort + 1), 0);
+        const row = db.put<CollectionRow>("collections", { id: newId(), apiId: null, name: pc.name, description: pc.description, variables: pc.variables ?? [], auth: pc.auth, preScript: pc.preScript, postScript: pc.postScript, sort, createdAt: now() });
+        (pc.requests ?? []).forEach((r: any, i: number) => saveImported(row.id, r, i));
+        return row;
+      });
       return { id: col.id, name: pc.name, requests: (pc.requests ?? []).length };
     },
   ],
@@ -775,7 +858,7 @@ const routes: Route[] = [
     /^\/api\/collections\/([^/]+)$/,
     (_c, id) => {
       db.del("collections", id);
-      for (const r of db.all<RequestRow>("requests").filter((r) => r.collectionId === id)) db.del("requests", r.id);
+      for (const r of db.all<RequestRow>("requests").filter((r) => r.collectionId === id)) deleteRequest(r.id);
       return undefined;
     },
   ],
@@ -813,7 +896,7 @@ const routes: Route[] = [
   ["GET", /^\/api\/collections\/([^/]+)\/export$/, (_c, id) => exportCollection(id)],
 
   // --- examples ---
-  ["GET", /^\/api\/requests\/([^/]+)\/examples$/, (_c, id) => db.all<ExampleRow>("examples").filter((e) => e.requestId === id).sort((a, b) => a.createdAt.localeCompare(b.createdAt))],
+  ["GET", /^\/api\/requests\/([^/]+)\/examples$/, (_c, id) => examplesOf(id)],
   [
     "POST",
     /^\/api\/requests\/([^/]+)\/examples$/,
@@ -973,7 +1056,7 @@ const routes: Route[] = [
         })
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, 200)
-        .map((h) => ({ id: h.id, requestId: h.requestId, method: h.result.method, url: h.result.url, status: h.result.status, durationMs: h.result.durationMs, sizeBytes: h.result.sizeBytes, envName: h.envName, error: h.result.error ?? "", createdAt: h.createdAt }));
+        .map((h) => ({ id: h.id, requestId: existingRequest(h), method: h.result.method, url: h.result.url, status: h.result.status, durationMs: h.result.durationMs, sizeBytes: h.result.sizeBytes, envName: h.envName, error: h.result.error ?? "", createdAt: h.createdAt }));
     },
   ],
   [
@@ -981,7 +1064,7 @@ const routes: Route[] = [
     /^\/api\/history\/([^/]+)$/,
     (_c, id) => {
       const h = db.get<HistoryRow>("history", id) ?? fail(404, "Not found");
-      return { requestId: h.requestId, result: h.result };
+      return { requestId: existingRequest(h), result: h.result };
     },
   ],
   ["DELETE", /^\/api\/history$/, () => void db.clear("history")],
@@ -1024,9 +1107,7 @@ const routes: Route[] = [
       const latencyMs = Number(c.body.latencyMs ?? 0);
       const errorRate = Number(c.body.errorRate ?? 0);
       if (errorRate < 0 || errorRate > 100 || latencyMs < 0 || latencyMs > 10000) fail(400, "Latency is 0–10000 ms and error rate 0–100%");
-      let slug = slugify(name);
-      const taken = db.all<MockRow>("mocks").filter((m) => m.slug === slug || m.slug.startsWith(slug + "-")).length;
-      if (taken) slug = `${slug}-${taken + 1}`;
+      const slug = freeSlug(name, db.all<MockRow>("mocks"));
       const m = db.put<MockRow>("mocks", { id: newId(), apiId: a.id, name, slug, enabled: true, latencyMs, errorRate, createdAt: now() });
       return { id: m.id, url: `${MOCK_BASE}/${slug}` };
     },
@@ -1047,6 +1128,16 @@ const routes: Route[] = [
       const b = c.body ?? {};
       if ((b.errorRate != null && (b.errorRate < 0 || b.errorRate > 100)) || (b.latencyMs != null && (b.latencyMs < 0 || b.latencyMs > 10000))) fail(400, "Latency is 0–10000 ms and error rate 0–100%");
       db.put<MockRow>("mocks", { ...m, name: b.name ?? m.name, enabled: b.enabled ?? m.enabled, latencyMs: b.latencyMs ?? m.latencyMs, errorRate: b.errorRate ?? m.errorRate });
+      return undefined;
+    },
+  ],
+  [
+    "DELETE",
+    /^\/api\/mocks\/([^/]+)$/,
+    (_c, id) => {
+      if (!db.get("mocks", id)) fail(404, "Mock server not found");
+      db.clear("mockCalls", (c) => c.mockId !== id);
+      db.del("mocks", id);
       return undefined;
     },
   ],
@@ -1090,11 +1181,14 @@ export async function handle(method: string, path: string, body: unknown, signal
     const match = re.exec(url.pathname);
     if (!match) continue;
     try {
-      const data = await fn({ method, path: url.pathname, query: url.searchParams, body, signal }, ...match.slice(1).map(decodeURIComponent));
+      // "Saved" means stored: what a handler writes before its first await is waited for here,
+      // and what it writes later it commits itself.
+      const data = await commit(() => fn({ method, path: url.pathname, query: url.searchParams, body, signal }, ...match.slice(1).map(decodeURIComponent)));
       return { status: data === undefined ? 204 : method === "POST" && /\/(apis|requests|environments|mocks|apis\/import)$/.test(url.pathname) ? 201 : 200, data };
     } catch (e) {
       // A cancelled send rejects like a cancelled fetch does.
       if ((e as Error)?.name === "AbortError") throw e;
+      if (e instanceof SaveError) return { status: 507, data: { error: e.message } };
       if (e instanceof LocalError || e instanceof CoreError) return { status: e.status, data: { error: e.message } };
       console.error(e);
       return { status: 500, data: { error: (e as Error).message || "Something went wrong" } };
@@ -1153,7 +1247,7 @@ export async function exportCollection(id: string, format: "postman" | "files" =
     return {
       folder: r.folder, name: r.name, method: r.method, url: r.url, params: r.params, headers: r.headers, bodyMode: r.bodyMode, body: r.body,
       formData: (r.formData ?? []).map((f: any) => (f.type === "file" ? { ...f, value: "" } : f)), auth: r.auth, preScript: r.preScript, postScript: r.postScript,
-      examples: db.all<ExampleRow>("examples").filter((e) => e.requestId === rid).map((e) => ({ name: e.name, status: e.status, headers: e.headers, body: e.body })),
+      examples: examplesOf(rid).map((e) => ({ name: e.name, status: e.status, headers: e.headers, body: e.body })),
     };
   });
   const c = { name: s?.name ?? "Scratch", description: s?.description ?? "", variables: s?.variables ?? [], auth: s?.auth ?? { type: "inherit" }, preScript: s?.preScript ?? "", postScript: s?.postScript ?? "", requests };

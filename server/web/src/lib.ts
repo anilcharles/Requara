@@ -36,11 +36,38 @@ export function compactNumber(n: number): string {
   return String(n);
 }
 
+/**
+ * Valid JSON indented like JSON.stringify(value, null, 2), but with every number and key as it was
+ * written: going through JSON.parse turns the id 9007199254740993 into 9007199254740992, 1.0 into 1,
+ * and drops a repeated key.
+ */
+export function indentJson(json: string): string {
+  const tokens = json.match(/"(?:[^"\\]|\\.)*"|[{}[\],:]|[^\s{}[\],:"]+/g) ?? [];
+  const out: string[] = [];
+  let depth = 0;
+  const line = () => "\n" + "  ".repeat(depth);
+  tokens.forEach((t, i) => {
+    if (t === "{" || t === "[") {
+      depth++;
+      out.push(t);
+      if (tokens[i + 1] !== "}" && tokens[i + 1] !== "]") out.push(line());
+    } else if (t === "}" || t === "]") {
+      depth--;
+      if (tokens[i - 1] !== "{" && tokens[i - 1] !== "[") out.push(line());
+      out.push(t);
+    } else if (t === ",") out.push(",", line());
+    else if (t === ":") out.push(": ");
+    else out.push(t[0] === '"' ? JSON.stringify(JSON.parse(t)) : t);
+  });
+  return out.join("");
+}
+
 export function prettyBody(body: string): { text: string; language: string } {
   const t = body.trim();
   if (t.startsWith("{") || t.startsWith("[")) {
     try {
-      return { text: JSON.stringify(JSON.parse(t), null, 2), language: "json" };
+      JSON.parse(t); // throws when it isn't JSON
+      return { text: indentJson(t), language: "json" };
     } catch {
       /* fall through */
     }

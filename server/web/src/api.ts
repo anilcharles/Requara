@@ -4,7 +4,7 @@
 //   - team workspaces on the organization's server, after signing in.
 // Signed out, everything is the personal workspace. Signed in, the workspace
 // switcher picks; the choice is remembered in this browser.
-import { handle, loadPrefs, onMockCall, PERSONAL_ID, prefs as personalPrefs, setPrefs as setPersonalPrefs, specFile } from "./personal/backend";
+import { handle, loadPrefs, onMockCall, PERSONAL_ID, savePrefs as savePersonalPrefs, specFile } from "./personal/backend";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -42,10 +42,18 @@ export function retryServer(): Promise<boolean> {
   })();
   return retrying;
 }
-export const selectedWorkspace = () => localStorage.getItem(WORKSPACE_KEY) ?? "";
+// The workspace this tab works in. Another tab that switches changes only what new tabs open with;
+// here the page still shows the old workspace, and its saves have to go there too.
+/** The choice remembered in this browser, read once. */
+let selected: string | undefined;
+/** The team workspace /api/me answered with. Calls name it, or the server takes the one last switched to. */
+let team: string | undefined;
+export const selectedWorkspace = () => (selected ??= localStorage.getItem(WORKSPACE_KEY) ?? "");
 /** The personal workspace is active: signed out, or picked in the switcher. */
 export const personalActive = () => signedIn === false || selectedWorkspace() === PERSONAL_ID;
 export function selectWorkspace(id: string) {
+  selected = id;
+  team = id === PERSONAL_ID ? undefined : id;
   localStorage.setItem(WORKSPACE_KEY, id);
 }
 
@@ -60,9 +68,10 @@ export async function serverApi<T = unknown>(path: string, init: RequestInit & {
   }
   const res = await fetch(path, { ...init, headers, body, credentials: "same-origin" });
   if (!res.ok) {
-    let msg = res.statusText;
+    // HTTP/2 has no status text, and a proxy's error page isn't JSON: the message is never empty.
+    let msg = res.statusText || `The server answered ${res.status}`;
     try {
-      msg = (await res.json()).error ?? msg;
+      msg = (await res.json()).error || msg;
     } catch {
       /* not JSON */
     }
@@ -79,17 +88,36 @@ const PERSONAL_ME = {
   memberRole: "owner", canEdit: true, canPublish: true, identityProvider: "", accountUrl: "", isAdmin: false,
 };
 
+const inTeam = (init: RequestInit & { json?: unknown } = {}) => {
+  if (!team) return init;
+  const headers = new Headers(init.headers);
+  headers.set("X-Workspace", team);
+  return { ...init, headers };
+};
+
+async function serverMe(): Promise<Record<string, unknown>> {
+  try {
+    return await serverApi("/api/me", inTeam());
+  } catch (e) {
+    if (!team || !(e instanceof ApiError && e.status === 403)) throw e;
+    // No longer a member of it: the server picks another, as on a new page.
+    team = undefined;
+    return serverApi("/api/me");
+  }
+}
+
 async function me(): Promise<unknown> {
   try {
-    const m = await serverApi<Record<string, unknown>>("/api/me");
+    const m = await serverMe();
     signedIn = true;
     offline = false;
     if (selectedWorkspace() === PERSONAL_ID || !m.workspaceId) {
       if (!m.workspaceId) selectWorkspace(PERSONAL_ID);
       // Keep the person's own settings; the environment is the personal one.
       return { ...m, workspaceId: PERSONAL_ID, memberRole: "owner", canEdit: true, canPublish: true,
-        prefs: { ...(m.prefs as object), activeEnvironmentId: personalPrefs().activeEnvironmentId } };
+        prefs: { ...(m.prefs as object), activeEnvironmentId: (await loadPrefs()).activeEnvironmentId } };
     }
+    team = String(m.workspaceId);
     return m;
   } catch (e) {
     if (e instanceof ApiError && e.status === 401) {
@@ -121,7 +149,7 @@ async function preferences(json: Record<string, unknown>): Promise<unknown> {
   const local: Record<string, unknown> = {};
   if (activeEnvironmentId !== undefined) local.activeEnvironmentId = activeEnvironmentId;
   if (defaultEnvironmentId !== undefined) local.defaultEnvironmentId = defaultEnvironmentId;
-  const p = setPersonalPrefs(signedIn ? local : { ...local, ...rest });
+  const p = await savePersonalPrefs(signedIn ? local : { ...local, ...rest });
   if (signedIn && Object.keys(rest).length) {
     const server = await serverApi<Record<string, unknown>>("/api/me/preferences", { method: "PATCH", json: rest });
     return { ...server, activeEnvironmentId: p.activeEnvironmentId, defaultEnvironmentId: p.defaultEnvironmentId };
@@ -152,7 +180,7 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
     return data as T;
   }
   try {
-    return await serverApi<T>(path, init);
+    return await serverApi<T>(path, serverOnly(path) ? init : inTeam(init));
   } catch (e) {
     // A team page whose session ended: sign in again.
     if (e instanceof ApiError && e.status === 401 && !location.pathname.startsWith("/signin")) {
