@@ -10,6 +10,7 @@ pub mod args;
 pub mod email;
 pub mod published;
 pub mod queue;
+pub mod schedule;
 mod smtp;
 
 use anyhow::{Result, bail};
@@ -19,7 +20,7 @@ pub use args::{EmailArgs, PublishedArgs};
 pub use queue::Client;
 
 /// Where mail goes: the SMTP server (host:port) and the From header.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct Smtp {
     pub addr: String,
     pub from: String,

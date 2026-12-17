@@ -36,10 +36,7 @@ impl Encrypter for crate::bao::Client {
 }
 
 /// Saves the saved requests of an API from its document (Go: api.SyncRequests).
-///
-/// TEMPORARY: the real api.SyncRequests port is tracked in #783. Until it lands,
-/// the tests pass a stand-in and the seed writes no saved requests of its own.
-/// url_prefix is the variable the request URLs start with, "{{base_url}}" for the
+/// The server passes routes::sync_requests::SavedRequests. url_prefix is the variable the request URLs start with, "{{base_url}}" for the
 /// Shipments API.
 pub trait Syncer: Sync {
     fn sync<'a>(

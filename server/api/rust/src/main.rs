@@ -2,11 +2,22 @@
 //!   cd server/api && cargo run --manifest-path rust/Cargo.toml
 //! It reads the same settings as the Go server and listens on REQUARA_ADDR.
 
+use std::future::IntoFuture;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
-use requara_server::{app, backup, config, db};
+use requara_server::{
+    app, backup, config, db,
+    jobs::{self, schedule},
+    routes::sync_requests::SavedRequests,
+    seed,
+};
 use tokio::net::TcpListener;
+use tokio::sync::watch;
+
+/// How long a stopping server waits, in all, for open requests and then for running jobs.
+const SHUTDOWN: Duration = Duration::from_secs(10);
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -28,11 +39,6 @@ async fn run() -> Result<()> {
     let backup = backup::new(&cfg.backup_method, &cfg.backup_dir, cfg.backup_keep)?;
     let pool = db::start(&cfg.database_url, backup.as_deref()).await?;
 
-    let addr = listen_addr(&cfg.addr);
-    let listener = TcpListener::bind(&addr)
-        .await
-        .with_context(|| format!("listen on {addr}"))?;
-    tracing::info!(addr = %addr, app = %cfg.frontend_url, "requara listening (rust)");
     let static_dir = cfg.static_dir.as_ref().map(PathBuf::from);
     if let Some(dir) = &static_dir {
         tracing::info!(dir = %dir.display(), "serving the web UI");
@@ -40,16 +46,81 @@ async fn run() -> Result<()> {
     let state = std::sync::Arc::new(requara_server::routes::build_state(&cfg, pool.clone()).await?);
     let changed = requara_server::routes::sync_admins(&pool, &state.admins).await?;
     tracing::info!(configured = state.admins.len(), changed, "instance admins");
+    // The demo workspace is for development only: an install (REQUARA_ENV=prod, as the Helm
+    // chart and the compose bundle set it) starts empty.
+    if let ("dev", Some(bao)) = (cfg.env.as_str(), &state.bao) {
+        seed::run(
+            &pool,
+            bao.as_ref(),
+            &cfg.public_url,
+            &state.admins,
+            &SavedRequests,
+        )
+        .await?;
+        seed::invite(&pool, &cfg.demo_invites).await?;
+    }
+    let addr = listen_addr(&cfg.addr);
+    let listener = TcpListener::bind(&addr)
+        .await
+        .with_context(|| format!("listen on {addr}"))?;
+    let job_client = jobs::start(pool.clone(), state.services.smtp.clone()).await?;
+    // Daily: drop audit events past REQUARA_AUDIT_RETENTION_DAYS and expired sign-in state.
+    let daily = {
+        let (pool, days) = (pool.clone(), cfg.audit_retention_days);
+        tokio::spawn(async move {
+            schedule::prune(&pool, days).await;
+            schedule::every(Duration::from_secs(24 * 60 * 60), || {
+                schedule::prune(&pool, days)
+            })
+            .await;
+        })
+    };
+
+    let (stop, stopping) = watch::channel(false);
+    // One budget for the whole stop, from the signal, as Go's one 10-second context for
+    // srv.Shutdown and jobClient.Stop.
+    let deadline: std::sync::Arc<std::sync::OnceLock<tokio::time::Instant>> = Default::default();
+    let set_deadline = deadline.clone();
+    tokio::spawn(async move {
+        let signal = shutdown_signal().await;
+        tracing::info!(signal, "requara shutting down");
+        let _ = set_deadline.set(tokio::time::Instant::now() + SHUTDOWN);
+        let _ = stop.send(true);
+    });
+    let deadline = move || {
+        *deadline
+            .get()
+            .unwrap_or(&(tokio::time::Instant::now() + SHUTDOWN))
+    };
     let router = app::router_with_state(static_dir, Some(state));
-    axum::serve(
+    tracing::info!(addr = %addr, app = %cfg.frontend_url, "requara listening (rust)");
+    let serving = axum::serve(
         listener,
         router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
     )
-    .with_graceful_shutdown(shutdown_signal())
-    .await?;
-    tracing::info!("requara shutting down");
-    pool.close().await;
+    .with_graceful_shutdown(stopped(stopping.clone()))
+    .into_future();
+    // An open stream (mock calls) would keep the server up for good: Go's Shutdown gives up
+    // after 10 seconds too.
+    tokio::select! {
+        r = serving => r?,
+        _ = async { stopped(stopping).await; tokio::time::sleep_until(deadline()).await } => {}
+    }
+    daily.abort();
+    let deadline = deadline();
+    if tokio::time::timeout_at(deadline, job_client.stop())
+        .await
+        .is_err()
+    {
+        tracing::warn!("stopped with jobs still running; they are retried later");
+    }
+    let _ = tokio::time::timeout_at(deadline, pool.close()).await;
     Ok(())
+}
+
+/// Resolves once the server was told to stop.
+async fn stopped(mut stopping: watch::Receiver<bool>) {
+    let _ = stopping.wait_for(|s| *s).await;
 }
 
 /// Go's ":8080" listens on every address; Rust needs one, so ":" means all IPv4 addresses.
@@ -60,7 +131,8 @@ fn listen_addr(addr: &str) -> String {
     }
 }
 
-async fn shutdown_signal() {
+/// Waits for the signal that stops the server and names it as Go does.
+async fn shutdown_signal() -> &'static str {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
     };
@@ -74,8 +146,8 @@ async fn shutdown_signal() {
     #[cfg(not(unix))]
     let term = std::future::pending::<()>();
     tokio::select! {
-        _ = ctrl_c => {},
-        _ = term => {},
+        _ = ctrl_c => "interrupt",
+        _ = term => "terminated",
     }
 }
 

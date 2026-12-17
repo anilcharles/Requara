@@ -32,7 +32,7 @@ use super::send::SendResult;
 use super::spec::{KV, Settings, Spec};
 use super::sse::{go_lossy, is_event_stream, read_events};
 use super::timings::phases;
-use super::transport::{Guarded, NetOpts};
+use super::transport::{FetchError, Guarded, NetOpts};
 use crate::sandbox::run::run_with_async_cancel;
 use crate::sandbox::types::{Input, Output, Request, Response, Scopes, SubRequest, SubResponse};
 
@@ -464,7 +464,47 @@ pub fn repair_pem(s: &str) -> String {
     out
 }
 
+/// Go's httpproxy parseProxy: a proxy setting as a URL, "http://" added when it has no scheme.
+fn proxy_setting(v: &str) -> Option<Url> {
+    if v.is_empty() {
+        return None;
+    }
+    match Url::parse(v) {
+        Ok(u) if u.has_host() => Some(u),
+        _ => Url::parse(&format!("http://{v}")).ok(),
+    }
+}
+
 impl Runner {
+    /// The runner the server uses: the operator's proxy from HTTPS_PROXY, HTTP_PROXY and
+    /// NO_PROXY, or their lower-case names (Go: http.ProxyFromEnvironment).
+    pub fn from_env(allow_private_network: bool, getenv: impl Fn(&str) -> String) -> Self {
+        let any = |upper: &str| {
+            let v = getenv(upper);
+            if v.is_empty() {
+                getenv(&upper.to_lowercase())
+            } else {
+                v
+            }
+        };
+        Runner {
+            allow_private_network,
+            proxy: proxy_setting(&any("HTTP_PROXY")),
+            https_proxy: proxy_setting(&any("HTTPS_PROXY")),
+            no_proxy: any("NO_PROXY"),
+        }
+    }
+
+    /// Go's Runner.Fetch: downloads a URL for an import, with the guard and proxy of Requara's
+    /// own calls.
+    pub async fn fetch(&self, raw_url: &str, limit: u64) -> Result<Vec<u8>, FetchError> {
+        let client = self
+            .own_client(true)
+            .await
+            .map_err(|msg| FetchError { msg, cause: None })?;
+        client.fetch(raw_url, limit).await
+    }
+
     /// The operator proxy's addresses, which the guard lets through.
     async fn operator_ips(&self) -> Vec<IpAddr> {
         let mut out = Vec::new();
@@ -1758,6 +1798,25 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_server_runner_reads_the_operators_proxy() {
+        let r = Runner::from_env(true, |k| {
+            match k {
+                "HTTP_PROXY" => "proxy.test:3128",
+                "https_proxy" => "http://secure.test:8443",
+                "NO_PROXY" => "internal.test",
+                _ => "",
+            }
+            .to_string()
+        });
+        assert!(r.allow_private_network);
+        assert_eq!(r.proxy.unwrap().as_str(), "http://proxy.test:3128/");
+        assert_eq!(r.https_proxy.unwrap().as_str(), "http://secure.test:8443/");
+        assert_eq!(r.no_proxy, "internal.test");
+        let r = Runner::from_env(false, |_| String::new());
+        assert!(r.proxy.is_none() && r.https_proxy.is_none());
     }
 
     /// Go's httpproxy NO_PROXY rules (golang.org/x/net/http/httpproxy TestUseProxy).
