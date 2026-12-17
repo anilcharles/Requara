@@ -16,7 +16,7 @@ semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls", "socks"] }
 keyring = "4"
 dirs = "7"
 open = "5"
@@ -39,6 +39,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # GPUI's headless test app (`#[gpui_kit::test]`, `TestAppContext`) for the view tests.
 gpui-kit = { version = "0.11.0", features = ["test-support"] }
 tempfile = "3"
+# Certificates and a TLS server for the client certificate and CA tests (transport.rs).
+rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "pem"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
 
 [features]
 # Development only: `REQUARA_SHOT=out.png cargo run --features screenshot` renders the

@@ -595,9 +595,16 @@ struct Editor {
     post: Entity<TextareaState>,
     tab: ConfigTab,
     pre_script_tab: bool,
-    /// Per-request settings (followRedirects, verifySSL, encodeURL, timeoutMs).
+    /// Per-request settings (followRedirects, verifySSL, encodeURL, timeoutMs and
+    /// `transport::FIELDS`).
     settings: serde_json::Map<String, serde_json::Value>,
     timeout: Entity<InputState>,
+    /// The Network settings: the proxy, then the certificate, its key and the CA
+    /// certificates, in the order of `transport::FIELDS`.
+    proxy: Entity<InputState>,
+    pems: [Entity<TextareaState>; 3],
+    /// Their heights; each has the web's resize grip at its bottom right.
+    pem_h: [f32; 3],
     result: Load<Resp>,
     /// The answer before the send in flight: Cancel brings it back.
     previous: Load<Resp>,
@@ -873,6 +880,20 @@ impl Editor {
             },
             pre_script_tab: false,
             timeout: text_input("30000", &timeout_text, s, window, cx),
+            proxy: text_input(
+                "http://proxy.example.com:3128",
+                setting_text(&settings, "proxy"),
+                s,
+                window,
+                cx,
+            ),
+            pem_h: [PEM_H; 3],
+            pems: [
+                ("clientCert", "{{client_cert}}"),
+                ("clientKey", "{{client_key}}"),
+                ("caCert", "-----BEGIN CERTIFICATE-----"),
+            ]
+            .map(|(key, hint)| text_area(hint, setting_text(&settings, key), s, window, cx)),
             settings,
             result: Load::Idle,
             previous: Load::Idle,
@@ -1006,6 +1027,11 @@ impl Editor {
         let mut extra = self.doc.extra.clone();
         let mut settings = self.settings.clone();
         set_timeout(&mut settings, self.timeout.read(cx).value().as_ref());
+        let [proxy, cert, key, ca] = crate::transport::FIELDS;
+        set_text(&mut settings, proxy, self.proxy.read(cx).value().as_ref());
+        for (field, pem) in [cert, key, ca].into_iter().zip(&self.pems) {
+            set_text(&mut settings, field, pem.read(cx).value().as_ref());
+        }
         if !settings.is_empty() || extra.contains_key("settings") {
             extra.insert("settings".into(), settings.into());
         }
@@ -1042,8 +1068,42 @@ impl Editor {
             Some(ms) => self.settings.insert("timeoutMs".into(), ms.clone()),
             None => self.settings.remove("timeoutMs"),
         };
+        for field in crate::transport::FIELDS {
+            match doc.extra.get("settings").and_then(|s| s.get(field)) {
+                Some(v) => self.settings.insert(field.into(), v.clone()),
+                None => self.settings.remove(field),
+            };
+        }
         self.doc = doc;
         self.notice = None;
+    }
+}
+
+/// A text field with the web's fill (`--rq-raise`). Its edge is the theme's input edge,
+/// shared by every field.
+fn styled_field<S: Styled>(f: S, raise: Hsla) -> S {
+    f.bg(raise)
+}
+
+/// The Network textareas' height: the web's two rows.
+const PEM_H: f32 = 56.;
+
+/// Dragging a Network textarea's resize grip (its index in `Editor::pems`).
+struct PemResize(usize);
+
+/// A text setting of the request, empty when it has none.
+fn setting_text<'a>(
+    settings: &'a serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> &'a str {
+    settings.get(key).and_then(|v| v.as_str()).unwrap_or("")
+}
+
+/// Writes a text field into the settings to save, as typed. An emptied field is saved as
+/// "", as the web does, and left out for a request that never had it.
+fn set_text(settings: &mut serde_json::Map<String, serde_json::Value>, key: &str, text: &str) {
+    if !text.is_empty() || settings.contains_key(key) {
+        settings.insert(key.into(), text.into());
     }
 }
 
@@ -2115,7 +2175,7 @@ impl RequaraApp {
                 // What History must not store: the secret variables' values
                 // and the filled-in auth's credentials.
                 let filled = workspace::fill_request(&doc, &vars);
-                let secrets = crate::history::secrets_of(
+                let mut secrets = crate::history::secrets_of(
                     if signed_out {
                         self.ws.active_secrets()
                     } else {
@@ -2123,6 +2183,8 @@ impl RequaraApp {
                     },
                     &filled.auth,
                 );
+                // The client certificate's key and the proxy's password.
+                secrets.auth.extend(crate::transport::secrets(&filled));
                 cx.spawn(async move |this, cx| {
                     let result = cx
                         .background_executor()
@@ -5446,6 +5508,9 @@ impl RequaraApp {
                 // A row keeps its control beside the label, or (`stacked`) puts
                 // the control under the label and description (#546).
                 let narrow = self.pane_narrow.get();
+                // The web's fields: the raise fill and the control-line edge (3:1), the
+                // focus ring's colour while focused.
+                let raise = p.raise;
                 let row = |label: &'static str,
                            desc: &'static str,
                            control: AnyElement,
@@ -5522,14 +5587,115 @@ impl RequaraApp {
                     ))
                     .child(row(
                         "Request timeout",
-                        "In milliseconds. Empty uses the default (30 s).",
+                        // The web's is "Empty uses your default from Preferences"; the
+                        // desktop has no such preference, its default is fixed.
+                        "Empty uses the default (30000 ms)",
                         div()
                             .w(px(160.))
                             .max_w_full()
-                            .child(Input::new(&e.timeout))
+                            .child(styled_field(
+                                Input::new(&e.timeout)
+                                    .suffix(div().text_color(p.mute).child("ms")),
+                                raise,
+                            ))
                             .into_any_element(),
                         narrow,
                     ))
+                    .child(
+                        div()
+                            .mt(px(24.))
+                            .text_size(px(14.))
+                            .line_height(px(22.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Network"),
+                    )
+                    .child(row(
+                        "Proxy",
+                        // A team request is sent by the server; this one from here.
+                        if is_local {
+                            "Empty uses HTTPS_PROXY, if it is set on this computer. http://, https:// or socks5:// URL"
+                        } else {
+                            "Empty uses the server's (HTTPS_PROXY). http://, https:// or socks5:// URL"
+                        },
+                        div()
+                            .w(px(280.))
+                            .when(narrow, |d| d.w_full())
+                            .font_family(MONO)
+                            .child(styled_field(
+                                Input::new(&e.proxy),
+                                raise,
+                            ))
+                            .into_any_element(),
+                        narrow,
+                    ))
+                    .children(
+                        [
+                            (
+                                "Client certificate",
+                                "For mutual TLS: the PEM certificate (chain). Use a {{variable}} to keep it in an environment.",
+                            ),
+                            (
+                                "Client certificate key",
+                                "Its unencrypted PEM private key. Keep it in a secret variable.",
+                            ),
+                            (
+                                "CA certificates",
+                                "PEM certificates to trust as well as the usual ones, for internal or self-signed servers.",
+                            ),
+                        ]
+                        .into_iter()
+                        .zip(&e.pems)
+                        .enumerate()
+                        .map(|(i, ((label, desc), pem))| {
+                            row(
+                                label,
+                                desc,
+                                div()
+                                    .relative()
+                                    .w_full()
+                                    .font_family(MONO)
+                                    // The grip resizes the field, as the browser's does on the web.
+                                    .on_drag_move::<PemResize>(cx.listener(
+                                        move |this, ev: &DragMoveEvent<PemResize>, _, cx| {
+                                            if ev.drag(cx).0 != i {
+                                                return;
+                                            }
+                                            let h = f32::from(ev.event.position.y - ev.bounds.top())
+                                                .clamp(PEM_H * 0.75, 600.);
+                                            if let Some(e) = this.editors.get_mut(this.active) {
+                                                e.pem_h[i] = h;
+                                                cx.notify();
+                                            }
+                                        },
+                                    ))
+                                    .child(styled_field(
+                                        Textarea::new(pem).h(px(e.pem_h[i])),
+                                        raise,
+                                    ))
+                                    .child(
+                                        div()
+                                            .id(("pem-resize", i))
+                                            .debug_selector(move || format!("pem-resize-{i}"))
+                                            .absolute()
+                                            .right(px(2.))
+                                            .bottom(px(2.))
+                                            .size(px(10.))
+                                            .cursor(CursorStyle::ResizeUpDown)
+                                            .text_color(p.mute)
+                                            .child(
+                                                gpui_kit::component::Icon::default()
+                                                    .path("icons/grip-corner.svg")
+                                                    .size(px(10.)),
+                                            )
+                                            .on_drag(PemResize(i), |_, _, _, cx| {
+                                                cx.new(|_| EmptyView)
+                                            }),
+                                    )
+                                    .into_any_element(),
+                                true,
+                            )
+                        }),
+                    )
                     .into_any_element()
             }
         };
@@ -6995,6 +7161,35 @@ mod tests {
         app.update(&mut cx, |app, _| assert!(app.menu.is_none()));
         let button = cx.update(|window, cx| app.read(cx).request_focus.is_focused(window));
         assert!(button, "Escape returns the focus to the button");
+    }
+
+    /// Dragging a Network textarea's grip down makes it taller, as the browser's grip
+    /// does on the web; the other two keep their height.
+    #[gpui::test]
+    fn the_network_fields_resize_from_their_grip(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        app.update(&mut cx, |app, cx| {
+            app.editors[0].tab = super::ConfigTab::Settings;
+            cx.notify();
+        });
+        cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(2000.)));
+        frame(&mut cx);
+        frame(&mut cx);
+        let grip = cx.debug_bounds("pem-resize-1").expect("the grip is drawn");
+        let at = grip.center();
+        let left = gpui::MouseButton::Left;
+        let none = gpui::Modifiers::default();
+        cx.simulate_mouse_down(at, left, none);
+        for dy in [10., 40., 80.] {
+            cx.simulate_mouse_move(at + gpui::point(gpui::px(0.), gpui::px(dy)), left, none);
+        }
+        cx.simulate_mouse_up(at + gpui::point(gpui::px(0.), gpui::px(80.)), left, none);
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            let h = app.editors[0].pem_h;
+            assert!(h[1] > super::PEM_H + 60., "{h:?}");
+            assert_eq!((h[0], h[2]), (super::PEM_H, super::PEM_H));
+        });
     }
 
     /// In the smallest window the switches of the Settings tab stay inside the pane.
