@@ -154,6 +154,14 @@ export default function Requests() {
   if (!id) {
     const first = cols.data?.[0]?.folders[0]?.requests[0];
     if (cols.isLoading) return <Spin style={{ margin: 40 }} />;
+    // A list that didn't load isn't an empty workspace.
+    if (cols.error && !cols.data) {
+      return (
+        <div style={{ padding: 24, width: "100%", boxSizing: "border-box" }}>
+          <Alert type="error" showIcon message="Couldn't load your collections" description={cols.error.message} action={<Button size="small" loading={cols.isFetching} onClick={() => cols.refetch()}>Try again</Button>} />
+        </div>
+      );
+    }
     return first ? <Navigate to={`/requests/${first.id}`} replace /> : <EmptyRequests />;
   }
   return <Workspace id={id} />;

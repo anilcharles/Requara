@@ -30,12 +30,14 @@ const answer = {
 };
 type Server = { docs: RequestDoc[]; examples: Example[]; canEdit: boolean; get: (d: RequestDoc) => Response; put: (d: RequestDoc) => Promise<Response>; del: () => Response };
 let server: Server;
+let collectionsDown = false;
 let calls: { method: string; path: string; body: any }[];
 const called = (method: string, path: string) => calls.filter((c) => c.method === method && c.path === path);
 
 beforeEach(() => {
   localStorage.clear();
   calls = [];
+  collectionsDown = false;
   server = { docs: [requestDoc({ id: "r1", name: "List users" }), requestDoc({ id: "r2", name: "Pay", method: "POST" })], examples: [], canEdit: true, get: (d) => json(d), put: async (d) => json(d), del: () => json({}) };
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
@@ -45,6 +47,7 @@ beforeEach(() => {
     calls.push({ method, path, body });
     if (path === "/api/me") return json({ id: "u1", email: "alex@example.com", name: "Alex", workspaceId: "ws1", prefs: {}, canEdit: server.canEdit });
     if (path === "/api/environments") return json({ items: [], activeId: "" });
+    if (path === "/api/collections" && collectionsDown) return json({ error: "Something went wrong" }, 500);
     if (path === "/api/collections") return json([{ id: "c1", kind: "collection", name: "Users", folders: [{ name: "Scratch", requests: server.docs.map((d) => ({ id: d.id, name: d.name, method: d.kind === "websocket" ? "WS" : d.method, operationKey: "" })) }] }]);
     if (path.endsWith("/send")) return json({ result: answer, environment: "" });
     if (path.endsWith("/examples")) return json(server.examples);
@@ -90,6 +93,26 @@ async function openScreen(id = "r1", prefs: Record<string, unknown> = {}) {
 const url = () => screen.findByLabelText<HTMLInputElement>("Request URL");
 const chip = () => screen.getByTestId("save-state").textContent;
 const strip = () => within(screen.getByTestId("open-requests"));
+
+describe("with no request open", () => {
+  it("says the collections didn't load instead of \"No requests yet\", and tries again (#1011)", async () => {
+    collectionsDown = true;
+    await openScreen("");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn't load your collections");
+    expect(alert.textContent).toContain("Something went wrong");
+    expect(screen.queryByText("No requests yet")).toBeNull();
+    collectionsDown = false;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await url()).toBeTruthy();
+  });
+
+  it("says \"No requests yet\" when there are none", async () => {
+    server.docs = [];
+    await openScreen("");
+    expect(await screen.findByText("No requests yet")).toBeTruthy();
+  });
+});
 
 describe("shortcuts", () => {
   it("⌘↵ in the address field sends once, not twice", async () => {
