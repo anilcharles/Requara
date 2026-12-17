@@ -750,6 +750,14 @@ pub fn spinner_arc_sized(id: &'static str, color: Hsla, still: bool, size: f32) 
     .into_any_element()
 }
 
+/// A text field as the web's `.rq-input` and `.rq-textarea`: the `--rq-control-line` edge
+/// (#737379, 3:1 against the page) on the `--rq-raise` fill. Wrap every bordered `Input` or
+/// `Textarea` in it; a bare one (`appearance(false)`) draws neither (#1021).
+pub fn field<S: Styled>(f: S) -> S {
+    let t = tok();
+    f.border_color(rgb(t.control_line)).bg(rgb(t.raise))
+}
+
 /// The selected tab's 1px `--rq-control-line` ring (ui.css, `.rq-tab`, #498). It is
 /// drawn inside the pill, so the tab keeps its size.
 pub fn sel_tab_ring(p: &Pal) -> BoxShadow {

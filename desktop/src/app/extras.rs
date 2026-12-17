@@ -1610,7 +1610,7 @@ impl RequaraApp {
                     .text_color(p.dim)
                     .child("Name this response. Examples are kept with the request on the server."),
             )
-            .child(Input::new(&self.extras.example_name))
+            .child(field(Input::new(&self.extras.example_name)))
             .child(
                 h_flex()
                     .justify_end()
@@ -1724,7 +1724,7 @@ impl RequaraApp {
             .child(
                 div()
                     .flex_none()
-                    .child(Input::new(&self.extras.ws_name).disabled(f.busy)),
+                    .child(field(Input::new(&self.extras.ws_name)).disabled(f.busy)),
             )
             .child(
                 h_flex()
@@ -2264,7 +2264,7 @@ impl RequaraApp {
                         v_flex()
                             .gap(px(6.))
                             .child(label("Name"))
-                            .child(Input::new(&f.name)),
+                            .child(field(Input::new(&f.name))),
                     )
                     .child(
                         v_flex()
@@ -2292,7 +2292,7 @@ impl RequaraApp {
                         v_flex()
                             .gap(px(6.))
                             .child(label("Email on failure"))
-                            .child(Input::new(&f.notify))
+                            .child(field(Input::new(&f.notify)))
                             .child(
                                 div()
                                     .text_size(fs_sm())

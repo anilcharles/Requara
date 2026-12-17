@@ -413,7 +413,7 @@ impl RequaraApp {
                     .text_color(p.text)
                     .child("Server address"),
             )
-            .child(Input::new(&self.server_input))
+            .child(field(Input::new(&self.server_input)))
             .child(muted("Your admin can tell you the address.", p));
         body = body.child(field);
         let submit = focus_at(self, 2, cx);

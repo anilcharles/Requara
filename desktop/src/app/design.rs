@@ -806,13 +806,13 @@ impl RequaraApp {
                             .flex_1()
                             .min_w_0()
                             .font_family(MONO)
-                            .child(Input::new(&form.path).disabled(!can_edit)),
+                            .child(field(Input::new(&form.path)).disabled(!can_edit)),
                     ),
                 )
                 .child(div().text_sm().child("Summary"))
-                .child(Input::new(&form.summary).disabled(!can_edit))
+                .child(field(Input::new(&form.summary)).disabled(!can_edit))
                 .child(div().pt_2().text_sm().child("Description"))
-                .child(Textarea::new(&form.description).h(px(84.)))
+                .child(field(Textarea::new(&form.description)).h(px(84.)))
                 .child(div().text_sm().text_color(muted).child(
                     "Markdown supported. Shown at the top of this endpoint's reference page.",
                 ));
@@ -1367,7 +1367,7 @@ impl RequaraApp {
                     .child(
                         div()
                             .font_family(MONO)
-                            .child(Input::new(&d.publish_version)),
+                            .child(field(Input::new(&d.publish_version))),
                     ),
             )
             .child(

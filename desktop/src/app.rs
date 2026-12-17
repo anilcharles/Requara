@@ -1079,12 +1079,6 @@ impl Editor {
     }
 }
 
-/// A text field with the web's fill (`--rq-raise`). Its edge is the theme's input edge,
-/// shared by every field.
-fn styled_field<S: Styled>(f: S, raise: Hsla) -> S {
-    f.bg(raise)
-}
-
 /// The Network textareas' height: the web's two rows.
 const PEM_H: f32 = 56.;
 
@@ -3981,7 +3975,7 @@ impl RequaraApp {
         Self::auth_label(label).child(
             div()
                 .font_family(MONO)
-                .child(Input::new(input).h(px(AUTH_CONTROL_H))),
+                .child(field(Input::new(input)).h(px(AUTH_CONTROL_H))),
         )
     }
 
@@ -3990,13 +3984,13 @@ impl RequaraApp {
         Self::auth_label(label).child(
             div()
                 .font_family(MONO)
-                .child(Input::new(input).mask_toggle().h(px(AUTH_CONTROL_H))),
+                .child(field(Input::new(input)).mask_toggle().h(px(AUTH_CONTROL_H))),
         )
     }
 
     /// A labelled input in the UI font (names, not secrets or code).
     fn auth_text_field(label: &'static str, input: &Entity<InputState>) -> Div {
-        Self::auth_label(label).child(Input::new(input).h(px(AUTH_CONTROL_H)))
+        Self::auth_label(label).child(field(Input::new(input)).h(px(AUTH_CONTROL_H)))
     }
 
     /// The web kit's Segmented control: a filled track, the chosen option filled.
@@ -4149,7 +4143,8 @@ impl RequaraApp {
                     .justify_between()
                     .rounded_md()
                     .border_1()
-                    .border_color(cx.theme().border)
+                    // The web's select edge (--rq-control-line), as the text fields'.
+                    .border_color(pal(cx).control_line)
                     .text_sm()
                     .bg(pal(cx).field)
                     .child(current.to_string())
@@ -4389,7 +4384,6 @@ impl RequaraApp {
     /// The JWT bearer fields, as the web's AuthEditor.
     fn render_jwt(&self, e: &Editor, cx: &Context<Self>) -> AnyElement {
         let t = cx.theme();
-        let border = t.border;
         let muted = t.muted_foreground;
         let picker = div()
             .relative()
@@ -4403,7 +4397,8 @@ impl RequaraApp {
                     .justify_between()
                     .rounded_md()
                     .border_1()
-                    .border_color(border)
+                    // The web's select edge (--rq-control-line), as the text fields'.
+                    .border_color(pal(cx).control_line)
                     .text_sm()
                     .bg(pal(cx).field)
                     .child(e.auth_alg.clone())
@@ -4469,7 +4464,7 @@ impl RequaraApp {
                     div()
                         .relative()
                         .font_family(MONO)
-                        .child(Textarea::new(&e.auth_payload).h(px(e.payload_h)))
+                        .child(field(Textarea::new(&e.auth_payload)).h(px(e.payload_h)))
                         .child(grip),
                 ),
             )
@@ -5320,7 +5315,8 @@ impl RequaraApp {
                             .justify_between()
                             .rounded_md()
                             .border_1()
-                            .border_color(border)
+                            // The web's select edge (--rq-control-line), as the text fields'.
+                            .border_color(pal(cx).control_line)
                             .text_sm()
                             .bg(pal(cx).field)
                             .child(current.to_string())
@@ -5508,9 +5504,8 @@ impl RequaraApp {
                 // A row keeps its control beside the label, or (`stacked`) puts
                 // the control under the label and description (#546).
                 let narrow = self.pane_narrow.get();
-                // The web's fields: the raise fill and the control-line edge (3:1), the
-                // focus ring's colour while focused.
-                let raise = p.raise;
+                // The web's fields: the raise fill and the control-line edge (3:1) come from
+                // `style::field`, the focus ring's colour while focused.
                 let row = |label: &'static str,
                            desc: &'static str,
                            control: AnyElement,
@@ -5593,11 +5588,8 @@ impl RequaraApp {
                         div()
                             .w(px(160.))
                             .max_w_full()
-                            .child(styled_field(
-                                Input::new(&e.timeout)
-                                    .suffix(div().text_color(p.mute).child("ms")),
-                                raise,
-                            ))
+                            .child(style::field(Input::new(&e.timeout))
+                                    .suffix(div().text_color(p.mute).child("ms")))
                             .into_any_element(),
                         narrow,
                     ))
@@ -5621,10 +5613,7 @@ impl RequaraApp {
                             .w(px(280.))
                             .when(narrow, |d| d.w_full())
                             .font_family(MONO)
-                            .child(styled_field(
-                                Input::new(&e.proxy),
-                                raise,
-                            ))
+                            .child(style::field(Input::new(&e.proxy)))
                             .into_any_element(),
                         narrow,
                     ))
@@ -5668,10 +5657,7 @@ impl RequaraApp {
                                             }
                                         },
                                     ))
-                                    .child(styled_field(
-                                        Textarea::new(pem).h(px(e.pem_h[i])),
-                                        raise,
-                                    ))
+                                    .child(style::field(Textarea::new(pem)).h(px(e.pem_h[i])))
                                     .child(
                                         div()
                                             .id(("pem-resize", i))

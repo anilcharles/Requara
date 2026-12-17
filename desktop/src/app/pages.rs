@@ -908,50 +908,49 @@ impl RequaraApp {
 
         // The header wraps on a narrow window, as on the web (#653): the title
         // keeps its width and the actions move to the next line.
-        let actions =
-            h_flex()
-                .flex_wrap()
-                .gap(px(8.))
-                .min_w_0()
-                .child(div().w(px(260.)).max_w_full().child(
-                    Input::new(&p.api_search).h(px(28.)).prefix(icon(
-                        IconName::Search,
-                        14.,
-                        pl.mute,
-                    )),
-                ))
-                .child(if signed_out {
-                    btn("import-api", Btn::Secondary, false, &pl)
-                        .opacity(DISABLED)
-                        .cursor_default()
-                        .child("Import OpenAPI")
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_CREATE)
-                                .build(window, cx)
-                        })
-                } else {
-                    btn("import-api", Btn::Secondary, false, &pl)
-                        .child("Import OpenAPI")
-                        .on_click(cx.listener(|this, _, window, cx| {
-                            this.open_import_api(window, cx);
-                        }))
-                })
-                .child(if signed_out {
-                    btn("new-api", Btn::Primary, false, &pl)
-                        .opacity(DISABLED)
-                        .cursor_default()
-                        .child(icon(IconName::Plus, 14., pl.on_accent))
-                        .child("New API")
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_CREATE)
-                                .build(window, cx)
-                        })
-                } else {
-                    btn("new-api", Btn::Primary, false, &pl)
-                        .child(icon(IconName::Plus, 14., pl.on_accent))
-                        .child("New API")
-                        .on_click(cx.listener(|this, _, window, cx| this.open_new_api(window, cx)))
-                });
+        let actions = h_flex()
+            .flex_wrap()
+            .gap(px(8.))
+            .min_w_0()
+            .child(div().w(px(260.)).max_w_full().child(
+                field(Input::new(&p.api_search)).h(px(28.)).prefix(icon(
+                    IconName::Search,
+                    14.,
+                    pl.mute,
+                )),
+            ))
+            .child(if signed_out {
+                btn("import-api", Btn::Secondary, false, &pl)
+                    .opacity(DISABLED)
+                    .cursor_default()
+                    .child("Import OpenAPI")
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_CREATE)
+                            .build(window, cx)
+                    })
+            } else {
+                btn("import-api", Btn::Secondary, false, &pl)
+                    .child("Import OpenAPI")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.open_import_api(window, cx);
+                    }))
+            })
+            .child(if signed_out {
+                btn("new-api", Btn::Primary, false, &pl)
+                    .opacity(DISABLED)
+                    .cursor_default()
+                    .child(icon(IconName::Plus, 14., pl.on_accent))
+                    .child("New API")
+                    .tooltip(move |window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_CREATE)
+                            .build(window, cx)
+                    })
+            } else {
+                btn("new-api", Btn::Primary, false, &pl)
+                    .child(icon(IconName::Plus, 14., pl.on_accent))
+                    .child("New API")
+                    .on_click(cx.listener(|this, _, window, cx| this.open_new_api(window, cx)))
+            });
         let head = h_flex()
             .flex_wrap()
             .items_end()
@@ -1200,7 +1199,7 @@ impl RequaraApp {
             .child(
                 // A chosen file is sent in place of the URL, so the URL waits.
                 div().flex_none().font_family(MONO).child(
-                    Input::new(&s.import_api_url)
+                    field(Input::new(&s.import_api_url))
                         .h(px(28.))
                         .disabled(s.import_api_file.is_some() || busy),
                 ),
@@ -1315,7 +1314,7 @@ impl RequaraApp {
                 .child(
                     div()
                         .when(mono, |d| d.font_family(MONO))
-                        .child(Input::new(input).h(px(28.)).disabled(busy)),
+                        .child(field(Input::new(input)).h(px(28.)).disabled(busy)),
                 )
         };
         let start = |id: &'static str, label: &'static str, value: bool| {
@@ -1951,11 +1950,8 @@ impl RequaraApp {
                             .min_w(px(200.))
                             .max_w(px(320.))
                             .child(
-                                Input::new(&p.history_search)
+                                field(Input::new(&p.history_search))
                                     .h(px(28.))
-                                    // The web's text field edge and fill (--rq-control-line, --rq-raise).
-                                    .border_color(pl.control_line)
-                                    .bg(pl.raise)
                                     .prefix(icon(IconName::Search, 14., pl.mute)),
                             ),
                     )
@@ -2897,7 +2893,7 @@ impl RequaraApp {
                 )
                 // The web's header has 20px under it; this page's gap is 16.
                 .mb(px(4.))
-                .child(div().w(px(240.)).child(Input::new(&p.new_env)))
+                .child(div().w(px(240.)).child(field(Input::new(&p.new_env))))
                 .child(
                     Button::new("new-env")
                         .primary()
@@ -3404,10 +3400,8 @@ impl RequaraApp {
                         .child(info),
                 )
                 .child(
-                    Input::new(input)
+                    field(Input::new(input))
                         .h(px(28.))
-                        .border_color(p.control_line)
-                        .bg(p.raise)
                         .suffix(div().text_size(fs_sm()).text_color(p.mute).child(unit)),
                 )
         };
@@ -3433,12 +3427,7 @@ impl RequaraApp {
                 v_flex()
                     .gap(px(6.))
                     .child(field_label("Name", p).line_height(px(18.)))
-                    .child(
-                        Input::new(&form.name)
-                            .h(px(28.))
-                            .border_color(p.control_line)
-                            .bg(p.raise),
-                    ),
+                    .child(field(Input::new(&form.name)).h(px(28.))),
             )
             .child(
                 h_flex()
