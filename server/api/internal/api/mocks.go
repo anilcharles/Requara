@@ -101,6 +101,9 @@ func (s *Server) createMock(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]string{"id": id, "url": s.cfg.PublicURL + "/mock/" + slug})
 }
 
+// mockNameNeeded is the create dialog's wording on the web.
+const mockNameNeeded = "Give the mock server a name"
+
 func (s *Server) updateMock(w http.ResponseWriter, r *http.Request) {
 	p := principal(r)
 	if !requireEdit(w, p) {
@@ -118,6 +121,15 @@ func (s *Server) updateMock(w http.ResponseWriter, r *http.Request) {
 	if (in.ErrorRate != nil && (*in.ErrorRate < 0 || *in.ErrorRate > 100)) || (in.LatencyMs != nil && (*in.LatencyMs < 0 || *in.LatencyMs > 10000)) {
 		httpError(w, http.StatusBadRequest, "Latency is 0–10000 ms and error rate 0–100%")
 		return
+	}
+	// A name that is sent is trimmed and may not be blank; one left out stays.
+	if in.Name != nil {
+		name := strings.TrimSpace(*in.Name)
+		if name == "" {
+			httpError(w, http.StatusBadRequest, mockNameNeeded)
+			return
+		}
+		in.Name = &name
 	}
 	tag, err := s.db.Exec(r.Context(), `
 		UPDATE mock_servers SET name=COALESCE($3,name), enabled=COALESCE($4,enabled),

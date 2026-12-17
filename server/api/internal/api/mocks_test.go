@@ -34,3 +34,34 @@ func TestDeleteMock(t *testing.T) {
 	want(t, e.call(owner, "GET", "/mock/pay/x", nil), http.StatusNotFound)
 	want(t, e.call(owner, "DELETE", "/api/mocks/"+out.ID, nil), http.StatusNotFound)
 }
+
+// Issue #994: a name that is sent is trimmed and may not be blank.
+func TestRenameMock(t *testing.T) {
+	e, ws, owner := oneWorkspace(t)
+	var apiID string
+	e.scan(&apiID, `INSERT INTO apis (workspace_id, name, slug, draft_spec) VALUES ($1, 'Payments', 'payments', '{}') RETURNING id::text`, ws)
+	var out struct{ ID string }
+	decode(t, e.call(owner, "POST", "/api/mocks", map[string]any{"apiId": apiID, "name": "Pay"}), http.StatusCreated, &out)
+	name := func() (n string) {
+		e.scan(&n, `SELECT name FROM mock_servers WHERE id::text=$1`, out.ID)
+		return n
+	}
+	for _, blank := range []string{"", "   "} {
+		rec := e.call(owner, "PATCH", "/api/mocks/"+out.ID, map[string]any{"name": blank, "enabled": false})
+		want(t, rec, http.StatusBadRequest)
+		if errorOf(rec) != "Give the mock server a name" || name() != "Pay" {
+			t.Errorf("%q: error %q, name %q", blank, errorOf(rec), name())
+		}
+	}
+	if n := e.count(`SELECT count(*) FROM mock_servers WHERE id::text=$1 AND enabled`, out.ID); n != 1 {
+		t.Errorf("a refused change changed enabled")
+	}
+	want(t, e.call(owner, "PATCH", "/api/mocks/"+out.ID, map[string]any{"name": "  Payments mock  "}), http.StatusNoContent)
+	if name() != "Payments mock" {
+		t.Errorf("name = %q, want it trimmed", name())
+	}
+	want(t, e.call(owner, "PATCH", "/api/mocks/"+out.ID, map[string]any{"enabled": false}), http.StatusNoContent)
+	if name() != "Payments mock" {
+		t.Errorf("a name left out changed to %q", name())
+	}
+}

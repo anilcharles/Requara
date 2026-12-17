@@ -320,6 +320,15 @@ async fn update_mock(
     {
         return http_error(StatusCode::BAD_REQUEST, LATENCY_ERROR_RATE);
     }
+    // A name that is sent is trimmed and may not be blank; one left out stays.
+    let mut input = input;
+    if let Some(name) = &input.name {
+        let name = name.trim().to_string();
+        if name.is_empty() {
+            return http_error(StatusCode::BAD_REQUEST, "Give the mock server a name");
+        }
+        input.name = Some(name);
+    }
     let res = sqlx::query(
         "UPDATE mock_servers SET name=COALESCE($3,name), enabled=COALESCE($4,enabled),
                 latency_ms=COALESCE($5,latency_ms), error_rate=COALESCE($6,error_rate)
