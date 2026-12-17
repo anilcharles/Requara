@@ -146,7 +146,7 @@ function CollectionRunner({ id }: { id?: string }) {
 
   if (!col)
     return (
-      <Layout.Content style={{ overflow: "auto", padding: "28px 40px", background: token.colorBgContainer, minHeight: "100%" }}>
+      <Layout.Content style={{ overflow: "auto", padding: "28px 32px", background: token.colorBgContainer, minHeight: "100%" }}>
         {cols.isError && <PageHeader title="Run collection" />}
         {cols.isLoading ? (
           "…"
@@ -159,7 +159,7 @@ function CollectionRunner({ id }: { id?: string }) {
       </Layout.Content>
     );
   return (
-    <Layout.Content style={{ overflow: "auto", padding: "28px 40px", background: token.colorBgContainer, minHeight: "100%" }}>
+    <Layout.Content style={{ overflow: "auto", padding: "28px 32px", background: token.colorBgContainer, minHeight: "100%" }}>
       <PageHeader title={`Run ${col.name}`} subtitle="Send every request in order, as many times as you like, with variables from a data file" />
       <Row gutter={24}>
         <Col xs={24} lg={9}>

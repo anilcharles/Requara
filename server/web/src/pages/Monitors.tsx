@@ -19,11 +19,12 @@ const INTERVALS = [
   { value: 10080, label: "Every week" },
 ];
 
-/** Monitors table layouts (#469, design/proposals/2026-12-08-monitors-narrow.md): full from 960 px, middle from 792 px, compact below. */
+/** Monitors table layouts (#469, design/proposals/2026-12-08-monitors-narrow.md): full from 944 px, middle from 776 px (pane widths; 960 and 792 before the 32 px padding of #1003), compact below. */
 type MonLayout = "full" | "middle" | "compact";
 function monLayout(width: number | undefined): MonLayout {
-  if (width === undefined || width >= 960) return "full";
-  return width >= 792 ? "middle" : "compact";
+  // Pane widths, padding included: 32 px sides (#1003) keep the content widths the 40 px layout had at 960 and 792.
+  if (width === undefined || width >= 944) return "full";
+  return width >= 776 ? "middle" : "compact";
 }
 
 /** The element's width, kept current as the pane resizes. Undefined until measured. */
@@ -181,8 +182,8 @@ export default function Monitors() {
   // The pane is the padded div itself, whose clientWidth is the pane's full width, so its padding can't feed back into the layout.
   const paneRef = useRef<HTMLDivElement>(null);
   const layout = monLayout(useBoxWidth(paneRef));
-  // Compact panes use 24 px side padding, the other layouts 40 px (proposal, Decided 3).
-  const sidePad = layout === "compact" ? 24 : 40;
+  // Compact panes use 24 px side padding, the other layouts the list pages' 32 px (#1003, design/layout.md L11b).
+  const sidePad = layout === "compact" ? 24 : 32;
   const [form] = Form.useForm();
   const refresh = () => qc.invalidateQueries({ queryKey: ["monitors"] });
   const fail = (e: Error) => message.error(e.message);
@@ -209,7 +210,7 @@ export default function Monitors() {
 
   if (personalActive()) {
     return (
-      <Layout.Content style={{ padding: "28px 40px" }}>
+      <Layout.Content style={{ padding: "28px 32px" }}>
         <PageHeader title="Monitors" subtitle="Run a collection on a schedule and get an email when something breaks" />
         <Alert
           type="info"

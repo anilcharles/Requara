@@ -69,7 +69,7 @@ export default function CollectionSettings() {
   };
   const key = script === "pre" ? "preScript" : "postScript";
   return (
-    <Layout.Content style={{ overflow: "auto", padding: "28px 40px", background: token.colorBgContainer, minHeight: "100%" }}>
+    <Layout.Content style={{ overflow: "auto", padding: "28px 32px", background: token.colorBgContainer, minHeight: "100%" }}>
       <PageHeader
         title={draft.name}
         subtitle={draft.kind === "api" ? "API collection · settings every request in it inherits" : "Collection · settings every request in it inherits"}

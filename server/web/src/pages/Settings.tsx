@@ -41,7 +41,7 @@ export default function Settings() {
           </div>
         ))}
       </Layout.Sider>
-      <Layout.Content style={{ overflow: "auto", padding: "28px 40px 40px" }}>
+      <Layout.Content style={{ overflow: "auto", padding: "28px 32px 32px" }}>
         <div style={{ maxWidth: section === "keys" ? 1000 : 800 }}>{section === "profile" ? <Profile /> : section === "preferences" ? <Preferences /> : <Keys />}</div>
       </Layout.Content>
     </>

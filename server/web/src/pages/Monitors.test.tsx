@@ -44,10 +44,10 @@ beforeEach(() => {
 
 describe("Monitors table layouts (#469)", () => {
   it.each([
-    [960, 876, true, true],
-    [959, 712, false, true],
-    [792, 712, false, true],
-    [791, 628, false, false],
+    [944, 876, true, true],
+    [943, 712, false, true],
+    [776, 712, false, true],
+    [775, 628, false, false],
   ])("at %i px", async (width, min, collection, buttons) => {
     await open({}, width);
     await screen.findByText("Health");

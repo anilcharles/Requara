@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError, get, post, type ApiSummary, type Collection } from "../api";
 import { importFileError } from "./apiImport";
-import { Dot } from "../components/bits";
+import { Dot, mono } from "../components/bits";
 import { compactNumber, pluralize, timeAgo } from "../lib";
 
 const statusDot: Record<string, string> = { published: "var(--rq-ok)", draft: "var(--rq-text-muted)", deprecated: "var(--rq-warn)" };
@@ -105,7 +105,7 @@ export default function Apis() {
           <div style={{ fontSize: 13, color: token.colorTextTertiary }}>{a.description}</div>
           {stacked && (
             <div style={{ fontSize: 12, color: token.colorTextSecondary, marginTop: 2, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <span>{a.version}</span>
+              <span style={mono}>{a.version}</span>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 <Dot color={statusDot[a.status]} />
                 {a.status[0].toUpperCase() + a.status.slice(1)}
@@ -116,7 +116,7 @@ export default function Apis() {
         </div>
       ),
     },
-    { key: "version", title: "Version", width: 96, render: (_, a) => <span style={{ fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 13, color: token.colorTextSecondary }}>{a.version}</span> },
+    { key: "version", title: "Version", width: 96, render: (_, a) => <span style={{ ...mono, fontSize: 13, color: token.colorTextSecondary }}>{a.version}</span> },
     {
       key: "status",
       title: "Status",
@@ -149,7 +149,7 @@ export default function Apis() {
   const columns = all.filter((c) => !hidden.has(c.key ?? ""));
 
   return (
-    <Layout.Content style={{ overflow: "auto", padding: "28px 40px 40px" }}>
+    <Layout.Content style={{ overflow: "auto", padding: "28px 32px 32px" }}>
       {/* Wraps at narrow panes (#653): the title keeps its width, the actions move to the next line. */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12, marginBottom: 20 }}>
         <div style={{ flex: "1 1 auto", minWidth: 0 }}>
@@ -160,10 +160,13 @@ export default function Apis() {
         </div>
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, minWidth: 0 }}>
           <Input prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />} placeholder="Search APIs" allowClear style={{ width: 260, maxWidth: "100%" }} value={q} onChange={(e) => setQ(e.target.value)} />
-          <Button onClick={() => openDialog("import")}>Import OpenAPI</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => openDialog("new")}>
-            New API
-          </Button>
+          {/* The two buttons wrap together (#996): New API never sits alone on a row under Import. */}
+          <div style={{ display: "flex", gap: 8 }}>
+            <Button onClick={() => openDialog("import")}>Import OpenAPI</Button>
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => openDialog("new")}>
+              New API
+            </Button>
+          </div>
         </div>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16 }}>
