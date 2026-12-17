@@ -75,6 +75,22 @@ func need(args map[string]any, keys ...string) error {
 
 func esc(s string) string { return url.PathEscape(s) }
 
+// variableText is the text a variable is saved as: a string as it is, anything
+// else as the JSON it was given as, so 1000000 stays 1000000.
+func variableText(v any) (string, error) {
+	switch v := v.(type) {
+	case nil:
+		return "", errors.New("null is not a value: give text, or name the variable in remove")
+	case string:
+		return v, nil
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	err := enc.Encode(v)
+	return strings.TrimSuffix(b.String(), "\n"), err
+}
+
 type treeRequest struct {
 	ID     string `json:"id"`
 	Name   string `json:"name"`
@@ -278,8 +294,9 @@ func mcpTools() []mcpTool {
 					return nil, err
 				}
 				body := map[string]any{"environmentId": str(a, "environmentId")}
-				if n, ok := a["iterations"].(float64); ok {
-					body["iterations"] = int(n)
+				if n, ok := a["iterations"].(json.Number); ok {
+					f, _ := n.Float64()
+					body["iterations"] = int(f)
 				}
 				var out any
 				return out, c.do("POST", "/api/collections/"+esc(str(a, "id"))+"/run", body, &out)
@@ -341,21 +358,29 @@ func mcpTools() []mcpTool {
 				}
 				// One server-side PATCH: the server merges under a lock, so a
 				// concurrent edit to other variables is never overwritten.
-				strs := func(m any) map[string]string {
-					out := map[string]string{}
-					mm, _ := m.(map[string]any)
-					for k, v := range mm {
-						out[k] = fmt.Sprint(v)
+				body := map[string]any{}
+				for _, k := range []string{"set", "secrets"} {
+					texts := map[string]string{}
+					values, _ := a[k].(map[string]any)
+					for name, v := range values {
+						s, err := variableText(v)
+						if err != nil {
+							return nil, fmt.Errorf("%s.%s: %w", k, name, err)
+						}
+						texts[name] = s
 					}
-					return out
+					body[k] = texts
 				}
 				remove := []string{}
-				if rm, ok := a["remove"].([]any); ok {
-					for _, k := range rm {
-						remove = append(remove, fmt.Sprint(k))
+				removed, _ := a["remove"].([]any)
+				for _, v := range removed {
+					s, err := variableText(v)
+					if err != nil {
+						return nil, fmt.Errorf("remove: %w", err)
 					}
+					remove = append(remove, s)
 				}
-				body := map[string]any{"set": strs(a["set"]), "secrets": strs(a["secrets"]), "remove": remove}
+				body["remove"] = remove
 				var saved []variable
 				if err := c.do("PATCH", "/api/environments/"+esc(str(a, "id"))+"/variables", body, &saved); err != nil {
 					return nil, err
@@ -449,7 +474,7 @@ func serveMCP(c *client, in io.Reader, out io.Writer, version string) error {
 				Name      string         `json:"name"`
 				Arguments map[string]any `json:"arguments"`
 			}
-			_ = json.Unmarshal(m.Params, &p)
+			_ = unmarshal(m.Params, &p)
 			t, found := byName[p.Name]
 			if !found {
 				err = reply(m.ID, nil, &rpcError{-32602, "unknown tool " + p.Name})
