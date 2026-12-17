@@ -471,11 +471,13 @@ async fn decode_scim(body: Body) -> Result<Value, Response> {
                     "The request is too large: it can be up to 1 MB",
                 )
             } else {
-                scim_error(
-                    StatusCode::BAD_REQUEST,
-                    "invalidSyntax",
-                    "The request was cut short before all of it arrived",
-                )
+                let (status, msg) = crate::http::body::read_failure(&e);
+                let kind = if status == StatusCode::BAD_REQUEST {
+                    "invalidSyntax"
+                } else {
+                    ""
+                };
+                scim_error(status, kind, msg)
             });
         }
     };

@@ -93,10 +93,8 @@ impl Call {
                     &format!("The request is too large: it can be up to {} MB", max >> 20),
                 )
             } else {
-                http_error(
-                    StatusCode::BAD_REQUEST,
-                    "The request was cut short before all of it arrived",
-                )
+                let (status, msg) = crate::http::body::read_failure(&e);
+                http_error(status, msg)
             }
         })
     }

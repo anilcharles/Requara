@@ -2,7 +2,6 @@
 //!   cd server/api && cargo run --manifest-path rust/Cargo.toml
 //! It reads the same settings as the Go server and listens on REQUARA_ADDR.
 
-use std::future::IntoFuture;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -156,12 +155,13 @@ async fn serve(
     };
     let router = app::router_with_state(static_dir, Some(state));
     tracing::info!(addr = %addr, app = %cfg.frontend_url, "requara listening (rust)");
-    let serving = axum::serve(
+    // Go's HTTPServer: the router with the slow-client limits.
+    let serving = requara_server::serve::serve(
         listener,
-        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-    )
-    .with_graceful_shutdown(stopped(stopping.clone()))
-    .into_future();
+        router,
+        requara_server::serve::Limits::default(),
+        stopped(stopping.clone()),
+    );
     // An open stream (mock calls) would keep the server up for good: Go's Shutdown gives up
     // after 10 seconds too.
     tokio::select! {

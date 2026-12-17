@@ -22,7 +22,10 @@ anyhow = "1.0.105"
 base64 = "0.22.1"
 hex = "0.4"
 hmac = "0.12"
-hyper = "1"
+hyper = { version = "1", features = ["server", "http1"] }
+http-body = "1"
+# The accept loop with Go's slow-client limits (src/serve.rs).
+hyper-util = { version = "0.1", features = ["tokio", "server", "server-graceful", "http1"] }
 md-5 = "0.10"
 rand = "0.9"
 aws-credential-types = "1.2.11"

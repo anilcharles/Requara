@@ -27,6 +27,7 @@ use crate::{
     core::{self, ChangeFlag, OperationEdit, yaml},
     http::{
         audit::AuditEntry,
+        body::{BODY_CUT_SHORT, BODY_TOO_SLOW},
         errors::{http_error, server_error},
     },
     jobs::{
@@ -469,10 +470,8 @@ async fn import_data(c: &mut Call) -> Result<Vec<u8>, Response> {
             .map_err(|e| {
                 let (status, msg) = match e {
                     UploadError::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, TOO_LARGE),
-                    UploadError::CutShort => (
-                        StatusCode::BAD_REQUEST,
-                        "The request was cut short before all of it arrived",
-                    ),
+                    UploadError::CutShort => (StatusCode::BAD_REQUEST, BODY_CUT_SHORT),
+                    UploadError::TooSlow => (StatusCode::REQUEST_TIMEOUT, BODY_TOO_SLOW),
                     UploadError::NotAForm => (
                         StatusCode::BAD_REQUEST,
                         "Couldn't read the upload: it is not a complete multipart form",

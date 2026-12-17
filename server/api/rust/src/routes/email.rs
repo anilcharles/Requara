@@ -249,7 +249,7 @@ async fn read_json<T: serde::de::DeserializeOwned>(body: Body) -> Result<T, Resp
     decode_json(&bytes, MAX_JSON_BODY).map_err(|(status, msg)| http_error(status, &msg))
 }
 
-fn body_error(e: &dyn std::error::Error) -> Response {
+fn body_error(e: &(dyn std::error::Error + 'static)) -> Response {
     let mut text = e.to_string();
     let mut src = e.source();
     while let Some(s) = src {
@@ -265,10 +265,8 @@ fn body_error(e: &dyn std::error::Error) -> Response {
             ),
         )
     } else {
-        http_error(
-            StatusCode::BAD_REQUEST,
-            "The request was cut short before all of it arrived",
-        )
+        let (status, msg) = crate::http::body::read_failure(e);
+        http_error(status, msg)
     }
 }
 
@@ -316,11 +314,9 @@ async fn verify(
     let bytes = match axum::body::to_bytes(body, MAX_FORM_BODY + 1).await {
         Ok(b) if b.len() <= MAX_FORM_BODY => b,
         Ok(_) => return http_error(StatusCode::PAYLOAD_TOO_LARGE, "The form is too large"),
-        Err(_) => {
-            return http_error(
-                StatusCode::BAD_REQUEST,
-                "The request was cut short before all of it arrived",
-            );
+        Err(e) => {
+            let (status, msg) = crate::http::body::read_failure(&e);
+            return http_error(status, msg);
         }
     };
     let token = if is_form {
