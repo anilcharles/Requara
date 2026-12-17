@@ -15,6 +15,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -40,6 +41,11 @@ type Server struct {
 	s3     *storage.S3
 	jobs   *river.Client[pgx.Tx]
 	hub    *events.Hub
+
+	// mux is the route table, built once for calls made from inside a call
+	// (see storedFor).
+	mux     sync.Once
+	handler http.Handler
 }
 
 func New(cfg *config.Config, db *pgxpool.Pool, b *bao.Client, signin *auth.Manager, s3 *storage.S3, jobs *river.Client[pgx.Tx]) *Server {
@@ -48,7 +54,12 @@ func New(cfg *config.Config, db *pgxpool.Pool, b *bao.Client, signin *auth.Manag
 		runner: &runner.Runner{AllowPrivateNetwork: cfg.AllowPrivateNetwork, Proxy: http.ProxyFromEnvironment}}
 }
 
-func (s *Server) Routes() http.Handler { return s.router() }
+func (s *Server) Routes() http.Handler { return s.routes() }
+
+func (s *Server) routes() http.Handler {
+	s.mux.Do(func() { s.handler = s.router() })
+	return s.handler
+}
 
 // router builds the route table. RouteList walks it (routes.go).
 func (s *Server) router() *chi.Mux {
@@ -422,8 +433,8 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			}
 		}
 		r = r.WithContext(context.WithValue(ctx, ctxKey{}, p))
-		if p.Client == "mcp" && r.Method != http.MethodGet && r.Method != http.MethodHead {
-			s.auditMCP(w, r, p, next)
+		if p.Client == "mcp" {
+			s.serveMCP(w, r, p, next)
 			return
 		}
 		next.ServeHTTP(w, r)
