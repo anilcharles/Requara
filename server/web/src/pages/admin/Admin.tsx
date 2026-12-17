@@ -84,7 +84,7 @@ export default function Admin() {
           ))}
         </nav>
       </Layout.Sider>
-      <Layout.Content style={{ overflow: "auto", padding: "28px 40px 48px" }}>
+      <Layout.Content style={{ overflow: "auto", padding: "28px 32px 48px" }}>
         <div style={{ maxWidth: 1180 }}>
           {section === "overview" && <Overview />}
           {section === "users" && <AdminUsers />}
