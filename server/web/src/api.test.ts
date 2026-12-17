@@ -97,6 +97,12 @@ describe("serverApi: the answer", () => {
     await expect(serverApi("/api/b")).rejects.toMatchObject({ status: 500, message: "Internal Server Error" });
   });
 
+  it("never gives an empty message: HTTP/2 has no status text", async () => {
+    stubFetch({ "GET /api/apis": new Response("<html>Bad gateway</html>", { status: 502 }) });
+    const { serverApi } = await load();
+    await expect(serverApi("/api/apis")).rejects.toMatchObject({ status: 502, message: "The server answered 502" });
+  });
+
   it("lets a network failure through as it is", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
     const { serverApi, ApiError } = await load();
@@ -145,14 +151,53 @@ describe("api: signed in, in a team workspace", () => {
     expect(callsTo(fetchMock, "/api/collections/c1")[0].init.method).toBe("PATCH");
   });
 
-  it("names the workspace nowhere in the request: the server picks it from the saved preference", async () => {
-    const fetchMock = team({ "GET /api/collections": json([]) });
-    const { api, selectWorkspace } = await load();
+  it("names the workspace the page shows, so a switch in another tab can't move its saves", async () => {
+    // As the server does: the workspace the header names, else the saved preference.
+    let preference = "ws1";
+    const fetchMock = team({
+      "GET /api/me": (_url, init) => json({ id: "u1", workspaceId: new Headers(init.headers).get("X-Workspace") ?? preference, prefs: {} }),
+      "POST /api/requests": json({ id: "r1" }, 201),
+      "GET /api/version": json({ version: "1.2.3" }),
+    });
+    const { api, post, selectWorkspace } = await load();
+    await api("/api/me");
+    preference = "ws2"; // the other tab
+    await post("/api/requests", { name: "New" });
+    await expect(api("/api/me")).resolves.toMatchObject({ workspaceId: "ws1" });
     selectWorkspace("ws2");
-    await api("/api/collections");
-    const [call] = callsTo(fetchMock, "/api/collections");
-    expect(call.url).toBe("/api/collections");
-    expect([...call.headers.keys()].sort()).toEqual(["x-requested-with"]);
+    await post("/api/requests", { name: "New" });
+    expect(callsTo(fetchMock, "/api/requests").map((c) => c.headers.get("X-Workspace"))).toEqual(["ws1", "ws2"]);
+    await api("/api/version");
+    expect(callsTo(fetchMock, "/api/version")[0].headers.has("X-Workspace")).toBe(false);
+  });
+
+  it("opens another workspace when the person was removed from this one", async () => {
+    team({ "GET /api/me": (_url, init) => (new Headers(init.headers).has("X-Workspace") ? json({ error: "You're not a member of that workspace" }, 403) : json({ id: "u1", workspaceId: "ws3", prefs: {} })) });
+    const { api, selectWorkspace } = await load();
+    selectWorkspace("ws1");
+    await expect(api("/api/me")).resolves.toMatchObject({ workspaceId: "ws3" });
+  });
+
+  it("stays in its workspace when another tab switches; a new page opens the other one", async () => {
+    const fetchMock = team({ "POST /api/requests": json({ id: "r1" }, 201) });
+    const tab = await load();
+    tab.selectWorkspace("ws1");
+    await tab.api("/api/me");
+    localStorage.setItem("requara.workspace", "personal"); // the other tab
+    expect(tab.personalActive()).toBe(false);
+    await tab.post("/api/requests", { name: "For the team" });
+    expect(callsTo(fetchMock, "/api/requests")).toHaveLength(1);
+    expect((await load()).personalActive()).toBe(true);
+  });
+
+  it("with My workspace picked, the first /api/me has its environment, and a preference can be set at once", async () => {
+    team({ "PATCH /api/me/preferences": json({ theme: "light" }) });
+    const page = await load();
+    page.selectWorkspace("personal");
+    const me = await page.api<{ prefs: { activeEnvironmentId?: string } }>("/api/me");
+    expect(me.prefs.activeEnvironmentId).toBeTruthy();
+    const next = await load();
+    await expect(next.patch("/api/me/preferences", { theme: "light" })).resolves.toMatchObject({ theme: "light", activeEnvironmentId: me.prefs.activeEnvironmentId });
   });
 
   it("lists My workspace before the team's workspaces", async () => {

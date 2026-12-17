@@ -432,7 +432,11 @@ describe("when IndexedDB is not available (private browsing)", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     vi.stubGlobal("indexedDB", { open: () => { throw new Error("denied"); } });
     await openPage();
+    const told = vi.fn();
+    backend.onWorkspaceNotKept(told);
     const r = await call("POST", "/api/requests", { name: "In memory" });
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(backend.workspaceKept()).toBe(false); // the sidebar says so for the rest of the visit
     await expect(call("GET", `/api/requests/${r.id}`)).resolves.toMatchObject({ name: "In memory" });
     expect(console.warn).toHaveBeenCalled();
   });
@@ -480,5 +484,267 @@ describe("environment variables, PATCH", () => {
     await call("PATCH", `/api/environments/${id}/variables`, { rename: { a: "c", b: "c" } }, 409);
     await call("PATCH", `/api/environments/${id}/variables`, { rename: { missing: "z" } });
     expect(await list(id)).toEqual(before);
+  });
+});
+
+describe("two open tabs", () => {
+  /** The second tab; `backend` stays the first. */
+  async function secondTab() {
+    const first = backend;
+    await openPage();
+    const second = backend;
+    backend = first;
+    await second.loadPrefs();
+    return second;
+  }
+  const settled = () => new Promise((r) => setTimeout(r, 60));
+
+  it("opened together for the first time, they set up one workspace", async () => {
+    const first = backend;
+    await openPage();
+    await Promise.all([first.loadPrefs(), backend.loadPrefs()]);
+    for (const tab of [first, backend]) {
+      const { data } = (await tab.handle("GET", "/api/environments", undefined)) as { data: { items: Env[]; activeId: string } };
+      expect(data.items.map((e) => e.name)).toEqual(["Personal", "Globals"]);
+      expect(data.activeId).toBe((await tab.loadPrefs()).activeEnvironmentId);
+    }
+    await openPage();
+    expect((await call<{ items: Env[] }>("GET", "/api/environments")).items).toHaveLength(2);
+  });
+
+  it("a variable saved in one tab survives a save in the other, with no duplicates", async () => {
+    const { id } = await call("POST", "/api/environments", { name: "Shared" });
+    await call("PATCH", `/api/environments/${id}/variables`, { set: { a: "1" } });
+    const second = await secondTab();
+    await call("PATCH", `/api/environments/${id}/variables`, { set: { a: "2", b: "new" } });
+    await settled();
+    await second.handle("PATCH", `/api/environments/${id}/variables`, { set: { c: "3" } });
+    await settled();
+    await openPage();
+    const vars = await call<{ key: string; value: string }[]>("GET", `/api/environments/${id}/variables`);
+    expect(vars.map((v) => [v.key, v.value])).toEqual([["a", "2"], ["b", "new"], ["c", "3"]]);
+  });
+
+  it("what one tab creates and deletes, the other sees", async () => {
+    const second = await secondTab();
+    const r = await call("POST", "/api/requests", { name: "From tab 1" });
+    await settled();
+    await expect(second.handle("GET", `/api/requests/${r.id}`, undefined)).resolves.toMatchObject({ status: 200, data: { name: "From tab 1" } });
+    await call("DELETE", `/api/requests/${r.id}`);
+    await settled();
+    await expect(second.handle("GET", `/api/requests/${r.id}`, undefined)).resolves.toMatchObject({ status: 404 });
+  });
+
+  it("both saving the same request at once end up with what is stored", async () => {
+    const r = await call("POST", "/api/requests", { name: "Start" });
+    const second = await secondTab();
+    for (let i = 0; i < 10; i++) {
+      await Promise.all([call("PUT", `/api/requests/${r.id}`, { ...r, name: `one ${i}` }), second.handle("PUT", `/api/requests/${r.id}`, { ...r, name: `two ${i}` })]);
+    }
+    await settled();
+    const names = [];
+    for (const tab of [backend, second]) names.push(((await tab.handle("GET", `/api/requests/${r.id}`, undefined)).data as { name: string }).name);
+    await openPage();
+    const { name } = await call("GET", `/api/requests/${r.id}`);
+    expect(names).toEqual([name, name]);
+  });
+
+  it("doesn't block a newer version's database upgrade", async () => {
+    await call("GET", "/api/environments");
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open("requara-personal", 3);
+      req.onsuccess = () => (req.result.close(), resolve());
+      req.onerror = () => reject(req.error);
+      setTimeout(() => reject(new Error("still blocked")), 500);
+    });
+    // This page can no longer save, and says so instead of losing the change.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await call("POST", "/api/collections", { name: "Late" }, 507)).toMatchObject({ error: expect.stringContaining("Reload the page") });
+  });
+});
+
+describe("when the browser's storage is full", () => {
+  /** Puts larger than `limit` characters fail as they do over quota. */
+  function fillStorage(limit = 0) {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const put = IDBObjectStore.prototype.put;
+    return vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore, v: unknown) {
+      const req = put.call(this, v);
+      if (JSON.stringify(v).length > limit) {
+        const tx = this.transaction;
+        Object.defineProperty(tx, "error", { value: new DOMException("full", "QuotaExceededError") });
+        tx.abort();
+      }
+      return req;
+    });
+  }
+  const full = { error: expect.stringContaining("storage for Requara is full") };
+
+  it("says a save failed, and keeps what was stored before", async () => {
+    const r = await call("POST", "/api/requests", { name: "Before", url: "https://x.test" });
+    const spy = fillStorage();
+    expect(await call("PUT", `/api/requests/${r.id}`, { ...r, name: "After" }, 507)).toMatchObject(full);
+    spy.mockRestore();
+    expect(await call("GET", `/api/requests/${r.id}`)).toMatchObject({ name: "Before" });
+    await call("PUT", `/api/requests/${r.id}`, { ...r, name: "After" });
+    await openPage();
+    expect(await call("GET", `/api/requests/${r.id}`)).toMatchObject({ name: "After" });
+  });
+
+  it("doesn't lose an environment's variables when saving them fails", async () => {
+    const { id } = await call("POST", "/api/environments", { name: "Kept" });
+    await call("PATCH", `/api/environments/${id}/variables`, { set: { a: "1" }, secrets: { token: "s3cret" } });
+    const spy = fillStorage();
+    await call("PATCH", `/api/environments/${id}/variables`, { set: { a: "2" } }, 507);
+    spy.mockRestore();
+    await openPage();
+    const vars = await call<{ key: string; value: string; hasValue: boolean }[]>("GET", `/api/environments/${id}/variables`);
+    expect(vars.map((v) => [v.key, v.value, v.hasValue])).toEqual([["a", "1", true], ["token", "", true]]);
+  });
+
+  it("goes back to what is stored when two saves in a row fail", async () => {
+    const r = await call("POST", "/api/requests", { name: "Stored" });
+    const spy = fillStorage();
+    await Promise.all(["A", "B"].map((name) => call("PUT", `/api/requests/${r.id}`, { ...r, name }, 507)));
+    spy.mockRestore();
+    expect(await call("GET", `/api/requests/${r.id}`)).toMatchObject({ name: "Stored" });
+  });
+
+  it("blames only the save that failed, not one made beside it", async () => {
+    const r = await call("POST", "/api/requests", { name: "R" });
+    const spy = fillStorage(2000);
+    const [big, small] = await Promise.all([
+      backend.handle("PUT", `/api/requests/${r.id}`, { ...r, body: "x".repeat(5000) }),
+      backend.handle("POST", "/api/collections", { name: "Small" }),
+    ]);
+    spy.mockRestore();
+    expect([big.status, small.status]).toEqual([507, 200]);
+    await openPage();
+    expect((await call<Collection[]>("GET", "/api/collections")).map((c) => c.name)).toContain("Small");
+  });
+
+  it("imports a collection whole or not at all", async () => {
+    await call("GET", "/api/environments");
+    core.mockResolvedValue({ name: "Big", requests: [{ name: "small", method: "GET", url: "/" }, { name: "large", method: "POST", url: "/", body: "x".repeat(5000) }] });
+    const spy = fillStorage(2000);
+    expect(await call("POST", "/api/collections/import", { format: "postman", data: "{}" }, 507)).toMatchObject(full);
+    spy.mockRestore();
+    for (const reload of [false, true]) {
+      if (reload) await openPage();
+      expect((await call<Collection[]>("GET", "/api/collections")).map((c) => c.name)).toEqual(["Scratch"]);
+    }
+  });
+
+  it("still answers a send, keeps the script's variable and reports the lost history entry once", async () => {
+    const told = vi.fn();
+    backend.onSendNotSaved(told);
+    const r = await call("POST", "/api/requests", { url: "https://x.test" });
+    const result = { status: 200, url: "https://x.test", body: "x".repeat(5000) };
+    core.mockResolvedValue({ result, envChanges: { token: "t1" } });
+    const spy = fillStorage(2000);
+    const send = async () => {
+      expect(await call("POST", `/api/requests/${r.id}/send`, {})).toMatchObject({ result: { body: result.body } });
+      await flush();
+    };
+    for (let i = 0; i < 3; i++) await send();
+    expect(told.mock.calls).toEqual([[full.error]]);
+    spy.mockRestore();
+    await send(); // stored, so the next failure is news again
+    const again = fillStorage(2000);
+    await send();
+    again.mockRestore();
+    expect(told).toHaveBeenCalledTimes(2);
+    await call("DELETE", "/api/history");
+    await openPage();
+    expect(await call("GET", "/api/history")).toEqual([]);
+    const { activeId } = await call<{ activeId: string }>("GET", "/api/environments");
+    expect(await call("GET", `/api/environments/${activeId}/variables`)).toContainEqual(expect.objectContaining({ key: "token", value: "t1" }));
+  });
+});
+
+describe("a server on plain http, where crypto.randomUUID is missing", () => {
+  it("still makes ids", async () => {
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      await openPage();
+      const a = await call("POST", "/api/requests", { name: "A" });
+      const b = await call("POST", "/api/requests", { name: "B" });
+      expect(a.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(b.id).not.toBe(a.id);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
+describe("mock servers", () => {
+  async function anApi(name: string) {
+    core.mockImplementation(async (op: string) => (op === "blank" ? { description: "", version: "v1.0.0", doc: { paths: {} } } : []));
+    return (await call<{ id: string }>("POST", "/api/apis", { name })).id;
+  }
+
+  it("deletes a mock server with its calls, and only those", async () => {
+    const apiId = await anApi("Pets");
+    const gone = await call("POST", "/api/mocks", { apiId, name: "Gone" });
+    const kept = await call("POST", "/api/mocks", { apiId, name: "Kept" });
+    const r = await call("POST", "/api/requests", { url: "https://mock.requara.local/gone/x" });
+    core.mockResolvedValue({ result: { status: 200, url: "" }, mockCalls: ["gone", "kept"].map((slug) => ({ slug, method: "GET", path: "/x", status: 200 })) });
+    await call("POST", `/api/requests/${r.id}/send`, {});
+    await call("DELETE", `/api/mocks/${gone.id}`, undefined, 204);
+    expect((await call<{ id: string }[]>("GET", "/api/mocks")).map((m) => m.id)).toEqual([kept.id]);
+    expect((await call<{ mockName: string }[]>("GET", "/api/mocks/calls")).map((c) => c.mockName)).toEqual(["Kept"]);
+    await call("DELETE", `/api/mocks/${gone.id}`, undefined, 404);
+  });
+
+  it("gives every mock server its own address", async () => {
+    const apiId = await anApi("Pets");
+    const urls = [];
+    for (const name of ["Pets 2", "Pets", "Pets"]) urls.push((await call("POST", "/api/mocks", { apiId, name })).url);
+    expect(new Set(urls).size).toBe(3);
+  });
+});
+
+describe("import, export and delete", () => {
+  const postman = {
+    name: "Users API", auth: { type: "inherit" },
+    requests: [{ folder: "Users", name: "List", method: "GET", url: "/users", examples: ["one", "two", "three", "four"].map((name) => ({ name, status: 200 })) }, { name: "Ping", method: "GET", url: "/ping" }],
+  };
+
+  it("exports an imported collection's examples in the file's order, after a reload too", async () => {
+    core.mockResolvedValue(postman);
+    const { id } = await call("POST", "/api/collections/import", { format: "postman", data: "{}" });
+    await openPage();
+    core.mockReset();
+    core.mockResolvedValue({ text: "{}" });
+    await backend.exportCollection(id);
+    const [op, sent] = core.mock.calls[0];
+    expect(op).toBe("exportPostman");
+    expect(sent.requests.map((r: any) => [r.folder, r.name])).toEqual([["Users", "List"], ["", "Ping"]]);
+    expect(sent.requests[0].examples.map((e: any) => e.name)).toEqual(["one", "two", "three", "four"]);
+  });
+
+  it("leaves no API behind when making its requests fails", async () => {
+    core.mockImplementation(async (op: string) => {
+      if (op === "parse") return { name: "Pets", description: "", version: "v1", doc: { paths: {} }, operations: 1 };
+      throw new CoreError(400, "bad spec");
+    });
+    const body = new FormData();
+    body.append("file", new File(["{}"], "pets.json"));
+    await call("POST", "/api/apis/import", body, 400);
+    expect((await call<{ items: unknown[] }>("GET", "/api/apis")).items).toEqual([]);
+  });
+
+  it("deletes examples with their collection, and its history no longer links to the request", async () => {
+    core.mockResolvedValue(postman);
+    const { id } = await call("POST", "/api/collections/import", { format: "postman", data: "{}" });
+    const col = (await call<Collection[]>("GET", "/api/collections")).find((c) => c.id === id)!;
+    const requestId = col.folders[0].requests[0].id;
+    core.mockResolvedValue({ result: { status: 200, url: "https://x.test", method: "GET" } });
+    const { historyId } = await call("POST", `/api/requests/${requestId}/send`, {});
+    expect(await call("GET", `/api/history/${historyId}`)).toMatchObject({ requestId });
+    await call("DELETE", `/api/collections/${id}`);
+    expect(await call("GET", `/api/requests/${requestId}/examples`)).toEqual([]);
+    expect(await call("GET", `/api/history/${historyId}`)).toMatchObject({ requestId: null });
+    expect((await call<{ requestId: string | null }[]>("GET", "/api/history"))[0].requestId).toBeNull();
   });
 });
