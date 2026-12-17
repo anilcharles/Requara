@@ -254,7 +254,8 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
       key={key}
       ref={selected ? selectedRow : undefined}
       onClick={onClick}
-      onKeyDown={(e) => e.key === "Enter" && onClick()}
+      // Only the row itself: Enter on its actions button (reachable by Tab now) must not fold the row.
+      onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && onClick()}
       tabIndex={0}
       className="rq-row rq-row--tree"
       aria-selected={selected || undefined}
