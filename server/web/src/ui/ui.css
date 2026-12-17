@@ -203,10 +203,12 @@
   user-select: none;
 }
 .rq-menu-item svg { width: 14px; height: 14px; color: var(--rq-mute); stroke-width: 1.7; }
-.rq-menu-item[data-highlighted] { background: var(--rq-hover); }
+/* design/system.md, menu states. --rq-hover is 1.02:1 on the dark popover, so the current item could not be seen. */
+.rq-menu-item[data-highlighted] { background: var(--rq-select); }
 .rq-menu-item[data-disabled] { opacity: 0.45; cursor: default; }
 .rq-menu-item--danger { color: var(--rq-err); }
 .rq-menu-item .rq-menu-end { margin-left: auto; color: var(--rq-mute); font-size: 12px; }
+.rq-menu-item[data-highlighted] .rq-menu-end { color: var(--rq-dim); }
 .rq-menu-sep { height: 1px; margin: 4px 2px; background: var(--rq-line); }
 .rq-menu-label { padding: 6px 8px 3px; font-size: 12px; color: var(--rq-mute); }
 /* Long text wraps at the toasts' 480 px, or at the room Radix reports in a narrow window. */
