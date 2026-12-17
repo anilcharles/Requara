@@ -491,13 +491,20 @@ async fn invites_are_made_listed_and_revoked() {
         .await
         .unwrap();
     assert_eq!(queued, 2);
-    // One row per address, in the order of the request, as Go writes them one after the other.
+    // One row per address. Each row is written by its own task, so they are found by address,
+    // not by their order.
     let rows = env.audit("invite.created", 2).await;
-    assert_eq!(rows[0]["target_label"], "new@x.io");
-    assert_eq!(rows[1]["target_label"], "pat@example.com");
-    assert_eq!(rows[0]["workspace_id"], ws.as_str());
+    let row = |to: &str| {
+        rows.iter()
+            .find(|r| r["target_label"] == to)
+            .unwrap_or_else(|| panic!("no invite.created row for {to}"))
+            .clone()
+    };
+    let new = row("new@x.io");
+    row("pat@example.com");
+    assert_eq!(new["workspace_id"], ws.as_str());
     assert_eq!(
-        rows[0]["details"],
+        new["details"],
         json!({"role": "viewer", "workspace": "W boss"})
     );
     let (_, list) = env

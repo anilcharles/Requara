@@ -19,6 +19,8 @@ use crate::http::{errors::http_error, identify, workspace};
 pub mod account;
 pub mod admin;
 pub mod audit;
+pub mod call;
+pub mod collections;
 pub mod cookies;
 pub mod downloads;
 pub mod email;
@@ -29,10 +31,14 @@ pub mod keys;
 pub mod login;
 pub mod mocks;
 pub mod monitors;
+pub mod requests;
+pub mod runs;
 pub mod saml;
 pub mod scim;
+pub mod send;
 pub mod signin;
 pub mod sync_requests;
+pub mod variables;
 pub mod version;
 pub mod workspaces;
 
@@ -251,6 +257,10 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(mocks::routes())
         .merge(workspaces::routes())
         .merge(environments::routes())
+        .merge(collections::routes())
+        .merge(requests::routes())
+        .merge(send::routes())
+        .merge(runs::routes())
         .merge(history::routes())
         .merge(cookies::routes())
         .layer(axum::middleware::from_fn_with_state(

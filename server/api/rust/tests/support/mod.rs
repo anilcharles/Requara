@@ -4,7 +4,10 @@
 
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 use std::time::Duration;
 
 use axum::{
@@ -38,12 +41,50 @@ async fn serve(app: Router) -> String {
 /// Transit keys whose decryption fails ("encryption key not found").
 type LostKeys = Arc<Mutex<HashSet<String>>>;
 
-async fn fake_bao(lost: LostKeys) -> String {
-    let transit = |State(lost): State<LostKeys>,
+/// What the fake OpenBao knows: the tokens it still honours and the Transit keys it made.
+#[derive(Clone, Default)]
+pub struct BaoState {
+    tokens: Arc<Mutex<HashSet<String>>>,
+    issued: Arc<std::sync::atomic::AtomicUsize>,
+    keys: Arc<Mutex<HashSet<String>>>,
+}
+
+impl BaoState {
+    /// OpenBao stops honouring every token it gave out (it was restarted), as Go's
+    /// fakeBao.RevokeTokens.
+    pub fn revoke_tokens(&self) {
+        self.tokens.lock().unwrap().clear();
+    }
+
+    pub fn has_key(&self, key: &str) -> bool {
+        self.keys.lock().unwrap().contains(key)
+    }
+}
+
+async fn fake_bao(lost: LostKeys, refuse_encrypt: Arc<AtomicBool>, bao: BaoState) -> String {
+    let transit = |State((lost, refuse, bao)): State<(LostKeys, Arc<AtomicBool>, BaoState)>,
                    Path((op, key)): Path<(String, String)>,
+                   headers: axum::http::HeaderMap,
                    Json(body): Json<Value>| async move {
+        let token = headers
+            .get("x-vault-token")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if !bao.tokens.lock().unwrap().contains(token) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({"errors": ["permission denied"]})),
+            );
+        }
         if op == "keys" {
+            bao.keys.lock().unwrap().insert(key);
             return (StatusCode::OK, Json(json!({})));
+        }
+        if op == "encrypt" && refuse.load(Ordering::SeqCst) {
+            return (
+                StatusCode::FORBIDDEN,
+                Json(json!({"errors": ["permission denied"]})),
+            );
         }
         if op == "encrypt" {
             let plain = STANDARD
@@ -80,13 +121,16 @@ async fn fake_bao(lost: LostKeys) -> String {
             Json(json!({"data": {"batch_results": results}})),
         )
     };
+    let login = |State((_, _, bao)): State<(LostKeys, Arc<AtomicBool>, BaoState)>| async move {
+        let n = bao.issued.fetch_add(1, Ordering::SeqCst);
+        let token = format!("tok-{n}");
+        bao.tokens.lock().unwrap().insert(token.clone());
+        Json(json!({"auth": {"client_token": token}}))
+    };
     let app = Router::new()
-        .route(
-            "/v1/auth/approle/login",
-            post(|| async { Json(json!({"auth": {"client_token": "tok"}})) }),
-        )
+        .route("/v1/auth/approle/login", post(login))
         .route("/v1/transit/{op}/{key}", post(transit))
-        .with_state(lost);
+        .with_state((lost, refuse_encrypt, bao));
     format!("http://{}", serve(app).await)
 }
 
@@ -129,6 +173,10 @@ pub struct Env {
     pub router: Router,
     pub objects: Objects,
     pub lost_keys: LostKeys,
+    /// Makes OpenBao refuse to encrypt.
+    pub refuse_encrypt: Arc<AtomicBool>,
+    /// The fake OpenBao's tokens and Transit keys.
+    pub bao: BaoState,
     db_name: String,
 }
 
@@ -163,12 +211,18 @@ pub async fn setup(name: &str) -> Option<Env> {
     let pool = db::start(u.as_str(), None).await.unwrap();
     let objects = Objects::default();
     let lost_keys = LostKeys::default();
+    let refuse_encrypt = Arc::<AtomicBool>::default();
+    let bao_state = BaoState::default();
     let s3 = S3::new(&fake_s3(objects.clone()).await, "a", "s", "bucket", false)
         .await
         .unwrap();
-    let bao = requara_server::bao::Client::login(&fake_bao(lost_keys.clone()).await, "r", "s")
-        .await
-        .unwrap();
+    let bao = requara_server::bao::Client::login(
+        &fake_bao(lost_keys.clone(), refuse_encrypt.clone(), bao_state.clone()).await,
+        "r",
+        "s",
+    )
+    .await
+    .unwrap();
     let state = Arc::new(AppState {
         pool: pool.clone(),
         frontend_url: "http://localhost".into(),
@@ -202,6 +256,8 @@ pub async fn setup(name: &str) -> Option<Env> {
         state,
         objects,
         lost_keys,
+        refuse_encrypt,
+        bao: bao_state,
         db_name,
     })
 }
