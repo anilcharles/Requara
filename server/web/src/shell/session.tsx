@@ -73,9 +73,10 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const isDark = mode === "dark" || (mode === "system" && systemDark);
 
   const save = useMutation({
+    mutationKey: ["save-prefs"],
     mutationFn: (p: Partial<Prefs>) => patch<Prefs>("/api/me/preferences", p),
     onMutate: (p) => {
-      const before = { me: qc.getQueryData(["me"]), environments: qc.getQueryData(["environments"]) };
+      const before = { prefs: qc.getQueryData<Me>(["me"])?.prefs, activeId: qc.getQueryData<{ activeId: string }>(["environments"])?.activeId };
       qc.setQueryData<Me>(["me"], (m) => (m ? { ...m, prefs: { ...m.prefs, ...p } } : m));
       if (p.activeEnvironmentId) {
         qc.setQueryData<{ items: Environment[]; activeId: string }>(["environments"], (d) => (d ? { ...d, activeId: p.activeEnvironmentId! } : d));
@@ -83,9 +84,17 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
       return before;
     },
     // Not saved: show what the server still has, so requests aren't sent with another environment than the one shown.
-    onError: (e: Error, _p, before) => {
-      qc.setQueryData(["me"], before?.me);
-      qc.setQueryData(["environments"], before?.environments);
+    // Only this save's own keys go back, and only where no later choice has replaced them.
+    onError: (e: Error, p, before) => {
+      const keys = Object.keys(p) as (keyof Prefs)[];
+      qc.setQueryData<Me>(["me"], (m) =>
+        m ? { ...m, prefs: { ...m.prefs, ...Object.fromEntries(keys.filter((k) => m.prefs[k] === p[k]).map((k) => [k, before?.prefs?.[k]])) } } : m,
+      );
+      if (p.activeEnvironmentId) {
+        qc.setQueryData<{ items: Environment[]; activeId: string }>(["environments"], (d) => (d && d.activeId === p.activeEnvironmentId ? { ...d, activeId: before?.activeId ?? "" } : d));
+        // Two refused in a row would go back to a choice that was never saved; the server knows which is active.
+        if (qc.isMutating({ mutationKey: ["save-prefs"] }) <= 1) void qc.invalidateQueries({ queryKey: ["environments"] });
+      }
       message.error(`Couldn't save: ${e.message}`);
     },
     onSuccess: (saved) => qc.setQueryData<Me>(["me"], (m) => (m ? { ...m, prefs: saved } : m)),

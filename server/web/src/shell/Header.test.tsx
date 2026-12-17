@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { selectedWorkspace } from "../api";
 import { callsTo, json, stubFetch } from "../test/helpers";
 import Header, { CreateWorkspaceModal, initials, SidebarUser, WorkspaceSwitcher } from "./Header";
@@ -79,7 +79,40 @@ describe("new workspace", () => {
   });
 });
 
+describe("a new workspace that can't be opened", () => {
+  it("is not selected, and the dialog closes so it isn't created again", async () => {
+    routes({ "POST /api/workspaces": json({ id: "ws3" }), "PATCH /api/me/preferences": json({ error: "server is busy" }, 503) });
+    const onClose = vi.fn();
+    await renderShell(<CreateWorkspaceModal open onClose={onClose} />);
+    fireEvent.change(screen.getByPlaceholderText("Platform team"), { target: { value: "Billing" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    expect(await screen.findByText("Billing was created but couldn't be opened: server is busy")).toBeTruthy();
+    expect(onClose).toHaveBeenCalled();
+    expect(selectedWorkspace()).not.toBe("ws3");
+  });
+});
+
 describe("choosing an environment", () => {
+  it("is kept when an earlier, slower save of the theme fails", async () => {
+    let refuse: (r: Response) => void = () => {};
+    routes({
+      "PATCH /api/me/preferences": (_url, init) =>
+        String(init.body).includes("theme") ? new Promise<Response>((r) => (refuse = r)) : json({ theme: "light", activeEnvironmentId: "e2" }),
+    });
+    await renderShell(
+      <PrefsProvider>
+        <Header setSlot={() => {}} />
+      </PrefsProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Switch to light theme" }));
+    await choose(await screen.findByRole("button", { name: /Staging/ }), /Production/);
+    await screen.findByRole("button", { name: "Environment: Production" });
+    refuse(json({ error: "server is busy" }, 503));
+    expect((await screen.findAllByText(/Couldn't save.*server is busy/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Environment: Production" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Switch to light theme" })).toBeTruthy(); // the theme did go back
+  });
+
   it("goes back to the old one and says so when it can't be saved", async () => {
     routes({ "PATCH /api/me/preferences": json({ error: "server is busy" }, 503) });
     await renderShell(

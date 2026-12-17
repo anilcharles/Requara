@@ -45,10 +45,16 @@ export function CreateWorkspaceModal({ open, onClose }: { open: boolean; onClose
   const create = useMutation({
     mutationFn: () => serverApi<{ id: string }>("/api/workspaces", { method: "POST", json: { name } }),
     onSuccess: async (ws) => {
-      selectWorkspace(ws.id);
-      await serverApi("/api/me/preferences", { method: "PATCH", json: { workspaceId: ws.id } });
       setName("");
-      onClose();
+      onClose(); // it exists now: a second Create would make another one
+      try {
+        await serverApi("/api/me/preferences", { method: "PATCH", json: { workspaceId: ws.id } });
+      } catch (e) {
+        message.error(`${name} was created but couldn't be opened: ${(e as Error).message}`);
+        qc.invalidateQueries({ queryKey: ["workspaces"] });
+        return;
+      }
+      selectWorkspace(ws.id);
       qc.invalidateQueries();
     },
     onError: (e: Error) => message.error(e.message),
