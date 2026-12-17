@@ -95,7 +95,7 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
         // Two refused in a row would go back to a choice that was never saved; the server knows which is active.
         if (qc.isMutating({ mutationKey: ["save-prefs"] }) <= 1) void qc.invalidateQueries({ queryKey: ["environments"] });
       }
-      message.error(`Couldn't save: ${e.message}`);
+      message.error(`Couldn't save. ${e.message.charAt(0).toUpperCase() + e.message.slice(1)}${/[.!?]$/.test(e.message) ? "" : "."}`);
     },
     onSuccess: (saved) => qc.setQueryData<Me>(["me"], (m) => (m ? { ...m, prefs: saved } : m)),
   });

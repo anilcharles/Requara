@@ -111,7 +111,7 @@ describe("choosing an environment", () => {
     await choose(await screen.findByRole("button", { name: /Staging/ }), /Production/);
     await screen.findByRole("button", { name: "Environment: Production" });
     refuse(json({ error: "server is busy" }, 503));
-    expect((await screen.findAllByText(/Couldn't save.*server is busy/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/Couldn't save\. Server is busy\./)).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Environment: Production" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Switch to light theme" })).toBeTruthy(); // the theme did go back
   });
@@ -124,7 +124,7 @@ describe("choosing an environment", () => {
       </PrefsProvider>,
     );
     await choose(await screen.findByRole("button", { name: /Staging/ }), /Production/);
-    expect(await screen.findAllByText(/Couldn't save.*server is busy/)).toBeTruthy();
+    expect(await screen.findAllByText(/Couldn't save\. Server is busy\./)).toBeTruthy();
     expect(screen.getByRole("button", { name: /Staging/ })).toBeTruthy();
   });
 });
