@@ -269,7 +269,7 @@ func (s *Server) listHistory(w http.ResponseWriter, r *http.Request) {
 		serverError(w, err)
 		return
 	}
-	s.writeJSONFor(w, r, p, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
@@ -300,7 +300,7 @@ func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
 			res.Body = string(b)
 		}
 	}
-	s.writeJSONFor(w, r, p, http.StatusOK, map[string]any{"requestId": requestID, "result": res})
+	writeJSON(w, http.StatusOK, map[string]any{"requestId": requestID, "result": res})
 }
 
 func (s *Server) clearHistory(w http.ResponseWriter, r *http.Request) {
