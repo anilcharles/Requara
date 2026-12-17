@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.3.0](https://github.com/anilcharles/Requara/compare/desktop-v0.2.0...desktop-v0.3.0) (2026-12-14)
+
+
+### Features
+
+* **desktop:** signed-out mock servers answer with the saved History response ([#951](https://github.com/anilcharles/Requara/issues/951)) ([4cbe7b8](https://github.com/anilcharles/Requara/commit/4cbe7b8dd7035899fc357b9c24445c4360d0a543))
+* **desktop:** signed-out mock servers are created and run on this computer ([#941](https://github.com/anilcharles/Requara/issues/941)) ([b96d8ef](https://github.com/anilcharles/Requara/commit/b96d8ef76b2cb945e5412b5e687ee76a3192d2f9))
+* **desktop:** signed-out Recent mock calls shows this computer's mock calls ([#946](https://github.com/anilcharles/Requara/issues/946)) ([d996bb1](https://github.com/anilcharles/Requara/commit/d996bb10f2891aeaaba91c78063dfa00a4da268e))
+* **server:** Rust mock servers routes ([#954](https://github.com/anilcharles/Requara/issues/954)) ([b1922c4](https://github.com/anilcharles/Requara/commit/b1922c46616c10bf6de05e6fadfe9c302e5ba25e))
+
+
+### Bug Fixes
+
+* **desktop:** align the page card and page padding with the web ([#939](https://github.com/anilcharles/Requara/issues/939)) ([d9beac1](https://github.com/anilcharles/Requara/commit/d9beac19143dc6987e396dd8d37ceab07fd0f950))
+* **desktop:** History table, selected-row ring and footer Sign in label match the web ([#959](https://github.com/anilcharles/Requara/issues/959)) ([33b6a46](https://github.com/anilcharles/Requara/commit/33b6a4673baa3ecfaf004fbb5a1aaab977d46c55))
+* **desktop:** mock dialogs put close on the title row; no tooltip over an open dialog ([#943](https://github.com/anilcharles/Requara/issues/943)) ([0050ee1](https://github.com/anilcharles/Requara/commit/0050ee1628a09bffb8335e242dc9e87684c76f68))
+* **desktop:** selected tree row ring is a 1px outside shadow, tree list one px up once, text and folders where the web puts them ([#965](https://github.com/anilcharles/Requara/issues/965)) ([#968](https://github.com/anilcharles/Requara/issues/968)) ([8281440](https://github.com/anilcharles/Requara/commit/828144084927ddbdc4d3136f255a8ff1bbbf8063))
+* **desktop:** sidebar nav matches the web, signed-out footer and brand (part of [#345](https://github.com/anilcharles/Requara/issues/345)) ([#963](https://github.com/anilcharles/Requara/issues/963)) ([f46a695](https://github.com/anilcharles/Requara/commit/f46a695f0e1b3d4104aa1d4f33f4eb393e2ad1c7))
+* **desktop:** signed-out footer, History subtitle and selected sidebar row match the web ([#955](https://github.com/anilcharles/Requara/issues/955)) ([16e70b3](https://github.com/anilcharles/Requara/commit/16e70b324277feed03be75c57e2a4a888903ec58))
+* **desktop:** signed-out Mock servers shows the full page; History search has its icon ([#936](https://github.com/anilcharles/Requara/issues/936)) ([5dd5e77](https://github.com/anilcharles/Requara/commit/5dd5e771bf46dba17ae6769bc9e8dbcd93e1f0f6))
+* **desktop:** Tab onto a cut-off request tab scrolls it into view ([#948](https://github.com/anilcharles/Requara/issues/948)) ([bb56cd1](https://github.com/anilcharles/Requara/commit/bb56cd16b9f6ccf002f8b3bd954bd6ed13d4aa00))
+* restore [#955](https://github.com/anilcharles/Requara/issues/955)-[#957](https://github.com/anilcharles/Requara/issues/957) changes lost in the [#954](https://github.com/anilcharles/Requara/issues/954) merge ([#958](https://github.com/anilcharles/Requara/issues/958)) ([fb8931a](https://github.com/anilcharles/Requara/commit/fb8931a3c2ddc3401d4febf8c0e3f6f688b3d522))
+
 ## [0.2.0](https://github.com/anilcharles/Requara/compare/desktop-v0.1.8...desktop-v0.2.0) (2026-12-12)
 
 
