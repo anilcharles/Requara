@@ -49,7 +49,7 @@ export default function Mocks() {
   return (
     <div style={{ padding: "28px 32px 32px" }}>
       <PageHeader title="Mock servers" subtitle="Serve example responses from your specs. Send Prefer: code=402 to get a specific documented response." extra={<Button type="primary" onClick={() => setEdit("new")}>New mock server</Button>} />
-      {mocks.isError && !mocks.data && <Alert type="error" showIcon message="Couldn't load mock servers." style={{ marginBottom: 20 }} action={<Button size="small" loading={mocks.isFetching} onClick={() => mocks.refetch()}>Retry</Button>} />}
+      {mocks.isError && !mocks.data && <Alert type="error" showIcon message="Couldn't load your mock servers" description={mocks.error?.message} action={<Button size="small" loading={mocks.isFetching} onClick={() => mocks.refetch()}>Try again</Button>} />}
       {mocks.data?.length === 0 && <Empty description="No mock servers yet" />}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(340px, 1fr))", gap: 16, marginBottom: 20 }}>
         {mocks.data?.map((m) => (
@@ -94,7 +94,7 @@ export default function Mocks() {
       </div>
       <Card title="Recent mock calls" extra={live ? <Tag color="success">Live</Tag> : <Tag>Reconnecting</Tag>} styles={{ body: { padding: 0 } }}>
         {calls.isError && !calls.data ? (
-          <Alert type="error" showIcon message="Couldn't load recent mock calls." style={{ margin: 16 }} action={<Button size="small" loading={calls.isFetching} onClick={() => calls.refetch()}>Retry</Button>} />
+          <Alert type="error" showIcon message="Couldn't load recent mock calls" description={calls.error?.message} style={{ margin: 16 }} action={<Button size="small" loading={calls.isFetching} onClick={() => calls.refetch()}>Try again</Button>} />
         ) : <Table
           rowKey="id"
           dataSource={calls.data}

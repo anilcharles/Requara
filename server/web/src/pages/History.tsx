@@ -17,6 +17,9 @@ function dayLabel(d: string) {
   return x.format("dddd, MMM D");
 }
 
+/** A server reason as a sentence: it usually comes without the full stop. */
+const sentence = (s: string) => (/[.!?]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+
 export default function History() {
   const { token } = theme.useToken();
   const { message, modal } = App.useApp();
@@ -33,7 +36,7 @@ export default function History() {
     queryFn: () => get<HistoryItem[]>(`/api/history?q=${encodeURIComponent(q)}&method=${method}&status=${status}&env=${encodeURIComponent(env)}`),
   });
   const detail = useQuery({ queryKey: ["history-item", open], queryFn: () => get<{ requestId: string | null; result: SendResult }>(`/api/history/${open}`), enabled: !!open });
-  const clear = useMutation({ mutationFn: () => del("/api/history"), onSuccess: () => qc.invalidateQueries({ queryKey: ["history"] }), onError: (e: Error) => message.error(`Couldn't clear your history. ${e.message}`) });
+  const clear = useMutation({ mutationFn: () => del("/api/history"), onSuccess: () => qc.invalidateQueries({ queryKey: ["history"] }), onError: (e: Error) => message.error(`Couldn't clear your history. ${sentence(e.message)}`) });
   const filtered = !!(q.trim() || method || status || env);
   const clearFilters = () => (setQ(""), setMethod(""), setStatus(""), setEnv(""));
 
@@ -70,7 +73,7 @@ export default function History() {
         <Select value={env} onChange={setEnv} style={{ width: 160 }} options={[{ value: "", label: "All environments" }, ...(envs.data?.items.filter((e) => !e.isGlobal).map((e) => ({ value: e.name, label: e.name })) ?? [])]} />
       </Space>
       {list.isError && !list.data ? (
-        <Alert type="error" showIcon message="Couldn't load your history." action={<Button size="small" loading={list.isFetching} onClick={() => list.refetch()}>Retry</Button>} />
+        <Alert type="error" showIcon message="Couldn't load your history" description={list.error?.message} action={<Button size="small" loading={list.isFetching} onClick={() => list.refetch()}>Try again</Button>} />
       ) : <Table
         rowKey="id"
         loading={list.isLoading}
@@ -114,7 +117,7 @@ export default function History() {
       >
         {detail.isError && !detail.data && (detail.error instanceof ApiError && detail.error.status === 404
           ? <Alert type="error" showIcon message="This request isn't in the history anymore." />
-          : <Alert type="error" showIcon message="Couldn't load this request." action={<Button size="small" loading={detail.isFetching} onClick={() => detail.refetch()}>Retry</Button>} />)}
+          : <Alert type="error" showIcon message="Couldn't load this request" description={detail.error?.message} action={<Button size="small" loading={detail.isFetching} onClick={() => detail.refetch()}>Try again</Button>} />)}
         {detail.isLoading ? <Spin style={{ margin: 40 }} /> : detail.data && <div style={{ flex: 1, minHeight: 0 }}><ResponsePane result={detail.data.result} sending={false} /></div>}
       </Drawer>
     </div>

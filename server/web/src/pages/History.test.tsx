@@ -90,10 +90,10 @@ describe("History list", () => {
   it("says the history didn't load, and retries", async () => {
     let up = false;
     open({ "GET /api/history": () => (up ? json([item()]) : broken()) });
-    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load your history.");
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load your historySomething went wrong");
     expect(screen.queryByText(/Nothing sent yet/)).toBeNull();
     up = true;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("https://x.test/users")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -121,7 +121,7 @@ describe("clearing the history", () => {
   it("says so when it fails, and keeps the list", async () => {
     open({ "GET /api/history": () => json([item()]), "DELETE /api/history": broken });
     await confirm();
-    expect(await screen.findByText(/Couldn't clear your history/)).toBeTruthy();
+    expect(await screen.findByText("Couldn't clear your history. Something went wrong.")).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByText("https://x.test/users")).toBeTruthy();
   });
@@ -150,16 +150,16 @@ describe("the response panel", () => {
     open({ "GET /api/history": () => json([item()]), "GET /api/history/h1": () => json({ error: "Not found" }, 404) });
     await openRow();
     expect((await screen.findByRole("alert")).textContent).toBe("This request isn't in the history anymore.");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("retries when the response didn't load", async () => {
     let up = false;
     open({ "GET /api/history": () => json([item()]), "GET /api/history/h1": () => (up ? json({ requestId: "r1", result }) : broken()) });
     await openRow();
-    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load this request.");
+    expect((await screen.findByRole("alert")).textContent).toContain("Couldn't load this requestSomething went wrong");
     up = true;
-    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByTestId("pane")).toBeTruthy();
   });
 });

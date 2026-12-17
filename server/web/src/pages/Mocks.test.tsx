@@ -151,10 +151,10 @@ describe("when the page can't load", () => {
   it("says so for the servers and the calls, and retries each", async () => {
     let up = false;
     await openPage({ "GET /api/mocks": () => (up ? json([mock]) : broken()), "GET /api/mocks/calls": () => (up ? json([call(1)]) : broken()) });
-    await waitFor(() => expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(["Couldn't load mock servers.Retry", "Couldn't load recent mock calls.Retry"]));
+    await waitFor(() => expect(screen.getAllByRole("alert").map((a) => a.textContent)).toEqual(["Couldn't load your mock serversSomething went wrongTry again", "Couldn't load recent mock callsSomething went wrongTry again"]));
     expect(screen.queryByText(/No calls yet/)).toBeNull();
     up = true;
-    screen.getAllByRole("button", { name: "Retry" }).forEach((b) => fireEvent.click(b));
+    screen.getAllByRole("button", { name: "Try again" }).forEach((b) => fireEvent.click(b));
     expect(await screen.findByText("/pay/1")).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
