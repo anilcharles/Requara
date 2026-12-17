@@ -161,7 +161,7 @@ function monitorColumns(
 
 /** A list that didn't load says so, instead of looking empty. */
 const LoadError = ({ what, error, retry }: { what: string; error: Error; retry: () => void }) => (
-  <Alert type="error" showIcon message={`Couldn't load the ${what}`} description={error.message} action={<Button onClick={retry}>Try again</Button>} />
+  <Alert type="error" showIcon message={`Couldn't load the ${what}`} description={error.message} action={<Button size="small" onClick={retry}>Try again</Button>} />
 );
 
 /** Collections run on a schedule on the server, with email alerts. */

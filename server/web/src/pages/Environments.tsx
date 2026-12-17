@@ -24,7 +24,7 @@ export const saveVariables = (envId: string, base: Variable[], rows: Row[]) => {
 
 // A list that didn't load says so, instead of looking empty or loading forever.
 const LoadError = ({ what, error, retry }: { what: string; error: Error; retry: () => void }) => (
-  <Alert type="error" showIcon message={`Couldn't load the ${what}`} description={error.message} action={<Button onClick={retry}>Try again</Button>} />
+  <Alert type="error" showIcon message={`Couldn't load the ${what}`} description={error.message} action={<Button size="small" onClick={retry}>Try again</Button>} />
 );
 
 // The right pane: a spinner only while the list loads; an id that isn't in the
@@ -65,25 +65,28 @@ export default function Environments() {
     <div style={{ padding: "28px 32px 32px" }}>
       <PageHeader title="Environments" subtitle="Variables resolve in URLs, headers, bodies and scripts as {{name}}." extra={<Button type="primary" onClick={() => setCreating(true)}>New environment</Button>} />
       <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
-        <Card style={{ width: 240, flexShrink: 0 }} styles={{ body: { padding: 4 } }}>
-          {envs.data?.items.map((e) => (
-            <button
-              key={e.id}
-              type="button"
-              role="link"
-              aria-current={e.id === selected ? "page" : undefined}
-              className="rq-name-btn"
-              onClick={() => nav(`/environments/${e.id}`)}
-              style={{ display: "flex", alignItems: "center", gap: 10, height: 36, padding: "0 12px", borderRadius: 6, cursor: "pointer", background: e.id === selected ? token.controlItemBgActive : undefined, color: e.id === selected ? token.colorPrimary : undefined }}
-            >
-              {!e.isGlobal && <Dot color={e.color} />}
-              <span style={{ flex: 1, fontWeight: e.id === selected ? 500 : 400 }}>{e.name}</span>
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {e.count}
-              </Typography.Text>
-            </button>
-          ))}
-        </Card>
+        {/* A list that didn't load leaves no empty box: the error beside it says so. */}
+        {!(envs.error && !envs.data) && (
+          <Card style={{ width: 240, flexShrink: 0 }} styles={{ body: { padding: 4 } }}>
+            {envs.data?.items.map((e) => (
+              <button
+                key={e.id}
+                type="button"
+                role="link"
+                aria-current={e.id === selected ? "page" : undefined}
+                className="rq-name-btn"
+                onClick={() => nav(`/environments/${e.id}`)}
+                style={{ display: "flex", alignItems: "center", gap: 10, height: 36, padding: "0 12px", borderRadius: 6, cursor: "pointer", background: e.id === selected ? token.controlItemBgActive : undefined, color: e.id === selected ? token.colorPrimary : undefined }}
+              >
+                {!e.isGlobal && <Dot color={e.color} />}
+                <span style={{ flex: 1, fontWeight: e.id === selected ? 500 : 400 }}>{e.name}</span>
+                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                  {e.count}
+                </Typography.Text>
+              </button>
+            ))}
+          </Card>
+        )}
         <div style={{ flex: 1, minWidth: 0 }}>
           <EnvironmentPane loading={envs.isLoading} hasId={!!envId}>
             {env ? (
