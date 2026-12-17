@@ -471,9 +471,11 @@ a { color: var(--rq-var); }
 /* toasts */
 .rq-toasts { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 1300; pointer-events: none; }
 .rq-toast {
-  display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 9px; max-width: 480px;
+  display: flex; align-items: flex-start; gap: 8px; padding: 8px 12px; border-radius: 9px; max-width: 480px;
   background: var(--rq-popover); border: 1px solid var(--rq-line2); box-shadow: var(--rq-shadow); animation: rq-pop .14s ease-out; pointer-events: auto;
 }
+/* A two-line toast keeps its 15 px icon, on the first line (#1014). */
+.rq-toast > svg { flex-shrink: 0; margin-top: calc((1lh - 15px) / 2); }
 
 /* dropzone */
 .rq-dropzone {
