@@ -167,3 +167,49 @@ describe("PrefsProvider: /signin keeps the theme the visitor chose (#727)", () =
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 });
+
+describe("PrefsProvider: no dark flash for a light user while /api/me loads (#998)", () => {
+  beforeEach(() => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
+    window.history.pushState({}, "", "/requests");
+  });
+  afterEach(() => {
+    window.history.pushState({}, "", "/");
+    document.documentElement.removeAttribute("data-theme");
+    localStorage.removeItem("requara.theme");
+  });
+
+  async function renderApp() {
+    const m = await load();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <m.PrefsProvider>
+          <span />
+        </m.PrefsProvider>
+      </QueryClientProvider>,
+    );
+  }
+
+  it("keeps the theme the boot script set until the preferences arrive, then remembers the user's", async () => {
+    let answer: (r: Response) => void = () => {};
+    stubFetch({ "GET /api/me": () => new Promise<Response>((r) => (answer = r)) });
+    document.documentElement.dataset.theme = "light"; // what public/theme-boot.js set from the last visit
+    await renderApp();
+    await settle();
+    expect(document.documentElement.dataset.theme).toBe("light"); // not the dark default while loading
+    answer(new Response(JSON.stringify({ id: "u1", email: "alex@example.com", name: "Alex", workspaceId: "ws1", prefs: { theme: "light" } }), { status: 200, headers: { "content-type": "application/json" } }));
+    await settle();
+    expect(document.documentElement.dataset.theme).toBe("light");
+    expect(localStorage.getItem("requara.theme")).toBe("light");
+  });
+
+  it("switches to the user's theme once known, and remembers it for the next load", async () => {
+    stubFetch({ "GET /api/me": () => Promise.resolve(new Response(JSON.stringify({ id: "u1", email: "a@b.c", name: "A", workspaceId: "ws1", prefs: { theme: "dark" } }), { status: 200, headers: { "content-type": "application/json" } })) });
+    document.documentElement.dataset.theme = "light";
+    await renderApp();
+    await settle();
+    expect(document.documentElement.dataset.theme).toBe("dark");
+    expect(localStorage.getItem("requara.theme")).toBe("dark");
+  });
+});

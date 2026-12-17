@@ -100,12 +100,24 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
     onSuccess: (saved) => qc.setQueryData<Me>(["me"], (m) => (m ? { ...m, prefs: saved } : m)),
   });
 
+  // Until the preferences are known, keep the theme public/theme-boot.js put on <html> (the last one
+  // this browser showed): applying the default here would flash dark for a light user (#998).
+  const known = me.data !== undefined || local.data !== undefined || me.isError || local.isError;
   useEffect(() => {
-    document.documentElement.style.colorScheme = isDark ? "dark" : "light";
-    document.documentElement.dataset.theme = isDark ? "dark" : "light"; // src/ui colours
+    if (!known) return;
+    const theme = isDark ? "dark" : "light";
+    document.documentElement.style.colorScheme = theme;
+    document.documentElement.dataset.theme = theme; // src/ui colours
+    try {
+      localStorage.setItem("requara.theme", theme);
+    } catch {
+      // Storage blocked: the next load starts dark, as before.
+    }
+  }, [known, isDark]);
+  useEffect(() => {
     document.body.style.background = ""; // ui.css paints it from --rq-frame
     document.documentElement.dataset.density = prefs.density === "compact" ? "compact" : "comfortable";
-  }, [isDark, prefs.density]);
+  }, [prefs.density]);
 
   return (
     <Ctx.Provider value={{ prefs, isDark, setPrefs: (p) => save.mutate(p) }}>
