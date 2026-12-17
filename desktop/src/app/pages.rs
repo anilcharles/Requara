@@ -170,6 +170,9 @@ pub(super) struct Pages {
     pub(super) mock_calls: Load<Vec<MockCall>>,
     /// The live calls stream is connected.
     pub(super) mock_live: bool,
+    /// The width of the mock server card grid as last drawn, in window pixels: the web's
+    /// `repeat(auto-fill, minmax(340px, 1fr))` takes its column count from it.
+    pub(super) mock_grid_w: std::rc::Rc<std::cell::Cell<f32>>,
     /// Which sign-in the live feed serves (see `Client::session_key`).
     pub(super) mock_feed_session: Option<u64>,
     /// The live feed's generation: a newer feed bumps it, and the older
@@ -266,6 +269,7 @@ impl Pages {
             mocks: Load::Idle,
             mock_calls: Load::Idle,
             mock_live: false,
+            mock_grid_w: Default::default(),
             mock_feed_session: None,
             mock_feed_gen: Arc::new(AtomicU64::new(0)),
             mock_form: None,
@@ -3661,7 +3665,10 @@ impl RequaraApp {
         let keys: Vec<String> = self
             .mock_rows()
             .iter()
-            .map(|m| format!("mock-{}", m.id))
+            // The switch, and the settings, delete and copy buttons: all tab stops.
+            .flat_map(|m| {
+                ["mock", "mock-set", "mock-del", "mock-copy"].map(|k| format!("{k}-{}", m.id))
+            })
             .collect();
         let handles: HashMap<String, FocusHandle> = keys
             .into_iter()
@@ -3671,6 +3678,7 @@ impl RequaraApp {
             })
             .collect();
         let pl = pal(cx);
+        let still = cx.reduce_motion();
         let t = cx.theme();
         let (muted, border) = (t.muted_foreground, t.border);
         let p = &self.pages;
@@ -3696,10 +3704,12 @@ impl RequaraApp {
                 .child(icon(IconName::Inbox, 22., muted).opacity(0.7).mb_3())
                 .child("No mock servers yet")
                 .into_any_element(),
-            Load::Ready(mocks) => h_flex()
-                .flex_wrap()
-                .items_start()
-                .gap_4()
+            Load::Ready(mocks) => div()
+                .relative()
+                .grid()
+                .grid_cols(mock_grid_cols(p.mock_grid_w.get() / style::zoom()))
+                .gap(px(16.))
+                .child(measure_width(&p.mock_grid_w))
                 .children(mocks.iter().map(|m| {
                     let id = m.id.clone();
                     let faded = if m.enabled { t.foreground } else { muted };
@@ -3716,7 +3726,7 @@ impl RequaraApp {
                             )
                     };
                     v_flex()
-                        .w(px(360.))
+                        .min_w_0()
                         .p_5()
                         .gap_3p5()
                         .rounded_lg()
@@ -3731,7 +3741,9 @@ impl RequaraApp {
                                         .flex_1()
                                         .min_w_0()
                                         .child(
+                                            // The web's strong 16 px name.
                                             div()
+                                                .text_size(px(16.))
                                                 .font_weight(FontWeight::SEMIBOLD)
                                                 .truncate()
                                                 .child(m.name.clone()),
@@ -3745,37 +3757,69 @@ impl RequaraApp {
                                 )
                                 .child({
                                     let settings_id = m.id.clone();
-                                    icon_btn(
+                                    // The web's small icon button: 28 x 24 with a 15 px icon.
+                                    let btn = icon_btn(
                                         format!("mock-settings-{}", m.id),
                                         IconName::Settings,
-                                        16.,
+                                        24.,
                                         &pl,
                                     )
+                                    .w(px(28.))
                                     .debug_selector(|| "mock-settings".to_string())
+                                    .role(Role::Button)
+                                    .aria_label("Mock server settings")
                                     .when(!dialog_open, |b| {
                                         b.tooltip(card_tip("Mock server settings"))
-                                    })
-                                    .on_click(cx.listener(
-                                        move |this, _, window, cx| {
-                                            this.open_mock_settings(settings_id.clone(), window, cx)
+                                    });
+                                    let key_id = settings_id.clone();
+                                    focus_ring(
+                                        btn,
+                                        &handles[&format!("mock-set-{}", m.id)],
+                                        pl.canvas,
+                                    )
+                                    .on_click(cx.listener(move |this, _, window, cx| {
+                                        this.open_mock_settings(settings_id.clone(), window, cx)
+                                    }))
+                                    .on_key_down(cx.listener(
+                                        move |this, e: &KeyDownEvent, window, cx| {
+                                            if switch_key(e.keystroke.key.as_str()) {
+                                                cx.stop_propagation();
+                                                this.open_mock_settings(key_id.clone(), window, cx)
+                                            }
                                         },
                                     ))
                                 })
                                 .child({
                                     let delete_id = m.id.clone();
-                                    icon_btn(
+                                    // The web's small icon button: 28 x 24 with a 15 px icon.
+                                    let btn = icon_btn(
                                         format!("mock-delete-{}", m.id),
                                         IconName::Trash,
-                                        16.,
+                                        24.,
                                         &pl,
                                     )
+                                    .w(px(28.))
                                     .debug_selector(|| "mock-delete".to_string())
+                                    .role(Role::Button)
+                                    .aria_label("Delete mock server")
                                     .when(!dialog_open, |b| {
                                         b.tooltip(card_tip("Delete mock server"))
-                                    })
-                                    .on_click(cx.listener(
-                                        move |this, _, _, cx| {
-                                            this.open_delete_mock(delete_id.clone(), cx)
+                                    });
+                                    let key_id = delete_id.clone();
+                                    focus_ring(
+                                        btn,
+                                        &handles[&format!("mock-del-{}", m.id)],
+                                        pl.canvas,
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.open_delete_mock(delete_id.clone(), cx)
+                                    }))
+                                    .on_key_down(cx.listener(
+                                        move |this, e: &KeyDownEvent, _, cx| {
+                                            if switch_key(e.keystroke.key.as_str()) {
+                                                cx.stop_propagation();
+                                                this.open_delete_mock(key_id.clone(), cx)
+                                            }
                                         },
                                     ))
                                 })
@@ -3814,30 +3858,45 @@ impl RequaraApp {
                                 .border_1()
                                 .border_color(border)
                                 .bg(t.muted)
+                                // The URL with the web's copy button right after it.
                                 .child(
-                                    div()
+                                    h_flex()
                                         .flex_1()
                                         .min_w_0()
-                                        .truncate()
-                                        .text_xs()
-                                        .font_family(MONO)
-                                        .text_color(faded)
                                         .child(
-                                            m.url
-                                                .trim_start_matches("https://")
-                                                .trim_start_matches("http://")
-                                                .to_string(),
-                                        ),
-                                )
-                                .child(
-                                    Button::new(SharedString::from(format!("copy-{}", m.id)))
-                                        .ghost()
-                                        .xsmall()
-                                        .label("Copy")
-                                        .on_click(move |_, _, cx| {
-                                            cx.write_to_clipboard(ClipboardItem::new_string(
-                                                url.clone(),
-                                            ))
+                                            div()
+                                                .min_w_0()
+                                                .truncate()
+                                                .text_size(px(12.))
+                                                .font_family(MONO)
+                                                .text_color(faded)
+                                                .child(
+                                                    m.url
+                                                        .trim_start_matches("https://")
+                                                        .trim_start_matches("http://")
+                                                        .to_string(),
+                                                ),
+                                        )
+                                        .child({
+                                            let key_url = url.clone();
+                                            focus_ring(
+                                                copy_btn(format!("copy-{}", m.id), &pl),
+                                                &handles[&format!("mock-copy-{}", m.id)],
+                                                pl.raise,
+                                            )
+                                            .on_click(move |_, _, cx| {
+                                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                                    url.clone(),
+                                                ))
+                                            })
+                                            .on_key_down(move |e: &KeyDownEvent, _, cx| {
+                                                if switch_key(e.keystroke.key.as_str()) {
+                                                    cx.stop_propagation();
+                                                    cx.write_to_clipboard(
+                                                        ClipboardItem::new_string(key_url.clone()),
+                                                    )
+                                                }
+                                            })
                                         }),
                                 )
                         })
@@ -3932,6 +3991,17 @@ impl RequaraApp {
                         )
                 }))
                 .into_any_element(),
+            // The web's table while it loads: a centred 18 px spinner, 24 px above and below.
+            Load::Idle | Load::Loading => h_flex()
+                .py(px(24.))
+                .justify_center()
+                .child(style::spinner_arc_sized(
+                    "mock-calls-spin",
+                    pl.mute,
+                    still,
+                    18.,
+                ))
+                .into_any_element(),
             other => status(other, "Loading calls…", muted, t.danger).into_any_element(),
         };
 
@@ -3972,7 +4042,12 @@ impl RequaraApp {
                             .justify_between()
                             .border_b_1()
                             .border_color(border)
-                            .child(div().font_weight(FontWeight::SEMIBOLD).child("Recent mock calls"))
+                            .child(
+                                // The web card title: 500.
+                                div()
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child("Recent mock calls"),
+                            )
                             .child(if live {
                                 tag("Live", rgb(tok().ok).into()).into_any_element()
                             } else if signed_in {
@@ -4060,6 +4135,38 @@ fn cut_anywhere(url: &str) -> String {
         }
     }
     out
+}
+
+/// Columns of the web's `repeat(auto-fill, minmax(340px, 1fr))` with a 16 px gap, for a grid
+/// `width` design pixels wide (one at least).
+fn mock_grid_cols(width: f32) -> u16 {
+    (((width + 16.) / (340. + 16.)).floor() as u16).max(1)
+}
+
+/// An invisible child that records its parent's width, and asks for another frame when it
+/// changes, so the grid's column count follows the window.
+fn measure_width(width: &std::rc::Rc<std::cell::Cell<f32>>) -> impl IntoElement + use<> {
+    let width = width.clone();
+    canvas(
+        move |bounds, window, _| {
+            let now = f32::from(bounds.size.width);
+            if (width.replace(now) - now).abs() > 0.5 {
+                window.request_animation_frame();
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .size_full()
+}
+
+/// The web's copy button after a text (`.rq-copy`): 22 px, a 13 px icon, 4 px from the text.
+fn copy_btn(id: String, p: &Pal) -> Stateful<Div> {
+    icon_btn(SharedString::from(id), IconName::Copy, 22., p)
+        .ml(px(4.))
+        .rounded(px(5.))
+        .role(Role::Button)
+        .aria_label("Copy")
 }
 
 /// The box of the mock server dialogs: the web's 520 px, padded 18 / 20.
@@ -4270,6 +4377,16 @@ mod tests {
     }
 
     #[test]
+    fn mock_cards_fill_columns_as_the_web_grid() {
+        // 340 px columns with a 16 px gap, as many as fit, at least one.
+        assert_eq!(super::mock_grid_cols(200.), 1);
+        assert_eq!(super::mock_grid_cols(695.), 1);
+        assert_eq!(super::mock_grid_cols(696.), 2);
+        assert_eq!(super::mock_grid_cols(964.), 2);
+        assert_eq!(super::mock_grid_cols(1052.), 3);
+    }
+
+    #[test]
     fn a_cut_url_keeps_its_last_punctuation() {
         assert_eq!(
             super::cut_anywhere("https://a.b/c?x=1&y"),
@@ -4318,6 +4435,52 @@ mod tests {
             cx.debug_bounds("mock-latency-info-tip").is_none(),
             "a tip goes when its icon loses the focus"
         );
+    }
+
+    /// A mock card's settings, delete and copy buttons are tab stops, and Enter or Space on
+    /// them does what a click does (#1019).
+    #[gpui::test]
+    fn mock_card_buttons_work_from_the_keyboard(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        let mock: crate::api::Mock = serde_json::from_str(
+            r#"{"id":"m1","name":"Pets","apiName":"Pets API","url":"http://127.0.0.1:1/pets","enabled":true}"#,
+        )
+        .unwrap();
+        app.update(&mut cx, |app, cx| {
+            app.client = crate::api::Client::new("http://127.0.0.1:9", Some("test".into())).ok();
+            app.view = View::Mocks;
+            app.pages.mocks = Load::Ready(vec![mock]);
+            cx.notify();
+        });
+        frame(&mut cx);
+        let press = |key: &'static str, cx: &mut VisualTestContext| {
+            let stroke = gpui::Keystroke::parse(key).unwrap();
+            cx.simulate_event(gpui::KeyDownEvent {
+                keystroke: stroke.clone(),
+                is_held: false,
+                prefer_character_input: false,
+            });
+            cx.simulate_event(gpui::KeyUpEvent { keystroke: stroke });
+            frame(cx);
+        };
+        for (key, button, dialog) in [
+            ("enter", "mock-set-m1", Dialog::MockSettings("m1".into())),
+            ("space", "mock-del-m1", Dialog::DeleteMock("m1".into())),
+        ] {
+            let h = app.read_with(&cx, |app, _| app.switch_focus[button].clone());
+            assert!(h.tab_stop, "{button} is a tab stop");
+            cx.update(|window, cx| window.focus(&h, cx));
+            frame(&mut cx);
+            press(key, &mut cx);
+            assert!(
+                app.read_with(&cx, |app, _| app.dialog == Some(dialog.clone())),
+                "{key} on {button} opens its dialog"
+            );
+            app.update(&mut cx, |app, cx| app.close_dialog(cx));
+            frame(&mut cx);
+        }
+        let copy = app.read_with(&cx, |app, _| app.switch_focus["mock-copy-m1"].clone());
+        assert!(copy.tab_stop, "the copy button is a tab stop");
     }
 
     /// GPUI keeps drawing a tooltip over a dialog that opens while the pointer rests on the icon

@@ -729,10 +729,15 @@ pub fn tabular_nums() -> FontFeatures {
 /// The web's 14px `.rq-spin` (Lucide "loader-circle", one turn in 0.8 s), in
 /// `color`. `still` (Reduce Motion) draws it without the turn.
 pub fn spinner_arc(id: &'static str, color: Hsla, still: bool) -> AnyElement {
+    spinner_arc_sized(id, color, still, 14.)
+}
+
+/// [`spinner_arc`] at another size, e.g. the web's 18 px `Spin` in a loading table.
+pub fn spinner_arc_sized(id: &'static str, color: Hsla, still: bool, size: f32) -> AnyElement {
     let arc = svg()
         .path("icons/loader-circle.svg")
         .flex_none()
-        .size(px(14.))
+        .size(px(size))
         .text_color(color);
     if still {
         return arc.into_any_element();
