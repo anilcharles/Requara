@@ -18,3 +18,6 @@ body {
 /* Row actions show on hover. */
 .requara-row .requara-more { opacity: 0; }
 .requara-row:hover .requara-more, .requara-row:focus-within .requara-more, .requara-row .requara-more[data-state="open"] { opacity: 1; }
+/* Command palette: the selected result has the menu's keyboard highlight (planner ruling, #974):
+   the --rq-select fill, and while the keyboard is in use a 2 px --rq-focus bar on its left edge. */
+:root[data-input="keyboard"] .rq-palette-option[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--rq-focus); }

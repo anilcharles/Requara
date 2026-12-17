@@ -29,7 +29,7 @@ test("the active environment and its variables survive a reload", async ({ page,
   await useEnvironment(page, "Staging");
 
   await page.reload();
-  await expect(page.getByRole("button", { name: "Environment", exact: true })).toContainText("Staging");
+  await expect(page.getByRole("button", { name: /^Environment: / })).toContainText("Staging");
   await expect(page.getByPlaceholder("Add variable").first()).toHaveValue("api_url");
 
   await openCollections(page);

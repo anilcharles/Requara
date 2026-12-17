@@ -222,7 +222,7 @@ export async function createEnvironment(page: Page, name: string, vars: Record<s
 
 /** Picks the active environment in the top bar. */
 export async function useEnvironment(page: Page, name: string) {
-  const button = page.getByRole("button", { name: "Environment", exact: true });
+  const button = page.getByRole("button", { name: /^Environment: / });
   await button.click();
   await page.getByRole("menuitem", { name }).click();
   await expect(button).toContainText(name);

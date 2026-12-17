@@ -85,9 +85,28 @@ function AppSidebar() {
   return <CollectionsSider onPick={(r) => nav(`/requests/${r.id}`)} isSelected={(r) => r.id === open} />;
 }
 
-// The work area: a rounded panel inset in the window frame.
+// Each section's name, as the page's one h1. It is for screen readers: pages draw their own titles.
+const HEADINGS: [prefix: string, title: string][] = [
+  ["/apis", "APIs"],
+  ["/history", "History"],
+  ["/environments", "Environments"],
+  ["/mocks", "Mock servers"],
+  ["/monitors", "Monitors"],
+  ["/collections/", "Collection settings"],
+  ["/runner/", "Collection runner"],
+  ["/settings", "Settings"],
+  ["/admin", "Admin console"],
+];
+
+// The work area: a rounded panel inset in the window frame, and the page's main landmark.
 function Canvas({ children }: { children: ReactNode }) {
-  return <div className="rq-canvas">{children}</div>;
+  const { pathname } = useLocation();
+  return (
+    <main className="rq-canvas">
+      <h1 className="rq-sr-only">{HEADINGS.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? "Collections"}</h1>
+      {children}
+    </main>
+  );
 }
 
 // The admin's banner, on every page.
@@ -197,11 +216,13 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
-      const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      // Monaco's input is a plain div with role="textbox" where the browser has EditContext (Chrome, Edge).
+      const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable || t.getAttribute?.("role") === "textbox");
       if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey) {
         e.preventDefault();
         setFilterOpen(true);
-      } else if (e.key === "Escape" && filterOpen) {
+      } else if (e.key === "Escape" && filterOpen && !e.defaultPrevented) {
+        // A dialog, a menu or the console that took this Esc has already prevented it.
         setFilterOpen(false);
         setFilter("");
       }
@@ -247,23 +268,53 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
   const isOpen = (k: string, dflt: boolean) => (filter ? true : (open[k] ?? dflt));
   const toggle = (k: string, dflt: boolean) => setOpen({ ...open, [k]: !isOpen(k, dflt) });
 
+  // The tree's keys: Enter or Space picks or toggles, Up and Down move, Right opens, Left closes or goes to the parent.
+  const onRowKey = (e: React.KeyboardEvent<HTMLDivElement>, onClick: () => void, expanded?: boolean) => {
+    const el = e.currentTarget;
+    if (e.target !== el) return; // from the row's actions button or its menu
+    const rows = [...(el.closest('[role="tree"]')?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])];
+    const at = rows.indexOf(el);
+    const level = (r: HTMLElement) => Number(r.getAttribute("aria-level"));
+    const go: Record<string, () => void> = {
+      Enter: onClick,
+      " ": onClick,
+      ArrowDown: () => rows[at + 1]?.focus(),
+      ArrowUp: () => rows[at - 1]?.focus(),
+      Home: () => rows[0]?.focus(),
+      End: () => rows[rows.length - 1]?.focus(),
+      ArrowRight: () => (expanded === false ? onClick() : expanded && rows[at + 1] && level(rows[at + 1]) > level(el) && rows[at + 1].focus()),
+      ArrowLeft: () => (expanded && !filter ? onClick() : rows.slice(0, at).reverse().find((r) => level(r) < level(el))?.focus()),
+    };
+    if (!go[e.key] || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    go[e.key]();
+  };
+
   // A folder that is the collection's only one, unnamed, adds nothing: its requests sit under the collection.
   // Folder rows (chevron, folder icon, name) sit 2 px further left with a 7 px gap, as in the design.
-  const row = (key: string, depth: number, content: ReactNode, onClick: () => void, selected = false, folder = false) => (
+  // expanded is given for collections and folders only; label is for a row whose content is more than its name.
+  const row = (key: string, depth: number, content: ReactNode, onClick: () => void, { selected = false, expanded, label, level = depth + 1 }: { selected?: boolean; expanded?: boolean; label?: string; level?: number } = {}) => {
+    const folder = expanded !== undefined;
+    return (
     <div
       key={key}
       ref={selected ? selectedRow : undefined}
+      role="treeitem"
+      aria-level={level}
+      aria-expanded={expanded}
+      aria-label={label}
       onClick={onClick}
-      // Only the row itself: Enter on its actions button (reachable by Tab now) must not fold the row.
-      onKeyDown={(e) => e.target === e.currentTarget && e.key === "Enter" && onClick()}
+      onKeyDown={(e) => onRowKey(e, onClick, expanded)}
       tabIndex={0}
       className="rq-row rq-row--tree"
       aria-selected={selected || undefined}
-      style={{ gap: folder ? 7 : 8, paddingLeft: (folder ? 8 : 10) + depth * 16 }}
+      // The focus ring goes inside the row: the scrolling list would cut its sides off.
+      style={{ gap: folder ? 7 : 8, paddingLeft: (folder ? 8 : 10) + depth * 16, outlineOffset: -2 }}
     >
       {content}
     </div>
-  );
+    );
+  };
   const chevron = (o: boolean) => (o ? <ChevronDown style={{ width: 12, height: 12 }} /> : <ChevronRight style={{ width: 12, height: 12 }} />);
   return (
     <aside style={{ width: 232, flexShrink: 0, display: "flex", flexDirection: "column", padding: "4px 10px 8px", minHeight: 0 }}>
@@ -300,7 +351,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
           <TextInput ref={filterRef} placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Filter collections" style={{ paddingLeft: 29, borderColor: "transparent" }} />
         </div>
       )}
-      <div style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 1 }}>
+      <div {...(tree.length > 0 ? { role: "tree", "aria-label": "Collections" } : {})} style={{ flex: 1, overflowY: "auto", display: "flex", flexDirection: "column", gap: 1 }}>
         {cols.isLoading && <div style={{ padding: 10, color: "var(--rq-mute)" }}>Loading…</div>}
         {tree.map((c, ci) => {
           const ck = "c" + c.id;
@@ -323,8 +374,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                   </span>
                 </>,
                 () => toggle(ck, ci === 0),
-                false,
-                true,
+                { expanded: co, label: [c.name, c.version].filter(Boolean).join(" ") },
               )}
               {co &&
                 c.folders.map((f, fi) => {
@@ -344,8 +394,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                             {!fo && <span style={{ fontSize: 11.5, color: "var(--rq-mute)" }}>{f.requests.length}</span>}
                           </>,
                           () => toggle(fk, ci === 0 && fi === 0),
-                          false,
-                          true,
+                          { expanded: fo, label: f.name || "Requests" },
                         )}
                       {fo &&
                         f.requests.map((r) => {
@@ -359,7 +408,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</span>
                             </>,
                             () => onPick(r, c),
-                            sel,
+                            { selected: sel, level: flat ? 2 : 3 }, // a lone unnamed folder is not drawn, so its requests sit one level up
                           );
                         })}
                     </div>
@@ -368,7 +417,17 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
             </div>
           );
         })}
-        {!cols.isLoading && tree.length === 0 && <div style={{ padding: 10, color: "var(--rq-mute)", fontSize: 12.5 }}>{filter ? "Nothing matches." : "No collections yet. Use + to add a request, a collection or an import."}</div>}
+        {cols.isError && (
+          // Too narrow for the kit Alert: the title, the server's reason in dim, and a small Try again (visual-checker-1, #976).
+          <div role="alert" style={{ padding: 10, fontSize: 12.5 }}>
+            <div style={{ color: "var(--rq-err)" }}>Couldn't load your collections</div>
+            <div style={{ color: "var(--rq-dim)", marginTop: 2 }}>{cols.error.message}</div>
+            <Button variant="ghost" size="sm" loading={cols.isFetching} onClick={() => cols.refetch()} style={{ marginTop: 6, marginLeft: -8 }}>
+              Try again
+            </Button>
+          </div>
+        )}
+        {cols.isSuccess && tree.length === 0 && <div style={{ padding: 10, color: "var(--rq-mute)", fontSize: 12.5 }}>{filter ? "Nothing matches." : "No collections yet. Use + to add a request, a collection or an import."}</div>}
       </div>
       <NewCollectionModal open={creating} onClose={() => setCreating(false)} />
       <ImportModal open={!!importing} collectionId={importing?.collectionId} onClose={() => setImporting(null)} />

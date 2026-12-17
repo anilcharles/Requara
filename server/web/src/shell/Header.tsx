@@ -45,10 +45,16 @@ export function CreateWorkspaceModal({ open, onClose }: { open: boolean; onClose
   const create = useMutation({
     mutationFn: () => serverApi<{ id: string }>("/api/workspaces", { method: "POST", json: { name } }),
     onSuccess: async (ws) => {
-      selectWorkspace(ws.id);
-      await serverApi("/api/me/preferences", { method: "PATCH", json: { workspaceId: ws.id } });
       setName("");
-      onClose();
+      onClose(); // it exists now: a second Create would make another one
+      try {
+        await serverApi("/api/me/preferences", { method: "PATCH", json: { workspaceId: ws.id } });
+      } catch (e) {
+        message.error(`${name} was created but couldn't be opened: ${(e as Error).message}`);
+        qc.invalidateQueries({ queryKey: ["workspaces"] });
+        return;
+      }
+      selectWorkspace(ws.id);
       qc.invalidateQueries();
     },
     onError: (e: Error) => message.error(e.message),
@@ -56,13 +62,14 @@ export function CreateWorkspaceModal({ open, onClose }: { open: boolean; onClose
   return (
     <Modal title="New workspace" open={open} onCancel={onClose} okText="Create" okButtonProps={{ disabled: !name.trim() }} confirmLoading={create.isPending} onOk={() => create.mutate()}>
       <Typography.Paragraph type="secondary">You'll be its owner and can invite people.</Typography.Paragraph>
-      <Input autoFocus placeholder="Platform team" value={name} onChange={(e) => setName(e.target.value)} onPressEnter={() => name.trim() && create.mutate()} />
+      <Input autoFocus placeholder="Platform team" value={name} onChange={(e) => setName(e.target.value)} onPressEnter={() => name.trim() && !create.isPending && create.mutate()} />
     </Modal>
   );
 }
 
 /** The sidebar's top row: the workspace mark, its switcher, and search. */
 export function WorkspaceSwitcher() {
+  const { message } = App.useApp();
   const nav = useNavigate();
   const qc = useQueryClient();
   const me = useMe();
@@ -74,17 +81,22 @@ export function WorkspaceSwitcher() {
   const ws = workspaces.data ?? [];
   const current = ws.find((x) => x.id === me.data?.workspaceId);
   const check = (on: boolean) => <Check style={{ visibility: on ? "visible" : "hidden" }} />;
-  const switchWorkspace = (key: string) => {
+  const switchWorkspace = async (key: string) => {
     if (key === "__new") return setCreating(true);
     if (key === "__signin") return setSigningIn(true);
     if (key === me.data?.workspaceId) return;
+    // The server answers for the team workspace it has on record, so a team workspace is saved there first.
+    if (key !== PERSONAL_ID) {
+      try {
+        await serverApi("/api/me/preferences", { method: "PATCH", json: { workspaceId: key } });
+      } catch (e) {
+        message.error(`Couldn't switch workspace: ${(e as Error).message}`);
+        return;
+      }
+    }
     selectWorkspace(key);
-    // A team workspace is also remembered on the server, for the desktop app.
-    const saved = key === PERSONAL_ID ? Promise.resolve() : serverApi("/api/me/preferences", { method: "PATCH", json: { workspaceId: key } });
-    saved.finally(() => {
-      qc.removeQueries();
-      nav("/apis");
-    });
+    qc.removeQueries();
+    nav("/apis");
   };
   return (
     <>
@@ -93,7 +105,8 @@ export function WorkspaceSwitcher() {
         <Menu
           align="start"
           trigger={
-            <Button variant="ghost" aria-label="Workspace" style={{ minWidth: 0, flex: 1, justifyContent: "flex-start", fontWeight: 800, fontSize: 14, letterSpacing: "-0.01em", color: "var(--rq-text)", padding: "0 6px" }}>
+            <Button variant="ghost" style={{ minWidth: 0, flex: 1, justifyContent: "flex-start", fontWeight: 800, fontSize: 14, letterSpacing: "-0.01em", color: "var(--rq-text)", padding: "0 6px" }}>
+              <span className="rq-sr-only">Workspace: </span>
               <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", textAlign: "left", lineHeight: 1.4 }}>{current?.name ?? "Workspace"}</span>
               <ChevronDown style={{ width: 12, height: 12, color: "var(--rq-mute)" }} />
             </Button>
@@ -119,6 +132,7 @@ export function WorkspaceSwitcher() {
 
 /** The user row, pinned to the bottom of the sidebar: account menu, settings, and sign-in when signed out. */
 export function SidebarUser() {
+  const { message } = App.useApp();
   const nav = useNavigate();
   const qc = useQueryClient();
   const me = useMe();
@@ -126,7 +140,13 @@ export function SidebarUser() {
   const personal = me.data?.workspaceId === PERSONAL_ID;
   const [signingIn, setSigningIn] = useState(false);
   const signOut = async () => {
-    const { logoutUrl } = await post<{ logoutUrl: string }>("/auth/logout");
+    let logoutUrl: string;
+    try {
+      ({ logoutUrl } = await post<{ logoutUrl: string }>("/auth/logout"));
+    } catch (e) {
+      message.error(`Couldn't sign out: ${(e as Error).message}`);
+      return;
+    }
     selectWorkspace(PERSONAL_ID);
     qc.clear();
     location.assign(logoutUrl);
@@ -162,7 +182,8 @@ export function SidebarUser() {
       <Menu
         align="start"
         trigger={
-          <button type="button" aria-label="Account" className="rq-userbtn">
+          <button type="button" className="rq-userbtn">
+            <span className="rq-sr-only">Account: </span>
             <span aria-hidden className="rq-avatar">{signedIn && me.data ? initials(me.data.name) : "?"}</span>
             <span style={{ minWidth: 0, flex: 1, textAlign: "left" }}>
               <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: "var(--rq-text)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{signedIn ? me.data?.name ?? "Signed in" : "Not signed in"}</span>
@@ -227,7 +248,8 @@ export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) 
         <Menu
           align="end"
           trigger={
-            <Button className="rq-envbtn" aria-label="Environment">
+            <Button className="rq-envbtn">
+              <span className="rq-sr-only">Environment: </span>
               <span className="rq-dot" style={{ width: 7, height: 7, background: envDotColor(activeEnv) }} />
               {activeEnv?.name ?? "No environment"}
               <ChevronDown style={{ width: 12, height: 12, color: "var(--rq-mute)" }} />

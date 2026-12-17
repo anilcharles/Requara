@@ -242,7 +242,18 @@ function NetRow({ e, open, onToggle }: { e: ConsoleEntry; open: boolean; onToggl
   const r = e.result;
   return (
     <div style={{ borderBottom: `1px solid ${token.colorSplit}` }}>
-      <div onClick={onToggle} className="requara-row" style={{ display: "flex", alignItems: "center", gap: 12, padding: "4px 12px", cursor: "pointer" }}>
+      <div
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        onClick={onToggle}
+        onKeyDown={(ev) => {
+          if (ev.key !== "Enter" && ev.key !== " ") return;
+          ev.preventDefault();
+          onToggle();
+        }}
+        className="requara-row rq-tr-click" // rq-tr-click: the kit's focus ring, drawn inside the row
+        style={{ display: "flex", alignItems: "center", gap: 12, padding: "4px 12px", cursor: "pointer" }}>
         <Time at={e.at} />
         {open ? <CaretDownOutlined style={{ fontSize: 10, width: 14, color: token.colorTextTertiary }} /> : <CaretRightOutlined style={{ fontSize: 10, width: 14, color: token.colorTextTertiary }} />}
         <Method method={e.method} width={34} />

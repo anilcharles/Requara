@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { TooltipProvider } from "../ui";
 import ConsoleDock from "./Console";
+import { clearConsole, logSend } from "./consoleStore";
 
 const renderDock = () => render(<TooltipProvider><ConsoleDock /></TooltipProvider>);
 
@@ -56,6 +57,20 @@ describe("Esc closes the console", () => {
     renderDock();
     fireEvent.keyDown(bar(), { key: "Escape" });
     expect(bar().getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+describe("a request's line", () => {
+  it("opens and closes its details from the keyboard", () => {
+    logSend({ name: "Ping", env: "", method: "GET", url: "https://api.example.com/ping", error: "connection refused" });
+    renderDock();
+    const line = screen.getByRole("button", { name: /api\.example\.com\/ping/ });
+    expect([line.tabIndex, line.getAttribute("aria-expanded")]).toEqual([0, "false"]);
+    fireEvent.keyDown(line, { key: "Enter" });
+    expect(line.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.keyDown(line, { key: " " });
+    expect(line.getAttribute("aria-expanded")).toBe("false");
+    act(() => clearConsole());
   });
 });
 
