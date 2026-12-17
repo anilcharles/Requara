@@ -110,5 +110,10 @@
   {"method": "DELETE", "path": "/api/environments/{id}"},
   {"method": "GET", "path": "/api/environments/{id}/variables"},
   {"method": "PUT", "path": "/api/environments/{id}/variables"},
-  {"method": "PATCH", "path": "/api/environments/{id}/variables"}
+  {"method": "PATCH", "path": "/api/environments/{id}/variables"},
+  {"method": "GET", "path": "/api/history"},
+  {"method": "DELETE", "path": "/api/history"},
+  {"method": "GET", "path": "/api/history/{id}"},
+  {"method": "GET", "path": "/api/cookies"},
+  {"method": "DELETE", "path": "/api/cookies"}
 ]
