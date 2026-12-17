@@ -1123,14 +1123,15 @@ func (r *Runner) requestTransport(ctx context.Context, s Settings, vars map[stri
 	} else if r.Proxy != nil {
 		o.trusted = r.operatorProxyIPs()
 	}
-	if cert, key := strings.TrimSpace(Substitute(s.ClientCert, vars)), strings.TrimSpace(Substitute(s.ClientKey, vars)); cert != "" || key != "" {
+	// PEMs kept in single-line variables lose their line breaks: repairPEM puts them back.
+	if cert, key := pemSetting(s.ClientCert, vars), pemSetting(s.ClientKey, vars); cert != "" || key != "" {
 		pair, err := tls.X509KeyPair([]byte(cert), []byte(key))
 		if err != nil {
 			return nil, fmt.Errorf("Client certificate: %s. Paste the PEM certificate and its unencrypted PEM key", cleanTLSErr(err))
 		}
 		o.certs = []tls.Certificate{pair}
 	}
-	if ca := strings.TrimSpace(Substitute(s.CACert, vars)); ca != "" {
+	if ca := pemSetting(s.CACert, vars); ca != "" {
 		pool, err := x509.SystemCertPool()
 		if err != nil || pool == nil {
 			pool = x509.NewCertPool()
@@ -1150,6 +1151,11 @@ func (r *Runner) requestTransport(ctx context.Context, s Settings, vars map[stri
 		}
 	}
 	return r.transport(o), nil
+}
+
+// pemSetting is a certificate or key setting with its {{variables}} filled in.
+func pemSetting(v string, vars map[string]string) string {
+	return repairPEM(strings.TrimSpace(Substitute(v, vars)))
 }
 
 func cleanTLSErr(err error) string {
