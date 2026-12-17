@@ -1,6 +1,7 @@
 //! Monitors (internal/api/monitors.go): the workspace's list, create, update, delete and run history.
-//! Running a monitor (the Run button, the scheduler) waits for the runner's send.
+//! Running a monitor (the Run button, the schedule) sends its collection as the monitor's creator.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -14,9 +15,11 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
-use sqlx::Row;
+use sqlx::{PgPool, Row};
 
 use super::account::read_body;
+use super::call::only;
+use super::runs::{RunResult, Totals, run_collection};
 use super::{AppState, authenticate, go_time, remote_addr, user_agent};
 use crate::app::get_only;
 use crate::http::{
@@ -26,6 +29,11 @@ use crate::http::{
     guards::require_edit,
     identify::Principal,
 };
+use crate::jobs::{
+    args::{EmailArgs, KIND_EMAIL},
+    queue,
+};
+use crate::spec::gojson::quote;
 
 const TS: &str = "'YYYY-MM-DD\"T\"HH24:MI:SS.US'";
 
@@ -42,6 +50,10 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route(
             "/api/monitors/{id}/runs",
             get_only(on(MethodFilter::GET, monitor_runs)),
+        )
+        .route(
+            "/api/monitors/{id}/run",
+            only(on(MethodFilter::POST, run_monitor_now), &["POST"]),
         )
 }
 
@@ -412,4 +424,256 @@ async fn monitor_runs(
         })
         .collect();
     write_json(StatusCode::OK, &out)
+}
+
+/// The run button: runs a monitor right away.
+async fn run_monitor_now(
+    State(s): State<Arc<AppState>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let p = match authenticate(&s.pool, &method, uri.path(), &headers).await {
+        Ok(p) => p,
+        Err(r) => return r,
+    };
+    if let Err((st, m)) = require_edit(&p) {
+        return http_error(st, &m);
+    }
+    let run = match run_monitor(&s, &id, &p.workspace_id).await {
+        Ok(r) => r,
+        Err(e) => return http_error(StatusCode::BAD_REQUEST, &e.to_string()),
+    };
+    // Audited: a manual run writes a run record and sends the collection's requests as the
+    // monitor's creator, so the caller who started it is recorded. Scheduled runs are not
+    // caller writes.
+    audit_write(&s, &p, &headers, peer, "monitor.run", &id, "").await;
+    write_json(StatusCode::OK, &run)
+}
+
+/// Go's monitorPrincipal: acts as the person who made the monitor.
+async fn monitor_principal(pool: &PgPool, ws: &str, user: &str) -> Option<Principal> {
+    let r = sqlx::query(
+        "SELECT u.id, u.email, u.name, u.username, u.roles, u.groups, u.prefs::text, m.role
+         FROM users u JOIN members m ON m.user_id = u.id AND m.workspace_id = $1::uuid
+         WHERE u.id = $2 AND u.disabled_at IS NULL",
+    )
+    .bind(ws)
+    .bind(user)
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten()?;
+    Some(Principal {
+        kind: "user".into(),
+        workspace_id: ws.into(),
+        user_id: r.try_get(0).ok()?,
+        email: r.try_get(1).ok()?,
+        name: r.try_get(2).ok()?,
+        username: r.try_get(3).ok()?,
+        roles: r.try_get(4).ok()?,
+        groups: r.try_get(5).ok()?,
+        prefs: serde_json::from_str(&r.try_get::<String, _>(6).ok()?).unwrap_or_default(),
+        member_role: r.try_get(7).ok()?,
+        ..Default::default()
+    })
+}
+
+/// Go's runMonitor: runs the monitor's collection as its creator, keeps the run (the last 500)
+/// and emails the people it notifies when something failed.
+async fn run_monitor(s: &AppState, id: &str, ws: &str) -> anyhow::Result<RunOut> {
+    let row = sqlx::query(
+        "SELECT name, target, COALESCE(environment_id::text, ''), notify, created_by
+         FROM monitors WHERE id::text=$1 AND workspace_id=$2::uuid",
+    )
+    .bind(id)
+    .bind(ws)
+    .fetch_one(&s.pool)
+    .await
+    .map_err(|_| anyhow::anyhow!("monitor not found"))?;
+    let name: String = row.get(0);
+    let target: String = row.get(1);
+    let env: String = row.get(2);
+    let notify: String = row.get(3);
+    let created_by: Option<String> = row.get(4);
+
+    let started = chrono::Utc::now();
+    let clock = std::time::Instant::now();
+    let ran = match created_by {
+        None => Err("the monitor's creator was deleted; recreate the monitor".to_string()),
+        Some(user) => match monitor_principal(&s.pool, ws, &user).await {
+            None => Err("the monitor's creator can no longer use this workspace".to_string()),
+            Some(mut p) => {
+                p.monitor_id = id.into();
+                run_collection(s, &p, &target, &env, &BTreeMap::new())
+                    .await
+                    .map_err(|e| e.to_string())
+            }
+        },
+    };
+    let duration_ms = clock.elapsed().as_millis() as i32;
+    let mut totals = Totals::default();
+    let (requests, results) = match ran {
+        Ok(r) => (r.len() as i32, r),
+        Err(error) => {
+            // Go counts the run's own error and then the result that names it.
+            totals.errors = 1;
+            let failed = RunResult {
+                name: name.clone(),
+                error,
+                ..Default::default()
+            };
+            (0, vec![failed])
+        }
+    };
+    totals.add(&results);
+    let run_id: String = sqlx::query_scalar(
+        "INSERT INTO monitor_runs (monitor_id, started_at, duration_ms, requests, passed, failed, errors, results)
+         VALUES ($1::uuid,$2::text::timestamptz,$3,$4,$5,$6,$7,$8::text::jsonb) RETURNING id::text",
+    )
+    .bind(id)
+    .bind(started.to_rfc3339_opts(chrono::SecondsFormat::Micros, true))
+    .bind(duration_ms)
+    .bind(requests)
+    .bind(totals.passed)
+    .bind(totals.failed)
+    .bind(totals.errors)
+    .bind(serde_json::to_string(&results)?)
+    .fetch_one(&s.pool)
+    .await?;
+    let _ = sqlx::query(
+        "DELETE FROM monitor_runs WHERE monitor_id=$1::uuid AND id NOT IN (SELECT id FROM monitor_runs WHERE monitor_id=$1::uuid ORDER BY started_at DESC LIMIT 500)",
+    )
+    .bind(id)
+    .execute(&s.pool)
+    .await;
+    if totals.failed > 0 || totals.errors > 0 {
+        let (subject, body) = failure_mail(&name, &started, &totals, &results, &s.frontend_url);
+        for to in notify.split([',', ' ']).filter(|t| !t.is_empty()) {
+            let mail = EmailArgs {
+                to: to.into(),
+                subject: subject.clone(),
+                body: body.clone(),
+            };
+            let _ = queue::insert(&s.pool, KIND_EMAIL, &mail).await;
+        }
+    }
+    Ok(RunOut {
+        id: run_id,
+        started_at: go_time(&started.format("%Y-%m-%dT%H:%M:%S%.9f").to_string()),
+        duration_ms,
+        requests,
+        passed: totals.passed,
+        failed: totals.failed,
+        errors: totals.errors,
+        results: serde_json::to_value(&results)?,
+    })
+}
+
+/// The subject and text of the email about a failed run.
+fn failure_mail(
+    name: &str,
+    started: &chrono::DateTime<chrono::Utc>,
+    totals: &Totals,
+    results: &[RunResult],
+    frontend_url: &str,
+) -> (String, String) {
+    let mut lines = Vec::new();
+    for r in results {
+        if !r.error.is_empty() {
+            lines.push(format!("✗ {}: {}", r.name, r.error));
+        }
+        for t in r.tests.iter().flatten().filter(|t| !t.pass) {
+            lines.push(format!("✗ {} › {}: {}", r.name, t.name, t.error));
+        }
+    }
+    let name = quote(name);
+    (
+        format!("Requara monitor {name} failed"),
+        format!(
+            "The monitor {name} ran at {}: {} tests passed, {} failed, {} errors.\n\n{}\n\n{frontend_url}/monitors\n",
+            started.format("%a, %d %b %Y %H:%M:%S UTC"),
+            totals.passed,
+            totals.failed,
+            totals.errors,
+            lines.join("\n"),
+        ),
+    )
+}
+
+/// Go's RunDueMonitors: runs the monitors whose time has come, one after the other. main calls it
+/// every minute; with several servers (the Go one too) each monitor runs once (SKIP LOCKED).
+pub async fn run_due_monitors(s: Arc<AppState>) {
+    loop {
+        let due = sqlx::query(
+            "UPDATE monitors SET next_run_at = now() + make_interval(mins => interval_min)
+             WHERE id = (SELECT id FROM monitors WHERE enabled AND next_run_at <= now() ORDER BY next_run_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+             RETURNING id::text, workspace_id::text",
+        )
+        .fetch_optional(&s.pool)
+        .await;
+        let (id, ws): (String, String) = match due {
+            Ok(Some(r)) => (r.get(0), r.get(1)),
+            Ok(None) => return,
+            Err(e) => {
+                tracing::error!(error = %e, "monitors");
+                return;
+            }
+        };
+        match run_monitor(&s, &id, &ws).await {
+            Ok(run) => tracing::info!(
+                monitor = %id,
+                passed = run.passed,
+                failed = run.failed,
+                errors = run.errors,
+                "monitor ran"
+            ),
+            Err(e) => tracing::error!(monitor = %id, error = %e, "monitor run failed"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::routes::runs::RunTest;
+
+    #[test]
+    fn the_failure_mail_is_gos() {
+        let results = [
+            RunResult {
+                name: "Create".into(),
+                status: 200,
+                tests: Some(vec![
+                    RunTest {
+                        name: "ok".into(),
+                        pass: true,
+                        error: String::new(),
+                    },
+                    RunTest {
+                        name: "is 201".into(),
+                        pass: false,
+                        error: "expected 200 to equal 201".into(),
+                    },
+                ]),
+                ..Default::default()
+            },
+            RunResult {
+                name: "List".into(),
+                error: "refused".into(),
+                ..Default::default()
+            },
+        ];
+        let mut totals = Totals::default();
+        totals.add(&results);
+        let at = "2026-03-05T04:05:06Z".parse().unwrap();
+        let (subject, body) = failure_mail("My \"API\"", &at, &totals, &results, "http://app");
+        assert_eq!(subject, r#"Requara monitor "My \"API\"" failed"#);
+        assert_eq!(
+            body,
+            "The monitor \"My \\\"API\\\"\" ran at Thu, 05 Mar 2026 04:05:06 UTC: 1 tests passed, 1 failed, 1 errors.\n\n✗ Create › is 201: expected 200 to equal 201\n✗ List: refused\n\nhttp://app/monitors\n"
+        );
+    }
 }

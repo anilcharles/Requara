@@ -64,6 +64,13 @@ async fn run() -> Result<()> {
         .await
         .with_context(|| format!("listen on {addr}"))?;
     let job_client = jobs::start(pool.clone(), state.services.smtp.clone()).await?;
+    // Every minute: run the monitors that are due.
+    let monitors = {
+        let state = state.clone();
+        tokio::spawn(schedule::every(Duration::from_secs(60), move || {
+            requara_server::routes::monitors::run_due_monitors(state.clone())
+        }))
+    };
     // Daily: drop audit events past REQUARA_AUDIT_RETENTION_DAYS and expired sign-in state.
     let daily = {
         let (pool, days) = (pool.clone(), cfg.audit_retention_days);
@@ -106,6 +113,7 @@ async fn run() -> Result<()> {
         r = serving => r?,
         _ = async { stopped(stopping).await; tokio::time::sleep_until(deadline()).await } => {}
     }
+    monitors.abort();
     daily.abort();
     let deadline = deadline();
     if tokio::time::timeout_at(deadline, job_client.stop())
