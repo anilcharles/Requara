@@ -121,9 +121,10 @@ ported: `BAO_CAPATH`, `BAO_CLIENT_CERT(_BYTES)`, `BAO_CLIENT_KEY(_BYTES)`, `BAO_
 whether it connects): `BAO_MAX_RETRIES` (Go retries a failed call twice; Rust doesn't),
 `BAO_RATE_LIMIT`, `BAO_WRAP_TTL`, `BAO_MFA`, `BAO_DISABLE_REDIRECTS`.
 
-From OpenBao it reads `secret/requara/<env>/postgres` (`url`). Not yet read, because the routes
-that use them are not ported: `s3`, `smtp`, `session`, `admins`, the sign-in providers, and the
-backup keys for `s3` and `sftp`.
+From OpenBao it reads, under `secret/requara/<env>/` and before it touches the database:
+`postgres`, `s3`, `smtp` and `session` (required), `admins`, and the sign-in providers' secret
+(`auth`, or `oidc` without `REQUARA_AUTH_PROVIDERS`). The last two may be missing, but a read that
+fails stops the start. Not yet read: the `backup` keys for `s3` and `sftp`.
 
 ## Not in phase 0
 
@@ -131,7 +132,7 @@ backup keys for `s3` and `sftp`.
 - The web UI is served from `REQUARA_STATIC_DIR` only when it is set (as in Go).
 - River (the job queue) migrations: the Go server runs them after goose. The Rust server does not
   run jobs yet, so it does not run River's migrations. Phase 2 or the job phase adds them.
-- No request logging, no admin sync, no seed, no job start: all in later phases.
+- No request logging, no seed, no job start: all in later phases.
 - `REQUARA_BACKUP_METHOD=s3` and `sftp` are refused by the Rust server.
 - Listening: `:8080` binds IPv4 (`0.0.0.0`) only, not IPv6 as Go does.
 - OpenBao tokens are not renewed: the server reads its secrets once at start-up.

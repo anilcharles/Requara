@@ -46,32 +46,62 @@ func TestLoadStopsWhenTheAdminListCannotBeRead(t *testing.T) {
 	}
 }
 
+// answerAdmins puts answer in front of the read of the admins secret.
+func answerAdmins(t *testing.T, fake *testbao.Fake, answer http.HandlerFunc) {
+	t.Helper()
+	target, err := url.Parse(fake.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rest := httputil.NewSingleHostReverseProxy(target)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/secret/data/requara/prod/admins" {
+			answer(w, r)
+			return
+		}
+		rest.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv("BAO_ADDR", srv.URL)
+}
+
+func say(status int, body string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+	}
+}
+
 func TestLoadStopsWhenTheAnswerIsNoAnswer(t *testing.T) {
 	for name, answer := range map[string]http.HandlerFunc{
-		"timeout":         func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
-		"not a secret":    func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("{}")) },
-		"not JSON at all": func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("<html>")) },
+		"timeout":              func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
+		"not a secret":         say(http.StatusOK, "{}"),
+		"not JSON":             say(http.StatusOK, "<html>"),
+		"a 404 from elsewhere": say(http.StatusNotFound, "<html>Not Found</html>"),
+		"a 404 with no data":   say(http.StatusNotFound, `{"data":{"metadata":{}}}`),
 	} {
 		t.Run(name, func(t *testing.T) {
-			fake := loadFrom(t)
-			target, err := url.Parse(fake.URL)
-			if err != nil {
-				t.Fatal(err)
-			}
-			rest := httputil.NewSingleHostReverseProxy(target)
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/v1/secret/data/requara/prod/admins" {
-					answer(w, r)
-					return
-				}
-				rest.ServeHTTP(w, r)
-			}))
-			defer srv.Close()
-			t.Setenv("BAO_ADDR", srv.URL)
+			answerAdmins(t, loadFrom(t), answer)
 			t.Setenv("BAO_CLIENT_TIMEOUT", "3s")
-			_, _, err = Load(context.Background())
+			_, _, err := Load(context.Background())
 			if err == nil || !strings.Contains(err.Error(), "read on secret/data/requara/prod/admins") {
 				t.Errorf("err = %v, want one that names the secret", err)
+			}
+		})
+	}
+}
+
+// What OpenBao 2.4 answers for a secret whose last version was deleted, and a bare 404.
+func TestLoadTakesADeletedAdminListAsEmpty(t *testing.T) {
+	for name, body := range map[string]string{
+		"deleted": `{"data":{"data":null,"metadata":{"created_time":"2026-12-17T00:00:00Z","deletion_time":"2026-12-17T01:00:00Z","destroyed":false,"version":1}}}`,
+		"no body": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			answerAdmins(t, loadFrom(t), say(http.StatusNotFound, body))
+			c, _, err := Load(context.Background())
+			if err != nil || len(c.Admins) != 0 {
+				t.Errorf("config = %+v, err = %v; want no admins and no error", c, err)
 			}
 		})
 	}

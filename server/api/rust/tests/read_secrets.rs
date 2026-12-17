@@ -22,10 +22,12 @@ use serde_json::{Value, json};
 #[derive(Clone)]
 enum Answer {
     Is(StatusCode, Value),
+    /// Not JSON, as from a proxy in between.
+    Says(StatusCode, &'static str),
     /// It takes the connection and never answers.
     Stalls,
 }
-use Answer::{Is, Stalls};
+use Answer::{Is, Says, Stalls};
 
 fn secret(key: &str, value: &str) -> Answer {
     Is(
@@ -50,6 +52,7 @@ async fn read(providers: &str, answers: &[(&'static str, Answer)]) -> anyhow::Re
             get(move |Path(name): Path<String>| async move {
                 match all.get(name.as_str()) {
                     Some(Is(status, body)) => (*status, Json(body.clone())).into_response(),
+                    Some(Says(status, text)) => (*status, *text).into_response(),
                     Some(Stalls) => std::future::pending::<Response>().await,
                     None => (StatusCode::NOT_FOUND, Json(json!({ "errors": [] }))).into_response(),
                 }
@@ -80,6 +83,9 @@ fn failures() -> Vec<Answer> {
         .into();
     // An answer that is not a secret says nothing about what is in it either.
     out.push(Is(StatusCode::OK, json!({})));
+    out.push(Is(StatusCode::NOT_FOUND, json!({ "data": { "metadata": {} } })));
+    out.push(Says(StatusCode::OK, "<html>"));
+    out.push(Says(StatusCode::NOT_FOUND, "<html>Not Found</html>"));
     out
 }
 
@@ -144,6 +150,10 @@ async fn a_missing_secret_and_an_empty_list_are_no_admins() {
     let s = read("okta", &[]).await.unwrap();
     assert!(s.admins.is_empty(), "never written");
     assert_eq!(s.auth, Secret::new(), "a public client has no secret");
+    let s = read("okta", &[("admins", Says(StatusCode::NOT_FOUND, ""))])
+        .await
+        .unwrap();
+    assert!(s.admins.is_empty(), "a 404 without a body");
     // What OpenBao 2.4 answers for a secret whose last version was deleted.
     let deleted = json!({ "data": { "data": null, "metadata": { "deletion_time": "2026-12-17T00:00:00Z" } } });
     let s = read(
