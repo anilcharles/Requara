@@ -304,6 +304,59 @@ async fn mocks_are_managed_and_served_as_go_does() {
     assert_eq!(st, StatusCode::NO_CONTENT);
     let (st, _, _) = env.raw(Method::GET, "/mock/pets-mock/pets", &[]).await;
     assert_eq!(st, StatusCode::SERVICE_UNAVAILABLE);
+    // a name that is sent is trimmed and may not be blank (issue #994)
+    let name = || async {
+        sqlx::query_scalar::<_, String>("SELECT name FROM mock_servers WHERE id::text=$1")
+            .bind(&id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap()
+    };
+    for blank in ["", "   "] {
+        let (st, v) = env
+            .call(
+                Method::PATCH,
+                &format!("/api/mocks/{id}"),
+                a,
+                Some(json!({"name": blank, "enabled": true})),
+            )
+            .await;
+        assert_eq!(
+            (st, v),
+            (
+                StatusCode::BAD_REQUEST,
+                json!({"error": "Give the mock server a name"})
+            ),
+            "{blank:?}"
+        );
+        assert_eq!(name().await, "Pets mock");
+    }
+    let (st, _, _) = env.raw(Method::GET, "/mock/pets-mock/pets", &[]).await;
+    assert_eq!(
+        st,
+        StatusCode::SERVICE_UNAVAILABLE,
+        "a refused change changed enabled"
+    );
+    let (st, _) = env
+        .call(
+            Method::PATCH,
+            &format!("/api/mocks/{id}"),
+            a,
+            Some(json!({"name": "  Pets  "})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    assert_eq!(name().await, "Pets");
+    let (st, _) = env
+        .call(
+            Method::PATCH,
+            &format!("/api/mocks/{id}"),
+            a,
+            Some(json!({"latencyMs": 0})),
+        )
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    assert_eq!(name().await, "Pets", "a name left out stays");
     let (st, v) = env
         .call(
             Method::PATCH,
