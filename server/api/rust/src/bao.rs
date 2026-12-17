@@ -18,6 +18,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+mod tls;
+
 const DEV_ROLE_ID_FILE: &str = "approle-role-id";
 const DEV_SECRET_ID_FILE: &str = "approle-secret-id";
 
@@ -194,29 +196,36 @@ fn parse_timeout(v: &str) -> Option<f64> {
     Some(sign * total)
 }
 
-/// Settings the Go client (openbao api DefaultConfig) reads that change how it
-/// connects, and that the Rust server does not implement yet: refused at start-up
-/// rather than ignored.
+/// Settings the Go client (openbao api DefaultConfig) reads that change where it connects
+/// (service lookup, an agent or proxy in between), and that the Rust server does not implement:
+/// refused at start-up rather than ignored.
 const UNSUPPORTED: &[&str] = &[
-    "BAO_CAPATH",
-    "BAO_CLIENT_CERT",
-    "BAO_CLIENT_CERT_BYTES",
-    "BAO_CLIENT_KEY",
-    "BAO_CLIENT_KEY_BYTES",
-    "BAO_TLS_SERVER_NAME",
     "BAO_SRV_LOOKUP",
     "BAO_AGENT_ADDR",
     "BAO_PROXY_ADDR",
     "BAO_HTTP_PROXY",
 ];
 
+/// The settings that make the client build its own TLS configuration (tls_config).
+const TLS_SETTINGS: &[&str] = &[
+    "BAO_CACERT",
+    "BAO_CACERT_BYTES",
+    "BAO_CAPATH",
+    "BAO_CLIENT_CERT",
+    "BAO_CLIENT_CERT_BYTES",
+    "BAO_CLIENT_KEY",
+    "BAO_CLIENT_KEY_BYTES",
+    "BAO_TLS_SERVER_NAME",
+];
+
 /// The HTTP client for OpenBao, set up as the Go client sets itself up from the
-/// environment: a 60 s timeout (BAO_CLIENT_TIMEOUT), the system's trusted
-/// certificates or only those of BAO_CACERT / BAO_CACERT_BYTES, BAO_SKIP_VERIFY,
-/// and BAO_NAMESPACE. The VAULT_ names are read too, as in Go.
+/// environment: a 60 s timeout (BAO_CLIENT_TIMEOUT), the TLS settings (tls_config),
+/// BAO_SKIP_VERIFY, and BAO_NAMESPACE. The VAULT_ names are read too, as in Go.
 fn http_client(env: &dyn Fn(&str) -> Option<String>) -> Result<reqwest::Client> {
     if let Some(name) = UNSUPPORTED.iter().find(|n| bao_var(env, n).is_some()) {
-        bail!("{name} is not supported by the Rust server yet; unset it or use the Go server");
+        bail!(
+            "{name} is not supported by the Rust server; unset it and set BAO_ADDR to the OpenBao address"
+        );
     }
     // Go's http.Client: a timeout of zero or less means none. The default is 60 s.
     let timeout = match bao_var(env, "BAO_CLIENT_TIMEOUT") {
@@ -230,30 +239,13 @@ fn http_client(env: &dyn Fn(&str) -> Option<String>) -> Result<reqwest::Client> 
                 .context("could not parse \"BAO_CLIENT_TIMEOUT\"")?,
         );
     }
-    let pem = match (bao_var(env, "BAO_CACERT"), bao_var(env, "BAO_CACERT_BYTES")) {
-        (Some(path), _) => Some((
-            "BAO_CACERT",
-            std::fs::read(&path).with_context(|| format!("BAO_CACERT {path}"))?,
-        )),
-        (None, Some(bytes)) => Some(("BAO_CACERT_BYTES", bytes.into_bytes())),
-        (None, None) => None,
-    };
-    if let Some((name, pem)) = pem {
-        // As in Go, a CA file replaces the system's certificates.
-        let certs = reqwest::Certificate::from_pem_bundle(&pem)
-            .with_context(|| format!("{name}: not PEM"))?;
-        if certs.is_empty() {
-            bail!("{name}: no certificates found");
-        }
-        b = b.tls_built_in_root_certs(false);
-        for c in certs {
-            b = b.add_root_certificate(c);
-        }
-    }
     let skip_verify = bao_var(env, "BAO_SKIP_VERIFY")
         .map(|v| parse_bool(&v).context("could not parse BAO_SKIP_VERIFY"))
-        .transpose()?;
-    if skip_verify == Some(true) {
+        .transpose()?
+        == Some(true);
+    if TLS_SETTINGS.iter().any(|n| bao_var(env, n).is_some()) {
+        b = b.use_preconfigured_tls(tls::config(env, skip_verify)?);
+    } else if skip_verify {
         b = b.danger_accept_invalid_certs(true);
     }
     if let Some(ns) = bao_var(env, "BAO_NAMESPACE") {
@@ -579,7 +571,7 @@ mod tests {
             ("BAO_CACERT", "/nonexistent/ca.pem"),
             ("BAO_CACERT_BYTES", "not a certificate"),
             ("BAO_CLIENT_CERT", "/x.pem"),
-            ("VAULT_CAPATH", "/etc/ssl"),
+            ("VAULT_AGENT_ADDR", "http://127.0.0.1:8100"),
         ] {
             let err = http_client(&env(&[bad])).unwrap_err();
             assert!(
