@@ -512,9 +512,12 @@ impl RequaraApp {
         let (subtitle, counts) = match apis {
             Load::Ready(l) => (
                 format!(
-                    "{} APIs and {} endpoints{}",
-                    l.counts.get("all").copied().unwrap_or(l.items.len() as i64),
-                    l.items.iter().map(|a| a.endpoints).sum::<i64>(),
+                    "{} and {}{}",
+                    count(
+                        l.counts.get("all").copied().unwrap_or(l.items.len() as i64),
+                        "API"
+                    ),
+                    count(l.items.iter().map(|a| a.endpoints).sum(), "endpoint"),
                     if p.api_filter != "all" { " shown" } else { "" }
                 ),
                 l.counts.clone(),
@@ -676,7 +679,7 @@ impl RequaraApp {
                             // The values of the columns that are hidden, for the name's tooltip (as the web's).
                             let mut extra: Vec<String> = Vec::new();
                             if !shown("endpoints") {
-                                extra.push(format!("{} endpoints", a.endpoints));
+                                extra.push(count(a.endpoints, "endpoint"));
                             }
                             if !shown("requests") && a.calls_24h > 0 {
                                 extra.push(format!(
@@ -1269,8 +1272,9 @@ impl RequaraApp {
                         // The list reloads when it's opened next.
                         this.pages.apis = Load::Idle;
                         this.set_toast(format!(
-                            "Imported {} with {} endpoints",
-                            done.name, done.operations
+                            "Imported {} with {}",
+                            done.name,
+                            count(done.operations, "endpoint")
                         ));
                         this.open_view(View::Design, cx);
                         this.open_design(done.id, None, cx);
@@ -4038,6 +4042,11 @@ fn error_alert(text: String, p: &Pal) -> Div {
         .child(div().flex_1().min_w_0().child(text))
 }
 
+/// A count and its noun, as the web's `pluralize`: "1 API", "2 APIs", "0 APIs".
+fn count(n: i64, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
+}
+
 /// A URL for a one-line cell. GPUI drops the punctuation before its "…", so a URL cut at an "&"
 /// loses a character the web shows. A zero-width space after the punctuation keeps it. Runs such
 /// as "://" stay whole, for the font's ligatures. For display only, never for a copied URL.
@@ -4244,6 +4253,20 @@ mod tests {
             focused("b", &mut cx),
             "closing falls back to the first row on screen"
         );
+    }
+
+    #[test]
+    fn counts_agree_with_their_noun() {
+        let line = |n| {
+            format!(
+                "{} and {}",
+                super::count(n, "API"),
+                super::count(n, "endpoint")
+            )
+        };
+        assert_eq!(line(0), "0 APIs and 0 endpoints");
+        assert_eq!(line(1), "1 API and 1 endpoint");
+        assert_eq!(line(2), "2 APIs and 2 endpoints");
     }
 
     #[test]
