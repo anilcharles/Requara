@@ -173,18 +173,20 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
     }
     // Both were read at start (config::load); a missing smtp addr only turns email off.
     let (smtp, s3) = (&secrets.smtp, &secrets.s3);
-    let setting = |m: &HashMap<String, String>, k: &str| m.get(k).cloned().unwrap_or_default();
-    if setting(&smtp, "addr").is_empty() && providers.iter().any(|p| p.kind == "email") {
+    let setting = |m: &std::collections::HashMap<String, String>, k: &str| {
+        m.get(k).cloned().unwrap_or_default()
+    };
+    if setting(smtp, "addr").is_empty() && providers.iter().any(|p| p.kind == "email") {
         anyhow::bail!(
             "the email sign-in provider needs SMTP: set addr in OpenBao secret/requara/{}/smtp",
             cfg.env
         );
     }
     let store = crate::storage::S3::new(
-        &setting(&s3, "endpoint"),
-        &setting(&s3, "access_key"),
-        &setting(&s3, "secret_key"),
-        &setting(&s3, "bucket"),
+        &setting(s3, "endpoint"),
+        &setting(s3, "access_key"),
+        &setting(s3, "secret_key"),
+        &setting(s3, "bucket"),
         false,
     )
     .await?;
@@ -192,8 +194,8 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
         s3: Some(Arc::new(store)),
         runner: crate::runner::pipeline::Runner::from_env(cfg.allow_private_network, getenv),
         smtp: crate::jobs::Smtp {
-            addr: setting(&smtp, "addr"),
-            from: setting(&smtp, "from"),
+            addr: setting(smtp, "addr"),
+            from: setting(smtp, "from"),
         },
     };
     let admin = admin::AdminInfo {
