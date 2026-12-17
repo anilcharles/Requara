@@ -83,7 +83,10 @@ fn failures() -> Vec<Answer> {
         .into();
     // An answer that is not a secret says nothing about what is in it either.
     out.push(Is(StatusCode::OK, json!({})));
-    out.push(Is(StatusCode::NOT_FOUND, json!({ "data": { "metadata": {} } })));
+    out.push(Is(
+        StatusCode::NOT_FOUND,
+        json!({ "data": { "metadata": {} } }),
+    ));
     out.push(Says(StatusCode::OK, "<html>"));
     out.push(Says(StatusCode::NOT_FOUND, "<html>Not Found</html>"));
     out
