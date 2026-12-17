@@ -217,7 +217,7 @@ impl Workspace {
                 format!("workspace-v1.broken-{secs}-{n}.json")
             };
             let path = dir.join(name);
-            let mut dst = match fs::File::create_new(&path) {
+            let mut dst = match create_private(&path) {
                 Ok(f) => f,
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(e) => return Err(e).context("creating the copy"),
@@ -347,7 +347,7 @@ impl Workspace {
         let bytes = serde_json::to_vec_pretty(self)?;
         let tmp = dir.join(format!(".{FILE}.{}", new_id("tmp")));
         let written = (|| -> Result<()> {
-            let mut f = fs::File::create_new(&tmp)?;
+            let mut f = create_private(&tmp)?;
             f.write_all(&bytes)?;
             f.sync_all()?;
             fs::rename(&tmp, dir.join(FILE))?;
@@ -969,7 +969,7 @@ pub fn fill(text: &str, vars: &HashMap<String, String>) -> String {
 }
 
 /// The request with `{{variables}}` filled in the URL, params, headers,
-/// auth and body. Nothing changes without variables.
+/// auth, body and the Network settings. Nothing changes without variables.
 pub fn fill_request(doc: &RequestDoc, vars: &HashMap<String, String>) -> RequestDoc {
     let mut d = doc.clone();
     if vars.is_empty() {
@@ -989,7 +989,27 @@ pub fn fill_request(doc: &RequestDoc, vars: &HashMap<String, String>) -> Request
             d.auth = a;
         }
     }
+    if let Some(serde_json::Value::Object(settings)) = d.extra.get_mut("settings") {
+        for key in crate::transport::FIELDS {
+            if let Some(v) = settings.get_mut(key) {
+                fill_json(v, vars);
+            }
+        }
+    }
     d
+}
+
+/// Creates a new file only its owner can read or write: the workspace holds secret
+/// values and keys as plain text. On Windows the user's profile folder does that.
+fn create_private(path: &Path) -> std::io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    options.open(path)
 }
 
 fn fill_json(v: &mut serde_json::Value, vars: &HashMap<String, String>) {
@@ -1028,6 +1048,26 @@ mod tests {
     }
 
     // ----- store -----
+
+    #[cfg(unix)]
+    #[test]
+    fn the_saved_file_is_the_owners_alone_also_when_it_wasnt() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE);
+        let mode = || fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        let ws = Workspace::empty();
+        ws.save_to(dir.path()).unwrap();
+        assert_eq!(mode(), 0o600);
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        ws.save_to(dir.path()).unwrap();
+        assert_eq!(mode(), 0o600);
+        // The copy of a file that couldn't be read.
+        fs::write(&path, "{broken").unwrap();
+        let copy = Workspace::copy_aside(dir.path()).unwrap();
+        let mode = fs::metadata(copy).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+    }
 
     #[test]
     fn a_failed_save_puts_the_local_collection_back() {

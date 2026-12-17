@@ -23,6 +23,7 @@ mod signin;
 #[cfg(test)]
 mod testutil;
 mod time;
+mod transport;
 mod update;
 mod varpatch;
 mod workspace;
@@ -128,6 +129,14 @@ impl AssetSource for AppAssets {
         if path == "icons/code-xml.svg" {
             return Ok(Some(
                 include_bytes!("../assets/icons/code-xml.svg")
+                    .as_slice()
+                    .into(),
+            ));
+        }
+        // The textarea's resize grip, as the browser draws it under the web's fields.
+        if path == "icons/grip-corner.svg" {
+            return Ok(Some(
+                include_bytes!("../assets/icons/grip-corner.svg")
                     .as_slice()
                     .into(),
             ));

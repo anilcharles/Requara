@@ -833,6 +833,25 @@ fn send_unmasked(
     abort: &Abort,
 ) -> Result<LocalResponse> {
     let mut url = send_url(req)?;
+    // The request's own Settings tab. Wrong Network settings end the send here, before
+    // anything goes out, the OAuth 2.0 token call included.
+    let setting = |key: &str| req.extra.get("settings").and_then(|s| s.get(key)).cloned();
+    let flag = |key: &str| setting(key).and_then(|v| v.as_bool()).unwrap_or(true);
+    let timeout_ms = setting("timeoutMs")
+        .and_then(|v| v.as_u64())
+        .filter(|ms| *ms > 0)
+        .unwrap_or(30_000);
+    secrets.extend(crate::transport::secrets(req));
+    let mut builder = reqwest::Client::builder()
+        .user_agent(concat!("Requara-Desktop/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_millis(timeout_ms));
+    if !flag("followRedirects") {
+        builder = builder.redirect(reqwest::redirect::Policy::none());
+    }
+    if !flag("verifySSL") {
+        builder = builder.danger_accept_invalid_certs(true);
+    }
+    let client = crate::transport::apply(builder, req)?.build()?;
     // OAuth 2.0 and JWT: the token is got (or signed) before the request goes.
     let a = &req.auth;
     let mut authorization = None;
@@ -869,23 +888,6 @@ fn send_unmasked(
     }
 
     let method = reqwest::Method::from_bytes(req.method.as_bytes()).context("unknown method")?;
-    // The request's own Settings tab.
-    let setting = |key: &str| req.extra.get("settings").and_then(|s| s.get(key)).cloned();
-    let flag = |key: &str| setting(key).and_then(|v| v.as_bool()).unwrap_or(true);
-    let timeout_ms = setting("timeoutMs")
-        .and_then(|v| v.as_u64())
-        .filter(|ms| *ms > 0)
-        .unwrap_or(30_000);
-    let mut builder = reqwest::Client::builder()
-        .user_agent(concat!("Requara-Desktop/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_millis(timeout_ms));
-    if !flag("followRedirects") {
-        builder = builder.redirect(reqwest::redirect::Policy::none());
-    }
-    if !flag("verifySSL") {
-        builder = builder.danger_accept_invalid_certs(true);
-    }
-    let client = builder.build()?;
     let has_body = req.body_mode != "none"
         && !req.body.is_empty()
         && method != reqwest::Method::GET
