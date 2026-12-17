@@ -412,6 +412,56 @@ struct Wire<'a> {
     body: &'a [u8],
 }
 
+/// Go's repairPEM (runner/pem.go): puts back the line breaks of a PEM block that lost them, as
+/// when a key is pasted into a single-line field. Each "-----BEGIN X-----" … "-----END X-----"
+/// block with no line break between its markers gets its body without white space, on lines of
+/// 64 characters, and the markers on lines of their own. Blocks that have line breaks, and the
+/// text around blocks, are kept as they are, so a normal PEM passes unchanged (issue #982).
+pub fn repair_pem(s: &str) -> String {
+    const BEGIN: &str = "-----BEGIN ";
+    const DASHES: &str = "-----";
+    let mut out = String::with_capacity(s.len() + 64);
+    let mut s = s;
+    while let Some(i) = s.find(BEGIN) {
+        let after = &s[i + BEGIN.len()..];
+        let Some(j) = after.find(DASHES) else { break };
+        let label = &after[..j];
+        let end = format!("{DASHES}END {label}{DASHES}");
+        let from_body = &after[j + DASHES.len()..];
+        let found = from_body.find(&end);
+        let (Some(k), false) = (found, label.contains('\n')) else {
+            out.push_str(&s[..i + BEGIN.len()]);
+            s = after;
+            continue;
+        };
+        let body = &from_body[..k];
+        let stop = i + BEGIN.len() + j + DASHES.len() + k + end.len();
+        if body.contains('\n') {
+            out.push_str(&s[..stop]);
+            s = &s[stop..];
+            continue;
+        }
+        out.push_str(&s[..i]);
+        if !out.is_empty() && !out.ends_with('\n') {
+            out.push('\n');
+        }
+        out.push_str(&format!("{BEGIN}{label}{DASHES}\n"));
+        let data: String = body.split_whitespace().collect();
+        let mut rest = data.as_str();
+        while !rest.is_empty() {
+            let (line, more) = rest.split_at(rest.len().min(64));
+            out.push_str(line);
+            out.push('\n');
+            rest = more;
+        }
+        out.push_str(&end);
+        out.push('\n');
+        s = s[stop..].trim_start_matches([' ', '\t']);
+    }
+    out.push_str(s);
+    out
+}
+
 impl Runner {
     /// The operator proxy's addresses, which the guard lets through.
     async fn operator_ips(&self) -> Vec<IpAddr> {
@@ -498,9 +548,10 @@ impl Runner {
         } else {
             self.operator_proxy(&mut o).await;
         }
-        let cert = substitute(&s.client_cert, vars);
-        let key = substitute(&s.client_key, vars);
-        let (cert, key) = (cert.trim(), key.trim());
+        // PEMs kept in single-line variables lose their line breaks: repair_pem puts them back.
+        let cert = repair_pem(substitute(&s.client_cert, vars).trim());
+        let key = repair_pem(substitute(&s.client_key, vars).trim());
+        let (cert, key) = (cert.as_str(), key.as_str());
         if !cert.is_empty() || !key.is_empty() {
             let wrap = |m: &str| {
                 format!(
@@ -518,8 +569,8 @@ impl Runner {
             o.identity = Some(id);
             o.identity_pem = Some(format!("{cert}\n{key}\n"));
         }
-        let ca = substitute(&s.ca_cert, vars);
-        let ca = ca.trim();
+        let ca = repair_pem(substitute(&s.ca_cert, vars).trim());
+        let ca = ca.as_str();
         if !ca.is_empty() {
             let mut roots = Vec::new();
             for block in ca.split("-----BEGIN CERTIFICATE-----").skip(1) {
@@ -1759,5 +1810,159 @@ mod tests {
         assert_eq!(status_text(413), "Request Entity Too Large");
         assert_eq!(status_text(418), "I'm a teapot");
         assert_eq!(status_text(299), "");
+    }
+    /// A CA, a client certificate it signed and the client's key, in PEM.
+    fn client_pki() -> (String, String, String) {
+        use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair};
+        let mut ca = CertificateParams::new(vec![]).unwrap();
+        ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        let ca = CertifiedIssuer::self_signed(ca, KeyPair::generate().unwrap()).unwrap();
+        let key = KeyPair::generate().unwrap();
+        let mut leaf = CertificateParams::new(vec![]).unwrap();
+        leaf.distinguished_name
+            .push(rcgen::DnType::CommonName, "requara-client");
+        let cert = leaf.signed_by(&key, &ca).unwrap();
+        (ca.pem(), cert.pem(), key.serialize_pem())
+    }
+
+    /// A PEM as a single-line field saves it: each line break becomes sep.
+    fn one_line(pem: &str, sep: &str) -> String {
+        pem.trim().replace('\n', sep)
+    }
+
+    #[test]
+    fn repair_pem_puts_back_line_breaks() {
+        let (ca, cert, key) = client_pki();
+        let chain = format!("{cert}{ca}");
+        for normal in [
+            &ca,
+            &cert,
+            &key,
+            &chain,
+            "not a pem",
+            "-----BEGIN X----- no end",
+            "",
+            "-----BEGIN A-----\nAAAA BBBB\n-----END A-----",
+        ] {
+            assert_eq!(repair_pem(normal), normal);
+        }
+        for sep in [" ", ""] {
+            for want in [&cert, &key, &chain] {
+                assert_eq!(repair_pem(&one_line(want, sep)), *want, "sep {sep:?}");
+            }
+        }
+    }
+
+    /// Issue #982: a key, chain and CA certificate kept in variables saved without their line
+    /// breaks send like the normal ones; what isn't a PEM gives the same errors as before.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn client_certificate_from_one_line_variables() {
+        use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+        let (client_ca, client_cert, client_key) = client_pki();
+        let server = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+        let server_pem = server.cert.pem();
+        #[allow(deprecated)]
+        let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+        let mut roots = rustls::RootCertStore::empty();
+        roots
+            .add(CertificateDer::from_pem_slice(client_ca.as_bytes()).unwrap())
+            .unwrap();
+        let verifier = rustls::server::WebPkiClientVerifier::builder_with_provider(
+            roots.into(),
+            provider.clone(),
+        )
+        .build()
+        .unwrap();
+        let cfg = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_client_cert_verifier(verifier)
+            .with_single_cert(
+                vec![server.cert.der().clone()],
+                PrivateKeyDer::from_pem_slice(server.signing_key.serialize_pem().as_bytes())
+                    .unwrap(),
+            )
+            .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(cfg));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            while let Ok((sock, _)) = listener.accept().await {
+                let acceptor = acceptor.clone();
+                tokio::spawn(async move {
+                    let Ok(mut s) = acceptor.accept(sock).await else {
+                        return;
+                    };
+                    let mut buf = vec![0u8; 4096];
+                    let _ = s.read(&mut buf).await;
+                    let _ = s
+                        .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello")
+                        .await;
+                    let _ = s.shutdown().await;
+                });
+            }
+        });
+        let unrelated = rcgen::generate_simple_self_signed(vec!["other".into()])
+            .unwrap()
+            .cert
+            .pem();
+        let runner = Runner {
+            allow_private_network: true,
+            ..Default::default()
+        };
+        let send = |vars: Vec<(&str, String)>, settings: Settings| {
+            let spec = Spec {
+                method: "GET".into(),
+                url: format!("https://localhost:{port}/"),
+                settings,
+                ..Default::default()
+            };
+            let vars: Vars = vars.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+            runner.send(spec, vars, vec![])
+        };
+        let settings = Settings {
+            client_cert: "{{cert}}".into(),
+            client_key: "{{key}}".into(),
+            ca_cert: "{{ca}}".into(),
+            ..Default::default()
+        };
+        for sep in ["\n", " ", ""] {
+            let res = send(
+                vec![
+                    ("cert", one_line(&format!("{client_cert}{client_ca}"), sep)),
+                    ("key", one_line(&client_key, sep)),
+                    ("ca", one_line(&format!("{unrelated}{server_pem}"), sep)),
+                ],
+                settings.clone(),
+            )
+            .await;
+            assert_eq!(
+                (res.error.as_str(), res.body.as_str()),
+                ("", "hello"),
+                "sep {sep:?}"
+            );
+        }
+        let res = send(
+            vec![
+                ("cert", client_cert.clone()),
+                ("key", "not a key".into()),
+                ("ca", server_pem.clone()),
+            ],
+            settings.clone(),
+        )
+        .await;
+        assert_eq!(
+            res.error,
+            "Client certificate: failed to find any PEM data in key input. Paste the PEM certificate and its unencrypted PEM key"
+        );
+        let res = send(
+            vec![],
+            Settings {
+                ca_cert: "not a certificate".into(),
+                ..Default::default()
+            },
+        )
+        .await;
+        assert_eq!(res.error, "CA certificate: no PEM certificate found in it");
     }
 }
