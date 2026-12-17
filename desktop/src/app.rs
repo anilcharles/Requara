@@ -3616,24 +3616,36 @@ impl RequaraApp {
                 }
             }
             Load::Loading => tree.push(note("Loading…", p.mute).into_any_element()),
-            Load::Failed(_) => tree.push(
+            // As the web sidebar (Layouts.tsx, #976): too narrow for the kit alert, so the title
+            // in the error colour, the server's reason in dim under it, and a small ghost Try
+            // again; 10 px padding, 12.5 px text (#1051).
+            Load::Failed(reason) => tree.push(
                 v_flex()
-                    .gap(px(6.))
-                    .px(px(10.))
-                    .py(px(6.))
+                    .id("tree-load-error")
+                    .debug_selector(|| "tree-load-error".to_string())
+                    .role(Role::Alert)
+                    .p(px(10.))
+                    .text_size(px(12.5))
                     .child(
                         div()
-                            .text_size(fs_sm())
-                            .text_color(p.dim)
-                            .child("Can't reach the server for collections."),
+                            .text_color(p.err)
+                            .child("Couldn't load your collections"),
                     )
+                    .child(div().mt(px(2.)).text_color(p.dim).child(reason.clone()))
                     .child(
-                        btn("tree-retry", Btn::Secondary, false, &p)
-                            .child("Retry")
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let view = this.view;
-                                this.load_page(view, cx);
-                            })),
+                        h_flex().mt(px(6.)).ml(px(-8.)).child(
+                            btn("tree-retry", Btn::Ghost, false, &p)
+                                .h(px(24.))
+                                .px(px(8.))
+                                .rounded(px(6.))
+                                .text_size(px(12.))
+                                .child("Try again")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.collections = Load::Loading;
+                                    this.reload_collections(cx);
+                                    cx.notify();
+                                })),
+                        ),
                     )
                     .into_any_element(),
             ),
@@ -7642,6 +7654,19 @@ mod tests {
         let other = app.update(&mut cx, |app, _| app.ws_focus.clone());
         cx.update(|window, cx| window.focus(&other, cx));
         assert_eq!(ring(&mut cx), (accent, true), "elsewhere");
+    }
+
+    /// #1051: collections that didn't load say so as the web sidebar does, with Try again.
+    #[gpui::test]
+    fn the_sidebar_says_when_collections_did_not_load(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        assert!(cx.debug_bounds("tree-load-error").is_none());
+        app.update(&mut cx, |app, cx| {
+            app.collections = Load::Failed("Can't reach the Requara server at 127.0.0.1:9.".into());
+            cx.notify();
+        });
+        frame(&mut cx);
+        assert!(cx.debug_bounds("tree-load-error").is_some());
     }
 
     #[gpui::test]
