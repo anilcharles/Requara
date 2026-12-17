@@ -168,7 +168,11 @@ impl Workspace {
         match fs::read(dir.join(FILE)) {
             Ok(bytes) => match serde_json::from_slice::<Workspace>(&bytes) {
                 Ok(ws) if ws.migration_failed.is_some() => Self::retry_migration(dir, ws),
-                Ok(ws) => ws,
+                Ok(mut ws) => {
+                    // Files saved before #1051 kept an import's examples on the request.
+                    ws.take_doc_examples();
+                    ws
+                }
                 Err(e) => {
                     eprintln!("requara: can't read {FILE}: {e}");
                     Self::keep_broken(dir)
@@ -534,7 +538,53 @@ impl Workspace {
                 doc,
             )?;
         }
+        // The file's saved responses become this computer's examples, in the file's order (#1051).
+        self.take_doc_examples();
         Ok(id)
+    }
+
+    /// Moves examples kept on a request (an import's `examples`, from the Postman items'
+    /// `response`) into the examples list, so they are listed, opened and exported as the
+    /// ones saved here.
+    fn take_doc_examples(&mut self) {
+        let mut found = vec![];
+        for list in self.lists_mut() {
+            for r in list.iter_mut() {
+                if let Some(serde_json::Value::Array(exs)) = r.extra.remove("examples") {
+                    found.extend(exs.into_iter().map(|ex| (r.id.clone(), ex)));
+                }
+            }
+        }
+        for (request_id, ex) in found {
+            let text = |v: &serde_json::Value, k: &str| {
+                v.get(k)
+                    .and_then(|x| x.as_str())
+                    .unwrap_or_default()
+                    .to_string()
+            };
+            let headers = ex
+                .get("headers")
+                .and_then(|h| h.as_array())
+                .map(|hs| {
+                    hs.iter()
+                        .map(|h| (text(h, "key"), text(h, "value")))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let name = text(&ex, "name");
+            self.examples.push(LocalExample {
+                id: new_id("lx"),
+                request_id,
+                name: if name.trim().is_empty() {
+                    "Example".into()
+                } else {
+                    name
+                },
+                status: ex.get("status").and_then(|x| x.as_i64()).unwrap_or(0),
+                headers,
+                body: text(&ex, "body"),
+            });
+        }
     }
 
     /// A local collection as Postman v2.1 JSON; `None` when there is no such collection.
@@ -1373,6 +1423,63 @@ mod tests {
             whole["item"][1].get("response").is_none(),
             "none without examples"
         );
+    }
+
+    /// #1051: a Postman file's saved responses become this computer's examples, in the
+    /// file's order, and a new export writes them back.
+    #[test]
+    fn a_postman_import_keeps_its_examples_and_exports_them_again() {
+        let file = serde_json::json!({
+            "info": {"name": "Orders", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+            "item": [{
+                "name": "List orders",
+                "request": {"method": "GET", "url": "https://api.example.test/orders"},
+                "response": [
+                    {"name": "Two orders", "code": 200,
+                     "header": [{"key": "Content-Type", "value": "application/json"}], "body": "[1,2]"},
+                    {"name": "Not found", "code": 404, "header": [], "body": ""}
+                ]
+            }]
+        })
+        .to_string();
+        let mut ws = Workspace::empty();
+        let c = ws
+            .import(crate::imports::parse_postman(&file).unwrap())
+            .unwrap();
+        let rid = ws.requests().next().unwrap().id.clone();
+        assert!(!ws.request(&rid).unwrap().extra.contains_key("examples"));
+        let list = ws.examples(&rid);
+        let names: Vec<_> = list.iter().map(|e| (e.name.as_str(), e.status)).collect();
+        assert_eq!(names, [("Two orders", 200), ("Not found", 404)]);
+        assert_eq!(list[0].headers[0].value, "application/json");
+        assert_eq!(list[0].body, "[1,2]");
+
+        let out: serde_json::Value =
+            serde_json::from_str(&ws.export_postman(&c).unwrap().unwrap()).unwrap();
+        let resp = out["item"][0]["response"].as_array().unwrap();
+        assert_eq!(resp.len(), 2);
+        assert_eq!(
+            (resp[0]["name"].as_str(), resp[1]["code"].as_i64()),
+            (Some("Two orders"), Some(404))
+        );
+    }
+
+    /// Files saved before #1051 kept an import's examples on the request: they move into the
+    /// examples list on load.
+    #[test]
+    fn examples_kept_on_an_old_import_move_into_the_list_on_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::empty();
+        let mut d = doc("r1", "One");
+        d.extra.insert(
+            "examples".into(),
+            serde_json::json!([{"name": "OK", "status": 200, "headers": [], "body": "hi"}]),
+        );
+        ws.put_request(d);
+        ws.save_to(dir.path()).unwrap();
+        let back = Workspace::load_from(dir.path());
+        assert_eq!(back.examples("r1")[0].body, "hi");
+        assert!(!back.request("r1").unwrap().extra.contains_key("examples"));
     }
 
     #[test]
