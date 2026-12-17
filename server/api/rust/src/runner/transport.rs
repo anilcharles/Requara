@@ -64,7 +64,15 @@ pub type ProxyFn = Arc<dyn Fn(&Url) -> Option<Url> + Send + Sync>;
 /// Builds the client for one send. Keep-alive is off, as in Go (every send
 /// measures a fresh connection).
 pub fn build_client(o: NetOpts) -> Result<reqwest::Client, BoxErr> {
+    // Go's transport has DisableKeepAlives, so an HTTP/1.1 request says Connection: close
+    // unless it has a Connection header of its own (hyper leaves it out of HTTP/2).
+    let mut close = reqwest::header::HeaderMap::new();
+    close.insert(
+        reqwest::header::CONNECTION,
+        reqwest::header::HeaderValue::from_static("close"),
+    );
     let mut b = reqwest::Client::builder()
+        .default_headers(close)
         .danger_accept_invalid_certs(!o.verify)
         .connect_timeout(CONNECT_TIMEOUT)
         .pool_max_idle_per_host(0)
