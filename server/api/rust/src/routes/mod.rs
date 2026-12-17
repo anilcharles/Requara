@@ -34,6 +34,7 @@ pub mod keys;
 pub mod login;
 pub mod mocks;
 pub mod monitors;
+pub mod oauth2;
 pub mod requests;
 pub mod runs;
 pub mod saml;
@@ -266,6 +267,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(runs::routes())
         .merge(history::routes())
         .merge(cookies::routes())
+        .merge(oauth2::routes())
         .layer(axum::middleware::from_fn_with_state(
             (state.clone(), me.clone()),
             crate::http::mcp::audit_layer,

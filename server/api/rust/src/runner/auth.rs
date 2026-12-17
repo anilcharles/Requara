@@ -52,6 +52,28 @@ pub struct OAuth2 {
     pub pkce: String,
 }
 
+impl OAuth2 {
+    /// The OAuth 2.0 part of a request's auth.
+    pub fn from_auth(a: &super::spec::Auth) -> Self {
+        OAuth2 {
+            grant_type: a.grant_type.clone(),
+            token: a.token.clone(),
+            refresh_token: a.refresh_token.clone(),
+            expires_at: a.expires_at,
+            token_url: a.token_url.clone(),
+            client_id: a.client_id.clone(),
+            client_secret: a.client_secret.clone(),
+            client_auth: a.client_auth.clone(),
+            scope: a.scope.clone(),
+            username: a.username.clone(),
+            password: a.password.clone(),
+            auth_url: a.auth_url.clone(),
+            audience: a.audience.clone(),
+            pkce: a.pkce.clone(),
+        }
+    }
+}
+
 /// What an OAuth 2.0 token endpoint answered (Go's TokenSet).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -310,10 +332,12 @@ pub async fn request_token(
     if a.client_auth != "body" && !secret.is_empty() {
         req = req.basic_auth(query_escape(&client_id), Some(query_escape(&secret)));
     }
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| format!("OAuth 2.0 token request failed: {e}"))?;
+    let resp = req.send().await.map_err(|e| {
+        format!(
+            "OAuth 2.0 token request failed: {}",
+            super::guard::friendly_err(&e, Duration::from_secs(20))
+        )
+    })?;
     let status = resp.status();
     // Go's resp.Status is the code and the server's own reason phrase.
     let reason = resp

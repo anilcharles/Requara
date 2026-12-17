@@ -518,6 +518,38 @@ impl Runner {
         out
     }
 
+    /// Go's Runner.ExchangeCode: trades the code from a request's Auth tab sign-in for tokens,
+    /// through the guard and proxy of Requara's own calls.
+    pub async fn exchange_code(
+        &self,
+        a: &super::spec::Auth,
+        vars: &auth::Vars,
+        code: &str,
+        code_verifier: &str,
+        redirect_uri: &str,
+    ) -> Result<auth::TokenSet, String> {
+        let client = self.own_client(true).await?;
+        // reqwest does not resolve an address written as the host, so the guard's resolver
+        // can't refuse it; Go's dialer does, before the token request goes out.
+        if !code.is_empty()
+            && let Ok(u) = Url::parse(&substitute(&a.token_url, vars))
+            && let Err(b) = client.check(&u).await
+        {
+            return Err(format!("OAuth 2.0 token request failed: {b}"));
+        }
+        let o = OAuth2::from_auth(a);
+        auth::exchange_code(
+            client.client(),
+            &o,
+            vars,
+            code,
+            code_verifier,
+            redirect_uri,
+            Utc::now().timestamp(),
+        )
+        .await
+    }
+
     /// For Requara's own calls (OAuth token, scripts' sub-requests): the operator's
     /// proxy, no client certificate.
     async fn own_client(&self, verify: bool) -> Result<Guarded, String> {
@@ -919,22 +951,7 @@ impl Runner {
                         return;
                     }
                 };
-                let o = OAuth2 {
-                    grant_type: a.grant_type.clone(),
-                    token: a.token.clone(),
-                    refresh_token: a.refresh_token.clone(),
-                    expires_at: a.expires_at,
-                    token_url: a.token_url.clone(),
-                    client_id: a.client_id.clone(),
-                    client_secret: a.client_secret.clone(),
-                    client_auth: a.client_auth.clone(),
-                    scope: a.scope.clone(),
-                    username: a.username.clone(),
-                    password: a.password.clone(),
-                    auth_url: a.auth_url.clone(),
-                    audience: a.audience.clone(),
-                    pkce: a.pkce.clone(),
-                };
+                let o = OAuth2::from_auth(a);
                 match auth::oauth2_token(client.client(), &o, vars, Utc::now().timestamp()).await {
                     Err(e) => {
                         res.error = e;
