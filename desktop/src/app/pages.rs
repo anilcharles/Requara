@@ -1670,15 +1670,14 @@ impl RequaraApp {
 
         // The column heads, as the web's table header (#912). Shown with the empty state too (#922).
         let head = || {
-            // The web's th row: 28px with its rule.
+            // The web's header row: 32 px with its rule (ui.css `.rq-table--md th`).
             h_flex()
-                // Measured against the web's table: 25 here (plus the rule) puts the first
-                // band where the web's is.
-                .h(px(25.))
+                .h(px(32.))
+                .flex_none()
                 .items_center()
                 .border_b_1()
                 .border_color(border)
-                .text_xs()
+                .text_size(fs_sm())
                 .text_color(muted)
                 .font_weight(FontWeight::MEDIUM)
                 .child(div().w(px(72.)).flex_none().px(px(12.)).child("Time"))
@@ -1695,7 +1694,7 @@ impl RequaraApp {
                 )
                 .child(
                     div()
-                        .w(px(125.))
+                        .w(px(120.))
                         .flex_none()
                         .px(px(12.))
                         .text_right()
@@ -1716,11 +1715,7 @@ impl RequaraApp {
                                 .items_center()
                                 .text_sm()
                                 .text_color(t.foreground)
-                                .child(if self.client.is_none() {
-                                    "Nothing sent yet. Requests you send show up here."
-                                } else {
-                                    "Nothing sent yet. Requests you send through your organization's server show up here."
-                                }),
+                                .child("Nothing sent yet. Requests you send show up here."),
                         )
                         .into_any_element()
                 } else {
@@ -1732,10 +1727,12 @@ impl RequaraApp {
                         let day = time::day_label(&h.created_at);
                         if day != last {
                             rows.push(
-                                // The web's band: a 31px cell, 12px side padding, 13px bold.
+                                // The web's band: 32 px with its rule, 12 px side padding, 13 px bold.
                                 h_flex()
-                                    .h(px(31.))
+                                    .h(px(32.))
                                     .flex_none()
+                                    .border_b_1()
+                                    .border_color(border)
                                     .px(px(12.))
                                     // The web's band fill: its --rq-raise (the desktop token of
                                     // that name is lighter in dark).
@@ -1746,7 +1743,6 @@ impl RequaraApp {
                                     })
                                     .text_size(fs())
                                     .font_weight(FontWeight::SEMIBOLD)
-                                    .when(rows.len() > 1, |d| d.border_t_1().border_color(border))
                                     .child(day.clone())
                                     .into_any_element(),
                             );
@@ -1769,14 +1765,15 @@ impl RequaraApp {
                             focus_ring_inset(
                                 h_flex()
                                     .id(SharedString::from(format!("h-{}", h.id)))
-                                    // The web's row is 32 px.
-                                    .min_h(px(32.))
+                                    // The web's row is 32 px with its rule, which is under the row.
+                                    .h(px(32.))
+                                    .flex_none()
                                     // The web's table at 1024 px, measured in Firefox: six cells,
                                     // no gaps, each 12 px padding on both sides inside its width
-                                    // (Time 72, Method 72, URL 239 of the 708 px table, Status 110,
-                                    // Duration 90, Environment 125).
+                                    // (Time 72, Method 72, URL 244 of the 708 px table, Status 110,
+                                    // Duration 90, Environment 120).
                                     .gap_0()
-                                    .border_t_1()
+                                    .border_b_1()
                                     .border_color(border)
                                     .when(open, |d| d.bg(t.muted))
                                     .hover(|d| d.bg(t.muted))
@@ -1785,8 +1782,9 @@ impl RequaraApp {
                                             .w(px(72.))
                                             .flex_none()
                                             .px(px(12.))
-                                            // The web's table cells measure 14px here (Time 33 px wide, where 13px gives 31).
-                                            .text_size(px(14.))
+                                            // The web's cell text: 13 px, tabular digits.
+                                            .text_size(fs())
+                                            .font_features(tabular_nums())
                                             .text_color(muted)
                                             .child(time::clock(&h.created_at, false)),
                                     )
@@ -1796,6 +1794,11 @@ impl RequaraApp {
                                             .w(px(72.))
                                             .flex_none()
                                             .px(px(12.))
+                                            // The web sets a row's small text on the 13 px text's
+                                            // baseline, which is lower than centred: 1 px for the
+                                            // method, 2 px for the URL and the status.
+                                            .relative()
+                                            .top(px(1.))
                                             .child(method_badge(&h.method, 0.)),
                                     )
                                     .child(
@@ -1807,17 +1810,33 @@ impl RequaraApp {
                                             // The web's code-sm: 12 / 16.
                                             .text_size(px(12.))
                                             .px(px(12.))
-                                            .child(h.url.clone()),
+                                            .relative()
+                                            .top(px(2.))
+                                            .child(cut_anywhere(&h.url)),
                                     )
-                                    .child(div().w(px(110.)).flex_none().px(px(12.)).child(
-                                        if h.status > 0 {
-                                            status_tag(h.status, "").into_any_element()
-                                        } else {
-                                            // The error text shows on hover, as the web's tooltip does.
-                                            h_flex()
+                                    .child(
+                                        div()
+                                            .w(px(110.))
+                                            .flex_none()
+                                            .px(px(12.))
+                                            .relative()
+                                            .top(px(2.))
+                                            .child(if h.status > 0 {
+                                                // The web's `.rq-status` in a table: 12 px, 600.
+                                                status_label(h.status, "", &pl)
+                                                    .text_size(fs_sm())
+                                                    .font_weight(FontWeight::SEMIBOLD)
+                                                    .when(h.status < 300, |d| {
+                                                        d.text_color(rgb(tok().ok_text))
+                                                    })
+                                                    .into_any_element()
+                                            } else {
+                                                // The error text shows on hover, as the web's tooltip does.
+                                                h_flex()
                                                 .id(SharedString::from(format!("h-err-{}", h.id)))
                                                 .gap(px(6.))
-                                                .text_sm()
+                                                .text_size(fs_sm())
+                                                .font_weight(FontWeight::SEMIBOLD)
                                                 .text_color(t.danger)
                                                 .child(
                                                     div()
@@ -1841,20 +1860,21 @@ impl RequaraApp {
                                                     }
                                                 })
                                                 .into_any_element()
-                                        },
-                                    ))
+                                            }),
+                                    )
                                     .child(
                                         div()
                                             .w(px(90.))
                                             .flex_none()
                                             .px(px(12.))
                                             .text_right()
-                                            .text_size(px(14.))
+                                            .text_size(fs())
+                                            .font_features(tabular_nums())
                                             .child(format!("{} ms", h.duration_ms)),
                                     )
                                     .child(
                                         div()
-                                            .w(px(125.))
+                                            .w(px(120.))
                                             .flex_none()
                                             .px(px(12.))
                                             .text_right()
@@ -1913,17 +1933,20 @@ impl RequaraApp {
                 // web's wrapping Space does at 960 px (#912).
                 h_flex()
                     .flex_wrap()
-                    .gap_2()
+                    .gap(px(12.))
                     .child(
                         div()
                             .flex_1()
                             .min_w(px(200.))
                             .max_w(px(320.))
-                            .child(Input::new(&p.history_search).prefix(icon(
-                                IconName::Search,
-                                14.,
-                                pl.mute,
-                            ))),
+                            .child(
+                                Input::new(&p.history_search)
+                                    .h(px(28.))
+                                    // The web's text field edge and fill (--rq-control-line, --rq-raise).
+                                    .border_color(pl.control_line)
+                                    .bg(pl.raise)
+                                    .prefix(icon(IconName::Search, 14., pl.mute)),
+                            ),
                     )
                     .child(method_select)
                     .child(status_select)
@@ -2286,12 +2309,13 @@ impl RequaraApp {
         let trigger = h_flex()
             .id(id)
             .w(px(width))
-            .h(px(32.))
-            .px(px(11.))
+            .h(px(28.))
+            .px(px(10.))
             .gap(px(8.))
-            .rounded(px(8.))
+            .rounded(px(7.))
             .border_1()
-            .border_color(pal.line2)
+            .border_color(pal.control_line)
+            .bg(pal.raise)
             .text_sm()
             .text_color(pal.text)
             .hover(|d| d.bg(pal.hover))
@@ -2309,7 +2333,7 @@ impl RequaraApp {
                 // Deferred, so the menu paints over the table below the row.
                 d.child(deferred(
                     menu(&pal)
-                        .top(px(36.))
+                        .top(px(32.))
                         .left_0()
                         .min_w(px(width))
                         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
@@ -3895,9 +3919,25 @@ fn error_alert(text: String, p: &Pal) -> Div {
         .child(div().flex_1().min_w_0().child(text))
 }
 
+/// A URL for a one-line cell. GPUI drops the punctuation before its "…", so a URL cut at an "&"
+/// loses a character the web shows. A zero-width space after the punctuation keeps it. Runs such
+/// as "://" stay whole, for the font's ligatures. For display only, never for a copied URL.
+fn cut_anywhere(url: &str) -> String {
+    let mut out = String::with_capacity(url.len() + 16);
+    let mut chars = url.chars().peekable();
+    while let Some(c) = chars.next() {
+        out.push(c);
+        if c.is_ascii_punctuation() && chars.peek().is_some_and(|n| !n.is_ascii_punctuation()) {
+            out.push('\u{200B}');
+        }
+    }
+    out
+}
+
 /// Title and subtitle on the left; add the page's buttons with `.child()`.
 fn page_header(title: &str, subtitle: &str, muted: Hsla) -> Div {
-    h_flex().items_end().gap_3().child(
+    // With the page's 16 px gap this is the web header's 20 px bottom margin.
+    h_flex().items_end().gap_3().mb(px(4.)).child(
         v_flex()
             .flex_1()
             .min_w_0()
@@ -3913,6 +3953,8 @@ fn page_header(title: &str, subtitle: &str, muted: Hsla) -> Div {
             .child(
                 div()
                     .text_sm()
+                    // The web's body line height (13 px × 1.45).
+                    .line_height(px(18.85))
                     .text_color(muted)
                     .child(subtitle.to_string()),
             ),
@@ -4066,6 +4108,16 @@ mod tests {
             focused("b", &mut cx),
             "closing falls back to the first row on screen"
         );
+    }
+
+    #[test]
+    fn a_cut_url_keeps_its_last_punctuation() {
+        assert_eq!(
+            super::cut_anywhere("https://a.b/c?x=1&y"),
+            "https://\u{200B}a.\u{200B}b/\u{200B}c?\u{200B}x=\u{200B}1&\u{200B}y"
+        );
+        assert_eq!(super::cut_anywhere("/"), "/");
+        assert_eq!(super::cut_anywhere(""), "");
     }
 
     #[gpui::test]
