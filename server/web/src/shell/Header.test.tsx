@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-import { selectedWorkspace } from "../api";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { selectedWorkspace, selectWorkspace } from "../api";
 import { callsTo, json, stubFetch } from "../test/helpers";
 import Header, { CreateWorkspaceModal, initials, SidebarUser, WorkspaceSwitcher } from "./Header";
 import { PrefsProvider } from "./session";
@@ -16,6 +16,9 @@ const routes = (over: Parameters<typeof stubFetch>[0] = {}) =>
     "GET /api/search": json([]),
     ...over,
   });
+// The chosen workspace is kept in memory for the tab, so start every test from the same one.
+beforeEach(() => selectWorkspace("ws1"));
+
 const choose = async (trigger: HTMLElement, item: RegExp) => {
   fireEvent.keyDown(trigger, { key: "Enter" });
   fireEvent.click(await screen.findByRole("menuitem", { name: item }));
