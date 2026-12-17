@@ -406,9 +406,11 @@ pub fn apply_brand(cx: &mut App) {
         c.danger = p.err;
         c.danger_hover = p.err.opacity(0.85);
         c.danger_active = p.err;
-        c.button_danger = p.err;
-        c.button_danger_hover = p.err.opacity(0.85);
-        c.button_danger_active = p.err;
+        // White on the fill reaches 6.47:1 in both themes; on the dark `err` it was 2.77:1.
+        let danger: Hsla = rgb(tok().danger_fill).into();
+        c.button_danger = danger;
+        c.button_danger_hover = danger.opacity(0.85);
+        c.button_danger_active = danger;
         c.danger_foreground = p.on_accent;
         c.button_danger_foreground = p.on_accent;
         c.success = p.ok;

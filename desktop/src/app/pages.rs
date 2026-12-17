@@ -197,6 +197,9 @@ pub(super) struct MockForm {
     name: Entity<InputState>,
     latency: Entity<InputState>,
     error_rate: Entity<InputState>,
+    /// The info icons of Added latency and Error injection: tab stops whose tip shows on focus,
+    /// as the web's `.rq-tip` (#974).
+    tips: [FocusHandle; 2],
     /// Held so the Enter subscriptions live as long as the form.
     #[allow(dead_code)]
     subs: Vec<Subscription>,
@@ -509,9 +512,12 @@ impl RequaraApp {
         let (subtitle, counts) = match apis {
             Load::Ready(l) => (
                 format!(
-                    "{} APIs and {} endpoints{}",
-                    l.counts.get("all").copied().unwrap_or(l.items.len() as i64),
-                    l.items.iter().map(|a| a.endpoints).sum::<i64>(),
+                    "{} and {}{}",
+                    count(
+                        l.counts.get("all").copied().unwrap_or(l.items.len() as i64),
+                        "API"
+                    ),
+                    count(l.items.iter().map(|a| a.endpoints).sum(), "endpoint"),
                     if p.api_filter != "all" { " shown" } else { "" }
                 ),
                 l.counts.clone(),
@@ -673,7 +679,7 @@ impl RequaraApp {
                             // The values of the columns that are hidden, for the name's tooltip (as the web's).
                             let mut extra: Vec<String> = Vec::new();
                             if !shown("endpoints") {
-                                extra.push(format!("{} endpoints", a.endpoints));
+                                extra.push(count(a.endpoints, "endpoint"));
                             }
                             if !shown("requests") && a.calls_24h > 0 {
                                 extra.push(format!(
@@ -1266,8 +1272,9 @@ impl RequaraApp {
                         // The list reloads when it's opened next.
                         this.pages.apis = Load::Idle;
                         this.set_toast(format!(
-                            "Imported {} with {} endpoints",
-                            done.name, done.operations
+                            "Imported {} with {}",
+                            done.name,
+                            count(done.operations, "endpoint")
                         ));
                         this.open_view(View::Design, cx);
                         this.open_design(done.id, None, cx);
@@ -2056,6 +2063,39 @@ impl RequaraApp {
             }))
             .children(detail)
             .into_any_element()
+    }
+
+    /// Screenshot mode only (REQUARA_SHOT_DIALOG=mock-…, with REQUARA_SHOT_VIEW=mocks and
+    /// REQUARA_SHOT_SIGNED_IN): one sample mock server card, and "mock-new", "mock-settings"
+    /// or "mock-delete" opens that dialog; "mock-cards" leaves the page as it is.
+    #[cfg(feature = "screenshot")]
+    pub(super) fn shot_mock(&mut self, d: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let mock: Result<api::Mock, _> = serde_json::from_str(
+            r#"{"id":"m1","name":"Petstore mock","apiName":"Petstore","apiVersion":"1.0.0",
+                "url":"https://mock.requara.dev/m1","enabled":true,"latencyMs":120,
+                "errorRate":5,"callsToday":42}"#,
+        );
+        if let Ok(mock) = mock {
+            self.pages.mocks = Load::Ready(vec![mock]);
+        }
+        match d {
+            "mock-new" => {
+                self.open_new_mock(window, cx);
+                let api = serde_json::from_value::<api::ApiItem>(serde_json::json!({
+                    "id": "a1", "name": "Petstore", "status": "", "version": "1.0.0",
+                }));
+                if let Ok(api) = api {
+                    self.pages.mock_apis = Load::Ready(api::ApiList {
+                        items: vec![api],
+                        counts: Default::default(),
+                    });
+                }
+            }
+            "mock-settings" => self.open_mock_settings("m1".into(), window, cx),
+            "mock-delete" => self.open_delete_mock("m1".into(), cx),
+            _ => {}
+        }
+        cx.notify();
     }
 
     /// Screenshot mode only. REQUARA_SHOT_HISTORY=1 fills History with sample
@@ -3120,6 +3160,10 @@ impl RequaraApp {
             name,
             latency,
             error_rate,
+            tips: [
+                cx.focus_handle().tab_stop(true),
+                cx.focus_handle().tab_stop(true),
+            ],
             subs,
         }
     }
@@ -3283,65 +3327,134 @@ impl RequaraApp {
         }
     }
 
-    /// The New mock server and Mock server settings dialog.
-    pub(super) fn render_mock_form(&self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+    /// The New mock server and Mock server settings dialog, laid out as the web's.
+    pub(super) fn render_mock_form(
+        &self,
+        p: &Pal,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(form) = self.pages.mock_form.as_ref() else {
-            return dialog(400., p)
+            return mock_dialog(p)
                 .child("This mock server is gone.")
                 .into_any_element();
         };
         let creating = form.editing.is_none();
         let saving = self.pages.mock_saving;
-        let label = |text: &str| {
-            div()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(text.to_string())
-        };
-        let mut body = dialog(480., p).child(
-            dialog_title(
-                if creating {
-                    "New mock server"
-                } else {
-                    "Mock server settings"
-                },
-                p,
+        // A number field: its unit inside, and what it does in the info icon's tooltip. The
+        // icon is a tab stop named "About …" whose tip also shows while it has the focus, so
+        // the keyboard reaches it as on the web.
+        let number = |id: &'static str,
+                      label: &'static str,
+                      tip: &'static str,
+                      unit: &'static str,
+                      input: &Entity<InputState>,
+                      handle: &FocusHandle| {
+            let focused = handle.is_focused(window);
+            let info = focus_ring(
+                div()
+                    .id(id)
+                    .relative()
+                    .rounded(px(3.))
+                    .role(Role::Button)
+                    .aria_label(format!("About {label}"))
+                    .child(icon(IconName::Info, 12., p.mute))
+                    .when(!focused, |d| {
+                        d.tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip).build(window, cx)
+                        })
+                    }),
+                handle,
+                p.popover,
             )
-            .child(self.close_button(p, cx)),
-        );
+            .when(focused, |d| {
+                d.child(deferred(
+                    div()
+                        .absolute()
+                        // Above the icon, as the web's tip (side="top", #974), so the field
+                        // under it stays visible.
+                        .bottom(px(18.))
+                        .left(px(-8.))
+                        .debug_selector(move || format!("{id}-tip"))
+                        .whitespace_nowrap()
+                        .py(px(2.))
+                        .px(px(8.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(p.line2)
+                        .bg(p.popover)
+                        .shadow_md()
+                        .text_sm()
+                        .text_color(p.text)
+                        .child(tip),
+                ))
+            });
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap(px(6.))
+                .child(
+                    h_flex()
+                        .gap(px(6.))
+                        .child(field_label(label, p).line_height(px(18.)))
+                        .child(info),
+                )
+                .child(
+                    Input::new(input)
+                        .h(px(28.))
+                        .border_color(p.control_line)
+                        .bg(p.raise)
+                        .suffix(div().text_size(fs_sm()).text_color(p.mute).child(unit)),
+                )
+        };
+        let mut body = mock_dialog(p).gap(px(16.)).child(self.mock_dialog_title(
+            if creating {
+                "New mock server".to_string()
+            } else {
+                "Mock server settings".to_string()
+            },
+            p,
+            cx,
+        ));
         if creating {
             body = body.child(
                 v_flex()
-                    .gap_1p5()
-                    .child(label("API"))
+                    .gap(px(6.))
+                    .child(field_label("API", p).line_height(px(18.)))
                     .child(self.mock_api_picker(form, p, cx)),
             );
         }
         body = body
-            .child(v_flex().gap_1p5().child(label("Name")).child(Input::new(&form.name)))
             .child(
-                h_flex()
-                    .gap_4()
+                v_flex()
+                    .gap(px(6.))
+                    .child(field_label("Name", p).line_height(px(18.)))
                     .child(
-                        v_flex()
-                            .flex_1()
-                            .gap_1p5()
-                            .child(label("Added latency (ms)"))
-                            .child(Input::new(&form.latency)),
-                    )
-                    .child(
-                        v_flex()
-                            .flex_1()
-                            .gap_1p5()
-                            .child(label("Error injection (%)"))
-                            .child(Input::new(&form.error_rate)),
+                        Input::new(&form.name)
+                            .h(px(28.))
+                            .border_color(p.control_line)
+                            .bg(p.raise),
                     ),
             )
             .child(
-                div()
-                    .text_xs()
-                    .text_color(p.mute)
-                    .child("Latency is the delay added before each mock response. Error injection is the share of calls that get a 500."),
+                h_flex()
+                    .gap(px(16.))
+                    .child(number(
+                        "mock-latency-info",
+                        "Added latency",
+                        "Delay added before each mock response",
+                        "ms",
+                        &form.latency,
+                        &form.tips[0],
+                    ))
+                    .child(number(
+                        "mock-error-info",
+                        "Error injection",
+                        "Share of calls that get a 500",
+                        "%",
+                        &form.error_rate,
+                        &form.tips[1],
+                    )),
             );
         if let Some(e) = self.pages.mock_error.clone() {
             body = body.child(div().text_sm().text_color(rgb(tok().err)).child(e));
@@ -3349,22 +3462,35 @@ impl RequaraApp {
         body.child(
             h_flex()
                 .justify_end()
-                .gap_2()
+                .gap(px(8.))
+                // The web's last field has a 16 px bottom margin, and the buttons 20 px above;
+                // measured against the web, 18 here puts them on the same line.
+                .mt(px(18.))
                 .child(
                     Button::new("mock-cancel")
                         .outline()
+                        .h(px(28.))
                         .label("Cancel")
                         .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
                 )
                 .child(
                     Button::new("mock-save")
                         .primary()
+                        .h(px(28.))
                         .label(if creating { "Create" } else { "Save" })
                         .disabled(saving)
                         .on_click(cx.listener(|this, _, _, cx| this.save_mock_form(cx))),
                 ),
         )
         .into_any_element()
+    }
+
+    /// The title row of a mock server dialog: 20 px, with the web's 22 px close button.
+    fn mock_dialog_title(&self, title: String, p: &Pal, cx: &mut Context<Self>) -> Div {
+        dialog_title(title, p)
+            .flex_none()
+            .h(px(20.))
+            .child(self.close_button(p, cx).size(px(22.)))
     }
 
     /// The API a new mock server is for: a field that opens the list of APIs.
@@ -3377,12 +3503,13 @@ impl RequaraApp {
         let mut picker = v_flex().child(
             h_flex()
                 .id("mock-api")
-                .h(px(32.))
-                .px(px(11.))
+                .h(px(28.))
+                .px(px(10.))
                 .gap(px(8.))
-                .rounded(px(8.))
+                .rounded(px(7.))
                 .border_1()
-                .border_color(p.line2)
+                .border_color(p.control_line)
+                .bg(p.raise)
                 .text_sm()
                 .text_color(if form.api.is_some() { p.text } else { p.mute })
                 .child(div().flex_1().min_w_0().truncate().child(shown))
@@ -3467,9 +3594,10 @@ impl RequaraApp {
             .unwrap_or_else(|| "this mock server".into());
         let id = id.to_string();
         let saving = self.pages.mock_saving;
-        let mut body = dialog(440., p)
-            .child(dialog_title(format!("Delete {name}?"), p).child(self.close_button(p, cx)))
-            .child(div().text_sm().text_color(p.mute).child(
+        let mut body = mock_dialog(p)
+            .gap(px(14.))
+            .child(self.mock_dialog_title(format!("Delete {name}?"), p, cx))
+            .child(div().text_sm().line_height(px(18.85)).text_color(p.mute).child(
                 "Its URL stops working and its call history is deleted too. This can't be undone.",
             ));
         if let Some(e) = self.pages.mock_error.clone() {
@@ -3478,16 +3606,19 @@ impl RequaraApp {
         body.child(
             h_flex()
                 .justify_end()
-                .gap_2()
+                .gap(px(8.))
+                .mt(px(4.))
                 .child(
                     Button::new("mock-delete-cancel")
                         .outline()
+                        .h(px(28.))
                         .label("Cancel")
                         .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
                 )
                 .child(
                     Button::new("mock-delete-ok")
                         .danger()
+                        .h(px(28.))
                         .label("Delete")
                         .disabled(saving)
                         .on_click(
@@ -3620,13 +3751,9 @@ impl RequaraApp {
                                         16.,
                                         &pl,
                                     )
+                                    .debug_selector(|| "mock-settings".to_string())
                                     .when(!dialog_open, |b| {
-                                        b.tooltip(|window, cx| {
-                                            gpui_kit::component::tooltip::Tooltip::new(
-                                                "Mock server settings",
-                                            )
-                                            .build(window, cx)
-                                        })
+                                        b.tooltip(card_tip("Mock server settings"))
                                     })
                                     .on_click(cx.listener(
                                         move |this, _, window, cx| {
@@ -3642,13 +3769,9 @@ impl RequaraApp {
                                         16.,
                                         &pl,
                                     )
+                                    .debug_selector(|| "mock-delete".to_string())
                                     .when(!dialog_open, |b| {
-                                        b.tooltip(|window, cx| {
-                                            gpui_kit::component::tooltip::Tooltip::new(
-                                                "Delete mock server",
-                                            )
-                                            .build(window, cx)
-                                        })
+                                        b.tooltip(card_tip("Delete mock server"))
                                     })
                                     .on_click(cx.listener(
                                         move |this, _, _, cx| {
@@ -3919,6 +4042,11 @@ fn error_alert(text: String, p: &Pal) -> Div {
         .child(div().flex_1().min_w_0().child(text))
 }
 
+/// A count and its noun, as the web's `pluralize`: "1 API", "2 APIs", "0 APIs".
+fn count(n: i64, one: &str) -> String {
+    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
+}
+
 /// A URL for a one-line cell. GPUI drops the punctuation before its "…", so a URL cut at an "&"
 /// loses a character the web shows. A zero-width space after the punctuation keeps it. Runs such
 /// as "://" stay whole, for the font's ligatures. For display only, never for a copied URL.
@@ -3932,6 +4060,23 @@ fn cut_anywhere(url: &str) -> String {
         }
     }
     out
+}
+
+/// The box of the mock server dialogs: the web's 520 px, padded 18 / 20.
+fn mock_dialog(p: &Pal) -> Div {
+    dialog(520., p).px(px(20.)).py(px(18.))
+}
+
+/// A mock card icon's tooltip. The selector lets the tests see whether it is drawn.
+fn card_tip(text: &'static str) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    move |window, cx| {
+        gpui_kit::component::tooltip::Tooltip::element(move |_, _| {
+            div()
+                .debug_selector(|| "card-tooltip".to_string())
+                .child(text)
+        })
+        .build(window, cx)
+    }
 }
 
 /// Title and subtitle on the left; add the page's buttons with `.child()`.
@@ -4111,6 +4256,20 @@ mod tests {
     }
 
     #[test]
+    fn counts_agree_with_their_noun() {
+        let line = |n| {
+            format!(
+                "{} and {}",
+                super::count(n, "API"),
+                super::count(n, "endpoint")
+            )
+        };
+        assert_eq!(line(0), "0 APIs and 0 endpoints");
+        assert_eq!(line(1), "1 API and 1 endpoint");
+        assert_eq!(line(2), "2 APIs and 2 endpoints");
+    }
+
+    #[test]
     fn a_cut_url_keeps_its_last_punctuation() {
         assert_eq!(
             super::cut_anywhere("https://a.b/c?x=1&y"),
@@ -4118,6 +4277,112 @@ mod tests {
         );
         assert_eq!(super::cut_anywhere("/"), "/");
         assert_eq!(super::cut_anywhere(""), "");
+    }
+
+    /// The help behind the info icons reaches the keyboard: each icon is a tab stop and its tip
+    /// shows while it has the focus, as the web's `.rq-tip` (#967, #974).
+    #[gpui::test]
+    fn a_mock_dialog_info_tip_shows_on_focus(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        let mock: crate::api::Mock = serde_json::from_str(
+            r#"{"id":"m1","name":"Pets","apiName":"Pets API","url":"http://127.0.0.1:1/pets","enabled":true}"#,
+        )
+        .unwrap();
+        app.update(&mut cx, |app, cx| {
+            app.client = crate::api::Client::new("http://127.0.0.1:9", Some("test".into())).ok();
+            app.view = View::Mocks;
+            app.pages.mocks = Load::Ready(vec![mock]);
+            cx.notify();
+        });
+        frame(&mut cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.open_mock_settings("m1".into(), window, cx)
+            })
+        });
+        frame(&mut cx);
+        assert!(cx.debug_bounds("mock-latency-info-tip").is_none());
+        for (i, tip) in ["mock-latency-info-tip", "mock-error-info-tip"]
+            .into_iter()
+            .enumerate()
+        {
+            let handle = app.read_with(&cx, |app, _| {
+                app.pages.mock_form.as_ref().unwrap().tips[i].clone()
+            });
+            assert!(handle.tab_stop, "{tip}: the icon is a tab stop");
+            cx.update(|window, cx| window.focus(&handle, cx));
+            frame(&mut cx);
+            assert!(cx.debug_bounds(tip).is_some(), "{tip}: shown on focus");
+        }
+        assert!(
+            cx.debug_bounds("mock-latency-info-tip").is_none(),
+            "a tip goes when its icon loses the focus"
+        );
+    }
+
+    /// GPUI keeps drawing a tooltip over a dialog that opens while the pointer rests on the icon
+    /// (it checks the icon's bounds, not what covers it), so an open dialog takes the card
+    /// tooltips away (#924, #967). Checked with a click, and with a dialog opened by other means.
+    #[gpui::test]
+    fn a_mock_card_tooltip_does_not_stay_over_the_dialog_it_opens(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        let mock: crate::api::Mock = serde_json::from_str(
+            r#"{"id":"m1","name":"Pets","apiName":"Pets API","url":"http://127.0.0.1:1/pets","enabled":true}"#,
+        )
+        .unwrap();
+        app.update(&mut cx, |app, cx| {
+            // Signed in, the cards are the server's (nothing answers at this address).
+            app.client = crate::api::Client::new("http://127.0.0.1:9", Some("test".into())).ok();
+            app.view = View::Mocks;
+            app.pages.mocks = Load::Ready(vec![mock]);
+            cx.notify();
+        });
+        frame(&mut cx);
+        let wait = |cx: &mut VisualTestContext| {
+            cx.executor()
+                .advance_clock(std::time::Duration::from_millis(800));
+            frame(cx);
+        };
+        for (button, dialog) in [
+            ("mock-settings", Dialog::MockSettings("m1".into())),
+            ("mock-delete", Dialog::DeleteMock("m1".into())),
+        ] {
+            let at = cx.debug_bounds(button).expect("the icon is drawn").center();
+            let none = gpui::Modifiers::default();
+            cx.simulate_mouse_move(at, None, none);
+            wait(&mut cx);
+            assert!(
+                cx.debug_bounds("card-tooltip").is_some(),
+                "{button}: hovering shows the tooltip"
+            );
+            cx.simulate_mouse_down(at, gpui::MouseButton::Left, none);
+            frame(&mut cx);
+            let near = at + gpui::point(gpui::px(1.), gpui::px(0.));
+            cx.simulate_mouse_move(near, gpui::MouseButton::Left, none);
+            cx.simulate_mouse_up(near, gpui::MouseButton::Left, none);
+            frame(&mut cx);
+            assert!(app.read_with(&cx, |app, _| app.dialog == Some(dialog.clone())));
+            wait(&mut cx);
+            assert!(
+                cx.debug_bounds("card-tooltip").is_none(),
+                "{button}: no tooltip over the dialog"
+            );
+            app.update(&mut cx, |app, cx| app.close_dialog(cx));
+            frame(&mut cx);
+
+            // Opened without a press, which would have cleared the tooltip by itself.
+            cx.simulate_mouse_move(at, None, none);
+            wait(&mut cx);
+            assert!(cx.debug_bounds("card-tooltip").is_some());
+            app.update(&mut cx, |app, cx| app.open_delete_mock("m1".into(), cx));
+            frame(&mut cx);
+            assert!(
+                cx.debug_bounds("card-tooltip").is_none(),
+                "{button}: an open dialog takes the tooltip away"
+            );
+            app.update(&mut cx, |app, cx| app.close_dialog(cx));
+            frame(&mut cx);
+        }
     }
 
     #[gpui::test]

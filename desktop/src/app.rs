@@ -6346,6 +6346,7 @@ impl Render for RequaraApp {
                     self.submit_new_api(cx);
                 }
                 "import-api" => self.open_import_api(window, cx),
+                d if d.starts_with("mock-") => self.shot_mock(d, window, cx),
                 "import-api-url" => {
                     self.open_import_api(window, cx);
                     self.shot_import_url(window, cx);

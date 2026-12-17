@@ -54,6 +54,7 @@ gpui_kit::assets::icon_assets!(
         Ellipsis,
         ExternalLink,
         Funnel,
+        Info,
         // The local workspace ("This computer"), loaded by path: not in `IconName`.
         Laptop,
         Layers,
@@ -399,6 +400,11 @@ fn main() {
                 cx.background_executor()
                     .timer(std::time::Duration::from_secs(wait))
                     .await;
+                if let Ok(steps) = std::env::var("REQUARA_SHOT_MOUSE") {
+                    for step in steps.split(';') {
+                        shot_mouse_step(step, handle, cx).await;
+                    }
+                }
                 // Draw first: the picture is of the last frame drawn, and macOS
                 // stops asking for frames when the window can't be seen (the
                 // display is asleep or locked), which would give a stale one.
@@ -420,6 +426,83 @@ fn main() {
             .detach();
         }
     });
+}
+
+/// One step of REQUARA_SHOT_MOUSE, the pointer in a screenshot run: "move:x,y", "down:x,y",
+/// "up:x,y", "click:x,y" (window pixels), "key:tab" (a keystroke) or "wait:ms", separated by ";". It sends the app the
+/// events a real mouse would, so hover states, tooltips and what a click opens can be in the
+/// picture.
+#[cfg(feature = "screenshot")]
+async fn shot_mouse_step(step: &str, handle: AnyWindowHandle, cx: &mut AsyncApp) {
+    let (kind, value) = step.trim().split_once(':').unwrap_or((step, ""));
+    if kind == "key" {
+        // A keystroke such as "tab", to show what the keyboard focus looks like.
+        // `Keystroke::parse` takes a static string, so the keys are named here.
+        let key = match value {
+            "tab" => Keystroke::parse("tab").ok(),
+            "shift-tab" => Keystroke::parse("shift-tab").ok(),
+            "enter" => Keystroke::parse("enter").ok(),
+            "escape" => Keystroke::parse("escape").ok(),
+            _ => None,
+        };
+        if key.is_none() {
+            eprintln!("REQUARA_SHOT_MOUSE: no key \"{value}\" (tab, shift-tab, enter, escape)");
+        }
+        let sent = cx.update_window(handle, move |_, window, cx| {
+            window.draw(cx).clear(cx);
+            if let Some(k) = key {
+                window.dispatch_keystroke(k, cx);
+            }
+        });
+        if let Err(e) = sent {
+            eprintln!("the window is gone: {e:#}");
+        }
+        return;
+    }
+    if kind == "wait" {
+        let ms = value.parse().unwrap_or(0);
+        cx.background_executor()
+            .timer(std::time::Duration::from_millis(ms))
+            .await;
+        return;
+    }
+    let at = value
+        .split_once(',')
+        .and_then(|(x, y)| Some(point(px(x.parse().ok()?), px(y.parse().ok()?))));
+    let (Some(position), "move" | "down" | "up" | "click") = (at, kind) else {
+        eprintln!("REQUARA_SHOT_MOUSE: can't read the step \"{step}\"");
+        return;
+    };
+    let moved = PlatformInput::MouseMove(MouseMoveEvent {
+        position,
+        ..Default::default()
+    });
+    let down = PlatformInput::MouseDown(MouseDownEvent {
+        position,
+        click_count: 1,
+        ..Default::default()
+    });
+    let up = PlatformInput::MouseUp(MouseUpEvent {
+        position,
+        click_count: 1,
+        ..Default::default()
+    });
+    let events = match kind {
+        "move" => vec![moved],
+        "down" => vec![down],
+        "up" => vec![up],
+        _ => vec![moved, down, up],
+    };
+    for event in events {
+        // Each event meets a fresh frame, as it does when the window is on screen.
+        let sent = cx.update_window(handle, |_, window, cx| {
+            window.draw(cx).clear(cx);
+            window.dispatch_event(event, cx);
+        });
+        if let Err(e) = sent {
+            eprintln!("the window is gone: {e:#}");
+        }
+    }
 }
 
 /// Screenshot run of the "already open" message (REQUARA_SHOT_DIALOG=already-open).
