@@ -26,7 +26,7 @@ test("under a narrow Select the list keeps the menu's own width", async ({ page 
 
 test("a menu that is not a Select keeps its own width", async ({ page }) => {
   await openApp(page);
-  const trigger = page.getByRole("button", { name: "Workspace", exact: true });
+  const trigger = page.getByRole("button", { name: /^Workspace: / });
   await trigger.click();
   const menu = openMenu(page);
   await expect(menu).toBeVisible();

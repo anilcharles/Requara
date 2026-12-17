@@ -26,7 +26,7 @@ test("variables resolve from the active environment and follow a switch", async 
 
   // The choice is kept.
   await page.reload();
-  await expect(page.getByRole("button", { name: "Environment", exact: true })).toContainText(production);
+  await expect(page.getByRole("button", { name: /^Environment: / })).toContainText(production);
 });
 
 test("an environment from another workspace says not found instead of spinning (#413)", async ({ page }) => {

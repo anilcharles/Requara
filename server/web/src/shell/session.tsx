@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App as AntApp } from "../ui/kit";
+import { App as AntApp, message } from "../ui/kit";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { get, patch, personalActive, retryServer, serverOffline, type Environment, type Me, type Prefs } from "../api";
 import { warmCore } from "../personal/core";
@@ -75,10 +75,18 @@ export function PrefsProvider({ children }: { children: ReactNode }) {
   const save = useMutation({
     mutationFn: (p: Partial<Prefs>) => patch<Prefs>("/api/me/preferences", p),
     onMutate: (p) => {
+      const before = { me: qc.getQueryData(["me"]), environments: qc.getQueryData(["environments"]) };
       qc.setQueryData<Me>(["me"], (m) => (m ? { ...m, prefs: { ...m.prefs, ...p } } : m));
       if (p.activeEnvironmentId) {
         qc.setQueryData<{ items: Environment[]; activeId: string }>(["environments"], (d) => (d ? { ...d, activeId: p.activeEnvironmentId! } : d));
       }
+      return before;
+    },
+    // Not saved: show what the server still has, so requests aren't sent with another environment than the one shown.
+    onError: (e: Error, _p, before) => {
+      qc.setQueryData(["me"], before?.me);
+      qc.setQueryData(["environments"], before?.environments);
+      message.error(`Couldn't save: ${e.message}`);
     },
     onSuccess: (saved) => qc.setQueryData<Me>(["me"], (m) => (m ? { ...m, prefs: saved } : m)),
   });

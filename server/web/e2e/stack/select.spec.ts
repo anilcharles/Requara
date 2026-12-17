@@ -8,7 +8,7 @@ test("the Copy to team workspace picker's list is as wide as the field", async (
   // Two team workspaces of its own to copy to, so one of them is not the one already chosen.
   const workspaces = [await newWorkspace(page, "Select"), await newWorkspace(page, "Select")];
   // The copy is offered from My workspace. Choosing it is kept in this browser, not on the server.
-  await page.getByRole("button", { name: "Workspace", exact: true }).click();
+  await page.getByRole("button", { name: /^Workspace: / }).click();
   await page.getByRole("menuitem", { name: /^My workspace/ }).click();
   await page.getByRole("button", { name: "Copy to team workspace" }).click();
 

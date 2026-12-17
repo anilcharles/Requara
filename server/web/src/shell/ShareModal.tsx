@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Avatar, Button, Input, Modal, Select, Space, Tag, theme, Typography } from "../ui/kit";
+import { App, Avatar, Button, Input, Modal, Select, Space, Spin, Tag, theme, Typography } from "../ui/kit";
 import { useState } from "react";
 import { del, get, patch, post, type Member } from "../api";
 import { initials } from "./Header";
@@ -14,14 +14,25 @@ export default function ShareModal({ open, onClose }: { open: boolean; onClose: 
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("editor");
   const invite = useMutation({
-    mutationFn: () => post("/api/members/invite", { email, role }),
-    onSuccess: () => {
-      message.success(`Invite sent to ${email}`);
+    mutationFn: (to: string) => post("/api/members/invite", { email: to, role }),
+    onSuccess: (_, to) => {
+      message.success(`Invite sent to ${to}`);
       setEmail("");
       qc.invalidateQueries({ queryKey: ["members"] });
     },
     onError: (e: Error) => message.error(e.message),
   });
+  const address = email.trim();
+  const sendInvite = () => address && !invite.isPending && invite.mutate(address);
+  const copyLink = async () => {
+    try {
+      await navigator.clipboard.writeText(location.origin + location.pathname);
+      message.success("Link copied");
+    } catch {
+      // Blocked by the browser, or a server on plain http, where there is no clipboard.
+      message.error("Couldn't copy the link. Copy it from the address bar.");
+    }
+  };
   const isOwner = me.data?.memberRole === "owner";
   const refresh = () => qc.invalidateQueries({ queryKey: ["members"] });
   const change = useMutation({
@@ -48,10 +59,7 @@ export default function ShareModal({ open, onClose }: { open: boolean; onClose: 
       footer={[
         <Button
           key="copy"
-          onClick={() => {
-            navigator.clipboard.writeText(location.origin + location.pathname);
-            message.success("Link copied");
-          }}
+          onClick={copyLink}
         >
           Copy link
         </Button>,
@@ -60,24 +68,29 @@ export default function ShareModal({ open, onClose }: { open: boolean; onClose: 
         </Button>,
       ]}
     >
+      {/* A kit Select with an id takes its name from "<id>-label", then its value. */}
+      <span id="share-role-label" className="rq-sr-only">Role for new people</span>
       <Space.Compact style={{ width: "100%", marginTop: 8 }}>
         <Input
+          aria-label={isOwner ? "Add people by email" : undefined}
           placeholder={isOwner ? "Add people by email" : "Only workspace owners can invite"}
           disabled={!isOwner}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          onPressEnter={() => email && invite.mutate()}
+          onPressEnter={sendInvite}
         />
-        <Select className="rq-share-role" value={role} onChange={setRole} disabled={!isOwner} style={{ width: 120 }} options={[{ value: "owner", label: "Owner" }, { value: "editor", label: "Can edit" }, { value: "viewer", label: "Can view" }]} />
-        <Button type="primary" disabled={!isOwner || !email} loading={invite.isPending} onClick={() => invite.mutate()}>
+        <Select id="share-role" className="rq-share-role" value={role} onChange={setRole} disabled={!isOwner} style={{ width: 120 }} options={[{ value: "owner", label: "Owner" }, { value: "editor", label: "Can edit" }, { value: "viewer", label: "Can view" }]} />
+        <Button type="primary" disabled={!isOwner || !address} loading={invite.isPending} onClick={sendInvite}>
           Invite
         </Button>
       </Space.Compact>
       <Typography.Text type="secondary" style={{ display: "block", margin: "20px 0 12px", fontSize: 13, fontWeight: 500 }}>
         People with access
       </Typography.Text>
+      {members.isLoading && <Spin />}
+      {members.isError && <Typography.Text type="danger">Couldn't load people: {members.error.message}</Typography.Text>}
       <Space direction="vertical" size={12} style={{ width: "100%" }}>
-        {(members.data ?? []).map((m) => {
+        {(members.data ?? []).map((m, i) => {
           return (
             <div key={m.email} style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <Avatar style={{ fontSize: 12, fontWeight: 500 }}>{initials(m.name || m.email)}</Avatar>
@@ -90,7 +103,10 @@ export default function ShareModal({ open, onClose }: { open: boolean; onClose: 
               </div>
               {m.pending && <Tag>Invited</Tag>}
               {isOwner && m.email !== me.data?.email ? (
+                <>
+                <span id={`share-role-${i}-label`} className="rq-sr-only">Role for {m.name || m.email}</span>
                 <Select
+                  id={`share-role-${i}`}
                   size="small"
                   variant="borderless"
                   value={m.role}
@@ -103,6 +119,7 @@ export default function ShareModal({ open, onClose }: { open: boolean; onClose: 
                     { value: "remove", label: <span style={{ color: token.colorError }}>{m.pending ? "Cancel invite" : "Remove"}</span> },
                   ]}
                 />
+                </>
               ) : (
                 <Typography.Text type="secondary">{m.role === "owner" ? "Owner" : m.role === "editor" ? "Can edit" : "Can view"}</Typography.Text>
               )}

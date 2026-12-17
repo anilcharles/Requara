@@ -50,7 +50,7 @@ export async function signedInAs(browser: Browser, who: User): Promise<{ context
 /** Creates a team workspace and switches to it. Every test works in its own. */
 export async function newWorkspace(page: Page, what: string): Promise<string> {
   const name = unique(what);
-  const switcher = page.getByRole("button", { name: "Workspace", exact: true });
+  const switcher = page.getByRole("button", { name: /^Workspace: / });
   await switcher.click();
   await pick(page.getByRole("menuitem", { name: /^New team workspace/ }));
   const dialog = page.getByRole("dialog");
@@ -62,7 +62,7 @@ export async function newWorkspace(page: Page, what: string): Promise<string> {
 }
 
 export async function switchWorkspace(page: Page, name: string) {
-  const switcher = page.getByRole("button", { name: "Workspace", exact: true });
+  const switcher = page.getByRole("button", { name: /^Workspace: / });
   await switcher.click();
   await pick(page.getByRole("menuitem", { name }));
   await expect(switcher).toContainText(name);
@@ -139,7 +139,7 @@ export async function newEnvironment(page: Page, name: string, vars: Record<stri
 }
 
 export async function useEnvironment(page: Page, name: string) {
-  const button = page.getByRole("button", { name: "Environment", exact: true });
+  const button = page.getByRole("button", { name: /^Environment: / });
   await button.click();
   await page.getByRole("menuitem", { name }).click();
   await expect(button).toContainText(name);

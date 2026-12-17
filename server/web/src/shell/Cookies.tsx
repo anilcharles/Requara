@@ -1,17 +1,19 @@
 import { DeleteOutlined } from "../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, Empty, Modal, Popconfirm, Table, Typography } from "../ui/kit";
+import { App, Button, Empty, Modal, Popconfirm, Table, Typography } from "../ui/kit";
 import dayjs from "dayjs";
 import { del, get, personalActive, type Cookie } from "../api";
 import { mono } from "../components/bits";
 
 /** Cookies the request runner received; they're sent back to matching URLs. */
 export default function CookiesModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { message } = App.useApp();
   const qc = useQueryClient();
   const cookies = useQuery({ queryKey: ["cookies"], queryFn: () => get<Cookie[]>("/api/cookies"), enabled: open });
   const remove = useMutation({
     mutationFn: (q: Partial<Cookie>) => del(`/api/cookies?${new URLSearchParams(q as Record<string, string>)}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["cookies"] }),
+    onError: (e: Error) => message.error(`Couldn't delete: ${e.message}`),
   });
   return (
     <Modal title="Cookies" open={open} onCancel={onClose} footer={null} width={820}>
@@ -25,7 +27,7 @@ export default function CookiesModal({ open, onClose }: { open: boolean; onClose
         loading={cookies.isLoading}
         dataSource={cookies.data ?? []}
         pagination={false}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No cookies yet" /> }}
+        locale={{ emptyText: cookies.isError ? <Typography.Text type="danger">Couldn't load cookies: {cookies.error.message}</Typography.Text> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No cookies yet" /> }}
         columns={[
           { title: "Domain", dataIndex: "domain" },
           { title: "Name", dataIndex: "name", render: (v: string) => <span style={mono}>{v}</span> },
@@ -35,7 +37,7 @@ export default function CookiesModal({ open, onClose }: { open: boolean; onClose
           {
             title: "",
             width: 48,
-            render: (_, c) => <Button size="small" type="text" icon={<DeleteOutlined />} aria-label="Delete cookie" onClick={() => remove.mutate({ domain: c.domain, path: c.path, name: c.name })} />,
+            render: (_, c) => <Button size="small" type="text" icon={<DeleteOutlined />} aria-label={`Delete cookie ${c.name}`} onClick={() => remove.mutate({ domain: c.domain, path: c.path, name: c.name })} />,
           },
         ]}
       />

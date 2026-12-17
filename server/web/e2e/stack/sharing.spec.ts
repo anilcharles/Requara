@@ -39,7 +39,7 @@ test("someone who was not invited does not see the workspace", async ({ page, br
 
   const other = await signedInAs(browser, "priya");
   try {
-    await other.page.getByRole("button", { name: "Workspace", exact: true }).click();
+    await other.page.getByRole("button", { name: /^Workspace: / }).click();
     await expect(other.page.getByRole("menuitem", { name: "My workspace" })).toBeVisible();
     await expect(other.page.getByRole("menuitem", { name: workspace })).toHaveCount(0);
   } finally {
