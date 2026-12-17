@@ -18,7 +18,7 @@ use axum::{
     http::{Request, StatusCode},
 };
 use serde_json::{Value, json};
-use support::{Env, setup};
+use support::{Env, setup, setup_with};
 use tower::ServiceExt;
 
 /// Go's maxImportFile and maxImportBody.
@@ -184,8 +184,7 @@ async fn a_file_over_the_limit_or_no_file_is_refused() {
     e.done().await;
 }
 
-/// TestImportFromURL and TestImportFromURLHidesAddresses (the refused case; the guard's own
-/// refusal is tested with the runner).
+/// TestImportFromURL and TestImportFromURLHidesAddresses.
 #[tokio::test]
 async fn an_import_from_a_url_reads_it_and_never_names_the_address() {
     let Some(e) = setup("import_url").await else {
@@ -517,5 +516,128 @@ async fn a_collection_is_imported_and_exported() {
     )
     .await;
     assert!(v["error"].is_string(), "{v}");
+    e.done().await;
+}
+
+/// TestImportFromURLHidesAddresses, the guard's half: with private networks not allowed, a
+/// private address is refused in Go's words and not named.
+#[tokio::test]
+async fn an_import_from_a_private_address_is_blocked_without_naming_it() {
+    let Some(e) = setup_with("import_blocked", false).await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let url = format!("http://localhost:{port}/spec.yaml");
+    let v = ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/apis/import",
+        json!({"url": url}),
+        400,
+    )
+    .await;
+    let msg = v["error"].as_str().unwrap();
+    assert_eq!(
+        msg,
+        "Couldn't read the spec: Blocked: the host is a private or internal address. Requara only calls public hosts."
+    );
+    for leak in ["127.0.0.1", "::1", &port.to_string()] {
+        assert!(!msg.contains(leak), "{msg} names {leak}");
+    }
+    e.done().await;
+}
+
+/// A Postman response is kept as the request's example and exported back; a status past the
+/// int4 column fails the whole import with a 500, as pgx's refusal does in Go.
+#[tokio::test]
+async fn an_import_keeps_examples_and_refuses_a_status_past_int4() {
+    let Some(e) = setup("import_examples").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let postman = |code: i64| {
+        json!({
+            "info": {"name": "Shop", "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+            "item": [{"name": "List orders", "request": {"method": "GET", "url": "https://shop.test/orders"},
+                "response": [{"name": "Two orders", "code": code, "header": [{"key": "Content-Type", "value": "application/json"}],
+                    "body": "[{\"id\":1},{\"id\":2}]"}]}]
+        })
+        .to_string()
+    };
+    let made = ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/collections/import",
+        json!({"data": postman(200)}),
+        201,
+    )
+    .await;
+    let id = made["id"].as_str().unwrap();
+    let request = e
+        .text(
+            "SELECT id::text FROM requests WHERE collection_id::text=$1",
+            &[id],
+        )
+        .await;
+    let examples = ok(
+        &e,
+        &owner,
+        "GET",
+        &format!("/api/requests/{request}/examples"),
+        Value::Null,
+        200,
+    )
+    .await;
+    let ex = &examples[0];
+    assert_eq!(
+        (ex["name"].as_str(), ex["status"].as_i64()),
+        (Some("Two orders"), Some(200)),
+        "{examples}"
+    );
+    assert_eq!(ex["body"], "[{\"id\":1},{\"id\":2}]", "{examples}");
+    assert!(
+        ex["headers"].to_string().contains("application/json"),
+        "{examples}"
+    );
+    let (st, exported) = e
+        .raw(
+            &owner,
+            "GET",
+            &format!("/api/collections/{id}/export"),
+            None,
+            &[],
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK);
+    let back: Value = serde_json::from_str(&exported).unwrap();
+    let response = &back["item"][0]["response"][0];
+    assert_eq!(
+        (response["name"].as_str(), response["code"].as_i64()),
+        (Some("Two orders"), Some(200)),
+        "{back}"
+    );
+
+    let (collections, requests) = (
+        e.count("collections", &[]).await,
+        e.count("requests", &[]).await,
+    );
+    let v = ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/collections/import",
+        json!({"data": postman(3_000_000_000)}),
+        500,
+    )
+    .await;
+    assert_eq!(v["error"], "Something went wrong on our side");
+    assert_eq!(e.count("collections", &[]).await, collections);
+    assert_eq!(e.count("requests", &[]).await, requests);
+    assert_eq!(e.count("request_examples", &[]).await, 1);
     e.done().await;
 }

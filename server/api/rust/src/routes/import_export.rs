@@ -272,12 +272,14 @@ async fn insert_imported(
     .fetch_one(&mut *tx)
     .await?;
     for ex in &req.examples {
+        // The column is an int4: a status past it fails the import as pgx's refusal does in Go.
+        let status = i32::try_from(ex.status).map_err(|e| sqlx::Error::Encode(Box::new(e)))?;
         sqlx::query(
             "INSERT INTO request_examples (request_id, name, status, headers, body) VALUES ($1::uuid,$2,$3,$4::text::jsonb,$5)",
         )
         .bind(&id)
         .bind(&ex.name)
-        .bind(ex.status as i32)
+        .bind(status)
         .bind(to_json(&ex.headers))
         .bind(&ex.body)
         .execute(&mut *tx)
