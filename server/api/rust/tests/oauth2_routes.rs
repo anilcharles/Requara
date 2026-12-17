@@ -317,3 +317,30 @@ async fn a_token_url_on_an_internal_address_is_refused() {
         "OAuth 2.0 token request failed: Blocked: 169.254.169.254 is a private or internal address. Requara only calls public hosts."
     );
 }
+
+/// The same refusal for the token a send fetches itself (client credentials, password,
+/// refresh): the send stops with Go's message and nothing goes out.
+#[tokio::test]
+async fn a_send_whose_token_url_is_an_internal_address_is_refused() {
+    let spec = requara_server::runner::spec::Spec {
+        method: "GET".into(),
+        url: "https://example.com/".into(),
+        auth: Auth {
+            kind: "oauth2".into(),
+            grant_type: "client_credentials".into(),
+            token_url: "http://169.254.169.254/token".into(),
+            client_id: "app".into(),
+            client_secret: "s".into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let res = Runner::default()
+        .send(spec, Default::default(), vec![])
+        .await;
+    assert_eq!(
+        res.error,
+        "OAuth 2.0 token request failed: Blocked: 169.254.169.254 is a private or internal address. Requara only calls public hosts."
+    );
+    assert_eq!(res.status, 0);
+}

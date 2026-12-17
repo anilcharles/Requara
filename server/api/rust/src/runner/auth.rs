@@ -19,6 +19,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256, Sha384, Sha512};
 
 use super::helpers::substitute;
+use super::transport::Guarded;
 
 /// A keyed hash over (key, data), as HMAC is used here.
 type MacFn = fn(&[u8], &[u8]) -> Vec<u8>;
@@ -126,6 +127,47 @@ pub async fn oauth2_token(
     vars: &Vars,
     now: i64,
 ) -> Result<String, String> {
+    oauth2_token_with(
+        Net {
+            client,
+            guard: None,
+        },
+        a,
+        vars,
+        now,
+    )
+    .await
+}
+
+/// oauth2_token through the runner's guard: a token URL whose host is an internal address is
+/// refused, as Go's dialer refuses it (reqwest never asks the guard's resolver for an address
+/// written as the host).
+pub async fn oauth2_token_guarded(
+    g: &Guarded,
+    a: &OAuth2,
+    vars: &Vars,
+    now: i64,
+) -> Result<String, String> {
+    let net = Net {
+        client: g.client(),
+        guard: Some(g),
+    };
+    oauth2_token_with(net, a, vars, now).await
+}
+
+/// The client a token request goes out on, and the guard that checks its URL first.
+#[derive(Clone, Copy)]
+struct Net<'a> {
+    client: &'a reqwest::Client,
+    guard: Option<&'a Guarded>,
+}
+
+async fn oauth2_token_with(
+    net: Net<'_>,
+    a: &OAuth2,
+    vars: &Vars,
+    now: i64,
+) -> Result<String, String> {
     match a.grant_type.as_str() {
         "" | "manual" => Ok(substitute(&a.token, vars)),
         "authorization_code" => {
@@ -140,7 +182,7 @@ pub async fn oauth2_token(
                     ("grant_type", "refresh_token"),
                     ("refresh_token", refresh.as_str()),
                 ]);
-                let ts = cached_token(client, a, vars, f, now)
+                let ts = cached_token(net, a, vars, f, now)
                     .await
                     .map_err(|e| format!("{e}. Sign in again with Get new access token"))?;
                 return Ok(ts.access_token);
@@ -154,7 +196,7 @@ pub async fn oauth2_token(
         }
         "client_credentials" => {
             let f = form(&[("grant_type", "client_credentials")]);
-            grant_token(client, a, vars, f, now).await
+            grant_token(net, a, vars, f, now).await
         }
         "password" => {
             let username = substitute(&a.username, vars);
@@ -164,14 +206,14 @@ pub async fn oauth2_token(
                 ("username", username.as_str()),
                 ("password", password.as_str()),
             ]);
-            grant_token(client, a, vars, f, now).await
+            grant_token(net, a, vars, f, now).await
         }
         other => Err(format!("OAuth 2.0: grant type {other:?} isn't supported")),
     }
 }
 
 async fn grant_token(
-    client: &reqwest::Client,
+    net: Net<'_>,
     a: &OAuth2,
     vars: &Vars,
     mut f: Form,
@@ -181,12 +223,12 @@ async fn grant_token(
     if !scope.is_empty() {
         f.insert("scope".into(), scope);
     }
-    Ok(cached_token(client, a, vars, f, now).await?.access_token)
+    Ok(cached_token(net, a, vars, f, now).await?.access_token)
 }
 
 /// Asks the token URL, reusing an earlier answer to the same question until it expires.
 async fn cached_token(
-    client: &reqwest::Client,
+    net: Net<'_>,
     a: &OAuth2,
     vars: &Vars,
     f: Form,
@@ -212,7 +254,7 @@ async fn cached_token(
             ..Default::default()
         });
     }
-    let ts = request_token(client, a, vars, f, now).await?;
+    let ts = request_token_with(net, a, vars, f, now).await?;
     let expires = if ts.expires_at > 0 {
         ts.expires_at.saturating_sub(30)
     } else {
@@ -305,12 +347,41 @@ pub async fn request_token(
     client: &reqwest::Client,
     a: &OAuth2,
     vars: &Vars,
+    f: Form,
+    now: i64,
+) -> Result<TokenSet, String> {
+    request_token_with(
+        Net {
+            client,
+            guard: None,
+        },
+        a,
+        vars,
+        f,
+        now,
+    )
+    .await
+}
+
+async fn request_token_with(
+    net: Net<'_>,
+    a: &OAuth2,
+    vars: &Vars,
     mut f: Form,
     now: i64,
 ) -> Result<TokenSet, String> {
+    let client = net.client;
     let token_url = substitute(&a.token_url, vars);
     if token_url.is_empty() {
         return Err("OAuth 2.0: set the access token URL".into());
+    }
+    // reqwest never asks the guard's resolver for an address written as the host; Go's
+    // dialer refuses it before the request goes out.
+    if let Some(g) = net.guard
+        && let Ok(u) = reqwest::Url::parse(&token_url)
+        && let Err(b) = g.check(&u).await
+    {
+        return Err(format!("OAuth 2.0 token request failed: {b}"));
     }
     let client_id = substitute(&a.client_id, vars);
     let secret = substitute(&a.client_secret, vars);
@@ -483,6 +554,54 @@ pub async fn exchange_code(
     redirect_uri: &str,
     now: i64,
 ) -> Result<TokenSet, String> {
+    exchange_code_with(
+        client,
+        None,
+        a,
+        vars,
+        code,
+        code_verifier,
+        redirect_uri,
+        now,
+    )
+    .await
+}
+
+/// exchange_code through the runner's guard (see oauth2_token_guarded).
+pub async fn exchange_code_guarded(
+    g: &Guarded,
+    a: &OAuth2,
+    vars: &Vars,
+    code: &str,
+    code_verifier: &str,
+    redirect_uri: &str,
+    now: i64,
+) -> Result<TokenSet, String> {
+    let client = g.client();
+    exchange_code_with(
+        client,
+        Some(g),
+        a,
+        vars,
+        code,
+        code_verifier,
+        redirect_uri,
+        now,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn exchange_code_with(
+    client: &reqwest::Client,
+    guard: Option<&Guarded>,
+    a: &OAuth2,
+    vars: &Vars,
+    code: &str,
+    code_verifier: &str,
+    redirect_uri: &str,
+    now: i64,
+) -> Result<TokenSet, String> {
     if code.is_empty() {
         return Err("OAuth 2.0: the sign-in page didn't send a code".into());
     }
@@ -494,7 +613,7 @@ pub async fn exchange_code(
     if !pkce_challenge(&a.pkce, code_verifier).is_empty() {
         f.insert("code_verifier".into(), code_verifier.into());
     }
-    request_token(client, a, vars, f, now).await
+    request_token_with(Net { client, guard }, a, vars, f, now).await
 }
 
 // ----- query strings (Go's url.ParseQuery and QueryEscape) -----

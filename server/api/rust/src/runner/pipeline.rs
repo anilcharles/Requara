@@ -529,18 +529,9 @@ impl Runner {
         redirect_uri: &str,
     ) -> Result<auth::TokenSet, String> {
         let client = self.own_client(true).await?;
-        // reqwest does not resolve an address written as the host, so the guard's resolver
-        // can't refuse it; Go's dialer does, before the token request goes out.
-        if !code.is_empty()
-            && let Ok(u) = Url::parse(&substitute(&a.token_url, vars))
-            && let Err(b) = client.check(&u).await
-        {
-            return Err(format!("OAuth 2.0 token request failed: {b}"));
-        }
-        let o = OAuth2::from_auth(a);
-        auth::exchange_code(
-            client.client(),
-            &o,
+        auth::exchange_code_guarded(
+            &client,
+            &OAuth2::from_auth(a),
             vars,
             code,
             code_verifier,
@@ -952,7 +943,7 @@ impl Runner {
                     }
                 };
                 let o = OAuth2::from_auth(a);
-                match auth::oauth2_token(client.client(), &o, vars, Utc::now().timestamp()).await {
+                match auth::oauth2_token_guarded(&client, &o, vars, Utc::now().timestamp()).await {
                     Err(e) => {
                         res.error = e;
                         return;
