@@ -31,7 +31,9 @@ func repairPEM(s string) string {
 		}
 		body := after[j+len(dashes) : j+len(dashes)+k]
 		stop := i + len(begin) + j + len(dashes) + k + len(end)
-		if strings.Contains(body, "\n") {
+		// A body with line breaks is fine as it is; one with other than ASCII
+		// isn't a PEM body, and keeps today's error.
+		if strings.Contains(body, "\n") || !isASCII(body) {
 			b.WriteString(s[:stop])
 			s = s[stop:]
 			continue
@@ -54,4 +56,13 @@ func repairPEM(s string) string {
 	}
 	b.WriteString(s)
 	return b.String()
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
 }

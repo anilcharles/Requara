@@ -20,7 +20,8 @@ func TestRepairPEM(t *testing.T) {
 	certPEM, keyPEM, _ := selfSigned(t, "a")
 	other, _, _ := selfSigned(t, "b")
 	chain := certPEM + other
-	for _, normal := range []string{certPEM, keyPEM, chain, "not a pem", "-----BEGIN X----- no end", ""} {
+	notASCII := "-----BEGIN PRIVATE KEY----- " + strings.Repeat("•", 40) + " -----END PRIVATE KEY-----"
+	for _, normal := range []string{certPEM, keyPEM, chain, "not a pem", "-----BEGIN X----- no end", "", notASCII} {
 		if got := repairPEM(normal); got != normal {
 			t.Errorf("a normal value changed:\n%q\n->\n%q", normal, got)
 		}

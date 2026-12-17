@@ -436,7 +436,9 @@ pub fn repair_pem(s: &str) -> String {
         };
         let body = &from_body[..k];
         let stop = i + BEGIN.len() + j + DASHES.len() + k + end.len();
-        if body.contains('\n') {
+        // A body with line breaks is fine as it is; one with other than ASCII isn't a PEM body,
+        // and keeps today's error.
+        if body.contains('\n') || !body.is_ascii() {
             out.push_str(&s[..stop]);
             s = &s[stop..];
             continue;
@@ -1843,6 +1845,10 @@ mod tests {
             "-----BEGIN X----- no end",
             "",
             "-----BEGIN A-----\nAAAA BBBB\n-----END A-----",
+            &format!(
+                "-----BEGIN PRIVATE KEY----- {} -----END PRIVATE KEY-----",
+                "•".repeat(40)
+            ),
         ] {
             assert_eq!(repair_pem(normal), normal);
         }
