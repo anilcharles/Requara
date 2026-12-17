@@ -100,7 +100,29 @@ pub async fn load() -> Result<Config> {
     if cfg.database_url.is_empty() {
         bail!("openbao secret/requara/{}/postgres has no url", cfg.env);
     }
+    check_secrets(&cfg, |k| std::env::var(k).unwrap_or_default())?;
     Ok(cfg)
+}
+
+/// What Go's config.Load refuses before the database is touched: sign-in providers that don't
+/// parse, a short session key, and the email sign-in without SMTP. routes::build_state uses the
+/// same settings later.
+pub fn check_secrets(cfg: &Config, getenv: impl Fn(&str) -> String + Copy) -> Result<()> {
+    let s = &cfg.secrets;
+    let providers = crate::config_providers::parse_providers(getenv, &s.auth, &s.oidc)
+        .map_err(anyhow::Error::msg)?;
+    if s.session.get("hash_key").map_or(0, String::len) < 32 {
+        bail!("session hash_key in OpenBao is too short");
+    }
+    if s.smtp.get("addr").is_none_or(String::is_empty)
+        && providers.iter().any(|p| p.kind == "email")
+    {
+        bail!(
+            "the email sign-in provider needs SMTP: set addr in OpenBao secret/requara/{}/smtp",
+            cfg.env
+        );
+    }
+    Ok(())
 }
 
 pub fn bao_addr() -> String {
@@ -281,5 +303,32 @@ mod tests {
         assert!(on.allow_private_network);
         let other = from_env(env_of(&[("REQUARA_ALLOW_PRIVATE_NETWORK", "yes")])).unwrap();
         assert!(!other.allow_private_network);
+    }
+
+    /// The checks Go's config.Load makes before the database is touched (#988).
+    #[test]
+    fn secrets_are_checked_before_the_database() {
+        let mut cfg = from_env(env_of(&[])).unwrap();
+        let env = |pairs: &'static [(&'static str, &'static str)]| {
+            move |k: &str| {
+                pairs
+                    .iter()
+                    .find(|(n, _)| *n == k)
+                    .map(|(_, v)| v.to_string())
+                    .unwrap_or_default()
+            }
+        };
+        let email: &'static [(&str, &str)] = &[("REQUARA_AUTH_PROVIDERS", "email")];
+        cfg.secrets.session = HashMap::from([("hash_key".into(), "k".repeat(32))]);
+        let err = check_secrets(&cfg, env(email)).unwrap_err().to_string();
+        assert!(
+            err.starts_with("the email sign-in provider needs SMTP"),
+            "{err}"
+        );
+        cfg.secrets.smtp = HashMap::from([("addr".into(), "mail:25".into())]);
+        check_secrets(&cfg, env(email)).unwrap();
+        cfg.secrets.session = HashMap::from([("hash_key".into(), "short".into())]);
+        let err = check_secrets(&cfg, env(email)).unwrap_err().to_string();
+        assert_eq!(err, "session hash_key in OpenBao is too short");
     }
 }

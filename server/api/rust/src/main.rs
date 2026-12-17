@@ -16,7 +16,7 @@ use requara_server::{
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
-/// How long a stopping server waits for open requests, and then for running jobs.
+/// How long a stopping server waits, in all, for open requests and then for running jobs.
 const SHUTDOWN: Duration = Duration::from_secs(10);
 
 #[tokio::main]
@@ -77,11 +77,21 @@ async fn run() -> Result<()> {
     };
 
     let (stop, stopping) = watch::channel(false);
+    // One budget for the whole stop, from the signal, as Go's one 10-second context for
+    // srv.Shutdown and jobClient.Stop.
+    let deadline: std::sync::Arc<std::sync::OnceLock<tokio::time::Instant>> = Default::default();
+    let set_deadline = deadline.clone();
     tokio::spawn(async move {
         let signal = shutdown_signal().await;
         tracing::info!(signal, "requara shutting down");
+        let _ = set_deadline.set(tokio::time::Instant::now() + SHUTDOWN);
         let _ = stop.send(true);
     });
+    let deadline = move || {
+        *deadline
+            .get()
+            .unwrap_or(&(tokio::time::Instant::now() + SHUTDOWN))
+    };
     let router = app::router_with_state(static_dir, Some(state));
     tracing::info!(addr = %addr, app = %cfg.frontend_url, "requara listening (rust)");
     let serving = axum::serve(
@@ -94,16 +104,17 @@ async fn run() -> Result<()> {
     // after 10 seconds too.
     tokio::select! {
         r = serving => r?,
-        _ = async { stopped(stopping).await; tokio::time::sleep(SHUTDOWN).await } => {}
+        _ = async { stopped(stopping).await; tokio::time::sleep_until(deadline()).await } => {}
     }
     daily.abort();
-    if tokio::time::timeout(SHUTDOWN, job_client.stop())
+    let deadline = deadline();
+    if tokio::time::timeout_at(deadline, job_client.stop())
         .await
         .is_err()
     {
         tracing::warn!("stopped with jobs still running; they are retried later");
     }
-    let _ = tokio::time::timeout(SHUTDOWN, pool.close()).await;
+    let _ = tokio::time::timeout_at(deadline, pool.close()).await;
     Ok(())
 }
 
