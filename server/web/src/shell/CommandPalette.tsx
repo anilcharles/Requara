@@ -63,7 +63,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
 
   let lastGroup = "";
   return (
-    <Modal open={open} onCancel={onClose} afterOpenChange={(o) => o && input.current?.focus()} footer={null} closable={false} width={640} styles={{ content: { padding: 0, overflow: "hidden" } }} style={{ top: 96 }} destroyOnHidden>
+    <Modal hiddenTitle="Search" open={open} onCancel={onClose} afterOpenChange={(o) => o && input.current?.focus()} footer={null} closable={false} width={640} styles={{ content: { padding: 0, overflow: "hidden" } }} style={{ top: 96 }} destroyOnHidden>
       <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "0 16px", height: 52, borderBottom: `1px solid ${token.colorSplit}` }}>
         <SearchOutlined style={{ color: token.colorTextTertiary, fontSize: 16 }} />
         <Input
@@ -106,7 +106,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
                 // Move, not enter: scrolling the list under a still mouse must not change the selection.
                 onMouseMove={() => i !== active && setActive(i)}
                 onClick={() => go(it)}
-                style={{ display: "flex", alignItems: "center", gap: 12, height: 38, padding: "0 12px", borderRadius: 6, cursor: "pointer", background: i === active ? token.colorFillTertiary : undefined }}
+                style={{ display: "flex", alignItems: "center", gap: 12, height: 38, padding: "0 12px", borderRadius: 6, cursor: "pointer", background: i === active ? "var(--rq-select)" : undefined }}
               >
                 {it.method && <Method method={it.method} width={36} />}
                 <span style={{ flex: 1 }}>{it.title}</span>

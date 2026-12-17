@@ -44,6 +44,7 @@ describe("command palette", () => {
   it("tells a screen reader which result is selected", async () => {
     await setup();
     await screen.findByText("List charges");
+    expect(screen.getByRole("dialog", { name: "Search" })).toBeTruthy();
     expect(input().getAttribute("role")).toBe("combobox");
     expect(activeText()).toContain("APIs");
     key("ArrowDown");

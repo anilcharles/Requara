@@ -90,7 +90,9 @@ describe("collections tree", () => {
 
   it("Enter on a collection's actions button opens its menu and leaves the collection open", async () => {
     await setup();
-    fireEvent.keyDown(await screen.findByLabelText("Payments actions"), { key: "Enter" });
+    const actions = await screen.findByRole("button", { name: "Payments actions" });
+    expect(getComputedStyle(actions).visibility).not.toBe("hidden"); // Tab can reach it
+    fireEvent.keyDown(actions, { key: "Enter" });
     const rename = await screen.findByRole("menuitem", { name: /Rename/ });
     fireEvent.keyDown(rename, { key: "Escape" });
     expect((await item("Payments")).getAttribute("aria-expanded")).toBe("true");

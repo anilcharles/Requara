@@ -308,7 +308,8 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
       tabIndex={0}
       className="rq-row rq-row--tree"
       aria-selected={selected || undefined}
-      style={{ gap: folder ? 7 : 8, paddingLeft: (folder ? 8 : 10) + depth * 16 }}
+      // The focus ring goes inside the row: the scrolling list would cut its sides off.
+      style={{ gap: folder ? 7 : 8, paddingLeft: (folder ? 8 : 10) + depth * 16, outlineOffset: -2 }}
     >
       {content}
     </div>
