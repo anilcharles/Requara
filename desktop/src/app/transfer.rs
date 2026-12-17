@@ -674,7 +674,7 @@ impl RequaraApp {
                 )
                 .child(
                     div().h(px(112.)).flex_none().child(
-                        Textarea::new(&t.postman)
+                        field(Textarea::new(&t.postman))
                             .h_full()
                             .font_family(MONO)
                             .text_size(px(12.)),
@@ -682,7 +682,7 @@ impl RequaraApp {
                 )
         } else {
             v_flex().h(px(172.)).flex_none().child(
-                Textarea::new(&t.curl)
+                field(Textarea::new(&t.curl))
                     .h_full()
                     .font_family(MONO)
                     .text_size(px(12.)),

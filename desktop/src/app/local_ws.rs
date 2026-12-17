@@ -290,7 +290,7 @@ impl RequaraApp {
         };
         dialog(420., p)
             .child(dialog_title(target.title(), p).child(self.close_button(p, cx)))
-            .child(Input::new(&self.local.name))
+            .child(field(Input::new(&self.local.name)))
             .child(
                 h_flex()
                     .justify_end()

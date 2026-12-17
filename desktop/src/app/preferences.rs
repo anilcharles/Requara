@@ -677,7 +677,7 @@ impl RequaraApp {
                     .children(
                         s.name
                             .clone()
-                            .map(|n| div().w(px(220.)).child(Input::new(&n))),
+                            .map(|n| div().w(px(220.)).child(field(Input::new(&n)))),
                     )
                     .child(days)
                     .child(
