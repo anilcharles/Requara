@@ -646,6 +646,7 @@ fn text_input(
             .placeholder(placeholder)
             .default_value(value)
     });
+    style::register_field(&e.focus_handle(cx));
     // Re-render the window as people type (dirty dot, blank table row).
     subs.push(cx.subscribe(&e, |_, _, _: &InputEvent, cx| cx.notify()));
     e
@@ -677,6 +678,7 @@ fn text_area(
             .placeholder(placeholder)
             .default_value(value)
     });
+    style::register_field(&e.focus_handle(cx));
     subs.push(cx.subscribe(&e, |_, _, _: &InputEvent, cx| cx.notify()));
     e
 }
@@ -6258,6 +6260,8 @@ impl RequaraApp {
 
 impl Render for RequaraApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Before anything draws: the focus look of the element that has the focus (#1047).
+        style::sync_focus_ring(window, cx);
         // Team requests that finished loading get their inputs here, where a window is at hand.
         for (doc, api, folder) in std::mem::take(&mut self.pending_open) {
             if !self.activate(&doc.id) {
@@ -7614,6 +7618,30 @@ mod tests {
             headers: vec![kv("Accept", "application/json")],
             ..RequestDoc::new_local("List users")
         }
+    }
+
+    /// #1047: a focused text field's border is the text colour with no glow, as the web's
+    /// `.rq-input:focus`; anything else keeps the accent focus ring.
+    #[gpui::test]
+    fn a_focused_text_field_takes_the_text_colour_border(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let ring = |cx: &mut VisualTestContext| {
+            frame(cx);
+            cx.update(|_, cx| {
+                use gpui_kit::component::ActiveTheme as _;
+                (cx.theme().ring, cx.theme().focus_ring)
+            })
+        };
+        let (text, accent) =
+            cx.update(|_, cx| (super::style::pal(cx).text, super::style::pal(cx).accent));
+        let field = app.update(&mut cx, |app, cx| {
+            app.editors[0].url.read(cx).focus_handle(cx)
+        });
+        cx.update(|window, cx| window.focus(&field, cx));
+        assert_eq!(ring(&mut cx), (text, false), "in a text field");
+        let other = app.update(&mut cx, |app, _| app.ws_focus.clone());
+        cx.update(|window, cx| window.focus(&other, cx));
+        assert_eq!(ring(&mut cx), (accent, true), "elsewhere");
     }
 
     #[gpui::test]
