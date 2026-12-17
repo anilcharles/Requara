@@ -347,6 +347,7 @@ fn var_row(
             .default_value(value)
             .masked(secret)
     });
+    super::style::register_field(&input.focus_handle(cx));
     subs.push(cx.subscribe(&input, |_, _, _: &InputEvent, cx| cx.notify()));
     VarRow {
         id: v.id.clone(),

@@ -302,6 +302,46 @@ pub fn apply_theme(pref: ThemePref, window: Option<&mut Window>, cx: &mut App) {
     apply_brand(cx);
 }
 
+/// A focused text field takes the web's focus look (#1047): its border turns `--rq-text`, with no
+/// accent ring or glow (`.rq-input:focus`, `.rq-textarea:focus`, `.rq-affix:focus-within`).
+/// gpui-component draws that border in `theme.ring`, which also draws the buttons' and
+/// checkboxes' focus ring (`--rq-focus` on the web). Only one element has the focus, so the
+/// ring follows it: the text colour with no glow while a text field (see [`register_field`])
+/// has it, the brand focus ring otherwise. Called at the top of each frame.
+pub fn sync_focus_ring(window: &Window, cx: &mut App) {
+    let focused = window.focused(cx);
+    let in_field = focused.is_some_and(|f| {
+        FIELDS.with(|fields| {
+            let mut fields = fields.borrow_mut();
+            fields.retain(|w| w.upgrade().is_some());
+            fields.iter().any(|w| w.upgrade().as_ref() == Some(&f))
+        })
+    });
+    let p = pal(cx);
+    let (ring, glow) = if in_field {
+        (p.text, false)
+    } else {
+        (p.accent, true)
+    };
+    let theme = cx.theme();
+    if theme.ring != ring || theme.focus_ring != glow {
+        Theme::update(cx, |t| {
+            t.colors.ring = ring;
+            t.focus_ring = glow;
+        });
+    }
+}
+
+thread_local! {
+    /// The focus handles of the app's text fields, for [`sync_focus_ring`].
+    static FIELDS: std::cell::RefCell<Vec<WeakFocusHandle>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Marks a text field (an `InputState` or `TextareaState`) as one, for [`sync_focus_ring`].
+pub fn register_field(handle: &FocusHandle) {
+    FIELDS.with(|f| f.borrow_mut().push(handle.downgrade()));
+}
+
 /// The component library's colours and type, set from the web app's tokens.
 pub fn apply_brand(cx: &mut App) {
     let p = pal(cx);

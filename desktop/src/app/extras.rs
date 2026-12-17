@@ -168,6 +168,7 @@ impl Extras {
     ) -> Self {
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder("Jump to a page, request or API…"));
+        super::style::register_field(&search.focus_handle(cx));
         subs.push(cx.subscribe_in(
             &search,
             window,

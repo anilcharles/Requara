@@ -151,6 +151,7 @@ fn design_input(
             .placeholder(placeholder)
             .default_value(value)
     });
+    super::style::register_field(&e.focus_handle(cx));
     subs.push(cx.subscribe(&e, |this, _, event: &InputEvent, cx| {
         if matches!(event, InputEvent::Change) {
             this.design_touched(cx);
@@ -176,6 +177,7 @@ fn field_row(
                     .placeholder("Description")
                     .default_value(value)
             });
+            super::style::register_field(&e.focus_handle(cx));
             subs.push(cx.subscribe(&e, |this, _, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     this.design_touched(cx);
@@ -375,6 +377,7 @@ impl RequaraApp {
                         .placeholder("What this endpoint does")
                         .default_value(value)
                 });
+                super::style::register_field(&e.focus_handle(cx));
                 subs.push(cx.subscribe(&e, |this, _, event: &InputEvent, cx| {
                     if matches!(event, InputEvent::Change) {
                         this.design_touched(cx);
