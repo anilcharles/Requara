@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Avatar, Button, Descriptions, Drawer, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, theme, Tooltip, Typography } from "../../ui/kit";
-import { useLayoutEffect, useRef, useState, type ReactElement } from "react";
+import { Alert, App, Avatar, Button, Descriptions, Drawer, Form, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, theme, Tooltip, Typography, type FormInstance } from "../../ui/kit";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { del, get, post, type AdminInvite, type AdminUser, type AdminUserDetail, type AdminWorkspace } from "../../api";
 import { PageHeader } from "../../components/bits";
 import { timeAgo } from "../../lib";
 import { initials } from "../../shell/Header";
 import { useMe } from "../../shell/session";
+import { LoadError, SelectLabel } from "./parts";
 import { useServerInfo } from "./Admin";
 
 const tagWhole = { flexShrink: 0, whiteSpace: "nowrap" };
@@ -85,9 +86,11 @@ export default function AdminUsers() {
             label: `People${users.data ? ` (${users.data.length})` : ""}`,
             children: (
               <>
+                <SelectLabel id="rq-users-status">Status</SelectLabel>
                 <Space wrap style={{ marginBottom: 12, maxWidth: "100%" }}>
-                  <Input.Search allowClear placeholder="Search name or email" onSearch={setQ} style={{ width: 280, maxWidth: "100%" }} />
+                  <Input.Search allowClear aria-label="Search people" placeholder="Search name or email" onSearch={setQ} style={{ width: 280, maxWidth: "100%" }} />
                   <Select
+                    id="rq-users-status"
                     value={status}
                     onChange={setStatus}
                     style={{ width: 160 }}
@@ -99,50 +102,54 @@ export default function AdminUsers() {
                     ]}
                   />
                 </Space>
-                <Table
-                  size="middle"
-                  rowKey="id"
-                  loading={users.isLoading}
-                  dataSource={users.data ?? []}
-                  fixed
-                  onRow={(u) => ({ onClick: () => setOpen(u.id), style: { cursor: "pointer" } })}
-                  pagination={{ pageSize: 50, hideOnSinglePage: true }}
-                  columns={[
-                    {
-                      title: "Name",
-                      ellipsis: true,
-                      minWidth: 140,
-                      tooltip: (u) => [u.name, u.email].filter(Boolean).join(" · "),
-                      render: (_, u) => (
-                        // One line (#642, layout/L6): "name · email" in a row that can shrink; the end of the line is an "…" (#625).
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                          <Avatar size="small" style={{ fontSize: 11, flexShrink: 0 }}>
-                            {initials(u.name || u.email)}
-                          </Avatar>
-                          <div style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                            <span style={{ fontWeight: 500 }}>{u.name || u.email}</span>
-                            {u.name && u.email && <span style={{ fontSize: 12, opacity: 0.6 }}>{` · ${u.email}`}</span>}
+                {users.isError && !users.data ? (
+                  <LoadError what="people" query={users} />
+                ) : (
+                  <Table
+                    size="middle"
+                    rowKey="id"
+                    loading={users.isLoading}
+                    dataSource={users.data ?? []}
+                    fixed
+                    onRow={(u) => ({ onClick: () => setOpen(u.id), style: { cursor: "pointer" } })}
+                    pagination={{ pageSize: 50, hideOnSinglePage: true }}
+                    columns={[
+                      {
+                        title: "Name",
+                        ellipsis: true,
+                        minWidth: 140,
+                        tooltip: (u) => [u.name, u.email].filter(Boolean).join(" · "),
+                        render: (_, u) => (
+                          // One line (#642, layout/L6): "name · email" in a row that can shrink; the end of the line is an "…" (#625).
+                          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+                            <Avatar size="small" style={{ fontSize: 11, flexShrink: 0 }}>
+                              {initials(u.name || u.email)}
+                            </Avatar>
+                            <div style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              <span style={{ fontWeight: 500 }}>{u.name || u.email}</span>
+                              {u.name && u.email && <span style={{ fontSize: 12, opacity: 0.6 }}>{` · ${u.email}`}</span>}
+                            </div>
                           </div>
-                        </div>
-                      ),
-                    },
-                    { title: "Signs in with", dataIndex: "provider", hideNarrow: true, render: (id: string) => providerName(id) },
-                    {
-                      title: "Status",
-                      width: 196,
-                      render: (_, u) => <StatusTags key={`${u.id}-${u.directoryActive}-${u.emailVerified}-${u.disabledAt ?? ""}-${u.isAdmin}`} u={u} />,
-                    },
-                    { title: "Workspaces", dataIndex: "workspaces", width: 110 },
-                    { title: "Last sign-in", dataIndex: "lastLoginAt", hideNarrow: true, render: (v: string) => timeAgo(v) },
-                  ]}
-                />
+                        ),
+                      },
+                      { title: "Signs in with", dataIndex: "provider", hideNarrow: true, render: (id: string) => providerName(id) },
+                      {
+                        title: "Status",
+                        width: 196,
+                        render: (_, u) => <StatusTags key={`${u.id}-${u.directoryActive}-${u.emailVerified}-${u.disabledAt ?? ""}-${u.isAdmin}`} u={u} />,
+                      },
+                      { title: "Workspaces", dataIndex: "workspaces", width: 110 },
+                      { title: "Last sign-in", dataIndex: "lastLoginAt", hideNarrow: true, render: (v: string) => timeAgo(v) },
+                    ]}
+                  />
+                )}
               </>
             ),
           },
           {
             key: "invites",
             label: `Pending invites${invites.data ? ` (${invites.data.length})` : ""}`,
-            children: <Invites invites={invites.data ?? []} loading={invites.isLoading} />,
+            children: invites.isError && !invites.data ? <LoadError what="invites" query={invites} /> : <Invites invites={invites.data ?? []} loading={invites.isLoading} />,
           },
         ]}
       />
@@ -158,7 +165,18 @@ function Invites({ invites, loading }: { invites: AdminInvite[]; loading: boolea
   const revoke = useMutation({
     mutationFn: (id: string) => del(`/api/admin/invites/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin"] }),
+    onError: (e: Error) => message.error(e.message),
   });
+  const copyLink = async (email: string) => {
+    const link = `${location.origin}/signin`;
+    try {
+      // Browsers offer the clipboard only over https or on localhost.
+      await navigator.clipboard.writeText(link);
+      message.success(`Sign-in link copied. Send it to ${email}; they sign in with that address.`);
+    } catch {
+      message.error(`Couldn't copy the link. Send ${email} this address: ${link}`, 10);
+    }
+  };
   return (
     <Table
       size="middle"
@@ -177,10 +195,7 @@ function Invites({ invites, loading }: { invites: AdminInvite[]; loading: boolea
             <Space>
               <Button
                 size="small"
-                onClick={() => {
-                  navigator.clipboard.writeText(`${location.origin}/signin`);
-                  message.success(`Sign-in link copied. Send it to ${i.email}; they sign in with that address.`);
-                }}
+                onClick={() => copyLink(i.email)}
               >
                 Copy link
               </Button>
@@ -202,6 +217,8 @@ function InviteModal({ open, onClose }: { open: boolean; onClose: () => void }) 
   const qc = useQueryClient();
   const [form] = Form.useForm<{ emails: string; workspaceId: string; role: string }>();
   const workspaces = useQuery({ queryKey: ["admin", "workspaces"], queryFn: () => get<AdminWorkspace[]>("/api/admin/workspaces"), enabled: open });
+  // The list can arrive after the form is shown, so the first choice is made when it does.
+  const defaultWorkspace = workspaces.data?.find((w) => w.autoJoin)?.id ?? workspaces.data?.[0]?.id;
   const [result, setResult] = useState<{ invited: string[]; link: string; emailed: boolean } | null>(null);
   const invite = useMutation({
     mutationFn: (v: { emails: string; workspaceId: string; role: string }) =>
@@ -238,9 +255,8 @@ function InviteModal({ open, onClose }: { open: boolean; onClose: () => void }) 
         <Form
           form={form}
           layout="vertical"
-          initialValues={{ role: "editor", workspaceId: workspaces.data?.find((w) => w.autoJoin)?.id ?? workspaces.data?.[0]?.id }}
+          initialValues={{ role: "editor" }}
           onFinish={(v) => invite.mutate(v)}
-          key={workspaces.data?.length}
         >
           <Form.Item name="emails" label="Email addresses" rules={[{ required: true, message: "Enter at least one address" }]} extra="Separate several with commas or new lines.">
             <Input.TextArea rows={3} placeholder="ana@acme.com, ben@acme.com" />
@@ -256,10 +272,20 @@ function InviteModal({ open, onClose }: { open: boolean; onClose: () => void }) 
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             Invited people may sign in even when their email domain isn't in REQUARA_ALLOWED_DOMAINS.
           </Typography.Text>
+          {/* Last, so its effect runs after the fields above listen for changes. */}
+          <DefaultWorkspace id={defaultWorkspace} form={form} />
         </Form>
       )}
     </Modal>
   );
+}
+
+/** Picks a workspace once the form is there and none is chosen yet. */
+function DefaultWorkspace({ id, form }: { id?: string; form: FormInstance }) {
+  useEffect(() => {
+    if (id && !form.getFieldValue("workspaceId")) form.setFieldsValue({ workspaceId: id });
+  }, [id, form]);
+  return null;
 }
 
 function UserDrawer({ id, onClose }: { id: string | null; onClose: () => void }) {
@@ -281,7 +307,8 @@ function UserDrawer({ id, onClose }: { id: string | null; onClose: () => void })
   const u = detail.data?.user;
   const self = u?.id === me.data?.id;
   return (
-    <Drawer open={!!id} onClose={onClose} width={560} title={u ? u.name || u.email : " "} loading={detail.isLoading}>
+    <Drawer open={!!id} onClose={onClose} width={560} title={u ? u.name || u.email : detail.isError ? "User" : " "} loading={detail.isLoading}>
+      {detail.isError && !u && <LoadError what="this person" query={detail} />}
       {u && (
         <>
           {u.isAdmin && (

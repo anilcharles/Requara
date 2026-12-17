@@ -5,6 +5,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import { useMemo, useState } from "react";
 import { get, type AuditEvent } from "../../api";
 import { mono, PageHeader } from "../../components/bits";
+import { LoadError, SelectLabel } from "./parts";
 
 const AREAS = [
   { value: "", label: "All events" },
@@ -49,7 +50,51 @@ const VERB: Record<string, string> = {
   "audit.exported": "exported the audit log",
   "api.published": "published",
   "session.revoked": "signed out a session of",
+  "api.created": "created API",
+  "api.imported": "imported API",
+  "api.discarded": "discarded the draft of",
+  "api.operation_updated": "updated an operation in",
+  "collection.created": "created collection",
+  "collection.updated": "updated collection",
+  "collection.renamed": "renamed collection",
+  "collection.deleted": "deleted collection",
+  "collection.imported": "imported collection",
+  "collection.run": "ran collection",
+  "request.created": "created request",
+  "request.updated": "updated request",
+  "request.deleted": "deleted request",
+  "request.imported": "imported request",
+  "request.sent": "sent request",
+  "environment.created": "created environment",
+  "environment.updated": "updated environment",
+  "environment.deleted": "deleted environment",
+  "environment.variables_changed": "changed environment variables",
+  "mock.created": "created mock server",
+  "mock.updated": "updated mock server",
+  "mock.deleted": "deleted mock server",
+  "monitor.created": "created monitor",
+  "monitor.updated": "updated monitor",
+  "monitor.deleted": "deleted monitor",
+  "monitor.run": "ran a monitor",
+  "history.cleared": "cleared request history",
+  "example.created": "saved example",
+  "example.deleted": "deleted example",
+  "cookies.deleted": "deleted cookies",
+  "account.preferences_changed": "changed their preferences",
+  "account.keys_changed": "changed their API keys",
+  "account.sessions_changed": "signed out one of their sessions",
+  "oauth2.authorize_requested": "requested an OAuth 2.0 authorization",
+  "oauth2.token_requested": "requested an OAuth 2.0 token",
 };
+
+/** The sentence for an action: its own words, or for one added later, "thing.verb_words" read as "verb words thing". */
+export function verbFor(action: string): string {
+  if (VERB[action]) return VERB[action];
+  const dot = action.indexOf(".");
+  if (dot < 0) return action.replace(/_/g, " ");
+  const thing = action.slice(0, dot).replace(/_/g, " ");
+  return `${action.slice(dot + 1).replace(/_/g, " ")} ${thing}`;
+}
 
 export default function AdminAudit() {
   const [area, setArea] = useState("");
@@ -81,16 +126,19 @@ export default function AdminAudit() {
     <>
       <PageHeader
         title="Audit log"
-        subtitle={retention ? `Kept for ${retention} days (REQUARA_AUDIT_RETENTION_DAYS)` : "Kept forever"}
+        subtitle={retention === undefined ? " " : retention ? `Kept for ${retention} days (REQUARA_AUDIT_RETENTION_DAYS)` : "Kept forever"}
         extra={
           <Button icon={<DownloadOutlined />} href={`/api/admin/audit.csv?${filter}`}>
             Export CSV
           </Button>
         }
       />
+      <SelectLabel id="rq-audit-events">Events</SelectLabel>
+      <SelectLabel id="rq-audit-outcome">Outcome</SelectLabel>
       <Space wrap style={{ marginBottom: 12 }}>
-        <Select value={area} onChange={setArea} options={AREAS} style={{ width: 220 }} />
+        <Select id="rq-audit-events" value={area} onChange={setArea} options={AREAS} style={{ width: 220 }} />
         <Select
+          id="rq-audit-outcome"
           value={outcome}
           onChange={setOutcome}
           style={{ width: 140 }}
@@ -101,53 +149,60 @@ export default function AdminAudit() {
           ]}
         />
         <DatePicker.RangePicker value={range} onChange={(v) => setRange(v as [Dayjs | null, Dayjs | null] | null)} />
-        <Input.Search allowClear placeholder="Search people, targets, details" onSearch={setQ} style={{ width: 280 }} />
+        <Input.Search allowClear aria-label="Search the audit log" placeholder="Search people, targets, details" onSearch={setQ} style={{ width: 280 }} />
       </Space>
-      <Table
-        size="md"
-        rowKey="id"
-        fixed
-        loading={events.isLoading}
-        dataSource={rows}
-        pagination={false}
-        expandable={{
-          expandedRowRender: (e) => (
-            <div style={{ ...mono, fontSize: 12, whiteSpace: "pre-wrap" }}>
-              {JSON.stringify({ action: e.action, actor: { kind: e.actorKind, id: e.actorId }, target: { type: e.targetType, id: e.targetId }, workspaceId: e.workspaceId, ip: e.ip, userAgent: e.userAgent, ...e.details }, null, 2)}
-            </div>
-          ),
-        }}
-        columns={[
-          {
-            title: "Time",
-            dataIndex: "at",
-            width: 170,
-            render: (v: string) => (
-              <Tooltip title={dayjs(v).format("YYYY-MM-DD HH:mm:ss Z")}>
-                <span>{dayjs(v).format("MMM D, HH:mm:ss")}</span>
-              </Tooltip>
+      {events.isError && !events.data ? (
+        <LoadError what="the audit log" query={events} />
+      ) : (
+        <Table
+          size="md"
+          rowKey="id"
+          fixed
+          loading={events.isLoading}
+          dataSource={rows}
+          pagination={false}
+          expandable={{
+            expandedRowRender: (e) => (
+              <div style={{ ...mono, fontSize: 12, whiteSpace: "pre-wrap" }}>
+                {JSON.stringify({ action: e.action, actor: { kind: e.actorKind, id: e.actorId }, target: { type: e.targetType, id: e.targetId }, workspaceId: e.workspaceId, ip: e.ip, userAgent: e.userAgent, ...e.details }, null, 2)}
+              </div>
             ),
-          },
-          {
-            title: "Event",
-            ellipsis: true,
-            minWidth: 160,
-            // No tooltip prop: the cut cell's tooltip is its whole rendered text (#595 review).
-            render: (_, e) => (
-              <span>
-                <strong>{e.actorLabel || (e.actorKind === "anonymous" ? "Someone" : e.actorKind)}</strong>
-                {e.actorKind === "token" && <Tag style={{ marginLeft: 6 }}>token</Tag>} {VERB[e.action] ?? e.action} {e.targetLabel && <strong>{e.targetLabel}</strong>}
-                {typeof e.details.role === "string" && <span> as {e.details.role}</span>}
-                {typeof e.details.provider === "string" && <Typography.Text type="secondary"> · {e.details.provider}</Typography.Text>}
-                {typeof e.details.reason === "string" && <Typography.Text type="danger"> · {e.details.reason}</Typography.Text>}
-              </span>
-            ),
-          },
-          { title: "Action", dataIndex: "action", width: 170, hideNarrow: true, render: (v: string) => <span style={{ ...mono, fontSize: 12 }}>{v}</span> },
-          { title: "", dataIndex: "outcome", width: 90, render: (v: string) => (v === "failure" ? <Tag color="error">Failed</Tag> : null) },
-          { title: "IP", dataIndex: "ip", width: 140, hideNarrow: true, render: (v: string) => <span style={{ fontSize: 12 }}>{v}</span> },
-        ]}
-      />
+          }}
+          columns={[
+            {
+              title: "Time",
+              dataIndex: "at",
+              width: 150,
+              render: (v: string) => (
+                <Tooltip title={dayjs(v).format("YYYY-MM-DD HH:mm:ss Z")}>
+                  <span>{dayjs(v).format("MMM D, HH:mm:ss")}</span>
+                </Tooltip>
+              ),
+            },
+            {
+              title: "Event",
+              ellipsis: true,
+              // The rest of the row (#1001): a cut cell has no width of its own, so without this the fixed columns took the spare room.
+              width: "100%",
+              minWidth: 160,
+              // No tooltip prop: the cut cell's tooltip is its whole rendered text (#595 review).
+              render: (_, e) => (
+                <span>
+                  {/* In the sentence, not a column of its own: the sentence gets the room (#1001). */}
+                  {e.outcome === "failure" && <Tag color="error" style={{ marginRight: 6 }}>Failed</Tag>}
+                  <strong>{e.actorLabel || (e.actorKind === "anonymous" ? "Someone" : e.actorKind)}</strong>
+                  {e.actorKind === "token" && <Tag style={{ marginLeft: 6 }}>token</Tag>} {verbFor(e.action)} {e.targetLabel && e.action !== "member.left" && <strong>{e.targetLabel}</strong>}
+                  {typeof e.details.role === "string" && <span> as {e.details.role}</span>}
+                  {typeof e.details.provider === "string" && <Typography.Text type="secondary"> · {e.details.provider}</Typography.Text>}
+                  {typeof e.details.reason === "string" && <Typography.Text type="danger"> · {e.details.reason}</Typography.Text>}
+                </span>
+              ),
+            },
+            // No Action or outcome column (#1001): the sentence needs the room; the raw action name is in the expanded row and in the Events filter, a failure is tagged in the sentence.
+            { title: "IP", dataIndex: "ip", width: 130, hideNarrow: true, render: (v: string) => <span style={{ fontSize: 12 }}>{v}</span> },
+          ]}
+        />
+      )}
       {events.hasNextPage && (
         <div style={{ textAlign: "center", marginTop: 16 }}>
           <Button loading={events.isFetchingNextPage} onClick={() => events.fetchNextPage()}>
