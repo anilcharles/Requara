@@ -1,7 +1,7 @@
 import { CheckCircleFilled, CloseCircleFilled, InboxOutlined, WarningFilled } from "../ui/icons";
 import { Alert, Button, Card, Checkbox, Col, Empty, InputNumber, Layout, Progress, Row, Select, Space, Statistic, Tag, theme, Typography, Upload } from "../ui/kit";
-import { useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import { api, type SendResult } from "../api";
 import { Method, mono, PageHeader } from "../components/bits";
 import { runOrder } from "../shell/CollectionActions";
@@ -42,19 +42,39 @@ export function parseCSV(text: string): Row[] {
 function parseData(name: string, text: string): Row[] {
   if (name.toLowerCase().endsWith(".json")) {
     const v = JSON.parse(text);
-    if (!Array.isArray(v)) throw new Error("A JSON data file is an array of objects");
+    if (!Array.isArray(v) || v.some((o) => typeof o !== "object" || o === null || Array.isArray(o))) throw new Error("A JSON data file is an array of objects");
     return v.map((o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, x]) => [k, typeof x === "string" ? x : JSON.stringify(x)])));
   }
   return parseCSV(text);
 }
 
-const failed = (it: Item) => !!it.error || !it.result || it.result.status === 0 || !!it.result.error || (it.result.tests ?? []).some((t) => !t.pass);
+/** Why a request counts as an error: it couldn't be sent, or a script threw (as in monitor runs). */
+const errorOf = (it: Item) => it.error || it.result?.error || it.result?.scriptError || "";
+const isError = (it: Item) => !!errorOf(it) || it.result?.status === 0;
+const failed = (it: Item) => isError(it) || !it.result || (it.result.tests ?? []).some((t) => !t.pass);
+
+/** Resolves after ms, or as soon as the run is stopped. */
+const wait = (ms: number, stop: AbortSignal) =>
+  new Promise<void>((done) => {
+    if (stop.aborted) return done();
+    const end = () => {
+      clearTimeout(timer);
+      stop.removeEventListener("abort", end);
+      done();
+    };
+    const timer = setTimeout(end, ms);
+    stop.addEventListener("abort", end);
+  });
 
 /** Runs every request of a collection, any number of times, with data files. */
 export default function Runner() {
   const { id } = useParams();
+  // One runner per collection: opening another one ends this run and starts empty.
+  return <CollectionRunner key={id} id={id} />;
+}
+
+function CollectionRunner({ id }: { id?: string }) {
   const { token } = theme.useToken();
-  const nav = useNavigate();
   const cols = useCollections();
   const envs = useEnvironments();
   const col = cols.data?.find((c) => c.id === id);
@@ -70,14 +90,19 @@ export default function Runner() {
   const [running, setRunning] = useState(false);
   const [started, setStarted] = useState(0);
   const [elapsed, setElapsed] = useState(0);
-  const stop = useRef(false);
+  const [planned, setPlanned] = useState({ total: 0, numbered: false }); // of the run on screen, whatever the settings say now
+  const current = useRef<AbortController | null>(null);
+  useEffect(() => () => current.current?.abort(), []); // leaving the page stops the run
 
   const chosen = requests.filter((r) => !skip.has(r.id));
   const total = chosen.length * (data ? Math.max(iterations, data.rows.length) : iterations);
 
   const run = async () => {
-    stop.current = false;
+    const ctl = new AbortController();
+    const { signal } = ctl;
+    current.current = ctl;
     setItems([]);
+    setPlanned({ total, numbered: !!data || iterations > 1 });
     setRunning(true);
     const t0 = Date.now();
     setStarted(t0);
@@ -86,19 +111,20 @@ export default function Runner() {
     outer: for (let i = 0; i < n; i++) {
       const row = data?.rows.length ? data.rows[i % data.rows.length] : undefined;
       for (const r of chosen) {
-        if (stop.current) break outer;
+        if (signal.aborted) break outer;
         const item: Item = { iteration: i + 1, requestId: r.id, name: r.name, method: r.method };
         try {
-          const res = await api<{ result: SendResult }>(`/api/requests/${r.id}/send`, { method: "POST", json: { environmentId, data: row } });
+          const res = await api<{ result: SendResult }>(`/api/requests/${r.id}/send`, { method: "POST", json: { environmentId, data: row }, signal });
           item.result = res.result;
         } catch (e) {
+          if (signal.aborted) break outer; // stopped, not failed
           item.error = (e as Error).message;
         }
         setItems((x) => [...x, item]);
         setElapsed(Date.now() - t0);
         if (stopOnFail && failed(item)) break outer;
       }
-      if (delay > 0 && i + 1 < n) await new Promise((res) => setTimeout(res, delay));
+      if (delay > 0 && i + 1 < n) await wait(delay, signal);
     }
     setElapsed(Date.now() - t0);
     setRunning(false);
@@ -106,8 +132,9 @@ export default function Runner() {
 
   const tests = items.flatMap((i) => i.result?.tests ?? []);
   const passed = tests.filter((t) => t.pass).length;
-  const errors = items.filter((i) => i.error || i.result?.error || i.result?.status === 0).length;
-  const avg = items.length ? Math.round(items.reduce((s, i) => s + (i.result?.durationMs ?? 0), 0) / items.length) : 0;
+  const errors = items.filter(isError).length;
+  const answered = items.filter((i) => i.result?.status);
+  const avg = answered.length ? Math.round(answered.reduce((s, i) => s + i.result!.durationMs, 0) / answered.length) : 0;
 
   const exportResults = () => {
     const blob = new Blob([JSON.stringify({ collection: col?.name, startedAt: new Date(started).toISOString(), durationMs: elapsed, passed, failed: tests.length - passed, errors, items }, null, 2)], { type: "application/json" });
@@ -117,7 +144,20 @@ export default function Runner() {
     a.click();
   };
 
-  if (!col) return <Layout.Content style={{ padding: 40 }}>{cols.isLoading ? "…" : "Collection not found."}</Layout.Content>;
+  if (!col)
+    return (
+      <Layout.Content style={{ overflow: "auto", padding: "28px 40px", background: token.colorBgContainer, minHeight: "100%" }}>
+        {cols.isError && <PageHeader title="Run collection" />}
+        {cols.isLoading ? (
+          "…"
+        ) : cols.isError ? (
+          // The couldn't-load state of every page (planner, #977): the kit Alert with the reason and Try again.
+          <Alert type="error" showIcon message="Couldn't load this collection" description={cols.error.message} action={<Button size="small" onClick={() => cols.refetch()} loading={cols.isFetching}>Try again</Button>} />
+        ) : (
+          "Collection not found."
+        )}
+      </Layout.Content>
+    );
   return (
     <Layout.Content style={{ overflow: "auto", padding: "28px 40px", background: token.colorBgContainer, minHeight: "100%" }}>
       <PageHeader title={`Run ${col.name}`} subtitle="Send every request in order, as many times as you like, with variables from a data file" />
@@ -128,7 +168,11 @@ export default function Runner() {
             <div style={{ maxHeight: 260, overflow: "auto" }}>
               {requests.map((r) => (
                 <div key={r.id} style={{ display: "flex", alignItems: "center", gap: 8, height: 30 }}>
-                  <Checkbox
+                  <input
+                    type="checkbox"
+                    className="rq-check"
+                    aria-label={`Run ${r.name}`}
+                    style={{ flexShrink: 0, opacity: running ? 0.5 : 1 }}
                     checked={!skip.has(r.id)}
                     disabled={running}
                     onChange={(e) => {
@@ -147,8 +191,9 @@ export default function Runner() {
           <Card size="small" title="Run settings">
             <Space direction="vertical" style={{ width: "100%" }} size={12}>
               <div>
-                <div style={{ marginBottom: 4 }}>Environment</div>
+                <div id="runner-env-label" style={{ marginBottom: 4 }}>Environment</div>
                 <Select
+                  id="runner-env"
                   value={env ?? envs.data?.activeId}
                   onChange={setEnv}
                   style={{ width: "100%" }}
@@ -159,11 +204,11 @@ export default function Runner() {
               <Space size={16}>
                 <div>
                   <div style={{ marginBottom: 4 }}>Iterations</div>
-                  <InputNumber min={1} max={1000} value={iterations} onChange={(v) => setIterations(v ?? 1)} disabled={running} />
+                  <InputNumber aria-label="Iterations" min={1} max={1000} value={iterations} onChange={(v) => setIterations(v ?? 1)} disabled={running} />
                 </div>
                 <div>
                   <div style={{ marginBottom: 4 }}>Delay</div>
-                  <InputNumber min={0} max={60000} step={100} value={delay} onChange={(v) => setDelay(v ?? 0)} suffix="ms" disabled={running} style={{ width: 140 }} />
+                  <InputNumber aria-label="Delay" min={0} max={60000} step={100} value={delay} onChange={(v) => setDelay(v ?? 0)} suffix="ms" disabled={running} style={{ width: 140 }} />
                 </div>
               </Space>
               <div>
@@ -201,7 +246,7 @@ export default function Runner() {
                 Stop at the first failure
               </Checkbox>
               {running ? (
-                <Button danger block onClick={() => (stop.current = true)}>
+                <Button danger block onClick={() => current.current?.abort()}>
                   Stop
                 </Button>
               ) : (
@@ -234,10 +279,10 @@ export default function Runner() {
                   <Statistic title="Avg response" value={avg} suffix="ms" />
                 </Col>
               </Row>
-              <Progress percent={total ? Math.round((items.length / total) * 100) : 0} status={running ? "active" : errors || tests.length - passed ? "exception" : "success"} />
+              <Progress percent={planned.total ? Math.round((items.length / planned.total) * 100) : 0} status={running ? "active" : errors || tests.length - passed ? "exception" : "success"} />
               <Space style={{ margin: "8px 0 12px" }}>
                 <Typography.Text type="secondary">
-                  {items.length} of {total} requests · {(elapsed / 1000).toFixed(1)} s
+                  {items.length} of {planned.total} requests · {(elapsed / 1000).toFixed(1)} s
                 </Typography.Text>
                 {!running && <Button size="small" onClick={exportResults}>Export results</Button>}
               </Space>
@@ -247,19 +292,20 @@ export default function Runner() {
                   return (
                     <div key={i} style={{ padding: "8px 12px", borderTop: i ? `1px solid ${token.colorSplit}` : undefined }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                        {bad ? it.result?.tests?.some((t) => !t.pass) ? <CloseCircleFilled style={{ color: token.colorError }} /> : <WarningFilled style={{ color: token.colorWarning }} /> : <CheckCircleFilled style={{ color: "#52C41A" }} />}
-                        {(data || iterations > 1) && <Tag style={{ marginInlineEnd: 0 }}>#{it.iteration}</Tag>}
+                        {/* A failed test or an error (a script that threw, no response) is red, as it is counted; a passed row uses the OK token. */}
+                        {bad ? errorOf(it) || it.result?.tests?.some((t) => !t.pass) ? <CloseCircleFilled style={{ color: token.colorError }} /> : <WarningFilled style={{ color: token.colorWarning }} /> : <CheckCircleFilled style={{ color: "var(--rq-ok)" }} />}
+                        {planned.numbered && <Tag style={{ marginInlineEnd: 0 }}>#{it.iteration}</Tag>}
                         <Method method={it.method} />
-                        <a onClick={() => nav(`/requests/${it.requestId}`)} style={{ flex: 1 }}>
+                        <Link to={`/requests/${it.requestId}`} className="rq-link" style={{ flex: 1, textDecoration: "none" }}>
                           {it.name}
-                        </a>
+                        </Link>
                         {it.result && (
                           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                             {it.result.status || "—"} · {it.result.durationMs} ms
                           </Typography.Text>
                         )}
                       </div>
-                      {(it.error || it.result?.error) && <div style={{ color: token.colorError, fontSize: 12, marginLeft: 22 }}>{it.error || it.result?.error}</div>}
+                      {errorOf(it) && <div style={{ color: token.colorError, fontSize: 12, marginLeft: 22 }}>{errorOf(it)}</div>}
                       {(it.result?.tests ?? []).map((t, j) => (
                         <div key={j} style={{ fontSize: 12, marginLeft: 22, color: t.pass ? token.colorTextSecondary : token.colorError }}>
                           {t.pass ? "✓" : "✗"} {t.name}
