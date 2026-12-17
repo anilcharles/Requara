@@ -42,6 +42,10 @@ pub struct Workspace {
     pub environments: Vec<LocalEnvironment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_environment: Option<String>,
+    /// Saved responses of the requests above (the web My workspace's `examples` table).
+    /// Files from before them have none and open unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub examples: Vec<LocalExample>,
     /// Set when the old `requests-v2.json` couldn't be moved in: the path of
     /// that file, kept as it is. Each start tries the move again until it works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -71,6 +75,20 @@ pub struct LocalFolder {
     pub name: String,
     #[serde(default)]
     pub requests: Vec<RequestDoc>,
+}
+
+/// A response saved as an example of a request on this computer: the web's `ExampleRow`.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalExample {
+    pub id: String,
+    pub request_id: String,
+    pub name: String,
+    pub status: i64,
+    #[serde(default)]
+    pub headers: Vec<(String, String)>,
+    #[serde(default)]
+    pub body: String,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -391,6 +409,7 @@ impl Workspace {
 
     pub fn delete_collection(&mut self, id: &str) {
         self.collections.retain(|c| c.id != id);
+        self.prune_examples();
     }
 
     pub fn create_folder(&mut self, collection: &str, name: &str) -> Result<String> {
@@ -423,6 +442,7 @@ impl Workspace {
         for c in &mut self.collections {
             c.folders.retain(|f| f.id != id);
         }
+        self.prune_examples();
     }
 
     // ----- requests -----
@@ -564,6 +584,7 @@ impl Workspace {
             c.requests.retain(|r| !requests.contains(&r.id));
             c.folders.retain(|f| !folders.contains(&f.id));
         }
+        self.prune_examples();
         if self
             .collections
             .iter()
@@ -683,6 +704,75 @@ impl Workspace {
         for list in self.lists_mut() {
             list.retain(|r| r.id != id);
         }
+        self.prune_examples();
+    }
+
+    // ----- examples -----
+
+    /// A request's examples, oldest first, as the server lists them.
+    pub fn examples(&self, request_id: &str) -> Vec<api::Example> {
+        self.examples
+            .iter()
+            .filter(|e| e.request_id == request_id)
+            .map(|e| api::Example {
+                id: e.id.clone(),
+                name: e.name.clone(),
+                status: e.status,
+                headers: e
+                    .headers
+                    .iter()
+                    .map(|(key, value)| api::KV {
+                        key: key.clone(),
+                        value: value.clone(),
+                    })
+                    .collect(),
+                body: e.body.clone(),
+            })
+            .collect()
+    }
+
+    /// Whether an example is kept here (and not on a server).
+    pub fn has_example(&self, id: &str) -> bool {
+        self.examples.iter().any(|e| e.id == id)
+    }
+
+    /// Saves a response as an example of a request on this computer; returns its id.
+    pub fn add_example(
+        &mut self,
+        request_id: &str,
+        name: &str,
+        status: i64,
+        headers: &[(String, String)],
+        body: &str,
+    ) -> Result<String> {
+        if self.request(request_id).is_none() {
+            bail!("no such request");
+        }
+        let name = name.trim();
+        let id = new_id("lx");
+        self.examples.push(LocalExample {
+            id: id.clone(),
+            request_id: request_id.to_string(),
+            name: if name.is_empty() { "Example" } else { name }.to_string(),
+            status,
+            headers: headers.to_vec(),
+            body: body.to_string(),
+        });
+        Ok(id)
+    }
+
+    pub fn delete_example(&mut self, id: &str) {
+        self.examples.retain(|e| e.id != id);
+    }
+
+    /// Drops the examples whose request is gone: a request goes with its examples, as on the web.
+    fn prune_examples(&mut self) {
+        if self.examples.is_empty() {
+            return;
+        }
+        let ids: std::collections::HashSet<String> =
+            self.requests().map(|r| r.id.clone()).collect();
+        self.examples.retain(|e| ids.contains(&e.request_id));
     }
 
     /// The collections as the organization server lists them; the requests
@@ -1175,6 +1265,71 @@ mod tests {
         assert!(ws.environments.is_empty() && ws.selected_environment.is_none());
         ws.delete_collection(&c);
         assert!(ws.collections.is_empty());
+    }
+
+    #[test]
+    fn examples_are_kept_listed_and_go_with_their_request_folder_or_collection() {
+        let mut ws = Workspace::empty();
+        let c = ws.create_collection("Users");
+        let f = ws.create_folder(&c, "Admin").unwrap();
+        let top = Place {
+            collection: c.clone(),
+            folder: None,
+        };
+        let inner = Place {
+            collection: c.clone(),
+            folder: Some(f.clone()),
+        };
+        ws.add_request(&top, doc("r1", "List")).unwrap();
+        ws.add_request(&top, doc("r2", "Get")).unwrap();
+        ws.add_request(&inner, doc("r3", "Admin list")).unwrap();
+        let headers = vec![("content-type".to_string(), "application/json".to_string())];
+        let a = ws
+            .add_example("r1", " 200 OK ", 200, &headers, "{}")
+            .unwrap();
+        let b = ws.add_example("r1", "", 404, &[], "").unwrap();
+        ws.add_example("r2", "Two", 201, &[], "").unwrap();
+        ws.add_example("r3", "Three", 200, &[], "").unwrap();
+        assert!(ws.add_example("nope", "x", 200, &[], "").is_err());
+
+        // Oldest first, named as typed (trimmed), "Example" when left empty.
+        let list = ws.examples("r1");
+        assert_eq!(list.len(), 2);
+        assert_eq!(
+            (list[0].id.as_str(), list[0].name.as_str()),
+            (a.as_str(), "200 OK")
+        );
+        assert_eq!(list[0].headers[0].key, "content-type");
+        assert_eq!(list[1].name, "Example");
+        assert!(ws.has_example(&b));
+
+        ws.delete_example(&b);
+        assert_eq!(ws.examples("r1").len(), 1);
+        ws.delete_request("r1");
+        assert!(ws.examples("r1").is_empty() && !ws.has_example(&a));
+        ws.delete_folder(&f);
+        assert!(ws.examples("r3").is_empty());
+        assert_eq!(ws.examples("r2").len(), 1);
+        ws.delete_collection(&c);
+        assert!(ws.examples.is_empty());
+    }
+
+    #[test]
+    fn examples_survive_a_save_and_old_files_open_without_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::empty();
+        ws.put_request(doc("r1", "One"));
+        // No examples: the file is written as before, with no examples key.
+        ws.save_to(dir.path()).unwrap();
+        let text = fs::read_to_string(dir.path().join(FILE)).unwrap();
+        assert!(!text.contains("examples"));
+        assert!(Workspace::load_from(dir.path()).examples.is_empty());
+
+        ws.add_example("r1", "OK", 200, &[], "hi").unwrap();
+        ws.save_to(dir.path()).unwrap();
+        let back = Workspace::load_from(dir.path());
+        assert_eq!(back.examples("r1")[0].body, "hi");
+        assert_eq!(back, ws);
     }
 
     #[test]

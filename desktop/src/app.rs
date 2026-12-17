@@ -2876,7 +2876,7 @@ impl RequaraApp {
                     .w(px(250.));
                 m = m
                     .child(
-                        focus_ring_inset(
+                        menu_focus(
                             menu_item("ws-local", &p)
                                 .role(Role::MenuItem)
                                 .child(check(!signed_in))
@@ -2906,7 +2906,7 @@ impl RequaraApp {
                 if signed_in {
                     m = m.children(workspaces.into_iter().enumerate().map(|(i, w)| {
                         let id = w.id.clone();
-                        focus_ring_inset(
+                        menu_focus(
                             menu_item(SharedString::from(format!("ws-{}", w.id)), &p)
                                 .role(Role::MenuItem)
                                 .child(check(current_id.as_deref() == Some(w.id.as_str())))
@@ -2925,7 +2925,7 @@ impl RequaraApp {
                         )
                     }));
                 } else {
-                    m = m.child(focus_ring_inset(
+                    m = m.child(menu_focus(
                         menu_item("ws-sign-in", &p)
                             .role(Role::MenuItem)
                             .child(check(false))
@@ -2937,7 +2937,7 @@ impl RequaraApp {
                 // As on the web: only for people the instance lets make workspaces.
                 if can_create {
                     let ix = rows.len() - 1;
-                    m = m.child(menu_sep(&p)).child(focus_ring_inset(
+                    m = m.child(menu_sep(&p)).child(menu_focus(
                         menu_item("ws-new", &p)
                             .role(Role::MenuItem)
                             .child(icon(IconName::Plus, 14., p.mute))
@@ -4721,7 +4721,6 @@ impl RequaraApp {
         let e = self.editor()?;
         let dirty = e.is_dirty(cx);
         let doc = e.to_doc(cx);
-        let is_local = e.origin == Origin::Local;
         let mut items: Vec<AnyElement> = vec![
             menu_key_item("editor-save", "Save", p)
                 .track_focus(&self.request_first)
@@ -4742,9 +4741,9 @@ impl RequaraApp {
                 }))
                 .into_any_element(),
         ];
-        // As on the web, always listed; off without an answer. Examples are kept by the
-        // server, so a request on this computer can't have them yet (#345).
-        let can_example = !is_local && e.result.ready().is_some_and(|r| r.status > 0);
+        // As on the web, always listed; off without an answer. A request on this computer
+        // keeps its examples in the local workspace file, as the web's My workspace (#1041).
+        let can_example = e.result.ready().is_some_and(|r| r.status > 0);
         items.push(
             menu_key_item("save-example", "Save response as example", p)
                 .child("Save response as example")
@@ -4782,39 +4781,37 @@ impl RequaraApp {
                 }))
                 .into_any_element(),
         ]);
-        if !is_local {
-            let list = self
-                .extras
-                .examples
-                .get(&e.id)
-                .and_then(|l| l.ready())
-                .cloned()
-                .unwrap_or_default();
-            if !list.is_empty() {
-                items.push(menu_sep(p).into_any_element());
-                items.push(menu_label(format!("Examples ({})", list.len()), p).into_any_element());
-                for ex in list {
-                    let id = ex.id.clone();
-                    items.push(
-                        menu_key_item(
-                            SharedString::from(format!("ex-{}", ex.id)),
-                            ex.name.clone(),
-                            p,
-                        )
-                        .child(div().flex_1().truncate().child(ex.name.clone()))
-                        .child(
-                            div()
-                                .text_size(fs_sm())
-                                .text_color(p.mute)
-                                .child(ex.status.to_string()),
-                        )
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.menu = None;
-                            this.open_dialog(Dialog::Example(id.clone()), window, cx)
-                        }))
-                        .into_any_element(),
-                    );
-                }
+        let list = self
+            .extras
+            .examples
+            .get(&e.id)
+            .and_then(|l| l.ready())
+            .cloned()
+            .unwrap_or_default();
+        if !list.is_empty() {
+            items.push(menu_sep(p).into_any_element());
+            items.push(menu_label(format!("Examples ({})", list.len()), p).into_any_element());
+            for ex in list {
+                let id = ex.id.clone();
+                items.push(
+                    menu_key_item(
+                        SharedString::from(format!("ex-{}", ex.id)),
+                        ex.name.clone(),
+                        p,
+                    )
+                    .child(div().flex_1().truncate().child(ex.name.clone()))
+                    .child(
+                        div()
+                            .text_size(fs_sm())
+                            .text_color(p.mute)
+                            .child(ex.status.to_string()),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.menu = None;
+                        this.open_dialog(Dialog::Example(id.clone()), window, cx)
+                    }))
+                    .into_any_element(),
+                );
             }
         }
         Some(items)
@@ -5808,17 +5805,22 @@ impl RequaraApp {
                     .gap(px(6.))
                     .items_center()
                     .flex_grow(1.)
-                    .flex_shrink_0()
+                    // Shrinks only once the tab row is at its 96 px (#1043); then the status cuts.
+                    .flex_shrink(1.)
+                    .min_w_0()
+                    .justify_end()
                     .whitespace_nowrap()
                     .text_size(fs())
                     .child(
                         div()
                             .id("resp-status")
+                            .debug_selector(|| "resp-status".to_string())
                             // 12 px, weight 600, line 16 px: the web .rq-status (ui.css:303).
                             .text_size(px(12.))
-                            // As the web .rq-status (ui.css): it takes the spare room, is at least
-                            // 72 px wide and is cut with an ellipsis; the meta icons stay in view.
-                            .flex_grow(1.)
+                            // As the web .rq-status (ui.css, #1043): its own width, cut with an
+                            // ellipsis down to 72 px once the tab row can't give more; the meta
+                            // icons stay in view.
+                            .flex_grow(0.)
                             .flex_shrink(1.)
                             .min_w(px(72.))
                             .overflow_hidden()
@@ -5898,8 +5900,9 @@ impl RequaraApp {
             (None, None) => status_meta,
         };
 
-        // As the web's .rq-resp-head: the meta stays on the tab row and keeps its
-        // width (nowrap, flex-shrink 0); the tab strip gives up the room and scrolls.
+        // As the web's .rq-resp-head: the meta stays on the tab row and keeps its width
+        // while the tab strip can still give up room (it scrolls and fades) down to its
+        // 96 px, "Body" and the fade (planner, #1043); only then does the status cut.
         // Screenshot only (REQUARA_SHOT_SCROLL=resp-tabs-end): the strip at its end, so
         // Timeline shows whole beside a long status (as the web .rq-resp-head (ui.css)).
         #[cfg(feature = "screenshot")]
@@ -5965,11 +5968,13 @@ impl RequaraApp {
             ));
         // The strip fades over its right 24 px while tabs are cut off there (#597's fade).
         let strip = div()
+            .debug_selector(|| "resp-tabs-strip".to_string())
             .relative()
-            // The tabs give up room first (and scroll); the meta keeps its parts.
+            // The tabs give up room first (and scroll): they shrink a million times as fast
+            // as the meta, as the web's `flex: 0 1000000 auto; min-width: 96px` (#1043).
             .flex_grow(0.)
-            .flex_shrink(1.)
-            .min_w_0()
+            .flex_shrink(1_000_000.)
+            .min_w(px(96.))
             .child(tab_pills)
             .child(Self::measure_cut(
                 &self.resp_tabs_scroll,
@@ -5989,7 +5994,8 @@ impl RequaraApp {
             .child(
                 h_flex()
                     .flex_grow(1.)
-                    .flex_shrink_0()
+                    .flex_shrink(1.)
+                    .min_w_0()
                     .justify_end()
                     .pl(px(8.))
                     .child(meta),
@@ -6376,6 +6382,25 @@ impl Render for RequaraApp {
                     }
                 }
                 "collection-menu" => self.transfer.menu = Some("c1".into()),
+                // The request's ⋯ menu with two examples listed (#1041), kept in memory only.
+                "request-menu" => {
+                    if let Some(id) = self.editor().map(|e| e.id.clone()) {
+                        let ex = |id: &str, name: &str, status| api::Example {
+                            id: id.into(),
+                            name: name.into(),
+                            status,
+                            headers: vec![],
+                            body: "{}".into(),
+                        };
+                        let list = vec![ex("x1", "201 Created", 201), ex("x2", "Not found", 404)];
+                        self.extras.examples.insert(id, Load::Ready(list));
+                    }
+                    self.menu = Some(Menu::Request);
+                }
+                // The Save as example dialog for the request in front (#1041).
+                "name-example-local" => {
+                    self.ask_example_name(window, cx);
+                }
                 "workspace" => self.menu = Some(Menu::Workspace),
                 // The switcher and its "This computer" row with the keyboard focus ring.
                 "workspace-focus" | "workspace-focus-row" => {
@@ -6437,10 +6462,7 @@ impl Render for RequaraApp {
             style::apply_brand(cx);
         }
         if self.view == View::Requests
-            && let Some(id) = self
-                .editor()
-                .filter(|e| e.origin == Origin::Team)
-                .map(|e| e.id.clone())
+            && let Some(id) = self.editor().map(|e| e.id.clone())
             && !self.extras.examples.contains_key(&id)
         {
             self.extras.examples.insert(id.clone(), Load::Loading);
@@ -7057,6 +7079,92 @@ mod tests {
             cx.debug_bounds("response-skeleton").is_none(),
             "nothing in the first 150 ms"
         );
+    }
+
+    /// #1043: the response tab row gives way first, down to 96 px, before the status is cut;
+    /// then the status cuts down to 72 px.
+    #[gpui::test]
+    fn the_response_tabs_give_way_before_the_status_is_cut(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        app.update(&mut cx, |app, cx| {
+            let mut r = super::Resp::from(crate::local::LocalResponse {
+                status: 201,
+                status_text: "Created".into(),
+                duration_ms: 173,
+                size_bytes: 267,
+                headers: (0..8).map(|i| (format!("x-h{i}"), "v".into())).collect(),
+                body: "{}".into(),
+            });
+            r.tests = serde_json::from_value(serde_json::json!([
+                {"name": "a", "pass": true, "ms": 1.0},
+                {"name": "b", "pass": true, "ms": 1.0},
+                {"name": "c", "pass": true, "ms": 1.0},
+                {"name": "d", "pass": true, "ms": 1.0}
+            ]))
+            .unwrap();
+            app.editors[0].result = Load::Ready(r);
+            cx.notify();
+        });
+        let at = |w: f32, cx: &mut VisualTestContext| {
+            cx.simulate_resize(gpui::size(gpui::px(w), gpui::px(900.)));
+            frame(cx);
+            let status = cx.debug_bounds("resp-status").expect("status drawn");
+            let strip = cx.debug_bounds("resp-tabs-strip").expect("tabs drawn");
+            (f32::from(status.size.width), f32::from(strip.size.width))
+        };
+        let (whole, _) = at(3000., &mut cx);
+        let (status, strip) = at(1440., &mut cx);
+        assert!(
+            (status - whole).abs() < 0.5,
+            "201 Created whole at 1440: {status} of {whole}"
+        );
+        assert!(strip >= 95.5, "tab row {strip}");
+        let (status, strip) = at(super::MIN_WINDOW_W, &mut cx);
+        assert!(strip >= 95.5, "tab row keeps 96 px: {strip}");
+        assert!(status >= 71.5, "status keeps 72 px: {status}");
+    }
+
+    /// #1041: a request on this computer saves its response as an example, lists it in the
+    /// request menu and deletes it, all in the local workspace.
+    #[gpui::test]
+    fn a_local_request_saves_lists_and_deletes_examples(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        app.update(&mut cx, |app, cx| {
+            app.editors[0].result = Load::Ready(super::Resp::from(crate::local::LocalResponse {
+                status: 201,
+                status_text: "Created".into(),
+                duration_ms: 1,
+                size_bytes: 2,
+                headers: vec![("content-type".into(), "application/json".into())],
+                body: "{}".into(),
+            }));
+            cx.notify();
+        });
+        frame(&mut cx);
+        cx.update(|window, cx| app.update(cx, |app, cx| app.ask_example_name(window, cx)));
+        app.update(&mut cx, |app, cx| {
+            let id = app.editors[0].id.clone();
+            assert_eq!(app.extras.naming_example.as_deref(), Some(id.as_str()));
+            app.save_example(cx);
+            let list = app.ws.examples(&id);
+            assert_eq!(list.len(), 1);
+            assert_eq!(
+                (list[0].name.as_str(), list[0].status),
+                ("201 Created", 201)
+            );
+            let shown = app
+                .extras
+                .examples
+                .get(&id)
+                .and_then(|l| l.ready())
+                .cloned();
+            assert_eq!(shown.map(|l| l.len()), Some(1), "listed for the menu");
+            app.ws_edit(cx, |w| {
+                w.delete_request(&id);
+                Ok(())
+            });
+            assert!(app.ws.examples(&id).is_empty(), "gone with its request");
+        });
     }
 
     /// The redraws of a send in flight stop with an answer, a cancel or a newer send.
