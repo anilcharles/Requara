@@ -10,7 +10,7 @@ use sqlx::{Connection, PgConnection, PgPool};
 
 /// A fresh database on the test server, and its URL. None when the test server isn't configured.
 async fn fresh_db(name: &str) -> Option<(String, String)> {
-    let base = std::env::var("REQUARA_TEST_DATABASE_URL").ok()?;
+    let base = requara_server::testdb::url()?;
     let db_name = format!("requara_rs_{name}_{}", std::process::id());
     let mut admin_url = url::Url::parse(&base).expect("REQUARA_TEST_DATABASE_URL");
     admin_url.set_path("/postgres");

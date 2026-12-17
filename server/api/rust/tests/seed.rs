@@ -110,7 +110,7 @@ impl seed::Syncer for Failing {
 
 /// A fresh, migrated database on the test server, or None without one.
 async fn fresh_db(name: &str) -> Option<PgPool> {
-    let base = std::env::var("REQUARA_TEST_DATABASE_URL").ok()?;
+    let base = requara_server::testdb::url()?;
     let db_name = format!("requara_rs_seed_{name}_{}", std::process::id());
     let mut admin_url = url::Url::parse(&base).expect("REQUARA_TEST_DATABASE_URL");
     admin_url.set_path("/postgres");

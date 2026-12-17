@@ -73,6 +73,7 @@ cd rust
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test                           # database tests skip without REQUARA_TEST_DATABASE_URL
+REQUARA_TEST_DATABASE_REQUIRED=1 cargo test   # ... and fail instead of skipping, as Go's
 
 # a throwaway Postgres just for the tests, removed afterwards
 docker run -d --rm --name requara-rs-testpg -e POSTGRES_PASSWORD=t -p 127.0.0.1:55432:5432 postgres:17

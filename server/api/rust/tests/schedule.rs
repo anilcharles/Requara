@@ -19,8 +19,7 @@ async fn left(pool: &PgPool, sql: &'static str) -> Vec<String> {
 
 #[tokio::test]
 async fn prune_drops_old_audit_events_and_expired_sign_in_state() {
-    let Ok(base) = std::env::var("REQUARA_TEST_DATABASE_URL") else {
-        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+    let Some(base) = requara_server::testdb::url() else {
         return;
     };
     let name = format!("requara_rs_prune_{}", std::process::id());
