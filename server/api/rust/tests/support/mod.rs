@@ -195,10 +195,7 @@ async fn admin_sql(base: &str, sql: String) {
 
 /// A fresh database and a server on it, or None (with a note) without a test database.
 pub async fn setup(name: &str) -> Option<Env> {
-    let Ok(base) = std::env::var("REQUARA_TEST_DATABASE_URL") else {
-        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
-        return None;
-    };
+    let base = requara_server::testdb::url()?;
     let db_name = format!("requara_rs_{name}_{}", std::process::id());
     admin_sql(
         &base,

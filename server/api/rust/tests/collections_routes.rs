@@ -70,10 +70,7 @@ async fn admin_conn() -> PgConnection {
 }
 
 async fn setup(name: &str) -> Option<Env> {
-    let Ok(base) = std::env::var("REQUARA_TEST_DATABASE_URL") else {
-        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
-        return None;
-    };
+    let base = requara_server::testdb::url()?;
     let db_name = format!("requara_rs_{name}_{}", std::process::id());
     let mut admin = admin_conn().await;
     for sql in [

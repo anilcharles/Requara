@@ -14,8 +14,7 @@ async fn admin_conn(base: &str) -> PgConnection {
 
 #[tokio::test]
 async fn admin_flags_follow_the_list_and_admins_are_not_left_disabled() {
-    let Ok(base) = std::env::var("REQUARA_TEST_DATABASE_URL") else {
-        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+    let Some(base) = requara_server::testdb::url() else {
         return;
     };
     let db_name = format!("requara_rs_sync_admins_{}", std::process::id());
