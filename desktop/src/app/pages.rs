@@ -967,9 +967,10 @@ impl RequaraApp {
         v_flex()
             .id("apis")
             .size_full()
-            .px_10()
-            .pt_7()
-            .pb_10()
+            // The list pages' padding, as the web's 28 32 32 (#1003).
+            .px(px(tokens::size::PAGE_PAD_X))
+            .pt(px(tokens::size::PAGE_PAD_TOP))
+            .pb(px(tokens::size::PAGE_PAD_BOTTOM))
             .gap_4()
             .overflow_y_scrollbar()
             .child(head)

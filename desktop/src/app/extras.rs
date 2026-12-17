@@ -65,8 +65,8 @@ const MONITOR_ACTIONS_W: f32 = 176.;
 /// Horizontal padding of a Monitors table row and the gap between its cells
 /// (the web kit's `.rq-table td`, `padding: 6px 12px`).
 const MONITOR_CELL_PAD: f32 = 12.;
-/// Side padding of the Monitors page (the web's `padding: 28px 40px`).
-const MONITORS_PAGE_PAD: f32 = 40.;
+/// Side padding of the Monitors page: the list pages' 32 px (the web's `padding: 28px 32px`, #1003).
+const MONITORS_PAGE_PAD: f32 = tokens::size::PAGE_PAD_X;
 
 /// Applies the Monitors column layout to a header or row cell: an equal
 /// share of the width, allowed to shrink to nothing so the table never

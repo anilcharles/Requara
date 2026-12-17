@@ -1429,7 +1429,18 @@ pub fn is_conflict(e: &anyhow::Error) -> bool {
 
 fn connect_error(e: reqwest::Error) -> anyhow::Error {
     if e.is_connect() || e.is_timeout() {
-        anyhow!("Can't reach the Requara server ({e}). Check the server address and your network.")
+        // The server's address, not reqwest's text with the whole URL and query (#1041).
+        let at = e
+            .url()
+            .and_then(|u| {
+                let host = u.host_str()?;
+                Some(match u.port() {
+                    Some(port) => format!(" at {host}:{port}"),
+                    None => format!(" at {host}"),
+                })
+            })
+            .unwrap_or_default();
+        anyhow!("Can't reach the Requara server{at}. Check the server address and your network.")
     } else {
         anyhow!(e)
     }
@@ -1819,7 +1830,7 @@ mod tests {
             .unwrap_err();
         let text = e.to_string();
         assert!(
-            text.starts_with("Can't reach the Requara server ("),
+            text == "Can't reach the Requara server at 127.0.0.1:1. Check the server address and your network.",
             "{text}"
         );
         assert!(

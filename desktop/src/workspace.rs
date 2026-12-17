@@ -549,6 +549,7 @@ impl Workspace {
             &c.name,
             &c.requests,
             &folders,
+            &self.postman_examples(),
         ))
     }
 
@@ -574,7 +575,34 @@ impl Workspace {
             .filter(|f| folders.contains(&f.id))
             .map(|f| (f.name.clone(), f.requests.clone()))
             .collect();
-        Some(crate::imports::export_postman(&c.name, &top, &parts))
+        Some(crate::imports::export_postman(
+            &c.name,
+            &top,
+            &parts,
+            &self.postman_examples(),
+        ))
+    }
+
+    /// The saved examples as Postman `response` entries, by request id, so a moved or
+    /// exported collection takes them along (the server's import keeps them as examples).
+    fn postman_examples(&self) -> HashMap<String, Vec<serde_json::Value>> {
+        let mut out: HashMap<String, Vec<serde_json::Value>> = HashMap::new();
+        for e in &self.examples {
+            let header: Vec<serde_json::Value> = e
+                .headers
+                .iter()
+                .map(|(k, v)| serde_json::json!({"key": k, "value": v}))
+                .collect();
+            out.entry(e.request_id.clone())
+                .or_default()
+                .push(serde_json::json!({
+                    "name": e.name,
+                    "code": e.status,
+                    "header": header,
+                    "body": e.body,
+                }));
+        }
+        out
     }
 
     /// Removes the chosen parts (see [`export_postman_part`]) from a local
@@ -1312,6 +1340,39 @@ mod tests {
         assert_eq!(ws.examples("r2").len(), 1);
         ws.delete_collection(&c);
         assert!(ws.examples.is_empty());
+    }
+
+    /// A move to the organization (and a file export) takes the examples along as Postman
+    /// `response` entries, so removing the moved part loses nothing (review of #1041).
+    #[test]
+    fn exports_carry_the_examples_as_postman_responses() {
+        let mut ws = Workspace::empty();
+        let c = ws.create_collection("Users");
+        let top = Place {
+            collection: c.clone(),
+            folder: None,
+        };
+        ws.add_request(&top, doc("r1", "List")).unwrap();
+        ws.add_request(&top, doc("r2", "Get")).unwrap();
+        let headers = vec![("content-type".to_string(), "application/json".to_string())];
+        ws.add_example("r1", "Two users", 200, &headers, "[1,2]")
+            .unwrap();
+        let part = ws
+            .export_postman_part(&c, &["r1".to_string()], &[])
+            .unwrap()
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_str(&part).unwrap();
+        let resp = &v["item"][0]["response"][0];
+        assert_eq!(resp["name"], "Two users");
+        assert_eq!(resp["code"], 200);
+        assert_eq!(resp["header"][0]["key"], "content-type");
+        assert_eq!(resp["body"], "[1,2]");
+        let whole: serde_json::Value =
+            serde_json::from_str(&ws.export_postman(&c).unwrap().unwrap()).unwrap();
+        assert!(
+            whole["item"][1].get("response").is_none(),
+            "none without examples"
+        );
     }
 
     #[test]

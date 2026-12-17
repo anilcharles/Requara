@@ -1265,9 +1265,6 @@ pub struct RequaraApp {
     /// Whether the request pane is under 480 px wide, as measured in the last
     /// frame: the timeout setting then stacks under its label (#546).
     pane_narrow: std::rc::Rc<std::cell::Cell<bool>>,
-    /// Whether the response tab row is under 480 px wide, as measured in the last
-    /// frame: the response size text then drops out first (as the web .rq-resp-meta).
-    resp_narrow: std::rc::Rc<std::cell::Cell<bool>>,
     /// The request tabs' scroll position; the selected tab is kept in view (#597).
     tabs_scroll: ScrollHandle,
     /// The tab index last scrolled into view.
@@ -1409,7 +1406,6 @@ impl RequaraApp {
             request_first: cx.focus_handle().tab_stop(true),
             grants_fit: Default::default(),
             pane_narrow: Default::default(),
-            resp_narrow: Default::default(),
             tabs_scroll: ScrollHandle::new(),
             tabs_seen: Default::default(),
             tabs_focus_seen: Default::default(),
@@ -5845,12 +5841,14 @@ impl RequaraApp {
                             .child(icon(IconName::Clock, 13., p.dim))
                             .child(format!("{} ms", r.duration_ms)),
                     )
-                    .children((!self.resp_narrow.get()).then(|| {
+                    // The size stays at every width, as the web's (#1043): the tabs and then
+                    // the status give way instead.
+                    .child(
                         div()
                             .flex_none()
                             .text_color(p.dim)
-                            .child(bytes(r.size_bytes))
-                    }))
+                            .child(bytes(r.size_bytes)),
+                    )
                     .child(
                         icon_btn("copy-response", IconName::Copy, 21., &p)
                             .flex_none()
@@ -5989,7 +5987,6 @@ impl RequaraApp {
             .w_full()
             .min_w_0()
             .items_center()
-            .child(Self::measure_pane(&self.resp_narrow))
             .child(strip)
             .child(
                 h_flex()
