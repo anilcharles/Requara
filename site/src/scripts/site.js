@@ -123,7 +123,10 @@ new ResizeObserver(draw).observe(fig);document.fonts?.ready.then(draw);
 }
 
 /* newest desktop-v* and server-v* releases from the GitHub API, cached for the session (rate limit) */
-async function releases(fresh){
+/* one GitHub call per page: callers at load share the same promise */
+let relP=null;
+function releases(fresh){if(fresh||!relP)relP=fetchReleases(fresh);return relP}
+async function fetchReleases(fresh){
   const K='rq-rel-'+(BETA?'beta':'stable');
   if(!fresh){try{const c=JSON.parse(sessionStorage.getItem(K));if(c&&Date.now()-c.t<6e5)return c}catch(e){}}
   const r=await fetch('https://api.github.com/repos/anilcharles/Requara/releases?per_page=50',{headers:{Accept:'application/vnd.github+json'}});
