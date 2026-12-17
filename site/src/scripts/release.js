@@ -6,3 +6,8 @@ function pickRelease(list,beta){
   return list.filter(x=>!x.draft&&!!x.prerelease===beta&&/^desktop-v/.test(x.tag_name)&&RELEASE_NEEDS.every(re=>(x.assets||[]).some(a=>re.test(a.name))))
     .sort((a,b)=>new Date(b.published_at)-new Date(a.published_at))[0]||null;
 }
+/* Newest stable server-v* release whose self-host bundle is uploaded. */
+function pickServer(list){
+  return list.filter(x=>!x.draft&&!x.prerelease&&/^server-v/.test(x.tag_name)&&(x.assets||[]).some(a=>/^requara-selfhost-.+\.tar\.gz$/.test(a.name)))
+    .sort((a,b)=>new Date(b.published_at)-new Date(a.published_at))[0]||null;
+}

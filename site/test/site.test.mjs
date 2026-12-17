@@ -55,10 +55,10 @@ test('commands can be pasted as they are', () => {
   const yaml = text(home.match(/api-tests\.yml[\s\S]*?<pre>([\s\S]*?)<\/pre>/)[1]);
   // Without "|", YAML folds the lines into one and the shell escapes the space after the backslash.
   assert.match(yaml, /^- run: \|\n/);
-  assert.match(yaml, /api\/downloads\/requara-cli-linux-amd64\.tar\.gz/);
+  assert.match(yaml, /dl=\$REQUARA_URL\/api\/downloads\n\s*curl -fL \$dl\/requara-cli-linux-amd64\.tar\.gz \| tar xz\n/);
 });
 
-const { pickRelease } = vm.runInNewContext(fs.readFileSync(path.join(root, 'src/scripts/release.js'), 'utf8') + ';({ pickRelease })');
+const { pickRelease, pickServer } = vm.runInNewContext(fs.readFileSync(path.join(root, 'src/scripts/release.js'), 'utf8') + ';({ pickRelease, pickServer })');
 const rel = (tag, day, names, more = {}) => ({ tag_name: tag, published_at: `2026-12-${day}T00:00:00Z`, draft: false, prerelease: false, assets: names.map((name) => ({ name })), ...more });
 
 test('the Download page offers the newest desktop release that has its files', () => {
@@ -73,4 +73,13 @@ test('the Download page offers the newest desktop release that has its files', (
   assert.equal(pickRelease([rel('desktop-v0.3.0', 17, ['Requara_0.3.0_aarch64.dmg']), old], false), old, 'only the Mac file uploaded so far');
   assert.equal(pickRelease([rel('desktop-v0.3.0', 17, files('0.3.0').slice(1)), old], false), old, 'one installer still missing');
   assert.equal(pickRelease([], false), null);
+});
+
+test('the self-host page names the newest server release that has its bundle', () => {
+  const s2 = rel('server-v0.2.0', 12, ['requara-selfhost-0.2.0.tar.gz']);
+  const s3 = rel('server-v0.3.0', 17, ['requara-selfhost-0.3.0.tar.gz']);
+  assert.equal(pickServer([s2, s3]), s3);
+  assert.equal(pickServer([rel('server-v0.3.0', 17, ['requara-cli-linux-amd64.tar.gz']), s2]), s2, 'bundle not uploaded yet');
+  assert.equal(pickServer([rel('desktop-v0.3.0', 17, ['requara-selfhost-0.3.0.tar.gz']), s2]), s2);
+  assert.equal(pickServer([{ ...s3, prerelease: true }, s2]), s2);
 });

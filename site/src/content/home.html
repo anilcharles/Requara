@@ -87,8 +87,8 @@
 <span class="c">$</span> echo $?
 1</pre></div>
  <div class="code"><div class="bar">.github/workflows/api-tests.yml<button class="copy" type="button">Copy</button></div><pre><span class="k">- run: |</span>
-    curl -fL $REQUARA_URL/api/downloads/requara-cli-linux-amd64.tar.gz \
-      | tar xz
+    dl=$REQUARA_URL/api/downloads
+    curl -fL $dl/requara-cli-linux-amd64.tar.gz | tar xz
     ./requara-cli run "Shipments API" --env Staging \
       --reporter junit --out results.xml
   <span class="k">env:</span>

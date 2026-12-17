@@ -118,7 +118,7 @@
 
         <h2 id="d-cli">Command line (requara-cli)</h2>
         <p><code>requara-cli</code> runs a collection on your server, with its scripts and tests, from a terminal or CI, like Newman. Download it from your own server, so it matches the server's version, and put it on your <code>PATH</code>:</p>
-        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class='k'>curl</span> -fLO https://requara.example.com/api/downloads/requara-cli-linux-amd64.tar.gz</span><span class="l"><span class='k'>tar</span> xzf requara-cli-linux-amd64.tar.gz</span></pre></div>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class='k'>export</span> REQUARA_URL=https://requara.example.com</span><span class="l"><span class='k'>curl</span> -fLO \</span><span class="l">  $REQUARA_URL/api/downloads/requara-cli-linux-amd64.tar.gz</span><span class="l"><span class='k'>tar</span> xzf requara-cli-linux-amd64.tar.gz</span></pre></div>
         <p>The other files are <code>requara-cli-linux-arm64.tar.gz</code>, <code>requara-cli-darwin-arm64.tar.gz</code>, <code>requara-cli-darwin-amd64.tar.gz</code> and <code>requara-cli-windows-amd64.zip</code>. Or install it with Go:</p>
         <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class='k'>go install</span> github.com/anilcharles/requara/server/api/cmd/requara-cli@latest</span></pre></div>
         <p>Create an API key in Settings › API keys with <code>collections:read</code> and <code>runs:write</code>, and <code>environments:read</code> for <code>--env</code>. Then:</p>
@@ -198,7 +198,7 @@
 
         <h2 id="d-compose">Self-host with Docker Compose</h2>
         <p>The self-host bundle runs everything on one machine: the web UI and API, Postgres, OpenBao for secrets and SeaweedFS for S3 storage. Each server release attaches it as <code>requara-selfhost-X.Y.Z.tar.gz</code>, with the version pinned.</p>
-        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">tar</span> xzf requara-selfhost-*.tar.gz &amp;&amp; <span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env</span><span class="l"><span class="k">echo</span> you@your-company.com &gt;&gt; admins.txt</span></pre></div>
+        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">tar</span> xzf requara-selfhost-*.tar.gz</span><span class="l"><span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env</span><span class="l"><span class="k">echo</span> you@your-company.com &gt;&gt; admins.txt</span></pre></div>
         <p>In <code>.env</code>, set your URL, your sign-in providers and every value that says <code>change-me</code>. Then start it:</p>
         <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">docker compose</span> up -d</span></pre></div>
         <p>Open <code>REQUARA_URL</code> (default <code>http://localhost:8080</code>) and sign in. If a setting is missing, the API container stops at start and its log names it.</p>

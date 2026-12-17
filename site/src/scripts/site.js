@@ -122,16 +122,20 @@ function draw(){
 new ResizeObserver(draw).observe(fig);document.fonts?.ready.then(draw);
 }
 
-/* newest stable desktop-v* release from the GitHub API, cached for the session (rate limit) */
-async function latestDesktop(fresh){
-  const K='rq-desktop-rel-'+(BETA?'beta':'stable');
-  if(!fresh){try{const c=JSON.parse(sessionStorage.getItem(K));if(c&&Date.now()-c.t<6e5)return c.rel}catch(e){}}
+/* newest desktop-v* and server-v* releases from the GitHub API, cached for the session (rate limit) */
+async function releases(fresh){
+  const K='rq-rel-'+(BETA?'beta':'stable');
+  if(!fresh){try{const c=JSON.parse(sessionStorage.getItem(K));if(c&&Date.now()-c.t<6e5)return c}catch(e){}}
   const r=await fetch('https://api.github.com/repos/anilcharles/Requara/releases?per_page=50',{headers:{Accept:'application/vnd.github+json'}});
   if(!r.ok)throw new Error('HTTP '+r.status);
-  const rel=pickRelease(await r.json(),BETA);
-  try{sessionStorage.setItem(K,JSON.stringify({t:Date.now(),rel}))}catch(e){}
-  return rel;
+  const list=await r.json(),c={t:Date.now(),rel:pickRelease(list,BETA),srv:pickServer(list)};
+  try{sessionStorage.setItem(K,JSON.stringify(c))}catch(e){}
+  return c;
 }
+const latestDesktop=async fresh=>(await releases(fresh)).rel;
+/* self-host artifacts: the server version in place of X.Y.Z once the release is known */
+const srvVer=$$('.srv-ver');
+if(srvVer.length)releases(false).then(c=>{if(c.srv)srvVer.forEach(e=>e.textContent=c.srv.tag_name.replace(/^server-v/,''))},()=>{});
 const hver=$('#hdr-ver'),fver=$('#ftr-ver');
 const fillHdr=rel=>{if(fver&&rel){fver.textContent=' · '+rel.tag_name.replace(/^desktop-/,'');fver.hidden=false}if(hver&&rel){hver.textContent=rel.tag_name.replace(/^desktop-/,'')+' · '+new Date(rel.published_at).toLocaleDateString('en-GB',{month:'short',year:'numeric'});hver.hidden=false}};
 
