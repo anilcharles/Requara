@@ -112,3 +112,89 @@ func TestMCPSetEnvironmentVariablesPatches(t *testing.T) {
 		t.Errorf("reply = %s", out.String())
 	}
 }
+
+// callTool calls one tool and returns its text, whether it failed, and the
+// requests it made ("METHOD path body"). answers is by "METHOD path".
+func callTool(t *testing.T, answers map[string]string, tool, args string) (text string, failed bool, sent []string) {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		sent = append(sent, strings.TrimSpace(r.Method+" "+r.URL.Path+" "+string(b)))
+		_, _ = io.WriteString(w, answers[r.Method+" "+r.URL.Path])
+	}))
+	defer srv.Close()
+	c := &client{base: srv.URL, key: "rk_x", clientName: "mcp", http: srv.Client()}
+	in := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tool + `","arguments":` + args + `}}`
+	var out strings.Builder
+	if err := serveMCP(c, strings.NewReader(in), &out, "test"); err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Result struct {
+			IsError bool
+			Content []struct{ Text string }
+		}
+	}
+	if err := json.Unmarshal([]byte(out.String()), &reply); err != nil || len(reply.Result.Content) != 1 {
+		t.Fatalf("%s: err %v, reply %s", tool, err, out.String())
+	}
+	return reply.Result.Content[0].Text, reply.Result.IsError, sent
+}
+
+// Numbers reach the server as they were given, whatever their size (#981).
+func TestMCPKeepsNumbers(t *testing.T) {
+	for _, c := range []struct{ tool, args, want string }{
+		{"set_environment_variables",
+			`{"id":"e1","set":{"a":1000000,"b":12345678901234567890,"c":0.1,"d":1.50,"e":true,"f":["x",{"k":1}],"g":"2e3"},"secrets":{"h":1000000},"remove":[1000000,"old"]}`,
+			`PATCH /api/environments/e1/variables {"remove":["1000000","old"],"secrets":{"h":"1000000"},"set":{"a":"1000000","b":"12345678901234567890","c":"0.1","d":"1.50","e":"true","f":"[\"x\",{\"k\":1}]","g":"2e3"}}`},
+		{"create_request",
+			`{"name":"n","settings":{"timeoutMs":1000000,"x":12345678901234567890,"y":1.0}}`,
+			`POST /api/requests {"name":"n","settings":{"timeoutMs":1000000,"x":12345678901234567890,"y":1.0}}`},
+		{"run_collection",
+			`{"id":"c1","iterations":1000000}`,
+			`POST /api/collections/c1/run {"environmentId":"","iterations":1000000}`},
+	} {
+		text, failed, sent := callTool(t, nil, c.tool, c.args)
+		if failed || len(sent) != 1 || sent[0] != c.want {
+			t.Errorf("%s: sent %v, want %s (answer %s)", c.tool, sent, c.want, text)
+		}
+	}
+}
+
+// update_request and rename_folder write the whole request back: what they
+// don't change comes back as it was read (#981).
+func TestMCPWritesBackWhatItRead(t *testing.T) {
+	answers := map[string]string{
+		"GET /api/collections": `[{"id":"c1","name":"C","folders":[{"name":"F","requests":[{"id":"r1"}]}]}]`,
+		"GET /api/requests/r1": `{"body":"••••••••","folder":"F","messages":[12345678901234567890,1.0,0.10,1e3],"name":"n"}`,
+		"PUT /api/requests/r1": `{}`,
+	}
+	for _, c := range []struct{ tool, args, want string }{
+		{"update_request", `{"id":"r1","changes":{"name":"m","settings":{"x":12345678901234567890,"y":1.0}}}`,
+			`{"body":"••••••••","folder":"F","messages":[12345678901234567890,1.0,0.10,1e3],"name":"m","settings":{"x":12345678901234567890,"y":1.0}}`},
+		{"rename_folder", `{"collection":"c1","folder":"F","name":"G"}`,
+			`{"body":"••••••••","folder":"G","messages":[12345678901234567890,1.0,0.10,1e3],"name":"n"}`},
+	} {
+		text, failed, sent := callTool(t, answers, c.tool, c.args)
+		if failed || len(sent) == 0 || sent[len(sent)-1] != "PUT /api/requests/r1 "+c.want {
+			t.Errorf("%s: sent %v, want PUT %s (answer %s)", c.tool, sent, c.want, text)
+		}
+	}
+	if text, _, _ := callTool(t, answers, "get_request", `{"id":"r1"}`); !strings.Contains(text, "12345678901234567890") {
+		t.Errorf("get_request shows %s", text)
+	}
+}
+
+// null is refused, before anything is sent (#981).
+func TestMCPRefusesNullVariables(t *testing.T) {
+	for args, want := range map[string]string{
+		`{"id":"e1","set":{"a":"1","b":null}}`: "set.b: null is not a value",
+		`{"id":"e1","secrets":{"b":null}}`:     "secrets.b: null is not a value",
+		`{"id":"e1","remove":[null]}`:          "remove: null is not a value",
+	} {
+		text, failed, sent := callTool(t, nil, "set_environment_variables", args)
+		if !failed || !strings.HasPrefix(text, want) || len(sent) != 0 {
+			t.Errorf("%s: %q (failed %v), sent %v", args, text, failed, sent)
+		}
+	}
+}

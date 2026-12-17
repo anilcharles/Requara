@@ -253,8 +253,8 @@ func TestReadData(t *testing.T) {
 	if b, _ := json.Marshal(got); err != nil || string(b) != `[{"extra":"x","id":"1","name":"Ada, L"},{"extra":"y","id":"2","name":"Lin"}]` {
 		t.Errorf("csv: %s (err %v)", b, err)
 	}
-	got, err = readData(write("ok.JSON", `[{"id": 1, "name": "Ada", "tags": ["a"], "on": true, "none": null}]`))
-	if b, _ := json.Marshal(got); err != nil || string(b) != `[{"id":"1","name":"Ada","none":"null","on":"true","tags":"[\"a\"]"}]` {
+	got, err = readData(write("ok.JSON", `[{"id": 1, "name": "Ada", "tags": ["a"], "on": true, "none": null, "big": 12345678901234567890}]`))
+	if b, _ := json.Marshal(got); err != nil || string(b) != `[{"big":"12345678901234567890","id":"1","name":"Ada","none":"null","on":"true","tags":"[\"a\"]"}]` {
 		t.Errorf("json: %s (err %v)", b, err)
 	}
 	for name, content := range map[string]string{

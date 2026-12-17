@@ -88,7 +88,19 @@ func (c *client) do(method, path string, body any, out any) error {
 	if out == nil || len(bytes.TrimSpace(raw)) == 0 {
 		return nil
 	}
-	return json.Unmarshal(raw, out)
+	return unmarshal(raw, out)
+}
+
+// unmarshal is json.Unmarshal, except that a number read into an any keeps its
+// text (json.Number): as a float64, a large integer would lose digits.
+func unmarshal(raw []byte, out any) error {
+	var whole json.RawMessage
+	if err := json.Unmarshal(raw, &whole); err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	return dec.Decode(out)
 }
 
 type collection struct {
@@ -261,7 +273,7 @@ func readData(path string) ([]map[string]string, error) {
 	}
 	if strings.EqualFold(filepath.Ext(path), ".json") {
 		var rows []map[string]any
-		if err := json.Unmarshal(raw, &rows); err != nil {
+		if err := unmarshal(raw, &rows); err != nil {
 			return nil, fmt.Errorf("%s: a JSON data file is an array of objects: %w", path, err)
 		}
 		out := make([]map[string]string, len(rows))
