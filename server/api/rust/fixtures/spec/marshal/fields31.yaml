@@ -1,0 +1,31 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info: {title: Three one, version: "1", summary: Short, license: {name: MIT, identifier: MIT}}
+webhooks:
+  newPet:
+    post:
+      requestBody: {content: {application/json: {schema: {$ref: '#/components/schemas/Pet', description: Described here, minLength: 0}}}}
+      responses: {"200": {description: ok}}
+components:
+  schemas:
+    Pet:
+      type: [object, "null"]
+      $id: https://x.test/pet
+      $comment: ""
+      $defs: {Name: {type: [string], minLength: 1}}
+      properties:
+        name: {$ref: '#/components/schemas/Name', deprecated: false, x-sib: 1}
+        n: {type: integer, exclusiveMinimum: 0, exclusiveMaximum: 10}
+        c: {const: 5}
+        yes: true
+        no: false
+      patternProperties: {"^x-": {type: string}}
+      propertyNames: {pattern: "^[a-z]+$"}
+      unevaluatedProperties: false
+      dependentRequired: {a: [b]}
+      examples: [{z: 1, a: 2}]
+      if: {properties: {a: {const: 1}}}
+      then: {required: [b]}
+      else: {}
+    Name: {type: string, contentMediaType: text/plain, contentEncoding: ""}
+    List: {type: array, prefixItems: [{type: string}], contains: {type: string}, minContains: 0, maxContains: 2, unevaluatedItems: {type: string}}

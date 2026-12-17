@@ -1,0 +1,504 @@
+info:
+    title: Strings
+    version: "1"
+openapi: 3.0.3
+paths: {}
+x-bools:
+    - true
+    - false
+    - null
+x-keys:
+    "": 29
+    /a: 24
+    /a/{id}: 25
+    /a1: 26
+    /b/9: 28
+    /b/10: 27
+    _a: 18
+    Ⅻ1: 13
+    Ⅻa: 12
+    "\uFEFF\x6B\x65\x79": 6
+    "0": 38
+    "00": 39
+    "1": 9
+    1a: 32
+    "01": 40
+    "2": 10
+    "10": 11
+    "200": 12
+    "404": 13
+    A: 2
+    B: 3
+    Z: 36
+    a: 0
+    a-b: 20
+    'a:': 30
+    a_b: 19
+    ? 'a         b'
+    : 4
+    a1: 4
+    a1b: 33
+    a1-: 34
+    a1_: 35
+    a01: 7
+    a001: 8
+    a2: 6
+    a3: 10
+    a10: 5
+    a٣: 11
+    aB: 22
+    ab: 21
+    b: 1
+    b́c: 14
+    b1: 15
+    default: 14
+    "emoji\U0001F600": 45
+    ? |-
+        line
+        break
+    : 44
+    ? "trail \nx"
+    : 1
+    "true": 31
+    v1.9: 42
+    v1.9a: 43
+    v1.10: 41
+    ? "x\r\ny"
+    : 2
+    x-1: 15
+    x-2: 17
+    x-10: 16
+    ? "x\Ny"
+    : 3
+    ? |-
+        x         y
+        z
+    : 5
+    z: 37
+    é: 23
+    हिंदी: 7
+    ह1: 8
+    हx: 9
+x-long:
+    kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk: 1
+    ? kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
+    : v
+    ? kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkke
+    : {}
+    ? kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkm
+    :   a: 1
+        b:
+            c:
+                - 1
+    ? kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkks
+    :   - 1
+        - a: 2
+x-map:
+    k0: ""
+    k1: "~"
+    k2: "null"
+    k3: "Null"
+    k4: "true"
+    k5: "False"
+    k6: "yes"
+    k7: "No"
+    k8: "OFF"
+    k9: "y"
+    k10: "n"
+    k11: "on"
+    k12: "1"
+    k13: "-1"
+    k14: "+1"
+    k15: "0"
+    k16: "007"
+    k17: "08"
+    k18: "0x1F"
+    k19: 0xZZ
+    k20: "0b101"
+    k21: 0b12
+    k22: "0o17"
+    k23: 0o9
+    k24: "-0x1f"
+    k25: "-0b1"
+    k26: "1_000"
+    k27: "1_"
+    k28: "1.5"
+    k29: "1."
+    k30: ".5"
+    k31: "-.5"
+    k32: "1e3"
+    k33: 1e999
+    k34: 1.2.3
+    k35: +
+    k36: '-'
+    k37: '- a'
+    k38: -a
+    k39: '--- a'
+    k40: '...'
+    k41: '... b'
+    k42: .
+    k43: ..
+    k44: ".inf"
+    k45: "-.Inf"
+    k46: ".nan"
+    k47: "+.inf"
+    k48: <<
+    k49: =
+    k50: '?'
+    k51: '? a'
+    k52: ?a
+    k53: ':'
+    k54: ': a'
+    k55: :a
+    k56: 'a:'
+    k57: 'a: b'
+    k58: a:b
+    k59: 'a #b'
+    k60: a#b
+    k61: '#a'
+    k62: a,b
+    k63: ',a'
+    k64: '[a'
+    k65: ']a'
+    k66: '{a}'
+    k67: '}'
+    k68: '&a'
+    k69: '*a'
+    k70: '!a'
+    k71: '|'
+    k72: '> a'
+    k73: '''a'''
+    k74: it's
+    k75: '"q"'
+    k76: '%a'
+    k77: '@a'
+    k78: '`a`'
+    k79: ' lead'
+    k80: 'trail '
+    k81: two  spaces
+    k82: "tab\there"
+    k83: "\ttab"
+    k84: "2024-01-01"
+    k85: "2024-1-2"
+    k86: 2024-13-01
+    k87: 2024-02-30
+    k88: "2024-01-01T10:00:00Z"
+    k89: "2024-01-01t1:2:3.5+02:00"
+    k90: "2024-01-01 10:00:00"
+    k91: 2024-01-01 10:00:00Z
+    k92: 2024-01-01T25:00:00Z
+    k93: "12:30"
+    k94: "12:30:45"
+    k95: 1:99
+    k96: "190:20:30.15"
+    k97: café
+    k98: "emoji \U0001F600"
+    k99: nbsp x
+    k100: "bell\a"
+    k101: "\eesc"
+    k102: "del\x7F"
+    k103: "nel\Nx"
+    k104: 'ls         x'
+    k105: 'ps '
+    k106: "bom\uFEFFx"
+    k107: back\slash
+    k108: "quote\"tab\t"
+    k109: |
+        line
+    k110: |-
+        line one
+        line two
+    k111: |
+        line one
+        line two
+    k112: |+
+        ends twice
+
+    k113: |4+
+    k114: |4+
+
+    k115: |4-
+        leading break
+    k116: |4-
+         leading space
+        x
+    k117: "trailing space \nx"
+    k118: "ends with space\nx "
+    k119: |-
+        tabs	in
+        lines
+    k120: "cr\r\nlf"
+    k121: "emoji \U0001F600\nlines"
+    k122: |-
+        café
+        lines
+    k123: |-
+        a
+          indented
+        b
+    k124: |-
+        x
+
+
+        y
+    k125: "18446744073709551615"
+    k126: "18446744073709551616"
+    k127: "-9223372036854775808"
+    k128: "-9223372036854775809"
+    k129: "1e-7"
+    k130: "0.0001"
+    k131: https://x.test/a?b=c&d=<e>
+    k132: '{{host}}/a'
+    k133: ${x}
+    k134: a\nb
+    k135: NaN
+    k136: Infinity
+    k137: 0x
+    k138: "0_1"
+    k139: "1__0"
+    k140: "+0b1"
+    k141: "00"
+    k142: "0."
+    k143: "-0"
+    k144: "1E5"
+    k145: 1e
+    k146: é
+    k147: 日本語
+    k148: '日本: 語'
+x-nested:
+    - - - 1:99
+        - "190:20:30.15"
+        - café
+        - "emoji \U0001F600"
+        - nbsp x
+        - "bell\a"
+        - "\eesc"
+        - "del\x7F"
+        - "nel\Nx"
+        - 'ls           x'
+        - 'ps '
+        - "bom\uFEFFx"
+        - back\slash
+        - "quote\"tab\t"
+        - |
+          line
+        - |-
+          line one
+          line two
+        - |
+          line one
+          line two
+      - - a
+    - - a: |-
+            x
+            y
+        b:
+            - c: |-
+                x
+                y
+              d: {}
+      - []
+    - {}
+x-null: null
+x-numbers:
+    - 0
+    - 1
+    - -1
+    - 10
+    - 100000
+    - 999999
+    - 1e+06
+    - 1.234567e+06
+    - 1.2345678901e+10
+    - 0.1
+    - 0.0001
+    - 1e-05
+    - 1e-06
+    - 1e-07
+    - 1.5e+300
+    - 1e+21
+    - 1e+20
+    - 123456.789
+    - 1.2345675e+06
+    - -2.5e+06
+    - 9.007199254740992e+15
+    - 3.14
+x-review:
+    bom-alone: "\uFEFF"
+    bom-first: "\uFEFF\x78"
+    bom-last: "a\uFEFF"
+    ls-literal: |-
+        x         y
+        z
+x-strings:
+    - ""
+    - "~"
+    - "null"
+    - "Null"
+    - "true"
+    - "False"
+    - "yes"
+    - "No"
+    - "OFF"
+    - "y"
+    - "n"
+    - "on"
+    - "1"
+    - "-1"
+    - "+1"
+    - "0"
+    - "007"
+    - "08"
+    - "0x1F"
+    - 0xZZ
+    - "0b101"
+    - 0b12
+    - "0o17"
+    - 0o9
+    - "-0x1f"
+    - "-0b1"
+    - "1_000"
+    - "1_"
+    - "1.5"
+    - "1."
+    - ".5"
+    - "-.5"
+    - "1e3"
+    - 1e999
+    - 1.2.3
+    - +
+    - '-'
+    - '- a'
+    - -a
+    - '--- a'
+    - '...'
+    - '... b'
+    - .
+    - ..
+    - ".inf"
+    - "-.Inf"
+    - ".nan"
+    - "+.inf"
+    - <<
+    - =
+    - '?'
+    - '? a'
+    - ?a
+    - ':'
+    - ': a'
+    - :a
+    - 'a:'
+    - 'a: b'
+    - a:b
+    - 'a #b'
+    - a#b
+    - '#a'
+    - a,b
+    - ',a'
+    - '[a'
+    - ']a'
+    - '{a}'
+    - '}'
+    - '&a'
+    - '*a'
+    - '!a'
+    - '|'
+    - '> a'
+    - '''a'''
+    - it's
+    - '"q"'
+    - '%a'
+    - '@a'
+    - '`a`'
+    - ' lead'
+    - 'trail '
+    - two  spaces
+    - "tab\there"
+    - "\ttab"
+    - "2024-01-01"
+    - "2024-1-2"
+    - 2024-13-01
+    - 2024-02-30
+    - "2024-01-01T10:00:00Z"
+    - "2024-01-01t1:2:3.5+02:00"
+    - "2024-01-01 10:00:00"
+    - 2024-01-01 10:00:00Z
+    - 2024-01-01T25:00:00Z
+    - "12:30"
+    - "12:30:45"
+    - 1:99
+    - "190:20:30.15"
+    - café
+    - "emoji \U0001F600"
+    - nbsp x
+    - "bell\a"
+    - "\eesc"
+    - "del\x7F"
+    - "nel\Nx"
+    - 'ls       x'
+    - 'ps '
+    - "bom\uFEFFx"
+    - back\slash
+    - "quote\"tab\t"
+    - |
+      line
+    - |-
+      line one
+      line two
+    - |
+      line one
+      line two
+    - |+
+      ends twice
+
+    - |4+
+    - |4+
+
+    - |4-
+      leading break
+    - |4-
+       leading space
+      x
+    - "trailing space \nx"
+    - "ends with space\nx "
+    - |-
+      tabs	in
+      lines
+    - "cr\r\nlf"
+    - "emoji \U0001F600\nlines"
+    - |-
+      café
+      lines
+    - |-
+      a
+        indented
+      b
+    - |-
+      x
+
+
+      y
+    - "18446744073709551615"
+    - "18446744073709551616"
+    - "-9223372036854775808"
+    - "-9223372036854775809"
+    - "1e-7"
+    - "0.0001"
+    - https://x.test/a?b=c&d=<e>
+    - '{{host}}/a'
+    - ${x}
+    - a\nb
+    - NaN
+    - Infinity
+    - 0x
+    - "0_1"
+    - "1__0"
+    - "+0b1"
+    - "00"
+    - "0."
+    - "-0"
+    - "1E5"
+    - 1e
+    - é
+    - 日本語
+    - '日本: 語'

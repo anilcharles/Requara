@@ -195,6 +195,11 @@ async fn admin_sql(base: &str, sql: String) {
 
 /// A fresh database and a server on it, or None (with a note) without a test database.
 pub async fn setup(name: &str) -> Option<Env> {
+    setup_with(name, true).await
+}
+
+/// The same, with the runner's guard on (allow_private false) or off.
+pub async fn setup_with(name: &str, allow_private: bool) -> Option<Env> {
     let base = requara_server::testdb::url()?;
     let db_name = format!("requara_rs_{name}_{}", std::process::id());
     admin_sql(
@@ -232,7 +237,7 @@ pub async fn setup(name: &str) -> Option<Env> {
         services: Services {
             s3: Some(Arc::new(s3)),
             runner: Runner {
-                allow_private_network: true,
+                allow_private_network: allow_private,
                 ..Default::default()
             },
             ..Default::default()

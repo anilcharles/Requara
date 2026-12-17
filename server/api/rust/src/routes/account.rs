@@ -31,7 +31,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 }
 
 /// Go's canPublish: owners, and editors in a publisher group.
-fn can_publish(p: &Principal, publisher_groups: &[String]) -> bool {
+pub(super) fn can_publish(p: &Principal, publisher_groups: &[String]) -> bool {
     let mut who = p.roles.clone();
     who.extend(p.groups.iter().cloned());
     p.member_role == "owner" || (p.can_edit() && matches(&who, publisher_groups))

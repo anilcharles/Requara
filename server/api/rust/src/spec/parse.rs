@@ -11,8 +11,13 @@ pub fn parse(data: &[u8]) -> Result<Spec, String> {
     // that is not YAML (for example "yaml: line 1: did not find expected ',' or ']'")
     // are not reproduced; serde_yaml_ng words and places its errors differently. The
     // prefix is kept, so clients still see a refusal of the same kind.
-    let probe: Value =
-        serde_yaml_ng::from_str(text).map_err(|e| format!("not valid YAML or JSON: {e}"))?;
+    let probe: Value = match serde_yaml_ng::from_str(text) {
+        Ok(v) => v,
+        // yaml.v3 reads a whole number past 64 bits as a float; serde_yaml_ng refuses it. A JSON
+        // document (the usual case for such numbers) is read again by serde_json, which does
+        // the same as Go.
+        Err(e) => serde_json::from_str(text).map_err(|_| format!("not valid YAML or JSON: {e}"))?,
+    };
     let probe = match normalize(probe) {
         Value::Object(m) => m,
         Value::Null => Map::new(),

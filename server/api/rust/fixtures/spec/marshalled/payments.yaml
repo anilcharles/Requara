@@ -1,0 +1,483 @@
+components:
+    responses:
+        Problem:
+            content:
+                application/problem+json:
+                    schema:
+                        $ref: '#/components/schemas/Problem'
+            description: Problem details (RFC 9457)
+    schemas:
+        Charge:
+            properties:
+                amount:
+                    example: 4200
+                    type: integer
+                amount_captured:
+                    example: 0
+                    type: integer
+                captured:
+                    example: false
+                    type: boolean
+                created:
+                    example: 1.794590112e+09
+                    type: integer
+                currency:
+                    example: usd
+                    type: string
+                customer:
+                    example: cus_Qw81nTz4
+                    type: string
+                id:
+                    example: ch_3PqL9bK2eZvKYlo2
+                    type: string
+                livemode:
+                    example: true
+                    type: boolean
+                object:
+                    example: charge
+                    type: string
+                status:
+                    enum:
+                        - requires_capture
+                        - succeeded
+                        - voided
+                    example: requires_capture
+                    type: string
+            type: object
+            x-order:
+                - id
+                - object
+                - amount
+                - amount_captured
+                - captured
+                - currency
+                - customer
+                - status
+                - created
+                - livemode
+        ChargeCreate:
+            properties:
+                amount:
+                    description: In cents, e.g. 4200 = $42.00
+                    example: 4200
+                    type: integer
+                currency:
+                    description: Three-letter ISO code. One of usd, eur, gbp
+                    enum:
+                        - usd
+                        - eur
+                        - gbp
+                    example: usd
+                    type: string
+                customer:
+                    description: ID of the customer to charge
+                    example: cus_Qw81nTz4
+                    type: string
+                description:
+                    description: Shown on receipts and in the dashboard
+                    example: Order 1042, annual plan
+                    type: string
+                metadata:
+                    description: Up to 50 key-value pairs
+                    properties:
+                        channel:
+                            description: web, ios or android
+                            enum:
+                                - web
+                                - ios
+                                - android
+                            example: web
+                            type: string
+                        order_id:
+                            description: Your internal order reference
+                            example: ord_8Kx2Lm
+                            type: string
+                    type: object
+                    x-order:
+                        - order_id
+                        - channel
+            required:
+                - amount
+                - currency
+                - customer
+            type: object
+            x-order:
+                - amount
+                - currency
+                - customer
+                - description
+                - metadata
+        Customer:
+            properties:
+                email:
+                    example: jo@example.com
+                    type: string
+                id:
+                    example: cus_Qw81nTz4
+                    type: string
+                name:
+                    example: Jo Park
+                    type: string
+                object:
+                    example: customer
+                    type: string
+            type: object
+            x-order:
+                - id
+                - object
+                - email
+                - name
+        Problem:
+            properties:
+                detail:
+                    example: amount must be a positive integer
+                    type: string
+                status:
+                    example: 400
+                    type: integer
+                title:
+                    example: Invalid request
+                    type: string
+                type:
+                    example: https://docs.acme.dev/errors/invalid-request
+                    type: string
+            type: object
+            x-order:
+                - type
+                - title
+                - status
+                - detail
+        Refund:
+            properties:
+                amount:
+                    example: 1500
+                    type: integer
+                charge:
+                    example: ch_3PqL9bK2eZvKYlo2
+                    type: string
+                id:
+                    example: re_1Lk9a2
+                    type: string
+                object:
+                    example: refund
+                    type: string
+                status:
+                    example: succeeded
+                    type: string
+            type: object
+            x-order:
+                - id
+                - object
+                - amount
+                - charge
+                - status
+info:
+    description: Charges, refunds, payouts and disputes.
+    title: Payments API
+    version: 2.4.0
+openapi: 3.0.3
+paths:
+    /v2/charges:
+        get:
+            description: Returns charges, newest first.
+            operationId: listCharges
+            parameters:
+                - description: How many charges to return, 1 to 100.
+                  in: query
+                  name: limit
+                  schema:
+                    example: 25
+                    type: integer
+                - description: Only charges for this customer.
+                  in: query
+                  name: customer
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                properties:
+                                    data:
+                                        items:
+                                            $ref: '#/components/schemas/Charge'
+                                        type: array
+                                    has_more:
+                                        example: false
+                                        type: boolean
+                                    object:
+                                        example: list
+                                        type: string
+                                type: object
+                    description: A page of charges
+            summary: List charges
+            tags:
+                - Charges
+        post:
+            description: Creates a charge against a customer's default payment method.
+            operationId: createCharge
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/ChargeCreate'
+                required: true
+            responses:
+                "201":
+                    content:
+                        application/json:
+                            example:
+                                amount: 4200
+                                amount_captured: 4200
+                                captured: true
+                                created: 1.794590112e+09
+                                currency: usd
+                                customer: cus_Qw81nTz4
+                                id: ch_3PqL9bK2eZvKYlo2
+                                livemode: true
+                                object: charge
+                                status: succeeded
+                            schema:
+                                $ref: '#/components/schemas/Charge'
+                    description: Charge created
+                "400":
+                    $ref: '#/components/responses/Problem'
+            summary: Create a charge
+            tags:
+                - Charges
+    /v2/charges/{id}:
+        delete:
+            description: Releases an uncaptured charge. Captured charges must be refunded instead.
+            operationId: voidCharge
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Charge'
+                    description: The voided charge
+                "409":
+                    $ref: '#/components/responses/Problem'
+            summary: Void a charge
+            tags:
+                - Charges
+        get:
+            description: Returns a charge by ID.
+            operationId: retrieveCharge
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Charge'
+                    description: The charge
+                "404":
+                    $ref: '#/components/responses/Problem'
+            summary: Retrieve a charge
+            tags:
+                - Charges
+        parameters:
+            - description: The charge ID.
+              in: path
+              name: id
+              required: true
+              schema:
+                example: ch_3PqL9bK2eZvKYlo2
+                type: string
+    /v2/charges/{id}/capture:
+        parameters:
+            - description: The charge ID.
+              in: path
+              name: id
+              required: true
+              schema:
+                example: ch_3PqL9bK2eZvKYlo2
+                type: string
+        post:
+            description: Captures an authorized charge. Uncaptured charges expire after 7 days.
+            operationId: captureCharge
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Charge'
+                    description: The captured charge
+            summary: Capture a charge
+            tags:
+                - Charges
+    /v2/customers:
+        post:
+            description: Creates a customer you can charge later.
+            operationId: createCustomer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            properties:
+                                email:
+                                    description: Where receipts are sent
+                                    example: jo@example.com
+                                    format: email
+                                    type: string
+                                name:
+                                    description: Full name
+                                    example: Jo Park
+                                    type: string
+                            required:
+                                - email
+                            type: object
+                            x-order:
+                                - email
+                                - name
+                required: true
+            responses:
+                "201":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Customer'
+                    description: Customer created
+            summary: Create a customer
+            tags:
+                - Customers
+    /v2/customers/{id}:
+        get:
+            description: Returns a customer by ID.
+            operationId: retrieveCustomer
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Customer'
+                    description: The customer
+            summary: Retrieve a customer
+            tags:
+                - Customers
+        parameters:
+            - description: The customer ID.
+              in: path
+              name: id
+              required: true
+              schema:
+                example: cus_Qw81nTz4
+                type: string
+        put:
+            description: Updates a customer's details.
+            operationId: updateCustomer
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            properties:
+                                email:
+                                    description: Where receipts are sent
+                                    format: email
+                                    type: string
+                                name:
+                                    description: Full name
+                                    type: string
+                            type: object
+                            x-order:
+                                - email
+                                - name
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Customer'
+                    description: The updated customer
+            summary: Update a customer
+            tags:
+                - Customers
+    /v2/refunds:
+        get:
+            description: Returns refunds, newest first.
+            operationId: listRefunds
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                properties:
+                                    data:
+                                        items:
+                                            $ref: '#/components/schemas/Refund'
+                                        type: array
+                                type: object
+                    description: A page of refunds
+            summary: List refunds
+            tags:
+                - Refunds
+        post:
+            description: Refunds all or part of a captured charge.
+            operationId: createRefund
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            properties:
+                                amount:
+                                    description: Amount in cents. Defaults to the full amount.
+                                    example: 1500
+                                    type: integer
+                                charge:
+                                    description: ID of the charge to refund
+                                    example: ch_3PqL9bK2eZvKYlo2
+                                    type: string
+                                reason:
+                                    description: Why the refund was made
+                                    enum:
+                                        - duplicate
+                                        - fraudulent
+                                        - requested_by_customer
+                                    type: string
+                            required:
+                                - charge
+                            type: object
+                            x-order:
+                                - charge
+                                - amount
+                                - reason
+                required: true
+            responses:
+                "201":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Refund'
+                    description: Refund created
+            summary: Create a refund
+            tags:
+                - Refunds
+    /v2/refunds/{id}:
+        get:
+            description: Returns a refund by ID.
+            operationId: retrieveRefund
+            parameters:
+                - description: The refund ID.
+                  in: path
+                  name: id
+                  required: true
+                  schema:
+                    example: re_1Lk9a2
+                    type: string
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Refund'
+                    description: The refund
+            summary: Retrieve a refund
+            tags:
+                - Refunds
+servers:
+    - url: https://api.acme.dev
+tags:
+    - name: Charges
+    - name: Refunds
+    - name: Customers

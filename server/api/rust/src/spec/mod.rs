@@ -15,6 +15,7 @@
 //! read, as kin-openapi does, and are never inlined into the document.
 
 pub mod gojson;
+pub mod marshal;
 mod parse;
 mod samples;
 pub mod sidecar;

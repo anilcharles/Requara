@@ -1,0 +1,255 @@
+components:
+    examples:
+        Cat:
+            externalValue: https://x.test/cat.json
+            summary: A cat
+    headers:
+        Trace:
+            deprecated: true
+            schema:
+                type: string
+    parameters:
+        Body:
+            content:
+                application/json:
+                    schema:
+                        type: object
+            in: query
+            name: filter
+        Limit:
+            in: query
+            name: limit
+            required: true
+            schema:
+                default: 0
+                example: 10
+                type: integer
+    requestBodies:
+        Pet:
+            content:
+                application/json:
+                    example:
+                        id: 1
+                    schema:
+                        $ref: '#/components/schemas/Pet'
+            required: true
+    responses:
+        Error:
+            description: Error
+    schemas:
+        Cat:
+            anyOf:
+                - $ref: '#/components/schemas/Dog'
+                - type: string
+            discriminator:
+                mapping:
+                    dog: '#/components/schemas/Dog'
+                propertyName: kind
+        Dog:
+            type: object
+            x-nullable: true
+        Pet:
+            properties:
+                any: {}
+                closed:
+                    additionalProperties: false
+                    type: object
+                id:
+                    exclusiveMaximum: false
+                    exclusiveMinimum: true
+                    format: int64
+                    maximum: 10.5
+                    minimum: 0
+                    multipleOf: 2
+                    type: integer
+                kind:
+                    default: a
+                    enum:
+                        - a
+                        - b
+                    readOnly: true
+                    type: string
+                list:
+                    items:
+                        type: string
+                    maxItems: 5
+                    type: array
+                map:
+                    additionalProperties:
+                        type: string
+                    maxProperties: 9
+                    minProperties: 1
+                    type: object
+                name:
+                    default: ""
+                    example: ""
+                    maxLength: 0
+                    type: string
+                nested:
+                    allOf:
+                        - $ref: '#/components/schemas/Cat'
+                    not:
+                        type: string
+                obj:
+                    example:
+                        b:
+                            c: []
+                            d: 2
+                        z: 1
+                    type: object
+                    x-order:
+                        - b
+                        - a
+                open:
+                    additionalProperties: {}
+                    type: object
+                tag:
+                    externalDocs:
+                        url: https://x.test
+                    type: string
+                    xml:
+                        attribute: true
+                        name: t
+            required:
+                - id
+            type: object
+    securitySchemes:
+        bearer:
+            bearerFormat: JWT
+            scheme: bearer
+            type: http
+        key:
+            in: header
+            name: X-Key
+            type: apiKey
+        oauth:
+            flows:
+                authorizationCode:
+                    authorizationUrl: https://x.test/auth
+                    scopes:
+                        admin: ""
+                        read: Read
+                    tokenUrl: https://x.test/token
+                clientCredentials:
+                    scopes: {}
+                    tokenUrl: https://x.test/token
+            type: oauth2
+        oidc:
+            openIdConnectUrl: https://x.test/oidc
+            type: openIdConnect
+    x-comp: true
+externalDocs:
+    url: https://docs.x.test
+info:
+    contact:
+        email: a@x.test
+        name: A
+        x-c: 1
+    license:
+        name: MIT
+    termsOfService: https://x.test/tos
+    title: Every field
+    version: "1.0"
+openapi: 3.0.3
+paths:
+    /empty: {}
+    /pets:
+        description: The pets
+        get:
+            operationId: listPets
+            responses:
+                "200":
+                    content:
+                        application/json:
+                            examples:
+                                one:
+                                    value:
+                                        a: null
+                                        b: 1
+                                ref:
+                                    $ref: '#/components/examples/Cat'
+                            schema:
+                                $ref: '#/components/schemas/Pet'
+                        text/plain: {}
+                    description: ""
+                    headers:
+                        X-Rate:
+                            schema:
+                                type: integer
+                        X-Ref:
+                            $ref: '#/components/headers/Trace'
+                    links:
+                        self:
+                            operationId: listPets
+                            parameters:
+                                id: $response.body#/id
+                default:
+                    $ref: '#/components/responses/Error'
+                x-resp: 1
+            security: []
+            servers: []
+        parameters:
+            - $ref: '#/components/parameters/Limit'
+            - allowEmptyValue: true
+              explode: false
+              in: query
+              name: q
+              schema:
+                type: string
+              style: form
+        post:
+            callbacks:
+                onEvent:
+                    '{$request.body#/url}':
+                        post:
+                            requestBody:
+                                content: {}
+                            responses:
+                                "200":
+                                    description: ok
+            deprecated: true
+            externalDocs:
+                url: https://x.test/post
+            requestBody:
+                content:
+                    multipart/form-data:
+                        encoding:
+                            file:
+                                contentType: image/png
+                                explode: false
+                        schema:
+                            properties:
+                                file:
+                                    format: binary
+                                    type: string
+                            type: object
+            responses:
+                "201":
+                    description: Created
+            security:
+                - key: []
+                - {}
+    x-path-ext:
+        a: 2
+        z: 1
+servers:
+    - url: https://{region}.x.test/
+      variables:
+        region:
+            default: eu
+            enum:
+                - eu
+                - us
+    - url: /v1
+tags:
+    - externalDocs:
+        url: https://x.test
+      name: Pets
+    - name: Empty
+x-root:
+    a:
+        - 1
+        - 2.5
+        - 1000
+    b: 1
+    "n": null

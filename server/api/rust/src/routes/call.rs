@@ -51,6 +51,15 @@ impl Call {
         query_get(&self.query, name)
     }
 
+    /// The body, to be read as it comes. It can be taken once.
+    pub fn take_body(&mut self) -> Body {
+        self.body
+            .get_mut()
+            .ok()
+            .and_then(|b| b.take())
+            .unwrap_or_else(Body::empty)
+    }
+
     /// Go's readJSON: the body decoded, or the answer to send.
     pub async fn json<T: DeserializeOwned>(&mut self) -> Result<T, Response> {
         self.json_limit(MAX_JSON_BODY).await
