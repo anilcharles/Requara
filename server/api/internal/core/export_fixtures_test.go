@@ -192,7 +192,12 @@ func filesCases(dir string) ([]coreCase, error) {
 		},
 	}
 	var out []coreCase
-	for name, c := range map[string]Collection{"rich": *rich, "custom": custom} {
+	// In a fixed order: ranging over a map gave the cases in either order (issue #1018).
+	for _, nc := range []struct {
+		name string
+		c    Collection
+	}{{"rich", *rich}, {"custom", custom}} {
+		name, c := nc.name, nc.c
 		zipBytes, err := ExportFiles(c)
 		if err != nil {
 			return nil, err
