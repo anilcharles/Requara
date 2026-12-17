@@ -1,11 +1,79 @@
 //! Go's auditMCP and mcpAction: the audit row for a change made through MCP
 //! (client "mcp") when the handler wrote none of its own.
 
-use axum::http::StatusCode;
+use std::net::SocketAddr;
+use std::sync::{Arc, Mutex, atomic::Ordering};
+
+use axum::{
+    extract::{ConnectInfo, Request, State},
+    http::{Method, StatusCode},
+    middleware::Next,
+    response::Response,
+};
 use serde_json::{Map, json};
 
-use super::audit::AuditEntry;
-use super::identify::Principal;
+use super::audit::{self, AuditEntry, AuditedFlag};
+use super::identify::{Principal, is_mcp};
+use crate::routes::{AppState, remote_addr, user_agent};
+
+/// What [audit_layer] learns about the call it wraps: who authenticate let in, and whether
+/// the handler wrote the call's own audit row.
+#[derive(Default)]
+struct Call {
+    caller: Mutex<Option<Principal>>,
+    audited: AuditedFlag,
+}
+
+tokio::task_local! {
+    static CALL: Arc<Call>;
+}
+
+/// Called by authenticate once it has let p in.
+pub fn let_in(p: &Principal) {
+    let _ = CALL.try_with(|c| {
+        if let Ok(mut caller) = c.caller.lock() {
+            *caller = Some(p.clone());
+        }
+    });
+}
+
+/// Called by the audit writer for a row that stands for the call itself.
+pub fn mark_audited() {
+    let _ = CALL.try_with(|c| c.audited.store(true, Ordering::SeqCst));
+}
+
+/// Go's auditMCP, around every route: a change made through MCP whose handler wrote no audit
+/// row of its own gets one when it failed, and always when it is a send or a run. A call that
+/// authenticate refused, and one to a route that does not use it (the admin API), gets none.
+pub async fn audit_layer(State(s): State<Arc<AppState>>, req: Request, next: Next) -> Response {
+    let method = req.method().clone();
+    if method == Method::GET || method == Method::HEAD || !is_mcp(req.headers()) {
+        return next.run(req).await;
+    }
+    let path = percent_encoding::percent_decode_str(req.uri().path())
+        .decode_utf8_lossy()
+        .into_owned();
+    let peer = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|c| c.0);
+    let (remote, ua) = (remote_addr(req.headers(), peer), user_agent(req.headers()));
+    let call = Arc::new(Call::default());
+    let res = CALL.scope(call.clone(), next.run(req)).await;
+    let caller = call.caller.lock().ok().and_then(|mut c| c.take());
+    if let Some(p) = caller
+        && let Some(row) = mcp_audit_row(
+            call.audited.load(Ordering::SeqCst),
+            method.as_str(),
+            &path,
+            res.status(),
+            &p,
+        )
+    {
+        audit::write(&s.pool, None, Some(&p), &remote, &ua, row).await;
+    }
+    res
+}
 
 /// The audit names for a path: action, target type, target id, and whether
 /// the call is audited even when it succeeds without a handler row.

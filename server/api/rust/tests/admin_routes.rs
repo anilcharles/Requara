@@ -607,9 +607,11 @@ async fn workspaces_and_their_members_are_managed() {
         .unwrap();
     assert_eq!(slug, "acme-co-2");
     let rows = env.audit("workspace.created", 2).await;
-    assert_eq!(
-        rows[0]["details"],
-        json!({"autoJoin": true, "owner": "pat@example.com"})
+    // Audit rows are written by detached tasks, so their order is not the call order.
+    assert!(
+        rows.iter()
+            .any(|r| r["details"] == json!({"autoJoin": true, "owner": "pat@example.com"})),
+        "no workspace.created row with the owner's details: {rows:?}"
     );
     for (body, msg) in [
         (
@@ -694,8 +696,12 @@ async fn workspaces_and_their_members_are_managed() {
         .await;
     assert_eq!(st, StatusCode::NO_CONTENT);
     let rows = env.audit("member.role_set", 2).await;
-    assert_eq!(rows[1]["details"], json!({"role": "viewer"}));
-    assert_eq!(rows[1]["workspace_id"], id.as_str());
+    // Detached insert tasks can reorder the rows: find the one for pat.
+    let viewer = rows
+        .iter()
+        .find(|r| r["details"] == json!({"role": "viewer"}))
+        .unwrap_or_else(|| panic!("no member.role_set row for viewer: {rows:?}"));
+    assert_eq!(viewer["workspace_id"], id.as_str());
     let (st, b) = env
         .call(
             Method::PUT,
@@ -1345,5 +1351,108 @@ async fn mcp_calls_need_the_account_setting_and_failed_ones_are_audited() {
         .send(Method::GET, "/api/admin/users", FULL_KEY, &mcp, None)
         .await;
     assert_eq!(a.status, StatusCode::FORBIDDEN);
+    env.drop_db().await;
+}
+
+/// Go's auditMCP, for routes of several modules: one row per change, the handler's own or the
+/// layer's for a call that failed, and none for a success the handler does not audit.
+#[tokio::test]
+async fn every_mcp_change_has_one_audit_row() {
+    let Some(env) = with_people().await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    env.key("pat", FULL_KEY, &["full access"]).await;
+    sqlx::query("UPDATE users SET prefs = '{\"mcpAccess\": true}' WHERE id = 'pat'")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let mcp = [("x-requara-client", "mcp")];
+    let mcp_rows = async |want: i64| {
+        let count = async || -> i64 {
+            sqlx::query_scalar("SELECT count(*) FROM audit_events WHERE details->>'client' = 'mcp'")
+                .fetch_one(&env.pool)
+                .await
+                .unwrap()
+        };
+        for _ in 0..50 {
+            if count().await >= want {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        // Long enough for a row too many to arrive.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(count().await, want);
+    };
+
+    // A change that works: the handler's row only, marked MCP.
+    let body = Some(r#"{"name":"Staging"}"#);
+    let a = env
+        .send(Method::POST, "/api/environments", FULL_KEY, &mcp, body)
+        .await;
+    assert_eq!(a.status, StatusCode::CREATED);
+    mcp_rows(1).await;
+    let id = a.json()["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        env.audit("environment.created", 1).await[0]["target_id"],
+        id
+    );
+
+    // The same change refused by the handler: the layer's row, with the call's answer.
+    let a = env
+        .send(Method::POST, "/api/environments", FULL_KEY, &mcp, body)
+        .await;
+    assert_eq!(a.status, StatusCode::CONFLICT);
+    mcp_rows(2).await;
+    let rows = env.audit("environment.created", 2).await;
+    assert_eq!(rows[1]["outcome"], "failure");
+    assert_eq!(
+        rows[1]["details"],
+        json!({"apiKeyId": rows[0]["details"]["apiKeyId"], "client": "mcp", "method": "POST",
+               "path": "/api/environments", "status": 409})
+    );
+
+    // Changes that succeed and are not audited for any client add no row.
+    let a = env
+        .send(
+            Method::PATCH,
+            "/api/me/preferences",
+            FULL_KEY,
+            &mcp,
+            Some(r#"{"theme":"light"}"#),
+        )
+        .await;
+    assert!(a.status.is_success(), "{}", a.text());
+    mcp_rows(2).await;
+
+    // A viewer who invites someone: refused, and recorded under the handler's name.
+    sqlx::query("UPDATE members SET role = 'viewer' WHERE user_id = 'pat'")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let invite = Some(r#"{"email":"new@example.com","role":"editor"}"#);
+    let a = env
+        .send(Method::POST, "/api/members/invite", FULL_KEY, &mcp, invite)
+        .await;
+    assert_eq!(a.status, StatusCode::FORBIDDEN);
+    mcp_rows(3).await;
+    let row = &env.audit("invite.created", 1).await[0];
+    assert_eq!(row["outcome"], "failure");
+    assert_eq!(row["actor_id"], "pat");
+    assert_eq!(row["workspace_id"], env.workspace_of("pat").await.as_str());
+    assert_eq!(row["details"]["status"], 403);
+
+    // The same refusal for another client, and an MCP call that is not let in, add none.
+    env.send(Method::POST, "/api/members/invite", FULL_KEY, &[], invite)
+        .await;
+    env.send(Method::POST, "/api/members/invite", "rk_nope", &mcp, invite)
+        .await;
+    mcp_rows(3).await;
+    let n: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(n, 3);
     env.drop_db().await;
 }

@@ -19,6 +19,7 @@ use crate::http::{errors::http_error, identify, workspace};
 pub mod account;
 pub mod admin;
 pub mod audit;
+pub mod downloads;
 pub mod email;
 pub mod environments;
 pub mod gofields;
@@ -202,6 +203,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
 pub fn mount(router: Router, state: Arc<AppState>) -> Router {
     let routes = Router::new()
         .merge(version::routes())
+        .merge(downloads::routes())
         .merge(signin::routes())
         .merge(login::routes())
         .merge(email::routes())
@@ -215,6 +217,10 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(mocks::routes())
         .merge(workspaces::routes())
         .merge(environments::routes())
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::http::mcp::audit_layer,
+        ))
         .with_state(state);
     router.merge(routes)
 }
@@ -310,6 +316,7 @@ pub async fn authenticate(
     workspace::resolve_workspace(pool, &mut p, headers, identify::no_workspace_ok(path))
         .await
         .map_err(refuse)?;
+    crate::http::mcp::let_in(&p);
     Ok(p)
 }
 

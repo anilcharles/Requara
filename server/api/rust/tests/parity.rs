@@ -99,9 +99,12 @@ fn router() -> axum::Router {
 #[tokio::test]
 async fn the_router_answers_every_claimed_route() {
     for c in read("claims.json") {
+        // Like Go, the downloads route answers the router's own 404 text for a file that is
+        // not one of the release's, so it is asked for one that is.
+        let path = c.path.replace("{file}", "requara-cli-checksums.txt");
         let req = Request::builder()
             .method(c.method.as_str())
-            .uri(concrete(&c.path))
+            .uri(concrete(&path))
             .body(Body::empty())
             .unwrap();
         let resp = router().oneshot(req).await.unwrap();
