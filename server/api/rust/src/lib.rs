@@ -6,6 +6,7 @@
 pub mod app;
 pub mod auth;
 pub mod backup;
+pub mod backup_s3;
 pub mod bao;
 pub mod config;
 pub mod config_providers;

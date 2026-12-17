@@ -70,7 +70,12 @@ struct Started {
 async fn start() -> Result<Started> {
     let cfg = config::load().await?;
     tracing::info!(env = %cfg.env, "secrets loaded from OpenBao");
-    let backup = backup::new(&cfg.backup_method, &cfg.backup_dir, cfg.backup_keep)?;
+    let backup = backup::new_with(
+        &cfg.backup_method,
+        &cfg.backup_dir,
+        cfg.backup_keep,
+        &cfg.backup_s3,
+    )?;
     let pool = db::start(&cfg.database_url, backup.as_deref()).await?;
 
     let static_dir = cfg.static_dir.as_ref().map(PathBuf::from);

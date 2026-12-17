@@ -1,7 +1,7 @@
 //! The backup taken before an older schema is migrated (internal/db/backup.go
 //! and backup_methods.go). A failed backup stops start-up before any migration.
-//! The file and database methods are ported; s3 and sftp are refused until
-//! they are (the Go server keeps them).
+//! The file, database and s3 (backup_s3.rs) methods are ported; sftp is refused
+//! until it is (the Go server keeps it).
 
 use std::{
     path::{Path, PathBuf},
@@ -30,6 +30,16 @@ pub trait Saver: Send + Sync {
 
 /// The backup method chosen by REQUARA_BACKUP_METHOD. None for "off".
 pub fn new(method: &str, dir: &str, keep: usize) -> Result<Option<Box<dyn Saver>>> {
+    new_with(method, dir, keep, &crate::backup_s3::S3Settings::default())
+}
+
+/// The same, with where the s3 method uploads to.
+pub fn new_with(
+    method: &str,
+    dir: &str,
+    keep: usize,
+    s3: &crate::backup_s3::S3Settings,
+) -> Result<Option<Box<dyn Saver>>> {
     match method {
         "file" => {
             if dir.is_empty() {
@@ -43,8 +53,9 @@ pub fn new(method: &str, dir: &str, keep: usize) -> Result<Option<Box<dyn Saver>
         }
         "database" => Ok(Some(Box::new(DatabaseBackup))),
         "off" => Ok(None),
-        "s3" | "sftp" => bail!(
-            "REQUARA_BACKUP_METHOD {method}: not in the Rust server yet; use file, database or off, or the Go server"
+        "s3" => Ok(Some(Box::new(crate::backup_s3::new(s3.clone())?))),
+        "sftp" => bail!(
+            "REQUARA_BACKUP_METHOD {method}: not in the Rust server yet; use file, database, s3 or off, or the Go server"
         ),
         other => bail!("REQUARA_BACKUP_METHOD {other:?}: use file, database, s3, sftp or off"),
     }
@@ -291,7 +302,7 @@ fn quote_ident(s: &str) -> String {
 
 /// The URL without its password, and the password (for PGPASSWORD), decoded
 /// from its percent-escapes as Go's url.User.Password() does.
-fn strip_password(db_url: &str) -> Result<(String, Option<String>)> {
+pub(crate) fn strip_password(db_url: &str) -> Result<(String, Option<String>)> {
     let mut u = url::Url::parse(db_url).context("database url")?;
     let password = u
         .password()
