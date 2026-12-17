@@ -549,15 +549,18 @@ a.rq-btn { text-decoration: none; }
    a long status text is cut with an ellipsis (its full text is the title), never wrapped below the tabs. */
 .rq-resp-pane { container: rqresp / inline-size; }
 .rq-resp-head { display: flex; flex-wrap: nowrap; align-items: center; column-gap: 8px; margin-bottom: 12px; }
-.rq-resp-head > .rq-tabs { flex: 0 1 auto; min-width: 0; }
-/* The meta never gets narrower than its parts (the tabs scroll first); the status takes the spare room and cuts its text. */
-.rq-resp-meta { display: flex; align-items: center; gap: 8px; white-space: nowrap; flex: 1 1 auto; min-width: max-content; justify-content: flex-end; min-height: 28px; }
+/* The tab row gives way first (it scrolls and fades), down to 96 px: "Body" and its fade (#1043, planner). */
+.rq-resp-head > .rq-tabs { flex: 0 1000000 auto; min-width: 96px; }
+/* The meta keeps its full width while the tabs can still shrink: the tabs shrink a million times as fast, so in
+   practice the meta only shrinks once they are at their minimum. Then only the status gives way, cutting its
+   reason down to 72 px. (The factors stay at 1 or more: below 1 in total, flex hands out only part of the shortfall.) */
+.rq-resp-meta { display: flex; align-items: center; gap: 8px; white-space: nowrap; flex: 1 1 auto; min-width: 0; justify-content: flex-end; min-height: 28px; }
 .rq-resp-meta > * { flex-shrink: 0; }
-.rq-resp-meta > .rq-status { flex: 1 1 auto; min-width: 72px; }
+.rq-resp-meta > .rq-status { flex: 0 1 auto; min-width: 72px; }
 .rq-status > .rq-dot { flex-shrink: 0; }
 .rq-status-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Inside the meta the text sizes to nothing, then fills the status box, so the status takes only the spare room. */
-.rq-resp-meta > .rq-status > .rq-status-text { width: 0; min-width: 0; flex: 1 1 0; }
+/* Inside the meta the text keeps its own width, and is what gives way when the status shrinks. */
+.rq-resp-meta > .rq-status > .rq-status-text { min-width: 0; flex: 0 1 auto; }
 /* A tab row that doesn't fit fades at its clipped edge instead of cutting a label (typography.md, tabs: 24 px fade). */
 .rq-resp-head[data-clip] > .rq-tabs { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--rq-fade-tabs)), transparent); mask-image: linear-gradient(to right, #000 calc(100% - var(--rq-fade-tabs)), transparent); }
 @container rqresp (max-width: 560px) { .rq-resp-meta { gap: 6px; } }
