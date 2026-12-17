@@ -97,7 +97,12 @@ in the browser**, so nobody can make themselves admin:
 - `REQUARA_ADMIN_EMAILS=ana@acme.com,ops@acme.com` in `.env`,
 - on Kubernetes, a Secret mounted as a file or passed as an env var (see
   [kubernetes/requara.yaml](kubernetes/requara.yaml)),
-- or OpenBao: `secret/requara/prod/admins`, key `emails`.
+- or OpenBao: `secret/requara/prod/admins`, key `emails`. The secret is optional, but the
+  server's OpenBao policy must allow `read` on `secret/data/requara/prod/admins` even when you
+  list admins another way: if the read fails, the server does not start, because an unreadable
+  list would take admin rights away. The same goes for `secret/data/requara/prod/auth`, the
+  sign-in providers' client secrets (`oidc` instead when `REQUARA_AUTH_PROVIDERS` is not set).
+  The policy in this bundle allows both.
 
 The lists add up. Someone is an admin when they sign in with a listed email that their provider
 has verified (GitHub's verified primary email, an `email_verified` claim, a SAML IdP, an email

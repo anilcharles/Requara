@@ -96,11 +96,20 @@ func (b *Client) renewLoop(ctx context.Context, ttl time.Duration) {
 	}
 }
 
+// ErrNotFound is what KV's error wraps when there is no such secret. Any other
+// error means the secret could not be read, which says nothing about its content.
+var ErrNotFound = api.ErrSecretNotFound
+
 // KV reads a KV v2 secret at mount "secret".
 func (b *Client) KV(ctx context.Context, path string) (map[string]string, error) {
 	s, err := b.api.KVv2("secret").Get(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("read secret/%s: %w", path, err)
+	}
+	// A deleted version has metadata and no data. Neither means the answer was
+	// not a secret at all, e.g. from a proxy in between.
+	if s.Data == nil && s.VersionMetadata == nil {
+		return nil, fmt.Errorf("read secret/%s: the answer holds no secret", path)
 	}
 	out := map[string]string{}
 	for k, v := range s.Data {

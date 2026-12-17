@@ -371,6 +371,14 @@ impl Client {
     /// Reads a KV v2 secret at mount "secret" (secret/data/<path>). Values are
     /// returned as text, as the Go server does with fmt.Sprint.
     pub async fn kv(&self, path: &str) -> Result<HashMap<String, String>> {
+        self.kv_if_present(path)
+            .await?
+            .with_context(|| format!("read secret/{path}: HTTP 404 Not Found"))
+    }
+
+    /// The same for a secret that may not exist: None only when OpenBao says there is no
+    /// such secret (404). Any other failure is an error.
+    pub async fn kv_if_present(&self, path: &str) -> Result<Option<HashMap<String, String>>> {
         let resp = self
             .http
             .get(format!("{}/v1/secret/data/{path}", self.addr))
@@ -378,6 +386,11 @@ impl Client {
             .send()
             .await
             .with_context(|| format!("read secret/{path}"))?;
+        if resp.status() == reqwest::StatusCode::NOT_FOUND {
+            // A deleted version still has its metadata: it is a secret without values, as in Go.
+            let body: Value = resp.json().await.unwrap_or_default();
+            return Ok(body["data"]["metadata"].is_object().then(HashMap::new));
+        }
         if !resp.status().is_success() {
             bail!("read secret/{path}: HTTP {}", resp.status());
         }
@@ -385,18 +398,19 @@ impl Client {
             .json()
             .await
             .with_context(|| format!("read secret/{path}: response"))?;
-        Ok(body
-            .data
-            .data
-            .into_iter()
-            .map(|(k, v)| {
-                let text = match v {
-                    Value::String(s) => s,
-                    other => other.to_string(),
-                };
-                (k, text)
-            })
-            .collect())
+        Ok(Some(
+            body.data
+                .data
+                .into_iter()
+                .map(|(k, v)| {
+                    let text = match v {
+                        Value::String(s) => s,
+                        other => other.to_string(),
+                    };
+                    (k, text)
+                })
+                .collect(),
+        ))
     }
 
     /// Creates the Transit key (AES-256-GCM) if this client has not yet.
