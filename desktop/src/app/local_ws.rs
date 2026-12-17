@@ -515,7 +515,11 @@ impl RequaraApp {
         }
     }
 
-    fn delete_local_thing(&mut self, cx: &mut Context<Self>, f: impl FnOnce(&mut LocalWorkspace)) {
+    pub(super) fn delete_local_thing(
+        &mut self,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut LocalWorkspace),
+    ) {
         self.transfer.menu = None;
         self.local.menu = None;
         self.ws_edit(cx, |w| {

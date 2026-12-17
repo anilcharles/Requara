@@ -147,6 +147,8 @@ pub struct Pal {
     pub text: Hsla,
     /// Unselected labels, prose (`--rq-dim`).
     pub dim: Hsla,
+    /// Unselected sidebar rows and the section label (`--rq-nav`).
+    pub nav: Hsla,
     /// Meta, counts, section labels (`--rq-text-muted`).
     pub mute: Hsla,
     /// Scrollbar hover and similar faint marks.
@@ -213,6 +215,7 @@ impl Pal {
             state_hover: tokens::state_hover(dark),
             text: c(t.text),
             dim: c(t.dim),
+            nav: c(t.nav),
             mute: c(t.text_muted),
             faint: c(t.control_line),
             accent: c(t.accent),
@@ -713,12 +716,54 @@ pub fn skel(width: Length) -> Div {
         .bg(rgb(tok().select))
 }
 
+/// The opacity of the previous answer while the next one is on its way.
+pub const OLD_ANSWER: f32 = 0.4;
+
+/// Digits that all take the same width, for numbers that change or line up.
+pub fn tabular_nums() -> FontFeatures {
+    FontFeatures(std::sync::Arc::new(vec![("tnum".into(), 1)]))
+}
+
+/// The web's 14px `.rq-spin` (Lucide "loader-circle", one turn in 0.8 s), in
+/// `color`. `still` (Reduce Motion) draws it without the turn.
+pub fn spinner_arc(id: &'static str, color: Hsla, still: bool) -> AnyElement {
+    let arc = svg()
+        .path("icons/loader-circle.svg")
+        .flex_none()
+        .size(px(14.))
+        .text_color(color);
+    if still {
+        return arc.into_any_element();
+    }
+    arc.with_animation(
+        id,
+        Animation::new(std::time::Duration::from_millis(800)).repeat(),
+        |el, t| el.with_transformation(Transformation::rotate(percentage(t))),
+    )
+    .into_any_element()
+}
+
+/// The selected tab's 1px `--rq-control-line` ring (ui.css, `.rq-tab`, #498). It is
+/// drawn inside the pill, so the tab keeps its size.
+pub fn sel_tab_ring(p: &Pal) -> BoxShadow {
+    BoxShadow {
+        color: p.control_line,
+        offset: point(px(0.), px(0.)),
+        blur_radius: px(0.),
+        spread_radius: px(1.),
+        inset: true,
+    }
+}
+
 /// A request or response sub-tab (design: padding 5px 10px, radius 8, the
-/// count right after the label at 11.5px, faint).
+/// count right after the label at 11.5px, faint). Selected: fill, bold and the
+/// [`sel_tab_ring`]. `old_count` dims a count that belongs to the answer before
+/// the send in flight.
 pub fn sub_tab(
     id: impl Into<ElementId>,
     label: impl Into<SharedString>,
     count: Option<String>,
+    old_count: bool,
     selected: bool,
     p: &Pal,
 ) -> Stateful<Div> {
@@ -737,7 +782,7 @@ pub fn sub_tab(
             FontWeight::MEDIUM
         })
         .text_color(if selected { p.text } else { p.dim })
-        .when(selected, |d| d.bg(p.sel))
+        .when(selected, |d| d.bg(p.sel).shadow(vec![sel_tab_ring(p)]))
         .when(!selected, |d| d.hover(move |d| d.bg(hover)))
         .child(label.into())
         .children(count.map(|c| {
@@ -745,6 +790,7 @@ pub fn sub_tab(
                 .text_size(px(11.5))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(p.mute)
+                .when(old_count, |d| d.opacity(OLD_ANSWER))
                 .child(c)
         }))
 }
@@ -853,6 +899,22 @@ pub fn icon_btn(id: impl Into<ElementId>, name: IconName, size: f32, p: &Pal) ->
         .text_color(p.mute)
         .hover(move |d| d.bg(hover).text_color(text))
         .child(Icon::new(name).size(px(15.)))
+}
+
+/// A button in the sidebar's section header: 28x24 with a 10px icon, as the web's
+/// `size="sm"` icon button draws it there.
+pub fn section_btn(id: impl Into<ElementId>, name: IconName, p: &Pal) -> Stateful<Div> {
+    let (hover, text) = (p.hover, p.text);
+    h_flex()
+        .id(id)
+        .flex_none()
+        .justify_center()
+        .w(px(28.))
+        .h(px(24.))
+        .rounded(px(6.))
+        .text_color(p.dim)
+        .hover(move |d| d.bg(hover).text_color(text))
+        .child(Icon::new(name).size(px(10.)))
 }
 
 /// A dropdown panel (`.rq-menu`); position it with `.top()`/`.left()`/`.right_0()`.
@@ -1082,6 +1144,29 @@ pub fn menu_item(id: impl Into<ElementId>, p: &Pal) -> Stateful<Div> {
         .gap(px(8.))
         .rounded(px(6.))
         .hover(move |d| d.bg(hover))
+}
+
+/// A [`menu_item`] the keyboard reaches: a Tab stop with the ring inside the row, which
+/// Enter and Space click.
+pub fn menu_key_item(
+    id: impl Into<ElementId>,
+    label: impl Into<SharedString>,
+    p: &Pal,
+) -> Stateful<Div> {
+    let focus: Hsla = rgb(tok().focus).into();
+    menu_item(id, p)
+        .role(Role::MenuItem)
+        .aria_label(label)
+        .tab_index(0)
+        .focus_visible(move |s| {
+            s.shadow(vec![BoxShadow {
+                color: focus,
+                offset: point(px(0.), px(0.)),
+                blur_radius: px(0.),
+                spread_radius: px(2.),
+                inset: true,
+            }])
+        })
 }
 
 /// A menu's small grey heading (`.rq-menu-label`).

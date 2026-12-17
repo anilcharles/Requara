@@ -53,7 +53,7 @@ pub struct Tokens {
 pub const DARK: Tokens = Tokens {
     frame: hex(0x0F0F10),
     canvas: hex(0x171718),
-    raise: hex(0x212122),
+    raise: hex(0x1A1A1D),
     select: hex(0x2B2B2C),
     popover: hex(0x1E1E20),
     line: hex(0x262627),
@@ -88,7 +88,7 @@ pub const DARK: Tokens = Tokens {
 pub const LIGHT: Tokens = Tokens {
     frame: hex(0xECEDF0),
     canvas: hex(0xFFFFFF),
-    raise: hex(0xF5F5F5),
+    raise: hex(0xF4F4F6),
     select: hex(0xEBEBEB),
     popover: hex(0xFFFFFF),
     line: hex(0xE6E6E6),
