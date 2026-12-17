@@ -310,11 +310,6 @@ fn font_runs(word: &str) -> Vec<(&str, bool)> {
     runs
 }
 
-/// Digits that all take the same width, for numbers that change or line up.
-fn tabular() -> FontFeatures {
-    FontFeatures(Arc::new(vec![("tnum".into(), 1)]))
-}
-
 fn body(text: impl Into<SharedString>, p: &Pal) -> Div {
     div()
         .text_size(fs())
@@ -954,7 +949,7 @@ impl RequaraApp {
                     .text_size(fs_sm())
                     .line_height(px(16.))
                     .font_weight(FontWeight::NORMAL)
-                    .font_features(tabular())
+                    .font_features(tabular_nums())
                     .text_color(accent)
                     .child(r)
             }))
@@ -1475,7 +1470,7 @@ impl RequaraApp {
                     .join(" · ");
                 let versions = chips()
                     .child(spacer())
-                    .child(hint(meta, p).font_features(tabular()));
+                    .child(hint(meta, p).font_features(tabular_nums()));
                 let why = if u.signed_differently {
                     update::SIGNED_DIFFERENTLY.to_string()
                 } else if u.no_file() {
@@ -1584,7 +1579,7 @@ impl RequaraApp {
                         .child(
                             h_flex()
                                 .justify_between()
-                                .font_features(tabular())
+                                .font_features(tabular_nums())
                                 .child(hint(
                                     format!(
                                         "{} of {} MB",

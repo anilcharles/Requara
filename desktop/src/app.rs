@@ -244,12 +244,26 @@ pub fn bind_keys(cx: &mut App) {
     ]);
 }
 
-/// The meta line after Cancel (design/interaction.md section 6): "Cancelled after 3.2 s.",
-/// the time to one decimal, rounded down like the web.
 /// The Send slot's width, shared by Send and Cancel (#474), measured from the
 /// web's Send button in Firefox at 100%: 90.8 px, rounded.
 const SEND_SLOT_W: f32 = 91.;
 
+/// How long a send runs before any progress shows (design/interaction.md section 6),
+/// so a quick answer never flashes a spinner, the bars or the dim.
+const PROGRESS_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
+
+/// The meta line while sending: "Sending…", plus the time from 1 s on ("Sending… 3.2 s").
+pub fn sending_text(took: std::time::Duration) -> String {
+    let tenths = took.as_millis() / 100;
+    if tenths < 10 {
+        "Sending…".to_string()
+    } else {
+        format!("Sending… {}.{} s", tenths / 10, tenths % 10)
+    }
+}
+
+/// The meta line after Cancel (design/interaction.md section 6): "Cancelled after 3.2 s.",
+/// the time to one decimal, rounded down like the web.
 pub fn cancelled_text(took: std::time::Duration) -> String {
     let tenths = took.as_millis() / 100;
     format!("Cancelled after {}.{} s.", tenths / 10, tenths % 10)
@@ -410,6 +424,8 @@ enum Menu {
     Theme,
     NewItem,
     More,
+    /// The title row's "…": the open request's actions.
+    Request,
 }
 
 /// The one dialog that can be open over the window.
@@ -690,6 +706,14 @@ impl KvRow {
 }
 
 impl Editor {
+    /// Whether the send in flight has run long enough for its progress to show.
+    fn shows_progress(&self) -> bool {
+        self.result.is_loading()
+            && self
+                .sent_at
+                .is_some_and(|at| at.elapsed() >= PROGRESS_DELAY)
+    }
+
     fn new(
         origin: Origin,
         doc: RequestDoc,
@@ -1176,6 +1200,11 @@ pub struct RequaraApp {
     /// Where the workspace and environment buttons are, for their menus' height.
     ws_spot: Spot,
     env_spot: Spot,
+    /// The title row's "…" button: where it is, and its place in the Tab order.
+    request_spot: Spot,
+    request_focus: FocusHandle,
+    /// The first row of its menu, focused when the keyboard opens it.
+    request_first: FocusHandle,
     /// Whether the four OAuth grant types fit side by side in the Auth pane,
     /// as measured in the last frame; when not, they show as a select.
     grants_fit: std::rc::Rc<std::cell::Cell<bool>>,
@@ -1321,6 +1350,9 @@ impl RequaraApp {
             shot_dialog: None,
             ws_spot: Spot::default(),
             env_spot: Spot::default(),
+            request_spot: Spot::default(),
+            request_focus: cx.focus_handle().tab_stop(true),
+            request_first: cx.focus_handle().tab_stop(true),
             grants_fit: Default::default(),
             pane_narrow: Default::default(),
             resp_narrow: Default::default(),
@@ -1369,12 +1401,13 @@ impl RequaraApp {
     /// "jwt", …) and REQUARA_SHOT_SCROLL=auth-end, which scrolls the pane to its
     /// end so the lower Auth fields and the footer show. REQUARA_SHOT_DIALOG=grant-type
     /// opens the OAuth grant-type menu (shown when the grants don't fit one row,
-    /// e.g. with REQUARA_SHOT_ZOOM=130).
+    /// e.g. with REQUARA_SHOT_ZOOM=130). REQUARA_SHOT_SCROLL=tree:<px> scrolls the
+    /// sidebar's tree down that far; REQUARA_SHOT_TREE=long gives it enough rows to.
     #[cfg(feature = "screenshot")]
     /// Screenshot mode only: the design reference's data (design/redesign/ref),
     /// so the app can be compared with it pixel for pixel.
     fn shot_seed_reference(&mut self, dark: bool) {
-        let cols = serde_json::json!([
+        let mut cols = serde_json::json!([
             {"id": "c1", "kind": "collection", "name": "Users API", "folders": [{"name": "", "requests": [
                 {"id": "r1", "name": "List users", "method": "GET"},
                 {"id": "r2", "name": "Create user", "method": "POST"},
@@ -1386,6 +1419,16 @@ impl RequaraApp {
                 {"id": "r7", "name": "Charge card", "method": "POST"}]}]},
             {"id": "c3", "kind": "collection", "name": "Webhooks", "folders": []}
         ]);
+        // REQUARA_SHOT_TREE=long: 40 more requests in Users API, so the tree scrolls.
+        if std::env::var("REQUARA_SHOT_TREE").as_deref() == Ok("long")
+            && let Some(list) = cols
+                .pointer_mut("/0/folders/0/requests")
+                .and_then(|l| l.as_array_mut())
+        {
+            list.extend((1..=40).map(|n| {
+                serde_json::json!({"id": format!("x{n}"), "name": format!("Request {n}"), "method": "GET"})
+            }));
+        }
         if let Ok(cols) = serde_json::from_value(cols) {
             self.collections = Load::Ready(cols);
         }
@@ -1531,12 +1574,23 @@ impl RequaraApp {
         // The request pane scrolled to its end, as a person would with the
         // wheel, so the lower Auth fields and the footer are in the picture.
         // Two frames later: the pane needs one to lay out the new tab.
-        if var("REQUARA_SHOT_SCROLL").as_deref() == Some("auth-end") {
-            window.on_next_frame(|window, _| {
-                window.on_next_frame(|window, cx| {
-                    // Inside the request pane (the card's left half) at any window size.
+        let scroll = var("REQUARA_SHOT_SCROLL");
+        let tree = scroll
+            .as_deref()
+            .and_then(|s| s.strip_prefix("tree:")?.parse::<f32>().ok());
+        if tree.is_some() || scroll.as_deref() == Some("auth-end") {
+            window.on_next_frame(move |window, _| {
+                window.on_next_frame(move |window, cx| {
+                    // Inside the request pane (the card's left half) at any window size, or
+                    // in the middle of the sidebar for its tree.
                     let size = window.viewport_size();
-                    let at = point(size.width * 0.4, size.height * 0.6);
+                    let (at, by) = match tree {
+                        Some(by) => (
+                            point(px(tokens::size::SIDEBAR / 2.), size.height * 0.6),
+                            px(by),
+                        ),
+                        None => (point(size.width * 0.4, size.height * 0.6), px(5000.)),
+                    };
                     window.dispatch_event(
                         PlatformInput::MouseMove(MouseMoveEvent {
                             position: at,
@@ -1547,7 +1601,7 @@ impl RequaraApp {
                     window.dispatch_event(
                         PlatformInput::Scroll(ScrollEvent {
                             position: at,
-                            delta: ScrollDelta::Pixels(point(px(0.), px(-5000.))),
+                            delta: ScrollDelta::Pixels(point(px(0.), -by)),
                             ..Default::default()
                         }),
                         cx,
@@ -1588,21 +1642,31 @@ impl RequaraApp {
 
     #[cfg(feature = "screenshot")]
     pub fn shot_setup(&mut self, cx: &mut Context<Self>) {
-        // REQUARA_SHOT_SCRIPT_ERROR=1: the open request shows a failing script's notice
-        // (in memory only, no request sent, no file written).
-        if std::env::var_os("REQUARA_SHOT_SCRIPT_ERROR").is_some() {
-            if let Some(e) = self.editors.get_mut(self.active) {
-                let mut r = Resp::from(LocalResponse {
-                    status: 200,
-                    status_text: "OK".into(),
-                    duration_ms: 42,
-                    size_bytes: 26,
-                    headers: vec![("content-type".into(), "text/plain".into())],
-                    body: "Keep it logically awesome.".into(),
-                });
-                r.script_error = Some("Pre-request: token is not defined".into());
-                e.result = Load::Ready(r);
+        // The open request shows an answer (in memory only, no request sent, no file
+        // written): REQUARA_SHOT_SCRIPT_ERROR=1 with a failing script's notice,
+        // REQUARA_SHOT_TESTS=1 with one passed test.
+        let script_error = std::env::var_os("REQUARA_SHOT_SCRIPT_ERROR").is_some();
+        let tests = std::env::var_os("REQUARA_SHOT_TESTS").is_some();
+        if (script_error || tests)
+            && let Some(e) = self.editors.get_mut(self.active)
+        {
+            let mut r = Resp::from(LocalResponse {
+                status: 200,
+                status_text: "OK".into(),
+                duration_ms: 42,
+                size_bytes: 11,
+                headers: vec![("content-type".into(), "application/json".into())],
+                body: r#"{"ok":true}"#.into(),
+            });
+            r.script_error = script_error.then(|| "Pre-request: token is not defined".into());
+            if tests
+                && let Ok(t) = serde_json::from_value(
+                    serde_json::json!([{"name": "Status is 200", "pass": true, "ms": 1.0}]),
+                )
+            {
+                r.tests = t;
             }
+            e.result = Load::Ready(r);
         }
         let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         if let (Some(server), Some(token)) = (var("REQUARA_SHOT_SERVER"), var("REQUARA_SHOT_TOKEN"))
@@ -1992,6 +2056,29 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Redraws while the answer to send `seq` of the request `id` is awaited: the progress
+    /// shows from 150 ms and the elapsed time moves every 100 ms.
+    fn redraw_while_sending(id: String, seq: u64, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            let mut wait = PROGRESS_DELAY;
+            loop {
+                cx.background_executor().timer(wait).await;
+                wait = std::time::Duration::from_millis(100);
+                let waiting = this.update(cx, |this, cx| {
+                    let waiting = this.send_awaited(&id, seq);
+                    if waiting {
+                        cx.notify();
+                    }
+                    waiting
+                });
+                if !matches!(waiting, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
     fn send_active(&mut self, cx: &mut Context<Self>) {
         let Some(e) = self.editors.get_mut(self.active) else {
             return;
@@ -2010,6 +2097,7 @@ impl RequaraApp {
         let abort = local::Abort::default();
         e.abort = Some(abort.clone());
         self.menu = None;
+        Self::redraw_while_sending(id.clone(), seq, cx);
         match e.origin {
             Origin::Local => {
                 // Signed out, `{{variables}}` come from the local environment.
@@ -2198,21 +2286,6 @@ impl RequaraApp {
         if self.quitting {
             self.quit(cx);
         }
-    }
-
-    fn delete_local(&mut self, cx: &mut Context<Self>) {
-        let Some(e) = self.editor() else { return };
-        if e.origin != Origin::Local {
-            return;
-        }
-        let id = e.id.clone();
-        let gone = id.clone();
-        self.ws_edit(cx, move |w| {
-            w.delete_request(&gone);
-            Ok(())
-        });
-        self.menu = None;
-        self.close_tab(&id, true, cx);
     }
 
     // ----- organization server work, off the UI thread -----
@@ -2872,8 +2945,7 @@ impl RequaraApp {
                     .child(gpui::img("icons/requara.svg").size(px(22.)).flex_none())
                     .on_click(cx.listener(|this, _, _, cx| this.open_view(View::Requests, cx))),
             )
-            .child(ws_menu)
-            .child(div().flex_1());
+            .child(ws_menu);
 
         // ----- environment -----
         let envs: Vec<_> = self
@@ -2907,7 +2979,7 @@ impl RequaraApp {
                         .rounded(px(8.))
                         .bg(p.sel_chrome)
                         .border_1()
-                        .border_color(p.hairline)
+                        .border_color(p.sel_ring)
                         .cursor_pointer()
                         .text_size(px(12.5))
                         .font_weight(FontWeight::BOLD)
@@ -3011,22 +3083,13 @@ impl RequaraApp {
 
         // ----- Share or Sign in -----
         let in_workspace = self.current_workspace().is_some();
-        let share: AnyElement = if signed_in && in_workspace {
-            btn("share", Btn::Ghost, false, &p)
-                .child("Share")
-                .on_click(
-                    cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Share, window, cx)),
-                )
-                .into_any_element()
-        } else {
-            div().into_any_element()
-        };
+        let share = (signed_in && in_workspace).then(|| {
+            btn("share", Btn::Ghost, false, &p).child("Share").on_click(
+                cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Share, window, cx)),
+            )
+        });
 
-        // ----- more: the open request's actions (Code snippet, Save, cURL, Examples) -----
-        let request_menu: Option<Vec<AnyElement>> = (self.menu == Some(Menu::More))
-            .then(|| self.request_menu_items(&p, cx))
-            .flatten();
-        // ----- more: Settings for the open request (decision C13) -----
+        // ----- more: the other pages, Cookies and the Console -----
         let more = div()
             .relative()
             .flex_none()
@@ -3068,10 +3131,7 @@ impl RequaraApp {
                                 this.console.toggle();
                                 cx.notify();
                             }),
-                        ))
-                        .when_some(request_menu, |m, items| {
-                            m.child(menu_sep(&p)).children(items)
-                        }),
+                        )),
                 ))
             });
 
@@ -3087,17 +3147,17 @@ impl RequaraApp {
         let account = div()
             .relative()
             .flex_none()
-            .h(px(24.))
+            .h(px(26.))
             .child(
+                // The web's .rq-avatar: 26 px, 11 px initials.
                 h_flex()
                     .id("avatar")
-                    .size(px(24.))
-                    .ml(px(2.))
+                    .size(px(26.))
                     .justify_center()
                     .rounded_full()
                     .bg(p.select)
                     .text_color(p.accent_text)
-                    .text_size(px(10.5))
+                    .text_size(px(11.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(if signed_in {
                         initials(&name)
@@ -3129,7 +3189,7 @@ impl RequaraApp {
                     );
                 // The account row sits at the bottom of the sidebar: open upwards.
                 let mut m = menu(&p)
-                    .bottom(px(24. + MENU_GAP))
+                    .bottom(px(26. + MENU_GAP))
                     .left_0()
                     .w(px(260.))
                     .child(who)
@@ -3217,11 +3277,11 @@ impl RequaraApp {
         // The top bar's right cluster now sits on the chrome row; the brand goes in the sidebar.
         let right = h_flex()
             .flex_none()
-            .gap(px(8.))
+            .gap(px(6.))
             .items_center()
             .child(env_picker)
             .child(theme_menu)
-            .child(share)
+            .children(share)
             .child(more);
         (
             brand.into_any_element(),
@@ -3276,6 +3336,7 @@ impl RequaraApp {
                             .shadow(style::sel_shadows(&p, cx.theme().is_dark()))
                     })
                     .text_size(px(13.5))
+                    .when(!on, |d| d.text_color(p.nav))
                     .child({
                         let c = if on { p.accent } else { p.mute };
                         // The design's History icon is Lucide "history", bundled by the app.
@@ -3309,6 +3370,7 @@ impl RequaraApp {
                 .pl(px(10. + depth * 16.))
                 .pr(px(8.))
                 .border_0()
+                .when(!active, |d| d.text_color(p.nav))
                 .when(active, |d| {
                     d.bg(p.frame.blend(p.sel_chrome))
                         .shadow(style::sel_shadows(&p, dark))
@@ -3526,30 +3588,31 @@ impl RequaraApp {
         let new_open = self.menu == Some(Menu::NewItem) && self.dialog.is_none();
         // Measured against the reference: label ink at y 208, first tree row at 238.
         let collections_head = h_flex()
-            .h(px(32.))
-            .mt(px(11.))
-            .pl(px(8.))
+            // The web's .rq-section: 28 high, padding 0 4px 0 10px, with 28x24 buttons.
+            .h(px(28.))
+            .mt(px(15.))
+            .pl(px(10.))
             .pr(px(4.))
             .justify_between()
             .text_size(fs_sm())
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(p.dim)
+            .text_color(p.nav)
             .child("Collections")
             .child(
                 h_flex()
                     .gap(px(2.))
                     .child(
-                        icon_btn("filter-toggle", IconName::Funnel, 24., &p).on_click(cx.listener(
-                            |this, _, _, cx| {
+                        style::section_btn("filter-toggle", IconName::Funnel, &p).on_click(
+                            cx.listener(|this, _, _, cx| {
                                 this.filter_open = !this.filter_open;
                                 cx.notify();
-                            },
-                        )),
+                            }),
+                        ),
                     )
                     .child(
                         div()
                             .relative()
-                            .child(icon_btn("new", IconName::Plus, 24., &p).on_click(
+                            .child(style::section_btn("new", IconName::Plus, &p).on_click(
                                 cx.listener(|this, _, _, cx| this.toggle_menu(Menu::NewItem, cx)),
                             ))
                             .when(new_open, |d| {
@@ -3663,13 +3726,17 @@ impl RequaraApp {
                 row(SharedString::from(format!("tab-{}", e.id)), active, &p)
                     .group(group.clone())
                     .h(px(31.))
+                    .rounded(px(8.))
+                    .when(active, |d| d.border_color(p.control_line))
                     .px(px(12.))
                     .gap(px(7.))
                     .text_size(px(12.5))
                     .max_w(px(240.))
                     .child(method_badge(&e.method, 0.))
                     .child(div().truncate().child(e.name.read(cx).value().to_string()))
-                    .when(e.is_dirty(cx), |d| d.child(dot(p.mute, 6.)))
+                    .when(e.is_dirty(cx), |d| {
+                        d.child(dot(p.mute, 8.).flex_none().ml(px(7.)))
+                    })
                     .relative()
                     .child(
                         // Over the tab's right end, on the tab's own (solid) fill.
@@ -3799,20 +3866,24 @@ impl RequaraApp {
             .into_any_element()
     }
 
-    /// A pill tab that changes something on the window.
+    /// A pill tab that changes something on the window. `count` comes with whether it
+    /// belongs to the answer before the send in flight.
     fn page_tab(
         id: &'static str,
         label: String,
-        count: Option<String>,
+        count: Option<(String, bool)>,
         active: bool,
         p: &Pal,
         cx: &Context<Self>,
         on: impl Fn(&mut Self) + 'static,
     ) -> Stateful<Div> {
-        sub_tab(id, label, count, active, p).on_click(cx.listener(move |this, _, _, cx| {
-            on(this);
-            cx.notify();
-        }))
+        let old_count = count.as_ref().is_some_and(|(_, old)| *old);
+        sub_tab(id, label, count.map(|(n, _)| n), old_count, active, p).on_click(cx.listener(
+            move |this, _, _, cx| {
+                on(this);
+                cx.notify();
+            },
+        ))
     }
 
     /// A pill tab that changes something on the active editor.
@@ -3825,7 +3896,7 @@ impl RequaraApp {
         cx: &Context<Self>,
         on: impl Fn(&mut Editor) + 'static,
     ) -> Stateful<Div> {
-        sub_tab(id, label, count, active, p).on_click(cx.listener(move |this, _, _, cx| {
+        sub_tab(id, label, count, false, active, p).on_click(cx.listener(move |this, _, _, cx| {
             if let Some(e) = this.editors.get_mut(this.active) {
                 on(e);
             }
@@ -4465,6 +4536,8 @@ impl RequaraApp {
             _ => h_flex().flex_1().min_w_0().h_full(),
         };
         v_flex()
+            // The web's table runs 4 px past the pane's 28 px padding.
+            .mr(px(-4.))
             .child(
                 h_flex()
                     .px(px(2.))
@@ -4585,31 +4658,16 @@ impl RequaraApp {
             .into_any_element()
     }
 
-    /// The open request's actions, listed in the top-bar More menu: the design
-    /// has no buttons on the title row.
+    /// The open request's actions, in the title row's "…" menu, in the web's order
+    /// (design/redesign/decision.md item 11; Requests.tsx).
     fn request_menu_items(&self, p: &Pal, cx: &mut Context<Self>) -> Option<Vec<AnyElement>> {
         let e = self.editor()?;
         let dirty = e.is_dirty(cx);
         let doc = e.to_doc(cx);
         let is_local = e.origin == Origin::Local;
         let mut items: Vec<AnyElement> = vec![
-            menu_label("Request", p).into_any_element(),
-            menu_item("editor-code", p)
-                .child("Code snippet")
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.menu = None;
-                    this.open_dialog(Dialog::Code, window, cx);
-                }))
-                .into_any_element(),
-            menu_item("curl", p)
-                .child("Copy as cURL")
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(local::curl(&doc)));
-                    this.menu = None;
-                    this.toast("Copied as cURL", cx);
-                }))
-                .into_any_element(),
-            menu_item("editor-save", p)
+            menu_key_item("editor-save", "Save", p)
+                .track_focus(&self.request_first)
                 .when(!dirty, |d| d.opacity(0.45))
                 .child("Save")
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -4617,7 +4675,7 @@ impl RequaraApp {
                     this.save_active(cx);
                 }))
                 .into_any_element(),
-            menu_item("save-send", p)
+            menu_key_item("save-send", "Save and send", p)
                 .when(!dirty, |d| d.opacity(0.45))
                 .child("Save and send")
                 .on_click(cx.listener(|this, _, _, cx| {
@@ -4627,6 +4685,46 @@ impl RequaraApp {
                 }))
                 .into_any_element(),
         ];
+        // As on the web, always listed; off without an answer. Examples are kept by the
+        // server, so a request on this computer can't have them yet (#345).
+        let can_example = !is_local && e.result.ready().is_some_and(|r| r.status > 0);
+        items.push(
+            menu_key_item("save-example", "Save response as example", p)
+                .child("Save response as example")
+                .when(!can_example, |d| d.opacity(0.45).cursor_default())
+                .when(can_example, |d| {
+                    d.on_click(cx.listener(|this, _, window, cx| {
+                        this.menu = None;
+                        this.ask_example_name(window, cx)
+                    }))
+                })
+                .into_any_element(),
+        );
+        items.extend([
+            menu_sep(p).into_any_element(),
+            menu_key_item("editor-code", "Code snippet", p)
+                // The web's Code2 (Lucide "code-xml").
+                .child(
+                    gpui_kit::component::Icon::default()
+                        .path("icons/code-xml.svg")
+                        .size(px(14.))
+                        .text_color(p.mute),
+                )
+                .child("Code snippet")
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.menu = None;
+                    this.open_dialog(Dialog::Code, window, cx);
+                }))
+                .into_any_element(),
+            menu_key_item("curl", "Copy as cURL", p)
+                .child("Copy as cURL")
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(local::curl(&doc)));
+                    this.menu = None;
+                    this.toast("Copied as cURL", cx);
+                }))
+                .into_any_element(),
+        ]);
         if !is_local {
             let list = self
                 .extras
@@ -4636,47 +4734,31 @@ impl RequaraApp {
                 .cloned()
                 .unwrap_or_default();
             if !list.is_empty() {
+                items.push(menu_sep(p).into_any_element());
                 items.push(menu_label(format!("Examples ({})", list.len()), p).into_any_element());
                 for ex in list {
                     let id = ex.id.clone();
                     items.push(
-                        menu_item(SharedString::from(format!("ex-{}", ex.id)), p)
-                            .child(div().flex_1().truncate().child(ex.name.clone()))
-                            .child(
-                                div()
-                                    .text_size(fs_sm())
-                                    .text_color(p.mute)
-                                    .child(ex.status.to_string()),
-                            )
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.menu = None;
-                                this.open_dialog(Dialog::Example(id.clone()), window, cx)
-                            }))
-                            .into_any_element(),
+                        menu_key_item(
+                            SharedString::from(format!("ex-{}", ex.id)),
+                            ex.name.clone(),
+                            p,
+                        )
+                        .child(div().flex_1().truncate().child(ex.name.clone()))
+                        .child(
+                            div()
+                                .text_size(fs_sm())
+                                .text_color(p.mute)
+                                .child(ex.status.to_string()),
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.menu = None;
+                            this.open_dialog(Dialog::Example(id.clone()), window, cx)
+                        }))
+                        .into_any_element(),
                     );
                 }
             }
-        }
-        let has_response = e.result.ready().is_some_and(|r| r.status > 0);
-        if !is_local && has_response {
-            items.push(
-                menu_item("save-example", p)
-                    .child("Save response as example")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.menu = None;
-                        this.ask_example_name(window, cx)
-                    }))
-                    .into_any_element(),
-            );
-        }
-        if is_local {
-            items.push(
-                menu_item("delete", p)
-                    .text_color(p.err)
-                    .child("Delete request")
-                    .on_click(cx.listener(|this, _, _, cx| this.delete_local(cx)))
-                    .into_any_element(),
-            );
         }
         Some(items)
     }
@@ -4687,6 +4769,9 @@ impl RequaraApp {
                 .into_iter()
                 .map(|k| (k, self.switch_focus(k, cx)))
                 .collect();
+        let request_items = (self.menu == Some(Menu::Request))
+            .then(|| self.request_menu_items(&pal(cx), cx))
+            .flatten();
         let Some(e) = self.editor() else {
             return div().into_any_element();
         };
@@ -4737,7 +4822,7 @@ impl RequaraApp {
         let title_w = {
             let ts = cx.text_system();
             let mut f = font(SANS);
-            f.weight = FontWeight::EXTRA_BOLD;
+            f.weight = FontWeight::SEMIBOLD;
             let id = ts.resolve_font(&f);
             let w: f32 = e
                 .name
@@ -4745,7 +4830,7 @@ impl RequaraApp {
                 .value()
                 .chars()
                 .map(|ch| {
-                    ts.advance(id, gpui_kit::px(24.), ch)
+                    ts.advance(id, gpui_kit::px(20.), ch)
                         .map(|a| f32::from(a.width))
                         .unwrap_or(14.)
                 })
@@ -4794,12 +4879,12 @@ impl RequaraApp {
                     .child(
                         h_flex()
                             .flex_none()
-                            .h(px(19.))
-                            .px(px(7.))
+                            .h(px(20.))
+                            .px(px(6.))
                             .gap(px(4.))
                             .rounded(px(6.))
-                            .bg(p.field)
-                            .text_size(px(11.5))
+                            .bg(p.raise)
+                            .text_size(px(12.))
                             .text_color(p.mute)
                             .child(if dirty {
                                 dot(p.mute, 8.).into_any_element()
@@ -4813,6 +4898,55 @@ impl RequaraApp {
                 e.notice
                     .clone()
                     .map(|n| div().text_size(fs()).text_color(p.err).child(n)),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_none()
+                    .mb(px(8.))
+                    // Escape, on the button or a row, closes the menu and returns the focus.
+                    .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
+                        if e.keystroke.key == "escape" && this.menu == Some(Menu::Request) {
+                            cx.stop_propagation();
+                            this.menu = None;
+                            window.focus(&this.request_focus.clone(), cx);
+                            cx.notify();
+                        }
+                    }))
+                    .child(mark_spot(&self.request_spot))
+                    .child(focus_ring(
+                        icon_btn("request-more", IconName::Ellipsis, 28., &p)
+                            // Open: the pressed fill, as the web's ghost [data-state="open"].
+                            .when(self.menu == Some(Menu::Request), |d| {
+                                d.bg(p.hover).text_color(p.text)
+                            })
+                            .debug_selector(|| "request-more".to_string())
+                            .role(Role::Button)
+                            .aria_label("More request actions")
+                            .on_click(cx.listener(|this, e: &ClickEvent, window, cx| {
+                                this.toggle_menu(Menu::Request, cx);
+                                // From the keyboard, the focus moves into the menu.
+                                if matches!(e, ClickEvent::Keyboard(_))
+                                    && this.menu == Some(Menu::Request)
+                                {
+                                    window.focus(&this.request_first.clone(), cx);
+                                }
+                            })),
+                        &self.request_focus,
+                        p.canvas,
+                    ))
+                    .when_some(request_items, |d, items| {
+                        let top = px(28. + MENU_GAP);
+                        let room =
+                            menu_room(&self.request_spot, top, window.viewport_size().height);
+                        d.child(deferred(
+                            menu_scroll("request-menu", room, &p)
+                                .top(top)
+                                .right_0()
+                                .w(px(190.))
+                                .children(items),
+                        ))
+                    }),
             );
 
         // Method, address and Send as one field (design: radius 10, padding 5,
@@ -4921,11 +5055,13 @@ impl RequaraApp {
                 .into_any_element()
         };
         let sending = e.result.is_loading();
+        let progress = e.shows_progress();
         let cancel_focus = e.cancel_focus.clone();
         // Send: #3D8BFF at rest, padding 8px 18px, radius 8, white label (ruling).
         let white: Hsla = rgb(0xFFFFFF).into();
-        // The slot keeps one width and place: Cancel takes Send's place (#474). Cancel is
-        // secondary: a 1 px control line and the text colour, no fill.
+        // The slot keeps one width and place: Cancel takes Send's place (#474). Cancel is the
+        // web's secondary button: a 1 px line2 edge, weight 500 and no fill. Its icon slot is
+        // empty until the spinner shows, so the label doesn't move.
         let slot = h_flex()
             .id("send")
             .flex_none()
@@ -4939,10 +5075,17 @@ impl RequaraApp {
             .track_focus(&cancel_focus);
         let send = if sending {
             slot.border_1()
-                .border_color(p.control_line)
+                .border_color(p.line2)
+                .font_weight(FontWeight::MEDIUM)
                 .text_color(p.text)
                 .hover(|d| d.bg(p.hover))
-                .child(icon(IconName::Send, 14., p.text))
+                .child(div().flex_none().size(px(14.)).when(progress, |d| {
+                    d.child(style::spinner_arc(
+                        "cancel-spin",
+                        p.text,
+                        cx.reduce_motion(),
+                    ))
+                }))
                 .child("Cancel")
         } else {
             slot.bg(p.accent)
@@ -4993,7 +5136,6 @@ impl RequaraApp {
         // Scrolls sideways when the tabs do not fit, like the web's `.rq-tabs`
         // (`overflow-x: auto`, scrollbar hidden); tabs keep their size. The
         // selected tab is scrolled into view when it changes (#597).
-        let tab_pad = if self.pane_narrow.get() { 8. } else { 12. };
         let selected = tab_index(e.tab);
         if self.tabs_seen.get() != Some(selected) {
             if self.tabs_scroll.bounds_for_item(selected).is_some() {
@@ -5048,7 +5190,6 @@ impl RequaraApp {
                     cx,
                     move |e| e.tab = tab,
                 )
-                .px(px(tab_pad))
                 .on_key_down(cx.listener(
                     move |this, ev: &KeyDownEvent, window, cx| {
                         let key = ev.keystroke.key.as_str();
@@ -5309,8 +5450,10 @@ impl RequaraApp {
                            desc: &'static str,
                            control: AnyElement,
                            stacked: bool| {
+                    // The text wraps in a narrow pane, so the control stays inside it.
                     let text = v_flex()
                         .flex_1()
+                        .min_w_0()
                         .child(div().font_weight(FontWeight::MEDIUM).child(label))
                         .child(div().text_sm().text_color(muted).child(desc));
                     if stacked {
@@ -5328,7 +5471,12 @@ impl RequaraApp {
                             .border_b_1()
                             .border_color(border)
                             .child(text)
-                            .child(control)
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .debug_selector(move || format!("setting:{label}"))
+                                    .child(control),
+                            )
                     }
                 };
                 let switch = |key: &'static str, label: &'static str| {
@@ -5351,6 +5499,7 @@ impl RequaraApp {
                         .into_any_element()
                 };
                 v_flex()
+                    .debug_selector(|| "settings-panel".to_string())
                     .w_full()
                     .max_w(px(640.))
                     .child(row(
@@ -5441,7 +5590,8 @@ impl RequaraApp {
                             .min_w_0()
                             .h_full()
                             .pl(px(28.))
-                            .pr(px(28.))
+                            // The web's pane ends 24 px from the card's edge.
+                            .pr(px(24.))
                             .child(response),
                     ),
             )
@@ -5457,6 +5607,17 @@ impl RequaraApp {
     ) -> AnyElement {
         let t = cx.theme();
         let (muted, border, danger) = (t.muted_foreground, t.border, t.danger);
+        // While the open request is being sent, its previous answer stays in view: as it is
+        // for the first 150 ms, then dimmed. (The History panel draws a saved answer here,
+        // which has no send of its own.)
+        let own = self.editor().filter(|e| std::ptr::eq(&e.result, state));
+        let sending = own.filter(|e| e.result.is_loading());
+        let progress = sending
+            .filter(|e| e.shows_progress())
+            .and_then(|e| e.sent_at)
+            .map(|at| at.elapsed());
+        let state = sending.map_or(state, |e| &e.previous);
+        let dimmed = progress.is_some() && !matches!(state, Load::Idle);
         let result = state.ready();
         let passed = result.map_or(0, |r| r.tests.iter().filter(|t| t.pass).count());
         let total_tests = result.map_or(0, |r| r.tests.len());
@@ -5465,10 +5626,7 @@ impl RequaraApp {
             .is_some_and(|e| !e.post.read(cx).value().trim().is_empty());
 
         let p = pal(cx);
-        let cancelled = self
-            .editor()
-            .and_then(|e| e.cancelled_after)
-            .filter(|_| !state.is_loading());
+        let cancelled = own.and_then(|e| e.cancelled_after);
         // The web's red "Error" marker for a request that did not complete.
         let error_pill = || {
             h_flex()
@@ -5486,7 +5644,6 @@ impl RequaraApp {
                 .into_any_element()
         };
         let status_meta: AnyElement = match &state {
-            Load::Loading => div().text_color(p.dim).child("Sending…").into_any_element(),
             Load::Failed(_) => error_pill(),
             Load::Ready(r) if r.error.is_some() => error_pill(),
             Load::Ready(r) => {
@@ -5494,15 +5651,14 @@ impl RequaraApp {
                 let status = r.status;
                 let download = body.clone();
                 let _ = status;
-                // Design: dot, status, clock + time, size, copy, download (12.5px, gap 8; gap 6 under the narrow rule, ui.css .rq-resp-meta).
-                let gap = if self.resp_narrow.get() { 6. } else { 8. };
+                // Dot, status, clock + time, size, copy, download (13px, gap 6, ui.css .rq-resp-meta).
                 h_flex()
-                    .gap(px(gap))
+                    .gap(px(6.))
                     .items_center()
                     .flex_grow(1.)
                     .flex_shrink_0()
                     .whitespace_nowrap()
-                    .text_size(px(12.5))
+                    .text_size(fs())
                     .child(
                         div()
                             .id("resp-status")
@@ -5570,14 +5726,24 @@ impl RequaraApp {
             }
             _ => div().into_any_element(),
         };
-        // After Cancel the meta reads the time to cancel, in the dim colour (no error styling).
-        let meta: AnyElement = match cancelled {
-            Some(took) => div()
-                .text_size(px(12.5))
+        // While sending, the meta reads the time so far; after Cancel, the time to cancel.
+        // Both are in the dim colour (no error styling), with figures of one width.
+        let timing = |text: String| {
+            h_flex()
+                .gap(px(6.))
+                .text_size(fs())
                 .text_color(p.dim)
-                .child(cancelled_text(took))
+                .font_features(style::tabular_nums())
+                .child(text)
+        };
+        let meta: AnyElement = match (progress, cancelled) {
+            (Some(took), _) => h_flex()
+                .gap(px(6.))
+                .child(style::spinner_arc("meta-spin", p.dim, cx.reduce_motion()))
+                .child(timing(sending_text(took)))
                 .into_any_element(),
-            None => status_meta,
+            (None, Some(took)) => timing(cancelled_text(took)).into_any_element(),
+            (None, None) => status_meta,
         };
 
         // As the web's .rq-resp-head: the meta stays on the tab row and keeps its
@@ -5594,7 +5760,7 @@ impl RequaraApp {
         let tab_pills = h_flex()
             .id("resp-tabs")
             .w_full()
-            .gap(px(2.))
+            .gap(px(4.))
             .overflow_x_scroll()
             .track_scroll(&self.resp_tabs_scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
@@ -5610,23 +5776,12 @@ impl RequaraApp {
             .child(Self::page_tab(
                 "r-headers",
                 "Headers".into(),
-                result.map(|r| r.headers.len().to_string()),
+                result.map(|r| (r.headers.len().to_string(), dimmed)),
                 current == RespTab::Headers,
                 &p,
                 cx,
                 move |this| set(this, RespTab::Headers),
             ))
-            .children((has_tests || total_tests > 0).then(|| {
-                Self::page_tab(
-                    "r-tests",
-                    "Tests".into(),
-                    (total_tests > 0).then(|| format!("{passed}/{total_tests}")),
-                    current == RespTab::Tests,
-                    &p,
-                    cx,
-                    move |this| set(this, RespTab::Tests),
-                )
-            }))
             .child(Self::page_tab(
                 "r-cookies",
                 "Cookies".into(),
@@ -5636,6 +5791,17 @@ impl RequaraApp {
                 cx,
                 move |this| set(this, RespTab::Cookies),
             ))
+            .children((has_tests || total_tests > 0).then(|| {
+                Self::page_tab(
+                    "r-tests",
+                    "Tests".into(),
+                    (total_tests > 0).then(|| (format!("{passed}/{total_tests}"), dimmed)),
+                    current == RespTab::Tests,
+                    &p,
+                    cx,
+                    move |this| set(this, RespTab::Tests),
+                )
+            }))
             .child(Self::page_tab(
                 "r-timeline",
                 "Timeline".into(),
@@ -5687,11 +5853,26 @@ impl RequaraApp {
                 .child(text.to_string())
         };
         let content: AnyElement = match (&state, current) {
+            // Nothing to show yet: six still bars in the place of the body.
+            (Load::Idle | Load::Loading, _) if progress.is_some() => v_flex()
+                .id("response-skeleton")
+                .debug_selector(|| "response-skeleton".to_string())
+                .w_full()
+                .pt(px(6.))
+                .gap(px(10.))
+                .children([0.38, 0.62, 0.54, 0.46, 0.58, 0.30].map(|w| {
+                    div()
+                        .h(px(10.))
+                        .w(relative(w))
+                        .rounded(px(4.))
+                        .bg(p.raise)
+                }))
+                .into_any_element(),
             (Load::Idle, _) => h_flex()
                 .w_full()
                 .py(px(48.))
                 .justify_center()
-                .gap(px(6.))
+                .gap(px(3.))
                 .text_color(p.mute)
                 .child("Send the request to see the response.")
                 .child(kbd(if cfg!(target_os = "macos") { "⌘↵" } else { "Ctrl ↵" }, &p))
@@ -5848,6 +6029,9 @@ impl RequaraApp {
         };
 
         let script_error = result.and_then(|r| r.script_error.clone());
+        let under_notice = script_error.is_some();
+        // The body starts 22 px under the tabs, as on the web: 16 px and the column's 6 px
+        // gap. Under a script's notice it starts 12 px below that.
         v_flex()
             .id("response")
             .size_full()
@@ -5859,7 +6043,8 @@ impl RequaraApp {
             // the left, dim 12.5 px text, 12 px below.
             .children(script_error.map(|s| {
                 div()
-                    .mb(px(12.))
+                    .mt(px(16.))
+                    .when(dimmed, |d| d.opacity(OLD_ANSWER))
                     .py(px(2.))
                     .pl(px(10.))
                     .border_l_2()
@@ -5868,7 +6053,13 @@ impl RequaraApp {
                     .text_color(rgb(tok().dim))
                     .child(s)
             }))
-            .child(content)
+            .child(
+                div()
+                    .w_full()
+                    .pt(px(if under_notice { 6. } else { 16. }))
+                    .when(dimmed, |d| d.opacity(OLD_ANSWER))
+                    .child(content),
+            )
             .into_any_element()
     }
 
@@ -6060,6 +6251,7 @@ impl Render for RequaraApp {
                 "theme" => self.menu = Some(Menu::Theme),
                 "account" => self.menu = Some(Menu::Account),
                 "more" => self.menu = Some(Menu::More),
+                "request-more" => self.menu = Some(Menu::Request),
                 "auth-type" => self.menu = Some(Menu::AuthType),
                 // The OAuth grant-type menu. It drops from the select the Auth
                 // pane shows when the four grants don't fit one row, as at
@@ -6147,9 +6339,9 @@ impl Render for RequaraApp {
                     .h(px(56.))
                     .flex_none()
                     .pl(px(16.))
-                    .pr(px(8.))
+                    .pr(px(16.))
                     .items_center()
-                    .gap(px(6.))
+                    .gap(px(3.))
                     .child(brand)
                     .child(search_btn),
             )
@@ -6158,72 +6350,89 @@ impl Render for RequaraApp {
             .child(v_flex().flex_1().min_h_0().child(sidebar_body))
             // The foot: the update row when there is one, then the user row
             // (avatar and the account menu).
+            // As on the web: the sidebar's 10 px sides and 8 px foot, the divider inset
+            // with them, padding 10/4/4/6 under it, rows 6 apart.
             .child(
-                v_flex()
-                    .flex_none()
-                    .p(px(8.))
-                    .gap(px(4.))
-                    .border_t_1()
-                    .border_color(p.line)
-                    .children(update_row)
-                    .child(
-                        h_flex()
-                            .gap(px(6.))
-                            .items_center()
-                            .child(account)
-                            // Signed out, as on the web: the name and where things are kept.
-                            .when(self.client.is_none(), |d| {
-                                d.child(
-                                    v_flex()
+                div().flex_none().px(px(10.)).pb(px(8.)).child(
+                    v_flex()
+                        .mt(px(8.))
+                        .pt(px(10.))
+                        .pr(px(4.))
+                        .pb(px(4.))
+                        .pl(px(6.))
+                        .gap(px(6.))
+                        .border_t_1()
+                        .border_color(p.line)
+                        .children(update_row)
+                        .child(
+                            h_flex()
+                                .gap(px(6.))
+                                .items_center()
+                                .child(
+                                    // The web's .rq-userbtn: padding 6, avatar and name 8 apart.
+                                    h_flex()
                                         .flex_1()
                                         .min_w_0()
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .text_size(px(13.))
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_color(p.text)
-                                                .child("Not signed in"),
-                                        )
-                                        .child(
-                                            div()
-                                                .truncate()
-                                                .text_size(px(11.))
-                                                .text_color(p.mute)
-                                                .child("Kept on this computer"),
-                                        ),
+                                        .p(px(6.))
+                                        .gap(px(8.))
+                                        .items_center()
+                                        .child(account)
+                                        // Signed out, as on the web: the name and where things are kept.
+                                        .when(self.client.is_none(), |d| {
+                                            d.child(
+                                                v_flex()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .child(
+                                                        div()
+                                                            .truncate()
+                                                            .text_size(px(13.))
+                                                            .line_height(px(19.5))
+                                                            .font_weight(FontWeight::SEMIBOLD)
+                                                            .text_color(p.text)
+                                                            .child("Not signed in"),
+                                                    )
+                                                    .child(
+                                                        div()
+                                                            .truncate()
+                                                            .text_size(px(11.))
+                                                            .line_height(px(16.5))
+                                                            .text_color(p.mute)
+                                                            .child("Kept on this computer"),
+                                                    ),
+                                            )
+                                        }),
                                 )
-                            })
-                            .when(self.client.is_some(), |d| d.child(div().flex_1()))
-                            .child(
-                                icon_btn("user-settings", IconName::SlidersHorizontal, 24., &p)
-                                    .on_click(cx.listener(|this, _, _, cx| {
-                                        this.toggle_menu(Menu::Account, cx)
-                                    })),
-                            ),
-                    )
-                    .when(self.client.is_none() && !self.shot_ref, |d| {
-                        d.child(
-                            btn("sidebar-sign-in", Btn::Secondary, false, &p)
-                                .w_full()
-                                // The web's size="sm" button: 24px, 12px text, radius 6.
-                                .h(px(24.))
-                                .px(px(8.))
-                                .rounded(px(6.))
-                                .text_size(px(12.))
-                                .child("Sign in")
-                                .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx))),
+                                .child(
+                                    icon_btn("user-settings", IconName::SlidersHorizontal, 28., &p)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_menu(Menu::Account, cx)
+                                        })),
+                                ),
                         )
-                    }),
+                        .when(self.client.is_none() && !self.shot_ref, |d| {
+                            d.child(
+                                btn("sidebar-sign-in", Btn::Secondary, false, &p)
+                                    .mr(px(2.))
+                                    // The web's size="sm" button: 24px, 12px text, radius 6.
+                                    .h(px(24.))
+                                    .px(px(8.))
+                                    .rounded(px(6.))
+                                    .text_size(px(12.))
+                                    .child("Sign in")
+                                    .on_click(cx.listener(|this, _, _, cx| this.open_sign_in(cx))),
+                            )
+                        }),
+                ),
             );
         // The chrome row: open-request tabs, then the right cluster.
         // Design: the pills sit 14px from the top, the canvas 6px below them.
         let chrome = h_flex()
-            .h(px(50.))
+            .h(px(49.))
             .pt(px(8.))
             .flex_none()
-            .pl(px(12.))
-            .pr(px(12.))
+            .pl(px(10.))
+            .pr(px(10.))
             .gap(px(8.))
             .items_center()
             .child(div().flex_1().min_w_0().h_full().child(open_tabs))
@@ -6314,8 +6523,11 @@ impl Render for RequaraApp {
                                 .mx(px(tokens::size::CANVAS_INSET))
                                 .mb(px(tokens::size::CANVAS_INSET))
                                 .rounded(px(12.))
+                                // The web's ring is drawn outside the card, over the frame
+                                // (--rq-shadow-card), and the content starts 1 px lower.
                                 .border_1()
-                                .border_color(p.line2)
+                                .border_color(p.frame.blend(p.hairline))
+                                .pt(px(1.))
                                 .bg(p.canvas)
                                 .overflow_hidden()
                                 .child(page),
@@ -6436,7 +6648,6 @@ fn code_view(body: &str, p: &Pal) -> Div {
         rgb(t.syn_number).into(),
     );
     v_flex()
-        .pt(px(16.))
         .font_family(MONO)
         .text_size(px(12.5))
         .line_height(px(20.))
@@ -6531,6 +6742,16 @@ mod tests {
             "Cancelled after 3.2 s."
         );
         assert_eq!(cancelled_text(Duration::ZERO), "Cancelled after 0.0 s.");
+    }
+
+    #[test]
+    fn the_sending_line_counts_from_one_second_like_the_web() {
+        use std::time::Duration;
+        let text = |ms| super::sending_text(Duration::from_millis(ms));
+        assert_eq!(text(0), "Sending…");
+        assert_eq!(text(999), "Sending…");
+        assert_eq!(text(1000), "Sending… 1.0 s");
+        assert_eq!(text(3249), "Sending… 3.2 s");
     }
 
     #[test]
@@ -6645,6 +6866,160 @@ mod tests {
 
     fn dirty(app: &Entity<RequaraApp>, cx: &mut VisualTestContext) -> bool {
         app.update(cx, |app, cx| app.editor().unwrap().is_dirty(cx))
+    }
+
+    /// The progress of a send (design/interaction.md section 6): nothing for 150 ms, then
+    /// the bars; with an earlier answer, that one stays and there are no bars.
+    #[gpui::test]
+    fn a_send_shows_the_bars_after_150_ms_unless_there_is_an_earlier_answer(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let sent = |ms: u64, previous: Load<super::Resp>, cx: &mut VisualTestContext| {
+            app.update(cx, |app, cx| {
+                let e = &mut app.editors[0];
+                e.result = Load::Loading;
+                e.previous = previous;
+                e.sent_at =
+                    std::time::Instant::now().checked_sub(std::time::Duration::from_millis(ms));
+                cx.notify();
+            });
+            frame(cx);
+            cx.debug_bounds("response-skeleton").is_some()
+        };
+        assert!(sent(200, Load::Idle, &mut cx), "bars once it takes long");
+        assert!(
+            !sent(200, Load::Failed("no".into()), &mut cx),
+            "the old one"
+        );
+        // Just sent. The time is in the future, so a slow machine can't reach the 150 ms.
+        app.update(&mut cx, |app, cx| {
+            let e = &mut app.editors[0];
+            e.previous = Load::Idle;
+            e.sent_at = Some(std::time::Instant::now() + std::time::Duration::from_secs(3600));
+            cx.notify();
+        });
+        frame(&mut cx);
+        assert!(
+            cx.debug_bounds("response-skeleton").is_none(),
+            "nothing in the first 150 ms"
+        );
+    }
+
+    /// The redraws of a send in flight stop with an answer, a cancel or a newer send.
+    #[gpui::test]
+    fn a_send_redraws_until_it_is_no_longer_awaited(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let redraws = std::rc::Rc::new(std::cell::Cell::new(0));
+        let seen = redraws.clone();
+        let _watch = cx.update(|_, cx| cx.observe(&app, move |_, _| seen.set(seen.get() + 1)));
+        // How often the app redraws in one second of test time.
+        let second = |cx: &mut VisualTestContext| {
+            cx.run_until_parked();
+            redraws.set(0);
+            for _ in 0..20 {
+                cx.executor()
+                    .advance_clock(std::time::Duration::from_millis(50));
+                cx.run_until_parked();
+            }
+            redraws.get()
+        };
+        let idle = second(&mut cx);
+        let start = |cx: &mut VisualTestContext| {
+            app.update(cx, |app, cx| {
+                let e = &mut app.editors[0];
+                e.result = Load::Loading;
+                e.sent_at = Some(std::time::Instant::now());
+                e.send_seq += 1;
+                let (id, seq) = (e.id.clone(), e.send_seq);
+                RequaraApp::redraw_while_sending(id, seq, cx);
+            });
+        };
+
+        start(&mut cx);
+        let sending = second(&mut cx);
+        assert!(sending >= idle + 7, "{sending} redraws, {idle} when idle");
+
+        // An answer.
+        app.update(&mut cx, |app, _| app.editors[0].result = Load::Idle);
+        second(&mut cx);
+        assert_eq!(second(&mut cx), idle, "after an answer");
+
+        // Cancel.
+        start(&mut cx);
+        second(&mut cx);
+        app.update(&mut cx, |app, cx| app.cancel_active(cx));
+        second(&mut cx);
+        assert_eq!(second(&mut cx), idle, "after a cancel");
+
+        // A newer send: only its own redraws go on.
+        start(&mut cx);
+        second(&mut cx);
+        start(&mut cx);
+        second(&mut cx);
+        let one = second(&mut cx);
+        assert!(one <= sending + 2, "{one} redraws, {sending} with one send");
+    }
+
+    /// The title row's "…" opens from the keyboard, its rows are reached with Tab, and
+    /// Escape closes it with the focus back on the button.
+    #[gpui::test]
+    fn the_request_menu_works_from_the_keyboard(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.update(|window, cx| {
+            let focus = app.read(cx).request_focus.clone();
+            window.focus(&focus, cx);
+        });
+        frame(&mut cx);
+        // A key press is a click on its release; simulate_keystrokes sends only the key down.
+        cx.simulate_keystrokes("enter");
+        cx.simulate_event(gpui::KeyUpEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+        });
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.menu == Some(super::Menu::Request))
+        });
+        let on_first = |cx: &mut VisualTestContext| {
+            cx.update(|window, cx| app.read(cx).request_first.is_focused(window))
+        };
+        assert!(on_first(&mut cx), "the first row has the focus");
+        cx.simulate_keystrokes("tab");
+        frame(&mut cx);
+        assert!(!on_first(&mut cx), "Tab moves on from it");
+        cx.simulate_keystrokes("shift-tab");
+        frame(&mut cx);
+        assert!(on_first(&mut cx), "and Shift+Tab back");
+        cx.simulate_keystrokes("escape");
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| assert!(app.menu.is_none()));
+        let button = cx.update(|window, cx| app.read(cx).request_focus.is_focused(window));
+        assert!(button, "Escape returns the focus to the button");
+    }
+
+    /// In the smallest window the switches of the Settings tab stay inside the pane.
+    #[gpui::test]
+    fn the_settings_switches_stay_in_a_narrow_pane(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        app.update(&mut cx, |app, cx| {
+            app.editors[0].tab = super::ConfigTab::Settings;
+            cx.notify();
+        });
+        cx.simulate_resize(gpui::size(gpui::px(super::MIN_WINDOW_W), gpui::px(900.)));
+        frame(&mut cx);
+        frame(&mut cx);
+        let panel = cx.debug_bounds("settings-panel").expect("panel is drawn");
+        for id in [
+            "setting:Follow redirects",
+            "setting:Verify SSL certificates",
+            "setting:Encode URL automatically",
+        ] {
+            let s = cx.debug_bounds(id).expect("switch is drawn");
+            assert!(
+                (f32::from(s.right()) - f32::from(panel.right())).abs() < 0.5,
+                "{id}: {s:?} not at the edge of {panel:?}"
+            );
+        }
     }
 
     #[gpui::test]
@@ -7284,7 +7659,11 @@ mod tests {
         assert!(!dirty(&app, &mut cx));
         assert_eq!(saved_requests().len(), 2);
 
-        app.update(&mut cx, |app, cx| app.delete_local(cx));
+        // Delete in the tree row's menu (the title row's menu has none, as on the web).
+        app.update(&mut cx, |app, cx| {
+            let id = app.editors[1].id.clone();
+            app.delete_local_thing(cx, move |w| w.delete_request(&id))
+        });
         app.update(&mut cx, |app, _| {
             assert_eq!((app.editors.len(), app.active), (1, 0));
         });
