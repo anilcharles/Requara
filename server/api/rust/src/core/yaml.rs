@@ -91,7 +91,9 @@ fn sort_keys(keys: &mut [&String]) {
 /// yaml.v3's keyList.Less for two strings (sorter.go): numbers inside them compare by value, and
 /// letters come after everything else, except right after a digit.
 fn key_less(a: &[char], b: &[char]) -> bool {
-    let digit = |c: char| c.is_ascii_digit();
+    use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory};
+    let digit = |c: char| c.general_category() == GeneralCategory::DecimalNumber;
+    let letter = |c: char| c.general_category_group() == GeneralCategoryGroup::Letter;
     let number = |s: &[char], from: usize, lead: i64| {
         let mut n = lead;
         let mut i = from;
@@ -107,7 +109,7 @@ fn key_less(a: &[char], b: &[char]) -> bool {
             digits = digit(a[i]);
             continue;
         }
-        let (al, bl) = (a[i].is_alphabetic(), b[i].is_alphabetic());
+        let (al, bl) = (letter(a[i]), letter(b[i]));
         if al && bl {
             return a[i] < b[i];
         }
@@ -153,13 +155,14 @@ impl Emitter {
             }
             // The emitter writes a key of more than 128 bytes, or one that is written as a
             // literal block, as an explicit key.
+            // yaml.v3's check_simple_key refuses any scalar over more than one line.
             let block = k.contains('\n') && Analysis::of(k).block;
-            if block || (k.len() > 128 && !k.contains(BREAKS)) {
+            if k.contains(BREAKS) || k.len() > 128 {
                 self.out.push_str("? ");
                 if block {
                     self.literal(k, inner);
                 } else {
-                    self.out.push_str(&str_scalar(k));
+                    self.out.push_str(&indent_breaks(str_scalar(k), inner));
                     self.out.push('\n');
                 }
                 self.pad(indent);
@@ -245,8 +248,8 @@ impl Emitter {
         let mut breaks = true;
         let mut line_start = false;
         for c in s.chars() {
-            if c == '\n' {
-                self.out.push('\n');
+            if matches!(c, '\n' | '\u{2028}' | '\u{2029}') {
+                self.out.push(c);
                 breaks = true;
                 line_start = true;
                 continue;
@@ -499,39 +502,51 @@ pub fn str_scalar(s: &str) -> String {
 }
 
 fn double_quoted(s: &str) -> String {
+    // yaml.v3's is_bom looks at the start of the value, not at the character: a value that
+    // starts with a BOM has every character escaped.
+    let all = s.starts_with('\u{feff}');
     let mut out = String::from("\"");
     for c in s.chars() {
-        match c {
-            '\0' => out.push_str("\\0"),
-            '\x07' => out.push_str("\\a"),
-            '\x08' => out.push_str("\\b"),
-            '\t' => out.push_str("\\t"),
-            '\n' => out.push_str("\\n"),
-            '\x0b' => out.push_str("\\v"),
-            '\x0c' => out.push_str("\\f"),
-            '\r' => out.push_str("\\r"),
-            '\x1b' => out.push_str("\\e"),
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{85}' => out.push_str("\\N"),
-            '\u{a0}' => out.push_str("\\_"),
-            '\u{2028}' => out.push_str("\\L"),
-            '\u{2029}' => out.push_str("\\P"),
-            c if !printable(c) => {
-                let u = c as u32;
-                if u <= 0xFF {
-                    out.push_str(&format!("\\x{u:02X}"));
-                } else if u <= 0xFFFF {
-                    out.push_str(&format!("\\u{u:04X}"));
-                } else {
-                    out.push_str(&format!("\\U{u:08X}"));
-                }
+        let named = match c {
+            '\0' => "\\0",
+            '\x07' => "\\a",
+            '\x08' => "\\b",
+            '\t' => "\\t",
+            '\n' => "\\n",
+            '\x0b' => "\\v",
+            '\x0c' => "\\f",
+            '\r' => "\\r",
+            '\x1b' => "\\e",
+            '"' => "\\\"",
+            '\\' => "\\\\",
+            '\u{85}' => "\\N",
+            '\u{a0}' => "\\_",
+            '\u{2028}' => "\\L",
+            '\u{2029}' => "\\P",
+            c if all || !printable(c) => {
+                out.push_str(&hex_escape(c as u32));
+                continue;
             }
-            c => out.push(c),
-        }
+            c => {
+                out.push(c);
+                continue;
+            }
+        };
+        out.push_str(named);
     }
     out.push('"');
     out
+}
+
+/// yaml.v3's escape of a character by its value.
+fn hex_escape(u: u32) -> String {
+    if u <= 0xFF {
+        format!("\\x{u:02X}")
+    } else if u <= 0xFFFF {
+        format!("\\u{u:04X}")
+    } else {
+        format!("\\U{u:08X}")
+    }
 }
 
 #[cfg(test)]

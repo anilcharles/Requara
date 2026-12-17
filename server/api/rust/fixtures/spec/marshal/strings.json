@@ -346,7 +346,20 @@
   ],
   {}
  ],
+ "x-review": {
+  "ls-literal": "x\u2028y\nz",
+  "bom-first": "\ufeffx",
+  "bom-last": "a\ufeff",
+  "bom-alone": "\ufeff"
+ },
  "x-keys": {
+  "trail \nx": 1,
+  "x\r\ny": 2,
+  "x\u0085y": 3,
+  "a\u2028b": 4,
+  "x\u2028y\nz": 5,
+  "\ufeffkey": 6,
+  "हिंदी": 7, "ह1": 8, "हx": 9, "a3": 10, "a٣": 11, "Ⅻa": 12, "Ⅻ1": 13, "b́c": 14, "b1": 15,
   "0": 38,
   "1": 9,
   "2": 10,

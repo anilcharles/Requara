@@ -15,6 +15,9 @@ x-keys:
     /b/9: 28
     /b/10: 27
     _a: 18
+    Ⅻ1: 13
+    Ⅻa: 12
+    "\uFEFF\x6B\x65\x79": 6
     "0": 38
     "00": 39
     "1": 9
@@ -31,6 +34,8 @@ x-keys:
     a-b: 20
     'a:': 30
     a_b: 19
+    ? 'a         b'
+    : 4
     a1: 4
     a1b: 33
     a1-: 34
@@ -38,25 +43,42 @@ x-keys:
     a01: 7
     a001: 8
     a2: 6
+    a3: 10
     a10: 5
+    a٣: 11
     aB: 22
     ab: 21
     b: 1
+    b́c: 14
+    b1: 15
     default: 14
     "emoji\U0001F600": 45
     ? |-
         line
         break
     : 44
+    ? "trail \nx"
+    : 1
     "true": 31
     v1.9: 42
     v1.9a: 43
     v1.10: 41
+    ? "x\r\ny"
+    : 2
     x-1: 15
     x-2: 17
     x-10: 16
+    ? "x\Ny"
+    : 3
+    ? |-
+        x         y
+        z
+    : 5
     z: 37
     é: 23
+    हिंदी: 7
+    ह1: 8
+    हx: 9
 x-long:
     kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk: 1
     ? kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk
@@ -301,6 +323,13 @@ x-numbers:
     - -2.5e+06
     - 9.007199254740992e+15
     - 3.14
+x-review:
+    bom-alone: "\uFEFF"
+    bom-first: "\uFEFF\x78"
+    bom-last: "a\uFEFF"
+    ls-literal: |-
+        x         y
+        z
 x-strings:
     - ""
     - "~"

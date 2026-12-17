@@ -44,6 +44,8 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order", "raw_value"] }
 sha2 = "0.10.9"
 serde_yaml_ng = "0.10"
+# yaml.v3 sorts keys with unicode.IsLetter and IsDigit: general categories L and Nd.
+unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "tls-rustls-ring-native-roots"] }
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["logging", "ring", "tls12"] }
