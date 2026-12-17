@@ -112,7 +112,7 @@ export default function WebSocketPanel({ draft, set, readOnly, onSave }: { draft
           {messages.length === 0 && <div style={{ fontSize: 12, color: token.colorTextTertiary, marginTop: 6 }}>Save messages you send often.</div>}
           {messages.map((m) => (
             <div key={m.id} className="requara-row" style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 6px", borderRadius: 6, cursor: "pointer" }} onClick={() => setCompose(m.body)} onMouseEnter={() => setHot(m.id)} onMouseLeave={() => setHot("")} onFocus={() => setHot(m.id)} onBlur={() => setHot("")}>
-              <button type="button" className="rq-link" style={{ flex: 1, minWidth: 0, padding: 0, border: 0, background: "none", color: "inherit", font: "inherit", fontSize: 13, textAlign: "left", textDecoration: "none", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</button>
+              <button type="button" className="rq-link" style={{ flex: 1, minWidth: 0, padding: 0, border: 0, borderRadius: 4, background: "none", color: "inherit", font: "inherit", fontSize: 13, textAlign: "left", textDecoration: "none", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</button>
               {!readOnly && (
                 <button
                   type="button"
