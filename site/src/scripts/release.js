@@ -1,6 +1,8 @@
-/* Newest published desktop-v* release that already has an installer. A release is published
-   minutes before its files are uploaded; until then the one before it is offered. */
+/* Newest published desktop-v* release that already has every main installer. A release is
+   published minutes before its files are uploaded, one platform at a time; until the last
+   one is there, the release before it is offered, so no platform loses its download. */
+const RELEASE_NEEDS=[/_aarch64\.dmg$/,/_x64\.dmg$/,/-setup\.exe$/i,/\.AppImage$/,/_amd64\.deb$/];
 function pickRelease(list,beta){
-  return list.filter(x=>!x.draft&&!!x.prerelease===beta&&/^desktop-v/.test(x.tag_name)&&(x.assets||[]).some(a=>/\.(dmg|exe|msi|AppImage|deb)$/.test(a.name)))
+  return list.filter(x=>!x.draft&&!!x.prerelease===beta&&/^desktop-v/.test(x.tag_name)&&RELEASE_NEEDS.every(re=>(x.assets||[]).some(a=>re.test(a.name))))
     .sort((a,b)=>new Date(b.published_at)-new Date(a.published_at))[0]||null;
 }

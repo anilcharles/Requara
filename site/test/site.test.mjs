@@ -62,12 +62,15 @@ const { pickRelease } = vm.runInNewContext(fs.readFileSync(path.join(root, 'src/
 const rel = (tag, day, names, more = {}) => ({ tag_name: tag, published_at: `2026-12-${day}T00:00:00Z`, draft: false, prerelease: false, assets: names.map((name) => ({ name })), ...more });
 
 test('the Download page offers the newest desktop release that has its files', () => {
-  const old = rel('desktop-v0.2.0', 12, ['Requara_0.2.0_aarch64.dmg']);
-  const fresh = rel('desktop-v0.3.0', 17, ['Requara_0.3.0_aarch64.dmg']);
+  const files = (v) => [`Requara_${v}_aarch64.dmg`, `Requara_${v}_x64.dmg`, `requara_${v}_x64-setup.exe`, `requara_${v}_x86_64.AppImage`, `requara_${v}_amd64.deb`, 'PKGBUILD'];
+  const old = rel('desktop-v0.2.0', 12, files('0.2.0'));
+  const fresh = rel('desktop-v0.3.0', 17, files('0.3.0'));
   assert.equal(pickRelease([old, fresh], false), fresh);
   assert.equal(pickRelease([rel('desktop-v0.3.0', 17, []), old], false), old, 'files not uploaded yet');
   assert.equal(pickRelease([rel('desktop-v0.3.0', 17, ['PKGBUILD']), old], false), old, 'no installer yet');
   assert.equal(pickRelease([rel('server-v0.3.0', 17, ['requara-cli-windows-amd64.zip']), old], false), old);
   assert.equal(pickRelease([{ ...fresh, prerelease: true }, { ...fresh, draft: true }, old], false), old);
+  assert.equal(pickRelease([rel('desktop-v0.3.0', 17, ['Requara_0.3.0_aarch64.dmg']), old], false), old, 'only the Mac file uploaded so far');
+  assert.equal(pickRelease([rel('desktop-v0.3.0', 17, files('0.3.0').slice(1)), old], false), old, 'one installer still missing');
   assert.equal(pickRelease([], false), null);
 });
