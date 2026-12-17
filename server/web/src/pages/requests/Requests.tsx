@@ -157,7 +157,7 @@ export default function Requests() {
     // A list that didn't load isn't an empty workspace.
     if (cols.error && !cols.data) {
       return (
-        <div style={{ padding: 24, width: "100%", boxSizing: "border-box" }}>
+        <div style={{ padding: "21px 28px", width: "100%", boxSizing: "border-box" }}>
           <Alert type="error" showIcon message="Couldn't load your collections" description={cols.error.message} action={<Button size="small" loading={cols.isFetching} onClick={() => cols.refetch()}>Try again</Button>} />
         </div>
       );
