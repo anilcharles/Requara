@@ -81,7 +81,7 @@ test("a query API key is in the snippet once, as it is sent", async ({ page, tar
   await newRequest(page, { name: "List items", url: `${TARGET}/v1/items?role=admin&api_key=old&page=1` });
   await addRow(page, "filter", "new users!");
   await openRequestTab(page, "Auth");
-  await page.getByRole("button", { name: /^Inherit/ }).click();
+  await page.getByRole("button", { name: /^Type Inherit/ }).click();
   await page.getByRole("menuitem", { name: "API key", exact: true }).click();
   await page.getByPlaceholder("X-API-Key").fill("api_key");
   await page.getByPlaceholder("{{api_key}}").fill("new key!");
@@ -112,7 +112,7 @@ test("a query API key with an empty key is in the snippet as it is sent", async 
   await openApp(page);
   await newRequest(page, { name: "Empty key", url: `${TARGET}/v1/items?page=1` });
   await openRequestTab(page, "Auth");
-  await page.getByRole("button", { name: /^Inherit/ }).click();
+  await page.getByRole("button", { name: /^Type Inherit/ }).click();
   await page.getByRole("menuitem", { name: "API key", exact: true }).click();
   await page.getByPlaceholder("{{api_key}}").fill("abc123");
   await page.getByRole("tab", { name: "Query", exact: true }).click();
@@ -169,7 +169,7 @@ test("with Encode URL off, the snippet shows the query as written, as it is sent
   await newRequest(page, { name: "Filter items", url: `${TARGET}/v1/items?page=1` });
   await addRow(page, "filter", "a:b/c");
   await openRequestTab(page, "Auth");
-  await page.getByRole("button", { name: /^Inherit/ }).click();
+  await page.getByRole("button", { name: /^Type Inherit/ }).click();
   await page.getByRole("menuitem", { name: "API key", exact: true }).click();
   await page.getByPlaceholder("X-API-Key").fill("api_key");
   await page.getByPlaceholder("{{api_key}}").fill("k:1/2");
@@ -225,7 +225,7 @@ test("Copy as cURL copies the cURL snippet: Params, auth and body included", asy
   await addRow(page, "filter", "a b");
   await openRequestTab(page, "Auth");
   // An imported command has no auth of its own.
-  await page.getByRole("button", { name: "No auth", exact: true }).click();
+  await page.getByRole("button", { name: "Type No auth", exact: true }).click();
   await page.getByRole("menuitem", { name: "Bearer token", exact: true }).click();
   await page.getByPlaceholder("{{token}}").fill("{{token}}");
 

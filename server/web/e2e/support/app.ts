@@ -107,7 +107,7 @@ export async function openApp(page: Page) {
 /** Creates a request from the + in the tab bar and gives it a name, method and URL. */
 export async function newRequest(page: Page, r: { name: string; method?: string; url: string }) {
   const before = page.url();
-  await page.getByRole("tablist", { name: "Open requests" }).getByRole("button", { name: "New request" }).click();
+  await page.getByTestId("open-requests").getByRole("button", { name: "New request" }).click();
   await expect(page).not.toHaveURL(before);
   await expect(nameBox(page)).toHaveValue("Untitled request");
   await nameBox(page).fill(r.name);

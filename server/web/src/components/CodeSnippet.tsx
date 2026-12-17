@@ -3,6 +3,7 @@ import { App, Button, Modal, Segmented, theme } from "../ui/kit";
 import { useMemo, useState } from "react";
 import type { RequestDoc } from "../api";
 import CodeEditor from "./CodeEditor";
+import { COPY_FAILED, copyText } from "./copy";
 import { withScheme } from "../urlScheme";
 
 // Code for a request in other languages, like Postman's "Code" button.
@@ -75,7 +76,10 @@ function parts(req: RequestDoc) {
     if (!hasCT && r.bodyMode === "graphql") headers.push(["Content-Type", "application/json"]);
   }
   const form = r.bodyMode === "form-data" ? r.formData.filter((f) => f.enabled && f.key) : [];
-  return { url, headers, body, form };
+  // A file as the whole body, with the Content-Type the server gives it.
+  const file = r.bodyMode === "binary" ? r.bodyFile?.name || "file" : "";
+  if (file && !hasCT) headers.push(["Content-Type", r.bodyFile?.contentType || "application/octet-stream"]);
+  return { url, headers, body, form, file };
 }
 
 // Decodes a query key or value the way the server reads it; text that isn't
@@ -164,14 +168,14 @@ const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 const dq = (s: string) => JSON.stringify(s);
 
 export function snippet(r: RequestDoc, lang: Lang): string {
-  const { url, headers, body, form } = parts(r);
+  const { url, headers, body, form, file } = parts(r);
   const m = r.method.toUpperCase();
   switch (lang) {
     case "curl": {
       const lines = [`curl -X ${m} ${sq(url)}`];
       headers.forEach(([k, v]) => lines.push(`  -H ${sq(`${k}: ${v}`)}`));
       form.forEach((f) => lines.push(`  -F ${sq(f.type === "file" ? `${f.key}=@${f.fileName || "file"}` : `${f.key}=${f.value}`)}`));
-      if (r.bodyMode === "binary") lines.push(`  --data-binary @${sq(r.bodyFile?.name || "file")}`);
+      if (file) lines.push(`  --data-binary @${sq(file)}`);
       if (body) lines.push(`  --data-raw ${sq(body)}`);
       return lines.join(" \\\n");
     }
@@ -179,6 +183,7 @@ export function snippet(r: RequestDoc, lang: Lang): string {
       const lines = [`http ${m} ${sq(url)}`];
       headers.forEach(([k, v]) => lines.push(`  ${sq(`${k}:${v}`)}`));
       form.forEach((f) => lines.push(`  ${sq(f.type === "file" ? `${f.key}@${f.fileName || "file"}` : `${f.key}=${f.value}`)}`));
+      if (file) lines.push(`  < ${sq(file)}`);
       const cmd = lines.join(" \\\n");
       return body ? `echo ${sq(body)} | ${cmd}` : form.length ? cmd.replace(/^http /, "http --form ") : cmd;
     }
@@ -189,7 +194,8 @@ export function snippet(r: RequestDoc, lang: Lang): string {
       if (form.length) {
         pre = `const form = new FormData();\n${form.map((f) => (f.type === "file" ? `form.append(${dq(f.key)}, fileInput.files[0]); // ${f.fileName || "file"}` : `form.append(${dq(f.key)}, ${dq(f.value)});`)).join("\n")}\n\n`;
         opts.push("  body: form,");
-      } else if (body) opts.push(`  body: ${r.bodyMode === "json" ? `JSON.stringify(${body.trim()})` : dq(body)},`);
+      } else if (file) opts.push(`  body: fileInput.files[0], // ${file}`);
+      else if (body) opts.push(`  body: ${r.bodyMode === "json" ? `JSON.stringify(${body.trim()})` : dq(body)},`);
       return `${pre}const res = await fetch(${dq(url)}, {\n${opts.join("\n")}\n});\nconsole.log(res.status, await res.text());`;
     }
     case "python": {
@@ -203,7 +209,8 @@ export function snippet(r: RequestDoc, lang: Lang): string {
         const files = form.filter((f) => f.type === "file");
         if (data.length) (lines.push(`data = {${data.map((f) => `${dq(f.key)}: ${dq(f.value)}`).join(", ")}}`), args.push("data=data"));
         if (files.length) (lines.push(`files = {${files.map((f) => `${dq(f.key)}: open(${dq(f.fileName || "file")}, "rb")`).join(", ")}}`), args.push("files=files"));
-      } else if (body) {
+      } else if (file) args.push(`data=open(${dq(file)}, "rb")`);
+      else if (body) {
         lines.push(`payload = ${dq(body)}`);
         args.push("data=payload");
       }
@@ -211,12 +218,29 @@ export function snippet(r: RequestDoc, lang: Lang): string {
       return lines.join("\n");
     }
     case "go": {
-      const lines = ["package main", "", "import (", '\t"fmt"', '\t"io"', '\t"net/http"'];
+      const check = ["\tif err != nil {", "\t\tpanic(err)", "\t}"];
+      const opens = !!file || form.some((f) => f.type === "file");
+      const lines = ["package main", "", "import ("];
+      if (form.length) lines.push('\t"bytes"');
+      lines.push('\t"fmt"', '\t"io"');
+      if (form.length) lines.push('\t"mime/multipart"');
+      lines.push('\t"net/http"');
+      if (opens) lines.push('\t"os"');
       if (body) lines.push('\t"strings"');
       lines.push(")", "", "func main() {");
-      lines.push(body ? `\tbody := strings.NewReader(${dq(body)})` : "\tvar body io.Reader");
+      if (form.length) {
+        lines.push("\tbody := &bytes.Buffer{}", "\tform := multipart.NewWriter(body)");
+        form.forEach((f, i) => {
+          if (f.type !== "file") return lines.push(`\tform.WriteField(${dq(f.key)}, ${dq(f.value)})`);
+          const name = dq(f.fileName || "file");
+          lines.push(`\tfile${i}, err := os.ReadFile(${name})`, ...check, `\tpart${i}, _ := form.CreateFormFile(${dq(f.key)}, ${name})`, `\tpart${i}.Write(file${i})`);
+        });
+        lines.push("\tform.Close()");
+      } else if (file) lines.push(`\tbody, err := os.Open(${dq(file)})`, ...check);
+      else lines.push(body ? `\tbody := strings.NewReader(${dq(body)})` : "\tvar body io.Reader");
       lines.push(`\treq, err := http.NewRequest(${dq(m)}, ${dq(url)}, body)`, "\tif err != nil {", "\t\tpanic(err)", "\t}");
       headers.forEach(([k, v]) => lines.push(`\treq.Header.Set(${dq(k)}, ${dq(v)})`));
+      if (form.length && !headers.some(([k]) => k.toLowerCase() === "content-type")) lines.push('\treq.Header.Set("Content-Type", form.FormDataContentType())');
       lines.push("\tres, err := http.DefaultClient.Do(req)", "\tif err != nil {", "\t\tpanic(err)", "\t}", "\tdefer res.Body.Close()", "\tout, _ := io.ReadAll(res.Body)", "\tfmt.Println(res.Status, string(out))", "}");
       return lines.join("\n");
     }
@@ -246,10 +270,7 @@ export default function CodeSnippetModal({ request, open, onClose }: { request: 
         <Button
           type="primary"
           icon={<CopyOutlined />}
-          onClick={() => {
-            navigator.clipboard.writeText(code);
-            message.success("Copied");
-          }}
+          onClick={async () => ((await copyText(code)) ? message.success("Copied") : message.error(COPY_FAILED))}
         >
           Copy
         </Button>

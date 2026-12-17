@@ -1,5 +1,5 @@
 import { Button, Input, Segmented, Select, Space, Typography, message } from "../ui/kit";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Auth } from "../api";
 import { mono } from "./bits";
 import { getAuthorizationCodeToken, redirectUri } from "./oauth2";
@@ -18,21 +18,23 @@ const TYPES: { value: Auth["type"]; label: string }[] = [
 
 /** Every auth type Requara sends, for a request or a whole collection. */
 export default function AuthEditor({ auth: a, onChange, inheritLabel, readOnly, collectionId }: { auth: Auth; onChange: (a: Auth) => void; inheritLabel?: string; readOnly?: boolean; collectionId?: string | null }) {
+  const id = useId();
   const set = (p: Partial<Auth>) => onChange({ ...a, ...p });
   const field = (label: string, key: keyof Auth, placeholder?: string, secret = false) => {
     const Comp = secret ? Input.Password : Input;
     return (
       <div key={key}>
         <div style={{ marginBottom: 6 }}>{label}</div>
-        <Comp value={(a[key] as string) ?? ""} onChange={(e) => set({ [key]: e.target.value } as Partial<Auth>)} placeholder={placeholder} style={mono} disabled={readOnly} />
+        <Comp aria-label={label} value={(a[key] as string) ?? ""} onChange={(e) => set({ [key]: e.target.value } as Partial<Auth>)} placeholder={placeholder} style={mono} disabled={readOnly} />
       </div>
     );
   };
   return (
     <Space direction="vertical" size={14} style={{ width: 560, maxWidth: "100%" }}>
       <div>
-        <div style={{ marginBottom: 6 }}>Type</div>
+        <div id={`${id}-type-label`} style={{ marginBottom: 6 }}>Type</div>
         <Select
+          id={`${id}-type`}
           value={a.type}
           style={{ width: "100%" }}
           disabled={readOnly}
@@ -97,13 +99,13 @@ export default function AuthEditor({ auth: a, onChange, inheritLabel, readOnly, 
       {a.type === "jwt" && (
         <>
           <div>
-            <div style={{ marginBottom: 6 }}>Algorithm</div>
-            <Select value={a.algorithm ?? "HS256"} disabled={readOnly} style={{ width: 160 }} onChange={(algorithm) => set({ algorithm })} options={["HS256", "HS384", "HS512"].map((v) => ({ value: v, label: v }))} />
+            <div id={`${id}-alg-label`} style={{ marginBottom: 6 }}>Algorithm</div>
+            <Select id={`${id}-alg`} value={a.algorithm ?? "HS256"} disabled={readOnly} style={{ width: 160 }} onChange={(algorithm) => set({ algorithm })} options={["HS256", "HS384", "HS512"].map((v) => ({ value: v, label: v }))} />
           </div>
           {field("Secret", "secret", "{{jwt_secret}}", true)}
           <div>
             <div style={{ marginBottom: 6 }}>Payload (JSON)</div>
-            <Input.TextArea rows={4} value={a.payload ?? ""} disabled={readOnly} onChange={(e) => set({ payload: e.target.value })} placeholder='{"sub": "{{user_id}}", "exp": 1924992000}' style={mono} />
+            <Input.TextArea aria-label="Payload (JSON)" rows={4} value={a.payload ?? ""} disabled={readOnly} onChange={(e) => set({ payload: e.target.value })} placeholder='{"sub": "{{user_id}}", "exp": 1924992000}' style={mono} />
           </div>
           {field("Header prefix", "headerPrefix", "Bearer")}
         </>
@@ -152,13 +154,16 @@ function ClientAuth({ auth: a, set, readOnly }: { auth: Auth; set: (p: Partial<A
 function AuthorizationCode({ auth: a, set, field, readOnly, collectionId }: { auth: Auth; set: (p: Partial<Auth>) => void; field: Field; readOnly?: boolean; collectionId?: string | null }) {
   const [busy, setBusy] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  // Fields edited while the sign-in window is open are kept.
+  const latestSet = useRef(set);
+  latestSet.current = set;
   useEffect(() => () => abort.current?.abort(), []);
   const signIn = async () => {
     abort.current = new AbortController();
     setBusy(true);
     try {
       const t = await getAuthorizationCodeToken(a, collectionId, abort.current.signal);
-      set({ token: t.accessToken, refreshToken: t.refreshToken ?? "", expiresAt: t.expiresAt ?? 0 });
+      latestSet.current({ token: t.accessToken, refreshToken: t.refreshToken ?? "", expiresAt: t.expiresAt ?? 0 });
       message.success("Signed in. The token is saved with this request's auth.");
     } catch (e) {
       if (!abort.current?.signal.aborted) message.error((e as Error).message);

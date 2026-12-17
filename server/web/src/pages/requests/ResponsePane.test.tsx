@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import ResponsePane, { cancelledText, sendingText, useShownAfter } from "./ResponsePane";
@@ -97,6 +97,66 @@ describe("ResponsePane while sending", () => {
   it("runs no timer when nothing is sending", () => {
     render(pane(false));
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("ResponsePane: what a screen reader hears", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const pane = (p: Partial<Parameters<typeof ResponsePane>[0]>) => (
+    <Tooltip.Provider>
+      <ResponsePane result={null} sending={false} {...p} />
+    </Tooltip.Provider>
+  );
+  const said = () => screen.getByRole("status").textContent;
+
+  it("says Sending once, not the ticking time, then the result", () => {
+    const { rerender } = render(pane({}));
+    expect(said()).toBe("");
+    rerender(pane({ sending: true }));
+    expect(said()).toBe("");
+    act(() => vi.advanceTimersByTime(150));
+    expect(said()).toBe("Sending");
+    act(() => vi.advanceTimersByTime(5000));
+    expect(said()).toBe("Sending");
+    rerender(pane({ result: ok as never }));
+    expect(said()).toBe("200 OK, 42 ms");
+    // Emptied by the next send, so the same answer is announced again.
+    rerender(pane({ result: ok as never, sending: true }));
+    expect(said()).toBe("");
+  });
+
+  it("says Cancelled, and why a request didn't complete", () => {
+    const { rerender } = render(pane({ cancelledMs: 3249 }));
+    expect(said()).toBe("Cancelled");
+    rerender(pane({ result: { ...ok, status: 0, statusText: "", error: "Failed to fetch" } as never }));
+    expect(said()).toBe("The request didn't complete. Failed to fetch");
+  });
+});
+
+describe("ResponsePane: the Tests tab", () => {
+  const pane = (tests: unknown, showTests: boolean) => (
+    <Tooltip.Provider>
+      <ResponsePane result={{ ...ok, tests } as never} sending={false} showTests={showTests} />
+    </Tooltip.Provider>
+  );
+  const tab = () => screen.queryByRole("tab", { name: /^Tests/ });
+
+  it("shows the results of a collection's script when the request has none of its own (C12)", () => {
+    render(pane([{ name: "returns 200", pass: true, ms: 1 }, { name: "has a name", pass: false, error: "no name", ms: 1 }], false));
+    expect(tab()!.textContent).toBe("Tests1/2");
+    fireEvent.click(tab()!);
+    expect(screen.getByText("no name")).toBeTruthy();
+  });
+
+  it("goes back to Body when the open Tests tab goes away", () => {
+    const { rerender } = render(pane(null, true));
+    fireEvent.click(tab()!);
+    expect(screen.getByText(/No tests yet/)).toBeTruthy();
+    rerender(pane(null, false));
+    expect(tab()).toBeNull();
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe("Body");
+    expect(screen.getByTestId("code-editor")).toBeTruthy();
   });
 });
 

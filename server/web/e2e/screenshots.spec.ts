@@ -31,7 +31,7 @@ test("README screenshots: the List users request, dark and light", async ({ page
   await expect(nameBox(page)).toHaveValue("List users");
 
   // Only what the picture is about: one open tab, and the first-use "Scratch" folder closed.
-  const tabs = page.getByRole("tablist", { name: "Open requests" });
+  const tabs = page.getByTestId("open-requests");
   await tabs.getByRole("tab", { name: "Example request" }).hover(); // its close button shows on hover
   await tabs.getByRole("button", { name: "Close Example request" }).click();
   await expect(tabs.getByRole("tab")).toHaveCount(1);

@@ -13,7 +13,7 @@ test("under a narrow Select the list keeps the menu's own width", async ({ page 
   await openApp(page);
   await openRequestTab(page, "Body");
   await page.getByRole("tablist", { name: "Body type" }).getByRole("tab", { name: "Form data" }).click();
-  const field = page.getByRole("button", { name: "Text", exact: true });
+  const field = page.getByRole("button", { name: "Type Text", exact: true });
   expect(await width(field)).toBeLessThan(FLOOR);
 
   await field.click();
@@ -21,7 +21,7 @@ test("under a narrow Select the list keeps the menu's own width", async ({ page 
   expect(await width(menu)).toBe(FLOOR);
 
   await menu.getByRole("menuitem", { name: "File" }).click();
-  await expect(page.getByRole("button", { name: "File", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Type File", exact: true })).toBeVisible();
 });
 
 test("a menu that is not a Select keeps its own width", async ({ page }) => {

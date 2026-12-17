@@ -6,12 +6,13 @@ import { useEffect, useRef, useState } from "react";
 import { get, type RequestDoc, type Variable, type WsMessage } from "../../api";
 import { mono } from "../../components/bits";
 import CodeEditor from "../../components/CodeEditor";
+import { newId } from "../../personal/db";
 import { useEnvironments } from "../../shell/session";
 
 type LogLine = { dir: "out" | "in" | "info" | "error"; data: string; at: number };
 
 /** A WebSocket request: connect from the browser, send and receive messages. */
-export default function WebSocketPanel({ draft, set, readOnly }: { draft: RequestDoc; set: (p: Partial<RequestDoc>) => void; readOnly?: boolean }) {
+export default function WebSocketPanel({ draft, set, readOnly, onSave }: { draft: RequestDoc; set: (p: Partial<RequestDoc>) => void; readOnly?: boolean; onSave?: () => void }) {
   const { token } = theme.useToken();
   const { message } = App.useApp();
   const envs = useEnvironments();
@@ -24,6 +25,7 @@ export default function WebSocketPanel({ draft, set, readOnly }: { draft: Reques
   const [log, setLog] = useState<LogLine[]>([]);
   const [compose, setCompose] = useState("");
   const [filter, setFilter] = useState("");
+  const [hot, setHot] = useState(""); // the saved message under the pointer or focus: it shows its Delete
   const add = (l: Omit<LogLine, "at">) => setLog((x) => [...x.slice(-999), { ...l, at: Date.now() }]);
   const logEnd = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -31,7 +33,8 @@ export default function WebSocketPanel({ draft, set, readOnly }: { draft: Reques
   }, [log.length]);
   useEffect(() => () => ws?.close(), [ws]);
 
-  const protocols = draft.headers.filter((h) => h.enabled && h.key.toLowerCase() === "sec-websocket-protocol").flatMap((h) => h.value.split(",").map((p) => p.trim()).filter(Boolean));
+  const protocolText = draft.headers.filter((h) => h.enabled && h.key.toLowerCase() === "sec-websocket-protocol").map((h) => h.value).join(", ");
+  const protocols = protocolText.split(",").map((p) => p.trim()).filter(Boolean);
   const connect = () => {
     const url = sub(draft.url);
     if (!/^wss?:\/\//.test(url)) return message.info("A WebSocket URL starts with ws:// or wss://");
@@ -56,7 +59,7 @@ export default function WebSocketPanel({ draft, set, readOnly }: { draft: Reques
   };
   const saveMessage = () => {
     const name = compose.trim().slice(0, 40) || "Message";
-    set({ messages: [...(draft.messages ?? []), { id: crypto.randomUUID(), name, body: compose }] });
+    set({ messages: [...(draft.messages ?? []), { id: newId(), name, body: compose }] });
   };
   const messages: WsMessage[] = draft.messages ?? [];
   const shown = filter ? log.filter((l) => l.data.toLowerCase().includes(filter.toLowerCase())) : log;
@@ -64,13 +67,14 @@ export default function WebSocketPanel({ draft, set, readOnly }: { draft: Reques
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, padding: "16px 24px", gap: 12 }}>
       <div style={{ display: "flex", gap: 8 }}>
-        <Input size="large" value={draft.url} disabled={readOnly || state !== "closed"} onChange={(e) => set({ url: e.target.value })} onPressEnter={connect} placeholder="wss://echo.websocket.org" style={{ ...mono, flex: 1 }} prefix={<Tag color="purple">WS</Tag>} />
+        <Input size="large" value={draft.url} disabled={readOnly || state !== "closed"} onChange={(e) => set({ url: e.target.value })} onPressEnter={connect} placeholder="wss://echo.websocket.org" aria-label="WebSocket URL" style={{ ...mono, flex: 1 }} prefix={<Tag color="purple">WS</Tag>} />
         {state === "closed" ? (
           <Button size="large" type="primary" onClick={connect} style={{ width: 120 }}>
             Connect
           </Button>
         ) : (
-          <Button size="large" danger onClick={() => ws?.close()} style={{ width: 120 }} loading={state === "connecting"}>
+          // Stays live while connecting: a server that never answers can be given up on.
+          <Button size="large" danger onClick={() => ws?.close()} style={{ width: 120 }}>
             Disconnect
           </Button>
         )}
@@ -79,7 +83,8 @@ export default function WebSocketPanel({ draft, set, readOnly }: { draft: Reques
         addonBefore="Subprotocols"
         disabled={readOnly || state !== "closed"}
         placeholder="graphql-ws, v1.chat (optional)"
-        value={protocols.join(", ")}
+        aria-label="Subprotocols"
+        value={protocolText}
         onChange={(e) =>
           set({
             headers: [...draft.headers.filter((h) => h.key.toLowerCase() !== "sec-websocket-protocol"), ...(e.target.value ? [{ key: "Sec-WebSocket-Protocol", value: e.target.value, enabled: true }] : [])],
@@ -89,7 +94,7 @@ export default function WebSocketPanel({ draft, set, readOnly }: { draft: Reques
       <div style={{ display: "flex", gap: 12, minHeight: 180 }}>
         <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
           <div style={{ flex: 1, minHeight: 120, border: `1px solid ${token.colorBorder}`, borderRadius: 8, overflow: "hidden" }}>
-            <CodeEditor path={`requara://ws/${draft.id}.json`} language={compose.trim().startsWith("{") ? "json" : "plaintext"} value={compose} onChange={setCompose} onSubmit={send} />
+            <CodeEditor path={`requara://ws/${draft.id}.json`} language={compose.trim().startsWith("{") ? "json" : "plaintext"} value={compose} onChange={setCompose} onSubmit={send} onSave={onSave} />
           </div>
           <Space>
             <Button type="primary" disabled={state !== "open" || !compose} onClick={send}>
@@ -106,16 +111,21 @@ export default function WebSocketPanel({ draft, set, readOnly }: { draft: Reques
           </Typography.Text>
           {messages.length === 0 && <div style={{ fontSize: 12, color: token.colorTextTertiary, marginTop: 6 }}>Save messages you send often.</div>}
           {messages.map((m) => (
-            <div key={m.id} className="requara-row" style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 6px", borderRadius: 6, cursor: "pointer" }} onClick={() => setCompose(m.body)}>
-              <span style={{ flex: 1, fontSize: 13, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</span>
+            <div key={m.id} className="requara-row" style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 6px", borderRadius: 6, cursor: "pointer" }} onClick={() => setCompose(m.body)} onMouseEnter={() => setHot(m.id)} onMouseLeave={() => setHot("")} onFocus={() => setHot(m.id)} onBlur={() => setHot("")}>
+              <button type="button" className="rq-link" style={{ flex: 1, minWidth: 0, padding: 0, border: 0, borderRadius: 4, background: "none", color: "inherit", font: "inherit", fontSize: 13, textAlign: "left", textDecoration: "none", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{m.name}</button>
               {!readOnly && (
-                <DeleteOutlined
-                  className="requara-more"
+                <button
+                  type="button"
+                  className="rq-clear"
+                  aria-label={`Delete ${m.name}`}
+                  style={{ width: 16, height: 16, margin: 0, color: "inherit", opacity: hot === m.id ? 1 : 0 }}
                   onClick={(e) => {
                     e.stopPropagation();
                     set({ messages: messages.filter((x) => x.id !== m.id) });
                   }}
-                />
+                >
+                  <DeleteOutlined />
+                </button>
               )}
             </div>
           ))}
@@ -125,13 +135,13 @@ export default function WebSocketPanel({ draft, set, readOnly }: { draft: Reques
         <Typography.Text strong>Messages</Typography.Text>
         <Tag color={state === "open" ? "success" : state === "connecting" ? "processing" : "default"}>{state === "open" ? "Connected" : state === "connecting" ? "Connecting" : "Not connected"}</Tag>
         <div style={{ flex: 1 }} />
-        <Input size="small" allowClear placeholder="Search messages" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 200 }} />
+        <Input size="small" allowClear placeholder="Search messages" aria-label="Search messages" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 200 }} />
         <Button size="small" onClick={() => setLog([])}>
           Clear
         </Button>
       </div>
       <div style={{ flex: 1, minHeight: 160, overflow: "auto", border: `1px solid ${token.colorSplit}`, borderRadius: 8 }}>
-        {shown.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="Connect, then send a message" style={{ marginTop: 24 }} />}
+        {shown.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={log.length ? "No messages match" : "Connect, then send a message"} style={{ marginTop: 24 }} />}
         {shown.map((l, i) => (
           <div key={i} style={{ display: "flex", gap: 10, padding: "6px 12px", borderTop: i ? `1px solid ${token.colorSplit}` : undefined, alignItems: "flex-start" }}>
             <span style={{ width: 16, color: l.dir === "out" ? token.colorPrimary : l.dir === "in" ? "var(--rq-ok)" : l.dir === "error" ? token.colorError : token.colorTextTertiary }}>

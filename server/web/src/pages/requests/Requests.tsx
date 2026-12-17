@@ -3,9 +3,10 @@ import { Alert, App, Breadcrumb, Button, Input, Layout, Space, Spin, Switch, the
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Navigate, useNavigate, useParams } from "react-router-dom";
 import { drafts, shownMethod, storeDraft, useDraftVersion } from "./drafts";
-import { api, get, personalActive, post, put, type Field, type OperationDetail, type RequestDoc, type SendResult } from "../../api";
+import { api, ApiError, get, personalActive, post, put, type Field, type OperationDetail, type RequestDoc, type SendResult } from "../../api";
 import { mono } from "../../components/bits";
 import CodeEditor from "../../components/CodeEditor";
+import { COPY_FAILED, copyText } from "../../components/copy";
 import KeyValueTable from "../../components/KeyValueTable";
 import AuthEditor from "../../components/AuthEditor";
 import CodeSnippetModal, { snippet } from "../../components/CodeSnippet";
@@ -138,7 +139,8 @@ function UrlInput({ value, onChange, onEnter }: { value: string; onChange: (v: s
         onScroll={(e) => {
           if (mirror.current) mirror.current.scrollLeft = e.currentTarget.scrollLeft;
         }}
-        onKeyDown={(e) => e.key === "Enter" && onEnter()}
+        // ⌘↵ is the page's own shortcut: sent from here too, the request would go out twice.
+        onKeyDown={(e) => e.key === "Enter" && !e.metaKey && !e.ctrlKey && onEnter()}
         placeholder="https://api.example.com/path"
         aria-label="Request URL"
       />
@@ -152,6 +154,14 @@ export default function Requests() {
   if (!id) {
     const first = cols.data?.[0]?.folders[0]?.requests[0];
     if (cols.isLoading) return <Spin style={{ margin: 40 }} />;
+    // A list that didn't load isn't an empty workspace.
+    if (cols.error && !cols.data) {
+      return (
+        <div style={{ padding: "21px 28px", width: "100%", boxSizing: "border-box" }}>
+          <Alert type="error" showIcon message="Couldn't load your collections" description={cols.error.message} action={<Button size="small" loading={cols.isFetching} onClick={() => cols.refetch()}>Try again</Button>} />
+        </div>
+      );
+    }
     return first ? <Navigate to={`/requests/${first.id}`} replace /> : <EmptyRequests />;
   }
   return <Workspace id={id} />;
@@ -173,8 +183,12 @@ function Workspace({ id }: { id: string }) {
   const doClose = (t: string) => {
     storeDraft(t, null);
     const rest = visible.filter((x) => x !== t);
-    setTabs(rest);
+    setTabs((all) => all.filter((x) => x !== t)); // the tabs of other workspaces stay in the list
     if (t === id) nav(rest.length ? `/requests/${rest[rest.length - 1]}` : "/requests");
+    // The close button is gone, and focus with it: move to the open request's tab.
+    setTimeout(() => {
+      if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('.rq-tabwrap [role="tab"][aria-selected="true"]')?.focus();
+    }, 50);
   };
   const close = (t: string) => {
     if (!drafts.has(t)) return doClose(t);
@@ -183,7 +197,8 @@ function Workspace({ id }: { id: string }) {
       content: `"${byId.get(t)?.name ?? "This request"}" has changes you haven't saved.`,
       okText: "Discard",
       okButtonProps: { danger: true },
-      onOk: () => doClose(t),
+      // After the dialog is gone: while it is open it holds the focus.
+      onOk: () => void setTimeout(() => doClose(t)),
     });
   };
 
@@ -191,7 +206,9 @@ function Workspace({ id }: { id: string }) {
   return (
     <Layout.Content style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
       {slot && createPortal(
-      <div role="tablist" aria-label="Open requests" style={{ display: "flex", alignItems: "center", gap: 4, height: "100%", padding: 0, minWidth: 0, overflowX: "auto" }}>
+      <div data-testid="open-requests" style={{ display: "flex", alignItems: "center", gap: 4, height: "100%", padding: 0, minWidth: 0, overflowX: "auto" }}>
+        {/* A tab list may hold only tabs, so it owns them by id; the close and New request buttons stay outside it. */}
+        <div role="tablist" aria-label="Open requests" aria-owns={visible.map((t) => `open-tab-${t}`).join(" ")} style={{ position: "absolute" }} />
         {visible.map((t) => {
           const r = byId.get(t);
           const active = t === id;
@@ -203,10 +220,11 @@ function Workspace({ id }: { id: string }) {
             requestAnimationFrame(() => (document.querySelector(`[data-tab-id="${visible[j]}"]`) as HTMLElement | null)?.focus());
           };
           return (
-            <div key={t} role="presentation" className={`rq-tabwrap${active ? " rq-tabwrap--on" : ""}${dirtyTab ? " rq-tabwrap--dirty" : ""}`}>
+            <div key={t} className={`rq-tabwrap${active ? " rq-tabwrap--on" : ""}${dirtyTab ? " rq-tabwrap--dirty" : ""}`}>
               <button
                 type="button"
                 role="tab"
+                id={`open-tab-${t}`}
                 data-tab-id={t}
                 aria-selected={active}
                 aria-label={dirtyTab ? `${name}, unsaved changes` : undefined}
@@ -339,10 +357,12 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   useEffect(() => storeDraft(id, dirty ? draft : null), [id, dirty, draft]);
 
   const save = useMutation({
-    mutationFn: () => put<RequestDoc>(`/api/requests/${id}`, draft),
-    onSuccess: (r) => {
+    mutationFn: (doc: RequestDoc) => put<RequestDoc>(`/api/requests/${id}`, doc),
+    onSuccess: (r, sent) => {
       qc.setQueryData(["request", id], r);
-      setDraft(r);
+      // What was typed while the save ran stays, as unsaved changes.
+      setDraft((d) => (d && d !== sent ? { ...d, updatedAt: r.updatedAt } : r));
+      if (drafts.get(id) === sent) storeDraft(id, null); // saved after its tab was left
       qc.invalidateQueries({ queryKey: ["collections"] });
       message.success("Saved");
     },
@@ -375,10 +395,10 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     return true;
   }, [timeoutCurrent]);
   const saveNow = useCallback(() => {
-    if (!timeoutBlocks()) save.mutate();
-  }, [timeoutBlocks, save]);
+    if (draft && !timeoutBlocks()) save.mutate(draft);
+  }, [timeoutBlocks, save, draft]);
   const send = useCallback(async () => {
-    if (!draft || sending) return;
+    if (!draft || draft.kind === "websocket" || sending) return;
     if (timeoutBlocks()) return;
     setSending(true);
     setCancelledMs(null);
@@ -440,10 +460,17 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     return () => window.removeEventListener("keydown", onKey);
   }, [dirty, saveNow, send, prefs.sendWithCmdEnter]);
 
-  if (saved.isError) return <Alert type="error" showIcon message="This request doesn't exist anymore." style={{ margin: 24 }} action={<Button onClick={() => nav("/requests")}>Open another</Button>} />;
+  // Only a 404 means it is gone; after any other failure an open draft stays on screen.
+  const gone = saved.error instanceof ApiError && saved.error.status === 404;
+  if (saved.isError && (gone || !draft)) return <Alert type="error" showIcon message={gone ? "This request doesn't exist anymore." : `The request couldn't be loaded: ${saved.error.message}`} style={{ margin: 24 }} action={<Button onClick={() => nav("/requests")}>Open another</Button>} />;
   if (!draft) return <Spin style={{ margin: 40 }} />;
 
   const readOnly = me.data && !me.data.canEdit;
+  // ⌘↵ and ⌘S inside an editor. With "Send with ⌘↵" off, ⌘↵ adds a line (Preferences).
+  const submitKey = prefs.sendWithCmdEnter !== false ? send : undefined;
+  const saveKey = () => {
+    if (dirty && !readOnly) saveNow();
+  };
   const counts = { params: draft.params.filter((p) => p.enabled).length, headers: draft.headers.filter((h) => h.enabled).length };
 
 
@@ -457,12 +484,13 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
       <div style={{ display: "flex", flexDirection: "column", gap: 12, height: "100%" }}>
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
           {/* The tab list keeps its width; the schema label and Beautify wrap to the next line when the pane is narrow (#352). */}
-          <div style={{ flexShrink: 0 }}>
+          {/* In a pane narrower than the tab list itself the list scrolls, instead of running under the response. A viewer can't change the type. */}
+          <div style={{ minWidth: 0, maxWidth: "100%", ...(readOnly ? { opacity: 0.5, pointerEvents: "none" } : {}) }}>
           <Tabs
             size="sm"
             label="Body type"
             value={draft.bodyMode}
-            onChange={(v) => set({ bodyMode: v as RequestDoc["bodyMode"] })}
+            onChange={(v) => !readOnly && set({ bodyMode: v as RequestDoc["bodyMode"] })}
             items={[
               { key: "none", label: "None" },
               { key: "json", label: "JSON" },
@@ -480,6 +508,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
               <UIButton
                 variant="ghost"
                 size="sm"
+                disabled={!!readOnly}
                 onClick={() => {
                   try {
                     set({ body: JSON.stringify(JSON.parse(draft.body), null, 2) });
@@ -509,8 +538,8 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
               value={draft.body}
               schema={draft.bodyMode === "json" ? schema : null}
               onChange={(body) => set({ body })}
-              onSubmit={send}
-              onSave={() => dirty && saveNow()}
+              onSubmit={submitKey}
+              onSave={saveKey}
               readOnly={readOnly}
             />
           </div>
@@ -526,7 +555,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           <span style={{ fontSize: 12, color: "var(--rq-mute)" }}>{scriptTab === "pre" ? "pm.request, pm.variables, pm.sendRequest" : "pm.response, pm.test, pm.expect"} · sandboxed, 2 s</span>
         </div>
         <div className="rq-editor-box" style={{ flex: 1, minHeight: 160, borderRadius: 8, overflow: "hidden" }}>
-          <CodeEditor path={`requara://script/${id}-${scriptTab}.js`} language="javascript" value={draft[key]} onChange={(v) => set({ [key]: v })} onSubmit={send} readOnly={readOnly} />
+          <CodeEditor path={`requara://script/${id}-${scriptTab}.js`} language="javascript" value={draft[key]} onChange={(v) => set({ [key]: v })} onSubmit={submitKey} onSave={saveKey} readOnly={readOnly} />
         </div>
       </div>
     );
@@ -551,9 +580,9 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
       // scrolling pane would otherwise cut off; the rows themselves still end at 640.
       <div className="rq-set-pane">
       <div style={{ width: "100%", maxWidth: 640 + 4, paddingRight: 4, boxSizing: "border-box" }}>
-        {row("Follow redirects", "Follow 3xx responses automatically", <Switch checked={s.followRedirects !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, followRedirects: v } })} />)}
-        {row("Verify SSL certificates", "Reject self-signed and expired certificates", <Switch checked={s.verifySSL !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, verifySSL: v } })} />)}
-        {row("Encode URL automatically", "Percent-encode the query before sending", <Switch checked={s.encodeURL !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, encodeURL: v } })} />)}
+        {row("Follow redirects", "Follow 3xx responses automatically", <Switch aria-label="Follow redirects" checked={s.followRedirects !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, followRedirects: v } })} />)}
+        {row("Verify SSL certificates", "Reject self-signed and expired certificates", <Switch aria-label="Verify SSL certificates" checked={s.verifySSL !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, verifySSL: v } })} />)}
+        {row("Encode URL automatically", "Percent-encode the query before sending", <Switch aria-label="Encode URL automatically" checked={s.encodeURL !== false} disabled={!!readOnly} onChange={(v) => set({ settings: { ...s, encodeURL: v } })} />)}
         {(() => {
           // Checked on blur and on Send (#547); the caption sits under the field, linked by aria-describedby.
           const tVal = timeoutRaw === undefined ? s.timeoutMs || null : timeoutRaw;
@@ -601,27 +630,27 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
         {personalActive() && (
           <Alert type="info" showIcon style={{ marginBottom: 8 }} message="My workspace sends from this browser, which uses its own proxy and certificates. These settings apply when a team workspace sends from your organization's server." />
         )}
-        {row("Proxy", "Empty uses the server's (HTTPS_PROXY). http://, https:// or socks5:// URL", <Input value={s.proxy ?? ""} readOnly={readOnly} onChange={(e) => set({ settings: { ...s, proxy: e.target.value } })} placeholder="http://proxy.example.com:3128" style={{ ...mono, width: "100%" }} />, "proxy")}
+        {row("Proxy", "Empty uses the server's (HTTPS_PROXY). http://, https:// or socks5:// URL", <Input aria-label="Proxy" value={s.proxy ?? ""} readOnly={readOnly} onChange={(e) => set({ settings: { ...s, proxy: e.target.value } })} placeholder="http://proxy.example.com:3128" style={{ ...mono, width: "100%" }} />, "proxy")}
         <div style={{ padding: "14px 0", borderBottom: `1px solid ${token.colorSplit}` }}>
           <div style={{ fontWeight: 500 }}>Client certificate</div>
           <Typography.Text type="secondary" style={{ fontSize: 13 }}>
             For mutual TLS: the PEM certificate (chain). Use a {"{{variable}}"} to keep it in an environment.
           </Typography.Text>
-          <Input.TextArea rows={2} value={s.clientCert ?? ""} readOnly={readOnly} onChange={(e) => set({ settings: { ...s, clientCert: e.target.value } })} placeholder="{{client_cert}}" style={{ ...mono, marginTop: 8 }} />
+          <Input.TextArea rows={2} aria-label="Client certificate" value={s.clientCert ?? ""} readOnly={readOnly} onChange={(e) => set({ settings: { ...s, clientCert: e.target.value } })} placeholder="{{client_cert}}" style={{ ...mono, marginTop: 8 }} />
         </div>
         <div style={{ padding: "14px 0", borderBottom: `1px solid ${token.colorSplit}` }}>
           <div style={{ fontWeight: 500 }}>Client certificate key</div>
           <Typography.Text type="secondary" style={{ fontSize: 13 }}>
             Its unencrypted PEM private key. Keep it in a secret variable.
           </Typography.Text>
-          <Input.TextArea rows={2} value={s.clientKey ?? ""} readOnly={readOnly} onChange={(e) => set({ settings: { ...s, clientKey: e.target.value } })} placeholder="{{client_key}}" style={{ ...mono, marginTop: 8 }} />
+          <Input.TextArea rows={2} aria-label="Client certificate key" value={s.clientKey ?? ""} readOnly={readOnly} onChange={(e) => set({ settings: { ...s, clientKey: e.target.value } })} placeholder="{{client_key}}" style={{ ...mono, marginTop: 8 }} />
         </div>
         <div style={{ padding: "14px 0", borderBottom: `1px solid ${token.colorSplit}` }}>
           <div style={{ fontWeight: 500 }}>CA certificates</div>
           <Typography.Text type="secondary" style={{ fontSize: 13 }}>
             PEM certificates to trust as well as the usual ones, for internal or self-signed servers.
           </Typography.Text>
-          <Input.TextArea rows={2} value={s.caCert ?? ""} readOnly={readOnly} onChange={(e) => set({ settings: { ...s, caCert: e.target.value } })} placeholder="-----BEGIN CERTIFICATE-----" style={{ ...mono, marginTop: 8 }} />
+          <Input.TextArea rows={2} aria-label="CA certificates" value={s.caCert ?? ""} readOnly={readOnly} onChange={(e) => set({ settings: { ...s, caCert: e.target.value } })} placeholder="-----BEGIN CERTIFICATE-----" style={{ ...mono, marginTop: 8 }} />
         </div>
       </div>
       </div>
@@ -657,7 +686,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
 
   const topBar = (
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-      <Breadcrumb style={{ flex: 1 }} items={[{ title: where?.api ?? "Requests" }, { title: where?.folder || "Scratch" }, { title: <Input variant="borderless" value={draft.name} onChange={(e) => set({ name: e.target.value })} style={{ fontWeight: 600, padding: 0, width: Math.max(120, draft.name.length * 8 + 20) }} /> }]} />
+      <Breadcrumb style={{ flex: 1 }} items={[{ title: where?.api ?? "Requests" }, { title: where?.folder || "Scratch" }, { title: <Input variant="borderless" aria-label="Request name" value={draft.name} disabled={!!readOnly} onChange={(e) => set({ name: e.target.value })} style={{ fontWeight: 600, padding: 0, width: Math.max(120, draft.name.length * 8 + 20) }} /> }]} />
       <Button disabled={!dirty || readOnly} loading={save.isPending} onClick={() => saveNow()}>
         Save <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 4 }}>⌘S</Typography.Text>
       </Button>
@@ -667,16 +696,13 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     return (
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, background: token.colorBgContainer }}>
         <div style={{ padding: "16px 24px 0" }}>{topBar}</div>
-        <WebSocketPanel draft={draft} set={set} readOnly={!!readOnly} />
+        <WebSocketPanel draft={draft} set={set} readOnly={!!readOnly} onSave={saveKey} />
       </div>
     );
   }
 
   // The same text as the Code dialog's cURL tab: one builder, in CodeSnippet.
-  const curl = () => {
-    navigator.clipboard.writeText(snippet(draft, "curl"));
-    message.success("Copied. Variables are left as {{name}}.");
-  };
+  const curl = async () => ((await copyText(snippet(draft, "curl"))) ? message.success("Copied. Variables are left as {{name}}.") : message.error(COPY_FAILED));
 
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, background: "var(--rq-canvas)" }}>
@@ -738,7 +764,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           ]}
           onSelect={(k) => {
             if (k === "save") saveNow();
-            else if (k === "save-send") { if (!timeoutBlocks()) save.mutateAsync().then(send); }
+            else if (k === "save-send") { if (!timeoutBlocks()) save.mutateAsync(draft).then(send, () => {}); }
             else if (k === "example") saveExample(result!);
             else if (k === "code") setShowCode(true);
             else if (k === "curl") curl();
