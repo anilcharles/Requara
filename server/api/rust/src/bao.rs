@@ -221,7 +221,48 @@ const TLS_SETTINGS: &[&str] = &[
 /// The HTTP client for OpenBao, set up as the Go client sets itself up from the
 /// environment: a 60 s timeout (BAO_CLIENT_TIMEOUT), the TLS settings (tls_config),
 /// BAO_SKIP_VERIFY, and BAO_NAMESPACE. The VAULT_ names are read too, as in Go.
+#[cfg(test)]
 fn http_client(env: &dyn Fn(&str) -> Option<String>) -> Result<reqwest::Client> {
+    builder(env)?.build().context("openbao http client")
+}
+
+/// The client for OpenBao at addr, and the address to send to. With BAO_TLS_SERVER_NAME and an
+/// https address, the address's host is replaced by that name, which is pinned to the
+/// address's own IPs: the name is then both the TLS server name sent (SNI) and the name the
+/// certificate is checked against, as Go's tls.Config.ServerName makes it.
+async fn client_for(
+    env: &dyn Fn(&str) -> Option<String>,
+    addr: &str,
+) -> Result<(reqwest::Client, String)> {
+    let mut b = builder(env)?;
+    let addr = addr.trim_end_matches('/').to_string();
+    let Some(name) = bao_var(env, "BAO_TLS_SERVER_NAME") else {
+        return Ok((b.build().context("openbao http client")?, addr));
+    };
+    let mut url = url::Url::parse(&addr).with_context(|| format!("BAO_ADDR {addr:?}"))?;
+    if url.scheme() != "https" {
+        // Go sets ServerName on the TLS configuration only: no effect over http.
+        return Ok((b.build().context("openbao http client")?, addr));
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| anyhow!("BAO_ADDR {addr:?} has no host"))?
+        .trim_matches(|c| c == '[' || c == ']')
+        .to_string();
+    let port = url.port_or_known_default().unwrap_or(443);
+    let ips: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
+        .await
+        .with_context(|| format!("BAO_ADDR {addr:?}: look up {host}"))?
+        .collect();
+    url.set_host(Some(&name))
+        .map_err(|_| anyhow!("BAO_TLS_SERVER_NAME {name:?} is not a host name"))?;
+    b = b.resolve_to_addrs(&name, &ips);
+    let addr = url.as_str().trim_end_matches('/').to_string();
+    Ok((b.build().context("openbao http client")?, addr))
+}
+
+/// The builder for http_client and client_for.
+fn builder(env: &dyn Fn(&str) -> Option<String>) -> Result<reqwest::ClientBuilder> {
     if let Some(name) = UNSUPPORTED.iter().find(|n| bao_var(env, n).is_some()) {
         bail!(
             "{name} is not supported by the Rust server; unset it and set BAO_ADDR to the OpenBao address"
@@ -257,15 +298,16 @@ fn http_client(env: &dyn Fn(&str) -> Option<String>) -> Result<reqwest::Client> 
         );
         b = b.default_headers(h);
     }
-    b.build().context("openbao http client")
+    Ok(b)
 }
 
 impl Client {
     /// Signs in with AppRole (auth/approle/login).
     pub async fn login(addr: &str, role_id: &str, secret_id: &str) -> Result<Client> {
+        let (http, addr) = client_for(&|n| std::env::var(n).ok(), addr).await?;
         let client = Client {
-            http: http_client(&|n| std::env::var(n).ok())?,
-            addr: addr.trim_end_matches('/').to_string(),
+            http,
+            addr,
             role_id: role_id.to_string(),
             secret_id: secret_id.to_string(),
             token: RwLock::new(String::new()),

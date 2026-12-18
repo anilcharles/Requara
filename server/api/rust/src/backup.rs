@@ -141,7 +141,10 @@ impl Saver for FileBackup {
                 .arg(format!("--file={}", tmp.display()))
                 .arg(format!("--dbname={url}"))
                 .stdout(Stdio::null())
-                .stderr(Stdio::piped());
+                .stderr(Stdio::piped())
+                // A stop during start-up drops this future: pg_dump stops with it, as Go's
+                // exec.CommandContext stops it on cancel.
+                .kill_on_drop(true);
             if let Some(p) = password {
                 cmd.env("PGPASSWORD", p); // the password stays out of the command line
             }

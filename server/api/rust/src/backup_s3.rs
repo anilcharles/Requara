@@ -293,13 +293,51 @@ impl<'a> Client<'a> {
                 b.settings.region.clone()
             },
         };
-        if b.settings.region.is_empty()
-            && let Ok((st, body)) = c.send(Method::GET, None, "location", Vec::new()).await
-            && st.is_success()
-        {
-            c.region = location_region(&body);
+        if b.settings.region.is_empty() {
+            c.region = c.bucket_region().await.context("bucket location")?;
         }
         Ok(c)
+    }
+
+    /// minio-go's processBucketLocationResponse: the bucket's region from ?location. A refusal
+    /// that names a region (AccessDenied, InvalidRegion, AuthorizationHeaderMalformed, as
+    /// x-amz-bucket-region or <Region>) gives that region, else us-east-1; a backup key without
+    /// s3:GetBucketLocation still works that way. Any other error fails the backup.
+    async fn bucket_region(&self) -> Result<String> {
+        let url = self.url(None, "location")?;
+        let res = self.request(Method::GET, url, Vec::new()).await?;
+        let st = res.status();
+        let header_region = res
+            .headers()
+            .get("x-amz-bucket-region")
+            .and_then(|v| v.to_str().ok())
+            .map(|v| v.trim().to_string());
+        let server = res
+            .headers()
+            .get(reqwest::header::SERVER)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        let body = res.bytes().await.context("storage response")?;
+        if st == StatusCode::OK {
+            return Ok(location_region(&body));
+        }
+        let code = xml_value(&body, "Code").unwrap_or_else(|| match st {
+            StatusCode::FORBIDDEN => "AccessDenied".into(),
+            _ => String::new(),
+        });
+        let region = xml_value(&body, "Region")
+            .filter(|r| !r.is_empty())
+            .or(header_region)
+            .filter(|r| !r.is_empty());
+        match code.as_str() {
+            "NotImplemented" if server == "AmazonSnowball" => Ok("snowball".into()),
+            "NotImplemented" if server == "cloudflare" => Ok("us-east-1".into()),
+            "AuthorizationHeaderMalformed" | "InvalidRegion" | "AccessDenied" => {
+                Ok(region.unwrap_or_else(|| "us-east-1".into()))
+            }
+            _ => bail!("{}", describe(st, &body)),
+        }
     }
 
     async fn put(&self, key: &str, body: Vec<u8>) -> Result<()> {
@@ -689,6 +727,63 @@ mod tests {
         let f = f.lock().unwrap();
         assert_eq!(f.aborts, 1);
         assert!(f.objects.is_empty() && f.parts.is_empty());
+    }
+
+    /// A server answering ?location with status, the x-amz-bucket-region header and body.
+    async fn location_fake(status: u16, region: &'static str, body: &'static str) -> String {
+        let app = Router::new().fallback(move || async move {
+            let mut res = (Status::from_u16(status).unwrap(), body).into_response();
+            if !region.is_empty() {
+                res.headers_mut()
+                    .insert("x-amz-bucket-region", region.parse().unwrap());
+            }
+            res
+        });
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = l.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(l, app).await.unwrap() });
+        format!("http://{addr}")
+    }
+
+    #[tokio::test]
+    async fn the_region_is_found_as_minio_finds_it() {
+        let region = |ep: String| async move {
+            let mut b = backup(&ep, "pg_dump".into());
+            b.settings.region = String::new();
+            Client::new(&b)
+                .await
+                .map(|c| c.region)
+                .map_err(|e| format!("{e:#}"))
+        };
+        let denied = "<Error><Code>AccessDenied</Code><Message>no</Message></Error>";
+        // A key without s3:GetBucketLocation: AWS names the region in a header.
+        assert_eq!(
+            region(location_fake(403, "eu-west-1", denied).await)
+                .await
+                .unwrap(),
+            "eu-west-1"
+        );
+        assert_eq!(
+            region(location_fake(403, "", denied).await).await.unwrap(),
+            "us-east-1"
+        );
+        let in_body =
+            "<Error><Code>AuthorizationHeaderMalformed</Code><Region>ap-south-1</Region></Error>";
+        assert_eq!(
+            region(location_fake(400, "", in_body).await).await.unwrap(),
+            "ap-south-1"
+        );
+        let ok = "<LocationConstraint>EU</LocationConstraint>";
+        assert_eq!(
+            region(location_fake(200, "", ok).await).await.unwrap(),
+            "eu-west-1"
+        );
+        // Any other refusal stops the backup.
+        let missing = "<Error><Code>NoSuchBucket</Code></Error>";
+        let e = region(location_fake(404, "", missing).await)
+            .await
+            .unwrap_err();
+        assert!(e.contains("NoSuchBucket"), "{e}");
     }
 
     #[test]

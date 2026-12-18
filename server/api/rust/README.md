@@ -126,8 +126,8 @@ The OpenBao client is set up as the Go client is (`VAULT_` names read too): a 60
 (`BAO_CLIENT_TIMEOUT`), the system's trusted certificates plus those in `BAO_CACERT`,
 `BAO_CACERT_BYTES` and `BAO_CAPATH`, a client certificate (`BAO_CLIENT_CERT` and `BAO_CLIENT_KEY`,
 or their `_BYTES` values), `BAO_TLS_SERVER_NAME`, `BAO_SKIP_VERIFY` and `BAO_NAMESPACE`
-(`src/bao/tls.rs`). `BAO_TLS_SERVER_NAME` is the name OpenBao's certificate is checked against;
-unlike Go, the TLS server name sent (SNI) stays the host of `BAO_ADDR`. Refused at start-up:
+(`src/bao/tls.rs`). As in Go, `BAO_TLS_SERVER_NAME` is both the TLS server name sent (SNI) and
+the name OpenBao's certificate is checked against. Refused at start-up:
 `BAO_SRV_LOOKUP`, `BAO_AGENT_ADDR`, `BAO_PROXY_ADDR`, `BAO_HTTP_PROXY`. Not read (no effect on
 whether it connects): `BAO_MAX_RETRIES` (Go retries a failed call twice; Rust doesn't),
 `BAO_RATE_LIMIT`, `BAO_WRAP_TTL`, `BAO_MFA`, `BAO_DISABLE_REDIRECTS`.

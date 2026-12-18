@@ -8,9 +8,8 @@
 //!   BAO_CLIENT_KEY_BYTES (PEM): the certificate sent when OpenBao asks for one. The files win
 //!   over the values; a certificate without its key, or a key without its certificate, is an
 //!   error.
-//! - BAO_TLS_SERVER_NAME: the name OpenBao's certificate is checked against instead of the host
-//!   of BAO_ADDR. Go also sends it as the TLS server name (SNI); here the host of BAO_ADDR is
-//!   sent, which only matters to a server that picks its certificate by that name.
+//! - BAO_TLS_SERVER_NAME: the TLS server name sent (SNI) and checked against OpenBao's certificate
+//!   instead of the host of BAO_ADDR (bao.rs client_for pins the name to the address's IPs).
 //! - BAO_SKIP_VERIFY: no check of OpenBao's certificate at all.
 
 use std::{path::Path, sync::Arc};
@@ -39,21 +38,17 @@ pub(super) fn config(
     let builder = rustls::ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .context("openbao tls")?;
+    if let Some(name) = bao_var(env, "BAO_TLS_SERVER_NAME") {
+        ServerName::try_from(name.clone())
+            .map_err(|_| anyhow!("BAO_TLS_SERVER_NAME {name:?} is not a host name"))?;
+    }
     let verifier: Arc<dyn ServerCertVerifier> = if skip_verify {
         Arc::new(NoCheck(provider.clone()))
     } else {
         let roots = Arc::new(roots(env)?);
-        let webpki = WebPkiServerVerifier::builder_with_provider(roots, provider.clone())
+        WebPkiServerVerifier::builder_with_provider(roots, provider.clone())
             .build()
-            .context("openbao tls")?;
-        match bao_var(env, "BAO_TLS_SERVER_NAME") {
-            Some(name) => Arc::new(Named {
-                name: ServerName::try_from(name.clone())
-                    .map_err(|_| anyhow!("BAO_TLS_SERVER_NAME {name:?} is not a host name"))?,
-                inner: webpki,
-            }),
-            None => webpki,
-        }
+            .context("openbao tls")?
     };
     let builder = builder
         .dangerous()
@@ -159,49 +154,6 @@ fn client_identity(
     Ok(Some((certs, key)))
 }
 
-/// Checks the server's certificate against BAO_TLS_SERVER_NAME instead of the address's host.
-#[derive(Debug)]
-struct Named {
-    name: ServerName<'static>,
-    inner: Arc<WebPkiServerVerifier>,
-}
-
-impl ServerCertVerifier for Named {
-    fn verify_server_cert(
-        &self,
-        end_entity: &CertificateDer<'_>,
-        intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        ocsp_response: &[u8],
-        now: UnixTime,
-    ) -> Result<ServerCertVerified, rustls::Error> {
-        self.inner
-            .verify_server_cert(end_entity, intermediates, &self.name, ocsp_response, now)
-    }
-
-    fn verify_tls12_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.inner.verify_tls12_signature(message, cert, dss)
-    }
-
-    fn verify_tls13_signature(
-        &self,
-        message: &[u8],
-        cert: &CertificateDer<'_>,
-        dss: &DigitallySignedStruct,
-    ) -> Result<HandshakeSignatureValid, rustls::Error> {
-        self.inner.verify_tls13_signature(message, cert, dss)
-    }
-
-    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.inner.supported_verify_schemes()
-    }
-}
-
 /// BAO_SKIP_VERIFY: any certificate is taken; the handshake signatures are still checked.
 #[derive(Debug)]
 struct NoCheck(Arc<CryptoProvider>);
@@ -296,6 +248,24 @@ mod tests {
         }
     }
 
+    /// The server's certificate, given only to a handshake that asks for bao.internal (SNI): any
+    /// other name, or none, ends the handshake.
+    fn only_bao_internal(p: &Pki) -> rustls::server::ResolvesServerCertUsingSni {
+        #[allow(deprecated)]
+        let provider = rustls::crypto::ring::default_provider();
+        let key = provider
+            .key_provider
+            .load_private_key(PrivateKeyDer::from_pem_slice(p.server_key.as_bytes()).unwrap())
+            .unwrap();
+        let certified = rustls::sign::CertifiedKey::new(
+            vec![CertificateDer::from_pem_slice(p.server_cert.as_bytes()).unwrap()],
+            key,
+        );
+        let mut sni = rustls::server::ResolvesServerCertUsingSni::new();
+        sni.add("bao.internal", certified).unwrap();
+        sni
+    }
+
     /// An HTTPS server for bao.internal on 127.0.0.1 that wants a client certificate signed by
     /// the CA; returns its port.
     async fn server(p: &Pki) -> u16 {
@@ -315,11 +285,7 @@ mod tests {
             .with_safe_default_protocol_versions()
             .unwrap()
             .with_client_cert_verifier(verifier)
-            .with_single_cert(
-                vec![CertificateDer::from_pem_slice(p.server_cert.as_bytes()).unwrap()],
-                PrivateKeyDer::from_pem_slice(p.server_key.as_bytes()).unwrap(),
-            )
-            .unwrap();
+            .with_cert_resolver(Arc::new(only_bao_internal(p)));
         let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(cfg));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
@@ -350,9 +316,11 @@ mod tests {
     }
 
     async fn get(port: u16, vars: Vec<(&'static str, String)>) -> Result<String, String> {
-        let c = http_client(&env(vars)).map_err(|e| format!("{e:#}"))?;
+        let (c, addr) = super::super::client_for(&env(vars), &format!("https://127.0.0.1:{port}"))
+            .await
+            .map_err(|e| format!("{e:#}"))?;
         let r = c
-            .get(format!("https://127.0.0.1:{port}/v1/sys/health"))
+            .get(format!("{addr}/v1/sys/health"))
             .send()
             .await
             .map_err(|e| format!("{e:?}"))?;
@@ -396,14 +364,18 @@ mod tests {
         ];
         assert_eq!(get(port, values).await.unwrap(), "ok");
 
-        // Without the server name the certificate (for bao.internal) does not fit 127.0.0.1.
+        // The server answers only a handshake that sends bao.internal as its name (SNI): the
+        // passes above show BAO_TLS_SERVER_NAME is sent. Without it nothing is sent for
+        // 127.0.0.1, and with another name that name is sent; both are refused.
         let unnamed = vec![
             ("BAO_CAPATH", capath.clone()),
             ("BAO_CLIENT_CERT", cert.clone()),
             ("BAO_CLIENT_KEY", key.clone()),
         ];
-        let e = get(port, unnamed).await.unwrap_err();
-        assert!(e.contains("NotValidForName"), "{e}");
+        assert!(get(port, unnamed.clone()).await.is_err());
+        let mut other = unnamed;
+        other.push(("BAO_TLS_SERVER_NAME", "other.internal".into()));
+        assert!(get(port, other).await.is_err());
         // Without the client certificate OpenBao refuses the connection.
         let no_client = vec![("BAO_CAPATH", capath.clone()), name.clone()];
         assert!(get(port, no_client).await.is_err());
