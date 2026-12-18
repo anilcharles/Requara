@@ -35,6 +35,9 @@ pub struct ConnMarks {
     pub conn_done: Option<Instant>,
     pub tls_start: Option<Instant>,
     pub tls_done: Option<Instant>,
+    /// The last connection was made: only then is a request sent on it. The done marks above
+    /// are set for one that failed too, as Go's ConnectDone and TLSHandshakeDone are.
+    pub connected: bool,
 }
 
 pub type ConnTimer = Arc<Mutex<ConnMarks>>;
@@ -100,6 +103,7 @@ where
                 .and_then(|l| *l.lock().unwrap_or_else(|e| e.into_inner()))
                 .map(|d| d.1);
             let mut m = lock(&marks);
+            m.connected = out.is_ok();
             if m.conn_start.is_none() {
                 m.conn_start = Some(dns_end.map_or(began, |d| d.max(began)));
             }
