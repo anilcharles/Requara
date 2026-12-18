@@ -2,7 +2,6 @@
 //!   cd server/api && cargo run --manifest-path rust/Cargo.toml
 //! It reads the same settings as the Go server and listens on REQUARA_ADDR.
 
-use std::future::IntoFuture;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -34,9 +33,49 @@ async fn main() -> Result<()> {
 }
 
 async fn run() -> Result<()> {
+    // The signal is caught from the first line, as Go's run does: a stop during start-up ends
+    // the start instead of being lost until the server listens.
+    let (stop, stopping) = watch::channel(false);
+    // One budget for the whole stop, from the signal, as Go's one 10-second context for
+    // srv.Shutdown and jobClient.Stop.
+    let deadline: std::sync::Arc<std::sync::OnceLock<tokio::time::Instant>> = Default::default();
+    let set_deadline = deadline.clone();
+    let caught: std::sync::Arc<std::sync::OnceLock<&'static str>> = Default::default();
+    let set_caught = caught.clone();
+    tokio::spawn(async move {
+        let signal = shutdown_signal().await;
+        let _ = set_caught.set(signal);
+        let _ = set_deadline.set(tokio::time::Instant::now() + SHUTDOWN);
+        let _ = stop.send(true);
+    });
+    let started = tokio::select! {
+        r = start() => r?,
+        _ = stopped(stopping.clone()) => {
+            // Go's start-up steps fail with the cancelled context.
+            anyhow::bail!("context canceled");
+        }
+    };
+    serve(started, stopping, deadline, caught).await
+}
+
+/// What start-up made, for serving.
+struct Started {
+    cfg: config::Config,
+    pool: sqlx::PgPool,
+    state: std::sync::Arc<requara_server::routes::AppState>,
+    static_dir: Option<PathBuf>,
+    job_client: jobs::Client,
+}
+
+async fn start() -> Result<Started> {
     let cfg = config::load().await?;
     tracing::info!(env = %cfg.env, "secrets loaded from OpenBao");
-    let backup = backup::new(&cfg.backup_method, &cfg.backup_dir, cfg.backup_keep)?;
+    let backup = backup::new_with(
+        &cfg.backup_method,
+        &cfg.backup_dir,
+        cfg.backup_keep,
+        &cfg.backup_s3,
+    )?;
     let pool = db::start(&cfg.database_url, backup.as_deref()).await?;
 
     let static_dir = cfg.static_dir.as_ref().map(PathBuf::from);
@@ -59,11 +98,33 @@ async fn run() -> Result<()> {
         .await?;
         seed::invite(&pool, &cfg.demo_invites).await?;
     }
-    let addr = listen_addr(&cfg.addr);
-    let listener = TcpListener::bind(&addr)
+    let job_client = jobs::start(pool.clone(), state.services.smtp.clone()).await?;
+    Ok(Started {
+        cfg,
+        pool,
+        state,
+        static_dir,
+        job_client,
+    })
+}
+
+async fn serve(
+    started: Started,
+    stopping: watch::Receiver<bool>,
+    deadline: std::sync::Arc<std::sync::OnceLock<tokio::time::Instant>>,
+    caught: std::sync::Arc<std::sync::OnceLock<&'static str>>,
+) -> Result<()> {
+    let Started {
+        cfg,
+        pool,
+        state,
+        static_dir,
+        job_client,
+    } = started;
+    let addr = cfg.addr.clone();
+    let listener = listen(&addr)
         .await
         .with_context(|| format!("listen on {addr}"))?;
-    let job_client = jobs::start(pool.clone(), state.services.smtp.clone()).await?;
     // Every minute: run the monitors that are due.
     let monitors = {
         let state = state.clone();
@@ -83,17 +144,15 @@ async fn run() -> Result<()> {
         })
     };
 
-    let (stop, stopping) = watch::channel(false);
-    // One budget for the whole stop, from the signal, as Go's one 10-second context for
-    // srv.Shutdown and jobClient.Stop.
-    let deadline: std::sync::Arc<std::sync::OnceLock<tokio::time::Instant>> = Default::default();
-    let set_deadline = deadline.clone();
-    tokio::spawn(async move {
-        let signal = shutdown_signal().await;
-        tracing::info!(signal, "requara shutting down");
-        let _ = set_deadline.set(tokio::time::Instant::now() + SHUTDOWN);
-        let _ = stop.send(true);
-    });
+    {
+        // Without this line a stopped server's log just ends on its last request.
+        let (stopping, caught) = (stopping.clone(), caught.clone());
+        tokio::spawn(async move {
+            stopped(stopping).await;
+            let signal = caught.get().copied().unwrap_or("");
+            tracing::info!(signal, "requara shutting down");
+        });
+    }
     let deadline = move || {
         *deadline
             .get()
@@ -101,12 +160,13 @@ async fn run() -> Result<()> {
     };
     let router = app::router_with_state(static_dir, Some(state));
     tracing::info!(addr = %addr, app = %cfg.frontend_url, "requara listening (rust)");
-    let serving = axum::serve(
+    // Go's HTTPServer: the router with the slow-client limits.
+    let serving = requara_server::serve::serve(
         listener,
-        router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
-    )
-    .with_graceful_shutdown(stopped(stopping.clone()))
-    .into_future();
+        router,
+        requara_server::serve::Limits::default(),
+        stopped(stopping.clone()),
+    );
     // An open stream (mock calls) would keep the server up for good: Go's Shutdown gives up
     // after 10 seconds too.
     tokio::select! {
@@ -131,12 +191,30 @@ async fn stopped(mut stopping: watch::Receiver<bool>) {
     let _ = stopping.wait_for(|s| *s).await;
 }
 
-/// Go's ":8080" listens on every address; Rust needs one, so ":" means all IPv4 addresses.
-fn listen_addr(addr: &str) -> String {
-    match addr.strip_prefix(':') {
-        Some(port) => format!("0.0.0.0:{port}"),
-        None => addr.to_string(),
+/// Go's ":8080" listens on every address, IPv6 and IPv4: one IPv6 socket that also takes
+/// IPv4, or IPv4 alone where the host has no IPv6. Any other address is bound as written.
+async fn listen(addr: &str) -> Result<TcpListener> {
+    let Some(port) = addr.strip_prefix(':') else {
+        return Ok(TcpListener::bind(addr).await?);
+    };
+    // An empty port is any free port, as Go's net.Listen picks one.
+    let port: u16 = if port.is_empty() { 0 } else { port.parse()? };
+    match dual_stack(port) {
+        Ok(l) => Ok(l),
+        Err(_) => Ok(TcpListener::bind(("0.0.0.0", port)).await?),
     }
+}
+
+fn dual_stack(port: u16) -> std::io::Result<TcpListener> {
+    use socket2::{Domain, Protocol, Socket, Type};
+    let s = Socket::new(Domain::IPV6, Type::STREAM, Some(Protocol::TCP))?;
+    s.set_only_v6(false)?;
+    s.set_reuse_address(true)?;
+    s.set_nonblocking(true)?;
+    let any = std::net::SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, port));
+    s.bind(&any.into())?;
+    s.listen(1024)?;
+    TcpListener::from_std(s.into())
 }
 
 /// Waits for the signal that stops the server and names it as Go does.
@@ -161,11 +239,23 @@ async fn shutdown_signal() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::listen_addr;
+    use super::listen;
+    use tokio::net::TcpStream;
 
-    #[test]
-    fn go_style_addresses() {
-        assert_eq!(listen_addr(":8080"), "0.0.0.0:8080");
-        assert_eq!(listen_addr("127.0.0.1:18090"), "127.0.0.1:18090");
+    #[tokio::test]
+    async fn a_port_alone_listens_on_ipv4_and_ipv6() {
+        let l = listen(":").await.unwrap();
+        let port = l.local_addr().unwrap().port();
+        TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+        // A host without IPv6 falls back to IPv4 only.
+        if l.local_addr().unwrap().is_ipv6() {
+            TcpStream::connect(("::1", port)).await.unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn an_address_is_bound_as_written() {
+        let l = listen("127.0.0.1:0").await.unwrap();
+        assert!(l.local_addr().unwrap().ip().is_loopback());
     }
 }

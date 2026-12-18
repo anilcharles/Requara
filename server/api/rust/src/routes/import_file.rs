@@ -15,6 +15,8 @@ const MAX_IMPORT_BODY: usize = MAX_IMPORT_FILE + (1 << 20);
 pub enum UploadError {
     TooLarge,
     CutShort,
+    /// The server's read limit ended the body (src/serve.rs).
+    TooSlow,
     NotAForm,
     NoFile,
 }
@@ -31,9 +33,17 @@ pub async fn read_upload(content_type: &str, body: Body) -> Result<Vec<u8>, Uplo
     let mut ended = UploadError::NotAForm;
     let mut chunks = body.into_data_stream();
     while let Some(chunk) = chunks.next().await {
-        let Ok(chunk) = chunk else {
-            ended = UploadError::CutShort;
-            break;
+        let chunk = match chunk {
+            Ok(c) => c,
+            Err(e) => {
+                ended = if crate::http::body::is_too_slow(&e) {
+                    UploadError::TooSlow
+                } else {
+                    UploadError::CutShort
+                };
+                tracing::warn!(err = %e, "request body not read");
+                break;
+            }
         };
         let room = MAX_IMPORT_BODY - data.len();
         data.extend_from_slice(&chunk[..chunk.len().min(room)]);

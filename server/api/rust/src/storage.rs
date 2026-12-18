@@ -187,7 +187,7 @@ impl S3 {
 
 /// The region in a GetBucketLocation answer. An empty constraint is us-east-1; the legacy
 /// "EU" is eu-west-1, as minio-go maps it.
-fn location_region(body: &[u8]) -> String {
+pub(crate) fn location_region(body: &[u8]) -> String {
     let text = String::from_utf8_lossy(body);
     let region = match (
         text.find("<LocationConstraint"),
@@ -204,7 +204,7 @@ fn location_region(body: &[u8]) -> String {
 }
 
 /// An S3 error for a log or an error text: the status and the error code from the XML body.
-fn describe(status: StatusCode, body: &[u8]) -> String {
+pub(crate) fn describe(status: StatusCode, body: &[u8]) -> String {
     let text = String::from_utf8_lossy(body);
     match (text.find("<Code>"), text.find("</Code>")) {
         (Some(a), Some(b)) if a < b => format!("{status} {}", &text[a + 6..b]),
@@ -214,7 +214,7 @@ fn describe(status: StatusCode, body: &[u8]) -> String {
 
 /// A key with a "." or ".." segment cannot be sent: the URL parser would resolve it, so the
 /// signed path and the sent path would differ. Keys this server writes never have one.
-fn check_key(key: &str) -> Result<()> {
+pub(crate) fn check_key(key: &str) -> Result<()> {
     if key.split('/').any(|seg| seg == "." || seg == "..") {
         bail!("object key {key:?} has a . or .. path segment, which S3 paths cannot carry here");
     }
@@ -223,7 +223,7 @@ fn check_key(key: &str) -> Result<()> {
 
 /// An object key as S3 wants it in the path: unreserved characters and / stay, the rest is
 /// percent-encoded once.
-fn encode_key(key: &str) -> String {
+pub(crate) fn encode_key(key: &str) -> String {
     const SAFE: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUMERIC
         .remove(b'-')
         .remove(b'.')

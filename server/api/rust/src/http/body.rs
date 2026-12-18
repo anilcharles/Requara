@@ -11,6 +11,47 @@ pub const MAX_JSON_BODY: usize = 5 << 20;
 /// A body that could not be decoded: the status and message to answer with.
 pub type BodyError = (StatusCode, String);
 
+/// Go's bodyCutShort: the connection closed or failed before the body arrived.
+pub const BODY_CUT_SHORT: &str = "The request was cut short before all of it arrived";
+/// Go's bodyTooSlow: the body did not arrive within the server's read limit (src/serve.rs).
+pub const BODY_TOO_SLOW: &str = "The request took too long to arrive";
+
+/// The error a request body gives when the server's read limit ends it (src/serve.rs).
+#[derive(Debug)]
+pub struct TooSlow;
+
+impl std::fmt::Display for TooSlow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the request body did not arrive within the read limit")
+    }
+}
+
+impl std::error::Error for TooSlow {}
+
+/// Whether e, or an error it wraps, is the read limit's TooSlow.
+pub fn is_too_slow(e: &(dyn std::error::Error + 'static)) -> bool {
+    let mut cur = Some(e);
+    while let Some(err) = cur {
+        if err.is::<TooSlow>() {
+            return true;
+        }
+        cur = err.source();
+    }
+    false
+}
+
+/// Go's bodyReadFailure for a body that is not too large: 408 with BODY_TOO_SLOW when the
+/// read limit ended it, else 400 with BODY_CUT_SHORT. The error itself goes to the log only.
+pub fn read_failure(e: &(dyn std::error::Error + 'static)) -> (StatusCode, &'static str) {
+    let (status, msg) = if is_too_slow(e) {
+        (StatusCode::REQUEST_TIMEOUT, BODY_TOO_SLOW)
+    } else {
+        (StatusCode::BAD_REQUEST, BODY_CUT_SHORT)
+    };
+    tracing::warn!(status = status.as_u16(), err = %e, "request body not read");
+    (status, msg)
+}
+
 /// Decodes an already-read JSON body of at most `max` bytes, as decodeBody does:
 /// 413 for a body over the limit, 400 "Invalid JSON: ..." otherwise. A body
 /// that did not arrive (the read failed) is the caller's `bodyReadFailure`.

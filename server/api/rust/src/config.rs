@@ -24,6 +24,8 @@ pub struct Config {
     pub backup_method: String,
     pub backup_dir: String,
     pub backup_keep: usize,
+    /// Where the s3 backup method uploads to; the keys from OpenBao.
+    pub backup_s3: crate::backup_s3::S3Settings,
     pub database_url: String,
     pub secrets: Secrets,
 }
@@ -42,6 +44,8 @@ pub struct Secrets {
     pub oidc: Secret,
     /// The instance admins, key "emails". Optional.
     pub admins: Secret,
+    /// The s3 and sftp backup methods' keys; read only for those methods.
+    pub backup: Secret,
 }
 
 pub type Secret = HashMap<String, String>;
@@ -96,6 +100,20 @@ pub async fn load() -> Result<Config> {
     let client = bao::Client::login(&bao_addr(), &role_id, &secret_id).await?;
     let providers = std::env::var("REQUARA_AUTH_PROVIDERS").unwrap_or_default();
     cfg.secrets = Secrets::read(&client, &cfg.env, &providers).await?;
+    if cfg.backup_method == "s3" {
+        cfg.secrets.backup = client
+            .kv(&format!("requara/{}/backup", cfg.env))
+            .await
+            .with_context(|| {
+                format!(
+                    "the s3 backup method reads its keys from OpenBao secret/requara/{}/backup",
+                    cfg.env
+                )
+            })?;
+        let keys = &cfg.secrets.backup;
+        cfg.backup_s3.access_key = keys.get("access_key").cloned().unwrap_or_default();
+        cfg.backup_s3.secret_key = keys.get("secret_key").cloned().unwrap_or_default();
+    }
     cfg.database_url = cfg.secrets.postgres.get("url").cloned().unwrap_or_default();
     if cfg.database_url.is_empty() {
         bail!("openbao secret/requara/{}/postgres has no url", cfg.env);
@@ -181,6 +199,7 @@ pub fn from_env(getenv: impl Fn(&str) -> Option<String>) -> Result<Config> {
         backup_method,
         backup_dir,
         backup_keep,
+        backup_s3: crate::backup_s3::settings_from_env(&getenv),
         database_url: String::new(),
         secrets: Secrets::default(),
         env: env_name,

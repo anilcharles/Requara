@@ -57,6 +57,10 @@ pub fn router_with_state(static_dir: Option<PathBuf>, state: Option<Arc<AppState
         }),
     };
     router
+        // Go's requestLog, inside Recoverer as in Go's r.Use order.
+        .layer(axum::middleware::from_fn(
+            crate::http::request_log::request_log,
+        ))
         // Recoverer: a panic in a handler is a 500, not a dropped connection.
         .layer(CatchPanicLayer::new())
 }

@@ -98,15 +98,9 @@ async fn acs(
     let bytes = match axum::body::to_bytes(body, MAX_FORM_BODY + 1).await {
         Ok(b) if b.len() <= MAX_FORM_BODY => b,
         Ok(_) => return sign_in_failed(&s, &ctx, None, "The form is too large", vec![]).await,
-        Err(_) => {
-            return sign_in_failed(
-                &s,
-                &ctx,
-                None,
-                "The request was cut short before all of it arrived",
-                vec![],
-            )
-            .await;
+        Err(e) => {
+            let (_, msg) = crate::http::body::read_failure(&e);
+            return sign_in_failed(&s, &ctx, None, msg, vec![]).await;
         }
     };
     let is_form = headers

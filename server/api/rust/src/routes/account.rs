@@ -176,10 +176,8 @@ pub(super) async fn read_body(body: Body) -> Result<axum::body::Bytes, Response>
                     ),
                 )
             } else {
-                http_error(
-                    StatusCode::BAD_REQUEST,
-                    "The request was cut short before all of it arrived",
-                )
+                let (status, msg) = crate::http::body::read_failure(&e);
+                http_error(status, msg)
             })
         }
     }

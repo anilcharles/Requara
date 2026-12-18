@@ -6,6 +6,7 @@
 pub mod app;
 pub mod auth;
 pub mod backup;
+pub mod backup_s3;
 pub mod bao;
 pub mod config;
 pub mod config_providers;
@@ -20,6 +21,7 @@ pub mod routes;
 pub mod runner;
 pub mod sandbox;
 pub mod seed;
+pub mod serve;
 pub mod services;
 pub mod spec;
 pub mod static_files;

@@ -18,6 +18,8 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+mod tls;
+
 const DEV_ROLE_ID_FILE: &str = "approle-role-id";
 const DEV_SECRET_ID_FILE: &str = "approle-secret-id";
 
@@ -194,29 +196,77 @@ fn parse_timeout(v: &str) -> Option<f64> {
     Some(sign * total)
 }
 
-/// Settings the Go client (openbao api DefaultConfig) reads that change how it
-/// connects, and that the Rust server does not implement yet: refused at start-up
-/// rather than ignored.
+/// Settings the Go client (openbao api DefaultConfig) reads that change where it connects
+/// (service lookup, an agent or proxy in between), and that the Rust server does not implement:
+/// refused at start-up rather than ignored.
 const UNSUPPORTED: &[&str] = &[
-    "BAO_CAPATH",
-    "BAO_CLIENT_CERT",
-    "BAO_CLIENT_CERT_BYTES",
-    "BAO_CLIENT_KEY",
-    "BAO_CLIENT_KEY_BYTES",
-    "BAO_TLS_SERVER_NAME",
     "BAO_SRV_LOOKUP",
     "BAO_AGENT_ADDR",
     "BAO_PROXY_ADDR",
     "BAO_HTTP_PROXY",
 ];
 
+/// The settings that make the client build its own TLS configuration (tls_config).
+const TLS_SETTINGS: &[&str] = &[
+    "BAO_CACERT",
+    "BAO_CACERT_BYTES",
+    "BAO_CAPATH",
+    "BAO_CLIENT_CERT",
+    "BAO_CLIENT_CERT_BYTES",
+    "BAO_CLIENT_KEY",
+    "BAO_CLIENT_KEY_BYTES",
+    "BAO_TLS_SERVER_NAME",
+];
+
 /// The HTTP client for OpenBao, set up as the Go client sets itself up from the
-/// environment: a 60 s timeout (BAO_CLIENT_TIMEOUT), the system's trusted
-/// certificates or only those of BAO_CACERT / BAO_CACERT_BYTES, BAO_SKIP_VERIFY,
-/// and BAO_NAMESPACE. The VAULT_ names are read too, as in Go.
+/// environment: a 60 s timeout (BAO_CLIENT_TIMEOUT), the TLS settings (tls_config),
+/// BAO_SKIP_VERIFY, and BAO_NAMESPACE. The VAULT_ names are read too, as in Go.
+#[cfg(test)]
 fn http_client(env: &dyn Fn(&str) -> Option<String>) -> Result<reqwest::Client> {
+    builder(env)?.build().context("openbao http client")
+}
+
+/// The client for OpenBao at addr, and the address to send to. With BAO_TLS_SERVER_NAME and an
+/// https address, the address's host is replaced by that name, which is pinned to the
+/// address's own IPs: the name is then both the TLS server name sent (SNI) and the name the
+/// certificate is checked against, as Go's tls.Config.ServerName makes it.
+async fn client_for(
+    env: &dyn Fn(&str) -> Option<String>,
+    addr: &str,
+) -> Result<(reqwest::Client, String)> {
+    let mut b = builder(env)?;
+    let addr = addr.trim_end_matches('/').to_string();
+    let Some(name) = bao_var(env, "BAO_TLS_SERVER_NAME") else {
+        return Ok((b.build().context("openbao http client")?, addr));
+    };
+    let mut url = url::Url::parse(&addr).with_context(|| format!("BAO_ADDR {addr:?}"))?;
+    if url.scheme() != "https" {
+        // Go sets ServerName on the TLS configuration only: no effect over http.
+        return Ok((b.build().context("openbao http client")?, addr));
+    }
+    let host = url
+        .host_str()
+        .ok_or_else(|| anyhow!("BAO_ADDR {addr:?} has no host"))?
+        .trim_matches(|c| c == '[' || c == ']')
+        .to_string();
+    let port = url.port_or_known_default().unwrap_or(443);
+    let ips: Vec<std::net::SocketAddr> = tokio::net::lookup_host((host.as_str(), port))
+        .await
+        .with_context(|| format!("BAO_ADDR {addr:?}: look up {host}"))?
+        .collect();
+    url.set_host(Some(&name))
+        .map_err(|_| anyhow!("BAO_TLS_SERVER_NAME {name:?} is not a host name"))?;
+    b = b.resolve_to_addrs(&name, &ips);
+    let addr = url.as_str().trim_end_matches('/').to_string();
+    Ok((b.build().context("openbao http client")?, addr))
+}
+
+/// The builder for http_client and client_for.
+fn builder(env: &dyn Fn(&str) -> Option<String>) -> Result<reqwest::ClientBuilder> {
     if let Some(name) = UNSUPPORTED.iter().find(|n| bao_var(env, n).is_some()) {
-        bail!("{name} is not supported by the Rust server yet; unset it or use the Go server");
+        bail!(
+            "{name} is not supported by the Rust server; unset it and set BAO_ADDR to the OpenBao address"
+        );
     }
     // Go's http.Client: a timeout of zero or less means none. The default is 60 s.
     let timeout = match bao_var(env, "BAO_CLIENT_TIMEOUT") {
@@ -230,30 +280,13 @@ fn http_client(env: &dyn Fn(&str) -> Option<String>) -> Result<reqwest::Client> 
                 .context("could not parse \"BAO_CLIENT_TIMEOUT\"")?,
         );
     }
-    let pem = match (bao_var(env, "BAO_CACERT"), bao_var(env, "BAO_CACERT_BYTES")) {
-        (Some(path), _) => Some((
-            "BAO_CACERT",
-            std::fs::read(&path).with_context(|| format!("BAO_CACERT {path}"))?,
-        )),
-        (None, Some(bytes)) => Some(("BAO_CACERT_BYTES", bytes.into_bytes())),
-        (None, None) => None,
-    };
-    if let Some((name, pem)) = pem {
-        // As in Go, a CA file replaces the system's certificates.
-        let certs = reqwest::Certificate::from_pem_bundle(&pem)
-            .with_context(|| format!("{name}: not PEM"))?;
-        if certs.is_empty() {
-            bail!("{name}: no certificates found");
-        }
-        b = b.tls_built_in_root_certs(false);
-        for c in certs {
-            b = b.add_root_certificate(c);
-        }
-    }
     let skip_verify = bao_var(env, "BAO_SKIP_VERIFY")
         .map(|v| parse_bool(&v).context("could not parse BAO_SKIP_VERIFY"))
-        .transpose()?;
-    if skip_verify == Some(true) {
+        .transpose()?
+        == Some(true);
+    if TLS_SETTINGS.iter().any(|n| bao_var(env, n).is_some()) {
+        b = b.use_preconfigured_tls(tls::config(env, skip_verify)?);
+    } else if skip_verify {
         b = b.danger_accept_invalid_certs(true);
     }
     if let Some(ns) = bao_var(env, "BAO_NAMESPACE") {
@@ -265,15 +298,16 @@ fn http_client(env: &dyn Fn(&str) -> Option<String>) -> Result<reqwest::Client> 
         );
         b = b.default_headers(h);
     }
-    b.build().context("openbao http client")
+    Ok(b)
 }
 
 impl Client {
     /// Signs in with AppRole (auth/approle/login).
     pub async fn login(addr: &str, role_id: &str, secret_id: &str) -> Result<Client> {
+        let (http, addr) = client_for(&|n| std::env::var(n).ok(), addr).await?;
         let client = Client {
-            http: http_client(&|n| std::env::var(n).ok())?,
-            addr: addr.trim_end_matches('/').to_string(),
+            http,
+            addr,
             role_id: role_id.to_string(),
             secret_id: secret_id.to_string(),
             token: RwLock::new(String::new()),
@@ -579,7 +613,7 @@ mod tests {
             ("BAO_CACERT", "/nonexistent/ca.pem"),
             ("BAO_CACERT_BYTES", "not a certificate"),
             ("BAO_CLIENT_CERT", "/x.pem"),
-            ("VAULT_CAPATH", "/etc/ssl"),
+            ("VAULT_AGENT_ADDR", "http://127.0.0.1:8100"),
         ] {
             let err = http_client(&env(&[bad])).unwrap_err();
             assert!(

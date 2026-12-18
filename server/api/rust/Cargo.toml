@@ -22,7 +22,10 @@ anyhow = "1.0.105"
 base64 = "0.22.1"
 hex = "0.4"
 hmac = "0.12"
-hyper = "1"
+hyper = { version = "1", features = ["server", "http1"] }
+http-body = "1"
+# The accept loop with Go's slow-client limits (src/serve.rs).
+hyper-util = { version = "0.1", features = ["tokio", "server", "server-graceful", "http1"] }
 md-5 = "0.10"
 rand = "0.9"
 aws-credential-types = "1.2.11"
@@ -43,6 +46,8 @@ serde = { version = "1.0.230", features = ["derive"] }
 # has to sort its keys itself (see spec/gojson.rs and runner/auth.rs go_marshal).
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order", "raw_value"] }
 sha2 = "0.10.9"
+# Listening on IPv6 and IPv4 with one socket, as Go's ":8080" does.
+socket2 = "0.6"
 serde_yaml_ng = "0.10"
 # yaml.v3 sorts keys with unicode.IsLetter and IsDigit: general categories L and Nd.
 unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
