@@ -226,3 +226,53 @@ func TestSFTPBackupNeedsSettings(t *testing.T) {
 		t.Error("bad private key: want an error")
 	}
 }
+
+// Every kind of known_hosts line, against a real connection. The Rust server
+// has the same cases (rust/src/backup_sftp_tests.rs).
+func TestSFTPBackupKnownHostsLines(t *testing.T) {
+	srv := startSFTPServer(t, false)
+	host := knownhosts.Normalize(srv.addr)
+	key := strings.TrimSpace(strings.TrimPrefix(srv.knownHosts, host))
+	otherSigner, _ := newKey(t)
+	other := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(otherSigner.PublicKey())))
+	const revoked, ca, none = "marked @revoked", "host certificates are not supported", "has no host key"
+	for name, tc := range map[string]struct{ text, want string }{
+		"ssh-keyscan":                  {"# " + srv.addr + " SSH-2.0-Go\n" + host + " " + key, ""},
+		"several hosts":                {"example.com," + host + " " + key + " a comment", ""},
+		"old key revoked, new trusted": {"@revoked " + host + " " + other + "\n" + host + " " + key, ""},
+		"revoked for another host":     {"@revoked example.com " + key + "\n" + host + " " + key, ""},
+		"revoked with an exception":    {"@revoked *,!" + host + " " + key + "\n" + host + " " + key, ""},
+		"revoked":                      {"@revoked " + host + " " + key, none},
+		"revoked and trusted":          {host + " " + key + "\n@revoked " + host + " " + key, revoked},
+		"revoked, another one trusted": {"@revoked " + host + " " + key + "\n" + host + " " + key + "\n" + host + " " + other, revoked},
+		"revoked for every host":       {"@revoked * " + key + "\n" + host + " " + key, revoked},
+		"revoked by pattern":           {"@revoked [127.0.0.?]:* " + key + "\n" + host + " " + key, revoked},
+		"revoked without a port":       {"@revoked 127.0.0.1 " + key + "\n" + host + " " + key, revoked},
+		"revoked by pattern, no port":  {"@revoked 127.0.0.* " + key + "\n" + host + " " + key, revoked},
+		"exception without a port":     {"@revoked *,!127.0.0.1 " + key + "\n" + host + " " + key, revoked},
+		"authority without a port":     {"@cert-authority 127.0.0.1 " + other + "\n" + host + " " + key, ""},
+		"revoked under a hashed name":  {"@revoked |1|c2FsdA==|aGFzaA== " + key + "\n" + host + " " + key, revoked},
+		"authority for this host":      {host + " " + key + "\n@cert-authority " + host + " " + other, ca},
+		"authority for every host":     {host + " " + key + "\n@cert-authority * " + other, ca},
+		"authority for another host":   {"@cert-authority *.example.com " + other + "\n" + host + " " + key, ""},
+		"only an authority elsewhere":  {"@cert-authority *.example.com " + other, none},
+		"unknown marker":               {"@other " + host + " " + key + "\n" + host + " " + key, "not supported"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := srv.settings(t, t.TempDir())
+			s.KnownHosts = tc.text + "\n"
+			b, err := db.NewBackup(db.BackupSFTP, "", 0, db.S3Settings{}, s)
+			if err == nil {
+				sb := b.(db.SFTPBackup)
+				sb.PgDump = fakeStreamingPgDump(t, false)
+				_, _, err = sb.Save(context.Background(), "postgres://u@localhost/app", "app", "app_b")
+			}
+			switch {
+			case tc.want == "" && err != nil:
+				t.Errorf("want a backup, got %v", err)
+			case tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)):
+				t.Errorf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}

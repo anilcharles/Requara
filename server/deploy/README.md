@@ -278,7 +278,9 @@ format in OpenBao:
 Host-key checking is always on: a host key not in `known_hosts` stops the backup (and so the
 migration). Hashed known_hosts entries are not supported; `ssh-keyscan` without `-H` prints
 plain ones. For a port other than 22 the entry starts with `[host]:port`, as `ssh-keyscan -p`
-prints it. The dump is written as `<name>.dump.partial` and renamed when complete; if pg_dump or
+prints it. A key on a `@revoked` line is refused, on every port when the line names only the host.
+Host certificates are not supported: a `@cert-authority` line for the backup host stops the start.
+The dump is written as `<name>.dump.partial` and renamed when complete; if pg_dump or
 the copy fails, the partial file is deleted and the server stops before migrating. The server
 needs only SFTP (an `internal-sftp` chroot works), not a shell. `REQUARA_BACKUP_KEEP` does not
 apply to `sftp`; delete old files on the host (e.g. a cron job).

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -80,50 +81,139 @@ func newSFTPBackup(s SFTPSettings) (SFTPBackup, error) {
 	return SFTPBackup{SFTPSettings: s, signer: signer, hostKey: hk, hostKeyAlgos: algos}, nil
 }
 
+// knownHost is one line of known_hosts.
+type knownHost struct {
+	marker string // "", "revoked" or "cert-authority"
+	hosts  []string
+	key    ssh.PublicKey
+}
+
+// appliesTo reports whether the line is about addr (normalized). A plain line
+// names its hosts; a marked one may use patterns too (* and ?, ! to exclude),
+// as ssh reads them. A revoked line covers the host on every port when it
+// names no port, and every host when its name is hashed: which host that is, is
+// not known here.
+func (k knownHost) appliesTo(addr string) bool {
+	about := []string{addr}
+	if bare := withoutPort(addr); k.marker == "revoked" && bare != addr {
+		about = append(about, bare)
+	}
+	found := false
+	for _, h := range k.hosts {
+		if slices.Contains(about, knownhosts.Normalize(h)) {
+			found = true
+			continue
+		}
+		if k.marker == "" {
+			continue
+		}
+		if strings.HasPrefix(h, "|") {
+			found = found || k.marker == "revoked"
+			continue
+		}
+		pattern, not := strings.CutPrefix(h, "!")
+		if not {
+			if hostPattern(strings.ToLower(pattern), strings.ToLower(addr)) {
+				return false
+			}
+			continue
+		}
+		for _, a := range about {
+			found = found || hostPattern(strings.ToLower(pattern), strings.ToLower(a))
+		}
+	}
+	return found
+}
+
+// withoutPort is the host of a normalized address: h for [h]:2222.
+func withoutPort(addr string) string {
+	if rest, ok := strings.CutPrefix(addr, "["); ok {
+		if host, _, ok := strings.Cut(rest, "]:"); ok {
+			return host
+		}
+	}
+	return addr
+}
+
+// hostPattern matches s against a known_hosts pattern: * is any run of
+// characters and ? is any one; everything else, brackets too, is itself.
+func hostPattern(pattern, s string) bool {
+	if pattern == "" {
+		return s == ""
+	}
+	if pattern[0] == '*' {
+		return hostPattern(pattern[1:], s) || s != "" && hostPattern(pattern, s[1:])
+	}
+	return s != "" && (pattern[0] == '?' || pattern[0] == s[0]) && hostPattern(pattern[1:], s[1:])
+}
+
 // knownHostsCallback accepts only a host key listed in text for the host
 // (host names or [host]:port, as ssh-keyscan prints them; hashed entries
-// are not supported). It also returns the host-key algorithms to ask addr
-// for: those of its keys in text.
+// are not supported) and not marked @revoked for it. Host certificates are not
+// supported: a @cert-authority line for addr is an error. It also returns the
+// host-key algorithms to ask addr for: those of its keys in text.
 func knownHostsCallback(text, addr string) (ssh.HostKeyCallback, []string, error) {
-	type entry struct {
-		hosts []string
-		key   ssh.PublicKey
-	}
-	var entries []entry
+	var trusted, revoked []knownHost
+	want := knownhosts.Normalize(addr)
 	rest := []byte(text)
 	for len(rest) > 0 {
-		_, hosts, key, _, r, err := ssh.ParseKnownHosts(rest)
+		marker, hosts, key, _, r, err := ssh.ParseKnownHosts(rest)
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("sftp backup known_hosts: %w", err)
 		}
-		entries = append(entries, entry{hosts, key})
 		rest = r
+		k := knownHost{marker, hosts, key}
+		switch marker {
+		case "":
+			trusted = append(trusted, k)
+		case "revoked":
+			revoked = append(revoked, k)
+		case "cert-authority":
+			if k.appliesTo(want) {
+				return nil, nil, fmt.Errorf("sftp backup known_hosts: the @cert-authority line for %s can't be used: "+
+					"host certificates are not supported; list the host's own key (ssh-keyscan prints it)", addr)
+			}
+		default:
+			return nil, nil, fmt.Errorf("sftp backup known_hosts: marker @%s is not supported", marker)
+		}
 	}
-	if len(entries) == 0 {
+	if len(trusted) == 0 {
 		return nil, nil, errors.New("sftp backup known_hosts has no host key")
 	}
-	var algos []string
-	want := knownhosts.Normalize(addr)
-	for _, e := range entries {
-		for _, h := range e.hosts {
-			if knownhosts.Normalize(h) == want {
-				algos = append(algos, keyAlgos(e.key.Type())...)
+	lists := func(lines []knownHost, addr string, key ssh.PublicKey) bool {
+		for _, k := range lines {
+			if bytes.Equal(k.key.Marshal(), key.Marshal()) && k.appliesTo(addr) {
+				return true
 			}
 		}
+		return false
+	}
+	var algos []string
+	listed := false
+	for _, k := range trusted {
+		if !k.appliesTo(want) {
+			continue
+		}
+		listed = true
+		if !lists(revoked, want, k.key) {
+			algos = append(algos, keyAlgos(k.key.Type())...)
+		}
+	}
+	if listed && len(algos) == 0 {
+		return nil, nil, fmt.Errorf("sftp backup known_hosts: every host key of %s is marked @revoked", addr)
 	}
 	return func(hostname string, remote net.Addr, key ssh.PublicKey) error {
 		want := knownhosts.Normalize(hostname)
-		for _, e := range entries {
-			for _, h := range e.hosts {
-				if knownhosts.Normalize(h) == want && bytes.Equal(e.key.Marshal(), key.Marshal()) {
-					return nil
-				}
-			}
+		if lists(revoked, want, key) {
+			return fmt.Errorf("host key of %s is marked @revoked in known_hosts", hostname)
 		}
-		return fmt.Errorf("host key of %s is not in known_hosts", hostname)
+		if !lists(trusted, want, key) {
+			return fmt.Errorf("host key of %s is not in known_hosts", hostname)
+		}
+		return nil
 	}, algos, nil
 }
 
