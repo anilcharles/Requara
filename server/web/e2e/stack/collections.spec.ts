@@ -26,7 +26,7 @@ test("a collection's variables resolve in its requests", async ({ page }) => {
 
   // Variables tab of the collection's settings.
   const origin = new URL(page.url()).origin;
-  await page.getByPlaceholder("Add parameter").fill("server");
+  await page.getByPlaceholder("Add variable").fill("server");
   await page.getByRole("textbox", { name: "Value" }).first().fill(origin);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
