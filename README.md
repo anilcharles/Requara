@@ -189,7 +189,7 @@ The checkout can be anywhere (nothing is mounted into a container). When a start
 `dev/scripts/e2e_server_switch.py` rehearses the switch of a self-hosted install (#788). It starts the Compose bundle as a throwaway stack, fills it with data on the Go image, starts the Rust image on the same volumes, compares every answer, writes some more, and goes back to Go. On both servers it also checks what runs without a request: the prune at start, queued mail, a monitor that is due, the request log and a clean stop. Build the Rust image first ([`server/deploy/README.md`](server/deploy/README.md)):
 
 ```sh
-python3 dev/scripts/e2e_server_switch.py --to requara-rs:dev --allow-missing   # without --allow-missing, a route that isn't ported fails the run
+python3 dev/scripts/e2e_server_switch.py --to requara-rs:dev
 ```
 
 It uses ports 18780 and 18781 (`--port` moves them) and its own Compose project, `requara-switch-18780`, which it removes at the end. No other install is touched.

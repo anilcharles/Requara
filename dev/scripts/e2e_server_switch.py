@@ -10,7 +10,6 @@ server, what no route comparison can see (dev/scripts/route_diff.py): the prune 
 mail, a monitor that is due, the request log, and a stop while a stream is open.
 
     python3 dev/scripts/e2e_server_switch.py --to requara-rs:dev
-    python3 dev/scripts/e2e_server_switch.py --to requara-rs:dev --allow-missing
 
   --from IMAGE      the Go image (default ghcr.io/anilcharles/requara:0.3.0)
   --to IMAGE        the Rust image (server/deploy/README.md says how to build it)
@@ -440,7 +439,8 @@ change("PATCH", f"/api/monitors/{made['monitor']}", {"name": "Orders health (Rus
 change("POST", "/api/collections", {"name": "Made on Rust"}, "a collection is created")
 answers = {p: a for p, a in read_all().items() if ported("GET", p)}
 stop()
-compare_database(tables, database())
+before, tables = tables, database()   # from here on, with what Rust wrote
+compare_database(before, tables)
 leave_old_rows()
 
 step(f"3. Rollback to Go ({args.old}), on the data Rust wrote")
