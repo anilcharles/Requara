@@ -74,16 +74,122 @@ pub struct SftpBackup {
     /// How long the host may take to answer one SFTP request (REQUEST_SECS).
     request_secs: u64,
     key: Arc<PrivateKey>,
-    known: Arc<Vec<Known>>,
+    known: Arc<KnownHosts>,
     /// The algorithms of the host's keys in known_hosts, so the server offers one of those and
     /// not another key type it also has.
     host_key_algos: Vec<Algorithm>,
 }
 
-/// One known_hosts entry.
+/// What a known_hosts line says about its key.
+#[derive(Clone, Copy, PartialEq)]
+enum Marker {
+    Trusted,
+    Revoked,
+    Authority,
+}
+
+/// One known_hosts line.
 struct Known {
+    marker: Marker,
     hosts: Vec<String>,
     key: PublicKey,
+}
+
+impl Known {
+    /// Whether the line is about addr (normalized), as Go's knownHost.appliesTo: a plain line
+    /// names its hosts; a marked one may use patterns too (* and ?, ! to exclude), as ssh reads
+    /// them. A revoked line covers the host on every port when it names no port, and every host
+    /// when its name is hashed: which host that is, is not known here.
+    fn applies_to(&self, addr: &str) -> bool {
+        let revoked = self.marker == Marker::Revoked;
+        let mut about = vec![addr];
+        if revoked {
+            about.push(without_port(addr));
+        }
+        let mut found = false;
+        for h in &self.hosts {
+            if about.contains(&normalize(h).as_str()) {
+                found = true;
+            } else if self.marker == Marker::Trusted {
+                continue;
+            } else if h.starts_with('|') {
+                found |= revoked;
+            } else if let Some(pattern) = h.strip_prefix('!') {
+                if host_matches(pattern, addr) {
+                    return false;
+                }
+            } else {
+                found |= about.iter().any(|a| host_matches(h, a));
+            }
+        }
+        found
+    }
+}
+
+/// The host of a normalized address: h for [h]:2222.
+fn without_port(addr: &str) -> &str {
+    addr.strip_prefix('[')
+        .and_then(|r| r.split_once("]:"))
+        .map_or(addr, |(host, _)| host)
+}
+
+fn host_matches(pattern: &str, host: &str) -> bool {
+    host_pattern(
+        pattern.to_lowercase().as_bytes(),
+        host.to_lowercase().as_bytes(),
+    )
+}
+
+/// Matches s against a known_hosts pattern: * is any run of characters and ? is any one;
+/// everything else, brackets too, is itself.
+fn host_pattern(pattern: &[u8], s: &[u8]) -> bool {
+    match (pattern.split_first(), s.split_first()) {
+        (None, _) => s.is_empty(),
+        (Some((b'*', rest)), next) => {
+            host_pattern(rest, s) || next.is_some_and(|(_, s)| host_pattern(pattern, s))
+        }
+        (Some((p, rest)), Some((c, s))) => (*p == b'?' || p == c) && host_pattern(rest, s),
+        (Some(_), None) => false,
+    }
+}
+
+struct KnownHosts {
+    trusted: Vec<Known>,
+    revoked: Vec<Known>,
+}
+
+impl KnownHosts {
+    fn lists(lines: &[Known], addr: &str, key: &PublicKey) -> bool {
+        lines
+            .iter()
+            .any(|k| k.key.key_data() == key.key_data() && k.applies_to(addr))
+    }
+
+    /// Go's host key callback: a key listed for addr (normalized) and not marked @revoked for it.
+    fn check(&self, addr: &str, key: &PublicKey) -> Result<()> {
+        if Self::lists(&self.revoked, addr, key) {
+            bail!("host key of {addr} is marked @revoked in known_hosts");
+        }
+        if !Self::lists(&self.trusted, addr, key) {
+            bail!("host key of {addr} is not in known_hosts");
+        }
+        Ok(())
+    }
+
+    /// The algorithms to ask addr (normalized) for: those of the keys it may show. None when
+    /// addr is not listed; an error when every key listed for it is marked @revoked.
+    fn algos(&self, addr: &str) -> Result<Vec<Algorithm>> {
+        let listed: Vec<_> = self.trusted.iter().filter(|k| k.applies_to(addr)).collect();
+        let algos: Vec<_> = listed
+            .iter()
+            .filter(|k| !Self::lists(&self.revoked, addr, &k.key))
+            .flat_map(|k| key_algos(&k.key))
+            .collect();
+        if !listed.is_empty() && algos.is_empty() {
+            bail!("sftp backup known_hosts: every host key of {addr} is marked @revoked");
+        }
+        Ok(algos)
+    }
 }
 
 /// Go's newSFTPBackup: refuses missing settings, a key it can't read and a known_hosts without
@@ -108,15 +214,9 @@ pub fn new(mut s: SftpSettings) -> Result<SftpBackup> {
     let key = russh::keys::decode_secret_key(&s.private_key, None).map_err(|e| {
         anyhow!("sftp backup private_key: {e} (a key with a passphrase is not supported)")
     })?;
-    let known = parse_known_hosts(&s.known_hosts)?;
-    let want = normalize(&addr(&s.host, s.port));
-    let mut host_key_algos = Vec::new();
-    for k in known
-        .iter()
-        .filter(|k| k.hosts.iter().any(|h| normalize(h) == want))
-    {
-        host_key_algos.extend(key_algos(&k.key));
-    }
+    let host = addr(&s.host, s.port);
+    let known = parse_known_hosts(&s.known_hosts, &host)?;
+    let host_key_algos = known.algos(&normalize(&host))?;
     Ok(SftpBackup {
         settings: s,
         pg_dump: "pg_dump".into(),
@@ -156,9 +256,13 @@ fn normalize(a: &str) -> String {
 }
 
 /// known_hosts lines (host names or [host]:port, as ssh-keyscan prints them; hashed entries are
-/// not supported). An error names the line's number, never its text.
-fn parse_known_hosts(text: &str) -> Result<Vec<Known>> {
-    let mut out = Vec::new();
+/// not supported). Host certificates are not supported: a @cert-authority line for addr is an
+/// error. An error names the line's number, never its text.
+fn parse_known_hosts(text: &str, addr: &str) -> Result<KnownHosts> {
+    let mut out = KnownHosts {
+        trusted: Vec::new(),
+        revoked: Vec::new(),
+    };
     for (n, line) in text.lines().enumerate() {
         let n = n + 1;
         let line = line.trim();
@@ -166,21 +270,32 @@ fn parse_known_hosts(text: &str) -> Result<Vec<Known>> {
             continue;
         }
         let mut fields = line.split_whitespace().peekable();
-        if fields.peek().is_some_and(|f| f.starts_with('@')) {
-            fields.next();
-        }
+        let marker = fields.next_if(|f| f.starts_with('@'));
         let (Some(hosts), Some(kind), Some(data)) = (fields.next(), fields.next(), fields.next())
         else {
             bail!("sftp backup known_hosts: line {n} is not a known_hosts line");
         };
         let key = PublicKey::from_openssh(&format!("{kind} {data}"))
             .map_err(|e| anyhow!("sftp backup known_hosts: line {n}: {e}"))?;
-        out.push(Known {
-            hosts: hosts.split(',').map(str::to_string).collect(),
-            key,
-        });
+        let hosts: Vec<String> = hosts.split(',').map(str::to_string).collect();
+        let marker = match marker {
+            None => Marker::Trusted,
+            Some("@revoked") => Marker::Revoked,
+            Some("@cert-authority") => Marker::Authority,
+            Some(_) => bail!("sftp backup known_hosts: line {n}: its marker is not supported"),
+        };
+        let k = Known { marker, hosts, key };
+        match marker {
+            Marker::Trusted => out.trusted.push(k),
+            Marker::Revoked => out.revoked.push(k),
+            Marker::Authority if k.applies_to(&normalize(addr)) => bail!(
+                "sftp backup known_hosts: the @cert-authority line for {addr} can't be used: \
+                 host certificates are not supported; list the host's own key (ssh-keyscan prints it)"
+            ),
+            Marker::Authority => {}
+        }
     }
-    if out.is_empty() {
+    if out.trusted.is_empty() {
         bail!("sftp backup known_hosts has no host key");
     }
     Ok(out)
@@ -202,26 +317,24 @@ fn key_algos(key: &PublicKey) -> Vec<Algorithm> {
     }
 }
 
-/// Accepts only a host key listed in known_hosts for the address.
+/// Accepts only a host key that known_hosts trusts for the address (normalized).
 struct HostCheck {
     addr: String,
-    known: Arc<Vec<Known>>,
+    known: Arc<KnownHosts>,
 }
 
 impl russh::client::Handler for HostCheck {
-    type Error = russh::Error;
+    type Error = anyhow::Error;
 
     async fn check_server_key(
         &mut self,
         key: &russh::keys::PublicKeyOrCertificate,
     ) -> Result<bool, Self::Error> {
         let russh::keys::PublicKeyOrCertificate::PublicKey { key, .. } = key else {
-            return Ok(false);
+            bail!("host certificates are not supported");
         };
-        let want = normalize(&self.addr);
-        Ok(self.known.iter().any(|k| {
-            k.key.key_data() == key.key_data() && k.hosts.iter().any(|h| normalize(h) == want)
-        }))
+        self.known.check(&self.addr, key)?;
+        Ok(true)
     }
 }
 
@@ -315,7 +428,7 @@ impl SftpBackup {
             config.preferred.key = self.host_key_algos.clone().into();
         }
         let check = HostCheck {
-            addr: a.to_string(),
+            addr: normalize(a),
             known: self.known.clone(),
         };
         let mut session = tokio::time::timeout(
@@ -324,12 +437,7 @@ impl SftpBackup {
         )
         .await
         .map_err(|_| anyhow!("sftp backup: ssh to {a}: timed out"))?
-        .map_err(|e| match e {
-            russh::Error::UnknownKey => {
-                anyhow!("sftp backup: ssh to {a}: host key of {a} is not in known_hosts")
-            }
-            e => anyhow!("sftp backup: ssh to {a}: {e}"),
-        })?;
+        .map_err(|e| anyhow!("sftp backup: ssh to {a}: {e:#}"))?;
         let hash = match self.key.algorithm() {
             Algorithm::Rsa { .. } => session
                 .best_supported_rsa_hash()

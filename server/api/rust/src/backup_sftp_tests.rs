@@ -466,3 +466,131 @@ fn addresses_are_normalized_as_go_does() {
     }
     assert_eq!(addr("::1", 22), "[::1]:22");
 }
+
+/// Every kind of known_hosts line, against a real connection. Go has the same cases
+/// (TestSFTPBackupKnownHostsLines).
+#[tokio::test]
+async fn known_hosts_lines() {
+    let srv = start(false, openssh(&ed25519())).await;
+    let bins = tempfile::tempdir().unwrap();
+    let (at, host) = (&srv.addr, normalize(&srv.addr));
+    let (key, other) = (&srv.host_key, ed25519().public_key().to_openssh().unwrap());
+    let plain = format!("{host} {key}");
+    let (revoked, ca, none) = (
+        "marked @revoked",
+        "host certificates are not supported",
+        "has no host key",
+    );
+    for (name, text, want) in [
+        ("ssh-keyscan", format!("# {at} SSH-2.0-Go\n{plain}"), ""),
+        (
+            "several hosts",
+            format!("example.com,{plain} a comment"),
+            "",
+        ),
+        (
+            "old key revoked, new trusted",
+            format!("@revoked {host} {other}\n{plain}"),
+            "",
+        ),
+        (
+            "revoked for another host",
+            format!("@revoked example.com {key}\n{plain}"),
+            "",
+        ),
+        (
+            "revoked with an exception",
+            format!("@revoked *,!{host} {key}\n{plain}"),
+            "",
+        ),
+        ("revoked", format!("@revoked {plain}"), none),
+        (
+            "revoked and trusted",
+            format!("{plain}\n@revoked {plain}"),
+            revoked,
+        ),
+        (
+            "revoked, another one trusted",
+            format!("@revoked {plain}\n{plain}\n{host} {other}"),
+            revoked,
+        ),
+        (
+            "revoked for every host",
+            format!("@revoked * {key}\n{plain}"),
+            revoked,
+        ),
+        (
+            "revoked by pattern",
+            format!("@revoked [127.0.0.?]:* {key}\n{plain}"),
+            revoked,
+        ),
+        (
+            "revoked without a port",
+            format!("@revoked 127.0.0.1 {key}\n{plain}"),
+            revoked,
+        ),
+        (
+            "revoked by pattern, no port",
+            format!("@revoked 127.0.0.* {key}\n{plain}"),
+            revoked,
+        ),
+        (
+            "exception without a port",
+            format!("@revoked *,!127.0.0.1 {key}\n{plain}"),
+            revoked,
+        ),
+        (
+            "authority without a port",
+            format!("@cert-authority 127.0.0.1 {other}\n{plain}"),
+            "",
+        ),
+        (
+            "revoked under a hashed name",
+            format!("@revoked |1|c2FsdA==|aGFzaA== {key}\n{plain}"),
+            revoked,
+        ),
+        (
+            "authority for this host",
+            format!("{plain}\n@cert-authority {host} {other}"),
+            ca,
+        ),
+        (
+            "authority for every host",
+            format!("{plain}\n@cert-authority * {other}"),
+            ca,
+        ),
+        (
+            "authority for another host",
+            format!("@cert-authority *.example.com {other}\n{plain}"),
+            "",
+        ),
+        (
+            "only an authority elsewhere",
+            format!("@cert-authority *.example.com {other}"),
+            none,
+        ),
+        (
+            "unknown marker",
+            format!("@other {plain}\n{plain}"),
+            "not supported",
+        ),
+    ] {
+        let remote = tempfile::tempdir().unwrap();
+        let mut s = srv.settings(remote.path());
+        s.known_hosts = text;
+        let got = match new(s) {
+            Ok(mut b) => {
+                b.pg_dump = pg_dump(bins.path(), DUMP);
+                b.save("postgres://u@h/app", "app", "x").await.map(|_| ())
+            }
+            Err(e) => Err(e),
+        };
+        match got {
+            Ok(()) => assert_eq!(want, "", "{name}: a backup was made"),
+            Err(e) => assert!(
+                !want.is_empty() && format!("{e:#}").contains(want),
+                "{name}: {e:#}"
+            ),
+        }
+    }
+}
