@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.4.0](https://github.com/anilcharles/Requara/compare/server-v0.3.0...server-v0.4.0) (2026-12-18)
+
+
+### Features
+
+* **server:** Rust APIs routes and collection import and export ([#1054](https://github.com/anilcharles/Requara/issues/1054)) ([d4c51b7](https://github.com/anilcharles/Requara/commit/d4c51b7afe495ae10a7f07ba29aaa5af98e436ce))
+* **server:** Rust collections, requests, send, runs and the monitor schedule (part of [#784](https://github.com/anilcharles/Requara/issues/784)) ([#1049](https://github.com/anilcharles/Requara/issues/1049)) ([ab54c7e](https://github.com/anilcharles/Requara/commit/ab54c7e0aeaacc90025bcfe169e47b1059536827))
+* **server:** Rust history and cookie routes (part of [#784](https://github.com/anilcharles/Requara/issues/784)) ([#1044](https://github.com/anilcharles/Requara/issues/1044)) ([3713e5e](https://github.com/anilcharles/Requara/commit/3713e5eff8bfd631adf951278306ae7537545816))
+* **server:** Rust MCP layer: audit and masking of MCP calls, CLI downloads, Go-like JSON bodies ([#1036](https://github.com/anilcharles/Requara/issues/1036)) ([d6817f3](https://github.com/anilcharles/Requara/commit/d6817f322ef371da5b484cd2b2c4be6e4f06bc7b))
+* **server:** Rust OAuth 2.0 routes for the Auth tab and an MCP tool comparison script ([#1056](https://github.com/anilcharles/Requara/issues/1056)) ([b6cba26](https://github.com/anilcharles/Requara/commit/b6cba2611d4628eb34d458faa1311f779bb4af7a))
+* **server:** Rust server takes the sftp backup method before a migration (part of [#788](https://github.com/anilcharles/Requara/issues/788)) ([#1060](https://github.com/anilcharles/Requara/issues/1060)) ([54a7506](https://github.com/anilcharles/Requara/commit/54a7506d66bcb409751385aa5b59bbfe8c51dc81))
+* **server:** the Rust server starts storage, jobs, the demo seed and the daily clean-up ([#1040](https://github.com/anilcharles/Requara/issues/1040)) ([2dee82c](https://github.com/anilcharles/Requara/commit/2dee82c8e39aa0b0f50a8a8da83859dbe85647bf))
+
+
+### Bug Fixes
+
+* **cli:** keep numbers as given in the MCP tools and JSON data files ([#987](https://github.com/anilcharles/Requara/issues/987)) ([0e86302](https://github.com/anilcharles/Requara/commit/0e86302e1f7511ad3c6365f4746095a61615edd0))
+* **deps:** update pageant to 0.2.5 and declare the Rust version the server needs ([#1066](https://github.com/anilcharles/Requara/issues/1066)) ([33c7180](https://github.com/anilcharles/Requara/commit/33c718038ddc19a55c072231808ac0a49fb53834)), closes [#1065](https://github.com/anilcharles/Requara/issues/1065)
+* **deps:** update wasmtime to 50.0.5 for three security advisories ([#1063](https://github.com/anilcharles/Requara/issues/1063)) ([080adb6](https://github.com/anilcharles/Requara/commit/080adb6282c514cf1b3887179a2b227196c3f9da)), closes [#1062](https://github.com/anilcharles/Requara/issues/1062)
+* **server:** a failed OpenBao read at start stops the server instead of removing admins ([#986](https://github.com/anilcharles/Requara/issues/986)) ([836449f](https://github.com/anilcharles/Requara/commit/836449f5975ca38164d4b77f0b11c433a0a07671))
+* **server:** a mock server can't be renamed to a blank name ([#1017](https://github.com/anilcharles/Requara/issues/1017)) ([85e5d6a](https://github.com/anilcharles/Requara/commit/85e5d6a1ec83b6690460c02e0f43266be8636732)), closes [#994](https://github.com/anilcharles/Requara/issues/994)
+* **server:** a PEM pasted into a single-line variable sends again ([#1004](https://github.com/anilcharles/Requara/issues/1004)) ([5bd1b73](https://github.com/anilcharles/Requara/commit/5bd1b737e09b07f7023b93c14d6bea2c0e3507b6))
+* **server:** answers to MCP callers are masked the way History is ([#1012](https://github.com/anilcharles/Requara/issues/1012)) ([3cb3a9d](https://github.com/anilcharles/Requara/commit/3cb3a9dc08bd37c24e3fa538b02c5da45afbaef3)), closes [#980](https://github.com/anilcharles/Requara/issues/980)
+* **server:** one more case for the MCP write check ([#1033](https://github.com/anilcharles/Requara/issues/1033)) ([4b50d8b](https://github.com/anilcharles/Requara/commit/4b50d8ba7d2c5b5dd3906ff26318a4a5ea4590df))
+* **server:** Rust sends say Connection: close as Go's do; MCP comparison all match ([#1057](https://github.com/anilcharles/Requara/issues/1057)) ([959aad5](https://github.com/anilcharles/Requara/commit/959aad555db0ddcc054870c7ca8e4e23fbb716f7)), closes [#1055](https://github.com/anilcharles/Requara/issues/1055)
+* **server:** Rust server matches Go at start, while serving and at stop ([#1058](https://github.com/anilcharles/Requara/issues/1058)) ([fe2df10](https://github.com/anilcharles/Requara/commit/fe2df10bc95046fbc1f46df99839292c919d66fc))
+* **server:** the sftp backup handles every kind of known_hosts line, in Go and in Rust ([#1059](https://github.com/anilcharles/Requara/issues/1059)) ([#1061](https://github.com/anilcharles/Requara/issues/1061)) ([4537dcb](https://github.com/anilcharles/Requara/commit/4537dcb77e59cf297cdfe86f689e47e94424292b))
+* **web:** a light-theme user no longer sees a dark loading screen on reload ([#1030](https://github.com/anilcharles/Requara/issues/1030)) ([c68cd44](https://github.com/anilcharles/Requara/commit/c68cd44e5401e6554be440fd8cefca3004b88e68)), closes [#998](https://github.com/anilcharles/Requara/issues/998)
+* **web:** a two-line toast keeps its 15 px icon, on the first line ([#1020](https://github.com/anilcharles/Requara/issues/1020)) ([c2fad21](https://github.com/anilcharles/Requara/commit/c2fad21fdbcea3c394eb3a65110a8901a103b0da)), closes [#1014](https://github.com/anilcharles/Requara/issues/1014)
+* **web:** admin pages: workspace delete confirm, failed loads, keyboard, audit sentences ([#1010](https://github.com/anilcharles/Requara/issues/1010)) ([e88b5b5](https://github.com/anilcharles/Requara/commit/e88b5b5870725960e273d65c11d385ebbc939b52)), closes [#973](https://github.com/anilcharles/Requara/issues/973) [#1001](https://github.com/anilcharles/Requara/issues/1001)
+* **web:** APIs page errors, dialogs, Back and long owner names ([#1000](https://github.com/anilcharles/Requara/issues/1000)) ([869cdb9](https://github.com/anilcharles/Requara/commit/869cdb90951517086f7f099ab7db2332f50b2c7a)), closes [#977](https://github.com/anilcharles/Requara/issues/977)
+* **web:** Environments keeps secrets on save; load errors, keyboard and 1024 px on Environments and Monitors ([#1006](https://github.com/anilcharles/Requara/issues/1006)) ([653a097](https://github.com/anilcharles/Requara/commit/653a097924ace338bb292f4d14cce781cd69fc38))
+* **web:** History and Mock servers show errors, empty filters and lost saves ([#999](https://github.com/anilcharles/Requara/issues/999)) ([8161094](https://github.com/anilcharles/Requara/commit/8161094f7abb72ecc7c68bf6445a771459b4c7d2))
+* **web:** My workspace keeps its data across tabs, on full or blocked storage and on plain http ([#1016](https://github.com/anilcharles/Requara/issues/1016)) ([31499bc](https://github.com/anilcharles/Requara/commit/31499bc09ab7db3acbc7a94c97e46f2746bbb456)), closes [#993](https://github.com/anilcharles/Requara/issues/993)
+* **web:** one side padding on list and settings pages; APIs header buttons wrap together ([#1029](https://github.com/anilcharles/Requara/issues/1029)) ([80cf473](https://github.com/anilcharles/Requara/commit/80cf4736a864483a0a15f25525ca0546b183238d)), closes [#996](https://github.com/anilcharles/Requara/issues/996) [#1003](https://github.com/anilcharles/Requara/issues/1003)
+* **web:** request screen keeps edits, sends once, says what failed and names its controls ([#1025](https://github.com/anilcharles/Requara/issues/1025)) ([47f9c10](https://github.com/anilcharles/Requara/commit/47f9c10f53dabf3c240cd897eada032dc0720646))
+* **web:** Runner, collection settings, collection actions and Copy to team ([#1008](https://github.com/anilcharles/Requara/issues/1008)) ([c1762a3](https://github.com/anilcharles/Requara/commit/c1762a3d9da2196ec8c92d77f4403174794e2326)), closes [#978](https://github.com/anilcharles/Requara/issues/978)
+* **web:** Settings and sign-in: keyboard, signed-out states and hidden failures ([#1034](https://github.com/anilcharles/Requara/issues/1034)) ([8051312](https://github.com/anilcharles/Requara/commit/8051312dd6eb4342a833c8d47eec2c17a3d76b97))
+* **web:** shell, sharing and command palette: names, keyboard access and silent failures ([#1013](https://github.com/anilcharles/Requara/issues/1013)) ([166fa79](https://github.com/anilcharles/Requara/commit/166fa79bbff8c7d66d3d3ba4f71d71481b60fe0d))
+* **web:** the response status stays whole while the tab row can still give way ([#1045](https://github.com/anilcharles/Requara/issues/1045)) ([ab72a3f](https://github.com/anilcharles/Requara/commit/ab72a3fc52ec56dbdd71659e60eb8febc7707bce)), closes [#1043](https://github.com/anilcharles/Requara/issues/1043)
+* **web:** ui kit contrast, keyboard focus and control names ([#1002](https://github.com/anilcharles/Requara/issues/1002)) ([0ded034](https://github.com/anilcharles/Requara/commit/0ded034e3b671ea36bd78f9d4de21eb18d5b05be))
+
 ## [0.3.0](https://github.com/anilcharles/Requara/compare/server-v0.2.0...server-v0.3.0) (2026-12-14)
 
 
