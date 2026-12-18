@@ -93,10 +93,14 @@ COPY api/internal/db/migrations ./internal/db/migrations
 COPY api/internal/sandbox/qjs.wasm ./internal/sandbox/qjs.wasm
 COPY api/rust ./rust
 WORKDIR /src/rust
+# The version GET /api/version reports, as in the Go build above.
+ARG VERSION=dev
+# Optional: fewer compile jobs on a small or busy builder (--build-arg CARGO_BUILD_JOBS=2).
+ARG CARGO_BUILD_JOBS
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/rust/target,sharing=locked \
     set -eux; . /rust-env; triple=$(cat /rust-target); \
-    CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release --locked --target "$triple"; \
+    REQUARA_VERSION="$VERSION" CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release --locked --target "$triple"; \
     mkdir -p /out; cp "target/$triple/release/requara-server" /out/requara
 
 # 4. The image: the server binary, the built UI, and pg_dump from the PostgreSQL
@@ -136,7 +140,9 @@ ENTRYPOINT ["/requara"]
 FROM runtime AS requara-rs
 COPY --from=api-rs /out/requara /requara
 COPY --from=api /out/spec-tools /usr/local/bin/spec-tools
-ENV REQUARA_SPEC_TOOLS=/usr/local/bin/spec-tools
+# NO_COLOR: plain text in the container's log, as the Go server writes it.
+ENV REQUARA_SPEC_TOOLS=/usr/local/bin/spec-tools \
+    NO_COLOR=1
 
 # 6. The Go server image: the default target, so it stays the last stage.
 FROM runtime AS requara

@@ -44,6 +44,9 @@
 # (server.log, keycloak.log, bao.log, the failed script's output) are kept in
 # .dev/e2e-<port>-failed/ until the next start on that port; everything else
 # is removed as usual.
+# REQUARA_E2E_DUMP=<file> fills the new database from a pg_dump custom-format
+# archive first, to run against a copy of existing data. Its monitors are switched
+# off in the copy, and secrets in it can't be read: this server's OpenBao is new.
 # Other ports: REQUARA_E2E_SERVER_PORT, REQUARA_E2E_KEYCLOAK_PORT, REQUARA_E2E_BAO_PORT.
 # Postgres, S3 and Mailpit somewhere else (CI's own compose project, see
 # dev/docker-compose.yml): COMPOSE_PROJECT_NAME and REQUARA_DEV_PG_PORT,
@@ -144,9 +147,10 @@ cleanup() {
   local status=$1 kept=
   trap - EXIT INT TERM
   echo "stopping the end-to-end server and removing what it used"
-  [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && wait "$server_pid" 2>/dev/null
+  # wait gives the process's own exit code; without "|| true" anything but 0 would end the clean-up here.
+  [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && { wait "$server_pid" 2>/dev/null || true; }
   [ -n "$rust_pid" ] && kill "$rust_pid" 2>/dev/null
-  [ -n "$proxy_pid" ] && kill "$proxy_pid" 2>/dev/null && wait "$proxy_pid" 2>/dev/null
+  [ -n "$proxy_pid" ] && kill "$proxy_pid" 2>/dev/null && { wait "$proxy_pid" 2>/dev/null || true; }
   [ -n "$bao_pid" ] && kill "$bao_pid" 2>/dev/null
   # 130 is Ctrl-C, the normal way to stop.
   if [ "$status" != 0 ] && [ "$status" != 130 ] && keep_logs; then kept=1; fi
@@ -208,6 +212,12 @@ export BAO_ROLE_ID BAO_SECRET_ID
 
 # --- the database ---
 psql -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" -c "CREATE DATABASE \"$DB\""
+if [ -n "${REQUARA_E2E_DUMP:-}" ]; then
+  "${COMPOSE[@]}" exec -T postgres pg_restore -U requara -d "$DB" --no-owner --exit-on-error < "$REQUARA_E2E_DUMP"
+  # The copy must not send the requests the original sends on a schedule.
+  "${COMPOSE[@]}" exec -T postgres psql -U requara -d "$DB" -v ON_ERROR_STOP=1 -qc "UPDATE monitors SET enabled = false"
+  echo "Database           $DB, filled from $REQUARA_E2E_DUMP"
+fi
 
 # --- the server, with CI's sign-in settings ---
 # kind-values.yaml is the one place they are written down: its providers, its
@@ -239,8 +249,7 @@ export REQUARA_STATIC_DIR=$STATIC
 
 (cd server/api && go build -o "$STATE/requara" ./cmd/requara && go build -o "$STATE/requara-cli" ./cmd/requara-cli)
 # REQUARA_E2E_RUST=1 starts the Rust server (server/api/rust) in place of the Go one, with the
-# Go sidecar it needs for SAML. Only the routes the Rust server has answer; the scripts that
-# need the others (admin, collections) fail against it. dev/scripts/e2e_rust_saml.py is for it.
+# Go sidecar it needs for SAML and OpenAPI lint. Every script passes against it, as against Go.
 # REQUARA_E2E_RUST=both keeps Go on the port and starts Rust next to it on the port + 10, with
 # the same settings and database (the same public address), for dev/scripts/route_diff.py.
 # REQUARA_E2E_RUST=proxy puts the strangler proxy on the port, with Rust behind it on the
