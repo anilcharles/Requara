@@ -61,8 +61,10 @@ pub fn phases(
     add("TLS handshake", conn.tls_start, conn.tls_done);
     let send_from = conn.tls_done.or(conn.conn_done);
     // The write itself is not observable: the request counts as sent when the
-    // connection is ready, so "Request sent" has no length.
-    add("Request sent", send_from, send_from);
+    // connection is ready, so "Request sent" has no length. On a connection that failed
+    // nothing is sent.
+    let sent = send_from.filter(|_| conn.connected);
+    add("Request sent", sent, sent);
     add("Waiting (TTFB)", send_from.or(dns.map(|d| d.1)), first_byte);
     add("Content download", first_byte, Some(end));
     if out.len() <= 1 {
@@ -89,6 +91,7 @@ mod tests {
             conn_done: Some(at(25)),
             tls_start: Some(at(25)),
             tls_done: Some(at(45)),
+            connected: true,
         };
         let got = phases(t0, Some((at(5), at(15))), conn, Some(at(60)), at(90));
         let names: Vec<&str> = got.iter().map(|p| p.name).collect();
@@ -113,6 +116,7 @@ mod tests {
         let conn = ConnMarks {
             conn_start: Some(at(2)),
             conn_done: Some(at(6)),
+            connected: true,
             ..Default::default()
         };
         let got = phases(t0, None, conn, Some(at(20)), at(40));

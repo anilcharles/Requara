@@ -2010,6 +2010,59 @@ mod tests {
         }
     }
 
+    /// Issue #1070: a connection that fails sends nothing, so the timeline ends with it. Go has
+    /// the same test (TestTimelineOfAFailedConnection).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_timeline_of_a_failed_connection() {
+        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let refused = format!("http://{}", closed.local_addr().unwrap());
+        drop(closed);
+
+        let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+        #[allow(deprecated)]
+        let provider = std::sync::Arc::new(rustls::crypto::ring::default_provider());
+        let cfg = rustls::ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![cert.cert.der().clone()],
+                rustls::pki_types::PrivatePkcs8KeyDer::from(cert.signing_key.serialize_der())
+                    .into(),
+            )
+            .unwrap();
+        let acceptor = tokio_rustls::TlsAcceptor::from(std::sync::Arc::new(cfg));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let untrusted = format!("https://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((sock, _)) = listener.accept().await {
+                let _ = acceptor.accept(sock).await;
+            }
+        });
+
+        let runner = Runner {
+            allow_private_network: true,
+            ..Default::default()
+        };
+        for (url, want) in [
+            (refused, vec!["Socket wait", "TCP connect"]),
+            (
+                untrusted,
+                vec!["Socket wait", "TCP connect", "TLS handshake"],
+            ),
+        ] {
+            let spec = Spec {
+                method: "GET".into(),
+                url: url.clone(),
+                ..Default::default()
+            };
+            let res = runner.send(spec, Vars::new(), vec![]).await;
+            let names: Vec<&str> = res.timeline.iter().map(|p| p.name).collect();
+            assert!(!res.error.is_empty(), "{url}");
+            assert_eq!(names, want, "{url}: {}", res.error);
+        }
+    }
+
     /// Issue #982: a key, chain and CA certificate kept in variables saved without their line
     /// breaks send like the normal ones; what isn't a PEM gives the same errors as before.
     #[tokio::test(flavor = "multi_thread")]

@@ -5,9 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -606,4 +608,27 @@ func lookupKV(kvs []KV, key string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// A connection that fails sends nothing, so the timeline ends with it. The Rust
+// server has the same test (rust/src/runner/pipeline.rs).
+func TestTimelineOfAFailedConnection(t *testing.T) {
+	closed := httptest.NewServer(http.NotFoundHandler())
+	closed.Close() // nobody listens on its port any more
+	untrusted := httptest.NewTLSServer(http.NotFoundHandler())
+	defer untrusted.Close()
+	untrusted.Config.ErrorLog = log.New(io.Discard, "", 0)
+	for url, want := range map[string][]string{
+		closed.URL:    {"Socket wait", "TCP connect"},
+		untrusted.URL: {"Socket wait", "TCP connect", "TLS handshake"},
+	} {
+		res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(), Spec{Method: "GET", URL: url}, map[string]string{}, nil)
+		names := []string{}
+		for _, p := range res.Timeline {
+			names = append(names, p.Name)
+		}
+		if res.Error == "" || !slices.Equal(names, want) {
+			t.Errorf("%s: error %q, phases %v, want %v", url, res.Error, names, want)
+		}
+	}
 }
