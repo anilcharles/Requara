@@ -18,7 +18,8 @@ a 404 until its phase lands. The Go server is unchanged and still serves everyth
 - **Backup before migrating**: as `internal/db/backup.go`. An older schema is backed up first;
   a failed backup stops start-up before any migration. Methods: `file` (pg_dump, with the same
   file names and pruning), `database` (CREATE DATABASE … TEMPLATE), `s3` (pg_dump streamed to
-  a bucket in 16 MB parts, `src/backup_s3.rs`), `off`. `sftp` is refused until it is ported.
+  a bucket in 16 MB parts, `src/backup_s3.rs`), `sftp` (pg_dump streamed to an SSH host whose
+  key is in `known_hosts`, `src/backup_sftp.rs`), `off`.
 - **Route list**: generated from the Go router. `go run ./cmd/requara-routes` (in `server/api`)
   walks the real chi router and writes `rust/parity/routes.json`. CI runs it with `-check`.
 - **Parity harness**: `dev/scripts/route_diff.py` sends each claimed route to both servers and
@@ -119,7 +120,8 @@ The Rust server reads the same environment variables as the Go server, with the 
 `REQUARA_STATIC_DIR`, `REQUARA_ALLOW_PRIVATE_NETWORK`, `REQUARA_ALLOWED_DOMAINS` (or
 `REQUARA_SSO_DOMAINS`), `REQUARA_DEV_DEMO_INVITES`, `REQUARA_AUDIT_RETENTION_DAYS`,
 `REQUARA_BACKUP_METHOD`, `REQUARA_BACKUP_DIR`, `REQUARA_BACKUP_KEEP`, `REQUARA_BACKUP_S3_ENDPOINT`,
-`_REGION`, `_BUCKET`, `_PREFIX`, `_PATH_STYLE`, and the OpenBao settings
+`_REGION`, `_BUCKET`, `_PREFIX`, `_PATH_STYLE`, `REQUARA_BACKUP_SFTP_HOST`, `_PORT`, `_USER`, `_DIR`,
+and the OpenBao settings
 `BAO_ADDR`, `BAO_ROLE_ID` / `BAO_ROLE_ID_FILE`, `BAO_SECRET_ID` / `BAO_SECRET_ID_FILE`.
 
 The OpenBao client is set up as the Go client is (`VAULT_` names read too): a 60 s timeout
@@ -140,7 +142,7 @@ From OpenBao it reads, under `secret/requara/<env>/` and before it touches the d
 `postgres`, `s3`, `smtp` and `session` (required), `admins`, and the sign-in providers' secret
 (`auth`, or `oidc` without `REQUARA_AUTH_PROVIDERS`). The last two may be missing, but a read that
 fails stops the start. With `REQUARA_BACKUP_METHOD=s3` it also reads `backup` (`access_key`,
-`secret_key`).
+`secret_key`), and with `sftp` too (`private_key`, `known_hosts`).
 
 ## Not in phase 0
 
@@ -148,7 +150,6 @@ fails stops the start. With `REQUARA_BACKUP_METHOD=s3` it also reads `backup` (`
 - The web UI is served from `REQUARA_STATIC_DIR` only when it is set (as in Go).
 - River (the job queue) migrations: the Go server runs them after goose. The Rust server does not
   run jobs yet, so it does not run River's migrations. Phase 2 or the job phase adds them.
-- `REQUARA_BACKUP_METHOD=sftp` is refused by the Rust server.
 - Listening: `:8080` listens on IPv6 and IPv4, as Go does, with Go's limits on slow clients
   (`src/serve.rs`): 10 s for the headers, 10 min for the whole request (a body still arriving
   then is answered 408), 2 min idle between requests. HTTP/1.1 only, as Go without TLS.

@@ -1,12 +1,13 @@
 # cargo audit reads this file from the crate's folder. Each ignore needs a documented reason.
 [advisories]
 ignore = [
-  # RUSTSEC-2023-0071: rsa 0.9.10, Marvin timing side channel. No fixed version exists.
-  # The rsa crate is used only to verify RS256 signatures on ID tokens from external
-  # providers (public keys only). The advisory is about private-key operations, so the
-  # risk here is low; dropping RS256 would break most OIDC providers. Planner decision,
+  # RUSTSEC-2023-0071: rsa 0.9, Marvin timing side channel; fixed in 0.10.0. The tree has both.
+  # rsa 0.9.10 comes only through openidconnect, which has no release on 0.10 yet, and only
+  # verifies RS256 signatures on ID tokens (public keys). The advisory is about private-key
+  # operations, so the risk here is low; dropping RS256 would break most OIDC providers.
+  # SSH private keys (russh, the sftp backup) use rsa 0.10, which has the fix. Planner decision,
   # https://github.com/anilcharles/Requara/issues/804#issuecomment-7635342637
-  # Follow-up: replace or upgrade rsa when a fixed version exists.
+  # Follow-up: remove this when openidconnect moves to rsa 0.10.
   "RUSTSEC-2023-0071",
   # Planner decision for #804 (same as #801): unmaintained, no fixed version, none a vulnerability.
   # RUSTSEC-2026-0543: chrono 0.4.46, a direct dependency. Replacing it is a follow-up issue.

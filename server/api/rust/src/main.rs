@@ -75,6 +75,7 @@ async fn start() -> Result<Started> {
         &cfg.backup_dir,
         cfg.backup_keep,
         &cfg.backup_s3,
+        &cfg.backup_sftp,
     )?;
     let pool = db::start(&cfg.database_url, backup.as_deref()).await?;
 
