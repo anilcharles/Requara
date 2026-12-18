@@ -1370,6 +1370,28 @@ fn spec_cookie(c: &super::spec::SpecCookie) -> Cookie {
     }
 }
 
+/// Go's transport has DisableKeepAlives: an HTTP/1.1 request asks the server to close the
+/// connection. A request without a Connection header gets it from the client's default
+/// headers (transport.rs); one with its own gets "close" added, as Go's transport adds it,
+/// unless it already says close or switches protocol (Connection: upgrade with Upgrade).
+/// hyper leaves Connection out of HTTP/2, as Go does.
+fn close_connection(headers: &mut HeaderMap) {
+    let tokens: Vec<String> = headers
+        .get_all("connection")
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .map(|t| t.trim().to_ascii_lowercase())
+        .collect();
+    if tokens.is_empty() || tokens.iter().any(|t| t == "close") {
+        return;
+    }
+    if tokens.iter().any(|t| t == "upgrade") && headers.contains_key("upgrade") {
+        return;
+    }
+    headers.append("connection", HeaderValue::from_static("close"));
+}
+
 /// Go's build closure: the request with its headers, a default User-Agent, the AWS
 /// signature when asked for, and the Digest answer on the retry.
 fn build_request(
@@ -1412,6 +1434,7 @@ fn build_request(
     if headers.get("user-agent").is_none_or(|v| v.is_empty()) {
         headers.insert("user-agent", HeaderValue::from_static("Requara/1.0"));
     }
+    close_connection(&mut headers);
     if s.auth.kind == "awsv4" {
         let a = &s.auth;
         let u = parse_go_url(w.url).ok_or("Invalid URL")?;
@@ -1515,6 +1538,7 @@ async fn sub_request(g: &Guarded, sr: SubRequest) -> SubResponse {
     if headers.get("user-agent").is_none_or(|v| v.is_empty()) {
         headers.insert("user-agent", HeaderValue::from_static("Requara/1.0"));
     }
+    close_connection(&mut headers);
     let mut b = g.client().request(method, u.clone()).headers(headers);
     if !sr.body.is_empty() {
         b = b.body(sr.body.clone());
@@ -1620,6 +1644,7 @@ mod tests {
                     let (code, ct, text, extra): (u16, &str, String, Vec<(&str, &str)>) = match path
                         .as_str()
                     {
+                        "/head" => (200, "text/plain", head.clone(), vec![]),
                         "/redir" => (
                             302,
                             "text/plain",
@@ -1806,6 +1831,65 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Go sends no Accept of its own and, with keep-alive off, Connection: close. reqwest
+    /// adds Accept: */* when a request has none (a known difference, #1055); a request's own
+    /// Accept and Connection are sent as set, with close added as Go adds it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn accept_and_connection_headers_are_as_go_sends_them() {
+        let addr = serve().await;
+        let runner = Runner {
+            allow_private_network: true,
+            ..Default::default()
+        };
+        let head = |headers: Vec<(&str, &str)>| {
+            let spec = Spec {
+                method: "GET".into(),
+                url: format!("http://{addr}/head"),
+                headers: headers
+                    .into_iter()
+                    .map(|(k, v)| KV {
+                        key: k.into(),
+                        value: v.into(),
+                        enabled: true,
+                        ..Default::default()
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            let runner = runner.clone();
+            async move {
+                let res = runner.send(spec, Vars::new(), vec![]).await;
+                assert_eq!(res.error, "");
+                let mut lines: Vec<String> = res
+                    .body
+                    .lines()
+                    .skip(1)
+                    .map(str::to_ascii_lowercase)
+                    .filter(|l| l.starts_with("accept:") || l.starts_with("connection:"))
+                    .collect();
+                lines.sort();
+                lines
+            }
+        };
+        assert_eq!(head(vec![]).await, ["accept: */*", "connection: close"]);
+        assert_eq!(
+            head(vec![("Accept", "application/json")]).await,
+            ["accept: application/json", "connection: close"]
+        );
+        assert_eq!(
+            head(vec![("Connection", "keep-alive")]).await,
+            ["accept: */*", "connection: close", "connection: keep-alive"]
+        );
+        assert_eq!(
+            head(vec![("Connection", "Close")]).await,
+            ["accept: */*", "connection: close"]
+        );
+        assert_eq!(
+            head(vec![("Connection", "Upgrade"), ("Upgrade", "websocket")]).await,
+            ["accept: */*", "connection: upgrade"]
+        );
     }
 
     #[test]

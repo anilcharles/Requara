@@ -40,8 +40,11 @@ MASK = "••••••••"
 
 # --- an echo server ---------------------------------------------------------
 class Echo(http.server.BaseHTTPRequestHandler):
-    """Answers with the method, path, the headers that the runner sets and the body. Python's
-    own Date header is left out of the answer, so that two runs answer the same."""
+    """Answers with the method, path, headers and body it got. Python's own Date header is
+    fixed, so that two runs answer the same. An "Accept: */*" is left out: the Rust server
+    sends it when a request sets no Accept and Go sends none (a known difference, #1055).
+    The script's requests never set that value themselves; the one that sets an Accept of
+    its own shows it is sent as set."""
 
     def log_message(self, *a):
         pass
@@ -52,7 +55,9 @@ class Echo(http.server.BaseHTTPRequestHandler):
     def answer(self):
         n = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(n).decode(errors="replace")
-        seen = {k.lower(): v for k, v in self.headers.items() if k.lower() not in ("host",)}
+        seen = {k.lower(): v for k, v in self.headers.items() if k.lower() != "host"}
+        if seen.get("accept") == "*/*":
+            del seen["accept"]
         data = json.dumps({"method": self.command, "path": self.path, "headers": seen, "body": body}, sort_keys=True).encode()
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -103,7 +108,7 @@ class MCP:
 UUID = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 TIME = re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?")
 # Numbers that are measured, not computed: they differ from one send to the next.
-MEASURED = {"durationMs", "ms", "start", "duration", "elapsedMs", "totalMs", "avgMs", "p50Ms", "p95Ms", "minMs", "maxMs"}
+MEASURED = {"durationMs", "startMs", "ms", "start", "duration", "elapsedMs", "totalMs", "avgMs", "p50Ms", "p95Ms", "minMs", "maxMs"}
 
 
 class Normaliser:
@@ -190,7 +195,8 @@ def run(m, b, ws):
     call("list_environments", "list_environments")
     _, req = call("create_request", "create_request", name="Echo", method="POST", url="{{base}}/echo?n={{n}}",
                   collectionId=col["id"], folder="F1",
-                  headers=[{"key": "Authorization", "value": "Bearer {{token}}", "enabled": True}],
+                  headers=[{"key": "Authorization", "value": "Bearer {{token}}", "enabled": True},
+                           {"key": "Accept", "value": "application/json", "enabled": True}],
                   bodyMode="raw", body=f"pasted secret: {SECRET}; flag={{{{flag}}}}",
                   postScript="pm.test('echoes', () => pm.expect(pm.response.code).to.equal(200));")
     _, req2 = call("create_request (second, Scratch)", "create_request", name="Second", url="{{base}}/second")
@@ -201,6 +207,7 @@ def run(m, b, ws):
     call("list_collections", "list_collections")
     call("list_folders", "list_folders", collection="Parity (renamed)")
     call("send_request", "send_request", id=req["id"], environmentId=env["id"])
+    call("send_request (no Accept of its own)", "send_request", id=req2["id"], environmentId=env["id"])
     call("send_request (unknown id)", "send_request", id="00000000-0000-0000-0000-000000000000")
     call("run_collection", "run_collection", id=col["id"], environmentId=env["id"], iterations=2)
     _, hist = call("list_history", "list_history", q="/echo")
