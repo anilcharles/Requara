@@ -26,6 +26,8 @@ pub struct Config {
     pub backup_keep: usize,
     /// Where the s3 backup method uploads to; the keys from OpenBao.
     pub backup_s3: crate::backup_s3::S3Settings,
+    /// Where the sftp backup method copies to; the key and known_hosts from OpenBao.
+    pub backup_sftp: crate::backup_sftp::SftpSettings,
     pub database_url: String,
     pub secrets: Secrets,
 }
@@ -114,6 +116,20 @@ pub async fn load() -> Result<Config> {
         cfg.backup_s3.access_key = keys.get("access_key").cloned().unwrap_or_default();
         cfg.backup_s3.secret_key = keys.get("secret_key").cloned().unwrap_or_default();
     }
+    if cfg.backup_method == "sftp" {
+        cfg.secrets.backup = client
+            .kv(&format!("requara/{}/backup", cfg.env))
+            .await
+            .with_context(|| {
+                format!(
+                    "the sftp backup method reads its key from OpenBao secret/requara/{}/backup",
+                    cfg.env
+                )
+            })?;
+        let keys = &cfg.secrets.backup;
+        cfg.backup_sftp.private_key = keys.get("private_key").cloned().unwrap_or_default();
+        cfg.backup_sftp.known_hosts = keys.get("known_hosts").cloned().unwrap_or_default();
+    }
     cfg.database_url = cfg.secrets.postgres.get("url").cloned().unwrap_or_default();
     if cfg.database_url.is_empty() {
         bail!("openbao secret/requara/{}/postgres has no url", cfg.env);
@@ -162,6 +178,12 @@ pub fn from_env(getenv: impl Fn(&str) -> Option<String>) -> Result<Config> {
     let env_name = get("REQUARA_ENV", "dev");
     let (backup_method, backup_dir) = backup_settings(&getenv, &env_name);
     let backup_keep = backup_keep(&getenv)?;
+    // Go reads (and checks) these only for the sftp method.
+    let backup_sftp = if backup_method == "sftp" {
+        crate::backup_sftp::settings_from_env(&getenv)?
+    } else {
+        Default::default()
+    };
     let allow_private_network = match getenv("REQUARA_ALLOW_PRIVATE_NETWORK").as_deref() {
         Some("true") => true,
         Some("") | None => env_name == "dev",
@@ -200,6 +222,7 @@ pub fn from_env(getenv: impl Fn(&str) -> Option<String>) -> Result<Config> {
         backup_dir,
         backup_keep,
         backup_s3: crate::backup_s3::settings_from_env(&getenv),
+        backup_sftp,
         database_url: String::new(),
         secrets: Secrets::default(),
         env: env_name,

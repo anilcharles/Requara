@@ -1,7 +1,6 @@
 //! The backup taken before an older schema is migrated (internal/db/backup.go
 //! and backup_methods.go). A failed backup stops start-up before any migration.
-//! The file, database and s3 (backup_s3.rs) methods are ported; sftp is refused
-//! until it is (the Go server keeps it).
+//! The methods: file and database here, s3 (backup_s3.rs) and sftp (backup_sftp.rs).
 
 use std::{
     path::{Path, PathBuf},
@@ -30,7 +29,7 @@ pub trait Saver: Send + Sync {
 
 /// The backup method chosen by REQUARA_BACKUP_METHOD. None for "off".
 pub fn new(method: &str, dir: &str, keep: usize) -> Result<Option<Box<dyn Saver>>> {
-    new_with(method, dir, keep, &crate::backup_s3::S3Settings::default())
+    new_with(method, dir, keep, &Default::default(), &Default::default())
 }
 
 /// The same, with where the s3 method uploads to.
@@ -39,6 +38,7 @@ pub fn new_with(
     dir: &str,
     keep: usize,
     s3: &crate::backup_s3::S3Settings,
+    sftp: &crate::backup_sftp::SftpSettings,
 ) -> Result<Option<Box<dyn Saver>>> {
     match method {
         "file" => {
@@ -54,9 +54,7 @@ pub fn new_with(
         "database" => Ok(Some(Box::new(DatabaseBackup))),
         "off" => Ok(None),
         "s3" => Ok(Some(Box::new(crate::backup_s3::new(s3.clone())?))),
-        "sftp" => bail!(
-            "REQUARA_BACKUP_METHOD {method}: not in the Rust server yet; use file, database, s3 or off, or the Go server"
-        ),
+        "sftp" => Ok(Some(Box::new(crate::backup_sftp::new(sftp.clone())?))),
         other => bail!("REQUARA_BACKUP_METHOD {other:?}: use file, database, s3, sftp or off"),
     }
 }

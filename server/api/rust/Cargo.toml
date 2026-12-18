@@ -46,6 +46,9 @@ serde = { version = "1.0.230", features = ["derive"] }
 # has to sort its keys itself (see spec/gojson.rs and runner/auth.rs go_marshal).
 serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order", "raw_value"] }
 sha2 = "0.10.9"
+# The sftp backup method (src/backup_sftp.rs): ring, not aws-lc, as the rest of the crate.
+russh = { version = "0.66", default-features = false, features = ["ring", "cipher-aes-ctr", "cipher-aes-gcm", "kex-ecdh", "kex-dh", "key-ecdsa", "key-rsa", "hash-sha1"] }
+russh-sftp = "4"
 # Listening on IPv6 and IPv4 with one socket, as Go's ":8080" does.
 socket2 = "0.6"
 serde_yaml_ng = "0.10"
