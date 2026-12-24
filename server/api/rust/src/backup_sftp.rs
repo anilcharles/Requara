@@ -338,6 +338,17 @@ impl russh::client::Handler for HostCheck {
     }
 }
 
+/// What went wrong with an SFTP request. When the connection ended (the host dropped it, or
+/// answered none of the keepalives) the library only says so in its own terms.
+fn reason(e: impl std::fmt::Display) -> String {
+    let e = e.to_string();
+    if e.contains("session closed") || e.contains("sender dropped") {
+        "the connection to the host was lost; a file ending in .partial may be left there".into()
+    } else {
+        e
+    }
+}
+
 impl Saver for SftpBackup {
     fn method(&self) -> &'static str {
         "sftp"
@@ -370,7 +381,7 @@ impl Saver for SftpBackup {
                     OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE,
                 )
                 .await
-                .map_err(|e| anyhow!("sftp backup: create {tmp} on {a}: {e}"))?;
+                .map_err(|e| anyhow!("sftp backup: create {tmp} on {a}: {}", reason(e)))?;
             if let Err(e) = self.dump(db_url, source, &mut file).await {
                 drop(file);
                 let _ = fs.remove_file(tmp.as_str()).await;
@@ -378,7 +389,7 @@ impl Saver for SftpBackup {
             }
             if let Err(e) = file.shutdown().await {
                 let _ = fs.remove_file(tmp.as_str()).await;
-                bail!("sftp backup: write {place}: {e}");
+                bail!("sftp backup: write {place}: {}", reason(e));
             }
             let renamed = matches!(
                 fs.posix_rename(tmp.as_str(), remote.as_str()).await,
@@ -386,7 +397,7 @@ impl Saver for SftpBackup {
             );
             if !renamed && let Err(e) = fs.rename(tmp.as_str(), remote.as_str()).await {
                 let _ = fs.remove_file(tmp.as_str()).await;
-                bail!("sftp backup: rename {tmp} to {remote}: {e}");
+                bail!("sftp backup: rename {tmp} to {remote}: {}", reason(e));
             }
             let _ = fs.close().await;
             let port = if s.port == 22 {
@@ -499,13 +510,14 @@ impl SftpBackup {
             buf
         });
         let copied = tokio::io::copy(&mut out, w).await;
+        drop(out); // nothing reads it any more: a program pg_dump started stops too
         if copied.is_err() {
             let _ = child.start_kill(); // the upload failed: stop pg_dump
         }
         let status = child.wait().await;
         let text = stderr.await.unwrap_or_default();
         match (copied, status) {
-            (Err(e), _) => bail!("sftp backup: upload: {e}"),
+            (Err(e), _) => bail!("sftp backup: upload: {}", reason(e)),
             (Ok(_), Err(e)) => bail!("pg_dump {source}: {e}"),
             (Ok(_), Ok(st)) if !st.success() => bail!(
                 "pg_dump {source}: {st}: {}",
