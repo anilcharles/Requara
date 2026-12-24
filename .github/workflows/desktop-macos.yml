@@ -1,0 +1,46 @@
+name: Desktop macOS build
+
+# Compiles and links the desktop app on a hosted Mac when its files change,
+# so a change that breaks the Mac build is found before a release. It makes no
+# installer and publishes nothing (release.yml does that). The "Desktop (macOS)"
+# job in ci.yml checks formatting only.
+#
+# Not one of the checks the rules for main require: it doesn't run on every pull
+# request, and GitHub sometimes has no Mac runner free (#738, #795).
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "branding/provider-logos/**" # built into the app (desktop/src/signin.rs)
+      - ".github/workflows/desktop-macos.yml"
+  # Pull requests can reuse the build cache that a run on main saves.
+  push:
+    branches: [main]
+    paths:
+      - "desktop/**"
+      - "branding/provider-logos/**" # built into the app (desktop/src/signin.rs)
+      - ".github/workflows/desktop-macos.yml"
+
+concurrency:
+  group: desktop-macos-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Desktop build (macOS)
+    timeout-minutes: 45
+    # Skipped for pull requests from forks, as in ci.yml.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # The same Mac runner as release.yml.
+    runs-on: macos-15-intel
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with: { toolchain: stable }
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with: { workspaces: desktop }
+      - run: cargo build --locked
