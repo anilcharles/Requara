@@ -111,8 +111,14 @@ const WHOLE: usize = 600;
 const MOST_OLD: usize = 20_000;
 const MAX_ITERATIONS: u64 = 100;
 
-const READS: [&str; 7] = [
+/// The longest list a read gives at once, in bytes, so that it isn't cut in the middle.
+const LIST: usize = 30_000;
+/// The most requests found that are given at once.
+const FOUND: usize = 100;
+
+const READS: [&str; 8] = [
     "list_collections",
+    "find_requests",
     "list_folders",
     "get_request",
     "list_environments",
@@ -129,6 +135,7 @@ pub fn is_read(name: &str) -> bool {
 pub fn doing(name: &str) -> &'static str {
     match name {
         "get_request" => "Reading a request",
+        "find_requests" => "Looking for requests",
         "list_environments" | "get_environment" => "Reading environments",
         "list_history" => "Reading History",
         "get_history" => "Reading a response",
@@ -152,6 +159,13 @@ fn object(props: &[(&str, Value)]) -> Value {
 
 fn text(description: &str) -> Value {
     json!({"type": "string", "description": description})
+}
+
+fn offset() -> (&'static str, Value) {
+    (
+        "offset",
+        json!({"type": "integer", "description": "how many entries to skip, to read on in a list that was cut"}),
+    )
 }
 
 fn pairs(what: &str) -> Value {
@@ -219,13 +233,27 @@ pub fn definitions() -> Vec<ToolDef> {
     vec![
         def(
             "list_collections",
-            "List collections, APIs and Scratch with their folders and requests.",
-            object(&[]),
+            "List collections, APIs and Scratch with their folders and requests. In a large workspace it gives only how many requests there are: use find_requests to list them.",
+            object(&[offset()]),
+        ),
+        def(
+            "find_requests",
+            "Find requests by any of these, or list all requests of a collection or folder. Gives id, name, method, URL, collection and folder.",
+            object(&[
+                (
+                    "q",
+                    text("words that are all in the name, URL, folder or collection name"),
+                ),
+                ("method", text("HTTP method, or WS for WebSocket")),
+                ("collection", text("collection id or name")),
+                ("folder", text("folder name")),
+                offset(),
+            ]),
         ),
         def(
             "list_folders",
             "List a collection's folders and how many requests each holds.",
-            object(&[("*collection", text("collection id or name"))]),
+            object(&[("*collection", text("collection id or name")), offset()]),
         ),
         def(
             "get_request",
@@ -450,7 +478,10 @@ async fn collections(ws: &dyn Workspace) -> Result<Vec<Value>, Refused> {
 
 /// A collection by its id or its name.
 async fn collection(ws: &dyn Workspace, id: &str) -> Result<Value, Refused> {
-    let all = collections(ws).await?;
+    one_of(&collections(ws).await?, id)
+}
+
+fn one_of(all: &[Value], id: &str) -> Result<Value, Refused> {
     all.iter()
         .find(|c| str_of(c, "id") == id)
         .or_else(|| {
@@ -472,6 +503,131 @@ fn requests_in<'a>(c: &'a Value, folder: Option<&str>) -> Vec<&'a Value> {
         .filter(|f| folder.is_none_or(|n| str_of(f, "name") == n))
         .flat_map(|f| f["requests"].as_array().into_iter().flatten())
         .collect()
+}
+
+fn size(v: &Value) -> usize {
+    v.to_string().len()
+}
+
+/// A list from `offset` on, as many entries as fit. When some are left out it says how many and
+/// how to get them.
+fn page(all: Vec<Value>, a: &Args, most: usize) -> Value {
+    let offset = match a.get("offset") {
+        Some(Value::String(s)) => s.trim().parse().unwrap_or(0),
+        v => v.and_then(Value::as_u64).unwrap_or(0) as usize,
+    };
+    let total = all.len();
+    let mut room = LIST;
+    let items: Vec<Value> = all
+        .into_iter()
+        .skip(offset)
+        .take(most)
+        .enumerate()
+        .take_while(|(i, v)| {
+            let n = size(v) + 1;
+            let fits = n <= room;
+            room = room.saturating_sub(n);
+            // The first always goes, or one long entry would end the list.
+            fits || *i == 0
+        })
+        .map(|(_, v)| v)
+        .collect();
+    if items.len() == total {
+        return json!(items);
+    }
+    let next = offset.saturating_add(items.len());
+    let more = if next < total {
+        format!(
+            "{} left out. Call this again with offset {next} to read on, or narrow it down.",
+            total - next
+        )
+    } else {
+        "This is the end of the list.".into()
+    };
+    json!({"total": total, "more": more, "items": items})
+}
+
+/// Every collection with its requests, or with how many there are when that is too long.
+fn all_collections(all: Vec<Value>, a: &Args) -> Value {
+    if size(&json!(all)) <= LIST {
+        return json!(all);
+    }
+    let short = |folders: bool| -> Vec<Value> {
+        all.iter()
+            .map(|c| {
+                let mut out = json!({
+                    "id": c["id"], "name": c["name"], "kind": c["kind"],
+                    "requests": requests_in(c, None).len(),
+                });
+                if folders {
+                    out["folders"] = json!(counted_folders(c));
+                }
+                out
+            })
+            .collect()
+    };
+    let with_folders = short(true);
+    let fits = size(&json!(with_folders)) <= LIST;
+    let left_out = if fits { "The" } else { "The folders and" };
+    json!({
+        "note": format!(
+            "{left_out} requests are left out, {} in all; \"requests\" is how many there are. Use find_requests to find or list them.",
+            all.iter().map(|c| requests_in(c, None).len()).sum::<usize>()
+        ),
+        "collections": page(if fits { with_folders } else { short(false) }, a, usize::MAX),
+    })
+}
+
+fn counted_folders(c: &Value) -> Vec<Value> {
+    c["folders"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| json!({"name": f["name"], "requests": f["requests"].as_array().map_or(0, Vec::len)}))
+        .collect()
+}
+
+/// The requests that hold every word of q and are where the other arguments say.
+async fn found(ws: &dyn Workspace, a: &Args, mask: &Masker) -> Result<Vec<Value>, Refused> {
+    let mut all = match ws.read("/api/collections?urls=1").await? {
+        Value::Array(all) => all,
+        _ => vec![],
+    };
+    if !arg(a, "collection").is_empty() {
+        all = vec![one_of(&all, arg(a, "collection"))?];
+    }
+    let words: Vec<String> = arg(a, "q")
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
+    let is =
+        |k: &str, v: &str| arg(a, k).is_empty() || arg(a, k).to_lowercase() == v.to_lowercase();
+    let mut out = vec![];
+    for c in &all {
+        for f in c["folders"].as_array().into_iter().flatten() {
+            if !is("folder", str_of(f, "name")) {
+                continue;
+            }
+            for r in f["requests"].as_array().into_iter().flatten() {
+                if !is("method", str_of(r, "method")) {
+                    continue;
+                }
+                // Hidden before it is compared, or a search could guess a secret bit by bit.
+                let r = mask.value(&json!({
+                    "id": r["id"], "name": r["name"], "method": r["method"], "url": r["url"],
+                    "collection": c["name"], "folder": f["name"],
+                }));
+                let text = ["name", "url", "collection", "folder"]
+                    .map(|k| str_of(&r, k).to_lowercase())
+                    .join("\n");
+                if words.iter().all(|w| text.contains(w)) {
+                    out.push(r);
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 async fn request(ws: &dyn Workspace, id: &str) -> Result<Value, Refused> {
@@ -537,7 +693,7 @@ pub async fn read(
     a: &Args,
     mask: &Masker,
 ) -> Result<(Value, Event), String> {
-    let (v, label, detail, method) = read_raw(ws, name, a).await.map_err(|r| r.message)?;
+    let (v, label, detail, method) = read_raw(ws, name, a, mask).await.map_err(|r| r.message)?;
     let event = Event::Read {
         label: mask.text(&label),
         detail: mask.text(&detail),
@@ -550,24 +706,30 @@ async fn read_raw(
     ws: &dyn Workspace,
     name: &str,
     a: &Args,
+    mask: &Masker,
 ) -> Result<(Value, String, String, String), Refused> {
     let none = String::new;
     Ok(match name {
         "list_collections" => {
             let all = collections(ws).await?;
             let n = count(all.len(), "collection");
-            (json!(all), "Collections".into(), n, none())
+            (all_collections(all, a), "Collections".into(), n, none())
+        }
+        "find_requests" => {
+            let all = found(ws, a, mask).await?;
+            let n = count(all.len(), "request");
+            (page(all, a, FOUND), "Requests".into(), n, none())
         }
         "list_folders" => {
             let c = collection(ws, need(a, "collection")?).await?;
-            let folders: Vec<Value> = c["folders"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|f| json!({"name": f["name"], "requests": f["requests"].as_array().map_or(0, Vec::len)}))
-                .collect();
+            let folders = counted_folders(&c);
             let n = count(folders.len(), "folder");
-            (json!(folders), str_of(&c, "name").into(), n, none())
+            (
+                page(folders, a, usize::MAX),
+                str_of(&c, "name").into(),
+                n,
+                none(),
+            )
         }
         "get_request" => {
             let mut d = request(ws, need(a, "id")?).await?;
