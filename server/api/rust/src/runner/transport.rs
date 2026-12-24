@@ -96,7 +96,12 @@ pub fn build_client(o: NetOpts) -> Result<reqwest::Client, BoxErr> {
     let mut b = reqwest::Client::builder()
         .default_headers(close)
         .danger_accept_invalid_certs(!o.verify)
-        .connect_timeout(CONNECT_TIMEOUT)
+        // With the timeline, its layer limits the connect and then the handshake, as Go does.
+        .connect_timeout(if o.conn.is_some() {
+            CONNECT_TIMEOUT * 3
+        } else {
+            CONNECT_TIMEOUT
+        })
         .pool_max_idle_per_host(0)
         .gzip(!o.no_gzip)
         .redirect(if o.no_redirect {
@@ -140,6 +145,7 @@ pub fn build_client(o: NetOpts) -> Result<reqwest::Client, BoxErr> {
         b = b.connector_layer(TimingLayer {
             marks,
             lookup: o.lookup.clone(),
+            limit: CONNECT_TIMEOUT,
         });
     }
     b = b.dns_resolver(Arc::new(BlockingResolver {

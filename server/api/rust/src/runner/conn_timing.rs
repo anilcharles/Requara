@@ -16,7 +16,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::{
@@ -69,6 +69,45 @@ pub fn mark_first_byte(t: &ConnTimer) {
 pub struct TimingLayer {
     pub marks: ConnTimer,
     pub lookup: Option<LookupTimer>,
+    /// How long the TCP connection may take, and then the TLS handshake.
+    pub limit: Duration,
+}
+
+/// Go's error for a server that takes the connection and doesn't finish the handshake
+/// (its Transport's TLSHandshakeTimeout). It isn't the send's own timeout.
+#[derive(Debug)]
+struct HandshakeTimeout;
+
+impl std::fmt::Display for HandshakeTimeout {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("net/http: TLS handshake timeout")
+    }
+}
+
+impl std::error::Error for HandshakeTimeout {}
+
+/// Waits for a connection within Go's two limits: one until TLS starts, one for the handshake.
+async fn within<T>(
+    fut: impl Future<Output = Result<T, BoxErr>>,
+    began: Instant,
+    marks: &ConnTimer,
+    limit: Duration,
+) -> Result<T, BoxErr> {
+    tokio::pin!(fut);
+    loop {
+        let handshake = lock(marks).handshake;
+        let at = handshake.unwrap_or(began) + limit;
+        if let Ok(out) = tokio::time::timeout_at(at.into(), &mut fut).await {
+            return out;
+        }
+        // TLS may have started while this waited: then the handshake has its own limit.
+        if lock(marks).handshake == handshake {
+            return Err(match handshake {
+                Some(_) => HandshakeTimeout.into(),
+                None => std::io::Error::from(std::io::ErrorKind::TimedOut).into(),
+            });
+        }
+    }
 }
 
 impl<S> Layer<S> for TimingLayer {
@@ -105,6 +144,7 @@ where
         let began = Instant::now();
         let marks = self.layer.marks.clone();
         let lookup = self.layer.lookup.clone();
+        let limit = self.layer.limit;
         {
             let mut m = lock(&marks);
             m.handshake = None;
@@ -112,7 +152,7 @@ where
         }
         let fut = self.inner.call(req);
         Box::pin(async move {
-            let out = fut.await;
+            let out = within(fut, began, &marks, limit).await;
             let end = Instant::now();
             let dns_end = lookup
                 .and_then(|l| *l.lock().unwrap_or_else(|e| e.into_inner()))
@@ -353,4 +393,45 @@ pub fn tls_config(
         marks,
     }));
     Some(cfg)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Go gives the TCP connection 10 seconds and then the TLS handshake 10 of its own; only
+    /// the first is reported as the send's timeout.
+    #[tokio::test]
+    async fn the_connect_and_the_handshake_each_have_a_limit() {
+        let ms = Duration::from_millis;
+        for (tls_after, want, phase) in [
+            (None, "timed out", false),
+            (Some(ms(150)), "net/http: TLS handshake timeout", true),
+        ] {
+            let marks = ConnTimer::default();
+            let seen = marks.clone();
+            let layer = TimingLayer {
+                marks: marks.clone(),
+                lookup: None,
+                limit: ms(250),
+            };
+            let mut connect = layer.layer(tower::service_fn(move |_: ()| {
+                let seen = seen.clone();
+                async move {
+                    if let Some(d) = tls_after {
+                        tokio::time::sleep(d).await;
+                        lock(&seen).handshake = Some(Instant::now());
+                    }
+                    std::future::pending::<Result<(), BoxErr>>().await
+                }
+            }));
+            let start = Instant::now();
+            let err = connect.call(()).await.unwrap_err();
+            assert_eq!(err.to_string(), want);
+            assert!(start.elapsed() >= ms(250) + tls_after.unwrap_or_default());
+            let m = *lock(&marks);
+            assert!(m.conn_done.is_some() && m.wrote.is_none());
+            assert_eq!(m.tls_done.is_some(), phase);
+        }
+    }
 }
