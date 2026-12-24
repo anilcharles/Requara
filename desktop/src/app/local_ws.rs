@@ -515,6 +515,21 @@ impl RequaraApp {
         }
     }
 
+    /// After a move to the organization: closes the tabs of the requests that left this
+    /// computer. One with unsaved edits stays open, so they aren't lost.
+    pub(super) fn close_moved_tabs(&mut self, cx: &mut Context<Self>) {
+        let gone: Vec<String> = self
+            .editors
+            .iter()
+            .filter(|e| e.origin == Origin::Local && self.ws.request(&e.id).is_none())
+            .filter(|e| !e.is_dirty(cx))
+            .map(|e| e.id.clone())
+            .collect();
+        for id in gone {
+            self.close_tab(&id, true, cx);
+        }
+    }
+
     pub(super) fn delete_local_thing(
         &mut self,
         cx: &mut Context<Self>,

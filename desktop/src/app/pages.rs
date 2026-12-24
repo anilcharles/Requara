@@ -403,6 +403,8 @@ impl RequaraApp {
                     |this, r| this.pages.apis = r.map_or_else(Load::Failed, Load::Ready),
                 );
             }
+            // Others change the list too, on the web or on another computer (#1069).
+            View::Requests => self.reload_collections(cx),
             View::Docs => self.load_docs(cx),
             View::Monitors => self.load_monitors(cx),
             View::History => self.load_history(cx),

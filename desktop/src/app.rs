@@ -1235,6 +1235,8 @@ pub struct RequaraApp {
     envs: Load<Environments>,
     active_env: Option<String>,
     collections: Load<Vec<Collection>>,
+    /// Counts the loads of the organization's list: only the last one's answer is shown.
+    collections_seq: u64,
     /// APIs, History, Environments and Mock servers.
     pages: pages::Pages,
     /// Design and Docs.
@@ -1392,6 +1394,7 @@ impl RequaraApp {
             envs: Load::Idle,
             active_env: None,
             collections: Load::Idle,
+            collections_seq: 0,
             pages,
             design,
             console,
@@ -2091,6 +2094,9 @@ impl RequaraApp {
                     cx,
                     move |c| c.save_request(&doc),
                     move |this, r| {
+                        // The name or method may have changed in the tree. The list is loaded
+                        // after the save, or it can still have the old one (#1069).
+                        this.transfer.reload |= r.is_ok();
                         let Some(e) = this.editors.iter_mut().find(|e| e.id == id) else {
                             return;
                         };
@@ -2101,8 +2107,6 @@ impl RequaraApp {
                         }
                     },
                 );
-                // The name or method may have changed in the tree.
-                self.reload_collections(cx);
             }
         }
         cx.notify();
@@ -2378,10 +2382,22 @@ impl RequaraApp {
             self.refresh_local();
             return;
         }
+        self.collections_seq += 1;
+        let seq = self.collections_seq;
         self.fetch(
             cx,
             |c| c.collections(),
-            |this, r| this.collections = r.map_or_else(Load::Failed, Load::Ready),
+            move |this, r| {
+                if this.collections_seq != seq {
+                    return; // a later load has the newer list
+                }
+                match r {
+                    Ok(cols) => this.collections = Load::Ready(cols),
+                    // A list that is shown stays when it can't be loaded again.
+                    Err(_) if this.collections.ready().is_some() => {}
+                    Err(e) => this.collections = Load::Failed(e),
+                }
+            },
         );
     }
 
@@ -3453,168 +3469,143 @@ impl RequaraApp {
         };
         let mut tree: Vec<AnyElement> = vec![];
 
-        // Requests on this computer: always there, no account needed.
-        let local_open = self.is_open("local", true, filtering);
-        // Signed out, these requests are in the collections below.
-        if !self.shot_ref && self.client.is_some() {
+        // Signed in, the collections on this computer come first, each with its own menu (#1069).
+        // Signed out, they are the list below.
+        let signed_in = self.client.is_some();
+        let on_this_computer = if signed_in && !self.shot_ref {
+            self.ws.api_collections()
+        } else {
+            vec![]
+        };
+        let listed = self.collections.ready().map_or(&[][..], Vec::as_slice);
+        for (ci, c) in on_this_computer
+            .iter()
+            .enumerate()
+            .chain(listed.iter().enumerate())
+        {
+            let folders: Vec<_> = c
+                .folders
+                .iter()
+                .map(|f| {
+                    (
+                        f,
+                        f.requests
+                            .iter()
+                            .filter(|r| matches(&r.name, &r.method))
+                            .collect::<Vec<_>>(),
+                    )
+                })
+                .filter(|(_, rs)| !filtering || !rs.is_empty())
+                .collect();
+            if filtering && folders.is_empty() && !c.name.to_lowercase().contains(&filter) {
+                continue;
+            }
+            let local = c.kind == workspace::LOCAL_KIND;
+            let origin = if local { Origin::Local } else { Origin::Team };
+            let ck = format!("c{}", c.id);
+            let c_open = self.is_open(&ck, ci == 0 || self.shot_ref, filtering);
             tree.push(
-                folder_row("c-local".into(), 0.)
-                    .child(chevron(local_open))
+                folder_row(SharedString::from(ck.clone()), 0.)
+                    .group(SharedString::from(format!("cg-{}", c.id)))
+                    .child(chevron(c_open))
                     .child(icon(IconName::Folder, 15., p.accent))
-                    .child(div().flex_1().truncate().child("My requests"))
+                    .child(div().flex_1().truncate().child(c.name.clone()))
                     .child(
                         div()
                             .text_size(fs_xs())
                             .text_color(p.mute)
                             .font_family(MONO)
-                            .child("local"),
+                            .child(if local && signed_in {
+                                "local".to_string()
+                            } else {
+                                c.version.clone()
+                            }),
                     )
-                    .on_click(Self::toggle("local".into(), local_open, cx))
+                    .child(self.collection_menu(c, &p, cx))
+                    .on_click(Self::toggle(ck.clone(), c_open, cx))
                     .into_any_element(),
             );
-            if local_open {
-                for r in self.ws.requests().filter(|r| matches(&r.name, &r.method)) {
-                    let id = r.id.clone();
-                    let active = selected.as_deref() == Some(r.id.as_str());
+            if !c_open {
+                continue;
+            }
+            // A collection's only, unnamed folder adds nothing: its requests sit under the collection.
+            let flat = folders.len() == 1 && folders[0].0.name.is_empty();
+            for (fi, (f, requests)) in folders.iter().enumerate() {
+                let fk = format!("{ck}/{}", f.name);
+                let f_open = flat || self.is_open(&fk, ci == 0 && fi == 0, filtering);
+                let folder_name = if f.name.is_empty() {
+                    "Requests".to_string()
+                } else {
+                    f.name.clone()
+                };
+                if !flat {
                     tree.push(
-                        tree_row(SharedString::from(format!("r-{}", r.id)), 0., active)
-                            .child(method_badge(
-                                self.tree_method(Origin::Local, &r.id, &r.method),
-                                40.,
-                            ))
-                            .child(div().flex_1().truncate().child(r.name.clone()))
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                this.open_local(&id, window, cx)
-                            }))
+                        folder_row(SharedString::from(fk.clone()), 1.)
+                            .group(SharedString::from(format!("fg-{}", f.id)))
+                            .child(chevron(f_open))
+                            .child(icon(IconName::Folder, 15., p.accent))
+                            .child(div().flex_1().truncate().child(folder_name.clone()))
+                            .when(!f_open && !local, |d| {
+                                d.child(
+                                    div()
+                                        .text_size(px(11.5))
+                                        .text_color(p.mute)
+                                        .child(f.requests.len().to_string()),
+                                )
+                            })
+                            .when(local && !f.id.is_empty(), |d| {
+                                d.child(self.local_folder_menu(&c.id, &f.id, &p, cx))
+                            })
+                            .on_click(Self::toggle(fk, f_open, cx))
                             .into_any_element(),
+                    );
+                }
+                if !f_open {
+                    continue;
+                }
+                for r in requests {
+                    let (id, api, folder) = (r.id.clone(), c.name.clone(), folder_name.clone());
+                    let (api_id, op_key) = (c.id.clone(), r.operation_key.clone());
+                    // In Design and Docs the tree picks an endpoint; elsewhere a request.
+                    let active = if in_design {
+                        !r.operation_key.is_empty()
+                            && self.design.api_id.as_deref() == Some(c.id.as_str())
+                            && self.design.op_key.as_deref() == Some(r.operation_key.as_str())
+                    } else {
+                        selected.as_deref() == Some(r.id.as_str())
+                    };
+                    tree.push(
+                        tree_row(
+                            SharedString::from(format!("r-{}", r.id)),
+                            if flat { 0. } else { 1. },
+                            active,
+                        )
+                        .group(SharedString::from(format!("rg-{}", r.id)))
+                        .child(method_badge(
+                            self.tree_method(origin, &r.id, &r.method),
+                            40.,
+                        ))
+                        .child(div().flex_1().truncate().child(r.name.clone()))
+                        .when(local, |d| d.child(self.local_request_menu(&r.id, &p, cx)))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if local {
+                                this.open_local(&id, window, cx)
+                            } else if matches!(this.view, View::Design | View::Docs)
+                                && !op_key.is_empty()
+                            {
+                                this.open_design(api_id.clone(), Some(op_key.clone()), cx)
+                            } else {
+                                this.view = View::Requests;
+                                this.open_team(id.clone(), api.clone(), folder.clone(), cx)
+                            }
+                        }))
+                        .into_any_element(),
                     );
                 }
             }
         }
-        // The organization's collections.
         match &self.collections {
-            Load::Ready(cols) => {
-                for (ci, c) in cols.iter().enumerate() {
-                    let folders: Vec<_> = c
-                        .folders
-                        .iter()
-                        .map(|f| {
-                            (
-                                f,
-                                f.requests
-                                    .iter()
-                                    .filter(|r| matches(&r.name, &r.method))
-                                    .collect::<Vec<_>>(),
-                            )
-                        })
-                        .filter(|(_, rs)| !filtering || !rs.is_empty())
-                        .collect();
-                    if filtering && folders.is_empty() && !c.name.to_lowercase().contains(&filter) {
-                        continue;
-                    }
-                    let local = c.kind == workspace::LOCAL_KIND;
-                    let origin = if local { Origin::Local } else { Origin::Team };
-                    let ck = format!("c{}", c.id);
-                    let c_open = self.is_open(&ck, ci == 0 || self.shot_ref, filtering);
-                    tree.push(
-                        folder_row(SharedString::from(ck.clone()), 0.)
-                            .group(SharedString::from(format!("cg-{}", c.id)))
-                            .child(chevron(c_open))
-                            .child(icon(IconName::Folder, 15., p.accent))
-                            .child(div().flex_1().truncate().child(c.name.clone()))
-                            .child(
-                                div()
-                                    .text_size(fs_xs())
-                                    .text_color(p.mute)
-                                    .font_family(MONO)
-                                    .child(c.version.clone()),
-                            )
-                            .child(self.collection_menu(c, &p, cx))
-                            .on_click(Self::toggle(ck.clone(), c_open, cx))
-                            .into_any_element(),
-                    );
-                    if !c_open {
-                        continue;
-                    }
-                    // A collection's only, unnamed folder adds nothing: its requests sit under the collection.
-                    let flat = folders.len() == 1 && folders[0].0.name.is_empty();
-                    for (fi, (f, requests)) in folders.iter().enumerate() {
-                        let fk = format!("{ck}/{}", f.name);
-                        let f_open = flat || self.is_open(&fk, ci == 0 && fi == 0, filtering);
-                        let folder_name = if f.name.is_empty() {
-                            "Requests".to_string()
-                        } else {
-                            f.name.clone()
-                        };
-                        if !flat {
-                            tree.push(
-                                folder_row(SharedString::from(fk.clone()), 1.)
-                                    .group(SharedString::from(format!("fg-{}", f.id)))
-                                    .child(chevron(f_open))
-                                    .child(icon(IconName::Folder, 15., p.accent))
-                                    .child(div().flex_1().truncate().child(folder_name.clone()))
-                                    .when(!f_open && !local, |d| {
-                                        d.child(
-                                            div()
-                                                .text_size(px(11.5))
-                                                .text_color(p.mute)
-                                                .child(f.requests.len().to_string()),
-                                        )
-                                    })
-                                    .when(local && !f.id.is_empty(), |d| {
-                                        d.child(self.local_folder_menu(&c.id, &f.id, &p, cx))
-                                    })
-                                    .on_click(Self::toggle(fk, f_open, cx))
-                                    .into_any_element(),
-                            );
-                        }
-                        if !f_open {
-                            continue;
-                        }
-                        for r in requests {
-                            let (id, api, folder) =
-                                (r.id.clone(), c.name.clone(), folder_name.clone());
-                            let (api_id, op_key) = (c.id.clone(), r.operation_key.clone());
-                            // In Design and Docs the tree picks an endpoint; elsewhere a request.
-                            let active = if in_design {
-                                !r.operation_key.is_empty()
-                                    && self.design.api_id.as_deref() == Some(c.id.as_str())
-                                    && self.design.op_key.as_deref()
-                                        == Some(r.operation_key.as_str())
-                            } else {
-                                selected.as_deref() == Some(r.id.as_str())
-                            };
-                            tree.push(
-                                tree_row(
-                                    SharedString::from(format!("r-{}", r.id)),
-                                    if flat { 0. } else { 1. },
-                                    active,
-                                )
-                                .group(SharedString::from(format!("rg-{}", r.id)))
-                                .child(method_badge(
-                                    self.tree_method(origin, &r.id, &r.method),
-                                    40.,
-                                ))
-                                .child(div().flex_1().truncate().child(r.name.clone()))
-                                .when(local, |d| d.child(self.local_request_menu(&r.id, &p, cx)))
-                                .on_click(cx.listener(move |this, _, window, cx| {
-                                    if local {
-                                        this.open_local(&id, window, cx)
-                                    } else if matches!(this.view, View::Design | View::Docs)
-                                        && !op_key.is_empty()
-                                    {
-                                        this.open_design(api_id.clone(), Some(op_key.clone()), cx)
-                                    } else {
-                                        this.view = View::Requests;
-                                        this.open_team(id.clone(), api.clone(), folder.clone(), cx)
-                                    }
-                                }))
-                                .into_any_element(),
-                            );
-                        }
-                    }
-                }
-            }
+            Load::Ready(_) | Load::Idle => {}
             Load::Loading => tree.push(note("Loading…", p.mute).into_any_element()),
             // As the web sidebar (Layouts.tsx, #976): too narrow for the kit alert, so the title
             // in the error colour, the server's reason in dim under it, and a small ghost Try
@@ -3649,7 +3640,6 @@ impl RequaraApp {
                     )
                     .into_any_element(),
             ),
-            Load::Idle => {}
         }
         let new_open = self.menu == Some(Menu::NewItem) && self.dialog.is_none();
         // Measured against the reference: label ink at y 208, first tree row at 238.
@@ -9088,6 +9078,196 @@ mod tests {
                 "focus goes back to the button"
             );
         });
+    }
+
+    /// An organization whose list of collections changes: an import adds to it, a saved request
+    /// takes its new name there, and `rename` stands in for a change made on the web.
+    fn changing_server() -> (TestServer, std::sync::Arc<std::sync::Mutex<String>>) {
+        let name = std::sync::Arc::new(std::sync::Mutex::new("List users".to_string()));
+        let (shown, moved) = (name.clone(), std::cell::Cell::new(false));
+        let server = TestServer::start(move |seen| {
+            match (seen.method.as_str(), seen.target.as_str()) {
+                ("GET", "/api/me") => Reply::json(
+                    200,
+                    r#"{"name":"Alex","email":"alex@example.test","workspaceId":"w01"}"#,
+                ),
+                ("GET", "/api/environments") => Reply::json(200, r#"{"items":[],"activeId":""}"#),
+                ("GET", "/api/instance") => Reply::json(200, "{}"),
+                ("GET", "/api/collections") => {
+                    let mut list = vec![serde_json::json!({
+                        "id": "c1", "name": "Users API", "kind": "collection",
+                        "folders": [{"id": "f1", "name": "Users", "requests": [
+                            {"id": "r1", "name": *shown.lock().unwrap(), "method": "GET"}]}],
+                    })];
+                    if moved.get() {
+                        list.push(serde_json::json!({"id": "moved", "name": "My requests",
+                            "kind": "collection", "folders": []}));
+                    }
+                    Reply::json(200, &serde_json::to_string(&list).unwrap())
+                }
+                ("GET", "/api/requests/r1") => Reply::json(200, TEAM_REQUEST),
+                ("PUT", "/api/requests/r1") => {
+                    // The list is asked for while the save runs, if it doesn't wait for it.
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    *shown.lock().unwrap() = seen.json()["name"].as_str().unwrap().to_string();
+                    Reply::json(200, &seen.body)
+                }
+                ("POST", "/api/collections/import") => {
+                    moved.set(true);
+                    Reply::json(201, r#"{"id":"moved","name":"My requests","requests":1}"#)
+                }
+                ("GET", _) => Reply::json(200, "[]"),
+                _ => Reply::json(404, r#"{"error":"not found"}"#),
+            }
+        });
+        (server, name)
+    }
+
+    /// The names of the organization's collections, and of the first one's requests.
+    fn team_tree(
+        app: &Entity<RequaraApp>,
+        cx: &mut VisualTestContext,
+    ) -> (Vec<String>, Vec<String>) {
+        app.update(cx, |app, _| {
+            let cols = app.collections.ready().expect("the list is loaded");
+            let requests = cols[0].folders.iter().flat_map(|f| &f.requests);
+            (
+                cols.iter().map(|c| c.name.clone()).collect(),
+                requests.map(|r| r.name.clone()).collect(),
+            )
+        })
+    }
+
+    /// Clicks the middle of what a debug selector names.
+    fn click_on(selector: &'static str, cx: &mut VisualTestContext) {
+        let at = cx.debug_bounds(selector).expect(selector).center();
+        cx.simulate_mouse_move(at, None, gpui::Modifiers::default());
+        frame(cx);
+        cx.simulate_click(at, gpui::Modifiers::default());
+        frame(cx);
+    }
+
+    /// Issue #1069: signed in, a collection on this computer has its menu, and one moved from
+    /// it is in the organization's list at once and no longer on this computer.
+    #[gpui::test]
+    fn signed_in_a_local_collection_moves_to_the_organization_from_its_menu(
+        cx: &mut TestAppContext,
+    ) {
+        let (server, _) = changing_server();
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
+        app.update(&mut cx, |app, _| {
+            app.org_name = Some("Acme".into());
+            assert_eq!(app.ws.collections.len(), 1);
+            assert_eq!(app.editors.len(), 1, "the local request is open");
+        });
+        frame(&mut cx);
+        click_on("local-collection-menu", &mut cx);
+        click_on("move-org-item", &mut cx);
+        app.update(&mut cx, |app, _| {
+            let m = app.move_org.as_ref().expect("the dialog opens");
+            assert_eq!((m.name.as_str(), m.org.as_str()), ("My requests", "Acme"));
+        });
+        app.update(&mut cx, |app, cx| app.start_move_org(cx));
+        frame(&mut cx);
+        frame(&mut cx);
+        assert_eq!(team_tree(&app, &mut cx).0, ["Users API", "My requests"]);
+        app.update(&mut cx, |app, _| {
+            assert!(app.move_org.is_none(), "the dialog closes");
+            assert_eq!(app.ws.requests().count(), 0);
+            assert!(app.editors.is_empty(), "its tab goes with it");
+            assert_eq!(
+                app.extras.toast.as_deref(),
+                Some("Moved My requests to Acme")
+            );
+        });
+    }
+
+    /// Issue #1069: a tab with unsaved edits stays open when its request moves.
+    #[gpui::test]
+    fn a_move_keeps_a_tab_with_unsaved_edits(cx: &mut TestAppContext) {
+        let (server, _) = changing_server();
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
+        let url = app.update(&mut cx, |app, _| app.editors[0].url.clone());
+        set(&url, "https://api.fieldline.example/v9", &mut cx);
+        app.update(&mut cx, |app, cx| {
+            let id = app.ws.collections[0].id.clone();
+            app.open_move_org(&id, cx);
+            app.start_move_org(cx);
+        });
+        frame(&mut cx);
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.move_org.is_none());
+            assert_eq!(app.editors.len(), 1);
+        });
+        assert_eq!(draft(&app, &mut cx).url, "https://api.fieldline.example/v9");
+    }
+
+    /// Issue #1069: the list is loaded after the save has finished, so it has the new name.
+    #[gpui::test]
+    fn the_sidebar_shows_the_new_name_after_a_save(cx: &mut TestAppContext) {
+        let (server, _) = changing_server();
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
+        app.update(&mut cx, |app, cx| {
+            app.open_team("r1".into(), "Users API".into(), "Users".into(), cx)
+        });
+        frame(&mut cx);
+        frame(&mut cx);
+        server.drain();
+        let name = app.update(&mut cx, |app, _| app.editors[1].name.clone());
+        set(&name, "List people", &mut cx);
+        app.update(&mut cx, |app, cx| app.save_active(cx));
+        frame(&mut cx);
+        frame(&mut cx);
+        assert_eq!(team_tree(&app, &mut cx).1, ["List people"]);
+        let order: Vec<_> = server
+            .drain()
+            .into_iter()
+            .filter(|s| s.method == "PUT" || s.target == "/api/collections")
+            .map(|s| s.method)
+            .collect();
+        assert_eq!(order, ["PUT", "GET"]);
+    }
+
+    /// Issue #1069: opening Collections shows what changed on the web; when the list can't be
+    /// loaded again, the one that is shown stays.
+    #[gpui::test]
+    fn opening_collections_loads_the_list_again(cx: &mut TestAppContext) {
+        let (server, name) = changing_server();
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
+        app.update(&mut cx, |app, cx| app.open_view(View::Environments, cx));
+        frame(&mut cx);
+        *name.lock().unwrap() = "Renamed on the web".into();
+        app.update(&mut cx, |app, cx| app.open_view(View::Requests, cx));
+        frame(&mut cx);
+        assert_eq!(team_tree(&app, &mut cx).1, ["Renamed on the web"]);
+
+        app.update(&mut cx, |app, cx| {
+            app.client = Some(Client::new("http://127.0.0.1:9", Some("tok".into())).unwrap());
+            app.open_view(View::Requests, cx);
+        });
+        frame(&mut cx);
+        assert_eq!(team_tree(&app, &mut cx).1, ["Renamed on the web"]);
+    }
+
+    /// Issue #1069: signed in, a cURL command imported into a collection of this computer
+    /// stays on it.
+    #[gpui::test]
+    fn signed_in_import_curl_here_keeps_to_the_local_collection(cx: &mut TestAppContext) {
+        let (server, _) = changing_server();
+        let (app, mut cx) = open_signed_in(&server, WINDOW_SIZES[0], cx);
+        server.drain();
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                let id = app.ws.collections[0].id.clone();
+                app.import_curl_into(id, "curl https://a.test/x", window, cx)
+            })
+        });
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert_eq!(app.ws.requests().count(), 2);
+        });
+        assert!(server.drain().iter().all(|s| s.method == "GET"));
     }
 
     /// Escape closes the move dialog from its own focus, except while the move

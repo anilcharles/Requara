@@ -214,6 +214,11 @@ impl RequaraApp {
                     }
                     if removed.is_ok() {
                         this.move_org = None;
+                        this.close_moved_tabs(cx);
+                        // The organization's list has it now: load it and show it open.
+                        this.tree_open.insert(format!("c{server_id}"), true);
+                        this.reload_collections(cx);
+                        this.toast(format!("Moved {} to {org}", state.name), cx);
                         cx.notify();
                     } else {
                         // The local copy could not be removed: the organization's copy goes.
