@@ -1485,10 +1485,35 @@ pub enum Block {
     Text(Vec<Span>),
 }
 
+/// The first-install steps at the top of a release's notes
+/// (`packaging/open-steps.md`): these markers and what is between them.
+const OPEN_STEPS: (&str, &str) = (
+    "<!-- desktop-open-steps -->",
+    "<!-- /desktop-open-steps -->",
+);
+
+/// `md` without the first-install steps and without HTML comments: the
+/// person updating has the app open already, and a comment is not for them.
+fn without_hidden(md: &str) -> String {
+    let mut md = md.to_string();
+    // A block without its end marker is kept: better too much than the
+    // changes cut off.
+    for (from, to) in [OPEN_STEPS, ("<!--", "-->")] {
+        while let Some(start) = md.find(from) {
+            let Some(end) = md[start + from.len()..].find(to) else {
+                break;
+            };
+            md.replace_range(start..start + from.len() + end + to.len(), "");
+        }
+    }
+    md
+}
+
 /// Release notes as headings, bullets and paragraphs. The leading
 /// `## [0.2.0](…) (date)` line is dropped: the dialog shows the version and
-/// date itself.
+/// date itself. So are the first-install steps and HTML comments.
 pub fn parse_notes(md: &str) -> Vec<Block> {
+    let md = without_hidden(md);
     let mut out: Vec<Block> = vec![];
     // Whether the next plain line continues the block before it.
     let mut open = false;
@@ -2020,6 +2045,21 @@ mod tests {
             panic!("{:?}", b[4])
         };
         assert_eq!(text(last), "2 * 3 and [not a link] and ");
+    }
+
+    #[test]
+    fn notes_leave_out_the_first_install_steps_and_comments() {
+        // What release.yml puts on a release: the template, then the changes.
+        let steps = include_str!("../../packaging/open-steps.md");
+        let md =
+            format!("{steps}\n## [1.2.3](u) (2026-01-01)\n\n### Features <!-- x -->\n\n* one\n");
+        assert_eq!(parse_notes(&md), parse_notes("### Features\n\n* one"));
+        assert_eq!(parse_notes(&md).len(), 2);
+        // A marker left open cuts nothing off.
+        assert_eq!(
+            parse_notes("<!-- desktop-open-steps -->\n* kept"),
+            parse_notes("* kept")
+        );
     }
 
     #[test]
