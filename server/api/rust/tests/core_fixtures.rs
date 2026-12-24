@@ -1,6 +1,6 @@
-//! The Rust core must match the Go outputs in fixtures/core/expected (#803). Each
-//! file is a list of cases: {name, input, expected}. The fixtures are written by
-//! server/api/internal/core/export_fixtures_test.go.
+//! The Rust core must match the Go server's outputs in fixtures/core/expected (#803). Each
+//! file is a list of cases: {name, input, expected}. The Go server
+//! (removed in #790) wrote them, so change one by hand only when the behaviour should change.
 
 use requara_server::core;
 use requara_server::core::{curl, postman};

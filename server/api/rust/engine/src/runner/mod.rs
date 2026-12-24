@@ -4,7 +4,7 @@
 //! pipeline (pipeline.rs), auth, bodies and event streams; and, with the net
 //! feature, the server's network client and guard.
 //! Each helper is checked against the outputs the Go code gives, in
-//! fixtures/runner/helpers.json (written by server/api/internal/runner/export_fixtures_test.go).
+//! fixtures/runner/helpers.json.
 
 pub mod auth;
 #[cfg(feature = "net")]

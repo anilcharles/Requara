@@ -1,4 +1,4 @@
-//! The work main starts on a timer (cmd/requara/main.go every, internal/api/audit.go Prune).
+//! The work main starts on a timer.
 
 use std::future::Future;
 use std::time::Duration;

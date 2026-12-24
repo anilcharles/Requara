@@ -1,5 +1,5 @@
 //! Secret masking for sends made from this computer, with the server's rules
-//! (`redactor` and `responseMasker` in server/api/internal/runner/runner.go),
+//! (`redactor` and `responseMasker` in server/api/rust/engine/src/runner),
 //! so a local send hides what a send through the server hides.
 //!
 //! What goes out, and what scripts see, keep the real values: only what is

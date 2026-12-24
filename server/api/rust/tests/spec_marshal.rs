@@ -1,5 +1,5 @@
 //! A document as it is stored (spec.ToJSON) and downloaded as YAML must be Go's bytes (#783). The
-//! fixtures are written by server/api/internal/spec/marshal_export_test.go (-update-marshal).
+//! Go server (removed in #790) wrote the fixtures.
 
 use requara_server::{
     core::yaml,

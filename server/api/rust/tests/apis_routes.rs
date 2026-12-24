@@ -1,7 +1,7 @@
 //! The API catalog and collection import and export (src/routes/{apis,import_export}.rs) against a
 //! real Postgres: Go's apis_test.go, TestCreateAPIDatabaseErrorIs500 (requests_test.go) and a run
 //! through create, edit, publish, discard, docs and download as the web app does it. Lint and
-//! change detection run in the Go sidecar, built here from cmd/spec-tools. Needs
+//! change detection run in the Go sidecar, built here from server/spec-tools. Needs
 //! REQUARA_TEST_DATABASE_URL.
 
 mod support;
@@ -31,13 +31,13 @@ fn spec_tools() -> &'static str {
     static BIN: OnceLock<String> = OnceLock::new();
     BIN.get_or_init(|| {
         let out = format!("{}/spec-tools", env!("CARGO_TARGET_TMPDIR"));
-        let api = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec-tools");
         let ok = std::process::Command::new("go")
-            .args(["build", "-o", &out, "./cmd/spec-tools"])
-            .current_dir(api)
+            .args(["build", "-o", &out, "."])
+            .current_dir(dir)
             .status()
-            .expect("go build cmd/spec-tools (Go is needed for these tests)");
-        assert!(ok.success(), "go build cmd/spec-tools failed");
+            .expect("go build spec-tools (Go is needed for these tests)");
+        assert!(ok.success(), "go build spec-tools failed");
         out
     })
 }

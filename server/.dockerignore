@@ -1,10 +1,9 @@
-# Only what the image needs: web/ and api/ sources.
+# Only what the image needs: the sources of web/, api/ and spec-tools/.
 deploy
 **/node_modules*
 **/dist
 **/*.tsbuildinfo
 **/*.log
-api/requara
 api/rust/target
 Dockerfile
 .dockerignore

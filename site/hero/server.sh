@@ -44,7 +44,7 @@ export REQUARA_ALLOW_PRIVATE_NETWORK=true REQUARA_BACKUP_METHOD=off
 node site/hero/ask-provider.mjs > "$ST/ask.log" 2>&1 &
 echo $! > "$ST/ask.pid"
 # The Rust server, as in the image, and the Go helper it runs for OpenAPI.
-(cd server/api && go build -o "$ST/spec-tools" ./cmd/spec-tools)
+(cd server/spec-tools && go build -o "$ST/spec-tools" .)
 export REQUARA_SPEC_TOOLS="$ST/spec-tools"
 cargo build --locked --manifest-path server/api/rust/Cargo.toml --bin requara-server
 BIN="${CARGO_TARGET_DIR:-$ROOT/server/api/rust/target}/debug/requara-server"

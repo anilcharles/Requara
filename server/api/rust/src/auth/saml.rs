@@ -1,5 +1,5 @@
 //! SAML 2.0 sign-in (internal/auth/saml.go). The SAML steps (the AuthnRequest, checking the
-//! signed response, the service provider metadata) run in the Go sidecar cmd/spec-tools
+//! signed response, the service provider metadata) run in the Go sidecar server/spec-tools
 //! (saml-authn, saml-finish, saml-metadata, saml-idp-metadata), which uses the same library as
 //! the Go server, so the two servers accept and refuse the same responses. This file builds the
 //! sidecar's input from the provider settings and reads its answers.

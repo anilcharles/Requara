@@ -4,7 +4,7 @@
 //!
 //! server/web/public/core/worker.js loads it and is its host: page.rs has what the two say to
 //! each other, ops.rs the operations, net.rs how a request goes out. Lint and change detection
-//! are a WebAssembly module of their own (server/api/cmd/spec-wasm), as they are a helper of
+//! are a WebAssembly module of their own (server/spec-tools/wasm), as they are a helper of
 //! their own on the server.
 
 mod net;

@@ -157,7 +157,7 @@ mod tests {
         assert!(!cases.is_empty());
         for c in cases {
             let module = if text(c, "in").is_empty() {
-                include_bytes!("../../../../internal/sandbox/qjs.wasm").to_vec()
+                include_bytes!("qjs.wasm").to_vec()
             } else {
                 unhex(text(c, "in"))
             };

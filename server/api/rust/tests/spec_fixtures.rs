@@ -1,5 +1,5 @@
 //! The Rust port must match the Go outputs in fixtures/spec/expected byte for byte
-//! (#802). The fixtures are written by server/api/internal/spec/export_fixtures_test.go.
+//! (#802). The Go server (removed in #790) wrote them.
 
 use requara_server::spec::{self, Field, Operation, Param, ResponseInfo};
 use serde::Serialize;

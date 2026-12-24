@@ -1,4 +1,4 @@
-//! The HTTP routes (parity/routes.json lists them all). Every other path is a 404,
+//! The HTTP routes (routes.json lists them all). Every other path is a 404,
 //! or the web UI when REQUARA_STATIC_DIR is set (static_files.rs).
 
 use std::path::PathBuf;
@@ -96,26 +96,21 @@ async fn healthz() -> Response {
     ([(header::CONTENT_TYPE, TEXT)], "ok").into_response()
 }
 
-/// A route pattern of the Go router: its segments and the methods registered on it.
+/// A route pattern: its segments and the methods registered on it.
 struct Pattern {
     segs: Vec<String>,
     methods: Vec<String>,
 }
 
-/// The route patterns of the Go router (parity/routes.json) and the ones only this server has
-/// (parity/rust_only.json), split into segments,
-/// with the methods each pattern has (sorted).
+/// The route patterns (routes.json), split into segments, with the methods each has (sorted).
 static ROUTE_PATTERNS: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
     #[derive(serde::Deserialize)]
     struct Route {
         method: String,
         path: String,
     }
-    let list = |text: &str| -> Vec<Route> {
-        serde_json::from_str(text).expect("the parity route lists are lists of routes")
-    };
-    let mut routes = list(include_str!("../parity/routes.json"));
-    routes.extend(list(include_str!("../parity/rust_only.json")));
+    let routes: Vec<Route> = serde_json::from_str(include_str!("../routes.json"))
+        .expect("routes.json is a list of routes");
     let mut by_path: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
         Default::default();
     for r in routes {
@@ -130,7 +125,7 @@ static ROUTE_PATTERNS: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
         .collect()
 });
 
-/// Whether a path is one the Go router has a route for, whatever the method.
+/// Whether a path is one the server has a route for, whatever the method.
 fn is_route_path(path: &str) -> bool {
     matching_pattern(path).is_some()
 }

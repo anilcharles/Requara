@@ -2,8 +2,8 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import { devServerSettings } from "./src/devServer.ts";
 
-// The dev UI runs on :5173 and the Go backend on :8080. Proxying keeps the session cookie on
-// the app's own origin and makes /auth/callback (Keycloak's redirect) reach Go.
+// The dev UI runs on :5173 and the server on :8080. Proxying keeps the session cookie on
+// the app's own origin and makes /auth/callback (Keycloak's redirect) reach it.
 // A second copy (a git worktree, say) picks its own with REQUARA_WEB_PORT and REQUARA_API_URL
 // (src/devServer.ts; the README's "A second copy on other ports" has the whole recipe).
 export default defineConfig(({ mode }) => {

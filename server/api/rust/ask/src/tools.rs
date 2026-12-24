@@ -1,4 +1,4 @@
-//! The actions the chat has: the MCP server's, with the same names (server/api/cmd/requara-cli
+//! The actions the chat has: the MCP server's, with the same names (server/api/rust/cli
 //! mcp). Reads run at once. Everything else becomes a [Plan]: a preview for the person, the calls
 //! that do it, and a stamp of what it was made from. [apply] makes the plan again and runs it only
 //! when the stamp is still the same, so nothing is applied that the preview didn't show.

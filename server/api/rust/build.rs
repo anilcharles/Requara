@@ -1,9 +1,8 @@
-// Embeds the goose migrations of the Go server (internal/db/migrations), so
-// the Rust server runs the same SQL files and never its own copy.
+// Embeds the goose migrations (migrations/), so the binary carries its SQL.
 use std::{env, fs, path::PathBuf};
 
 fn main() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../internal/db/migrations");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("migrations");
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut names: Vec<String> = fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("read {}: {e}", dir.display()))

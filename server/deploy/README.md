@@ -202,8 +202,8 @@ Database migrations run when the API starts.
 ### Upgrading to 1.0.0: the server is now the Rust one
 
 From 1.0.0 the image runs the server rewritten in Rust. You upgrade as always: the address, `.env`
-and Helm settings, sign-in, database, stored secrets and files stay as they are. The Go server is
-published once more, as `1.0.0-go`, so you can go back (next section).
+and Helm settings, sign-in, database, stored secrets and files stay as they are. The Go server was
+published once more, as `1.0.0-go`, so you can go back from 1.0.0 (next section).
 
 **Before you upgrade, take a database dump.** The automatic backup below runs only when the
 database has to be migrated, and coming from 0.3.0 nothing has to be. In the install folder:
@@ -219,8 +219,8 @@ kubectl -n requara exec requara-postgres-0 -- pg_dump -U requara -Fc requara > b
 ```
 
 With Helm, don't upgrade from 0.3.0 with `--reuse-values`: that keeps the old chart's default
-`image.server: go`, so the Go server goes on running. Use `--reset-then-reuse-values` (Helm 3.14 or
-later) or your values file, and take `image.server: go` out of that file if it is there.
+`image.server: go`, so 1.0.0 goes on running the Go server and later charts refuse to install. Use
+`--reset-then-reuse-values` (Helm 3.14 or later) or your values file, and take `image.server: go` out of that file if it is there.
 
 What is different:
 
@@ -237,7 +237,7 @@ What is different:
 
 ### Going back to the Go server
 
-If something doesn't work on 1.0.0, run the Go server on the same data. Both servers use the same
+If something doesn't work on 1.0.0, run the Go server on the same data. Both 1.0.0 servers use the same
 database schema, so nothing is migrated and you keep what was added since the upgrade. Take a dump
 first, as above.
 
@@ -262,7 +262,7 @@ helm upgrade requara oci://ghcr.io/anilcharles/charts/requara --version 1.0.0 \
 
 To return to the Rust server, set `REQUARA_VERSION=1.0.0`, or `image.server=rust`, the same way.
 Please [open an issue](https://github.com/anilcharles/requara/issues) saying what went wrong: the Go
-image is there for this one release, and later releases have only the Rust server.
+image is there for that one release, and later releases have only the Rust server.
 
 ### Upgrading from a bundle with the project name `requara`
 

@@ -1,6 +1,6 @@
 //! The Rust Swagger 2.0 to OpenAPI 3 conversion must give the same document as
-//! kin-openapi's openapi2conv in Go, byte for byte (#831). The fixtures are written by
-//! server/api/internal/spec/swagger_convert_export_test.go (-update).
+//! kin-openapi's openapi2conv in Go, byte for byte (#831). The Go server
+//! (removed in #790) wrote the fixtures.
 
 use requara_server::spec::{self, gojson};
 use std::path::PathBuf;

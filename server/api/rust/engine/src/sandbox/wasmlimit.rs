@@ -1,8 +1,8 @@
 //! The memory cap put on qjs.wasm (sandbox/wasmlimit.go). QuickJS's own limit
 //! does not hold under WASI, so the WebAssembly memory's maximum is set here.
 
-/// qjs.wasm, as the Go server embeds it.
-pub const QJS_WASM: &[u8] = include_bytes!("../../../../internal/sandbox/qjs.wasm");
+/// QuickJS as WebAssembly (github.com/fastschema/qjs).
+pub const QJS_WASM: &[u8] = include_bytes!("qjs.wasm");
 
 /// The stack cap passed to New_QJS (512 KB, as sandbox.go's stackLimit).
 pub const STACK_LIMIT: i32 = 512 << 10;

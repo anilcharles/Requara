@@ -113,7 +113,7 @@ function queryEscape(s: string): string {
 }
 
 // The bytes of a typed query the server percent-encodes before sending: the
-// same list as needsEncoding in server/api/internal/runner/runner.go (spaces,
+// same list as needsEncoding in server/api/rust/engine/src/runner (spaces,
 // control characters, anything outside ASCII, and " < > ').
 const needsEncoding = (c: number) => c <= 0x20 || c >= 0x7f || c === 0x22 || c === 0x3c || c === 0x3e || c === 0x27;
 

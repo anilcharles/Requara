@@ -1,4 +1,4 @@
-//! The Rust caller of the Go sidecar (cmd/spec-tools, #819) must give the same JSON as
+//! The Rust caller of the Go sidecar (server/spec-tools, #819) must give the same JSON as
 //! the sidecar's own golden files, byte for byte.
 
 use requara_server::spec::sidecar;
@@ -6,12 +6,12 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-fn api_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+fn spec_tools_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec-tools")
 }
 
 fn testdata() -> PathBuf {
-    api_dir().join("cmd/spec-tools/testdata")
+    spec_tools_dir().join("testdata")
 }
 
 /// Builds the sidecar from its source into a temporary directory.
@@ -20,11 +20,11 @@ fn build_sidecar(dir: &Path) -> PathBuf {
     let status = Command::new("go")
         .args(["build", "-o"])
         .arg(&bin)
-        .arg("./cmd/spec-tools")
-        .current_dir(api_dir())
+        .arg(".")
+        .current_dir(spec_tools_dir())
         .status()
         .expect("go build");
-    assert!(status.success(), "building cmd/spec-tools failed");
+    assert!(status.success(), "building spec-tools failed");
     bin
 }
 

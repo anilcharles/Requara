@@ -38,28 +38,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- toYaml $out -}}
 {{- end -}}
 
-{{/* The server program: image.server, rust (default) or go. */}}
-{{- define "requara.server" -}}
-{{- $s := .Values.image.server | default "rust" -}}
-{{- if not (has $s (list "go" "rust")) -}}
-{{- fail (printf "image.server must be rust or go, not %q" $s) -}}
-{{- end -}}
-{{- $s -}}
-{{- end -}}
-
-{{/* The image tag: image.tag, or the chart's appVersion (the release), with
-     "-go" for the Go server. With the published image, go and a tag that is the
-     Rust server's (1.0.0 and later, without -go) contradict each other. */}}
+{{/* The image tag: image.tag, or the chart's appVersion (the release). image.server chose the
+     Go server up to chart 1.0.0; a kept "go" must not become the Rust server without a word. */}}
 {{- define "requara.imageTag" -}}
-{{- $tag := .Values.image.tag | default "" | toString -}}
-{{- if ne (include "requara.server" .) "go" -}}
-{{- $tag | default .Chart.AppVersion -}}
-{{- else if not $tag -}}
-{{- printf "%s-go" .Chart.AppVersion -}}
-{{- else -}}
-{{- if and (eq .Values.image.repository "ghcr.io/anilcharles/requara") (not (hasSuffix "-go" $tag)) (not (hasPrefix "0." $tag)) -}}
-{{- fail (printf "image.server=go, but image.tag %q is the Rust server: leave image.tag empty or set it to %s-go" $tag $tag) -}}
+{{- if eq (.Values.image.server | default "") "go" -}}
+{{- fail "image.server=go: the Go server's last release is 1.0.0. Take image.server out of your values (with --reuse-values, use --reset-then-reuse-values instead), or stay on chart 1.0.0" -}}
 {{- end -}}
-{{- $tag -}}
-{{- end -}}
+{{- .Values.image.tag | default .Chart.AppVersion -}}
 {{- end -}}

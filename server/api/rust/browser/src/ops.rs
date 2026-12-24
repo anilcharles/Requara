@@ -5,8 +5,8 @@ use base64::engine::general_purpose::STANDARD;
 use requara_engine::core::{self, OperationEdit, files, model::Collection, postman, yaml};
 use requara_engine::runner::{auth, pipeline, spec as request};
 use requara_engine::spec::{self, Spec, marshal};
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::net::{Agent, LocalMock, Net};
@@ -24,6 +24,7 @@ pub async fn run(op: &str, input: &[u8]) -> Result<String, Failure> {
         "operation" => operation(read(input)?),
         "updateOperation" => update_operation(read(input)?),
         "publish" => publish(read(input)?),
+        "changes" => changes(read(input)?),
         "docs" => docs(read(input)?),
         "yaml" => to_yaml(read(input)?),
         "mock" => mock(read(input)?).await,
@@ -201,6 +202,44 @@ fn update_operation(x: Update) -> Outcome {
 struct Publish {
     doc: Option<Value>,
     version: String,
+}
+
+/// What worker.js found with oasdiff (server/spec-tools/wasm), and the versions compared.
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct ChangesIn {
+    /// None when nothing is published yet.
+    changes: Option<Vec<Change>>,
+    published_version: String,
+    draft_version: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Change {
+    kind: String,
+    text: String,
+    operation: String,
+    breaking: bool,
+}
+
+fn changes(x: ChangesIn) -> Outcome {
+    let Some(changes) = x.changes else {
+        return Ok(json!({
+            "from": "", "suggestedVersion": x.draft_version, "changes": [], "breaking": false,
+        }));
+    };
+    let flags: Vec<core::ChangeFlag> = changes
+        .iter()
+        .map(|c| core::ChangeFlag {
+            kind: c.kind.clone(),
+            breaking: c.breaking,
+        })
+        .collect();
+    Ok(json!({
+        "suggestedVersion": core::bump(&x.published_version, &flags),
+        "from": x.published_version, "changes": changes,
+        "breaking": flags.iter().any(|c| c.breaking),
+    }))
 }
 
 fn publish(x: Publish) -> Outcome {

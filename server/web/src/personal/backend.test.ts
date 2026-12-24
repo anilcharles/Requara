@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// The engine (Go compiled to WebAssembly, in a Web Worker) is replaced: these
+// The engine (WebAssembly, in a Web Worker) is replaced: these
 // tests cover what the browser side stores and what it hands to the engine.
 const { core, CoreError } = vi.hoisted(() => ({
   core: vi.fn(),

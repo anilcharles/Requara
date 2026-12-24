@@ -56,8 +56,7 @@ server/
   api/rust/   The server, in Rust (HTTP API, sign-in, request runner, mocks, jobs, and the web UI),
               requara-cli (api/rust/cli), requara-agent (api/rust/agent) and the browser engine
               (api/rust/browser)
-  api/        The Go code: the server before 1.0.0 (kept one release as the fallback),
-              and the OpenAPI and SAML helper
+  spec-tools/ The Go helper the server runs for OpenAPI lint, change detection and SAML
   web/        React + TypeScript web UI, built into the server image and served by the server
   deploy/     What customers run: docker-compose.yml, .env.example, OpenBao setup (bring your own OIDC provider)
   version.txt Server version (managed by release-please)
@@ -68,7 +67,7 @@ dev/          Local development only: docker-compose for Postgres, Keycloak (loc
 .github/      CI, PR-title check, releases
 ```
 
-From 1.0.0 the server image runs the Rust server: see [`server/api/rust/README.md`](server/api/rust/README.md). The Go server is published once more, as `1.0.0-go`; [how to go back to it](server/deploy/README.md#going-back-to-the-go-server).
+How the server is built: [`server/api/rust/README.md`](server/api/rust/README.md). Up to 1.0.0 there was a Go server too; [how to go back to it from 1.0.0](server/deploy/README.md#going-back-to-the-go-server).
 
 The interface is set in Plus Jakarta Sans, and code (URLs, bodies, JSON) in JetBrains Mono, on the web and in the desktop app.
 
@@ -76,22 +75,17 @@ The interface is set in Plus Jakarta Sans, and code (URLs, bodies, JSON) in JetB
 
 ```sh
 ./dev/scripts/dev-up.sh                        # Postgres, Keycloak, OpenBao, S3, Mailpit
-(cd server/api && set -a && . ../../dev/dev.env && set +a && go run ./cmd/requara)  # API on :8080, sign-in through ACME ("company") and email
+./dev/scripts/server.sh                        # API on :8080, sign-in through ACME ("company") and email
 (cd server/web && npm install && npm run dev)  # web UI on http://localhost:5173
 (cd desktop && cargo run)                      # desktop app; works locally, or sign in via http://localhost:5173
 ```
 
-That starts the Go server, the quicker one to rebuild. The one a release ships is the Rust server; it reads the same settings, so start it in place of the Go one with:
-
-```sh
-(cd server/api && go build -o .dev/spec-tools ./cmd/spec-tools && set -a && . ../../dev/dev.env && set +a && \
-  REQUARA_SPEC_TOOLS=$PWD/.dev/spec-tools cargo run --manifest-path rust/Cargo.toml)
-```
+`server.sh` builds the Go helper into `.dev/spec-tools` and runs the server with `cargo run` and the settings of `dev/dev.env`; a setting already in the environment wins. It needs Rust and Go.
 
 The first `npm run dev` also builds the browser engine (`npm run core`, Rust and a little Go to WebAssembly) that My workspace sends through; it is skipped once `server/web/public/core/` has it. Rebuild it with `npm run core` after changing the engine.
 
 Sign in as `alex.chen` / `requara-dev`.
-Always start the API with `REQUARA_ADMIN_EMAILS=alex@acme.dev`: at start the server makes the admin list match it, so a server started without it against the shared dev database removes every admin. Stop everything with `./dev/scripts/dev-down.sh`.
+`dev/dev.env` sets `REQUARA_ADMIN_EMAILS=alex@acme.dev`: at start the server makes the admin list match it, so a server started without it against the shared dev database removes every admin. Stop everything with `./dev/scripts/dev-down.sh`.
 
 For recordings there is a second dev realm, "Fieldline Logistics"
 (`dev/infra/keycloak/fieldline-realm.json`), with one person: `dana.okafor@fieldline.example`
@@ -100,7 +94,7 @@ to one that already has data. To offer it next to ACME on the sign-in screen, st
 server with `dev/fieldline.env`:
 
 ```sh
-(cd server/api && set -a && . ../../dev/fieldline.env && set +a && go run ./cmd/requara)
+./dev/scripts/server.sh dev/fieldline.env
 ```
 
 Dana signs in through "Continue with Fieldline Logistics" and lands in the seeded Fieldline
@@ -122,8 +116,8 @@ range and any free API port, and tell each side about the other:
 
 ```sh
 # the server: its own port, and where its UI is (sign-in comes back there)
-(cd server/api && REQUARA_ADMIN_EMAILS=alex@acme.dev REQUARA_ADDR=:8090 REQUARA_PUBLIC_URL=http://localhost:8090 \
-  REQUARA_FRONTEND_URL=http://localhost:5174 go run ./cmd/requara)
+REQUARA_ADDR=:8090 REQUARA_PUBLIC_URL=http://localhost:8090 REQUARA_FRONTEND_URL=http://localhost:5174 \
+  ./dev/scripts/server.sh
 # the web UI: its own port, and where its server is
 (cd server/web && REQUARA_WEB_PORT=5174 REQUARA_API_URL=http://localhost:8090 npm run dev)
 # the signed-in browser tests (server/web/e2e/README.md), against that UI
@@ -194,19 +188,6 @@ The same server can sit behind a web UI, for the signed-in browser tests (`npm r
 Sign-in comes back to the UI's address: `ui` makes it the server's `REQUARA_FRONTEND_URL` and the redirect its own Keycloak allows, so the port doesn't have to be one of 5173 to 5179. The script prints the commands with its real ports (`REQUARA_E2E_SERVER_PORT` and the others move them). `ui` without an address, or with something that isn't `http://host:port` or `built`, stops and says what it needs. The three Python scripts pass against `ui built`, not against `ui <address>`: they need the server's own address as its frontend URL. `./dev/scripts/e2e-server-test.sh` checks how the script reads its arguments, without starting anything.
 
 The checkout can be anywhere (nothing is mounted into a container). When a start or a script fails, or the server stops on its own, the last line printed says what failed, and the logs are kept in `.dev/e2e-<port>-failed/` until the next start on that port.
-
-### Upgrade from the Go server to the Rust one, and back
-
-`dev/scripts/e2e_server_switch.py` rehearses the switch of a self-hosted install (#788). It starts the Compose bundle as a throwaway stack, fills it with data on the Go image, starts the Rust image on the same volumes, compares every answer, writes some more, and goes back to Go. On both servers it also checks what runs without a request: the prune at start, queued mail, a monitor that is due, the request log and a clean stop.
-
-```sh
-(cd server && docker build -t requara:dev --build-context branding=../branding .)                          # Rust
-(cd server && docker build -t requara-go:dev --target requara-go --build-context branding=../branding .)   # Go
-python3 dev/scripts/e2e_server_switch.py --to requara:dev                          # from the released 0.3.0
-python3 dev/scripts/e2e_server_switch.py --from requara-go:dev --to requara:dev    # the fallback image
-```
-
-It uses ports 18780 and 18781 (`--port` moves them) and its own Compose project, `requara-switch-18780`, which it removes at the end. No other install is touched.
 
 ### Desktop sign-in, end to end
 

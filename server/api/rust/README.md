@@ -1,36 +1,29 @@
 # The Requara server, in Rust
 
-The server that the image runs from 1.0.0 (#788): the rewrite of the Go server in `server/api`
-(#668). It answers every route of the Go server. The Go server stays in the repository, and is
-published once more as `1.0.0-go`, until #790 removes it. Until then a change to a route or to the
-request runner goes into both, and the parity harness compares them.
+The server that the image runs. Up to 1.0.0 it was a Go program (#668); this one was written to
+answer as that one did, so comments name the Go behaviour a piece keeps ("as Go does"), and
+`fixtures/` holds what the Go server gave for the same input. The Go code is in the history, up to
+the tag `server-v1.0.0`.
 
-## How it matches the Go server
+What stays Go is `server/spec-tools`: OpenAPI lint (vacuum), change detection (oasdiff) and SAML
+have no Rust counterpart. The server runs it as a child process (`REQUARA_SPEC_TOOLS`).
 
-- **Location**: this crate, `server/api/rust/`, with its own `Cargo.toml`, inside the Go module `server/api`.
-- **Migrations**: the Rust server runs the same SQL files as the Go server
-  (`server/api/internal/db/migrations`, embedded by `build.rs`), records them in the goose
-  version table (`goose_db_version`) the same way, and reads the version the Go server wrote.
+## How it works
+
+- **Migrations**: the SQL files in `migrations/`, embedded by `build.rs` and recorded in the goose version
+  table (`goose_db_version`), as the Go server did.
   The runner follows goose v3.30.2: its SQL parser (annotations matched without regard to case,
   unknown ones refused, `StatementBegin`/`StatementEnd`, `NO TRANSACTION`), its version table,
   and its refusal to go on when an older migration is missing. `-- +goose ENVSUB ON` is refused
   (no migration uses it). Existing installs upgrade with no extra step. No new migration without an approved schema change.
-- **Backup before migrating**: as `internal/db/backup.go`. An older schema is backed up first;
+- **Backup before migrating**: an older schema is backed up first;
   a failed backup stops start-up before any migration. Methods: `file` (pg_dump, with the same
   file names and pruning), `database` (CREATE DATABASE … TEMPLATE), `s3` (pg_dump streamed to
   a bucket in 16 MB parts, `src/backup_s3.rs`), `sftp` (pg_dump streamed to an SSH host whose
   key is in `known_hosts`, `src/backup_sftp.rs`), `off`.
-- **Route list**: generated from the Go router. `go run ./cmd/requara-routes` (in `server/api`)
-  walks the real chi router and writes `rust/parity/routes.json`. CI runs it with `-check`.
-- **Parity harness**: `dev/scripts/route_diff.py` sends each claimed route to both servers and
-  compares status, headers that matter, Set-Cookie names and body (IDs and timestamps normalised).
-  Unclaimed routes are reported as `missing`.
-- **Strangler proxy (dev only)**: `dev/scripts/strangler_proxy.py` matches each request to its
-  pattern in `parity/routes.json` the way chi does (fixed segment before `{param}` before `*`) and
-  sends it to Rust when `parity/claims.json` lists that method and pattern; everything else goes
-  to Go. Claims are route patterns, e.g. `{"method": "GET", "path": "/api/requests/{id}"}`.
-  A GET or HEAD that no API route matches is the web UI: it goes to Rust when
-  `parity/static_paths.json` has `"claimed": true`.
+- **Routes**: `routes.json` is the record of every route the server answers. The router reads it to
+  tell an API path from a page of the web UI, and `tests/routes.rs` asks the server for each. A new
+  route goes into it by hand.
 - **Web UI**: with `REQUARA_STATIC_DIR` set, every path no route answers is the built web app
   (`server/web/dist`), with the same status, content types, cache headers, redirects, 304s and
   single byte ranges (206, 416) as the Go server. Paths on the route list are never the app shell.
@@ -40,7 +33,7 @@ request runner goes into both, and the parity harness compares them.
   Go one it replaced, the 21 MCP tools included.
 - **requara-agent**: `agent/`, which sends My workspace's requests from the person's computer. It
   uses the engine's network client, so a request goes out as the server sends it.
-- **Browser engine**: `browser/`, except the OpenAPI lint and change list, which need the same Go libraries as spec-tools (`cmd/spec-wasm`).
+- **Browser engine**: `browser/`, except the OpenAPI lint and change list, which need the same Go libraries as spec-tools (`server/spec-tools/wasm`).
 
 ## Layout
 
@@ -50,39 +43,32 @@ request runner goes into both, and the parity harness compares them.
 | `serve/` | The accept loop with Go's limits on slow clients, for the server and requara-agent |
 | `cli/`, `agent/` | requara-cli and requara-agent |
 | `src/config.rs` | Settings from the environment (the Go names and defaults) |
-| `src/config_providers.rs` | Sign-in providers and their settings (internal/config/providers.go, product.go) |
-| `src/auth/` | Claims, GitHub and OpenID Connect sign-in as libraries (internal/auth) |
-| `src/bao.rs` | OpenBao: AppRole login, KV v2 read, credential lookup as in `baocreds.go` |
+| `src/config_providers.rs` | Sign-in providers and their settings |
+| `src/auth/` | Claims, GitHub and OpenID Connect sign-in as libraries |
+| `src/bao.rs` | OpenBao: AppRole login, KV v2 read, credential lookup |
 | `src/migrate.rs` | goose-compatible migration runner |
 | `src/backup.rs` | Backup before an older schema is migrated |
 | `src/db.rs` | Start-up: backup, pool, migrations |
 | `engine/src/spec/` | OpenAPI parsing, operations, request fields, examples and code samples (#802). Lint and change detection call the Go sidecar (`sidecar.rs`, env `REQUARA_SPEC_TOOLS`) |
-| `fixtures/spec/` | Inputs and Go outputs the spec port is checked against (written by `internal/spec/export_fixtures_test.go`) |
+| `fixtures/spec/` | Inputs and Go outputs the spec port is checked against |
 | `src/app.rs` | Router: `/healthz`, the route groups, the Go-style 404, and the web UI fallback |
 | `src/static_files.rs` | The web UI from `REQUARA_STATIC_DIR`, answered as the Go server answers it |
-| `build.rs` | Embeds `../internal/db/migrations/*.sql` |
-| `parity/routes.json` | Generated route list (do not edit by hand) |
-| `parity/claims.json` | Routes the Rust server answers (all of them) |
-| `parity/static_paths.json` | Web UI paths both servers are compared on; `claimed` tells the proxy Rust serves the UI |
+| `build.rs` | Embeds `migrations/*.sql` |
+| `routes.json` | Every route the server answers |
 | `examples/start_db.rs` | Runs the start-up against one database, without OpenBao (for checking a copy) |
 | `src/http/probe.rs` | Test-only routes (GET /api/me, POST /api/environments, PATCH /api/collections/{id}) that run the shared identify, workspace and audit plumbing; not mounted by the server (#921) |
-| `examples/probe_server.rs` | The Rust server plus those routes; `dev/scripts/e2e_rust_auth.py` runs it behind the strangler proxy to check Go sessions, API keys and audit rows |
-| `tests/` | Route claims; database start-up against a real Postgres; `probe_auth.rs` checks sessions, keys and audit rows with Go's hashes and texts |
+| `tests/` | The routes; database start-up against a real Postgres; `probe_auth.rs` checks sessions, keys and audit rows with Go's hashes and texts |
 
 ## Build, test, run
 
-From `server/api`:
+The tests for lint, change detection and SAML build `server/spec-tools`, so they need Go. From here:
 
 ```sh
-go run ./cmd/requara-routes          # regenerate rust/parity/routes.json after a route change
-go run ./cmd/requara-routes -check   # what CI runs
-
-cd rust
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test -p requara-cli            # the CLI and its MCP tools, against the recording
 cargo test --workspace               # database tests skip without REQUARA_TEST_DATABASE_URL
-REQUARA_TEST_DATABASE_REQUIRED=1 cargo test   # ... and fail instead of skipping, as Go's
+REQUARA_TEST_DATABASE_REQUIRED=1 cargo test   # ... and fail instead of skipping
 
 # a throwaway Postgres just for the tests, removed afterwards
 docker run -d --rm --name requara-rs-testpg -e POSTGRES_PASSWORD=t -p 127.0.0.1:55432:5432 postgres:17
@@ -90,39 +76,11 @@ REQUARA_TEST_DATABASE_URL=postgres://postgres:t@127.0.0.1:55432/postgres cargo t
 docker stop requara-rs-testpg
 ```
 
-`dev/scripts/e2e_runner_parity.py` sends about 235 saved requests through both servers and
-compares what arrived and what each answered. Run it after a change to a request runner (from the
-repository root):
-
-```sh
-REQUARA_E2E_RUST=both ./dev/scripts/e2e-server.sh
-python3 dev/scripts/e2e_runner_parity.py http://localhost:18080 http://127.0.0.1:18090
-```
-
 The database tests make their own throwaway databases on that server (`requara_rs_*`) and drop
 them. They never touch the database in the URL. The URL's role needs CREATEDB.
 
-Run the server (from `server/api`, the same working directory as the Go server, so the dev
-OpenBao credentials in `.dev/` are found):
-
-```sh
-cargo run --manifest-path rust/Cargo.toml              # listens on REQUARA_ADDR (:8080 by default)
-```
-
-Parity against a running Go server and Rust server:
-
-```sh
-python3 dev/scripts/route_diff.py --go http://localhost:8080 --rust http://localhost:8090 --static-dir server/web/dist
-python3 dev/scripts/strangler_proxy.py --listen 127.0.0.1:8088 --go http://127.0.0.1:8080 --rust http://127.0.0.1:8090
-python3 dev/scripts/strangler_test.py   # unit checks for both scripts
-```
-
-The end-to-end scripts through the proxy, so claimed routes are answered by Rust and the rest by
-Go (`dev/scripts/e2e-server.sh` starts both servers and the proxy on throwaway data):
-
-```sh
-REQUARA_E2E_RUST=proxy ./dev/scripts/e2e-server.sh run
-```
+Run the server with the dev services: `./dev/scripts/server.sh` (see "Develop" in the root README).
+The end-to-end scripts against a throwaway server: `./dev/scripts/e2e-server.sh run`.
 
 Checking a copy of a real database (never run against the database you care about first):
 
@@ -132,7 +90,7 @@ cargo run --example start_db -- <url of the copy> database   # the backup goes t
 
 ## Settings
 
-The Rust server reads the same environment variables as the Go server, with the same defaults:
+The server reads these environment variables:
 `REQUARA_ENV`, `REQUARA_ADDR`, `REQUARA_FRONTEND_URL`, `REQUARA_PUBLIC_URL`, `REQUARA_ORG_NAME`,
 `REQUARA_STATIC_DIR`, `REQUARA_ALLOW_PRIVATE_NETWORK`, `REQUARA_ALLOWED_DOMAINS` (or
 `REQUARA_SSO_DOMAINS`), `REQUARA_DEV_DEMO_INVITES`, `REQUARA_AUDIT_RETENTION_DAYS`,
@@ -207,8 +165,6 @@ handlers do the same (`smap`, `deep_sorted`).
 
 ## Ask Requara (#791)
 
-The chat has no Go counterpart, so its routes are in `parity/rust_only.json`, not in `routes.json`.
-
 | Where | What it does |
 |---|---|
 | `ask/` | The `requara-ask` crate, which the desktop app uses too: the providers (Anthropic through its SDK, OpenAI-compatible services), the conversation, the actions with their previews, and the masking of secrets. It sees a workspace only through its `Workspace` trait |
@@ -223,5 +179,5 @@ The chat has no Go counterpart, so its routes are in `parity/rust_only.json`, no
 - Provider keys are in OpenBao only (`secret/requara/<env>/ask/<provider>`, one version kept).
 - An applied change is audited with `details.client` `chat` (`http/mcp.rs`, `as_chat`).
 
-One route group per module. Each group adds its own module and one line in the router and in
-`parity/claims.json`, so the groups do not touch each other's files.
+One route group per module. Each group adds its own module, one line in the router and its routes in
+`routes.json`.

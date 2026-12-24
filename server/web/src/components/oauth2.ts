@@ -2,7 +2,7 @@
 // makes the state and the code verifier and keeps them; the server (or, in
 // My workspace, the engine) fills in variables and talks to the provider.
 // The provider redirects the popup to /oauth2/callback.html, which hands the
-// code back here. See server/api/internal/api/oauth2.go.
+// code back here. See server/api/rust/src/routes/oauth2.rs.
 import { api, type Auth } from "../api";
 
 export type TokenSet = { accessToken: string; refreshToken?: string; tokenType?: string; scope?: string; idToken?: string; expiresAt?: number };

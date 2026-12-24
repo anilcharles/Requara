@@ -20,4 +20,4 @@ echo "OpenBao    http://localhost:8200  (root token: root, or sign in with OIDC;
 echo "S3         http://localhost:9000  (SeaweedFS; requara / requara-dev-s3)"
 echo "Mailpit    http://localhost:8025"
 echo
-echo "API        (cd server/api && set -a && . ../../dev/dev.env && set +a && go run ./cmd/requara)  # :8080, sign-in through \"company\" (Keycloak realm acme)"
+echo "API        ./dev/scripts/server.sh   # :8080, sign-in through \"company\" (Keycloak realm acme)"

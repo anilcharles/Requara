@@ -11,10 +11,6 @@ rust-version = "1.97"
 # Test-only routes (src/http/probe.rs); never in a shipped build.
 probe = []
 
-[[example]]
-name = "probe_server"
-required-features = ["probe"]
-
 [[test]]
 name = "probe_auth"
 required-features = ["probe"]

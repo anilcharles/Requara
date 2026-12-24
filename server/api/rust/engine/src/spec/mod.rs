@@ -1,4 +1,4 @@
-//! OpenAPI logic ported from server/api/internal/spec (#802): parsing (YAML or JSON,
+//! OpenAPI logic ported from the Go server (#802): parsing (YAML or JSON,
 //! OpenAPI 3.x and Swagger 2.0), operations, request-body fields, examples,
 //! responses, parameters and code samples.
 //!
