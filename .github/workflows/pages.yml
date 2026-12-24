@@ -8,6 +8,12 @@ on:
   pull_request:
     paths: ['site/**', '.github/workflows/pages.yml', '.github/scripts/build-pages.sh']
   workflow_dispatch:
+    inputs:
+      only_if_changed:
+        description: "Publish only if the website differs from the live one (release.yml sets this); off always publishes"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -22,6 +28,8 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    outputs:
+      publish: ${{ steps.site.outputs.publish }}
     steps:
       # Full history and tags: the site is built from its release tag's commit.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -31,16 +39,18 @@ jobs:
         with:
           node-version: 22
       - name: Build the stable site
+        id: site
         env:
+          ONLY_IF_CHANGED: ${{ inputs.only_if_changed }}
           GH_TOKEN: ${{ github.token }}
         run: .github/scripts/build-pages.sh "$RUNNER_TEMP/pages"
       # The built site is packed into the artifact (name github-pages, file
       # artifact.tar) that deploy-pages reads.
       - name: Pack the site for Pages
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.site.outputs.publish == 'true'
         run: tar --dereference -cf "$RUNNER_TEMP/artifact.tar" -C "$RUNNER_TEMP/pages" .
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && steps.site.outputs.publish == 'true'
         with:
           name: github-pages
           path: ${{ runner.temp }}/artifact.tar
@@ -51,7 +61,7 @@ jobs:
     name: Deploy to GitHub Pages
     needs: build
     # Only main deploys: a workflow_dispatch from another branch must never reach the live site.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.build.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
