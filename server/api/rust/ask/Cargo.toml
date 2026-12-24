@@ -2,6 +2,7 @@
 name = "requara-ask"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 rust-version = "1.97"
 description = "Ask Requara: the chat's providers, its actions on a workspace, and the masking of secrets"
 publish = false
