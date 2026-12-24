@@ -19,6 +19,7 @@ use crate::http::{errors::http_error, identify, workspace};
 pub mod account;
 pub mod admin;
 pub mod apis;
+pub mod ask;
 pub mod audit;
 pub mod call;
 pub mod collections;
@@ -209,6 +210,10 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
             addr: setting(smtp, "addr"),
             from: setting(smtp, "from"),
         },
+        ask: crate::services::Ask {
+            env: cfg.env.clone(),
+            ..Default::default()
+        },
     };
     let admin = admin::AdminInfo {
         audit_retention_days: cfg.audit_retention_days,
@@ -243,7 +248,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
 
 /// Adds the routes of every ported group.
 pub fn mount(router: Router, state: Arc<AppState>) -> Router {
-    // The routes themselves, for the MCP layer's read of what a change replaces.
+    // The routes themselves, for the MCP layer's read of what a change replaces and for the chat.
     let me: crate::http::mcpredact::Routes = Default::default();
     let routes = Router::new()
         .merge(version::routes())
@@ -274,6 +279,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         ))
         .merge(apis::routes())
         .merge(import_export::routes())
+        .merge(ask::routes(me.clone()))
         .with_state(state);
     let _ = me.set(routes.clone());
     router.merge(routes)

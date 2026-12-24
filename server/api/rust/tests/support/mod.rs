@@ -31,7 +31,7 @@ pub fn seal(plain: &str) -> String {
     format!("vault:v1:{}", STANDARD.encode(plain))
 }
 
-async fn serve(app: Router) -> String {
+pub async fn serve(app: Router) -> String {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -47,6 +47,11 @@ pub struct BaoState {
     tokens: Arc<Mutex<HashSet<String>>>,
     issued: Arc<std::sync::atomic::AtomicUsize>,
     keys: Arc<Mutex<HashSet<String>>>,
+    /// The KV v2 secrets by path: the newest data, and the metadata settings.
+    pub kv: Arc<Mutex<HashMap<String, Value>>>,
+    pub kv_meta: Arc<Mutex<HashMap<String, Value>>>,
+    /// The policy doesn't let the server write KV secrets.
+    pub refuse_kv: Arc<AtomicBool>,
 }
 
 impl BaoState {
@@ -129,9 +134,51 @@ async fn fake_bao(lost: LostKeys, refuse_encrypt: Arc<AtomicBool>, bao: BaoState
     };
     let app = Router::new()
         .route("/v1/auth/approle/login", post(login))
+        .route("/v1/secret/{part}/{*path}", any(fake_kv))
         .route("/v1/transit/{op}/{key}", post(transit))
         .with_state((lost, refuse_encrypt, bao));
     format!("http://{}", serve(app).await)
+}
+
+async fn fake_kv(
+    State((_, _, bao)): State<(LostKeys, Arc<AtomicBool>, BaoState)>,
+    method: Method,
+    Path((part, path)): Path<(String, String)>,
+    headers: axum::http::HeaderMap,
+    body: Bytes,
+) -> axum::response::Response {
+    let token = headers.get("x-vault-token").and_then(|v| v.to_str().ok());
+    if !token.is_some_and(|t| bao.tokens.lock().unwrap().contains(t))
+        || bao.refuse_kv.load(Ordering::SeqCst)
+    {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"errors": ["permission denied"]})),
+        )
+            .into_response();
+    }
+    let (mut kv, mut meta) = (bao.kv.lock().unwrap(), bao.kv_meta.lock().unwrap());
+    let given = || serde_json::from_slice::<Value>(&body).unwrap();
+    match (method.as_str(), part.as_str()) {
+        ("POST", "metadata") => {
+            meta.insert(path, given());
+            StatusCode::NO_CONTENT.into_response()
+        }
+        ("POST", "data") => {
+            kv.insert(path, given()["data"].clone());
+            Json(json!({"data": {"version": 1}})).into_response()
+        }
+        ("DELETE", "metadata") => {
+            kv.remove(&path);
+            meta.remove(&path);
+            StatusCode::NO_CONTENT.into_response()
+        }
+        ("GET", "data") => match kv.get(&path) {
+            Some(v) => Json(json!({"data": {"data": v, "metadata": {}}})).into_response(),
+            None => (StatusCode::NOT_FOUND, Json(json!({"errors": []}))).into_response(),
+        },
+        _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
+    }
 }
 
 /// The objects of the fake S3 by key, without the bucket.
@@ -238,6 +285,10 @@ pub async fn setup_with(name: &str, allow_private: bool) -> Option<Env> {
             s3: Some(Arc::new(s3)),
             runner: Runner {
                 allow_private_network: allow_private,
+                ..Default::default()
+            },
+            ask: requara_server::services::Ask {
+                env: "test".into(),
                 ..Default::default()
             },
             ..Default::default()

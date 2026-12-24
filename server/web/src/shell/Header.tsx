@@ -1,4 +1,6 @@
-import { Check, ChevronDown, MonitorDown, Moon, MoreHorizontal, Plus, Search, Share2, SlidersHorizontal, Sun } from "lucide-react";
+import { Check, ChevronDown, MessageCircleQuestionMark, MonitorDown, Moon, MoreHorizontal, Plus, Search, Share2, SlidersHorizontal, Sun } from "lucide-react";
+import { toggleAsk, useAskOpen } from "../ask/store";
+import { useAsk } from "../ask/useAsk";
 import { openInDesktop } from "./openInDesktop";
 import CookiesModal from "./Cookies";
 import { envDotColor, openSearch, toggleConsole } from "./topbar";
@@ -218,6 +220,8 @@ export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) 
   const [signingIn, setSigningIn] = useState(false);
   const [copying, setCopying] = useState(false);
   const [cookies, setCookies] = useState(false);
+  const ask = useAsk();
+  const askOpen = useAskOpen();
   const signedIn = isSignedIn();
   const personal = me.data?.workspaceId === PERSONAL_ID;
 
@@ -231,10 +235,14 @@ export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) 
         e.preventDefault();
         nav("/settings/preferences");
       }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "j" && ask.on) {
+        e.preventDefault();
+        toggleAsk();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [nav]);
+  }, [nav, ask.on]);
 
   const envList = (envs.data?.items ?? []).filter((e) => !e.isGlobal);
   const activeEnv = envList.find((e) => e.id === envs.data?.activeId);
@@ -266,6 +274,11 @@ export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) 
         />
       )}
       <Button variant="ghost" icon={isDark ? <Moon /> : <Sun />} aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"} onClick={() => setPrefs({ theme: isDark ? "light" : "dark" })} />
+      {ask.on && (
+        <Button variant="ghost" icon={<MessageCircleQuestionMark />} title="Ask Requara (⌘J)" aria-expanded={askOpen} className="rq-ask-open" onClick={toggleAsk}>
+          Ask
+        </Button>
+      )}
       {!personal ? (
         <Button variant="ghost" icon={<Share2 />} onClick={() => setShare(true)}>
           Share

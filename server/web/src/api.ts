@@ -7,7 +7,8 @@
 import { handle, loadPrefs, onMockCall, PERSONAL_ID, savePrefs as savePersonalPrefs, specFile } from "./personal/backend";
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** code is the server's name for the failure, on the calls that give one (Ask Requara). */
+  constructor(public status: number, message: string, public code = "") {
     super(message);
   }
 }
@@ -57,6 +58,21 @@ export function selectWorkspace(id: string) {
   localStorage.setItem(WORKSPACE_KEY, id);
 }
 
+/** The error for an answer that isn't OK. */
+async function refusal(res: Response): Promise<ApiError> {
+  // HTTP/2 has no status text, and a proxy's error page isn't JSON: the message is never empty.
+  let msg = res.statusText || `The server answered ${res.status}`;
+  let code = "";
+  try {
+    const b = await res.json();
+    msg = b.error || msg;
+    code = b.code || "";
+  } catch {
+    /* not JSON */
+  }
+  return new ApiError(res.status, msg, code);
+}
+
 /** Calls the organization's server, whatever workspace is active. */
 export async function serverApi<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
   const headers = new Headers(init.headers);
@@ -68,14 +84,7 @@ export async function serverApi<T = unknown>(path: string, init: RequestInit & {
   }
   const res = await fetch(path, { ...init, headers, body, credentials: "same-origin" });
   if (!res.ok) {
-    // HTTP/2 has no status text, and a proxy's error page isn't JSON: the message is never empty.
-    let msg = res.statusText || `The server answered ${res.status}`;
-    try {
-      msg = (await res.json()).error || msg;
-    } catch {
-      /* not JSON */
-    }
-    throw new ApiError(res.status, msg);
+    throw await refusal(res);
   }
   if (res.status === 204) return undefined as T;
   const type = res.headers.get("Content-Type") ?? "";
@@ -187,6 +196,31 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
       location.assign(`/signin?redirect=${encodeURIComponent(location.pathname + location.search)}`);
     }
     throw e;
+  }
+}
+
+/** Asks Ask Requara in the open team workspace and hands over each event of the answer as it arrives. */
+export async function askStream(question: unknown, onEvent: (e: AskEvent) => void, signal: AbortSignal) {
+  const { headers, ...init } = inTeam({ method: "POST", body: JSON.stringify(question), signal, credentials: "same-origin" });
+  const h = new Headers(headers);
+  h.set("X-Requested-With", "requara");
+  h.set("Content-Type", "application/json");
+  const res = await fetch("/api/ask", { ...init, headers: h });
+  if (!res.ok) throw await refusal(res);
+  const reader = res.body!.getReader();
+  const text = new TextDecoder();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    rest += done ? text.decode() : text.decode(value, { stream: true });
+    const events = rest.split("\n\n");
+    rest = events.pop()!;
+    for (const e of events) {
+      // Lines that start with ":" only keep the connection open.
+      const data = e.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5)).join("\n");
+      if (data) onEvent(JSON.parse(data) as AskEvent);
+    }
+    if (done) return;
   }
 }
 
@@ -507,5 +541,21 @@ export type AuditEvent = {
   details: Record<string, unknown>;
 };
 export type AdminToken = { id: string; name: string; prefix: string; last4: string; createdBy: string; expiresAt: string | null; lastUsedAt: string | null; revokedAt: string | null; createdAt: string };
+// Ask Requara (#791).
+export type AskModel = { id: string; name: string; efforts: string[]; tools?: boolean | null };
+/** What the panel offers; the ids are "provider/model". */
+export type AskInfo = { enabled: boolean; models?: AskModel[]; defaultModel?: string };
+export type AskRow = { label: string; method?: string; old?: string; new?: string };
+export type AskChange = { tool: string; args: unknown; stamp: string; title: string; method?: string; target: string; rows: AskRow[]; note: string; danger: boolean };
+export type AskApplied = { summary: string; requestId?: string; collectionId?: string; environmentId?: string; historyId?: string };
+export type AskEvent =
+  | { type: "text"; text: string }
+  | { type: "status"; text: string }
+  | { type: "read"; label: string; detail: string; method?: string }
+  | { type: "change"; change: AskChange }
+  | { type: "done"; limit: boolean }
+  | { type: "error"; code: string; message: string };
+export type AskProvider = { id: string; address: string; hasKey: boolean; keyAddedAt: string; keyAddedBy: string; models: AskModel[] };
+export type AskSettings = { enabled: boolean; defaultModel: string; providers: AskProvider[] };
 export type InstanceSettings = { banner: Banner; historyEnabled: boolean; allowWorkspaceCreation: boolean };
 export type DirectoryUser = { id: string; userName: string; email: string; name: string; active: boolean; externalId: string; updatedAt: string };

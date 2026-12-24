@@ -345,24 +345,11 @@ impl Client {
         self.token.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// One write. A 403 signs in again and sends the write once more, as the Go
-    /// client does: a token can stop working before the renewal replaces it.
+    /// One write.
     async fn write(&self, path: &str, body: &Value) -> Result<Value> {
-        let (status, text) = self.send_write(path, body).await?;
-        let (status, text) = if status == reqwest::StatusCode::FORBIDDEN {
-            match self.sign_in().await {
-                Ok(()) => {
-                    tracing::info!(path, "openbao token was refused; signed in again");
-                    self.send_write(path, body).await?
-                }
-                Err(e) => {
-                    tracing::warn!(path, error = %format!("{e:#}"), "openbao sign-in again failed");
-                    (status, text)
-                }
-            }
-        } else {
-            (status, text)
-        };
+        let (status, text) = self
+            .request(reqwest::Method::POST, path, Some(body))
+            .await?;
         if !status.is_success() {
             // The body can hold the plaintext of items that did decrypt, so only
             // the parsed errors are reported, never the raw text.
@@ -379,17 +366,98 @@ impl Client {
         serde_json::from_str(&text).context("openbao response")
     }
 
-    async fn send_write(&self, path: &str, body: &Value) -> Result<(reqwest::StatusCode, String)> {
-        let resp = self
+    /// One call. A 403 signs in again and sends the call once more, as the Go
+    /// client does: a token can stop working before the renewal replaces it.
+    async fn request(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<(reqwest::StatusCode, String)> {
+        let (status, text) = self.send(method.clone(), path, body).await?;
+        if status != reqwest::StatusCode::FORBIDDEN {
+            return Ok((status, text));
+        }
+        match self.sign_in().await {
+            Ok(()) => {
+                tracing::info!(path, "openbao token was refused; signed in again");
+                self.send(method, path, body).await
+            }
+            Err(e) => {
+                tracing::warn!(path, error = %format!("{e:#}"), "openbao sign-in again failed");
+                Ok((status, text))
+            }
+        }
+    }
+
+    async fn send(
+        &self,
+        method: reqwest::Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<(reqwest::StatusCode, String)> {
+        let mut req = self
             .http
-            .post(format!("{}/v1/{path}", self.addr))
-            .header("X-Vault-Token", self.current_token())
-            .json(body)
+            .request(method, format!("{}/v1/{path}", self.addr))
+            .header("X-Vault-Token", self.current_token());
+        if let Some(b) = body {
+            req = req.json(b);
+        }
+        let resp = req
             .send()
             .await
             .with_context(|| format!("openbao {path}"))?;
         let status = resp.status();
         Ok((status, resp.text().await.unwrap_or_default()))
+    }
+
+    /// Stores one value the server itself was given, at secret/<path> (KV v2). Only the newest
+    /// version is kept, so a value that is replaced is gone.
+    pub async fn put_value(&self, path: &str, value: &str) -> Result<()> {
+        self.write(
+            &format!("secret/metadata/{path}"),
+            &json!({ "max_versions": 1 }),
+        )
+        .await
+        .with_context(|| format!("write secret/{path}"))?;
+        self.write(
+            &format!("secret/data/{path}"),
+            &json!({ "data": { "value": value } }),
+        )
+        .await
+        .with_context(|| format!("write secret/{path}"))?;
+        Ok(())
+    }
+
+    /// What [put_value](Self::put_value) stored; None when there is nothing.
+    pub async fn value(&self, path: &str) -> Result<Option<String>> {
+        let (status, text) = self
+            .request(reqwest::Method::GET, &format!("secret/data/{path}"), None)
+            .await?;
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            bail!("read secret/{path}: HTTP {status}");
+        }
+        let v: Value = serde_json::from_str(&text)
+            .map_err(|_| anyhow!("read secret/{path}: the answer isn't JSON"))?;
+        Ok(v["data"]["data"]["value"].as_str().map(str::to_string))
+    }
+
+    /// Removes it, with every version.
+    pub async fn delete_value(&self, path: &str) -> Result<()> {
+        let (status, _) = self
+            .request(
+                reqwest::Method::DELETE,
+                &format!("secret/metadata/{path}"),
+                None,
+            )
+            .await?;
+        if !status.is_success() && status != reqwest::StatusCode::NOT_FOUND {
+            bail!("delete secret/{path}: HTTP {status}");
+        }
+        Ok(())
     }
 
     /// Reads a KV v2 secret at mount "secret" (secret/data/<path>). Values are

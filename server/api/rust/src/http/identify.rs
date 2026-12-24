@@ -57,7 +57,7 @@ pub struct Principal {
     /// Set for API keys.
     pub key_scopes: Option<Vec<String>>,
     pub key_id: String,
-    /// "mcp" when the call comes through requara-cli mcp.
+    /// "mcp" when the call comes through requara-cli mcp, "chat" when Ask Requara makes it.
     pub client: String,
     pub monitor_id: String,
 }
@@ -250,7 +250,9 @@ pub async fn identify(
     p.prefs = prefs_raw
         .and_then(|s| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(&s).ok())
         .unwrap_or_default();
-    if is_mcp(headers) {
+    if super::mcp::in_chat() {
+        p.client = "chat".into();
+    } else if is_mcp(headers) {
         p.client = "mcp".into();
         let on = p
             .prefs

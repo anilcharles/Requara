@@ -130,6 +130,36 @@ token, SCIM, settings and publishing events are kept in Postgres for
 `REQUARA_AUDIT_RETENTION_DAYS` (default 365, `0` keeps them forever). Admins filter and export
 them as CSV in the console, or read them with `GET /api/admin/audit` and an admin token.
 
+### Ask Requara
+
+Ask Requara is a chat about the open workspace: it reads requests, environments and History, and
+proposes changes that are made only when the person clicks Apply. It is off until an admin sets up
+a provider and turns it on in the console under Settings. Any of these can answer:
+
+- Anthropic or OpenRouter, with a key;
+- a model on your own network, such as Ollama (`http://ollama:11434/v1`), or any other address
+  that speaks the OpenAI chat API. With one of these, nothing leaves your network.
+
+The admin chooses which models people may use. Everyone uses the organization's provider and key.
+The key is kept in OpenBao only (`secret/requara/prod/ask/<provider>`) and is never shown again.
+Before anything goes to the provider, the server hides every secret value of the workspace, and
+values that look like credentials. People can read and change what their role allows, and nothing
+more. An applied change is in the audit log with the client `chat`.
+
+The server's OpenBao policy must let it keep those keys. The bundle and the Helm chart do this by
+themselves. With your own OpenBao, add this to the policy:
+
+```hcl
+path "secret/data/requara/prod/ask/*" {
+  capabilities = ["create", "read", "update", "delete"]
+}
+path "secret/metadata/requara/prod/ask/*" {
+  capabilities = ["create", "read", "update", "delete"]
+}
+```
+
+A reverse proxy in front of Requara must not buffer `/api/ask`, or answers appear all at once.
+
 ### Admin API
 
 Everything in the console is an API under `/api/admin` (users, invites, workspaces, members,

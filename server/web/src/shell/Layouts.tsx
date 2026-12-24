@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { get, type Collection, type CollectionRequest, type Instance } from "../api";
 import { downloadCollection, ImportModal, NewCollectionModal, RenameCollectionModal, useDeleteCollection, useNewRequest } from "./CollectionActions";
+import AskPanel from "../ask/AskPanel";
 import ConsoleDock from "./Console";
 import Header, { CreateWorkspaceModal, SidebarUser, WorkspaceSwitcher } from "./Header";
 import { useMe } from "./session";
@@ -41,9 +42,12 @@ export function AppLayout() {
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
           <Header setSlot={setSlot} />
           <TopbarSlot.Provider value={slot}>
-            <Canvas>
-              <Outlet />
-            </Canvas>
+            <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
+              <Canvas>
+                <Outlet />
+              </Canvas>
+              <AskPanel />
+            </div>
           </TopbarSlot.Provider>
           <ConsoleDock />
         </div>
