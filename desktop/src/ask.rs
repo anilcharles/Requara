@@ -633,6 +633,12 @@ impl Here {
         let (doc, filled, name, secrets) = {
             let ws = lock(&self.ws);
             let doc = ws.request(id).cloned().ok_or_else(|| gone("request"))?;
+            if doc.is_websocket() {
+                return Err(refused(
+                    400,
+                    "A WebSocket request can't be sent from here. Open it and press Connect",
+                ));
+            }
             let filled = workspace::fill_request(&doc, &ws.values_in(env));
             let mut secrets = crate::history::secrets_of(ws.secrets_in(env), &filled.auth);
             secrets.auth.extend(crate::transport::secrets(&filled));
@@ -654,7 +660,9 @@ impl Here {
             let c = ws.api_collections().into_iter().find(|c| c.id == id);
             let c = c.ok_or_else(|| gone("collection"))?;
             let requests = c.folders.into_iter().flat_map(|f| f.requests);
-            requests.map(|r| r.id).collect()
+            // HTTP only, as a run on the server.
+            let http = requests.filter(|r| r.method != "WS");
+            http.map(|r| r.id).collect()
         };
         let times = body["iterations"].as_u64().unwrap_or(1);
         let (mut made, mut bad) = (0, 0);
@@ -1004,6 +1012,27 @@ mod tests {
         let mut here = Here::new(ws.clone(), History::default());
         assert_eq!(here.apply(&change), Err(NotDone::OutOfDate));
         assert_eq!(here.done().0, ws);
+    }
+
+    #[test]
+    fn a_websocket_request_is_not_sent_and_a_run_leaves_it_out() {
+        let server = TestServer::echo();
+        let mut ws = workspace(&server.url);
+        let live = RequestDoc::new_websocket();
+        let (id, c) = (live.id.clone(), ws.collections[0].id.clone());
+        let place = Place {
+            collection: c.clone(),
+            folder: None,
+        };
+        ws.add_request(&place, live).unwrap();
+        let here = Here::new(ws, History::default());
+        let refused = here.send(&id, "").err().unwrap();
+        assert!(refused.message.contains("press Connect"));
+        let ran = here.run(&c, &json!({})).ok().unwrap();
+        assert_eq!(
+            ran["summary"],
+            "3 calls made, 0 failed or answered with an error."
+        );
     }
 
     #[test]

@@ -20,6 +20,11 @@ pub fn clock(iso: &str, seconds: bool) -> String {
         .unwrap_or_default()
 }
 
+/// The time now to the millisecond: "14:05:09.123".
+pub fn now_millis() -> String {
+    Zoned::now().strftime("%H:%M:%S%.3f").to_string()
+}
+
 /// Unix seconds as a local date and time: "Dec 6, 2026 14:05".
 pub fn local_date_time(unix: i64) -> String {
     Timestamp::from_second(unix)

@@ -45,6 +45,7 @@ mod style;
 mod tokens;
 mod transfer;
 mod updater;
+mod websocket;
 
 use style::px;
 use style::*;
@@ -629,6 +630,8 @@ struct Editor {
     resp_tab: RespTab,
     saving: bool,
     notice: Option<String>,
+    /// A WebSocket request: its own fields, connection and log (`websocket.rs`).
+    ws: Option<websocket::WsPane>,
     _subs: Vec<Subscription>,
 }
 
@@ -754,12 +757,20 @@ impl Editor {
             .filter(|ms| *ms > 0)
             .map(|ms| ms.to_string())
             .unwrap_or_default();
-        let url = text_input("https://api.example.com/path", &doc.url, s, window, cx);
-        // Enter in the URL bar sends, like the web app.
+        let is_ws = doc.is_websocket();
+        let hint = if is_ws {
+            "wss://echo.websocket.org"
+        } else {
+            "https://api.example.com/path"
+        };
+        let url = text_input(hint, &doc.url, s, window, cx);
+        let ws = is_ws.then(|| websocket::WsPane::new(&doc, s, window, cx));
+        // Enter in the URL bar sends (or connects), like the web app.
         let url_focused = std::rc::Rc::new(std::cell::Cell::new(false));
         let focus_flag = url_focused.clone();
         s.push(
             cx.subscribe(&url, move |this, _, event: &InputEvent, cx| match event {
+                InputEvent::PressEnter { .. } if is_ws => this.ws_connect(cx),
                 InputEvent::PressEnter { .. } => this.send_active(cx),
                 InputEvent::Focus => {
                     focus_flag.set(true);
@@ -780,10 +791,10 @@ impl Editor {
             name: text_input("Request name", &doc.name, s, window, cx),
             url,
             url_focused,
-            method: if doc.method.is_empty() {
+            method: if doc.method.is_empty() && !is_ws {
                 "GET".into()
             } else {
-                doc.method.clone()
+                doc.shown_method().to_string()
             },
             params: doc
                 .params
@@ -915,6 +926,7 @@ impl Editor {
             resp_tab: RespTab::Body,
             saving: false,
             notice: None,
+            ws,
             doc,
             _subs: subs,
         }
@@ -944,6 +956,13 @@ impl Editor {
     /// The request as the inputs have it now.
     fn to_doc(&self, cx: &App) -> RequestDoc {
         let text = |e: &Entity<InputState>| e.read(cx).value().to_string();
+        if let Some(ws) = &self.ws {
+            return RequestDoc {
+                name: text(&self.name),
+                url: text(&self.url),
+                ..ws.edited(&self.doc, cx)
+            };
+        }
         let rows = |rows: &Vec<KvRow>| {
             rows.iter()
                 .filter(|r| !r.is_blank(cx))
@@ -2055,7 +2074,17 @@ impl RequaraApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let doc = RequestDoc::new_local("Untitled request");
+        self.add_local(RequestDoc::new_local("Untitled request"), place, window, cx);
+    }
+
+    /// Saves the new request `doc` in `place` (the first collection when `None`) and opens it.
+    fn add_local(
+        &mut self,
+        doc: RequestDoc,
+        place: Option<workspace::Place>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let id = doc.id.clone();
         let place = place.unwrap_or_else(|| self.ws.default_place());
         self.ws_edit(cx, move |w| w.add_request(&place, doc));
@@ -2153,6 +2182,9 @@ impl RequaraApp {
         let Some(e) = self.editors.get_mut(self.active) else {
             return;
         };
+        if e.ws.is_some() {
+            return self.ws_send(cx);
+        }
         if e.result.is_loading() {
             return;
         }
@@ -3707,6 +3739,16 @@ impl RequaraApp {
                                                     this.new_local(window, cx)
                                                 })),
                                         )
+                                        .child(
+                                            menu_item("new-websocket", &p)
+                                                .child("New WebSocket request")
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.menu = None;
+                                                    this.view = View::Requests;
+                                                    let doc = RequestDoc::new_websocket();
+                                                    this.add_local(doc, None, window, cx)
+                                                })),
+                                        )
                                         .when(self.client.is_none(), |m| {
                                             m.child(
                                                 menu_item("new-collection", &p)
@@ -4767,16 +4809,21 @@ impl RequaraApp {
         let e = self.editor()?;
         let dirty = e.is_dirty(cx);
         let doc = e.to_doc(cx);
+        let save = menu_key_item("editor-save", "Save", p)
+            .track_focus(&self.request_first)
+            .when(!dirty, |d| d.opacity(0.45))
+            .child("Save")
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.menu = None;
+                this.save_active(cx);
+            }))
+            .into_any_element();
+        // The rest is about an HTTP send and its answer.
+        if e.ws.is_some() {
+            return Some(vec![save]);
+        }
         let mut items: Vec<AnyElement> = vec![
-            menu_key_item("editor-save", "Save", p)
-                .track_focus(&self.request_first)
-                .when(!dirty, |d| d.opacity(0.45))
-                .child("Save")
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.menu = None;
-                    this.save_active(cx);
-                }))
-                .into_any_element(),
+            save,
             menu_key_item("save-send", "Save and send", p)
                 .when(!dirty, |d| d.opacity(0.45))
                 .child("Save and send")
@@ -5089,8 +5136,12 @@ impl RequaraApp {
         let url_text = e.url.read(cx).value().to_string();
         // At rest the URL is drawn coloured: {{variables}} in the key colour,
         // "?", "=" and "&" faint. A click hands it to the input for editing.
-        let url_view: AnyElement = if e.url_focused.get() || url_text.is_empty() {
-            Input::new(&e.url).appearance(false).into_any_element()
+        // A WebSocket's address stays as it is while connected.
+        let url_fixed = self.ws_url_fixed(e);
+        let url_view: AnyElement = if url_fixed || e.url_focused.get() || url_text.is_empty() {
+            (Input::new(&e.url).appearance(false))
+                .disabled(url_fixed)
+                .into_any_element()
         } else {
             let mut hl: Vec<(std::ops::Range<usize>, HighlightStyle)> = Vec::new();
             let faint = HighlightStyle {
@@ -5154,6 +5205,9 @@ impl RequaraApp {
                 })
                 .into_any_element()
         };
+        if e.ws.is_some() {
+            return self.render_websocket(top, url_view, cx);
+        }
         let sending = e.result.is_loading();
         let progress = e.shows_progress();
         let cancel_focus = e.cancel_focus.clone();
@@ -7111,17 +7165,17 @@ mod tests {
         cx.run_until_parked();
     }
 
-    fn set(input: &Entity<InputState>, text: &str, cx: &mut VisualTestContext) {
+    pub(super) fn set(input: &Entity<InputState>, text: &str, cx: &mut VisualTestContext) {
         let input = input.clone();
         cx.update(|window, cx| input.update(cx, |s, cx| s.set_value(text.to_string(), window, cx)));
     }
 
     /// The request the active tab would save or send now.
-    fn draft(app: &Entity<RequaraApp>, cx: &mut VisualTestContext) -> RequestDoc {
+    pub(super) fn draft(app: &Entity<RequaraApp>, cx: &mut VisualTestContext) -> RequestDoc {
         app.update(cx, |app, cx| app.editor().unwrap().to_doc(cx))
     }
 
-    fn dirty(app: &Entity<RequaraApp>, cx: &mut VisualTestContext) -> bool {
+    pub(super) fn dirty(app: &Entity<RequaraApp>, cx: &mut VisualTestContext) -> bool {
         app.update(cx, |app, cx| app.editor().unwrap().is_dirty(cx))
     }
 
@@ -9231,7 +9285,7 @@ mod tests {
     }
 
     /// Clicks the middle of what a debug selector names.
-    fn click_on(selector: &'static str, cx: &mut VisualTestContext) {
+    pub(super) fn click_on(selector: &'static str, cx: &mut VisualTestContext) {
         let at = cx.debug_bounds(selector).expect(selector).center();
         cx.simulate_mouse_move(at, None, gpui::Modifiers::default());
         frame(cx);

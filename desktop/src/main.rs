@@ -21,6 +21,7 @@ mod oauth;
 mod settings;
 mod sigauth;
 mod signin;
+mod socket;
 #[cfg(test)]
 mod testutil;
 mod time;

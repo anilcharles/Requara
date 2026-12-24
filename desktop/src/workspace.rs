@@ -951,7 +951,7 @@ impl Workspace {
                 .map(|r| api::SavedRequest {
                     id: r.id.clone(),
                     name: r.name.clone(),
-                    method: r.method.clone(),
+                    method: r.shown_method().to_string(),
                     operation_key: String::new(),
                 })
                 .collect()
@@ -1161,6 +1161,13 @@ impl Workspace {
         self.values_in(self.selected_environment.as_deref().unwrap_or_default())
     }
 
+    /// The selected environment's enabled variables without the secret ones: what a
+    /// WebSocket request fills in, as on the web.
+    pub fn active_plain_values(&self) -> HashMap<String, String> {
+        let id = self.selected_environment.as_deref().unwrap_or_default();
+        plain_values(&self.variables(id).unwrap_or_default())
+    }
+
     /// The enabled variables of one environment.
     pub fn values_in(&self, env: &str) -> HashMap<String, String> {
         self.environments
@@ -1197,6 +1204,14 @@ impl Workspace {
         }
         Ok(v)
     }
+}
+
+/// The enabled variables that aren't secret, by name.
+pub fn plain_values(vars: &[api::Variable]) -> HashMap<String, String> {
+    vars.iter()
+        .filter(|v| v.enabled && v.kind != "secret" && !v.key.is_empty())
+        .map(|v| (v.key.clone(), v.value.clone()))
+        .collect()
 }
 
 /// `{{name}}` replaced by its value; names not in `vars` stay as written.
@@ -1567,6 +1582,65 @@ mod tests {
         );
         assert_eq!(ex[0].headers[0].key, "content-type");
         assert!(ws.export_files("nope").is_none());
+    }
+
+    /// #1127: a WebSocket request, with its saved messages, goes through a save, a files export
+    /// with its import, and a move, and the lists show it as WS.
+    #[test]
+    fn a_websocket_request_keeps_its_messages_wherever_it_goes() {
+        let mut ws = Workspace::empty();
+        let c = ws.create_collection("Chat");
+        let mut sent = RequestDoc::new_websocket();
+        sent.url = "wss://{{host}}/live".into();
+        sent.headers = vec![Kv {
+            key: "Sec-WebSocket-Protocol".into(),
+            value: "graphql-ws, v1.chat".into(),
+            enabled: true,
+            ..Default::default()
+        }];
+        let messages = serde_json::json!([
+            {"id": "m1", "name": "ping", "body": "ping"},
+            {"id": "m2", "name": "{", "body": "{\n  \"n\": 1\n}"},
+        ]);
+        sent.extra.insert("messages".into(), messages.clone());
+        let place = Place {
+            collection: c.clone(),
+            folder: None,
+        };
+        ws.add_request(&place, sent.clone()).unwrap();
+        assert_eq!(ws.api_collections()[0].folders[0].requests[0].method, "WS");
+
+        let dir = tempfile::tempdir().unwrap();
+        ws.save_to(dir.path()).unwrap();
+        let loaded = Workspace::load_from(dir.path());
+        assert_eq!(loaded.request(&sent.id), Some(&sent));
+
+        let zip = ws.export_files(&c).unwrap().unwrap();
+        let mut other = Workspace::empty();
+        let id = other
+            .import(crate::imports::parse_files(&zip).unwrap())
+            .unwrap();
+        let back = other.collections.iter().find(|x| x.id == id).unwrap();
+        let got = &back.requests[0];
+        assert!(got.is_websocket());
+        assert_eq!((&got.url, &got.headers), (&sent.url, &sent.headers));
+        let kept = got.extra["messages"].as_array().unwrap();
+        for (kept, saved) in kept.iter().zip(messages.as_array().unwrap()) {
+            assert_eq!(
+                (&kept["name"], &kept["body"]),
+                (&saved["name"], &saved["body"])
+            );
+        }
+        assert_eq!(kept.len(), 2);
+
+        let parcel = ws
+            .move_part(&c, std::slice::from_ref(&sent.id), &[])
+            .unwrap()
+            .unwrap();
+        let whole: serde_json::Value = serde_json::from_str(&parcel.whole).unwrap();
+        assert_eq!(whole["requests"][0]["kind"], "websocket");
+        assert_eq!(whole["requests"][0]["messages"], messages);
+        assert_eq!(parcel.cut, ["WebSocket request"]);
     }
 
     /// #1102: a move sends each request's settings and attached files, and names the requests
