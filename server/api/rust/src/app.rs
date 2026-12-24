@@ -1,6 +1,5 @@
-//! The HTTP routes. Phase 0 answers only /healthz; every other path is a 404 here
-//! until its phase ports it (parity/routes.json lists them all), or the web UI
-//! when REQUARA_STATIC_DIR is set (static_files.rs).
+//! The HTTP routes (parity/routes.json lists them all). Every other path is a 404,
+//! or the web UI when REQUARA_STATIC_DIR is set (static_files.rs).
 
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};

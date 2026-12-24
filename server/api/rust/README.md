@@ -1,13 +1,13 @@
-# Rust server (phase 0 of the rewrite, #668)
+# The Requara server, in Rust
 
-The Rust rewrite of `server/api`, built beside the Go module. Phase 0 (#781) lays the groundwork:
-the crate, the start-up that matches the Go server, the generated route list and the parity
-harness. No route is ported yet: the Rust server answers `GET /healthz` and every other path is
-a 404 until its phase lands. The Go server is unchanged and still serves everything.
+The server that the image runs from 1.0.0 (#788): the rewrite of the Go server in `server/api`
+(#668). It answers every route of the Go server. The Go server stays in the repository, and is
+published once more as `1.0.0-go`, until #790 removes it. Until then a change to a route or to the
+request runner goes into both, and the parity harness compares them.
 
-## Decisions (owner, 2026-12-11)
+## How it matches the Go server
 
-- **Location**: this crate, `server/api/rust/`, with its own `Cargo.toml`. The Go module is unchanged.
+- **Location**: this crate, `server/api/rust/`, with its own `Cargo.toml`, inside the Go module `server/api`.
 - **Migrations**: the Rust server runs the same SQL files as the Go server
   (`server/api/internal/db/migrations`, embedded by `build.rs`), records them in the goose
   version table (`goose_db_version`) the same way, and reads the version the Go server wrote.
@@ -44,18 +44,18 @@ a 404 until its phase lands. The Go server is unchanged and still serves everyth
 |---|---|
 | `src/config.rs` | Settings from the environment (the Go names and defaults) |
 | `src/config_providers.rs` | Sign-in providers and their settings (internal/config/providers.go, product.go) |
-| `src/auth/` | Claims, GitHub and OpenID Connect sign-in as libraries (internal/auth); no routes yet |
+| `src/auth/` | Claims, GitHub and OpenID Connect sign-in as libraries (internal/auth) |
 | `src/bao.rs` | OpenBao: AppRole login, KV v2 read, credential lookup as in `baocreds.go` |
 | `src/migrate.rs` | goose-compatible migration runner |
 | `src/backup.rs` | Backup before an older schema is migrated |
 | `src/db.rs` | Start-up: backup, pool, migrations |
 | `src/spec/` | OpenAPI parsing, operations, request fields, examples and code samples (#802). Lint and change detection call the Go sidecar (`sidecar.rs`, env `REQUARA_SPEC_TOOLS`) |
 | `fixtures/spec/` | Inputs and Go outputs the spec port is checked against (written by `internal/spec/export_fixtures_test.go`) |
-| `src/app.rs` | Router: `/healthz`, the Go-style 404, and the web UI fallback |
+| `src/app.rs` | Router: `/healthz`, the route groups, the Go-style 404, and the web UI fallback |
 | `src/static_files.rs` | The web UI from `REQUARA_STATIC_DIR`, answered as the Go server answers it |
 | `build.rs` | Embeds `../internal/db/migrations/*.sql` |
 | `parity/routes.json` | Generated route list (do not edit by hand) |
-| `parity/claims.json` | Routes the Rust server answers (added as each phase lands) |
+| `parity/claims.json` | Routes the Rust server answers (all of them) |
 | `parity/static_paths.json` | Web UI paths both servers are compared on; `claimed` tells the proxy Rust serves the UI |
 | `examples/start_db.rs` | Runs the start-up against one database, without OpenBao (for checking a copy) |
 | `src/http/probe.rs` | Test-only routes (GET /api/me, POST /api/environments, PATCH /api/collections/{id}) that run the shared identify, workspace and audit plumbing; not mounted by the server (#921) |
@@ -153,12 +153,11 @@ From OpenBao it reads, under `secret/requara/<env>/` and before it touches the d
 fails stops the start. With `REQUARA_BACKUP_METHOD=s3` it also reads `backup` (`access_key`,
 `secret_key`), and with `sftp` too (`private_key`, `known_hosts`).
 
-## Not in phase 0
+## Behaviour to know
 
-- No routes (except `/healthz`). Every route in `parity/routes.json` is still answered by Go.
 - The web UI is served from `REQUARA_STATIC_DIR` only when it is set (as in Go).
-- River (the job queue) migrations: the Go server runs them after goose. The Rust server does not
-  run jobs yet, so it does not run River's migrations. Phase 2 or the job phase adds them.
+- River (the job queue): its tables, its migrations (`river/migrations`, run after goose's) and the
+  job format are River's own, so either server takes up the other's jobs.
 - Listening: `:8080` listens on IPv6 and IPv4, as Go does, with Go's limits on slow clients
   (`src/serve.rs`): 10 s for the headers, 10 min for the whole request (a body still arriving
   then is answered 408), 2 min idle between requests. HTTP/1.1 only, as Go without TLS.
@@ -196,8 +195,7 @@ The route groups import the request plumbing from `src/http/` instead of writing
 
 The server's own configuration that the console shows (audit retention, SMTP, where the admin list
 came from, S3) sits in `AppState.admin` (`AdminInfo`). Go writes a map with its keys sorted; the
-handlers do the same (`smap`, `deep_sorted`). Not ported yet: `POST /api/oauth2/authorize` and
-`/token` (they need the environment and collection-variable resolution of the collections phase).
+handlers do the same (`smap`, `deep_sorted`).
 
 One route group per module. Each group adds its own module and one line in the router and in
 `parity/claims.json`, so the groups do not touch each other's files.

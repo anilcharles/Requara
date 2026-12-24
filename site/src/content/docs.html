@@ -23,7 +23,7 @@
         <h1 class="display" id="d-intro">Introduction</h1>
         <p>Requara is an API client and platform for designing, mocking and testing APIs with your team. It ships as two products:</p>
         <table><thead><tr><th>Product</th><th>What it is</th></tr></thead><tbody>
-          <tr><td>Server</td><td>One Go program that serves the API and the React web UI. You self-host it with Docker Compose or Helm, next to Postgres, OpenBao (secrets) and S3 storage.</td></tr>
+          <tr><td>Server</td><td>One program, written in Rust, that serves the API and the React web UI. You self-host it with Docker Compose or Helm, next to Postgres, OpenBao (secrets) and S3 storage.</td></tr>
           <tr><td>Desktop</td><td>A native GPUI app for macOS, Windows and Linux. It works on its own as a local API client; signing in to your team's server adds collaboration.</td></tr>
         </tbody></table>
         <p>You can also use the web app without signing in. <b>My workspace</b> keeps your APIs, requests, environments, history and mock servers in your own browser and runs the same engine as the server, as WebAssembly (about 16 MB, downloaded once and cached).</p>
@@ -232,6 +232,7 @@
         <div class="callout"><b>Keep openbao-keys safe.</b> Losing it makes the encrypted environment secrets unreadable.</div>
         <div class="code"><div class="code-h"><span>upgrade</span><button class="copy">Copy</button></div><pre><span class="l"><span class="c"># set REQUARA_VERSION in .env to the new release</span></span><span class="l"><span class="k">docker compose</span> pull &amp;&amp; <span class="k">docker compose</span> up -d</span></pre></div>
         <p>Database migrations run when the API starts.</p>
+        <p>From 1.0.0 the server is written in Rust. Your settings and data stay as they are. Read <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#upgrading-to-100-the-server-is-now-the-rust-one">what is different, and how to go back to the Go server</a>, before you upgrade.</p>
         <div class="callout"><b>Upgrading from a bundle with the project name <code>requara</code>?</b> The bundle now uses its own Compose project, <code>requara-selfhost</code>, so a plain upgrade starts an empty install. Follow the <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#upgrading-from-a-bundle-with-the-project-name-requara">upgrade steps in server/deploy/README.md</a> to keep your data.</div>
       </article>
       <div class="dside">

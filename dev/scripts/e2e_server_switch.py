@@ -9,10 +9,10 @@ The schema and the two migration tables must stay the same throughout. It also c
 server, what no route comparison can see (dev/scripts/route_diff.py): the prune at start, queued
 mail, a monitor that is due, the request log, and a stop while a stream is open.
 
-    python3 dev/scripts/e2e_server_switch.py --to requara-rs:dev
+    python3 dev/scripts/e2e_server_switch.py --to requara:dev
 
   --from IMAGE      the Go image (default ghcr.io/anilcharles/requara:0.3.0)
-  --to IMAGE        the Rust image (server/deploy/README.md says how to build it)
+  --to IMAGE        the Rust image (the top of server/Dockerfile says how to build it)
   --allow-missing   a route the Rust server has not ported is listed, not a failure
   --port N          the server's port on this machine; Mailpit's is N + 1 (default 18780)
   --keep            leave the stack running at the end, to look around
