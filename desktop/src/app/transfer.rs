@@ -37,7 +37,7 @@ pub(super) struct Transfer {
     /// A file chosen in the open panel, read on the next frame.
     pending_file: Option<PathBuf>,
     /// After an import: reload the tree, and open the imported cURL request.
-    reload: bool,
+    pub(super) reload: bool,
     open_request: Option<(String, String)>,
     /// Signed out, after a cURL import: the local request to open.
     local_open: Option<String>,
@@ -230,7 +230,14 @@ impl RequaraApp {
     }
 
     fn run_import(&mut self, cx: &mut Context<Self>) {
-        if self.client.is_none() {
+        // Signed in, "Import cURL here" on a collection of this computer stays on it.
+        let here = self.transfer.kind == ImportKind::Curl
+            && self
+                .transfer
+                .collection_id
+                .as_ref()
+                .is_some_and(|id| self.ws.collections.iter().any(|c| &c.id == id));
+        if self.client.is_none() || here {
             self.run_local_import(cx);
             return;
         }
@@ -288,7 +295,7 @@ impl RequaraApp {
         cx.notify();
     }
 
-    /// Signed out: the import goes into the workspace on this computer.
+    /// The import goes into the workspace on this computer.
     fn run_local_import(&mut self, cx: &mut Context<Self>) {
         let text = self.import_text(cx);
         let t = &mut self.transfer;
@@ -433,6 +440,22 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Tests: "Import cURL here" on a collection, with a command pasted in.
+    #[cfg(test)]
+    pub(super) fn import_curl_into(
+        &mut self,
+        collection: String,
+        command: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_import(Some(collection), window, cx);
+        self.transfer
+            .curl
+            .update(cx, |s, cx| s.set_value(command.to_string(), window, cx));
+        self.run_import(cx);
+    }
+
     /// Screenshot mode: the Import dialog in one of its states.
     #[cfg(feature = "screenshot")]
     pub(super) fn shot_import(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -491,6 +514,7 @@ impl RequaraApp {
             let mv = if signed_in {
                 let mid = c.id.clone();
                 menu_item(mv_id, p)
+                    .debug_selector(|| "move-org-item".to_string())
                     .child(format!("Move to {org}…"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         cx.stop_propagation();
@@ -562,6 +586,9 @@ impl RequaraApp {
                     22.,
                     p,
                 )
+                .when(c.kind == crate::workspace::LOCAL_KIND, |d| {
+                    d.debug_selector(|| "local-collection-menu".to_string())
+                })
                 .when(!open, |d| {
                     d.invisible()
                         .group_hover(SharedString::from(format!("cg-{}", c.id)), |d| d.visible())
