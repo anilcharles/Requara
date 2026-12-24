@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/anilcharles/Requara/compare/desktop-v0.4.0...desktop-v0.5.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** Ask Requara, with your own providers on this computer ([#1089](https://github.com/anilcharles/Requara/issues/1089)) ([eb915ae](https://github.com/anilcharles/Requara/commit/eb915ae0aaa88dded0d0bf39b332cc399768d63b))
+
 ## [0.4.0](https://github.com/anilcharles/Requara/compare/desktop-v0.3.0...desktop-v0.4.0) (2026-12-24)
 
 
