@@ -519,6 +519,91 @@ async fn a_collection_is_imported_and_exported() {
     e.done().await;
 }
 
+/// #1102: the "requara" format, which the desktop app's move sends, keeps settings, attached files
+/// and WebSocket messages; an export as files gives them back but for the files' contents, and
+/// both exports say what they leave out.
+#[tokio::test]
+async fn a_moved_collection_keeps_settings_files_and_websocket_requests() {
+    let Some(e) = setup("coll_whole").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let settings = json!({"verifySSL": false, "timeoutMs": 500, "proxy": "http://p.test:3128", "clientKey": "{{key}}"});
+    let messages = json!([{"id": "m1", "name": "ping", "body": "ping"}]);
+    let whole = json!({"name": "Shop", "requests": [
+        {"name": "A form", "method": "POST", "url": "https://a.test", "bodyMode": "form-data", "settings": settings,
+            "formData": [{"key": "f", "type": "file", "fileName": "a.txt", "value": "aGk=", "enabled": true}]},
+        {"name": "B binary", "method": "PUT", "url": "https://a.test", "bodyMode": "binary",
+            "bodyFile": {"name": "b.bin", "data": "aGk="}},
+        {"name": "C socket", "kind": "websocket", "url": "wss://a.test", "messages": messages},
+    ]});
+    let import = |format: &'static str, data: String| {
+        let (e, owner) = (&e, &owner);
+        async move {
+            let body = json!({"format": format, "data": data});
+            let made = ok(e, owner, "POST", "/api/collections/import", body, 201).await;
+            let id = made["id"].as_str().unwrap().to_string();
+            let mut docs = vec![];
+            for name in ["A form", "B binary", "C socket"] {
+                let r = e
+                    .text(
+                        "SELECT id::text FROM requests WHERE collection_id::text=$1 AND name=$2",
+                        &[&id, name],
+                    )
+                    .await;
+                let path = format!("/api/requests/{r}");
+                docs.push(ok(e, owner, "GET", &path, Value::Null, 200).await);
+            }
+            (id, docs)
+        }
+    };
+    let (id, docs) = import("requara", whole.to_string()).await;
+    assert_eq!(docs[0]["settings"], settings);
+    assert_eq!(docs[0]["formData"][0]["value"], "aGk=");
+    assert_eq!(docs[0]["auth"]["type"], "inherit");
+    assert_eq!(
+        docs[1]["bodyFile"],
+        json!({"name": "b.bin", "data": "aGk="})
+    );
+    assert_eq!(
+        (&docs[2]["kind"], &docs[2]["messages"], &docs[2]["method"]),
+        (&json!("websocket"), &messages, &json!("GET"))
+    );
+
+    let export = |query: &'static str| {
+        let mut req = Request::builder()
+            .uri(format!("/api/collections/{id}/export{query}"))
+            .header("authorization", format!("Bearer {owner}"))
+            .body(Body::empty())
+            .unwrap();
+        req.extensions_mut().insert(ConnectInfo(
+            "10.0.0.9:5555".parse::<std::net::SocketAddr>().unwrap(),
+        ));
+        let router = e.router.clone();
+        async move { router.oneshot(req).await.unwrap() }
+    };
+    let res = export("").await;
+    assert_eq!(
+        res.headers()["x-requara-left-out"],
+        "Left out: 1 WebSocket request, the settings of 1 request and the contents of 2 attached files."
+    );
+    let res = export("?format=files").await;
+    assert_eq!(
+        res.headers()["x-requara-left-out"],
+        "Left out: the contents of 2 attached files."
+    );
+    let zip = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    let zip = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, zip);
+    let (_, docs) = import("files", zip).await;
+    assert_eq!(docs[0]["settings"], settings);
+    assert_eq!(docs[0]["formData"][0]["fileName"], "a.txt");
+    assert_eq!(docs[1]["bodyFile"], json!({"name": "b.bin"}));
+    assert_eq!(docs[2]["messages"], messages);
+    e.done().await;
+}
+
 /// TestImportFromURLHidesAddresses, the guard's half: with private networks not allowed, a
 /// private address is refused in Go's words and not named.
 #[tokio::test]

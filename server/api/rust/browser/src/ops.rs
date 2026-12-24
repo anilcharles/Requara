@@ -2,7 +2,12 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use requara_engine::core::{self, OperationEdit, files, model::Collection, postman, yaml};
+use requara_engine::core::{
+    self, OperationEdit, files,
+    left_out::{Format, left_out},
+    model::Collection,
+    postman, yaml,
+};
 use requara_engine::runner::{auth, pipeline, spec as request};
 use requara_engine::spec::{self, Spec, marshal};
 use serde::de::DeserializeOwned;
@@ -31,14 +36,18 @@ pub async fn run(op: &str, input: &[u8]) -> Result<String, Failure> {
         "send" => send(read(input)?).await,
         "parsePostman" => parse_postman(read(input)?),
         "exportPostman" => {
-            Ok(json!({"text": postman::export_postman(&read::<Collection>(input)?)}))
+            let c = read::<Collection>(input)?;
+            Ok(
+                json!({"text": postman::export_postman(&c), "leftOut": left_out(&c, Format::Postman)}),
+            )
         }
         "parseCurl" => parse_curl(read(input)?),
         "oauth2Authorize" => oauth2_authorize(read(input)?),
         "oauth2Token" => oauth2_token(read(input)?).await,
         "exportFiles" => {
-            let zipped = files::export_files(&read(input)?)?;
-            Ok(json!({"data": STANDARD.encode(zipped)}))
+            let c = read::<Collection>(input)?;
+            let zipped = files::export_files(&c)?;
+            Ok(json!({"data": STANDARD.encode(zipped), "leftOut": left_out(&c, Format::Files)}))
         }
         "parseFiles" => parse_files(read(input)?),
         _ => Err(format!("unknown operation {op:?}").into()),

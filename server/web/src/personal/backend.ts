@@ -314,6 +314,10 @@ function saveImported(collectionId: string | null, r: any, sort: number, folderD
     bodyMode: r.bodyMode || "none",
     body: r.body ?? "",
     formData: r.formData ?? [],
+    kind: r.kind === "websocket" ? "websocket" : "http",
+    bodyFile: r.bodyFile ?? null,
+    settings: r.settings ?? {},
+    messages: r.messages ?? [],
     auth: r.auth?.type ? r.auth : { type: "inherit" },
     preScript: r.preScript ?? "",
     postScript: r.postScript ?? "",
@@ -327,9 +331,9 @@ function saveImported(collectionId: string | null, r: any, sort: number, folderD
   return row;
 }
 
-/** Requests of a collection, an API or Scratch, in sidebar order. */
-export function collectionRequestIds(target: string): string[] {
-  const all = db.all<RequestRow>("requests").filter((r) => (r.kind ?? "http") === "http");
+/** Requests of a collection, an API or Scratch, in sidebar order: those a run sends, or all with `webSocket`. */
+export function collectionRequestIds(target: string, webSocket = false): string[] {
+  const all = db.all<RequestRow>("requests").filter((r) => webSocket || (r.kind ?? "http") === "http");
   const rs =
     target === "scratch"
       ? all.filter((r) => !r.apiId && !r.collectionId)
@@ -1238,22 +1242,26 @@ export async function snapshot() {
 }
 
 /** A personal collection as a Postman Collection v2.1 (JSON text), or with
- * format "files" as a zip of YAML files (base64 in text). */
-export async function exportCollection(id: string, format: "postman" | "files" = "postman"): Promise<{ name: string; text: string }> {
+ * format "files" as a zip of YAML files (base64 in text). leftOut says what the format can't hold. */
+export async function exportCollection(id: string, format: "postman" | "files" = "postman"): Promise<{ name: string; text: string; leftOut?: string }> {
   await init();
   const s = id === "scratch" ? undefined : (settingsFor(id) ?? fail(404, "Collection not found"));
-  const requests = collectionRequestIds(id).map((rid) => {
+  const requests = collectionRequestIds(id, true).map((rid) => {
     const r = db.get<RequestRow>("requests", rid)!;
     return {
+      kind: r.kind === "websocket" ? "websocket" : "", settings: r.settings ?? {}, messages: r.messages ?? [], bodyFile: r.bodyFile ?? undefined,
       folder: r.folder, name: r.name, method: r.method, url: r.url, params: r.params, headers: r.headers, bodyMode: r.bodyMode, body: r.body,
-      formData: (r.formData ?? []).map((f: any) => (f.type === "file" ? { ...f, value: "" } : f)), auth: r.auth, preScript: r.preScript, postScript: r.postScript,
+      formData: r.formData ?? [], auth: r.auth, preScript: r.preScript, postScript: r.postScript,
       examples: examplesOf(rid).map((e) => ({ name: e.name, status: e.status, headers: e.headers, body: e.body })),
     };
   });
   const c = { name: s?.name ?? "Scratch", description: s?.description ?? "", variables: s?.variables ?? [], auth: s?.auth ?? { type: "inherit" }, preScript: s?.preScript ?? "", postScript: s?.postScript ?? "", requests };
-  if (format === "files") return { name: c.name, text: (await core<{ data: string }>("exportFiles", c)).data };
-  const { text } = await core<{ text: string }>("exportPostman", c);
-  return { name: c.name, text };
+  if (format === "files") {
+    const { data, leftOut } = await core<{ data: string; leftOut?: string }>("exportFiles", c);
+    return { name: c.name, text: data, leftOut };
+  }
+  const { text, leftOut } = await core<{ text: string; leftOut?: string }>("exportPostman", c);
+  return { name: c.name, text, leftOut };
 }
 
 /** Request ids of a personal collection in run order (for the Collection Runner). */

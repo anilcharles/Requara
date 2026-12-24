@@ -46,18 +46,54 @@ pub enum MoveError {
     NotRolledBack { server_id: String, why: String },
 }
 
-/// The body the import takes: the collection as a Postman v2.1 file, which
-/// keeps its folders, requests and auth (secret values included).
-pub fn import_body(postman: &str) -> Value {
-    json!({ "format": "postman", "data": postman })
+/// What a move sends.
+#[derive(Debug, Default)]
+pub struct Parcel {
+    /// The collection with everything its requests have, as the import's
+    /// "requara" format: settings, attached files and secret values included.
+    pub whole: String,
+    /// The same as a Postman v2.1 file, for a server from before that format.
+    pub postman: String,
+    /// The names of the requests that a Postman file can't hold all of.
+    pub cut: Vec<String>,
+}
+
+/// How a server from before the "requara" format refuses it.
+const OLD_SERVER: &str = "format is postman, files or curl";
+
+/// The body the import takes.
+fn import_body(format: &str, data: &str) -> Value {
+    json!({ "format": format, "data": data })
+}
+
+/// Why nothing is sent to an older server: these requests would lose something there, and the
+/// copy on this Mac is deleted after a move.
+fn too_old(cut: &[String]) -> String {
+    let shown: Vec<String> = cut.iter().take(5).map(|n| format!("\"{n}\"")).collect();
+    let more = match cut.len() - shown.len() {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!(
+        "the organization's server is an older version that would lose the settings, attached files or some auth fields of {}{more}. Update the server, or move the collection without them",
+        shown.join(", ")
+    )
 }
 
 /// Sends the collection to the organization and returns the server's id. The
-/// local copy is not touched: the caller removes it once this succeeded.
-pub fn send(server: &dyn OrgServer, postman: &str) -> Result<String, MoveError> {
-    let made = server
-        .import(import_body(postman))
-        .map_err(|e| MoveError::Unchanged(format!("{e:#}")))?;
+/// local copy is not touched: the caller removes it once this succeeded. An
+/// older server gets a Postman file, but only when that loses nothing.
+pub fn send(server: &dyn OrgServer, parcel: &Parcel) -> Result<String, MoveError> {
+    let made = match server.import(import_body("requara", &parcel.whole)) {
+        Err(e) if format!("{e:#}").contains(OLD_SERVER) => {
+            if !parcel.cut.is_empty() {
+                return Err(MoveError::Unchanged(too_old(&parcel.cut)));
+            }
+            server.import(import_body("postman", &parcel.postman))
+        }
+        answer => answer,
+    }
+    .map_err(|e| MoveError::Unchanged(format!("{e:#}")))?;
     made.id.ok_or_else(|| {
         MoveError::Unchanged("the organization didn't say which collection it made".into())
     })
@@ -81,10 +117,10 @@ pub fn undo_send(server: &dyn OrgServer, server_id: &str, why: &str) -> MoveErro
 #[cfg(test)]
 pub fn move_collection(
     server: &dyn OrgServer,
-    postman: &str,
+    parcel: &Parcel,
     remove_local: impl FnOnce() -> Result<()>,
 ) -> Result<String, MoveError> {
-    let server_id = send(server, postman)?;
+    let server_id = send(server, parcel)?;
     match remove_local() {
         Ok(()) => Ok(server_id),
         Err(e) => Err(undo_send(server, &server_id, &format!("{e:#}"))),
@@ -101,6 +137,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         import_fails: bool,
+        old: bool,
         delete_fails: bool,
         made_id: Option<String>,
         calls: RefCell<Vec<String>>,
@@ -114,6 +151,9 @@ mod tests {
             ));
             if self.import_fails {
                 return Err(anyhow!("the server said no"));
+            }
+            if self.old && body["format"] == "requara" {
+                return Err(anyhow!(OLD_SERVER));
             }
             Ok(Imported {
                 id: self.made_id.clone().or(Some("col-1".into())),
@@ -134,14 +174,14 @@ mod tests {
     fn a_move_that_works_keeps_the_organization_copy_and_removes_local() {
         let server = Fake::default();
         let mut removed = false;
-        let id = move_collection(&server, "{}", || {
+        let id = move_collection(&server, &Parcel::default(), || {
             removed = true;
             Ok(())
         })
         .unwrap();
         assert_eq!(id, "col-1");
         assert!(removed, "the local copy is removed after the import");
-        assert_eq!(*server.calls.borrow(), ["import:postman"]);
+        assert_eq!(*server.calls.borrow(), ["import:requara"]);
     }
 
     #[test]
@@ -151,7 +191,7 @@ mod tests {
             ..Default::default()
         };
         let mut removed = false;
-        let err = move_collection(&server, "{}", || {
+        let err = move_collection(&server, &Parcel::default(), || {
             removed = true;
             Ok(())
         })
@@ -160,7 +200,7 @@ mod tests {
         assert!(!removed, "the local copy stays");
         assert_eq!(
             *server.calls.borrow(),
-            ["import:postman"],
+            ["import:requara"],
             "nothing to delete"
         );
     }
@@ -168,11 +208,14 @@ mod tests {
     #[test]
     fn a_failed_local_removal_deletes_the_organization_copy_again() {
         let server = Fake::default();
-        let err = move_collection(&server, "{}", || Err(anyhow!("the disk is full"))).unwrap_err();
+        let err = move_collection(&server, &Parcel::default(), || {
+            Err(anyhow!("the disk is full"))
+        })
+        .unwrap_err();
         assert!(matches!(err, MoveError::RolledBack(m) if m.contains("disk is full")));
         assert_eq!(
             *server.calls.borrow(),
-            ["import:postman", "delete:col-1"],
+            ["import:requara", "delete:col-1"],
             "the server copy is removed again"
         );
     }
@@ -183,7 +226,10 @@ mod tests {
             delete_fails: true,
             ..Default::default()
         };
-        let err = move_collection(&server, "{}", || Err(anyhow!("the disk is full"))).unwrap_err();
+        let err = move_collection(&server, &Parcel::default(), || {
+            Err(anyhow!("the disk is full"))
+        })
+        .unwrap_err();
         match err {
             MoveError::NotRolledBack { server_id, why } => {
                 assert_eq!(server_id, "col-1");
@@ -205,7 +251,7 @@ mod tests {
             }
         }
         let mut removed = false;
-        let err = move_collection(&NoId, "{}", || {
+        let err = move_collection(&NoId, &Parcel::default(), || {
             removed = true;
             Ok(())
         })
@@ -214,11 +260,24 @@ mod tests {
         assert!(!removed);
     }
 
+    /// #1102: an older server takes a Postman file, unless that would lose something.
     #[test]
-    fn the_body_is_a_postman_import() {
-        let body = import_body("{\"info\":{}}");
-        assert_eq!(body["format"], "postman");
-        assert_eq!(body["data"], "{\"info\":{}}");
+    fn an_older_server_gets_only_what_a_postman_file_can_hold() {
+        let server = Fake {
+            old: true,
+            ..Default::default()
+        };
+        move_collection(&server, &Parcel::default(), || Ok(())).unwrap();
+        assert_eq!(*server.calls.borrow(), ["import:requara", "import:postman"]);
+
+        server.calls.borrow_mut().clear();
+        let parcel = Parcel {
+            cut: vec!["Pay".into()],
+            ..Default::default()
+        };
+        let err = move_collection(&server, &parcel, || panic!("the local copy stays")).unwrap_err();
+        assert!(matches!(err, MoveError::Unchanged(m) if m.contains("\"Pay\"")));
+        assert_eq!(*server.calls.borrow(), ["import:requara"]);
     }
 }
 
@@ -287,12 +346,15 @@ mod live {
         let key = std::env::var("REQUARA_LIVE_KEY").expect("REQUARA_LIVE_KEY");
         let client = Client::new(&server, Some(key.clone())).unwrap();
         let (mut ws, c) = throwaway();
-        let postman = ws.export_postman(&c).unwrap().unwrap();
+        let parcel = ws
+            .move_part(&c, &["live-r1".to_string()], &[])
+            .unwrap()
+            .unwrap();
 
         // 1. A bad address: the move stops before anything is removed locally.
         let bad = Client::new("http://127.0.0.1:9", Some(key.clone())).unwrap();
         let before = ws.collections.clone();
-        let err = send(&bad, &postman).unwrap_err();
+        let err = send(&bad, &parcel).unwrap_err();
         assert!(matches!(err, MoveError::Unchanged(_)), "{err:?}");
         assert_eq!(ws.collections, before, "nothing changed locally");
 
@@ -305,14 +367,14 @@ mod live {
             server_id: None,
             dir: dir.clone(),
         };
-        let server_id = send(&client, &postman).expect("the move to the dev server");
+        let server_id = send(&client, &parcel).expect("the move to the dev server");
         cleanup.server_id = Some(server_id.clone());
         ws.remove_part(&c, &["live-r1".to_string()], &[]);
         ws.save_to(&dir).unwrap();
         assert!(ws.collections.is_empty(), "the local copy is gone");
 
         // 3. The organization has the collection and the secret value.
-        let exported = client.export_collection(&server_id, false).expect("export");
+        let (exported, _) = client.export_collection(&server_id, false).expect("export");
         let text = String::from_utf8_lossy(&exported);
         assert!(text.contains("Move e2e"), "the collection name arrived");
         let has_secret = text.contains(SECRET);

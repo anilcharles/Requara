@@ -4,6 +4,7 @@
 
 pub mod curl;
 pub mod files;
+pub mod left_out;
 pub mod model;
 mod operations;
 pub mod postman;

@@ -9206,6 +9206,11 @@ mod tests {
         frame(&mut cx);
         frame(&mut cx);
         assert_eq!(team_tree(&app, &mut cx).0, ["Users API", "My requests"]);
+        let sent = server.drain();
+        let import = (sent.iter())
+            .find(|s| s.target == "/api/collections/import")
+            .expect("the import");
+        assert_eq!(import.json()["format"], "requara");
         app.update(&mut cx, |app, _| {
             assert!(app.move_org.is_none(), "the dialog closes");
             assert_eq!(app.ws.requests().count(), 0);

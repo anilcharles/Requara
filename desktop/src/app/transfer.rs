@@ -95,6 +95,14 @@ pub(super) fn export_file_name(collection: &str, files: bool) -> String {
     }
 }
 
+/// The toast after an export, with what the file leaves out.
+fn saved_text(name: &str, left_out: &str) -> String {
+    match left_out {
+        "" => format!("Saved {name}"),
+        text => format!("Saved {name}. {text}"),
+    }
+}
+
 /// The body of `POST /api/collections/import`, as the web sends it; `None`
 /// when there is nothing to import yet.
 pub(super) fn import_body(
@@ -415,6 +423,11 @@ impl RequaraApp {
                 }
             })
             .flatten();
+        let local_left_out = if local.is_some() {
+            self.ws.left_out(&id, files)
+        } else {
+            String::new()
+        };
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = rx.await else {
                 return;
@@ -426,7 +439,7 @@ impl RequaraApp {
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_default();
                     match bytes.and_then(|b| Ok(std::fs::write(&path, b)?)) {
-                        Ok(()) => this.set_toast(format!("Saved {name}")),
+                        Ok(()) => this.set_toast(saved_text(&name, &local_left_out)),
                         Err(e) => this.set_toast(format!("Export failed: {e:#}")),
                     }
                     cx.notify();
@@ -435,17 +448,15 @@ impl RequaraApp {
                 this.fetch(
                     cx,
                     move |c| {
-                        let bytes = c.export_collection(&id, files)?;
+                        let (bytes, left_out) = c.export_collection(&id, files)?;
                         std::fs::write(&path, bytes)?;
-                        Ok(path)
+                        Ok((path, left_out))
                     },
                     |this, r| match r {
-                        Ok(path) => this.set_toast(format!(
-                            "Saved {}",
-                            path.file_name()
-                                .map(|n| n.to_string_lossy())
-                                .unwrap_or_default()
-                        )),
+                        Ok((path, left_out)) => {
+                            let name = path.file_name().map(|n| n.to_string_lossy());
+                            this.set_toast(saved_text(&name.unwrap_or_default(), &left_out))
+                        }
                         Err(e) => this.set_toast(format!("Export failed: {e}")),
                     },
                 );

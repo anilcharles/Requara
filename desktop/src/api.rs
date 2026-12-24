@@ -1281,7 +1281,8 @@ impl Client {
     }
 
     /// A collection as a Postman v2.1 file, or as a zip of YAML files.
-    pub fn export_collection(&self, id: &str, files: bool) -> Result<Vec<u8>> {
+    /// The file, and what the server says it leaves out (empty for nothing).
+    pub fn export_collection(&self, id: &str, files: bool) -> Result<(Vec<u8>, String)> {
         let q = if files { "?format=files" } else { "" };
         let res = self
             .request_builder(
@@ -1292,9 +1293,13 @@ impl Client {
             .map_err(connect_error)?;
         if !res.status().is_success() {
             // Same error reading as the JSON calls.
-            return Self::read::<Value>(res).map(|_| vec![]);
+            return Self::read::<Value>(res).map(|_| Default::default());
         }
-        Ok(res.bytes()?.to_vec())
+        let left_out = (res.headers().get("x-requara-left-out"))
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_string();
+        Ok((res.bytes()?.to_vec(), left_out))
     }
 
     pub fn request(&self, id: &str) -> Result<RequestDoc> {
@@ -2152,11 +2157,11 @@ mod tests {
         let server = TestServer::start(|seen| Reply::text(200, &seen.target));
         let c = Client::new(&server.url, None).unwrap();
         assert_eq!(
-            c.export_collection("c1", false).unwrap(),
+            c.export_collection("c1", false).unwrap().0,
             b"/api/collections/c1/export"
         );
         assert_eq!(
-            c.export_collection("c1", true).unwrap(),
+            c.export_collection("c1", true).unwrap().0,
             b"/api/collections/c1/export?format=files"
         );
         let failing =
@@ -2186,7 +2191,7 @@ mod tests {
         let postman = r#"{"info":{"name":"Orders","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"item":[{"name":"List","request":{"method":"GET","url":"https://x.test/orders"}}]}"#;
         c.import_collection(serde_json::json!({"format": "postman", "data": postman}))
             .unwrap();
-        let exported = String::from_utf8(c.export_collection("c1", false).unwrap()).unwrap();
+        let exported = String::from_utf8(c.export_collection("c1", false).unwrap().0).unwrap();
         assert_eq!(exported, postman);
         c.import_collection(serde_json::json!({"format": "postman", "data": exported}))
             .unwrap();

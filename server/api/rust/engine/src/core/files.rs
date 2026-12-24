@@ -1,7 +1,9 @@
 //! A collection as a folder of plain YAML files, for keeping in Git next to the code
 //! (core/files.go). ExportFiles writes the zip; ParseFiles reads one back.
 
-use super::model::{Auth, Collection, Example, FormField, Kv, Request};
+use super::model::{
+    Auth, Collection, Example, FormField, Kv, Message, Request, RequestFile, RequestSettings,
+};
 use super::yaml::{self, Y};
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
@@ -271,6 +273,9 @@ fn request_yaml(r: &Request) -> String {
     if !r.folder.is_empty() {
         m.push(("folder".into(), Y::Str(r.folder.clone())));
     }
+    if r.is_websocket() {
+        m.push(("kind".into(), Y::Str(r.kind.clone())));
+    }
     m.push(("method".into(), Y::Str(r.method.to_uppercase())));
     m.push(("url".into(), Y::Str(r.url.clone())));
     let params: Vec<FileKv> = kvs_to_file(&r.params);
@@ -300,6 +305,13 @@ fn request_yaml(r: &Request) -> String {
         if !form.is_empty() {
             body.push(("formData".into(), Y::Seq(form)));
         }
+        if let Some(f) = r.body_file.as_ref().filter(|_| r.body_mode == "binary") {
+            // As with form files, the contents stay in Requara.
+            let file = strings_y(&[("name", &f.name), ("contentType", &f.content_type)]);
+            if !file.is_empty() {
+                body.push(("file".into(), Y::Map(file)));
+            }
+        }
         m.push(("body".into(), Y::Map(body)));
     }
     if !r.pre_script.is_empty() {
@@ -308,6 +320,16 @@ fn request_yaml(r: &Request) -> String {
     if !r.post_script.is_empty() {
         m.push(("testScript".into(), Y::Str(r.post_script.clone())));
     }
+    let settings = settings_y(&r.settings);
+    if !settings.is_empty() {
+        m.push(("settings".into(), Y::Map(settings)));
+    }
+    if !r.messages.is_empty() {
+        m.push((
+            "messages".into(),
+            Y::Seq(r.messages.iter().map(message_y).collect()),
+        ));
+    }
     if !r.examples.is_empty() {
         m.push((
             "examples".into(),
@@ -315,6 +337,69 @@ fn request_yaml(r: &Request) -> String {
         ));
     }
     yaml::document(&Y::Map(m))
+}
+
+/// The fields that have a text.
+fn strings_y(fields: &[(&str, &String)]) -> Vec<(String, Y)> {
+    fields
+        .iter()
+        .filter(|(_, v)| !v.is_empty())
+        .map(|(k, v)| (k.to_string(), Y::Str(v.to_string())))
+        .collect()
+}
+
+fn settings_y(s: &RequestSettings) -> Vec<(String, Y)> {
+    let mut m: Vec<(String, Y)> = [
+        ("followRedirects", s.follow_redirects),
+        ("verifySSL", s.verify_ssl),
+        ("encodeURL", s.encode_url),
+    ]
+    .into_iter()
+    .filter_map(|(k, v)| Some((k.to_string(), Y::Bool(v?))))
+    .collect();
+    if s.timeout_ms != 0 {
+        m.push(("timeoutMs".into(), Y::Int(s.timeout_ms)));
+    }
+    m.extend(strings_y(&[
+        ("proxy", &s.proxy),
+        ("clientCert", &s.client_cert),
+        ("clientKey", &s.client_key),
+        ("caCert", &s.ca_cert),
+    ]));
+    m
+}
+
+fn settings_from_file(v: Option<&serde_json::Value>) -> RequestSettings {
+    let field = |k: &str| v.and_then(|v| v.get(k));
+    let flag = |k: &str| field(k).and_then(|x| x.as_bool());
+    let string = |k: &str| field(k).map(text).unwrap_or_default();
+    RequestSettings {
+        follow_redirects: flag("followRedirects"),
+        verify_ssl: flag("verifySSL"),
+        encode_url: flag("encodeURL"),
+        timeout_ms: field("timeoutMs").and_then(|x| x.as_i64()).unwrap_or(0),
+        proxy: string("proxy"),
+        client_cert: string("clientCert"),
+        client_key: string("clientKey"),
+        ca_cert: string("caCert"),
+    }
+}
+
+fn message_y(msg: &Message) -> Y {
+    Y::Map(vec![
+        ("id".into(), Y::Str(msg.id.clone())),
+        ("name".into(), Y::Str(msg.name.clone())),
+        ("body".into(), Y::Str(msg.body.clone())),
+    ])
+}
+
+fn message_from_file(v: &serde_json::Value) -> Message {
+    let string = |k: &str| v.get(k).map(text).unwrap_or_default();
+    Message {
+        id: string("id"),
+        name: string("name"),
+        body: string("body"),
+    }
 }
 
 fn form_y(f: &FormField) -> Y {
@@ -456,8 +541,19 @@ pub fn parse_files(data: &[u8]) -> Result<Collection, String> {
             post_script: fr.get("testScript").map(text).unwrap_or_default(),
             form_data: Vec::new(),
             examples: Vec::new(),
+            settings: settings_from_file(fr.get("settings")),
+            messages: fr
+                .get("messages")
+                .and_then(|m| m.as_array())
+                .into_iter()
+                .flatten()
+                .map(message_from_file)
+                .collect(),
             ..Request::default()
         };
+        if fr.get("kind").map(text).as_deref() == Some("websocket") {
+            r.kind = "websocket".into();
+        }
         if r.method.is_empty() {
             r.method = "GET".into();
         }
@@ -470,6 +566,14 @@ pub fn parse_files(data: &[u8]) -> Result<Collection, String> {
         if let Some(b) = fr.get("body").filter(|b| b.is_object()) {
             r.body_mode = b.get("mode").map(text).unwrap_or_default();
             r.body = b.get("content").map(text).unwrap_or_default();
+            r.body_file = b
+                .get("file")
+                .filter(|f| f.is_object())
+                .map(|f| RequestFile {
+                    name: f.get("name").map(text).unwrap_or_default(),
+                    content_type: f.get("contentType").map(text).unwrap_or_default(),
+                    data: String::new(),
+                });
             for ff in b
                 .get("formData")
                 .and_then(|f| f.as_array())
