@@ -13,15 +13,15 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use chrono::Utc;
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
-use reqwest::{Method, Url};
+use reqwest::header::{self, HeaderMap, HeaderName, HeaderValue};
+use reqwest::{Method, Url, Version};
 use tokio::time::timeout_at;
 
 use super::auth::{self, AwsCredentials, AwsRequest, OAuth2};
 use super::body::{self, Cookie};
-use super::conn_timing::ConnTimer;
+use super::conn_timing::{ConnTimer, mark_first_byte};
 use super::gourl::{GoUrl, parse_go_url};
-use super::guard::{LookupTimer, friendly_err, go_duration};
+use super::guard::{LookupTimer, friendly_err, go_duration, read_reason, url_error};
 use super::helpers::{MAX_BODY, substitute};
 use super::query::{
     append_query, controls_encoded, encode_path_controls, query_decode, query_escape, query_has,
@@ -310,27 +310,6 @@ fn go_host(authority: &str) -> &str {
     authority.rsplit_once('@').map_or(authority, |(_, h)| h)
 }
 
-/// The Op of Go's url.Error for a method.
-fn url_error_op(method: &str) -> String {
-    match method {
-        "" | "GET" => "Get".into(),
-        "HEAD" => "Head".into(),
-        "POST" => "Post".into(),
-        "PUT" => "Put".into(),
-        "PATCH" => "Patch".into(),
-        "DELETE" => "Delete".into(),
-        "CONNECT" => "Connect".into(),
-        "OPTIONS" => "Options".into(),
-        "TRACE" => "Trace".into(),
-        m => m.to_string(),
-    }
-}
-
-/// A transport error as Go's client words it: Op "url": message.
-fn url_error(method: &str, url: &str, msg: &str) -> String {
-    format!("{} \"{}\": {}", url_error_op(method), url, msg)
-}
-
 /// Go's maskResponse: the real cookies move to jar_cookies, then every field the
 /// endpoint wrote (and the scripts' output) is masked.
 fn mask_response(res: &mut SendResult, mask: &ResponseMasker) {
@@ -389,7 +368,7 @@ impl std::io::Read for ChunkReader {
                         "context deadline exceeded",
                     ));
                 }
-                Ok(Err(e)) => return Err(std::io::Error::other(e.to_string())),
+                Ok(Err(e)) => return Err(std::io::Error::other(read_reason(&e))),
                 Ok(Ok(None)) => return Ok(0),
                 Ok(Ok(Some(c))) => {
                     self.buf = c.to_vec();
@@ -401,6 +380,46 @@ impl std::io::Read for ChunkReader {
         out[..n].copy_from_slice(&self.buf[self.pos..self.pos + n]);
         self.pos += n;
         Ok(n)
+    }
+}
+
+/// The response headers Go's http.Response has: its transport keeps the framing headers to
+/// itself (Transfer-Encoding, Trailer, and Connection when it says close), and takes
+/// "Pragma: no-cache" as Cache-Control when there is none.
+fn go_headers(resp: &reqwest::Response) -> HeaderMap {
+    let mut h = resp.headers().clone();
+    if resp.version() >= Version::HTTP_2 {
+        h.remove(header::TRAILER);
+        return h;
+    }
+    if h.get(header::PRAGMA).is_some_and(|v| v == "no-cache")
+        && !h.contains_key(header::CACHE_CONTROL)
+    {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    }
+    let http11 = resp.version() == Version::HTTP_11;
+    let closes = h.get_all(header::CONNECTION).iter().any(|v| {
+        v.as_bytes()
+            .split(|b| *b == b',')
+            .any(|t| t.trim_ascii().eq_ignore_ascii_case(b"close"))
+    });
+    if http11 && closes {
+        h.remove(header::CONNECTION);
+    }
+    if h.remove(header::TRANSFER_ENCODING).is_some() && http11 {
+        h.remove(header::CONTENT_LENGTH);
+        h.remove(header::TRAILER);
+    }
+    h
+}
+
+/// A request without a body: as Go's transport does, a method that usually has one says
+/// "Content-Length: 0", which some servers ask for (411).
+fn empty_body(b: reqwest::RequestBuilder, method: &Method) -> reqwest::RequestBuilder {
+    if matches!(*method, Method::POST | Method::PUT | Method::PATCH) {
+        b.header(header::CONTENT_LENGTH, 0)
+    } else {
+        b
     }
 }
 
@@ -1120,14 +1139,21 @@ impl Runner {
         let build = |digest: Option<&str>| -> Result<reqwest::Request, String> {
             build_request(guarded.client(), &method, &wire, s, vars, digest)
         };
+        // Go refuses these when it sends, so they have a timeline: the total.
+        let refused = || {
+            let now = Instant::now();
+            phases(now, None, Default::default(), now)
+        };
         let http_req = match build(None) {
             Ok(r) => r,
             Err(e) => {
                 res.error = e;
+                res.timeline = refused();
                 return;
             }
         };
         if !matches!(http_req.url().scheme(), "http" | "https") {
+            res.timeline = refused();
             res.error = url_error(
                 &req.method,
                 &req.url,
@@ -1140,12 +1166,20 @@ impl Runner {
             return;
         }
         let start = Instant::now();
-        let mut first_byte: Option<Instant> = None;
-        let mut resp = match timeout_at(tokio_deadline, guarded.client().execute(http_req)).await {
-            Err(_) => Err(timed_out()),
-            Ok(Err(e)) => Err(friendly_err(&e, timeout)),
-            Ok(Ok(r)) => Ok(r),
+        let answered = |r: Result<reqwest::Result<reqwest::Response>, _>| match r {
+            Err::<_, tokio::time::error::Elapsed>(_) => Err(timed_out()),
+            Ok(Err(e)) => Err(friendly_err(
+                &e,
+                timeout,
+                &method_name,
+                &guarded.failed_at(&req.url),
+            )),
+            Ok(Ok(r)) => {
+                mark_first_byte(&conn);
+                Ok(r)
+            }
         };
+        let mut resp = answered(timeout_at(tokio_deadline, guarded.execute(http_req)).await);
         // HTTP Digest: answer the server's challenge and send again.
         if let Ok(r) = &mut resp
             && s.auth.kind == "digest"
@@ -1179,11 +1213,7 @@ impl Runner {
                     return;
                 }
             };
-            resp = match timeout_at(tokio_deadline, guarded.client().execute(retry)).await {
-                Err(_) => Err(timed_out()),
-                Ok(Err(e)) => Err(friendly_err(&e, timeout)),
-                Ok(Ok(r)) => Ok(r),
-            };
+            resp = answered(timeout_at(tokio_deadline, guarded.execute(retry)).await);
         }
         let dns = *lookup.lock().unwrap_or_else(|e| e.into_inner());
         let conn_marks = *conn.lock().unwrap_or_else(|e| e.into_inner());
@@ -1191,12 +1221,11 @@ impl Runner {
             Err(text) => {
                 res.duration_ms = start.elapsed().as_millis() as i64;
                 res.error = text;
-                res.timeline = phases(start, dns, conn_marks, None, Instant::now());
+                res.timeline = phases(start, dns, conn_marks, Instant::now());
                 return;
             }
             Ok(r) => r,
         };
-        first_byte.get_or_insert_with(Instant::now);
         let status = resp.status().as_u16();
         let content_type = resp
             .headers()
@@ -1210,8 +1239,7 @@ impl Runner {
             .iter()
             .map(|v| String::from_utf8_lossy(v.as_bytes()).into_owned())
             .collect();
-        let mut headers: Vec<KV> = resp
-            .headers()
+        let mut headers: Vec<KV> = go_headers(&resp)
             .iter()
             .map(|(k, v)| {
                 kv(
@@ -1253,7 +1281,7 @@ impl Runner {
                         break;
                     }
                     Ok(Err(e)) => {
-                        read_err = Some(e.to_string());
+                        read_err = Some(read_reason(&e));
                         break;
                     }
                     Ok(Ok(None)) => break,
@@ -1281,7 +1309,7 @@ impl Runner {
         res.duration_ms = end.duration_since(start).as_millis() as i64;
         res.size_bytes = body_bytes.len() as i64;
         res.body = go_lossy(&body_bytes);
-        res.timeline = phases(start, dns, conn_marks, first_byte, end);
+        res.timeline = phases(start, dns, conn_marks, end);
         res.headers = headers;
 
         // 4. Tests script.
@@ -1475,7 +1503,9 @@ fn build_request(
         headers.insert("authorization", v);
     }
     let mut b = client.request(method.clone(), url).headers(headers);
-    if !w.body.is_empty() {
+    if w.body.is_empty() {
+        b = empty_body(b, method);
+    } else {
         b = b.body(w.body.to_vec());
     }
     b.build()
@@ -1539,17 +1569,23 @@ async fn sub_request(g: &Guarded, sr: SubRequest) -> SubResponse {
         headers.insert("user-agent", HeaderValue::from_static("Requara/1.0"));
     }
     close_connection(&mut headers);
-    let mut b = g.client().request(method, u.clone()).headers(headers);
-    if !sr.body.is_empty() {
+    let mut b = g
+        .client()
+        .request(method.clone(), u.clone())
+        .headers(headers);
+    if sr.body.is_empty() {
+        b = empty_body(b, &method);
+    } else {
         b = b.body(sr.body.clone());
     }
+    let sent = async { g.execute(b.build()?).await };
     let started = Instant::now();
     if let Err(e) = g.check(&u).await {
         return fail(e.to_string());
     }
-    let mut resp = match timeout_at(deadline, b.send()).await {
+    let mut resp = match timeout_at(deadline, sent).await {
         Err(_) => return fail(format!("Timed out after {}", go_duration(limit))),
-        Ok(Err(e)) => return fail(friendly_err(&e, limit)),
+        Ok(Err(e)) => return fail(friendly_err(&e, limit, name, &g.failed_at(u.as_str()))),
         Ok(Ok(r)) => r,
     };
     let mut body = Vec::new();
@@ -1561,7 +1597,7 @@ async fn sub_request(g: &Guarded, sr: SubRequest) -> SubResponse {
     }
     body.truncate(MAX_BODY);
     let mut h: BTreeMap<String, String> = BTreeMap::new();
-    for (k, v) in resp.headers() {
+    for (k, v) in &go_headers(&resp) {
         let v = String::from_utf8_lossy(v.as_bytes()).into_owned();
         h.entry(k.as_str().to_string())
             .and_modify(|e| {
@@ -2010,6 +2046,189 @@ mod tests {
         }
     }
 
+    /// A server that gives each path its reply, byte for byte, and keeps the requests it got.
+    async fn record(replies: Vec<(&'static str, String)>) -> (String, Arc<Mutex<Vec<String>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let got: Arc<Mutex<Vec<String>>> = Default::default();
+        let seen = got.clone();
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let mut buf = vec![0u8; 8192];
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let head = String::from_utf8_lossy(&buf[..n]).to_string();
+                let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
+                seen.lock().unwrap().push(head);
+                if let Some((_, r)) = replies.iter().find(|(p, _)| *p == path) {
+                    let _ = s.write_all(r.as_bytes()).await;
+                }
+                let _ = s.shutdown().await;
+            }
+        });
+        (base, got)
+    }
+
+    async fn send_to(method: &str, url: String) -> SendResult {
+        let runner = Runner {
+            allow_private_network: true,
+            ..Default::default()
+        };
+        let spec = Spec {
+            method: method.into(),
+            url,
+            ..Default::default()
+        };
+        runner.send(spec, Vars::new(), vec![]).await
+    }
+
+    /// Issue #1073: a failed send says why, in Go's words, and hides the URL's password.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_failed_send_says_why() {
+        let bad = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n".to_string();
+        let (base, _) = record(vec![
+            ("", bad.clone()),
+            (
+                "/cut",
+                "HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nshort".into(),
+            ),
+            (
+                "/away",
+                "HTTP/1.1 302 Found\r\nLocation: /hangup\r\nContent-Length: 0\r\n\r\n".into(),
+            ),
+        ])
+        .await;
+        let at = base.trim_start_matches("http://");
+        for (method, url, want) in [
+            (
+                "GET",
+                format!("{base}/hangup"),
+                format!("Get \"{base}/hangup\": EOF"),
+            ),
+            (
+                "POST",
+                format!("http://ann:pw@{at}/hangup"),
+                format!("Post \"http://ann:***@{at}/hangup\": EOF"),
+            ),
+            (
+                "GET",
+                format!("{base}/away"),
+                format!("Get \"{base}/hangup\": EOF"),
+            ),
+            (
+                "GET",
+                format!("{base}/cut"),
+                "Reading the response failed: unexpected EOF".into(),
+            ),
+        ] {
+            assert_eq!(send_to(method, url).await.error, want);
+        }
+
+        // A server that answers an HTTPS client in plain HTTP.
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("https://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut s, _)) = listener.accept().await {
+                let _ = s.read(&mut [0u8; 4096]).await;
+                let _ = s.write_all(bad.as_bytes()).await;
+            }
+        });
+        assert_eq!(
+            send_to("GET", url.clone()).await.error,
+            format!("Get \"{url}\": http: server gave HTTP response to HTTPS client")
+        );
+    }
+
+    /// Issue #1073: the headers listed are the ones Go's transport gives.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_framing_headers_are_not_listed() {
+        let ok = "HTTP/1.1 200 OK\r\n";
+        let (base, _) = record(vec![
+            (
+                "/chunked",
+                format!(
+                    "{ok}Connection: close\r\nTrailer: X-Sum\r\nTransfer-Encoding: chunked\r\nX-A: 1\r\n\r\n2\r\nhi\r\n0\r\nX-Sum: 1\r\n\r\n"
+                ),
+            ),
+            (
+                "/keep",
+                format!("{ok}Connection: keep-alive\r\nContent-Length: 2\r\n\r\nhi"),
+            ),
+            (
+                "/pragma",
+                format!("{ok}Pragma: no-cache\r\nContent-Length: 2\r\n\r\nhi"),
+            ),
+        ])
+        .await;
+        for (path, want) in [
+            ("/chunked", vec!["x-a"]),
+            ("/keep", vec!["connection", "content-length"]),
+            ("/pragma", vec!["cache-control", "content-length", "pragma"]),
+        ] {
+            let res = send_to("GET", format!("{base}{path}")).await;
+            assert_eq!(res.body, "hi", "{path}: {}", res.error);
+            let names: Vec<&str> = res.headers.iter().map(|h| h.key.as_str()).collect();
+            assert_eq!(names, want, "{path}");
+        }
+    }
+
+    /// Issue #1073: a method that usually has a body says when it has none.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_empty_post_put_or_patch_says_content_length_0() {
+        let (base, got) = record(vec![]).await;
+        for (method, says) in [
+            ("POST", true),
+            ("PUT", true),
+            ("PATCH", true),
+            ("DELETE", false),
+            ("GET", false),
+        ] {
+            send_to(method, format!("{base}/")).await;
+            let head = got.lock().unwrap().pop().unwrap().to_lowercase();
+            assert_eq!(head.contains("\r\ncontent-length: 0\r\n"), says, "{head}");
+            assert!(!head.contains("transfer-encoding"), "{head}");
+        }
+    }
+
+    /// Go's client goes on as a GET after a 301, 302 or 303, and repeats the request only after
+    /// a 307 or 308. A PUT or DELETE sent twice would reach a place it was never meant for.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_redirect_turns_other_methods_into_get() {
+        let (other, there) = record(vec![]).await;
+        let to = |code: u16| {
+            format!("HTTP/1.1 {code} X\r\nLocation: {other}/b\r\nContent-Length: 0\r\n\r\n")
+        };
+        let codes = [
+            ("/301", 301, "GET"),
+            ("/302", 302, "GET"),
+            ("/303", 303, "GET"),
+            ("/307", 307, "PUT"),
+        ];
+        let (base, _) = record(codes.map(|(p, c, _)| (p, to(c))).to_vec()).await;
+        let runner = Runner {
+            allow_private_network: true,
+            ..Default::default()
+        };
+        for (path, _, method) in codes {
+            let spec: Spec = serde_json::from_value(json!({
+                "method": "PUT", "url": format!("{base}{path}"), "bodyMode": "json", "body": "{}",
+                "headers": [{"key": "Authorization", "value": "Bearer t", "enabled": true},
+                            {"key": "X-Id", "value": "1", "enabled": true}],
+            }))
+            .unwrap();
+            runner.send(spec, Vars::new(), vec![]).await;
+            let sent = there.lock().unwrap().pop().unwrap().to_lowercase();
+            assert!(
+                sent.starts_with(&format!("{} /b ", method.to_lowercase())),
+                "{sent}"
+            );
+            assert_eq!(sent.contains("content-type"), method == "PUT", "{sent}");
+            assert!(
+                sent.contains("x-id: 1") && sent.contains("authorization: bearer t"),
+                "{sent}"
+            );
+        }
+    }
+
     /// Issue #1070: a connection that fails sends nothing, so the timeline ends with it. Go has
     /// the same test (TestTimelineOfAFailedConnection).
     #[tokio::test(flavor = "multi_thread")]
@@ -2040,6 +2259,12 @@ mod tests {
             }
         });
 
+        // Issue #1072: what the first answer took stays when the redirect leads nowhere.
+        let (first, _) = record(vec![(
+            "/",
+            format!("HTTP/1.1 302 Found\r\nLocation: {refused}/\r\nContent-Length: 0\r\n\r\n"),
+        )])
+        .await;
         let runner = Runner {
             allow_private_network: true,
             ..Default::default()
@@ -2049,6 +2274,19 @@ mod tests {
             (
                 untrusted,
                 vec!["Socket wait", "TCP connect", "TLS handshake"],
+            ),
+            (
+                first,
+                vec![
+                    "Socket wait",
+                    "TCP connect",
+                    "Waiting (TTFB)",
+                    "Content download",
+                ],
+            ),
+            (
+                "http://nope.invalid/".into(),
+                vec!["Socket wait", "DNS lookup"],
             ),
         ] {
             let spec = Spec {

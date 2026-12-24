@@ -82,6 +82,15 @@ REQUARA_TEST_DATABASE_URL=postgres://postgres:t@127.0.0.1:55432/postgres cargo t
 docker stop requara-rs-testpg
 ```
 
+`dev/scripts/e2e_runner_parity.py` sends about 235 saved requests through both servers and
+compares what arrived and what each answered. Run it after a change to a request runner (from the
+repository root):
+
+```sh
+REQUARA_E2E_RUST=both ./dev/scripts/e2e-server.sh
+python3 dev/scripts/e2e_runner_parity.py http://localhost:18080 http://127.0.0.1:18090
+```
+
 The database tests make their own throwaway databases on that server (`requara_rs_*`) and drop
 them. They never touch the database in the URL. The URL's role needs CREATEDB.
 

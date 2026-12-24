@@ -34,14 +34,12 @@ fn ms(a: Instant, b: Instant) -> f64 {
 
 /// Builds the timeline from the marks, as Go's tracer.phases does. start is the
 /// start of the request; dns the lookup's start and end, when one ran; conn the
-/// connection marks; first_byte when the response headers arrived; end when the
-/// body ended. A phase is kept only when both marks are set and in order, and a
+/// connection marks; end when the body ended. A phase is kept only when both marks are set and in order, and a
 /// timeline with at most one phase is replaced by one "Total" phase.
 pub fn phases(
     start: Instant,
     dns: Option<(Instant, Instant)>,
     conn: ConnMarks,
-    first_byte: Option<Instant>,
     end: Instant,
 ) -> Vec<Phase> {
     let at = |t: Instant| ms(start, t);
@@ -54,19 +52,24 @@ pub fn phases(
         }),
         _ => {}
     };
-    let first = dns.map(|d| d.0).or(conn.conn_start).unwrap_or(start);
+    // A send that times out in its TLS handshake has connected, but never finished connecting.
+    let unfinished = conn
+        .began
+        .filter(|_| conn.conn_done.is_some())
+        .map(|b| dns.map_or(b, |d| d.1.max(b)));
+    let conn_start = conn.conn_start.or(unfinished);
+    let first = dns.map(|d| d.0).or(conn_start).unwrap_or(start);
     add("Socket wait", Some(start), Some(first));
     add("DNS lookup", dns.map(|d| d.0), dns.map(|d| d.1));
-    add("TCP connect", conn.conn_start, conn.conn_done);
+    add("TCP connect", conn_start, conn.conn_done);
     add("TLS handshake", conn.tls_start, conn.tls_done);
     let send_from = conn.tls_done.or(conn.conn_done);
     // The write itself is not observable: the request counts as sent when the
     // connection is ready, so "Request sent" has no length. On a connection that failed
-    // nothing is sent.
-    let sent = send_from.filter(|_| conn.connected);
-    add("Request sent", sent, sent);
-    add("Waiting (TTFB)", send_from.or(dns.map(|d| d.1)), first_byte);
-    add("Content download", first_byte, Some(end));
+    // nothing is sent; what an earlier one sent (before a redirect) lies before it.
+    add("Request sent", send_from, conn.wrote);
+    add("Waiting (TTFB)", conn.wrote, conn.first_byte);
+    add("Content download", conn.first_byte, Some(end));
     if out.len() <= 1 {
         return vec![Phase {
             name: "Total",
@@ -91,9 +94,11 @@ mod tests {
             conn_done: Some(at(25)),
             tls_start: Some(at(25)),
             tls_done: Some(at(45)),
-            connected: true,
+            wrote: Some(at(45)),
+            first_byte: Some(at(60)),
+            ..Default::default()
         };
-        let got = phases(t0, Some((at(5), at(15))), conn, Some(at(60)), at(90));
+        let got = phases(t0, Some((at(5), at(15))), conn, at(90));
         let names: Vec<&str> = got.iter().map(|p| p.name).collect();
         assert_eq!(
             names,
@@ -116,10 +121,11 @@ mod tests {
         let conn = ConnMarks {
             conn_start: Some(at(2)),
             conn_done: Some(at(6)),
-            connected: true,
+            wrote: Some(at(6)),
+            first_byte: Some(at(20)),
             ..Default::default()
         };
-        let got = phases(t0, None, conn, Some(at(20)), at(40));
+        let got = phases(t0, None, conn, at(40));
         let names: Vec<&str> = got.iter().map(|p| p.name).collect();
         assert_eq!(
             names,
@@ -133,7 +139,7 @@ mod tests {
         );
 
         // No marks at all: the total.
-        let got = phases(t0, None, ConnMarks::default(), None, at(40));
+        let got = phases(t0, None, ConnMarks::default(), at(40));
         assert_eq!(
             got,
             vec![Phase {
