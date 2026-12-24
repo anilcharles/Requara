@@ -258,21 +258,23 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-amd64, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
-          - { name: linux-arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
-          - { name: darwin-arm64, runner: macos-15-intel, target: aarch64-apple-darwin }
-          - { name: darwin-amd64, runner: macos-15-intel, target: x86_64-apple-darwin }
-          - { name: windows-amd64, runner: windows-latest, target: x86_64-pc-windows-msvc }
+          - { name: linux-amd64, runner: ubuntu-24.04, targets: x86_64-unknown-linux-musl }
+          - { name: linux-arm64, runner: ubuntu-24.04-arm, targets: aarch64-unknown-linux-musl }
+          # Both in one job: hosted Macs are often short (#738).
+          - { name: darwin, runner: macos-15-intel, targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
+          - { name: windows-amd64, runner: windows-latest, targets: x86_64-pc-windows-msvc }
     name: requara-cli · ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
     defaults: { run: { working-directory: server/api/rust, shell: bash } }
+    env:
+      TARGETS: ${{ matrix.targets }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with: { ref: "${{ needs.release-please.outputs.server_tag }}" }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with: { toolchain: stable, targets: "${{ matrix.target }}" }
+        with: { toolchain: stable, targets: "${{ matrix.targets }}" }
       - name: musl's C compiler
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y musl-tools
@@ -282,38 +284,48 @@ jobs:
           CARGO_PROFILE_RELEASE_LTO: thin
           # Windows: the C runtime inside, so the .exe needs nothing installed.
           CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: -C target-feature=+crt-static
-        run: cargo build --release --locked -p requara-cli --target ${{ matrix.target }}
-      - name: Pack
-        id: pack
-        env:
-          NAME: requara-cli-${{ matrix.name }}
         run: |
-          cd "target/${{ matrix.target }}/release"
-          if [ "$RUNNER_OS" = Windows ]; then
-            7z a "$NAME.zip" requara-cli.exe >/dev/null
-            echo "file=$PWD/$NAME.zip" >> "$GITHUB_OUTPUT"
-          else
-            tar czf "$NAME.tar.gz" requara-cli
-            echo "file=$PWD/$NAME.tar.gz" >> "$GITHUB_OUTPUT"
-          fi
-          ls -l
+          for target in ${TARGETS//,/ }; do
+            cargo build --release --locked -p requara-cli --target "$target"
+          done
+      - name: Pack
+        run: |
+          mkdir -p dist
+          out="$PWD/dist"
+          for target in ${TARGETS//,/ }; do
+            case "$target" in
+              aarch64-*-linux-*) name=linux-arm64 ;;
+              x86_64-*-linux-*) name=linux-amd64 ;;
+              aarch64-apple-*) name=darwin-arm64 ;;
+              x86_64-apple-*) name=darwin-amd64 ;;
+              *-windows-*) name=windows-amd64 ;;
+            esac
+            cd "$out/../target/$target/release"
+            if [ "$RUNNER_OS" = Windows ]; then
+              7z a "$out/requara-cli-$name.zip" requara-cli.exe >/dev/null
+            else
+              tar czf "$out/requara-cli-$name.tar.gz" requara-cli
+            fi
+          done
+          ls -l "$out"
       # An Intel Mac can't run the Apple silicon binary; its signature is checked instead.
       - name: It runs
         run: |
-          cd "target/${{ matrix.target }}/release"
-          if [ "${{ matrix.name }}" = darwin-arm64 ]; then
-            lipo -archs requara-cli | grep -qx arm64
-            codesign --verify requara-cli
-          else
-            ./requara-cli --help | grep -q 'requara-cli run'
-          fi
+          for target in ${TARGETS//,/ }; do
+            bin="target/$target/release/requara-cli"
+            if [ "$target" = aarch64-apple-darwin ]; then
+              lipo -archs "$bin" | grep -qx arm64
+              codesign --verify "$bin"
+            else
+              "$bin" --help | grep -q 'requara-cli run'
+            fi
+          done
       - name: Attach to the release
         if: needs.release-please.outputs.server == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.release-please.outputs.server_tag }}
-          FILE: ${{ steps.pack.outputs.file }}
-        run: gh release upload "$TAG" "$FILE" --clobber
+        run: gh release upload "$TAG" dist/* --clobber
 
   # ---------- server: one checksum file for every server asset ----------
   # Runs after the bundle and the CLI are on the release and hashes the
