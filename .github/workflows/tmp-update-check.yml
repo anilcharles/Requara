@@ -1,0 +1,67 @@
+# Temporary: runs the released update path on macOS and Windows. Removed before the PR.
+name: Temporary update check
+on:
+  push:
+    branches: [claude/project-thread-e3wtva]
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with: { workspaces: desktop }
+      - name: Install the released 0.4.0 into a folder
+        run: |
+          set -euxo pipefail
+          curl -fsSL --retry 3 -o old.dmg https://github.com/anilcharles/Requara/releases/download/desktop-v0.4.0/Requara_0.4.0_aarch64.dmg
+          hdiutil attach old.dmg -mountpoint "$RUNNER_TEMP/old" -nobrowse -readonly
+          mkdir -p "$HOME/requara-check"
+          ditto "$RUNNER_TEMP/old/Requara.app" "$HOME/requara-check/Requara.app"
+          hdiutil detach "$RUNNER_TEMP/old"
+          codesign -dv "$HOME/requara-check/Requara.app"
+      - name: Update it with the app's own update code
+        working-directory: desktop
+        run: REQUARA_UPDATE_TARGET="$HOME/requara-check/Requara.app" cargo test --locked live_update_into_a_copy -- --ignored --nocapture
+      - name: Check the updated app and start it
+        run: |
+          set -euxo pipefail
+          app="$HOME/requara-check/Requara.app"
+          defaults read "$app/Contents/Info" CFBundleShortVersionString
+          codesign --verify --deep --strict "$app"
+          xattr -lr "$app" | grep -c quarantine || true
+          ls -a "$HOME/requara-check"
+          open -n "$app"
+          sleep 15
+          pgrep -fl "requara-check/Requara.app/Contents/MacOS/requara"
+          screencapture -x mac.png || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: mac, path: mac.png, if-no-files-found: ignore }
+  windows:
+    runs-on: windows-2025
+    steps:
+      - name: Install 0.4.0, then run 0.5.0 the way the app does
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $base = 'https://github.com/anilcharles/Requara/releases/download'
+          Invoke-WebRequest "$base/desktop-v0.4.0/requara_0.4.0_x64-setup.exe" -OutFile old.exe
+          Invoke-WebRequest "$base/desktop-v0.5.0/requara_0.5.0_x64-setup.exe" -OutFile new.exe
+          Start-Process .\old.exe -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Requara\requara.exe"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Requara'
+          "installed: $((Get-ItemProperty $key).DisplayVersion) $((Get-FileHash $exe).Hash)"
+          $old = Start-Process $exe -PassThru
+          Start-Sleep 15
+          "old app running: $(-not $old.HasExited)"
+          New-Item -ItemType Directory -Force "$env:APPDATA\Requara" | Out-Null
+          Set-Content "$env:APPDATA\Requara\check-marker.txt" 'kept'
+          Get-ChildItem -Recurse "$env:APPDATA\Requara" | ForEach-Object FullName
+          Start-Process .\new.exe -ArgumentList '/P','/R' -Wait
+          Start-Sleep 15
+          "now: $((Get-ItemProperty $key).DisplayVersion) $((Get-FileHash $exe).Hash)"
+          "old app exited: $($old.HasExited)"
+          Get-Process requara | Format-Table Id, StartTime, Path
+          Get-ChildItem -Recurse "$env:APPDATA\Requara" | ForEach-Object FullName
