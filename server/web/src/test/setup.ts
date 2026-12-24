@@ -10,3 +10,6 @@ afterEach(() => {
   // A new, empty database: tests never see each other's rows.
   globalThis.indexedDB = new IDBFactory();
 });
+
+// jsdom has no matchMedia: tests see a wide window.
+window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;

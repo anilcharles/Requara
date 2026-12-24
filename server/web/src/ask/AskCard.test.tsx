@@ -38,6 +38,12 @@ test("the switch is locked until a provider with a model is set up", async () =>
   screen.getByText("None yet. Add one to turn this on.");
 });
 
+test("a provider without a ticked model says what is missing (#1117)", async () => {
+  await show({ ...NONE, providers: [{ ...anthropic, models: [] }] });
+  await screen.findByText("To turn this on, first tick a model: click Edit next to Anthropic.");
+  expect(screen.getByRole<HTMLButtonElement>("switch", { name: "Let people ask about their workspace" }).disabled).toBe(true);
+});
+
 test("a server from before the chat has no card", async () => {
   const fetched = await show(NONE, { "GET /api/admin/ask": json({ error: "Not found" }, 404) });
   await screen.findByText("Request history");

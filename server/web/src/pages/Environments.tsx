@@ -62,12 +62,12 @@ export default function Environments() {
   const env = envs.data?.items.find((e) => e.id === selected);
 
   return (
-    <div style={{ padding: "28px 32px 32px" }}>
+    <div style={{ padding: "28px var(--rq-page-x) 32px" }}>
       <PageHeader title="Environments" subtitle="Variables resolve in URLs, headers, bodies and scripts as {{name}}." extra={<Button type="primary" onClick={() => setCreating(true)}>New environment</Button>} />
-      <div style={{ display: "flex", gap: 16, alignItems: "flex-start" }}>
+      <div className="rq-envs">
         {/* A list that didn't load leaves no empty box: the error beside it says so. */}
         {!(envs.error && !envs.data) && (
-          <Card style={{ width: 240, flexShrink: 0 }} styles={{ body: { padding: 4 } }}>
+          <Card className="rq-envs-list" styles={{ body: { padding: 4 } }}>
             {envs.data?.items.map((e) => (
               <button
                 key={e.id}
@@ -87,7 +87,7 @@ export default function Environments() {
             ))}
           </Card>
         )}
-        <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="rq-envs-pane">
           <EnvironmentPane loading={envs.isLoading} hasId={!!envId}>
             {env ? (
               <Variables key={env.id} envId={env.id} name={env.name} active={env.id === envs.data?.activeId} global={env.isGlobal} />
@@ -150,8 +150,6 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
       onOk: () => save.mutate(),
     });
   };
-  // In a narrow pane the name column gives way first, then the type, so the value, type and delete stay in view.
-  const grid = "44px clamp(96px, calc(100% - 344px), 200px) minmax(0, 1fr) clamp(120px, calc(100% - 440px), 140px) 40px";
 
   return (
     <Space direction="vertical" size={12} style={{ width: "100%" }}>
@@ -166,8 +164,8 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
         </Button>
       </div>
       {/* No edits while a save is on its way: its answer replaces the rows and would drop them. */}
-      <div inert={save.isPending} style={{ position: "relative", background: token.colorBgContainer, border: `1px solid ${token.colorSplit}`, borderRadius: 8, overflow: "hidden" }}>
-        <div style={{ display: "grid", gridTemplateColumns: grid, height: 40, alignItems: "center", background: token.colorFillQuaternary, fontSize: 13, fontWeight: 600, color: token.colorTextSecondary }}>
+      <div inert={save.isPending} className="rq-vars" style={{ position: "relative", background: token.colorBgContainer, border: `1px solid ${token.colorSplit}`, borderRadius: 8, overflow: "hidden" }}>
+        <div className="rq-var-row rq-var-row--head" style={{ background: token.colorFillQuaternary, fontSize: 13, fontWeight: 600, color: token.colorTextSecondary }}>
           <span />
           <span style={{ padding: "0 12px" }}>Variable</span>
           <span style={{ padding: "0 12px" }}>Value</span>
@@ -179,7 +177,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
           const named = r.key.trim() || "new variable";
           const update = (p: Partial<Row>) => (blank ? setRows([...rows, { ...r, ...p }]) : set(i, p));
           return (
-            <div key={i} style={{ display: "grid", gridTemplateColumns: grid, height: 44, alignItems: "center", borderTop: `1px solid ${token.colorSplit}` }}>
+            <div key={i} className="rq-var-row" style={{ borderTop: `1px solid ${token.colorSplit}` }}>
               <span style={{ display: "grid", placeItems: "center" }}>{!blank && <Checkbox checked={r.enabled} disabled={!canEdit} onChange={(e) => set(i, { enabled: e.target.checked })} style={{ gap: 0 }}><span className="rq-sr-only">{`Enable ${named}`}</span></Checkbox>}</span>
               <Input variant="borderless" placeholder="Add variable" aria-label={blank ? "New variable name" : `Name of ${named}`} value={r.key} disabled={!canEdit} onChange={(e) => update({ key: e.target.value })} style={{ ...mono, fontSize: 13 }} />
               {r.kind === "secret" ? (

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { KV } from "../api";
 import { Method, mono, StatusTag } from "../components/bits";
 import { bytes, prettyBody } from "../lib";
+import { shortcut } from "../ui/shortcut";
 import { clearConsole, hasProblem, useConsoleEntries, type ConsoleEntry } from "./consoleStore";
 
 type Filter = "all" | "network" | "logs" | "errors";
@@ -182,7 +183,7 @@ export default function ConsoleDock() {
             <Tooltip title="Clear console">
               <Button size="small" type="text" icon={<ClearOutlined />} aria-label="Clear console" style={{ flexShrink: 0 }} onClick={() => (clearConsole(), setExpanded(new Set()), setSeen(0))} />
             </Tooltip>
-            <Tooltip title="Close (⌥⌘C)">
+            <Tooltip title={`Close (${shortcut("⌥⌘C")})`}>
               <Button size="small" type="text" icon={<CloseOutlined />} aria-label="Close console" style={{ flexShrink: 0 }} onClick={() => setOpen(false)} />
             </Tooltip>
           </div>
@@ -217,7 +218,7 @@ export default function ConsoleDock() {
         </div>
       )}
       <div style={{ display: "flex", alignItems: "center", gap: 4, height: 28, padding: "0 8px", borderTop: open ? `1px solid ${token.colorSplit}` : undefined }}>
-        <Tooltip title="Toggle console (⌥⌘C)">
+        <Tooltip title={`Toggle console (${shortcut("⌥⌘C")})`}>
           <Button ref={barButton} size="small" type="text" icon={<CodeOutlined />} aria-expanded={open} className="rq-console-toggle" onClick={() => setOpen(!open)} style={{ fontSize: 12, ...(open ? {} : { color: token.colorTextSecondary }) }}>
             Console
             {unseen > 0 && !open && <Badge count={unseen} size="small" style={{ marginLeft: 4 }} />}
@@ -225,7 +226,7 @@ export default function ConsoleDock() {
         </Tooltip>
         <div style={{ flex: 1 }} />
         <Typography.Text type="secondary" style={{ fontSize: 11 }}>
-          ⌥⌘C
+          {shortcut("⌥⌘C")}
         </Typography.Text>
       </div>
     </div>

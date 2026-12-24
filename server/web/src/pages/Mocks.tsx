@@ -47,7 +47,7 @@ export default function Mocks() {
   });
 
   return (
-    <div style={{ padding: "28px 32px 32px" }}>
+    <div style={{ padding: "28px var(--rq-page-x) 32px" }}>
       <PageHeader title="Mock servers" subtitle="Serve example responses from your specs. Send Prefer: code=402 to get a specific documented response." extra={<Button type="primary" onClick={() => setEdit("new")}>New mock server</Button>} />
       {mocks.isError && !mocks.data && <Alert type="error" showIcon message="Couldn't load your mock servers" description={mocks.error?.message} action={<Button size="small" loading={mocks.isFetching} onClick={() => mocks.refetch()}>Try again</Button>} />}
       {mocks.data?.length === 0 && <Empty description="No mock servers yet" />}

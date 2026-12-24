@@ -1,4 +1,4 @@
-import { Check, ChevronDown, MessageCircleQuestionMark, MonitorDown, Moon, MoreHorizontal, Plus, Search, Share2, SlidersHorizontal, Sun } from "lucide-react";
+import { Check, ChevronDown, Menu as MenuIcon, MessageCircleQuestionMark, MonitorDown, Moon, MoreHorizontal, Plus, Search, Share2, SlidersHorizontal, Sun } from "lucide-react";
 import { toggleAsk, useAskOpen } from "../ask/store";
 import { useAsk } from "../ask/useAsk";
 import { openInDesktop } from "./openInDesktop";
@@ -13,6 +13,8 @@ import { SignInModal } from "../components/SignInOptions";
 import { PERSONAL_ID, workspaceKept } from "../personal/backend";
 import CopyToTeamModal from "./CopyToTeam";
 import { Button, IconButton, Menu, type MenuItem } from "../ui";
+import { shortcut } from "../ui/shortcut";
+import { NARROW, PHONE, useMedia } from "../ui/useMedia";
 import CommandPalette from "./CommandPalette";
 import { useEnvironments, useMe, usePrefs } from "./session";
 import ShareModal from "./ShareModal";
@@ -124,7 +126,7 @@ export function WorkspaceSwitcher() {
           ]}
           onSelect={switchWorkspace}
         />
-        <IconButton label="Search requests and APIs (⌘K)" icon={<Search />} onClick={openSearch} />
+        <IconButton label={`Search requests and APIs (${shortcut("⌘K")})`} icon={<Search />} onClick={openSearch} />
       </div>
       <CreateWorkspaceModal open={creating} onClose={() => setCreating(false)} />
       <SignInModal open={signingIn} onClose={() => setSigningIn(false)} />
@@ -170,13 +172,13 @@ export function SidebarUser() {
       ? [
           { key: "/settings/profile", label: "Profile" },
           { key: "/settings/keys", label: "API keys" },
-          { key: "/settings/preferences", label: "Preferences", end: "⌘," },
+          { key: "/settings/preferences", label: "Preferences", end: shortcut("⌘,") },
           ...(me.data?.isAdmin ? [{ type: "separator", key: "s2" }, { key: "/admin/overview", label: "Admin console" }] : []),
           { type: "separator", key: "s3" },
           desktopItem,
           { key: "signout", label: "Sign out", danger: true },
         ]
-      : [{ key: "/settings/preferences", label: "Preferences", end: "⌘," }, desktopItem, { type: "separator", key: "s4" }, { key: "signin", label: "Sign in to your organization" }]) as MenuItem[]),
+      : [{ key: "/settings/preferences", label: "Preferences", end: shortcut("⌘,") }, desktopItem, { type: "separator", key: "s4" }, { key: "signin", label: "Sign in to your organization" }]) as MenuItem[]),
   ];
   return (
     // Signed out, "Sign in" takes its own line under the name: beside it, the 232 px sidebar leaves the name about 50 px.
@@ -210,7 +212,8 @@ export function SidebarUser() {
   );
 }
 
-export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) => void }) {
+/** onMenu opens the sidebar, which a narrow window doesn't show beside the page. */
+export default function Header({ setSlot, onMenu }: { setSlot: (el: HTMLElement | null) => void; onMenu?: () => void }) {
   const nav = useNavigate();
   const me = useMe();
   const { isDark, setPrefs } = usePrefs();
@@ -224,6 +227,8 @@ export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) 
   const askOpen = useAskOpen();
   const signedIn = isSignedIn();
   const personal = me.data?.workspaceId === PERSONAL_ID;
+  const narrow = useMedia(NARROW);
+  const phone = useMedia(PHONE);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -250,9 +255,10 @@ export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) 
 
   const cookiesOpen = cookies;
   return (
-    <header style={{ height: 50, flexShrink: 0, display: "flex", alignItems: "center", gap: 6, padding: "8px 11px 0 10px", background: "var(--rq-frame)" }}>
+    <header className="rq-topbar">
+      {narrow && onMenu && <IconButton label="Menu" icon={<MenuIcon />} aria-haspopup="dialog" onClick={onMenu} />}
       {/* The left slot: an open page (the request editor) puts its tabs here. */}
-      <div ref={(el) => setSlot(el)} style={{ flex: 1, minWidth: 0, height: "100%", display: "flex", alignItems: "center", gap: 6, overflow: "hidden" }} />
+      <div ref={(el) => setSlot(el)} className="rq-topbar-slot" />
       {envList.length > 0 && (
         <Menu
           align="end"
@@ -260,7 +266,7 @@ export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) 
             <Button className="rq-envbtn">
               <span className="rq-sr-only">Environment: </span>
               <span className="rq-dot" style={{ width: 7, height: 7, background: envDotColor(activeEnv) }} />
-              {activeEnv?.name ?? "No environment"}
+              <span className="rq-envbtn-name">{activeEnv?.name ?? "No environment"}</span>
               <ChevronDown style={{ width: 12, height: 12, color: "var(--rq-mute)" }} />
             </Button>
           }
@@ -275,11 +281,12 @@ export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) 
       )}
       <Button variant="ghost" icon={isDark ? <Moon /> : <Sun />} aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"} onClick={() => setPrefs({ theme: isDark ? "light" : "dark" })} />
       {ask.on && (
-        <Button variant="ghost" icon={<MessageCircleQuestionMark />} title="Ask Requara (⌘J)" aria-expanded={askOpen} className="rq-ask-open" onClick={toggleAsk}>
+        <Button variant="ghost" icon={<MessageCircleQuestionMark />} title={`Ask Requara (${shortcut("⌘J")})`} aria-expanded={askOpen} className="rq-ask-open" onClick={toggleAsk}>
           Ask
         </Button>
       )}
-      {!personal ? (
+      {/* On a phone these two are in the More menu. */}
+      {phone ? null : !personal ? (
         <Button variant="ghost" icon={<Share2 />} onClick={() => setShare(true)}>
           Share
         </Button>
@@ -292,15 +299,19 @@ export default function Header({ setSlot }: { setSlot: (el: HTMLElement | null) 
         align="end"
         trigger={<Button variant="ghost" icon={<MoreHorizontal />} aria-label="More" />}
         items={[
+          ...(phone && !personal ? [{ key: "share", label: "Share" }] : []),
+          ...(phone && personal && signedIn ? [{ key: "copy", label: "Copy to team workspace" }] : []),
           { key: "/apis", label: "APIs" },
           { key: "/monitors", label: "Monitors" },
           { key: "cookies", label: "Cookies" },
           { key: "console", label: "Console" },
-          { key: "/settings/preferences", label: "Settings", end: "⌘," },
+          { key: "/settings/preferences", label: "Settings", end: shortcut("⌘,") },
           ...(signedIn ? [] : [{ type: "separator", key: "sx" }, { key: "signin", label: "Sign in to your organization" }] as MenuItem[]),
         ]}
         onSelect={(k) => {
-          if (k === "cookies") setCookies(true);
+          if (k === "share") setShare(true);
+          else if (k === "copy") setCopying(true);
+          else if (k === "cookies") setCookies(true);
           else if (k === "console") toggleConsole();
           else if (k === "signin") setSigningIn(true);
           else nav(k);

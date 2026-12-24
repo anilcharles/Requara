@@ -462,6 +462,9 @@ a { color: var(--rq-var); }
   animation: rq-slide .18s ease-out;
 }
 @keyframes rq-slide { from { transform: translateX(24px); opacity: 0; } }
+/* The sidebar in a narrow window comes in from the left; its other rules are at the end of the file. */
+@keyframes rq-slide-left { from { transform: translateX(-24px); opacity: 0; } }
+.rq-drawer--menu { animation-name: rq-slide-left; }
 /* A drawer that holds a canvas surface (History) is one colour, header included, in both themes. */
 .rq-drawer.rq-surface { background: var(--rq-canvas); }
 
@@ -646,12 +649,12 @@ aside .rq-row { font-size: 13.5px; }
    on the 28px meta), and the JSON starts 20px below the row, as in the design picture. */
 .rq-resp-head { margin-bottom: 20px; }
 .rq-resp-head > .rq-tabs { align-self: flex-start; }
-/* Params: columns 28 / 140 / 170 / rest, rows 10px 2px. */
+/* Params: Value is the widest column and grows with the table (#1113); 14 px keep a cut value clear of the next column. */
 .rq-canvas .rq-kv th { height: auto; padding: 16px 0 8px; vertical-align: bottom; font-weight: 500; color: var(--rq-text-muted); border-bottom: 1px solid var(--rq-d-line); }
 .rq-canvas .rq-kv td { height: 37px; padding: 0; border-bottom: 1px solid var(--rq-d-line); }
 .rq-canvas .rq-kv th:first-child, .rq-canvas .rq-kv td:first-child { width: 30px; padding: 0 0 0 2px; }
-.rq-canvas .rq-kv th:nth-child(2), .rq-canvas .rq-kv td:nth-child(2) { width: 140px; }
-.rq-canvas .rq-kv th:nth-child(3), .rq-canvas .rq-kv td:nth-child(3) { width: 170px; }
+.rq-canvas .rq-kv th:nth-child(2), .rq-canvas .rq-kv td:nth-child(2) { width: 26%; padding-right: 14px; }
+.rq-canvas .rq-kv th:nth-child(3), .rq-canvas .rq-kv td:nth-child(3) { width: 36%; padding-right: 14px; }
 .rq-canvas .rq-kv th:last-child, .rq-canvas .rq-kv td:last-child { width: 30px; }
 .rq-canvas .rq-kv .rq-input--bare { padding: 0; font-size: 13px; height: 36px; }
 .rq-canvas .rq-kv td:nth-child(4) .rq-input--bare { color: var(--rq-text-muted) !important; }
@@ -820,3 +823,113 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 /* Code editors (Body, scripts): the box has a 1 px edge that turns text-colour while the editor has focus (option N). */
 .rq-editor-box { border: 1px solid var(--rq-line); transition: border-color 0.12s; }
 .rq-editor-box:focus-within { border-color: var(--rq-text); }
+
+/* Key/value rows in a narrow pane (#1110, #1113): the description goes under its row, so the value keeps its room. */
+.rq-kv-box { container-type: inline-size; }
+.rq-kv .rq-input--bare { text-overflow: ellipsis; }
+@container (max-width: 419px) {
+  .rq-canvas .rq-kv thead { display: none; }
+  .rq-canvas .rq-kv, .rq-canvas .rq-kv tbody { display: block; }
+  .rq-canvas .rq-kv tr { display: grid; grid-template-columns: 26px minmax(0, 3fr) minmax(0, 4fr) 28px; align-items: center; border-bottom: 1px solid var(--rq-d-line); }
+  .rq-canvas .rq-kv tr > td:nth-child(n) { width: auto; height: auto; border: 0; }
+  .rq-canvas .rq-kv tr > td:nth-child(4) { grid-area: 2 / 2 / auto / span 2; }
+  .rq-canvas .rq-kv tr > td:nth-child(5) { grid-area: 1 / 4; }
+  .rq-canvas .rq-kv td:nth-child(4) .rq-input--bare { height: 26px; margin-top: -4px; font-size: 12px; }
+  .rq-canvas .rq-kv .rq-kv-blank > td:nth-child(4) { display: none; }
+}
+
+/* Environments (#1111): the list goes above the variables before the values lose their room. */
+.rq-envs { display: flex; gap: 16px; align-items: flex-start; }
+.rq-envs-list { width: 240px; flex-shrink: 0; }
+.rq-envs-pane { flex: 1; min-width: 0; }
+@media (max-width: 1023px) {
+  .rq-envs { flex-direction: column; align-items: stretch; }
+  .rq-envs-list { width: auto; }
+  .rq-envs-list > div { display: flex; flex-wrap: wrap; }
+  .rq-envs-list .rq-name-btn { width: auto; max-width: 100%; }
+}
+/* The name column gives way first, then the type, so the value, type and delete stay in view. */
+.rq-vars { container-type: inline-size; }
+.rq-var-row { display: grid; grid-template-columns: 44px clamp(96px, calc(100% - 344px), 200px) minmax(0, 1fr) clamp(120px, calc(100% - 440px), 140px) 40px; align-items: center; height: 44px; }
+.rq-var-row--head { height: 40px; }
+.rq-var-row input { text-overflow: ellipsis; }
+.rq-var-row > :is(:nth-child(2), :nth-child(3)) { padding-right: 12px !important; }
+/* Narrower still, each variable takes two lines: name and type, then the value. */
+@container (max-width: 439px) {
+  .rq-var-row { grid-template-columns: 40px minmax(0, 1fr) 128px 40px; grid-template-rows: 40px 36px; height: auto; }
+  .rq-var-row > :nth-child(3) { grid-area: 2 / 2 / auto / span 3; }
+  .rq-var-row--head { display: none; }
+}
+
+/* ===== Narrow windows (#1110). The widths are those of useMedia.ts: 899 px for the sidebar, 699 px for a phone. ===== */
+:root { --rq-page-x: 32px; }
+/* dvh: a phone's browser bars don't cover the bottom of the app. */
+.rq-app { height: 100vh; height: 100dvh; }
+.rq-sidebar { width: 232px; flex-shrink: 0; display: flex; flex-direction: column; padding: 4px 10px 8px; min-height: 0; }
+.rq-drawer--menu { left: 0; right: auto; border-left: 0; border-right: 1px solid var(--rq-line2); background: var(--rq-frame); }
+.rq-drawer--menu .rq-sidebar { width: 100%; }
+.rq-topbar { flex-shrink: 0; display: flex; align-items: center; gap: 6px; height: 50px; padding: 8px 11px 0 10px; background: var(--rq-frame); }
+.rq-topbar-slot { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px; overflow: hidden; }
+.rq-subnav { padding: 16px 8px; border-right: 1px solid var(--rq-line); }
+.rq-page-head { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 20px; }
+.rq-page-head-title { flex: 1; min-width: 0; }
+.rq-page-head-extra { display: flex; gap: 8px; }
+/* The request page. On a phone its head, its URL bar and its two panes share the 16 px side padding. */
+.rq-req-head { display: flex; align-items: center; gap: 10px; padding: 21px 28px 17px; }
+.rq-req-title { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.rq-req-name { display: contents; }
+.rq-req-crumb { color: var(--rq-text-muted); white-space: nowrap; }
+.rq-req-url { display: flex; padding: 0 28px 18px; }
+.rq-req-split { flex: 1; min-height: 0; display: flex; padding-bottom: 22px; }
+.rq-req-edit { flex: 0 0 var(--rq-split); min-width: 0; display: flex; flex-direction: column; padding: 0 24px 0 28px; }
+.rq-req-divider { width: 9px; margin-left: -4px; cursor: col-resize; flex-shrink: 0; display: flex; justify-content: center; }
+.rq-req-divider > div { width: 1px; background: var(--rq-line); }
+.rq-req-resp { flex: 1; min-width: 0; min-height: 0; }
+
+@media (max-width: 699px) {
+  :root { --rq-page-x: 16px; }
+  .rq-canvas { margin: 0 8px 8px; flex-direction: column; }
+  /* The open requests take a second line in the top bar. */
+  .rq-topbar { height: auto; flex-wrap: wrap; row-gap: 0; padding: 8px 8px 6px; }
+  .rq-topbar > button:first-child { margin-right: auto; }
+  .rq-topbar-slot { order: 1; flex: 1 0 100%; height: 38px; }
+  .rq-topbar-slot:empty { display: none; }
+  .rq-topbar .rq-envbtn { max-width: 40vw; }
+  .rq-envbtn-name { overflow: hidden; text-overflow: ellipsis; line-height: 1.4; }
+  .rq-page-head { flex-wrap: wrap; }
+  .rq-segmented { max-width: 100%; }
+  /* A card's note goes under its title when both don't fit on a line. */
+  .rq-card-head { flex-wrap: wrap; row-gap: 0 !important; padding-block: 8px !important; }
+  .rq-card-head > :first-child { flex-basis: auto !important; }
+  .rq-console-toolbar { flex-wrap: wrap; }
+  .rq-page-head-title { flex-basis: 100%; }
+  .rq-page-head-extra { flex-wrap: wrap; }
+  .rq-subnav { width: auto !important; padding: 8px; border-right: 0; border-bottom: 1px solid var(--rq-line); }
+  .rq-subnav > nav { display: flex; flex-wrap: wrap; }
+  .rq-req-head { padding: 14px 16px 12px; }
+  .rq-req-title { flex-wrap: wrap; row-gap: 0; }
+  .rq-req-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; max-width: 100%; }
+  .rq-req-url { padding: 0 16px 14px; }
+  .rq-field .rq-send { padding: 0 12px; }
+  .rq-field .rq-send > svg, .rq-send-icon { display: none; }
+  .rq-req-split { flex-direction: column; overflow: auto; padding-bottom: 0; }
+  .rq-req-edit { flex: 1 0 240px; padding: 0 16px 12px; }
+  .rq-req-divider { display: none; }
+  .rq-req-resp { flex: 1 0 280px; padding-top: 12px; border-top: 1px solid var(--rq-line); }
+  .rq-resp-pane { padding: 0 16px 12px !important; }
+  /* The status goes under the response's tabs, so both show in full. */
+  .rq-resp-head { flex-wrap: wrap; row-gap: 4px; margin-bottom: 12px; }
+  .rq-resp-head > .rq-tabs { flex: 1 0 100%; }
+  .rq-resp-meta { justify-content: flex-start; }
+  /* A setting whose control doesn't fit beside its label has it below. */
+  .rq-setting { flex-wrap: wrap; row-gap: 8px !important; }
+  .rq-setting > :first-child { flex-basis: 160px !important; }
+}
+
+/* Without a mouse there is no hover: what it would reveal shows. */
+@media (hover: none) {
+  .rq-kv tr .rq-kv-remove, .rq-row .rq-reveal { opacity: 1; }
+  .rq-tabwrap--on { padding-right: 22px; }
+  .rq-tabwrap--on .rq-tabclose { display: grid; place-items: center; }
+  .rq-tabwrap--on:not(.rq-tabwrap--dirty) .rq-tabclose-x { display: block; }
+}

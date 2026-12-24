@@ -164,7 +164,7 @@ describe("Preferences", () => {
   it("names every control after its setting", async () => {
     page("preferences", {});
     await screen.findByRole("heading", { name: "Preferences" });
-    for (const name of ["Send with ⌘↵", "Save responses to history", "Send through the agent", "An API in my workspace is published", "A mock server stops", "Weekly usage digest", "MCP access"])
+    for (const name of ["Send with Ctrl ↵", "Save responses to history", "Send through the agent", "An API in my workspace is published", "A mock server stops", "Weekly usage digest", "MCP access"])
       expect(screen.getByRole("switch", { name })).toBeTruthy();
     expect(screen.getByRole("group", { name: "Theme" })).toBeTruthy();
     expect(screen.getByRole("group", { name: "Density" })).toBeTruthy();

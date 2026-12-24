@@ -48,7 +48,7 @@ beforeEach(() => {
     if (path === "/api/me") return json({ id: "u1", email: "alex@example.com", name: "Alex", workspaceId: "ws1", prefs: {}, canEdit: server.canEdit });
     if (path === "/api/environments") return json({ items: [], activeId: "" });
     if (path === "/api/collections" && collectionsDown) return json({ error: "Something went wrong" }, 500);
-    if (path === "/api/collections") return json([{ id: "c1", kind: "collection", name: "Users", folders: [{ name: "Scratch", requests: server.docs.map((d) => ({ id: d.id, name: d.name, method: d.kind === "websocket" ? "WS" : d.method, operationKey: "" })) }] }]);
+    if (path === "/api/collections") return json([{ id: "a0", kind: "api", name: "Ledger API", folders: [] }, { id: "c1", kind: "collection", name: "Users", folders: [{ name: "Scratch", requests: server.docs.map((d) => ({ id: d.id, name: d.name, method: d.kind === "websocket" ? "WS" : d.method, operationKey: "" })) }] }]);
     if (path.endsWith("/send")) return json({ result: answer, environment: "" });
     if (path.endsWith("/examples")) return json(server.examples);
     if (method === "DELETE") return server.del();
@@ -111,6 +111,25 @@ describe("with no request open", () => {
     server.docs = [];
     await openScreen("");
     expect(await screen.findByText("No requests yet")).toBeTruthy();
+  });
+
+  it("opens the first request there is, also when the first API has none", async () => {
+    await openScreen("");
+    expect((await url()).value).toBeTruthy();
+  });
+
+  it("an API without requests is named, and gets its first one here (#1116)", async () => {
+    await openScreen("?api=a0");
+    expect(await screen.findByText("Ledger API has no requests yet")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add request" }));
+    await waitFor(() => expect(calls.find((c) => c.method === "POST" && c.path === "/api/requests")?.body).toMatchObject({ apiId: "a0", folder: "" }));
+  });
+
+  it("doesn't offer a viewer to add one", async () => {
+    server.canEdit = false;
+    await openScreen("?api=a0");
+    await screen.findByText("Someone who can edit this workspace can add them.");
+    expect(screen.queryByRole("button", { name: "Add request" })).toBeNull();
   });
 });
 

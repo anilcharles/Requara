@@ -11,6 +11,8 @@ import { methodColor, shortMethod } from "../lib";
 import { useEnvironments } from "../shell/session";
 import { Button, IconButton } from "../ui";
 import { Spin } from "../ui/kit";
+import { shortcut } from "../ui/shortcut";
+import { useMedia } from "../ui/useMedia";
 import "./ask.css";
 import ChangeCard from "./ChangeCard";
 import { ask, askAgain, closeAsk, FOCUS_ASK, lastResponse, loadChoice, newChat, saveChoice, setChat, showWorkspace, stop, useAskOpen, useChat, type Answer, type Asked } from "./store";
@@ -24,23 +26,11 @@ export const effortFor = (m: AskModel | undefined, chosen?: string) => {
   return [chosen, "medium", has[0]].find((e) => e && has.includes(e)) ?? "";
 };
 
-function useWidth(query: string) {
-  const [is, setIs] = useState(() => window.matchMedia(query).matches);
-  useEffect(() => {
-    const mq = window.matchMedia(query);
-    const on = () => setIs(mq.matches);
-    on();
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, [query]);
-  return is;
-}
-
 export default function AskPanel() {
   const { on, ws, known } = useAsk();
   const open = useAskOpen();
   const chat = useChat(ws);
-  const docked = useWidth("(min-width: 1400px)");
+  const docked = useMedia("(min-width: 1400px)");
   useEffect(() => showWorkspace(ws), [ws]);
   // Turned off while it is open: what was said stays readable until the panel is closed.
   const off = known && !on;
@@ -136,7 +126,7 @@ function Panel({ ws, off, title }: { ws: string; off: boolean; title: ReactNode 
       <header>
         {title}
         <IconButton label="New chat" icon={<SquarePen />} disabled={!chat.items.length} onClick={() => (newChat(ws), box.current?.focus())} />
-        <IconButton label="Close (⌘J)" aria-label="Close" icon={<X />} onClick={closeAsk} />
+        <IconButton label={`Close (${shortcut("⌘J")})`} aria-label="Close" icon={<X />} onClick={closeAsk} />
       </header>
       <div className="rq-ask-log" ref={log} tabIndex={-1} onScroll={(e) => (pinned.current = e.currentTarget.scrollHeight - e.currentTarget.clientHeight - e.currentTarget.scrollTop < 24)}>
         {chat.items.length === 0 && <Empty request={about?.name} onPick={(text) => (setChat(ws, { text }), box.current?.focus())} />}

@@ -1,6 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Route, Routes } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, stubFetch } from "../test/helpers";
 import { AppLayout } from "./Layouts";
 import { ownerMe, renderShell, twoWorkspaces } from "./testing";
@@ -141,5 +141,31 @@ describe("the filter", () => {
     fireEvent.keyDown(search, { key: "Escape" });
     await waitFor(() => expect(screen.queryByPlaceholderText("Jump to a page, request or API…")).toBeNull());
     expect((box() as HTMLInputElement).value).toBe("refund");
+  });
+});
+
+describe("in a narrow window (#1110)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const narrow = () => vi.stubGlobal("matchMedia", (media: string) => ({ matches: media.includes("max-width"), media, addEventListener: () => {}, removeEventListener: () => {} }));
+
+  it("the sidebar is a menu over the page, and picking a request closes it", async () => {
+    narrow();
+    await setup("/history");
+    await screen.findByText("the page");
+    expect(screen.queryByRole("complementary")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    expect(await screen.findByRole("dialog", { name: "Menu" })).toBeTruthy();
+    fireEvent.click(await item(/List charges/));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByTestId("where").textContent).toBe("/requests/r1");
+  });
+
+  it("Share is in the More menu on a phone", async () => {
+    narrow();
+    await setup();
+    await screen.findByText("the page");
+    expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
+    fireEvent.keyDown(screen.getByRole("button", { name: "More" }), { key: "Enter" });
+    expect(await screen.findByRole("menuitem", { name: "Share" })).toBeTruthy();
   });
 });
