@@ -219,6 +219,10 @@ python3 dev/scripts/e2e_desktop_signin.py http://localhost:18080   # the server'
 
 `--app`, `--user`, `--timeout` and `--screenshot <file>` change the app's path, who signs in, how long each step may take, and keep a picture of the signed-in app. It starts the app only from the signed install and in screenshot mode, where the app leaves the keychain and its saved settings alone, so no password prompt appears and nothing of yours changes. It prints no password, sign-in code or token, and removes its temporary files.
 
+## Ask Requara
+
+A chat about the open workspace, in the web app and the desktop app. It reads requests, environments and History, and proposes changes that are made only when you click Apply. Secret values are masked before anything goes to a provider. In the desktop app's own workspace you set up the provider (Anthropic, OpenRouter, a local model such as Ollama, or another OpenAI-compatible address); in an organization [an admin does](server/deploy/README.md#ask-requara). More on the website's [Docs page](https://anilcharles.github.io/Requara/docs/ask-requara/).
+
 ## Use Requara from Claude Code (MCP)
 
 `requara-cli mcp` lets Claude Code (or any MCP client) read and change your collections, folders, requests and environments, send requests, run collections and read History, through a Requara server.
