@@ -321,6 +321,34 @@ async fn a_large_dump_arrives_whole() {
     assert!(got == data, "{} of {} bytes", got.len(), data.len());
 }
 
+/// The host drops the connection in the middle of the dump: a prompt error that says so, also
+/// when pg_dump started a program of its own, and nothing under the final name.
+#[tokio::test]
+async fn a_dropped_connection_is_named() {
+    let mut srv = start(false, openssh(&ed25519())).await;
+    let relay = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = std::mem::replace(&mut srv.addr, relay.local_addr().unwrap().to_string());
+    tokio::spawn(async move {
+        let (client, _) = relay.accept().await.unwrap();
+        let (mut from, mut to) = client.into_split();
+        let sock = tokio::net::TcpStream::connect(host).await.unwrap();
+        let (mut answers, mut up) = sock.into_split();
+        let back = tokio::spawn(async move { tokio::io::copy(&mut answers, &mut to).await });
+        let mut first = tokio::io::AsyncReadExt::take(&mut from, 4 << 20);
+        let _ = tokio::io::copy(&mut first, &mut up).await;
+        back.abort();
+    });
+    let (remote, bins) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let mut b = new(srv.settings(remote.path())).unwrap();
+    b.pg_dump = pg_dump(bins.path(), "head -c 20971520 /dev/zero; true");
+    let save = b.save("postgres://u@h/app", "app", "x");
+    let done = tokio::time::timeout(Duration::from_secs(20), save).await;
+    let e = done.expect("the backup hangs").unwrap_err();
+    let want = "upload: the connection to the host was lost";
+    assert!(format!("{e:#}").contains(want), "{e:#}");
+    assert!(!files(remote.path()).contains(&"x.dump".to_string()));
+}
+
 /// The limit on one SFTP request is the one set here, not the library's 10 s.
 #[tokio::test]
 async fn a_slow_host_has_time_to_write() {
