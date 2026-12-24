@@ -303,6 +303,7 @@ export default function Header({ setSlot, onMenu }: { setSlot: (el: HTMLElement 
           ...(phone && personal && signedIn ? [{ key: "copy", label: "Copy to team workspace" }] : []),
           { key: "/apis", label: "APIs" },
           { key: "/monitors", label: "Monitors" },
+          { key: "/docs", label: "Docs" },
           { key: "cookies", label: "Cookies" },
           { key: "console", label: "Console" },
           { key: "/settings/preferences", label: "Settings", end: shortcut("⌘,") },

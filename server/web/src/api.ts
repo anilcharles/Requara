@@ -242,16 +242,24 @@ export function subscribeMockCalls(onCall: (c: MockCall) => void, onLive: (live:
   return () => es.close();
 }
 
-/** Downloads an API's spec (published version, else the draft). */
+/** Downloads an API's spec (published version, else the draft). Rejects with the reason when it can't. */
 export async function downloadSpec(apiId: string, format: "yaml" | "json") {
-  if (!personalActive()) {
-    location.assign(`/api/apis/${apiId}/spec?format=${format}`);
-    return;
+  let name: string;
+  let blob: Blob;
+  if (personalActive()) {
+    const f = await specFile(apiId, format);
+    name = f.name;
+    blob = new Blob([f.text], { type: f.type });
+  } else {
+    // Fetched, not opened: a link can't name this tab's workspace, and a refusal would replace the app with its error.
+    const res = await fetch(`/api/apis/${apiId}/spec?format=${format}`, inTeam({ credentials: "same-origin" }));
+    if (!res.ok) throw await refusal(res);
+    name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `openapi.${format}`;
+    blob = await res.blob();
   }
-  const f = await specFile(apiId, format);
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([f.text], { type: f.type }));
-  a.download = f.name;
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }

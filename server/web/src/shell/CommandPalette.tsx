@@ -15,6 +15,7 @@ const PAGES: Item[] = [
   { key: "p-mock", title: "Mock servers", meta: "Live mocks", go: "/mocks", group: "Go to" },
   { key: "p-env", title: "Environments", meta: "Variables", go: "/environments", group: "Go to" },
   { key: "p-mon", title: "Monitors", meta: "Scheduled checks", go: "/monitors", group: "Go to" },
+  { key: "p-docs", title: "Docs", meta: "API reference", go: "/docs", group: "Go to" },
   { key: "p-keys", title: "API keys", meta: "Settings", go: "/settings/keys", group: "Go to" },
   { key: "p-prefs", title: "Preferences", meta: "Settings", go: "/settings/preferences", group: "Go to" },
 ];
