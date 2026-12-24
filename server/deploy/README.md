@@ -420,7 +420,8 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
 - **requara-agent** lets My workspace (in the browser) send requests without CORS limits, cookie
   restrictions or localhost blocks, like the Postman Agent. Run it on your computer, paste the
   token it prints in Preferences → Local agent. It listens on 127.0.0.1 only, and only paired
-  pages can use it. Build it with `go build ./cmd/requara-agent`.
+  pages can use it. Install it with
+  `cargo install --locked --git https://github.com/anilcharles/Requara requara-agent`.
 
 ## Notes
 
@@ -429,8 +430,9 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
   server (OpenAPI design, lint, docs, mocks, scripts and tests) as WebAssembly. Signing in adds
   the organization's team workspaces; "Copy to team workspace" moves personal work over. Requests
   from My workspace are sent by the browser, so APIs that don't allow other websites (CORS) can
-  only be reached from a team workspace or the desktop app. The engine (`/core/`, about 16 MB
-  compressed) downloads once and is cached.
+  only be reached from a team workspace or the desktop app. The engine (`/core/`, about 1.3 MB
+  compressed) downloads once and is cached; the OpenAPI lint and change list are a second
+  download (about 15 MB) on first use.
 
 - An install starts with no workspaces. Only a development server (`REQUARA_ENV=dev`) seeds the
   demo "Fieldline Logistics" workspace (a "Shipments API" and five more sample APIs), with

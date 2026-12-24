@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use crate::{jobs::Smtp, runner::pipeline::Runner, storage::S3};
+use crate::{jobs::Smtp, runner::native::Runner, storage::S3};
 
 /// The default has no storage and no mail server: what the tests of other routes use.
 #[derive(Clone, Default)]

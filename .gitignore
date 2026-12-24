@@ -13,8 +13,9 @@ server/deploy/.env
 
 .DS_Store
 
-# Personal-workspace engine, built from server/api/cmd/requara-wasm (npm run core)
+# My workspace's engine (server/api/rust/browser) and its spec checks (server/api/cmd/spec-wasm), built with npm run core
 server/web/public/core/requara-core.wasm*
+server/web/public/core/requara-checks.wasm*
 server/web/public/core/wasm_exec.js
 
 # Playwright end-to-end tests (server/web/e2e): results, traces and the HTML report

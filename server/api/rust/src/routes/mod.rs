@@ -205,7 +205,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
     .await?;
     let services = crate::services::Services {
         s3: Some(Arc::new(store)),
-        runner: crate::runner::pipeline::Runner::from_env(cfg.allow_private_network, getenv),
+        runner: crate::runner::native::Runner::from_env(cfg.allow_private_network, getenv),
         smtp: crate::jobs::Smtp {
             addr: setting(smtp, "addr"),
             from: setting(smtp, "from"),

@@ -15,7 +15,7 @@ const MAX_IMPORT_BODY: usize = MAX_IMPORT_FILE + (1 << 20);
 pub enum UploadError {
     TooLarge,
     CutShort,
-    /// The server's read limit ended the body (src/serve.rs).
+    /// The server's read limit ended the body (requara-serve).
     TooSlow,
     NotAForm,
     NoFile,

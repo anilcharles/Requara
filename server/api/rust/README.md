@@ -38,13 +38,17 @@ request runner goes into both, and the parity harness compares them.
 - **requara-cli**: `cli/`, a crate of its own in this workspace, so it doesn't carry the server.
   `cli/tests/recorded.rs` compares everything it prints, writes and sends with a recording of the
   Go one it replaced, the 21 MCP tools included.
-- **Browser core and agent**: stay Go (`cmd/requara-wasm`, `cmd/requara-agent`) until their
-  turn (#789).
+- **requara-agent**: `agent/`, which sends My workspace's requests from the person's computer. It
+  uses the engine's network client, so a request goes out as the server sends it.
+- **Browser engine**: `browser/`, except the OpenAPI lint and change list, which need the same Go libraries as spec-tools (`cmd/spec-wasm`).
 
 ## Layout
 
 | Path | What |
 |---|---|
+| `engine/` | What Requara does with requests, scripts and OpenAPI documents, with no database and no server: `core/`, `runner/`, `sandbox/` and `spec/`. Feature `net` is the network client, `native` (the default) adds the script sandbox under wasmtime and spec-tools |
+| `serve/` | The accept loop with Go's limits on slow clients, for the server and requara-agent |
+| `cli/`, `agent/` | requara-cli and requara-agent |
 | `src/config.rs` | Settings from the environment (the Go names and defaults) |
 | `src/config_providers.rs` | Sign-in providers and their settings (internal/config/providers.go, product.go) |
 | `src/auth/` | Claims, GitHub and OpenID Connect sign-in as libraries (internal/auth) |
@@ -52,7 +56,7 @@ request runner goes into both, and the parity harness compares them.
 | `src/migrate.rs` | goose-compatible migration runner |
 | `src/backup.rs` | Backup before an older schema is migrated |
 | `src/db.rs` | Start-up: backup, pool, migrations |
-| `src/spec/` | OpenAPI parsing, operations, request fields, examples and code samples (#802). Lint and change detection call the Go sidecar (`sidecar.rs`, env `REQUARA_SPEC_TOOLS`) |
+| `engine/src/spec/` | OpenAPI parsing, operations, request fields, examples and code samples (#802). Lint and change detection call the Go sidecar (`sidecar.rs`, env `REQUARA_SPEC_TOOLS`) |
 | `fixtures/spec/` | Inputs and Go outputs the spec port is checked against (written by `internal/spec/export_fixtures_test.go`) |
 | `src/app.rs` | Router: `/healthz`, the route groups, the Go-style 404, and the web UI fallback |
 | `src/static_files.rs` | The web UI from `REQUARA_STATIC_DIR`, answered as the Go server answers it |
@@ -163,7 +167,7 @@ fails stops the start. With `REQUARA_BACKUP_METHOD=s3` it also reads `backup` (`
 - River (the job queue): its tables, its migrations (`river/migrations`, run after goose's) and the
   job format are River's own, so either server takes up the other's jobs.
 - Listening: `:8080` listens on IPv6 and IPv4, as Go does, with Go's limits on slow clients
-  (`src/serve.rs`): 10 s for the headers, 10 min for the whole request (a body still arriving
+  (`serve/`): 10 s for the headers, 10 min for the whole request (a body still arriving
   then is answered 408), 2 min idle between requests. HTTP/1.1 only, as Go without TLS.
 - OpenBao tokens are not renewed: the server reads its secrets once at start-up.
 - The database setting may be a `postgres://` URL or a libpq `key=value` string, as with Go's pgx.

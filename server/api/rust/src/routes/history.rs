@@ -22,7 +22,7 @@ use crate::http::{
     audit::{self, AuditEntry, caller_client},
     errors::{http_error, server_error, write_json},
 };
-use crate::runner::{pipeline::status_text, spec::KV, sse::go_lossy, timings::go_float};
+use crate::runner::{spec::KV, sse::go_lossy, timings::go_float, wording::status_text};
 use crate::sandbox::types::TestResult;
 
 pub fn routes() -> Router<Arc<AppState>> {

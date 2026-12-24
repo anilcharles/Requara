@@ -1,7 +1,7 @@
 // Package core is Requara's API-platform logic with no database: building
 // OpenAPI documents, the design editor's operations, version bumps, docs and
 // mock responses. The server uses it with Postgres; the web app's personal
-// workspace uses the same code compiled to WebAssembly (cmd/requara-wasm), so
+// workspace uses the same code compiled to WebAssembly (rust/browser and cmd/spec-wasm), so
 // both behave the same.
 package core
 

@@ -8,7 +8,7 @@ mod support;
 use std::sync::{Arc, Mutex};
 
 use axum::{Router, body::Bytes, http::HeaderMap, response::IntoResponse};
-use requara_server::runner::{pipeline::Runner, spec::Auth};
+use requara_server::runner::{native::Runner, spec::Auth};
 use serde_json::{Value, json};
 use support::{Env, setup};
 

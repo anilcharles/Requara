@@ -1,0 +1,18 @@
+[package]
+name = "requara-browser"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+description = "Requara's engine as WebAssembly, for the web app's personal workspace"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+base64 = "0.22.1"
+getrandom = "0.3"
+percent-encoding = "2"
+requara-engine = { path = "../engine", default-features = false }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip", "preserve_order", "raw_value"] }
+url = "2.5.9"

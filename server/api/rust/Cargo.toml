@@ -1,5 +1,5 @@
 [workspace]
-members = ["ask", "cli"]
+members = ["agent", "ask", "browser", "cli", "engine", "serve"]
 
 [package]
 name = "requara-server"
@@ -20,16 +20,15 @@ name = "probe_auth"
 required-features = ["probe"]
 
 [dependencies]
+# Requests, scripts and OpenAPI documents, shared with the browser.
+requara-engine = { path = "engine" }
+# The accept loop with Go's slow-client limits.
+requara-serve = { path = "serve" }
 tempfile = "3.27.0"
 anyhow = "1.0.105"
 base64 = "0.22.1"
 hex = "0.4"
 hmac = "0.12"
-hyper = { version = "1", features = ["server", "http1"] }
-http-body = "1"
-# The accept loop with Go's slow-client limits (src/serve.rs).
-hyper-util = { version = "0.1", features = ["tokio", "server", "server-graceful", "http1"] }
-md-5 = "0.10"
 rand = "0.9"
 aws-credential-types = "1.2.11"
 aws-sigv4 = "1.3.8"
@@ -54,9 +53,6 @@ russh = { version = "0.66", default-features = false, features = ["ring", "ciphe
 russh-sftp = "4"
 # Listening on IPv6 and IPv4 with one socket, as Go's ":8080" does.
 socket2 = "0.6"
-serde_yaml_ng = "0.10"
-# yaml.v3 sorts keys with unicode.IsLetter and IsDigit: general categories L and Nd.
-unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres", "macros", "tls-rustls-ring-native-roots"] }
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["logging", "ring", "tls12"] }
@@ -65,12 +61,18 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 tower = "0.5.3"
 url = "2.5.9"
-wasmtime = "50"
-wasmtime-wasi = "50"
-zip = { version = "9", default-features = false, features = ["deflate"] }
 uuid = { version = "1", features = ["v4"] }
 requara-ask = { path = "ask" }
 
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 
+# The engine the web app downloads (npm run core in server/web): small before fast.
+[profile.browser]
+inherits = "release"
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
