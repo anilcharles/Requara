@@ -8,7 +8,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/demo-light.gif">
-  <img src="docs/screenshots/demo-dark.gif" alt="Requara's web app: sending a request and checking its tests, then asking Ask Requara why another request returns 401 and applying its fix">
+  <img src="docs/screenshots/demo-dark.gif" alt="A 30 second tour of Requara: signing in, sending requests and checking tests, fixing a 401 with Ask Requara, then collection runs, mock servers and monitors">
 </picture>
 
 [![Website](https://img.shields.io/badge/Website-3D8BFF?style=for-the-badge)](https://anilcharles.github.io/Requara/)
