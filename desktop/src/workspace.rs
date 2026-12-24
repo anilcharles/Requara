@@ -603,6 +603,41 @@ impl Workspace {
         ))
     }
 
+    /// A local collection as a .zip of YAML files; `None` when there is no such collection.
+    pub fn export_files(&self, id: &str) -> Option<Result<Vec<u8>>> {
+        use requara_engine::core::model::{Example, Kv};
+        let c = self.collections.iter().find(|c| c.id == id)?;
+        let folders: Vec<(String, Vec<RequestDoc>)> = c
+            .folders
+            .iter()
+            .map(|f| (f.name.clone(), f.requests.clone()))
+            .collect();
+        let mut examples: HashMap<String, Vec<Example>> = HashMap::new();
+        for e in &self.examples {
+            let headers = e.headers.iter().map(|(k, v)| Kv {
+                key: k.clone(),
+                value: v.clone(),
+                enabled: true,
+                ..Default::default()
+            });
+            examples
+                .entry(e.request_id.clone())
+                .or_default()
+                .push(Example {
+                    name: e.name.clone(),
+                    status: e.status,
+                    headers: headers.collect(),
+                    body: e.body.clone(),
+                });
+        }
+        Some(crate::imports::export_files(
+            &c.name,
+            &c.requests,
+            &folders,
+            &examples,
+        ))
+    }
+
     /// The chosen parts of a local collection as Postman v2.1 JSON, for a
     /// partial move (#541): the top-level requests and the folders (with their
     /// requests) whose ids are listed. `None` when there is no such collection.
@@ -1425,6 +1460,56 @@ mod tests {
             whole["item"][1].get("response").is_none(),
             "none without examples"
         );
+    }
+
+    /// #789: signed out, a collection goes to YAML files and comes back the same.
+    #[test]
+    fn a_files_export_comes_back_the_same() {
+        let mut ws = Workspace::empty();
+        let c = ws.create_collection("Users API");
+        let f = ws.create_folder(&c, "Admin").unwrap();
+        let place = |folder| Place {
+            collection: c.clone(),
+            folder,
+        };
+        let sent: RequestDoc = serde_json::from_value(serde_json::json!({
+            "id": "r1", "name": "Create", "method": "POST", "url": "{{base}}/users",
+            "params": [{"key": "dry", "value": "1", "enabled": false}],
+            "headers": [{"key": "X-Trace", "value": "yes", "description": "for support", "enabled": true}],
+            "bodyMode": "form-data", "body": "",
+            "formData": [{"key": "name", "value": "Ada", "type": "text", "enabled": true}],
+            "auth": {"type": "basic", "username": "ana", "password": "{{pw}}"},
+            "preScript": "pm.variables.set('a', 1)", "postScript": "pm.test('ok', () => {})",
+        }))
+        .unwrap();
+        ws.add_request(&place(None), sent.clone()).unwrap();
+        ws.add_request(&place(Some(f)), doc("r2", "List")).unwrap();
+        let headers = vec![("content-type".to_string(), "application/json".to_string())];
+        ws.add_example("r1", "Made", 201, &headers, "{}").unwrap();
+
+        let zip = ws.export_files(&c).unwrap().unwrap();
+        let read = crate::imports::parse_files(&zip).unwrap();
+        assert!(!read.left_out);
+        let mut other = Workspace::empty();
+        let id = other.import(read).unwrap();
+        let back = other.collections.iter().find(|x| x.id == id).unwrap();
+        assert_eq!(back.name, "Users API");
+        let got = &back.requests[0];
+        let same = RequestDoc {
+            id: got.id.clone(),
+            ..sent
+        };
+        assert_eq!(*got, same);
+        assert_ne!(got.id, "r1");
+        assert_eq!(back.folders[0].name, "Admin");
+        assert_eq!(back.folders[0].requests[0].name, "List");
+        let ex = other.examples(&got.id);
+        assert_eq!(
+            (ex.len(), ex[0].name.as_str(), ex[0].status),
+            (1, "Made", 201)
+        );
+        assert_eq!(ex[0].headers[0].key, "content-type");
+        assert!(ws.export_files("nope").is_none());
     }
 
     /// #1051: a Postman file's saved responses become this computer's examples, in the

@@ -9305,6 +9305,41 @@ mod tests {
         assert!(server.drain().iter().all(|s| s.method == "GET"));
     }
 
+    /// #789: signed out, the .zip from Export as files imports as a new collection, and what
+    /// a collection on this computer can't keep is named.
+    #[gpui::test]
+    fn signed_out_a_files_zip_imports_as_a_collection(cx: &mut TestAppContext) {
+        use requara_engine::core::{files, model};
+        let shared = model::Collection {
+            name: "Users API".into(),
+            pre_script: "pm.variables.set('a', 1)".into(),
+            requests: vec![model::Request {
+                name: "List".into(),
+                method: "GET".into(),
+                url: "https://a.test/users".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("users-api.zip");
+        std::fs::write(&path, files::export_files(&shared).unwrap()).unwrap();
+        let (app, mut cx) = open(vec![], cx);
+        cx.update(|window, cx| app.update(cx, |app, cx| app.import_file(&path, window, cx)));
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            let c = app.ws.collections.last().unwrap();
+            assert_eq!((c.name.as_str(), c.requests.len()), ("Users API", 1));
+            assert_eq!(c.requests[0].url, "https://a.test/users");
+            let toast = app.extras.toast.clone().unwrap();
+            assert!(
+                toast.starts_with("Imported Users API with 1 requests."),
+                "{toast}"
+            );
+            assert!(toast.contains("scripts were left out"), "{toast}");
+        });
+    }
+
     /// Escape closes the move dialog from its own focus, except while the move
     /// is sending (#541).
     #[gpui::test]

@@ -13,6 +13,8 @@ path = "src/main.rs"
 gpui-kit = "0.11.0"
 # The chat's providers, tools and masking, shared with the server.
 requara-ask = { path = "../server/api/rust/ask" }
+# The Requara files format (a collection as YAML files in a .zip), shared with the server.
+requara-engine = { path = "../server/api/rust/engine", default-features = false }
 anyhow = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
