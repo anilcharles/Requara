@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.1.0](https://github.com/anilcharles/Requara/compare/server-v1.0.0...server-v1.1.0) (2026-12-24)
+
+
+### Features
+
+* ask about the open workspace in the app, with previews of every change ([#1085](https://github.com/anilcharles/Requara/issues/1085)) ([48f305a](https://github.com/anilcharles/Requara/commit/48f305ae2000a88320cd5a6929250051a39fa423))
+* **desktop:** Ask Requara, with your own providers on this computer ([#1089](https://github.com/anilcharles/Requara/issues/1089)) ([eb915ae](https://github.com/anilcharles/Requara/commit/eb915ae0aaa88dded0d0bf39b332cc399768d63b))
+
+
+### Bug Fixes
+
+* **server:** a Helm upgrade no longer drops requests ([#1086](https://github.com/anilcharles/Requara/issues/1086)) ([4e51d7a](https://github.com/anilcharles/Requara/commit/4e51d7a8c22f02bf97140620d5e30fdf63fca0d2))
+* **server:** the sftp backup says when the host drops the connection ([#1083](https://github.com/anilcharles/Requara/issues/1083)) ([43d3abd](https://github.com/anilcharles/Requara/commit/43d3abd4a7f6c6661c6d47526d19fa46f7cd1bdc))
+
 ## [1.0.0](https://github.com/anilcharles/Requara/compare/server-v0.3.0...server-v1.0.0) (2026-12-24)
 
 
