@@ -36,10 +36,10 @@ describe("command palette", () => {
     expect(where()).toBe("/requests/r1");
   });
 
-  it("opens an API on the APIs page when clicked", async () => {
+  it("opens an API in Design when clicked", async () => {
     await setup();
     fireEvent.click(await screen.findByText("Charges API"));
-    expect(where()).toBe("/apis?open=a1");
+    expect(where()).toBe("/design/a1");
   });
 
   it("tells a screen reader which result is selected", async () => {

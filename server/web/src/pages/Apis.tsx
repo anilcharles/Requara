@@ -2,10 +2,11 @@ import { InboxOutlined, PlusOutlined, SearchOutlined } from "../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Divider, Form, Input, Layout, Modal, Radio, Segmented, Table, theme, titlePage, Typography, Upload, type ColumnsType } from "../ui/kit";
 import { hiddenToFit, useContainerWidth } from "../ui/narrowTable";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { api, ApiError, get, post, type ApiSummary, type Collection } from "../api";
+import { api, ApiError, get, post, type ApiSummary } from "../api";
 import { importFileError } from "./apiImport";
+import { designPath } from "./design/path";
 import { Dot, mono } from "../components/bits";
 import { compactNumber, pluralize, timeAgo } from "../lib";
 
@@ -28,22 +29,10 @@ function hiddenText(a: ApiSummary, hidden: Set<string>): string[] {
   return out;
 }
 
-/** Opens an API: its first request in the Requests view, or the offer to add one. False when it couldn't (the error is shown). */
+/** Opens an API in Design, as the desktop app does. */
 function useOpenApi() {
   const nav = useNavigate();
-  const qc = useQueryClient();
-  const { message } = App.useApp();
-  return async (id: string, opts?: { replace?: boolean }) => {
-    try {
-      const cols = await qc.fetchQuery({ queryKey: ["collections"], queryFn: () => get<Collection[]>("/api/collections"), staleTime: 0 });
-      const first = cols.find((c) => c.id === id)?.folders.flatMap((f) => f.requests)[0];
-      nav(first ? `/requests/${first.id}` : `/requests?api=${id}`, opts);
-      return true;
-    } catch (e) {
-      message.error((e as Error).message);
-      return false;
-    }
-  };
+  return (id: string, opts?: { replace?: boolean }) => nav(designPath("design", id), opts);
 }
 
 export default function Apis() {
@@ -52,12 +41,6 @@ export default function Apis() {
   const boxWidth = useContainerWidth(boxRef);
   const openApi = useOpenApi();
   const [params, setParams] = useSearchParams();
-  // The command palette opens an API with ?open=<id>. The request replaces that entry, so Back leaves it instead of opening the API again.
-  useEffect(() => {
-    const id = params.get("open");
-    if (id) openApi(id, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params]);
   const [filter, setFilter] = useState<string>("all");
   const [q, setQ] = useState("");
   const [sort, setSort] = useState<"updated" | "name" | "calls">("updated");
@@ -247,7 +230,7 @@ function NewApiModal({ onClose }: { onClose: () => void }) {
       qc.invalidateQueries({ queryKey: ["collections"] });
       message.success("API created");
       // The API replaces the dialog's entry, so Back from it doesn't open the dialog again.
-      openApi(id, { replace: true }).then((opened) => opened || onClose());
+      openApi(id, { replace: true });
     },
     onError: (e: Error) => message.error(e.message),
   });
@@ -302,7 +285,7 @@ function ImportModal({ onClose }: { onClose: () => void }) {
       qc.invalidateQueries({ queryKey: ["collections"] });
       message.success(`Imported ${r.name} with ${pluralize(r.operations, "endpoint")}`);
       // The API replaces the dialog's entry, so Back from it doesn't open the dialog again.
-      openApi(r.id, { replace: true }).then((opened) => opened || onClose());
+      openApi(r.id, { replace: true });
     },
     onError: (e: Error) => setErr(e.message),
   });

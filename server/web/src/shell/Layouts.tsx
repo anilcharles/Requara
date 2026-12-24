@@ -12,7 +12,7 @@ import AskPanel from "../ask/AskPanel";
 import ConsoleDock from "./Console";
 import Header, { CreateWorkspaceModal, SidebarUser, WorkspaceSwitcher } from "./Header";
 import { useMe } from "./session";
-import { designPath } from "../pages/design/path";
+import { type DesignScreen, designPath } from "../pages/design/path";
 import { shownMethod, useDraftVersion } from "../pages/requests/drafts";
 import { TopbarSlot } from "./topbar";
 
@@ -98,13 +98,13 @@ function AppSidebar() {
   const nav = useNavigate();
   const loc = useLocation();
   const open = loc.pathname.match(/^\/requests\/([^/]+)/)?.[1];
-  // In Docs the tree picks endpoints: an API's request shows its endpoint there. Others open as usual.
-  const api = loc.pathname.match(/^\/docs\/([^/]+)/)?.[1];
+  // In Design and Docs the tree picks endpoints: an API's request shows its endpoint there. Others open as usual.
+  const [, screen, api] = loc.pathname.match(/^\/(design|docs)\/([^/]+)/) ?? [];
   const query = new URLSearchParams(loc.search);
   const endpoint = (r: CollectionRequest, c: Collection) => !!api && c.kind === "api" && !!r.operationKey;
   return (
     <CollectionsSider
-      onPick={(r, c) => nav(endpoint(r, c) ? designPath("docs", c.id, r.operationKey, c.id === api && query.get("source") === "draft") : `/requests/${r.id}`)}
+      onPick={(r, c) => nav(endpoint(r, c) ? designPath(screen as DesignScreen, c.id, r.operationKey, c.id === api && query.get("source") === "draft") : `/requests/${r.id}`)}
       isSelected={(r, c) => (endpoint(r, c) ? c.id === api && r.operationKey === query.get("op") : r.id === open)}
     />
   );
@@ -113,6 +113,7 @@ function AppSidebar() {
 // Each section's name, as the page's one h1. It is for screen readers: pages draw their own titles.
 const HEADINGS: [prefix: string, title: string][] = [
   ["/apis", "APIs"],
+  ["/design", "Design"],
   ["/docs", "Docs"],
   ["/history", "History"],
   ["/environments", "Environments"],

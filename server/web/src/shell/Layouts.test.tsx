@@ -39,7 +39,7 @@ describe("page structure", () => {
     expect(screen.getByRole("link", { name: "Environments" }).getAttribute("aria-current")).toBe("page");
   });
 
-  it.each([["/requests/r1", "Collections"], ["/apis", "APIs"], ["/docs/a1", "Docs"], ["/history", "History"], ["/mocks", "Mock servers"], ["/monitors", "Monitors"], ["/collections/c1", "Collection settings"], ["/runner/c1", "Collection runner"], ["/settings/keys", "Settings"], ["/admin/users", "Admin console"]])("%s is headed %s", async (path, title) => {
+  it.each([["/requests/r1", "Collections"], ["/apis", "APIs"], ["/design/a1", "Design"], ["/docs/a1", "Docs"], ["/history", "History"], ["/mocks", "Mock servers"], ["/monitors", "Monitors"], ["/collections/c1", "Collection settings"], ["/runner/c1", "Collection runner"], ["/settings/keys", "Settings"], ["/admin/users", "Admin console"]])("%s is headed %s", async (path, title) => {
     await setup(path);
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(title);
   });

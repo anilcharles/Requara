@@ -12,11 +12,10 @@ import { IMPORT_TOO_LARGE, MAX_IMPORT_FILE } from "./apiImport";
 const summary = (over: Partial<ApiSummary> = {}): ApiSummary =>
   ({ id: "a1", name: "Payments", description: "Cards", status: "published", version: "v1.0.0", draftVersion: "v1.0.0", owner: "Alex", updatedAt: "2026-01-01T00:00:00Z", endpoints: 4, hasDraftChanges: false, calls24h: 10, p95Ms: 120, errorRate: 0, ...over }) as ApiSummary;
 const listOf = (...items: ApiSummary[]) => json({ items, counts: { all: items.length } });
-const collections = (id: string, request: string) => json([{ id, name: "Payments", folders: [{ name: "x", requests: [{ id: request }] }] }]);
 
 /** The page signed in to a team workspace, with the server's answers stubbed. */
 async function setup(routes: Parameters<typeof stubFetch>[0] = {}, entries = ["/apis"]) {
-  const fetchMock = stubFetch({ "GET /api/me": signedInMe(), "GET /api/apis": listOf(summary()), "GET /api/collections": collections("a1", "r1"), ...routes });
+  const fetchMock = stubFetch({ "GET /api/me": signedInMe(), "GET /api/apis": listOf(summary()), ...routes });
   await get("/api/me"); // the api client learns that someone is signed in
   const router = createMemoryRouter([{ path: "/apis", element: <Apis /> }, { path: "*", element: <p>elsewhere</p> }], { initialEntries: entries });
   render(
@@ -113,24 +112,10 @@ describe("the APIs list", () => {
 });
 
 describe("opening an API", () => {
-  it("opens its first request", async () => {
+  it("opens in Design", async () => {
     const { router } = await setup();
     fireEvent.click(await screen.findByText("Payments"));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/requests/r1"));
-  });
-
-  it("says why when the request can't be found out", async () => {
-    const { router } = await setup({ "GET /api/collections": json({ error: "Collections are down" }, 500) });
-    fireEvent.click(await screen.findByText("Payments"));
-    expect(await screen.findByText("Collections are down")).toBeTruthy();
-    expect(router.state.location.pathname).toBe("/apis");
-  });
-
-  it("from the command palette (?open=), leaves no entry that Back would open again", async () => {
-    const { router } = await setup({}, ["/history", "/apis?open=a1"]);
-    await waitFor(() => expect(router.state.location.pathname).toBe("/requests/r1"));
-    await router.navigate(-1);
-    expect(router.state.location.pathname).toBe("/history");
+    await waitFor(() => expect(router.state.location.pathname).toBe("/design/a1"));
   });
 });
 
@@ -161,17 +146,17 @@ describe("the New API dialog", () => {
   });
 
   it("after creating, Back from the new API returns to the list, not the dialog", async () => {
-    const { router } = await setup({ "POST /api/apis": json({ id: "a2" }, 201), "GET /api/collections": collections("a2", "r2") }, ["/history", "/apis"]);
+    const { router } = await setup({ "POST /api/apis": json({ id: "a2" }, 201) }, ["/history", "/apis"]);
     fireEvent.click(button("New API"));
     fireEvent.change(await screen.findByLabelText("Name"), { target: { value: "Ledger" } });
     fireEvent.click(inDialog("Create API"));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/requests/r2"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/design/a2"));
     await router.navigate(-1);
     expect(router.state.location.pathname + router.state.location.search).toBe("/apis");
   });
 
   it("asks for a name, then creates the API and opens it", async () => {
-    const { fetchMock, router } = await setup({ "POST /api/apis": json({ id: "a2" }, 201), "GET /api/collections": collections("a2", "r2") });
+    const { fetchMock, router } = await setup({ "POST /api/apis": json({ id: "a2" }, 201) });
     fireEvent.click(button("New API"));
     fireEvent.click(inDialog("Create API"));
     expect(screen.getByText("Give it a name")).toBeTruthy();
@@ -179,7 +164,7 @@ describe("the New API dialog", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ledger" } });
     fireEvent.click(screen.getByRole("radio", { name: "REST resource template" }));
     fireEvent.click(inDialog("Create API"));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/requests/r2"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/design/a2"));
     const sent = callsTo(fetchMock, "/api/apis").filter((c) => c.init.method === "POST");
     expect(sent.map((c) => c.body)).toEqual([{ name: "Ledger", version: "v1.0.0", startFrom: "template" }]);
   });
@@ -244,12 +229,12 @@ describe("the Import OpenAPI dialog", () => {
   });
 
   it("sends the file, says what came in and opens it", async () => {
-    const { fetchMock, router } = await setup({ "POST /api/apis/import": json({ id: "a3", name: "Pets", operations: 1 }, 201), "GET /api/collections": collections("a3", "r3") });
+    const { fetchMock, router } = await setup({ "POST /api/apis/import": json({ id: "a3", name: "Pets", operations: 1 }, 201) });
     openImport();
     pick(new File(["openapi: 3.0.3"], "pets.yaml"));
     fireEvent.click(inDialog("Import"));
     expect(await screen.findByText("Imported Pets with 1 endpoint")).toBeTruthy();
-    await waitFor(() => expect(router.state.location.pathname).toBe("/requests/r3"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/design/a3"));
     expect(((callsTo(fetchMock, "/api/apis/import")[0].init.body as FormData).get("file") as File).name).toBe("pets.yaml");
   });
 });
