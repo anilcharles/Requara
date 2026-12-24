@@ -1,0 +1,2 @@
+# Bash on Windows runners can't run a script with CRLF line endings.
+*.sh text eol=lf
