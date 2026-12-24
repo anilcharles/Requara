@@ -15,10 +15,11 @@ use sqlx::{AssertSqlSafe, PgConnection, Row};
 
 use super::{
     AppState,
-    apis::{attachment, slugify},
+    apis::attachment,
     call::{Call, only},
     collections::{delete_collection, inherit, load_settings, rename_collection},
     requests::{REQUEST_COLS, RequestDoc, Stored, collection_in_workspace, marshal, scan_request},
+    slug::slugify,
 };
 use crate::{
     call_handler,

@@ -138,6 +138,20 @@ pub async fn run_collection(
     data: &BTreeMap<String, String>,
 ) -> Result<Vec<RunResult>, sqlx::Error> {
     let mut out = Vec::new();
+    run_collection_into(s, p, target, env_id, data, &mut out).await?;
+    Ok(out)
+}
+
+/// The same, adding each request to out as it is sent, for a run that may be cut off: the
+/// request it was cut off in is there without a status or an error.
+pub async fn run_collection_into(
+    s: &AppState,
+    p: &Principal,
+    target: &str,
+    env_id: &str,
+    data: &BTreeMap<String, String>,
+    out: &mut Vec<RunResult>,
+) -> Result<(), sqlx::Error> {
     for d in collection_requests(&s.pool, &p.workspace_id, target).await? {
         let mut r = RunResult {
             request_id: d.id.clone(),
@@ -145,6 +159,7 @@ pub async fn run_collection(
             method: d.method.clone(),
             ..Default::default()
         };
+        out.push(r.clone());
         match send_doc(s, p, d, env_id, data).await {
             Err(e) => r.error = format!("{e:#}"),
             Ok(sent) => {
@@ -169,9 +184,10 @@ pub async fn run_collection(
                 r.tests = (!tests.is_empty()).then_some(tests);
             }
         }
+        out.pop();
         out.push(r);
     }
-    Ok(out)
+    Ok(())
 }
 
 #[derive(Deserialize, Default)]

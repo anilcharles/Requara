@@ -32,6 +32,7 @@ use crate::http::{
     errors::{http_error, server_error, write_json},
     identify::Principal,
 };
+use crate::jobs::monitor_runs::LONGEST;
 use crate::runner::{
     send::SendResult,
     spec::{Auth, KV},
@@ -225,6 +226,10 @@ pub async fn send_doc(
         && let Some(t) = p.prefs.get("defaultTimeoutMs").and_then(Value::as_f64)
     {
         spec.settings.timeout_ms = t as i64;
+    }
+    if !p.monitor_id.is_empty() {
+        // The run ends after this long, and an event stream is read until its request's timeout.
+        spec.settings.timeout_ms = spec.settings.timeout_ms.min(LONGEST.as_millis() as i64);
     }
     spec.cookies = load_cookies(&s.pool, p).await;
     spec.pre_script = join_scripts(&inherited.pre, &spec.pre_script);

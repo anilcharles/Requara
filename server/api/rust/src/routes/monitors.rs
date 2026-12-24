@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::{
     Router,
@@ -19,7 +20,7 @@ use sqlx::{PgPool, Row};
 
 use super::account::read_body;
 use super::call::only;
-use super::runs::{RunResult, Totals, run_collection};
+use super::runs::{RunResult, Totals, run_collection_into};
 use super::{AppState, authenticate, go_time, remote_addr, user_agent};
 use crate::app::get_only;
 use crate::http::{
@@ -443,7 +444,8 @@ async fn run_monitor_now(
         return http_error(st, &m);
     }
     let run = match run_monitor(&s, &id, &p.workspace_id).await {
-        Ok(r) => r,
+        Ok(Some(r)) => r,
+        Ok(None) => return http_error(StatusCode::CONFLICT, "The monitor is already running"),
         Err(e) => return http_error(StatusCode::BAD_REQUEST, &e.to_string()),
     };
     // Audited: a manual run writes a run record and sends the collection's requests as the
@@ -482,8 +484,8 @@ async fn monitor_principal(pool: &PgPool, ws: &str, user: &str) -> Option<Princi
 }
 
 /// Go's runMonitor: runs the monitor's collection as its creator, keeps the run (the last 500)
-/// and emails the people it notifies when something failed.
-async fn run_monitor(s: &AppState, id: &str, ws: &str) -> anyhow::Result<RunOut> {
+/// and emails the people it notifies when something failed. None when it is already running.
+async fn run_monitor(s: &AppState, id: &str, ws: &str) -> anyhow::Result<Option<RunOut>> {
     let row = sqlx::query(
         "SELECT name, target, COALESCE(environment_id::text, ''), notify, created_by
          FROM monitors WHERE id::text=$1 AND workspace_id=$2::uuid",
@@ -498,38 +500,82 @@ async fn run_monitor(s: &AppState, id: &str, ws: &str) -> anyhow::Result<RunOut>
     let env: String = row.get(2);
     let notify: String = row.get(3);
     let created_by: Option<String> = row.get(4);
+    let monitor = Monitor {
+        id,
+        ws,
+        name,
+        target,
+        env,
+        notify,
+        created_by,
+    };
+    let runs = &s.services.monitors;
+    let Some(lock) = runs.lock(&s.pool, id).await? else {
+        return Ok(None);
+    };
+    let ran = monitor.run(s, runs.longest).await;
+    lock.release().await;
+    ran.map(Some)
+}
 
-    let started = chrono::Utc::now();
-    let clock = std::time::Instant::now();
-    let ran = match created_by {
-        None => Err("the monitor's creator was deleted; recreate the monitor".to_string()),
-        Some(user) => match monitor_principal(&s.pool, ws, &user).await {
-            None => Err("the monitor's creator can no longer use this workspace".to_string()),
-            Some(mut p) => {
-                p.monitor_id = id.into();
-                run_collection(s, &p, &target, &env, &BTreeMap::new())
-                    .await
-                    .map_err(|e| e.to_string())
+/// What a run needs of a monitor.
+struct Monitor<'a> {
+    id: &'a str,
+    ws: &'a str,
+    name: String,
+    target: String,
+    env: String,
+    notify: String,
+    created_by: Option<String>,
+}
+
+impl Monitor<'_> {
+    async fn run(self, s: &AppState, longest: Duration) -> anyhow::Result<RunOut> {
+        let Monitor {
+            id,
+            ws,
+            name,
+            target,
+            env,
+            notify,
+            created_by,
+        } = self;
+        let started = chrono::Utc::now();
+        let clock = std::time::Instant::now();
+        let ran = match created_by {
+            None => Err("the monitor's creator was deleted; recreate the monitor".to_string()),
+            Some(user) => match monitor_principal(&s.pool, ws, &user).await {
+                None => Err("the monitor's creator can no longer use this workspace".to_string()),
+                Some(mut p) => {
+                    p.monitor_id = id.into();
+                    let mut sent = Vec::new();
+                    let none = BTreeMap::new();
+                    let all = run_collection_into(s, &p, &target, &env, &none, &mut sent);
+                    match tokio::time::timeout(longest, all).await {
+                        Ok(Ok(())) => Ok((sent.len(), sent)),
+                        Ok(Err(e)) => Err(e.to_string()),
+                        Err(_) => Ok(cut_off(sent, &name, longest)),
+                    }
+                }
+            },
+        };
+        let duration_ms = clock.elapsed().as_millis() as i32;
+        let mut totals = Totals::default();
+        let (requests, results) = match ran {
+            Ok((n, r)) => (n as i32, r),
+            Err(error) => {
+                // Go counts the run's own error and then the result that names it.
+                totals.errors = 1;
+                let failed = RunResult {
+                    name: name.clone(),
+                    error,
+                    ..Default::default()
+                };
+                (0, vec![failed])
             }
-        },
-    };
-    let duration_ms = clock.elapsed().as_millis() as i32;
-    let mut totals = Totals::default();
-    let (requests, results) = match ran {
-        Ok(r) => (r.len() as i32, r),
-        Err(error) => {
-            // Go counts the run's own error and then the result that names it.
-            totals.errors = 1;
-            let failed = RunResult {
-                name: name.clone(),
-                error,
-                ..Default::default()
-            };
-            (0, vec![failed])
-        }
-    };
-    totals.add(&results);
-    let run_id: String = sqlx::query_scalar(
+        };
+        totals.add(&results);
+        let run_id: String = sqlx::query_scalar(
         "INSERT INTO monitor_runs (monitor_id, started_at, duration_ms, requests, passed, failed, errors, results)
          VALUES ($1::uuid,$2::text::timestamptz,$3,$4,$5,$6,$7,$8::text::jsonb) RETURNING id::text",
     )
@@ -543,33 +589,53 @@ async fn run_monitor(s: &AppState, id: &str, ws: &str) -> anyhow::Result<RunOut>
     .bind(serde_json::to_string(&results)?)
     .fetch_one(&s.pool)
     .await?;
-    let _ = sqlx::query(
+        let _ = sqlx::query(
         "DELETE FROM monitor_runs WHERE monitor_id=$1::uuid AND id NOT IN (SELECT id FROM monitor_runs WHERE monitor_id=$1::uuid ORDER BY started_at DESC LIMIT 500)",
     )
     .bind(id)
     .execute(&s.pool)
     .await;
-    if totals.failed > 0 || totals.errors > 0 {
-        let (subject, body) = failure_mail(&name, &started, &totals, &results, &s.frontend_url);
-        for to in notify.split([',', ' ']).filter(|t| !t.is_empty()) {
-            let mail = EmailArgs {
-                to: to.into(),
-                subject: subject.clone(),
-                body: body.clone(),
-            };
-            let _ = queue::insert(&s.pool, KIND_EMAIL, &mail).await;
+        if totals.failed > 0 || totals.errors > 0 {
+            let (subject, body) = failure_mail(&name, &started, &totals, &results, &s.frontend_url);
+            for to in notify.split([',', ' ']).filter(|t| !t.is_empty()) {
+                let mail = EmailArgs {
+                    to: to.into(),
+                    subject: subject.clone(),
+                    body: body.clone(),
+                };
+                let _ = queue::insert(&s.pool, KIND_EMAIL, &mail).await;
+            }
         }
+        Ok(RunOut {
+            id: run_id,
+            started_at: go_time(&started.format("%Y-%m-%dT%H:%M:%S%.9f").to_string()),
+            duration_ms,
+            requests,
+            passed: totals.passed,
+            failed: totals.failed,
+            errors: totals.errors,
+            results: serde_json::to_value(&results)?,
+        })
     }
-    Ok(RunOut {
-        id: run_id,
-        started_at: go_time(&started.format("%Y-%m-%dT%H:%M:%S%.9f").to_string()),
-        duration_ms,
-        requests,
-        passed: totals.passed,
-        failed: totals.failed,
-        errors: totals.errors,
-        results: serde_json::to_value(&results)?,
-    })
+}
+
+/// The results of a run that took too long, and how many requests it sent. The request it was
+/// stopped in says so, or a result of its own between two requests.
+fn cut_off(mut sent: Vec<RunResult>, name: &str, longest: Duration) -> (usize, Vec<RunResult>) {
+    let n = sent.len();
+    let error = format!(
+        "stopped after {}, the longest a monitor may run",
+        crate::runner::wording::go_duration(longest)
+    );
+    match sent.last_mut() {
+        Some(r) if r.status == 0 && r.error.is_empty() => r.error = error,
+        _ => sent.push(RunResult {
+            name: name.into(),
+            error,
+            ..Default::default()
+        }),
+    }
+    (n, sent)
 }
 
 /// The subject and text of the email about a failed run.
@@ -603,10 +669,14 @@ fn failure_mail(
     )
 }
 
-/// Go's RunDueMonitors: runs the monitors whose time has come, one after the other. main calls it
-/// every minute; with several servers (the Go one too) each monitor runs once (SKIP LOCKED).
+/// Go's RunDueMonitors: starts the monitors whose time has come, several at once, and returns when
+/// the last one has started, so a slow one doesn't hold up the next round. main calls it every
+/// minute; with several servers each monitor runs once (SKIP LOCKED).
 pub async fn run_due_monitors(s: Arc<AppState>) {
+    let runs = s.services.monitors.clone();
     loop {
+        // The slot comes first: a monitor that waits for one stays due for the other servers.
+        let slot = runs.slot().await;
         let due = sqlx::query(
             "UPDATE monitors SET next_run_at = now() + make_interval(mins => interval_min)
              WHERE id = (SELECT id FROM monitors WHERE enabled AND next_run_at <= now() ORDER BY next_run_at LIMIT 1 FOR UPDATE SKIP LOCKED)
@@ -622,16 +692,20 @@ pub async fn run_due_monitors(s: Arc<AppState>) {
                 return;
             }
         };
-        match run_monitor(&s, &id, &ws).await {
-            Ok(run) => tracing::info!(
-                monitor = %id,
-                passed = run.passed,
-                failed = run.failed,
-                errors = run.errors,
-                "monitor ran"
-            ),
-            Err(e) => tracing::error!(monitor = %id, error = %e, "monitor run failed"),
-        }
+        let s = s.clone();
+        runs.start(slot, async move {
+            match run_monitor(&s, &id, &ws).await {
+                Ok(Some(run)) => tracing::info!(
+                    monitor = %id,
+                    passed = run.passed,
+                    failed = run.failed,
+                    errors = run.errors,
+                    "monitor ran"
+                ),
+                Ok(None) => tracing::info!(monitor = %id, "monitor is still running, skipped"),
+                Err(e) => tracing::error!(monitor = %id, error = %e, "monitor run failed"),
+            }
+        });
     }
 }
 

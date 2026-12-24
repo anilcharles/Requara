@@ -132,6 +132,7 @@ async fn serve(
             requara_server::routes::monitors::run_due_monitors(state.clone())
         }))
     };
+    let running_monitors = state.services.monitors.clone();
     // Daily: drop audit events past REQUARA_AUDIT_RETENTION_DAYS and expired sign-in state.
     let daily = {
         let (pool, days) = (pool.clone(), cfg.audit_retention_days);
@@ -174,6 +175,7 @@ async fn serve(
         _ = async { stopped(stopping).await; tokio::time::sleep_until(deadline()).await } => {}
     }
     monitors.abort();
+    running_monitors.stop();
     daily.abort();
     let deadline = deadline();
     if tokio::time::timeout_at(deadline, job_client.stop())
