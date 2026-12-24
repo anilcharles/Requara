@@ -2,9 +2,14 @@
 
 The home page hero (`site/public/media/hero*.{webm,mp4}`, posters and stills) is a 30 s take of
 the web app, dark and light: sign in to Fieldline Logistics through its Keycloak realm, List
-shipments (200 OK), Create a shipment (201 Created, tests) on Staging, run the collection, the mock
-servers, and a monitor's runs. `hero*.vtt` holds each scene's caption, which the page shows under
-the video; the captions are the `scene(...)` lines in `record.mjs`.
+shipments (200 OK), Create a shipment (201 Created, tests) on Staging, ask Ask Requara why Retrieve
+a shipment returns 401 and apply its fix, run the collection, the mock servers, and a monitor's runs.
+
+- The chat's provider is a stand-in with one written answer (`ask-provider.mjs`); the panel, the
+  preview and Apply are the app's own.
+- `compose.py` draws the mouse pointer and its clicks.
+- `hero*.vtt` holds each scene's caption, which the page shows under the video. The captions are the
+  `scene(...)` lines in `record.mjs`.
 
 To record it again from the current code:
 
@@ -16,7 +21,7 @@ To record it again from the current code:
    Fieldline realm. `keycloak-redirect.py` lets the realm send people back to :28080.
 4. For each theme: `node site/hero/record.mjs <dark|light> <take-dir>` (Firefox, through
    server/web's Playwright, or the Chromium at `HERO_CHROMIUM`), then `python3 site/hero/compose.py <take-dir> site/public/media/hero`
-   (dark) or `.../hero-light` (light). Needs ffmpeg, numpy and Pillow.
+   (dark) or `.../hero-light` (light). Needs ffmpeg and Pillow.
 5. `site/hero/server.sh <state-dir> stop`.
 
 Watch both videos to the end before you commit them: no real password or key on screen (the

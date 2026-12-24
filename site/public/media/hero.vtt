@@ -1,0 +1,22 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:03.536
+Sign in with your company's single sign-on.
+
+00:00:03.536 --> 00:00:06.011
+Send a request to Staging and read the response.
+
+00:00:06.011 --> 00:00:10.625
+Edit the body, send it, and see your tests pass.
+
+00:00:10.625 --> 00:00:21.375
+Ask Requara why a request fails, and apply the fix.
+
+00:00:21.375 --> 00:00:24.652
+Run the whole collection, here or in CI.
+
+00:00:24.652 --> 00:00:26.801
+Mock an API before its backend exists.
+
+00:00:26.801 --> 00:00:30.000
+Watch it on a schedule, with an email when it breaks.
