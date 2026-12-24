@@ -6,6 +6,11 @@
 
 **Design, mock and test APIs with your team, on your own servers.**
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/demo-light.gif">
+  <img src="docs/screenshots/demo-dark.gif" alt="A 30 second tour of Requara: signing in, sending requests and checking tests, fixing a 401 with Ask Requara, then collection runs, mock servers and monitors">
+</picture>
+
 [![Website](https://img.shields.io/badge/Website-3D8BFF?style=for-the-badge)](https://anilcharles.github.io/Requara/)
 [![Download](https://img.shields.io/badge/Download-2EA44F?style=for-the-badge)](https://anilcharles.github.io/Requara/download/)
 [![Docs](https://img.shields.io/badge/Docs-6E56CF?style=for-the-badge)](https://anilcharles.github.io/Requara/docs/)
@@ -15,8 +20,6 @@
 [![MIT license](https://img.shields.io/badge/License-MIT-555555?style=for-the-badge)](LICENSE)
 
 </div>
-
-![Requara's web request page in dark mode: the List users request in the Users API collection, with its query parameters on the left and the JSON response on the right](docs/screenshots/web-dark.png)
 
 ## What you can do
 
