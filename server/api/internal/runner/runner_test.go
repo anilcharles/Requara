@@ -618,9 +618,14 @@ func TestTimelineOfAFailedConnection(t *testing.T) {
 	untrusted := httptest.NewTLSServer(http.NotFoundHandler())
 	defer untrusted.Close()
 	untrusted.Config.ErrorLog = log.New(io.Discard, "", 0)
+	redirects := httptest.NewServer(http.RedirectHandler(closed.URL, http.StatusFound))
+	defer redirects.Close()
 	for url, want := range map[string][]string{
-		closed.URL:    {"Socket wait", "TCP connect"},
-		untrusted.URL: {"Socket wait", "TCP connect", "TLS handshake"},
+		// What the first answer took stays when the redirect leads nowhere (#1072).
+		redirects.URL:          {"Socket wait", "TCP connect", "Waiting (TTFB)", "Content download"},
+		"http://nope.invalid/": {"Socket wait", "DNS lookup"},
+		closed.URL:             {"Socket wait", "TCP connect"},
+		untrusted.URL:          {"Socket wait", "TCP connect", "TLS handshake"},
 	} {
 		res := (&Runner{AllowPrivateNetwork: true}).Send(context.Background(), Spec{Method: "GET", URL: url}, map[string]string{}, nil)
 		names := []string{}

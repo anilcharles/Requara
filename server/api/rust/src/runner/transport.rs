@@ -5,16 +5,17 @@
 
 use std::error::Error as StdError;
 use std::net::IpAddr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use reqwest::Url;
+use reqwest::header;
 use reqwest::redirect::Policy;
+use reqwest::{Method, Url};
 
-use super::conn_timing::{ConnTimer, TimingLayer, tls_config};
+use super::conn_timing::{ConnTimer, TimingLayer, mark_first_byte, tls_config};
 use super::guard::{
     BlockedError, BlockingResolver, LookupTimer, check_literal_host, check_proxied_host,
-    check_proxy_host, friendly_err, go_duration,
+    check_proxy_host, go_duration,
 };
 
 /// Go's Settings timeouts: a connect is given 10 seconds, a Fetch 20 in all.
@@ -56,6 +57,27 @@ pub struct NetOpts {
     /// Go sends Accept-Encoding: gzip, and decodes, only when the request has no
     /// Accept-Encoding or Range header and is not a HEAD; otherwise this is on.
     pub no_gzip: bool,
+    /// The redirects of the send that is running.
+    pub redirects: SharedRedirects,
+}
+
+/// The redirects of the send that is running, shared with the client's redirect policy.
+#[derive(Default)]
+pub struct Redirects {
+    /// Where the last redirect led; errors name it.
+    at: Option<Url>,
+    /// Guarded::execute follows the redirects: the policy checks one and stops.
+    by_hand: bool,
+    /// The policy let a redirect through and stopped at it.
+    stopped: bool,
+    /// How many redirects execute followed.
+    followed: usize,
+}
+
+pub type SharedRedirects = Arc<Mutex<Redirects>>;
+
+fn lock(r: &SharedRedirects) -> std::sync::MutexGuard<'_, Redirects> {
+    r.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Picks the proxy for a URL; None sends direct.
@@ -80,7 +102,7 @@ pub fn build_client(o: NetOpts) -> Result<reqwest::Client, BoxErr> {
         .redirect(if o.no_redirect {
             Policy::none()
         } else {
-            redirect_policy(o.allow_private)
+            redirect_policy(o.allow_private, o.conn.clone(), o.redirects.clone())
         });
     b = match &o.proxy {
         Some(u) => {
@@ -129,18 +151,55 @@ pub fn build_client(o: NetOpts) -> Result<reqwest::Client, BoxErr> {
 }
 
 /// Go's CheckRedirect: at most 10 redirects, and no redirect to a blocked
-/// address written as an IP (names are checked by the resolver when dialled).
-fn redirect_policy(allow_private: bool) -> Policy {
+/// address written as an IP (names are checked by the resolver when dialled). The answer that
+/// redirects is a first byte on the timeline, as in Go: it stays when the next connection fails.
+fn redirect_policy(
+    allow_private: bool,
+    marks: Option<ConnTimer>,
+    redirects: SharedRedirects,
+) -> Policy {
     Policy::custom(move |attempt| {
-        if attempt.previous().len() >= MAX_REDIRECTS {
+        if let Some(m) = &marks {
+            mark_first_byte(m);
+        }
+        let mut r = lock(&redirects);
+        r.at = Some(attempt.url().clone());
+        if r.followed + attempt.previous().len() >= MAX_REDIRECTS {
             return attempt.error("stopped after 10 redirects");
         }
         let literal = attempt.url().host_str().filter(|_| !allow_private);
         if let Some(Err(e)) = literal.map(check_literal_host) {
             return attempt.error(e);
         }
+        if !matches!(attempt.url().scheme(), "http" | "https") {
+            let why = format!("unsupported protocol scheme {:?}", attempt.url().scheme());
+            return attempt.error(why);
+        }
+        if r.by_hand {
+            r.stopped = true;
+            return attempt.stop();
+        }
         attempt.follow()
     })
+}
+
+/// Go's isDomainOrSubdomain on two URLs' hosts; ports don't count.
+fn same_or_subdomain(to: &Url, from: &Url) -> bool {
+    match (to.host(), from.host()) {
+        (Some(url::Host::Domain(t)), Some(url::Host::Domain(f))) => {
+            t == f || t.strip_suffix(f).is_some_and(|sub| sub.ends_with('.'))
+        }
+        (t, f) => t == f,
+    }
+}
+
+/// A URL as the Referer of the request it redirects to: without its user info.
+fn referer_of(url: &Url) -> Option<header::HeaderValue> {
+    let mut from = url.clone();
+    let _ = from.set_username("");
+    let _ = from.set_password(None);
+    from.set_fragment(None);
+    from.as_str().parse().ok()
 }
 
 /// A client with its guard settings, for sends and for Fetch.
@@ -149,6 +208,7 @@ pub struct Guarded {
     allow_private: bool,
     proxied: bool,
     proxy_fn: Option<ProxyFn>,
+    redirects: SharedRedirects,
 }
 
 impl Guarded {
@@ -156,12 +216,90 @@ impl Guarded {
         let allow_private = o.allow_private;
         let proxied = o.proxy.is_some();
         let proxy_fn = o.proxy_fn.clone();
+        let redirects = o.redirects.clone();
         Ok(Self {
             client: build_client(o)?,
             allow_private,
             proxied,
             proxy_fn,
+            redirects,
         })
+    }
+
+    /// Sends a request and follows its redirects as Go's client does, which differs from reqwest:
+    /// after a 301, 302 or 303 every method but GET and HEAD goes on as a GET (reqwest sends a
+    /// PUT or DELETE again after a 301 or 302), and credentials go along to another port or
+    /// scheme of the same host, so to https too, and to its subdomains.
+    pub async fn execute(&self, req: reqwest::Request) -> reqwest::Result<reqwest::Response> {
+        *lock(&self.redirects) = Redirects {
+            by_hand: true,
+            ..Default::default()
+        };
+        let (first, mut headers) = (req.url().clone(), req.headers().clone());
+        let referer = headers.get(header::REFERER).cloned();
+        let (mut method, mut req) = (req.method().clone(), req);
+        loop {
+            let again = req.try_clone();
+            let resp = self.client.execute(req).await?;
+            let next = {
+                let mut r = lock(&self.redirects);
+                r.followed += 1;
+                std::mem::take(&mut r.stopped).then(|| r.at.clone())
+            };
+            let Some(next) = next.flatten() else {
+                return Ok(resp);
+            };
+            let mut body = again.and_then(|mut r| r.body_mut().take());
+            if matches!(resp.status().as_u16(), 301..=303) {
+                body = None;
+                if !matches!(method, Method::GET | Method::HEAD) {
+                    method = Method::GET;
+                }
+                for h in [
+                    header::CONTENT_TYPE,
+                    header::CONTENT_LENGTH,
+                    header::CONTENT_ENCODING,
+                    header::CONTENT_LANGUAGE,
+                    header::CONTENT_LOCATION,
+                ] {
+                    headers.remove(h);
+                }
+            }
+            if !same_or_subdomain(&next, &first) {
+                for h in [
+                    header::AUTHORIZATION,
+                    header::COOKIE,
+                    header::HeaderName::from_static("cookie2"),
+                    header::PROXY_AUTHORIZATION,
+                    header::PROXY_AUTHENTICATE,
+                    header::WWW_AUTHENTICATE,
+                ] {
+                    headers.remove(h);
+                }
+            }
+            headers.remove(header::REFERER);
+            if !(resp.url().scheme() == "https" && next.scheme() == "http")
+                && let Some(v) = referer.clone().or_else(|| referer_of(resp.url()))
+            {
+                headers.insert(header::REFERER, v);
+            }
+            let mut b = self
+                .client
+                .request(method.clone(), next)
+                .headers(headers.clone());
+            if let Some(body) = body {
+                b = b.body(body);
+            }
+            req = b.build()?;
+        }
+    }
+
+    /// The address a failed send was at: where the last redirect led, else url as written.
+    pub fn failed_at(&self, url: &str) -> String {
+        lock(&self.redirects)
+            .at
+            .as_ref()
+            .map_or_else(|| url.to_string(), Url::to_string)
     }
 
     pub fn client(&self) -> &reqwest::Client {
@@ -269,12 +407,6 @@ impl std::fmt::Display for FetchError {
 }
 
 impl StdError for FetchError {}
-
-/// The message a caller shows for a send error (Go's friendlyErr); timeout is the
-/// send's timeout.
-pub fn send_error_text(e: &reqwest::Error, timeout: Duration) -> String {
-    friendly_err(e, timeout)
-}
 
 #[cfg(test)]
 mod tests {
@@ -416,7 +548,7 @@ mod tests {
             .send()
             .await
             .unwrap_err();
-        let text = friendly_err(&err, Duration::from_secs(30));
+        let text = crate::runner::guard::friendly_err(&err, Duration::from_secs(30), "GET", "");
         assert!(text.starts_with("Blocked: 127.0.0.1"), "{text}");
     }
 
@@ -494,13 +626,13 @@ mod tests {
         .unwrap();
         let start = Instant::now();
         let resp = g.client().get(url).send().await.unwrap();
-        let first = Instant::now();
+        mark_first_byte(&conn);
         let _ = resp.bytes().await.unwrap();
         let end = Instant::now();
         let dns = *lookup.lock().unwrap();
         let marks = *conn.lock().unwrap();
         Timed {
-            phases: phases(start, dns, marks, Some(first), end),
+            phases: phases(start, dns, marks, end),
         }
     }
 
@@ -648,6 +780,109 @@ mod tests {
         let resp = mk(vec![pem]).client().get(&url).send().await.unwrap();
         assert_eq!(resp.bytes().await.unwrap(), "secure");
         assert!(conn.lock().unwrap().tls_done.is_some());
+    }
+
+    #[test]
+    fn credentials_follow_a_redirect_to_the_same_host_and_its_subdomains() {
+        let u = |s: &str| s.parse::<Url>().unwrap();
+        for (from, to, want) in [
+            ("http://a.test/", "https://a.test/", true),
+            ("http://a.test/", "http://a.test:8080/", true),
+            ("http://a.test/", "http://api.a.test/", true),
+            ("http://api.a.test/", "http://a.test/", false),
+            ("http://a.test/", "http://nota.test/", false),
+            ("http://a.test/", "http://b.test/", false),
+            ("http://10.0.0.1/", "http://10.0.0.1:81/", true),
+            ("http://0.0.0.1/", "http://10.0.0.1/", false),
+        ] {
+            assert_eq!(same_or_subdomain(&u(to), &u(from)), want, "{from} {to}");
+        }
+    }
+
+    /// What Go's crypto/x509 says of each certificate, and that naming a CA certificate the
+    /// server uses itself is enough to trust it, for its own names only.
+    #[tokio::test]
+    async fn a_refused_certificate_says_why() {
+        async fn serve(p: rcgen::CertificateParams) -> (u16, String) {
+            let key = rcgen::KeyPair::generate().unwrap();
+            let cert = p.self_signed(&key).unwrap();
+            #[allow(deprecated)]
+            let provider = Arc::new(rustls::crypto::ring::default_provider());
+            let cfg = rustls::ServerConfig::builder_with_provider(provider)
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(
+                    vec![cert.der().clone()],
+                    rustls::pki_types::PrivatePkcs8KeyDer::from(key.serialize_der()).into(),
+                )
+                .unwrap();
+            let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(cfg));
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            tokio::spawn(async move {
+                while let Ok((s, _)) = listener.accept().await {
+                    if let Ok(mut s) = acceptor.accept(s).await {
+                        let _ = s.read(&mut [0u8; 4096]).await;
+                        let _ = s.write_all(ok("secure").as_bytes()).await;
+                        let _ = s.shutdown().await;
+                    }
+                }
+            });
+            (port, cert.pem())
+        }
+        let named = |n: &str| rcgen::CertificateParams::new(vec![n.to_string()]).unwrap();
+        let mut ca = named("127.0.0.1");
+        ca.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
+        let mut other_ca = named("a.test");
+        other_ca.is_ca = ca.is_ca;
+        let mut old = named("127.0.0.1");
+        old.not_after = rcgen::date_time_ymd(2020, 1, 2);
+        old.not_before = rcgen::date_time_ymd(2020, 1, 1);
+
+        let unknown = "certificate signed by unknown authority";
+        let no_ip =
+            "cannot validate certificate for 127.0.0.1 because it doesn't contain any IP SANs";
+        // (certificate, the send trusts it, what the send says)
+        for (params, trust, want) in [
+            (named("127.0.0.1"), false, Some(unknown)),
+            (named("127.0.0.1"), true, None),
+            (ca.clone(), false, Some(unknown)),
+            (ca, true, None),
+            (other_ca, true, Some(no_ip)),
+            (named("a.test"), false, Some(no_ip)),
+            (
+                named("10.0.0.1"),
+                false,
+                Some("certificate is valid for 10.0.0.1, not 127.0.0.1"),
+            ),
+            (old, true, Some("is after 2020-01-02T00:00:00Z")),
+        ] {
+            let (port, pem) = serve(params).await;
+            let url = format!("https://127.0.0.1:{port}/");
+            let g = Guarded::new(NetOpts {
+                verify: true,
+                allow_private: true,
+                conn: Some(Default::default()),
+                roots_pem: if trust { vec![pem] } else { vec![] },
+                ..Default::default()
+            })
+            .unwrap();
+            let sent = g.client().get(&url).send().await;
+            match want {
+                None => assert!(sent.is_ok(), "{sent:?}"),
+                Some(why) => {
+                    let e = crate::runner::guard::friendly_err(
+                        &sent.unwrap_err(),
+                        FETCH_TIMEOUT,
+                        "GET",
+                        &url,
+                    );
+                    let start = format!("Get \"{url}\": tls: failed to verify certificate: x509: ");
+                    assert!(e.starts_with(&start) && e.ends_with(why), "{e}");
+                }
+            }
+        }
     }
 
     /// A minimal CONNECT proxy: it tunnels to the host in the request line.

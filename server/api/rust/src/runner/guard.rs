@@ -12,6 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use rustls::CertificateError;
+use rustls::pki_types::{ServerName, UnixTime};
 
 /// Go's blockedErr: a request was refused because its address is internal.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -184,32 +186,171 @@ impl Resolve for BlockingResolver {
     }
 }
 
-/// Walks an error's source chain for a guard or DNS error.
-fn chain_has<'a, T: StdError + 'static>(err: &'a (dyn StdError + 'static)) -> Option<&'a T> {
-    let mut cur: Option<&(dyn StdError + 'static)> = Some(err);
-    while let Some(e) = cur {
-        if let Some(t) = e.downcast_ref::<T>() {
-            return Some(t);
+/// An error and its causes, from the outermost to the innermost. An io::Error made from
+/// another error names that error's own source as its source, so the walk steps into it.
+fn causes<'a>(
+    err: &'a (dyn StdError + 'static),
+) -> impl Iterator<Item = &'a (dyn StdError + 'static)> {
+    std::iter::successors(Some(err), |e| {
+        let e: &'a (dyn StdError + 'static) = *e;
+        let made_from = e
+            .downcast_ref::<std::io::Error>()
+            .and_then(|io| io.get_ref());
+        match made_from {
+            Some(inner) => Some(inner as &(dyn StdError + 'static)),
+            None => e.source(),
         }
-        cur = e.source();
-    }
-    None
+    })
+}
+
+/// Looks through an error's causes for a guard or DNS error.
+pub(super) fn chain_has<'a, T: StdError + 'static>(
+    err: &'a (dyn StdError + 'static),
+) -> Option<&'a T> {
+    causes(err).find_map(|e| e.downcast_ref::<T>())
 }
 
 fn chain_refused(err: &(dyn StdError + 'static)) -> bool {
-    let mut cur: Option<&(dyn StdError + 'static)> = Some(err);
-    while let Some(e) = cur {
-        if let Some(io) = e.downcast_ref::<std::io::Error>() {
-            return io.kind() == std::io::ErrorKind::ConnectionRefused;
-        }
-        cur = e.source();
-    }
-    false
+    chain_has::<std::io::Error>(err)
+        .is_some_and(|io| io.kind() == std::io::ErrorKind::ConnectionRefused)
 }
 
-/// Go's friendlyErr: the message a caller shows for a failed send. timeout is the
-/// send's timeout, printed as Go prints a time.Duration.
-pub fn friendly_err(err: &reqwest::Error, timeout: Duration) -> String {
+/// A certificate marked as a CA was used by a server. rustls has no variant for it.
+pub(super) fn is_ca_as_server(e: &CertificateError) -> bool {
+    matches!(e, CertificateError::Other(o) if o.to_string() == "CaUsedAsEndEntity")
+}
+
+/// Why a certificate was refused, in the words of Go's crypto/x509.
+fn certificate_reason(e: &CertificateError) -> String {
+    let date = |t: &UnixTime| {
+        chrono::DateTime::from_timestamp(t.as_secs() as i64, 0)
+            .map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+            .unwrap_or_default()
+    };
+    match e {
+        CertificateError::UnknownIssuer => "certificate signed by unknown authority".into(),
+        // A self-signed certificate that is marked as a CA, as `openssl req -x509` makes it.
+        e if is_ca_as_server(e) => "certificate signed by unknown authority".into(),
+        CertificateError::ExpiredContext { time, not_after } => format!(
+            "certificate has expired or is not yet valid: current time {} is after {}",
+            date(time),
+            date(not_after)
+        ),
+        CertificateError::NotValidYetContext { time, not_before } => format!(
+            "certificate has expired or is not yet valid: current time {} is before {}",
+            date(time),
+            date(not_before)
+        ),
+        CertificateError::NotValidForNameContext {
+            expected,
+            presented,
+        } => {
+            let host = expected.to_str();
+            // rustls lists the names as DnsName("a.test") and IpAddress(10.0.0.1).
+            let is_ip = matches!(expected, ServerName::IpAddress(_));
+            let kind = if is_ip { "IpAddress(" } else { "DnsName(" };
+            let names: Vec<&str> = presented
+                .iter()
+                .filter_map(|n| n.strip_prefix(kind)?.strip_suffix(')'))
+                .map(|n| n.trim_matches('"'))
+                .collect();
+            match (names.is_empty(), is_ip) {
+                (true, true) => format!(
+                    "cannot validate certificate for {host} because it doesn't contain any IP SANs"
+                ),
+                (true, false) => {
+                    format!("certificate is not valid for any names, but wanted to match {host}")
+                }
+                _ => format!("certificate is valid for {}, not {host}", names.join(", ")),
+            }
+        }
+        other => other.to_string(),
+    }
+}
+
+/// What went wrong in a failed send: Go's own words for a refused certificate, an HTTP answer
+/// to an HTTPS request and a connection that ended (eof), else the innermost cause. reqwest's
+/// outer message only says that sending failed.
+fn reason(err: &(dyn StdError + 'static), eof: &str) -> String {
+    match chain_has::<rustls::Error>(err) {
+        Some(rustls::Error::InvalidCertificate(c)) => {
+            return format!(
+                "tls: failed to verify certificate: x509: {}",
+                certificate_reason(c)
+            );
+        }
+        // The first bytes were no TLS record. rustls doesn't keep them, so an answer in a third
+        // protocol is called HTTP too.
+        Some(rustls::Error::InvalidMessage(rustls::InvalidMessage::InvalidContentType)) => {
+            return "http: server gave HTTP response to HTTPS client".into();
+        }
+        _ => {}
+    }
+    let ended = causes(err).any(|e| {
+        e.downcast_ref::<hyper::Error>()
+            .is_some_and(hyper::Error::is_incomplete_message)
+            || e.downcast_ref::<std::io::Error>()
+                .is_some_and(|io| io.kind() == std::io::ErrorKind::UnexpectedEof)
+    });
+    if ended {
+        return eof.into();
+    }
+    causes(err)
+        .last()
+        .map(|e| e.to_string())
+        .unwrap_or_default()
+}
+
+/// Why reading a response's body failed (the text after "Reading the response failed: ").
+pub fn read_reason(err: &reqwest::Error) -> String {
+    reason(err, "unexpected EOF")
+}
+
+/// The Op of Go's url.Error for a method.
+fn url_error_op(method: &str) -> String {
+    match method {
+        "" | "GET" => "Get".into(),
+        "HEAD" => "Head".into(),
+        "POST" => "Post".into(),
+        "PUT" => "Put".into(),
+        "PATCH" => "Patch".into(),
+        "DELETE" => "Delete".into(),
+        "CONNECT" => "Connect".into(),
+        "OPTIONS" => "Options".into(),
+        "TRACE" => "Trace".into(),
+        m => m.to_string(),
+    }
+}
+
+/// Go's stripPassword: the password in a URL's user info shows as ***.
+fn strip_password(url: &str) -> String {
+    let start = url.find("://").map_or(0, |i| i + 3);
+    let end = url[start..]
+        .find(['/', '?', '#'])
+        .map_or(url.len(), |i| start + i);
+    let Some(at) = url[start..end].rfind('@').map(|i| start + i) else {
+        return url.to_string();
+    };
+    match url[start..at].find(':') {
+        Some(colon) => format!("{}:***{}", &url[..start + colon], &url[at..]),
+        None => url.to_string(),
+    }
+}
+
+/// A transport error as Go's client words it: Op "url": message.
+pub(super) fn url_error(method: &str, url: &str, msg: &str) -> String {
+    format!(
+        "{} \"{}\": {}",
+        url_error_op(method),
+        strip_password(url),
+        msg
+    )
+}
+
+/// Go's friendlyErr: the message a caller shows for a failed send. method is the
+/// first request's, url the address that failed (after a redirect, where it led). timeout is
+/// the send's timeout, printed as Go prints a time.Duration.
+pub fn friendly_err(err: &reqwest::Error, timeout: Duration, method: &str, url: &str) -> String {
     let src: &(dyn StdError + 'static) = err;
     if let Some(b) = chain_has::<BlockedError>(src) {
         return b.to_string();
@@ -223,7 +364,7 @@ pub fn friendly_err(err: &reqwest::Error, timeout: Duration) -> String {
     if chain_refused(src) {
         return "Connection refused".into();
     }
-    err.to_string()
+    url_error(method, url, &reason(src, "EOF"))
 }
 
 /// Go's fetchMessage: a message for a failed Fetch that names no address or port.
@@ -325,6 +466,24 @@ mod tests {
         }
         for ip in ["8.8.8.8", "1.1.1.1", "2606:4700:4700::1111", "172.32.0.1"] {
             assert!(!blocked(ip.parse().unwrap()), "{ip} should be allowed");
+        }
+    }
+
+    #[test]
+    fn an_error_url_hides_its_password() {
+        for (url, want) in [
+            ("https://a.test/x?q=1", "https://a.test/x?q=1"),
+            ("https://ann:pa:ss@a.test/x", "https://ann:***@a.test/x"),
+            ("https://ann@a.test", "https://ann@a.test"),
+            (
+                "https://a.test/x?to=u:p@b.test",
+                "https://a.test/x?to=u:p@b.test",
+            ),
+        ] {
+            assert_eq!(
+                url_error("POST", url, "EOF"),
+                format!("Post \"{want}\": EOF")
+            );
         }
     }
 

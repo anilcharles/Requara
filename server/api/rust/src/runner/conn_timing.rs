@@ -19,14 +19,20 @@ use std::task::{Context, Poll};
 use std::time::Instant;
 
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
-use rustls::client::{ClientSessionMemoryCache, ClientSessionStore};
+use rustls::client::{
+    ClientSessionMemoryCache, ClientSessionStore, WebPkiServerVerifier, verify_server_name,
+};
 use rustls::crypto::{WebPkiSupportedAlgorithms, ring};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
-use rustls::{ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme};
+use rustls::server::ParsedCertificate;
+use rustls::{
+    CertificateError, ClientConfig, DigitallySignedStruct, RootCertStore, SignatureScheme,
+};
 use tower::{Layer, Service};
 
-use super::guard::LookupTimer;
+use super::guard::{DnsFailure, LookupTimer, chain_has, is_ca_as_server};
+use super::transport::BoxErr;
 
 /// The connection marks of one send (Go's tracer fields).
 #[derive(Debug, Default, Clone, Copy)]
@@ -35,15 +41,26 @@ pub struct ConnMarks {
     pub conn_done: Option<Instant>,
     pub tls_start: Option<Instant>,
     pub tls_done: Option<Instant>,
-    /// The last connection was made: only then is a request sent on it. The done marks above
-    /// are set for one that failed too, as Go's ConnectDone and TLSHandshakeDone are.
-    pub connected: bool,
+    /// When a request was last sent: a connection was made. The done marks above are set for one
+    /// that failed too, as Go's ConnectDone and TLSHandshakeDone are.
+    pub wrote: Option<Instant>,
+    /// When response headers last arrived, a redirect's included.
+    pub first_byte: Option<Instant>,
+    /// When the first connection was asked for (its lookup included).
+    pub began: Option<Instant>,
+    /// The TLS start of the connection being made.
+    pub handshake: Option<Instant>,
 }
 
 pub type ConnTimer = Arc<Mutex<ConnMarks>>;
 
 fn lock(t: &ConnTimer) -> std::sync::MutexGuard<'_, ConnMarks> {
     t.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Response headers arrived.
+pub fn mark_first_byte(t: &ConnTimer) {
+    lock(t).first_byte = Some(Instant::now());
 }
 
 /// The layer that times every connection the client makes. As in Go, the connect
@@ -72,10 +89,9 @@ pub struct Timed<S> {
 
 impl<S, R> Service<R> for Timed<S>
 where
-    S: Service<R>,
+    S: Service<R, Error = BoxErr>,
     S::Future: Send + 'static,
     S::Response: Send + 'static,
-    S::Error: Send + 'static,
 {
     type Response = S::Response;
     type Error = S::Error;
@@ -90,10 +106,9 @@ where
         let marks = self.layer.marks.clone();
         let lookup = self.layer.lookup.clone();
         {
-            // A connection that starts afresh forgets the last one's TLS marks.
             let mut m = lock(&marks);
-            m.tls_start = None;
-            m.tls_done = None;
+            m.handshake = None;
+            m.began.get_or_insert(began);
         }
         let fut = self.inner.call(req);
         Box::pin(async move {
@@ -102,14 +117,23 @@ where
             let dns_end = lookup
                 .and_then(|l| *l.lock().unwrap_or_else(|e| e.into_inner()))
                 .map(|d| d.1);
+            // Without an address there was nothing to connect to.
+            if let Err(e) = &out
+                && chain_has::<DnsFailure>(e.as_ref()).is_some()
+            {
+                return out;
+            }
             let mut m = lock(&marks);
-            m.connected = out.is_ok();
+            if out.is_ok() {
+                m.wrote = Some(end);
+            }
             if m.conn_start.is_none() {
                 m.conn_start = Some(dns_end.map_or(began, |d| d.max(began)));
             }
-            match m.tls_start {
+            match m.handshake {
                 Some(t) => {
                     m.conn_done = Some(t);
+                    m.tls_start = Some(t);
                     m.tls_done = Some(end);
                 }
                 None => m.conn_done = Some(end),
@@ -129,8 +153,10 @@ struct MarkingStore {
 impl MarkingStore {
     fn mark(&self) {
         let mut m = lock(&self.marks);
-        if m.tls_start.is_none() {
-            m.tls_start = Some(Instant::now());
+        if m.handshake.is_none() {
+            let now = Instant::now();
+            m.handshake = Some(now);
+            m.conn_done = Some(now); // also when the handshake never ends
         }
     }
 }
@@ -170,6 +196,66 @@ impl ClientSessionStore for MarkingStore {
     ) -> Option<rustls::client::Tls13ClientSessionValue> {
         self.mark();
         self.inner.take_tls13_ticket(s)
+    }
+}
+
+/// The usual checks, with the reason Go gives when more than one is wrong: Go compares the name
+/// before it looks for the issuer, rustls after.
+///
+/// One certificate the checks refuse is accepted, as Go does: a self-signed one marked as a CA
+/// (what `openssl req -x509` makes) which is itself among the trusted certificates, so the person
+/// or the system named exactly this one. Its dates are checked before its CA mark, its name here.
+#[derive(Debug)]
+struct GoChecks {
+    checks: Arc<WebPkiServerVerifier>,
+    trusted: Vec<CertificateDer<'static>>,
+}
+
+impl ServerCertVerifier for GoChecks {
+    fn verify_server_cert(
+        &self,
+        cert: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        name: &ServerName<'_>,
+        ocsp: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        let refused = match self
+            .checks
+            .verify_server_cert(cert, intermediates, name, ocsp, now)
+        {
+            Err(rustls::Error::InvalidCertificate(e)) => e,
+            other => return other,
+        };
+        if !matches!(
+            refused,
+            CertificateError::ExpiredContext { .. } | CertificateError::NotValidYetContext { .. }
+        ) {
+            verify_server_name(&ParsedCertificate::try_from(cert)?, name)?;
+        }
+        if is_ca_as_server(&refused) && self.trusted.iter().any(|t| t == cert) {
+            return Ok(ServerCertVerified::assertion());
+        }
+        Err(refused.into())
+    }
+    fn verify_tls12_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer<'_>,
+        d: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.checks.verify_tls12_signature(m, c, d)
+    }
+    fn verify_tls13_signature(
+        &self,
+        m: &[u8],
+        c: &CertificateDer<'_>,
+        d: &DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.checks.verify_tls13_signature(m, c, d)
+    }
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.checks.supported_verify_schemes()
     }
 }
 
@@ -229,12 +315,20 @@ pub fn tls_config(
             std::sync::OnceLock::new();
         let native = NATIVE.get_or_init(|| rustls_native_certs::load_native_certs().certs);
         store.add_parsable_certificates(native.iter().cloned());
+        let mut trusted = native.clone();
         for pem in roots_pem {
             for c in CertificateDer::pem_slice_iter(pem.as_bytes()) {
-                store.add(c.ok()?).ok()?;
+                let c = c.ok()?;
+                trusted.push(c.clone());
+                store.add(c).ok()?;
             }
         }
-        builder.with_root_certificates(store)
+        let checks = WebPkiServerVerifier::builder_with_provider(Arc::new(store), provider.clone())
+            .build()
+            .ok()?;
+        builder
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(GoChecks { checks, trusted }))
     } else {
         builder
             .dangerous()

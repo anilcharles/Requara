@@ -399,6 +399,7 @@ async fn request_token_with(
         .timeout(Duration::from_secs(20))
         .header("Content-Type", "application/x-www-form-urlencoded")
         .header("Accept", "application/json")
+        .header("User-Agent", "Requara/1.0")
         .body(encode_form(&f));
     if a.client_auth != "body" && !secret.is_empty() {
         req = req.basic_auth(query_escape(&client_id), Some(query_escape(&secret)));
@@ -406,7 +407,7 @@ async fn request_token_with(
     let resp = req.send().await.map_err(|e| {
         format!(
             "OAuth 2.0 token request failed: {}",
-            super::guard::friendly_err(&e, Duration::from_secs(20))
+            super::guard::friendly_err(&e, Duration::from_secs(20), "POST", &token_url)
         )
     })?;
     let status = resp.status();
@@ -1149,7 +1150,7 @@ fn go_marshal(v: &Value, out: &mut String) {
 /// A float64 as Go writes it: plain decimal, or exponent form outside 1e-6 to 1e21.
 fn go_float(f: f64) -> String {
     let abs = f.abs();
-    if abs != 0.0 && (abs < 1e-6 || abs >= 1e21) {
+    if abs != 0.0 && !(1e-6..1e21).contains(&abs) {
         let s = format!("{f:e}");
         let (mant, exp) = s.split_once('e').unwrap_or((s.as_str(), "0"));
         let exp: i32 = exp.parse().unwrap_or(0);
