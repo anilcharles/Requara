@@ -22,7 +22,7 @@ use super::{
     go_time,
 };
 use crate::call_handler;
-use crate::core::model::{Auth, FormField, Kv};
+use crate::core::model::{Auth, FormField, Kv, RequestFile, RequestSettings};
 use crate::http::{
     body::decode_json,
     errors::{go_json_string, http_error, server_error, write_json},
@@ -51,44 +51,6 @@ pub fn routes() -> Router<Arc<AppState>> {
             "/api/search",
             only(on(MethodFilter::GET, call_handler!(search)), &["GET"]),
         )
-}
-
-/// Go's runner.Settings.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct RequestSettings {
-    #[serde(rename = "followRedirects", skip_serializing_if = "Option::is_none")]
-    pub follow_redirects: Option<bool>,
-    #[serde(rename = "verifySSL", skip_serializing_if = "Option::is_none")]
-    pub verify_ssl: Option<bool>,
-    #[serde(rename = "encodeURL", skip_serializing_if = "Option::is_none")]
-    pub encode_url: Option<bool>,
-    #[serde(rename = "timeoutMs", skip_serializing_if = "is_zero")]
-    pub timeout_ms: i64,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub proxy: String,
-    #[serde(rename = "clientCert", skip_serializing_if = "String::is_empty")]
-    pub client_cert: String,
-    #[serde(rename = "clientKey", skip_serializing_if = "String::is_empty")]
-    pub client_key: String,
-    #[serde(rename = "caCert", skip_serializing_if = "String::is_empty")]
-    pub ca_cert: String,
-}
-
-fn is_zero(n: &i64) -> bool {
-    *n == 0
-}
-
-/// Go's runner.File: a binary request body, base64.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct RequestFile {
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub name: String,
-    #[serde(rename = "contentType", skip_serializing_if = "String::is_empty")]
-    pub content_type: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub data: String,
 }
 
 /// Reads a time.Time field of a body and drops it: no handler uses one, but Go refuses the body

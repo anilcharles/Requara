@@ -723,6 +723,17 @@ describe("import, export and delete", () => {
     expect(sent.requests[0].examples.map((e: any) => e.name)).toEqual(["one", "two", "three", "four"]);
   });
 
+  it("imports and exports settings, files and WebSocket requests", async () => {
+    const socket = { kind: "websocket", name: "Live", method: "GET", url: "wss://a.test", messages: [{ id: "m1", name: "ping", body: "ping" }] };
+    const put = { name: "Put", method: "PUT", url: "/b", bodyMode: "binary", bodyFile: { name: "b.bin" }, settings: { timeoutMs: 500 } };
+    core.mockResolvedValue({ name: "Shop", auth: { type: "inherit" }, requests: [put, socket] });
+    const { id } = await call("POST", "/api/collections/import", { format: "files", data: "" });
+    core.mockReset();
+    core.mockResolvedValue({ data: "zip", leftOut: "Left out: something." });
+    expect(await backend.exportCollection(id, "files")).toEqual({ name: "Shop", text: "zip", leftOut: "Left out: something." });
+    expect(core.mock.calls[0][1].requests).toMatchObject([put, socket]);
+  });
+
   it("leaves no API behind when making its requests fails", async () => {
     core.mockImplementation(async (op: string) => {
       if (op === "parse") return { name: "Pets", description: "", version: "v1", doc: { paths: {} }, operations: 1 };

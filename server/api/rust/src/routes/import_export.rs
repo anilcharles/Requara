@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::{
     Router,
-    http::StatusCode,
+    http::{HeaderName, HeaderValue, StatusCode},
     response::Response,
     routing::{MethodFilter, on},
 };
@@ -18,12 +18,16 @@ use super::{
     apis::{attachment, slugify},
     call::{Call, only},
     collections::{delete_collection, inherit, load_settings, rename_collection},
-    requests::{REQUEST_COLS, RequestDoc, Stored, collection_in_workspace, marshal, scan_request},
+    requests::{
+        FILES_TOO_BIG, REQUEST_COLS, RequestDoc, Stored, collection_in_workspace, marshal,
+        request_too_big, scan_request,
+    },
 };
 use crate::{
     call_handler,
     core::{
         curl, files,
+        left_out::{Format, left_out},
         model::{Collection, Example, Request},
         postman,
     },
@@ -54,7 +58,8 @@ pub fn routes() -> Router<Arc<AppState>> {
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct ImportIn {
-    /// postman (the default), files (a base64 zip from Export as files) or curl.
+    /// postman (the default), files (a base64 zip from Export as files), requara (a collection
+    /// with everything its requests have, which the desktop app's move sends) or curl.
     format: String,
     data: String,
     collection_id: Option<String>,
@@ -74,15 +79,22 @@ async fn import_collection(mut c: Call) -> Response {
     let parsed = match input.format.as_str() {
         "curl" => return import_curl(&c, input).await,
         "postman" | "" => postman::parse_postman(input.data.as_bytes()),
+        "requara" => parse_requara(&input.data),
         "files" => decode_base64(&input.data).and_then(|zip| files::parse_files(&zip)),
         _ => {
-            return http_error(StatusCode::BAD_REQUEST, "format is postman, files or curl");
+            return http_error(
+                StatusCode::BAD_REQUEST,
+                "format is postman, files, requara or curl",
+            );
         }
     };
     let coll = match parsed {
         Ok(v) => v,
         Err(msg) => return http_error(StatusCode::BAD_REQUEST, &msg),
     };
+    if coll.requests.iter().any(|r| request_too_big(&to_doc(r))) {
+        return http_error(StatusCode::PAYLOAD_TOO_LARGE, FILES_TOO_BIG);
+    }
     match save_collection(&c, &coll).await {
         Ok(id) => {
             c.audit_write("collection.imported", "collection", &id, &coll.name)
@@ -93,6 +105,50 @@ async fn import_collection(mut c: Call) -> Response {
             )
         }
         Err(e) => server_error(&e),
+    }
+}
+
+/// A collection as [Collection]'s JSON: unlike the other formats it leaves nothing out.
+fn parse_requara(data: &str) -> Result<Collection, String> {
+    let mut coll: Collection =
+        serde_json::from_str(data).map_err(|e| format!("not a Requara collection: {e}"))?;
+    if coll.name.is_empty() {
+        coll.name = "Imported collection".into();
+    }
+    if coll.auth.kind.is_empty() {
+        coll.auth = inherit();
+    }
+    for r in &mut coll.requests {
+        for (field, default) in [
+            (&mut r.name, "Untitled request"),
+            (&mut r.method, "GET"),
+            (&mut r.body_mode, "none"),
+        ] {
+            if field.is_empty() {
+                *field = default.into();
+            }
+        }
+    }
+    Ok(coll)
+}
+
+/// An imported request as the server keeps it (its lists, auth, files and settings).
+fn to_doc(req: &Request) -> RequestDoc {
+    RequestDoc {
+        kind: if req.is_websocket() {
+            "websocket"
+        } else {
+            "http"
+        }
+        .into(),
+        params: req.params.clone(),
+        headers: req.headers.clone(),
+        auth: req.auth.clone(),
+        form_data: req.form_data.clone(),
+        body_file: req.body_file.clone(),
+        settings: req.settings.clone(),
+        messages: serde_json::value::to_raw_value(&req.messages).ok(),
+        ..Default::default()
     }
 }
 
@@ -225,13 +281,7 @@ async fn insert_imported(
     req: &Request,
     sort: i32,
 ) -> Result<String, sqlx::Error> {
-    let mut doc = RequestDoc {
-        params: req.params.clone(),
-        headers: req.headers.clone(),
-        auth: req.auth.clone(),
-        form_data: req.form_data.clone(),
-        ..Default::default()
-    };
+    let mut doc = to_doc(req);
     if doc.auth.kind.is_empty() {
         doc.auth = crate::core::model::Auth {
             kind: inherit().kind,
@@ -248,8 +298,8 @@ async fn insert_imported(
         messages,
     } = marshal(&doc);
     let id: String = sqlx::query_scalar(
-        "INSERT INTO requests (workspace_id, collection_id, folder, name, method, url, params, headers, body_mode, body, auth, pre_script, post_script, settings, form_data, body_file, messages, sort)
-         VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,$7::text::jsonb,$8::text::jsonb,$9,$10,$11::text::jsonb,$12,$13,$14::text::jsonb,$15::text::jsonb,$16::text::jsonb,$17::text::jsonb,$18) RETURNING id::text",
+        "INSERT INTO requests (workspace_id, collection_id, folder, name, method, url, params, headers, body_mode, body, auth, pre_script, post_script, settings, form_data, body_file, messages, sort, kind)
+         VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6,$7::text::jsonb,$8::text::jsonb,$9,$10,$11::text::jsonb,$12,$13,$14::text::jsonb,$15::text::jsonb,$16::text::jsonb,$17::text::jsonb,$18,$19) RETURNING id::text",
     )
     .bind(ws)
     .bind(collection_id)
@@ -269,6 +319,7 @@ async fn insert_imported(
     .bind(body_file)
     .bind(messages)
     .bind(sort)
+    .bind(&doc.kind)
     .fetch_one(&mut *tx)
     .await?;
     for ex in &req.examples {
@@ -340,7 +391,7 @@ async fn export_collection(c: Call) -> Response {
         };
     }
     let rows = sqlx::query(AssertSqlSafe(format!(
-        "SELECT {REQUEST_COLS} FROM requests WHERE workspace_id=$1::uuid AND kind='http' AND {which} ORDER BY folder, sort, name"
+        "SELECT {REQUEST_COLS} FROM requests WHERE workspace_id=$1::uuid AND {which} ORDER BY folder, sort, name"
     )))
     .bind(c.ws())
     .bind(&id)
@@ -351,12 +402,23 @@ async fn export_collection(c: Call) -> Response {
         Ok(d) => d,
         Err(e) => return server_error(&e),
     };
-    for mut d in docs {
-        for f in d.form_data.iter_mut().filter(|f| f.kind == "file") {
-            f.value.clear(); // file contents stay in Requara
-        }
+    for d in docs {
         coll.requests.push(Request {
             examples: examples(&c, &d.id).await,
+            kind: if d.kind == "http" {
+                String::new()
+            } else {
+                d.kind
+            },
+            settings: d.settings,
+            body_file: d.body_file,
+            messages: d
+                .messages
+                .and_then(|m| serde_json::from_str::<Vec<serde_json::Value>>(m.get()).ok())
+                .into_iter()
+                .flatten()
+                .filter_map(|m| serde_json::from_value(m).ok())
+                .collect(),
             folder: d.folder,
             name: d.name,
             method: d.method,
@@ -373,19 +435,35 @@ async fn export_collection(c: Call) -> Response {
     }
     if c.q("format") == "files" {
         return match files::export_files(&coll) {
-            Ok(zip) => attachment(
-                "application/zip",
-                &format!("{}.zip", files::slug(&coll.name)),
-                zip,
+            Ok(zip) => with_left_out(
+                attachment(
+                    "application/zip",
+                    &format!("{}.zip", files::slug(&coll.name)),
+                    zip,
+                ),
+                &left_out(&coll, Format::Files),
             ),
             Err(e) => server_error(&e),
         };
     }
-    attachment(
-        "application/json",
-        &format!("{}.postman_collection.json", slugify(&coll.name)),
-        postman::export_postman(&coll).into_bytes(),
+    with_left_out(
+        attachment(
+            "application/json",
+            &format!("{}.postman_collection.json", slugify(&coll.name)),
+            postman::export_postman(&coll).into_bytes(),
+        ),
+        &left_out(&coll, Format::Postman),
     )
+}
+
+/// The header that tells the apps what the file leaves out, when it leaves something out.
+const LEFT_OUT: HeaderName = HeaderName::from_static("x-requara-left-out");
+
+fn with_left_out(mut res: Response, text: &str) -> Response {
+    if let Some(v) = HeaderValue::from_str(text).ok().filter(|v| !v.is_empty()) {
+        res.headers_mut().insert(LEFT_OUT, v);
+    }
+    res
 }
 
 #[cfg(test)]
