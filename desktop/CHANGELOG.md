@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.4.0](https://github.com/anilcharles/Requara/compare/desktop-v0.3.0...desktop-v0.4.0) (2026-12-24)
+
+
+### Features
+
+* **desktop:** proxy and client certificate in the request Settings, as on the web ([#1026](https://github.com/anilcharles/Requara/issues/1026)) ([4918d07](https://github.com/anilcharles/Requara/commit/4918d07873d32b6e73e9db45426ad446017373e9)), closes [#972](https://github.com/anilcharles/Requara/issues/972)
+
+
+### Bug Fixes
+
+* **desktop:** focused text fields use the web's text-colour border, not the accent ring ([#1050](https://github.com/anilcharles/Requara/issues/1050)) ([4069f56](https://github.com/anilcharles/Requara/commit/4069f567cdf8f1b50ae05daa5a12a9c2dfb4fb13)), closes [#1047](https://github.com/anilcharles/Requara/issues/1047)
+* **desktop:** History table, filters and page subtitle match the web ([#1032](https://github.com/anilcharles/Requara/issues/1032)) ([c85b791](https://github.com/anilcharles/Requara/commit/c85b7916a2cfe650f505efd3f5e4a07768f1aa45))
+* **desktop:** method colours, menu highlight, load errors and local examples match the web ([#1048](https://github.com/anilcharles/Requara/issues/1048)) ([20aa405](https://github.com/anilcharles/Requara/commit/20aa405fb4d97fc235b612213c2c8d29c4b1a295))
+* **desktop:** mock server cards and Recent mock calls match the web ([#1037](https://github.com/anilcharles/Requara/issues/1037)) ([7287afa](https://github.com/anilcharles/Requara/commit/7287afa38d6cceee3a04955bcdac4440e6fd9bfd))
+* **desktop:** mock server dialogs match the web ([#1035](https://github.com/anilcharles/Requara/issues/1035)) ([124960c](https://github.com/anilcharles/Requara/commit/124960c180f69170667638e2a03951ad355e6290))
+* **desktop:** move a local collection while signed in, and keep the collection list current ([#1078](https://github.com/anilcharles/Requara/issues/1078)) ([f6fd016](https://github.com/anilcharles/Requara/commit/f6fd016af44b9c17678b63e00517ea61244a80f0)), closes [#1069](https://github.com/anilcharles/Requara/issues/1069)
+* **desktop:** Postman imports keep their examples on this computer; sidebar couldn't-load matches the web ([#1053](https://github.com/anilcharles/Requara/issues/1053)) ([1e1403a](https://github.com/anilcharles/Requara/commit/1e1403a7be4dd0480e06d32d30157507a7047ac6)), closes [#1051](https://github.com/anilcharles/Requara/issues/1051)
+* **desktop:** request screen matches the web: selected-tab ring, sending state, title-row menu ([#1015](https://github.com/anilcharles/Requara/issues/1015)) ([f35fb28](https://github.com/anilcharles/Requara/commit/f35fb2817b1c35880c1c4c700ccd1b2bea9123a3)), closes [#964](https://github.com/anilcharles/Requara/issues/964)
+* **desktop:** text fields have the web's control-line edge and raise fill everywhere ([#1039](https://github.com/anilcharles/Requara/issues/1039)) ([264b8ad](https://github.com/anilcharles/Requara/commit/264b8ada459bffc72d59125fec1c35557d9b4e20))
+* **desktop:** the signed-out collection menu keeps its hint inside the menu ([#1028](https://github.com/anilcharles/Requara/issues/1028)) ([108349e](https://github.com/anilcharles/Requara/commit/108349ec6ecfca3c65d09a067ba337ef3e1100fe)), closes [#995](https://github.com/anilcharles/Requara/issues/995)
+
 ## [0.3.0](https://github.com/anilcharles/Requara/compare/desktop-v0.2.0...desktop-v0.3.0) (2026-12-14)
 
 
