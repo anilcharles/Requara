@@ -3,6 +3,13 @@
 path "secret/data/requara/prod/*" {
   capabilities = ["read"]
 }
+# The provider keys of Ask Requara, which admins set in the admin console.
+path "secret/data/requara/prod/ask/*" {
+  capabilities = ["create", "read", "update", "delete"]
+}
+path "secret/metadata/requara/prod/ask/*" {
+  capabilities = ["create", "read", "update", "delete"]
+}
 path "transit/keys/ws-*" {
   capabilities = ["create", "read", "update"]
 }

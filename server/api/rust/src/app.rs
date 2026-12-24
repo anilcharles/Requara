@@ -102,7 +102,8 @@ struct Pattern {
     methods: Vec<String>,
 }
 
-/// The route patterns of the Go router (parity/routes.json), split into segments,
+/// The route patterns of the Go router (parity/routes.json) and the ones only this server has
+/// (parity/rust_only.json), split into segments,
 /// with the methods each pattern has (sorted).
 static ROUTE_PATTERNS: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
     #[derive(serde::Deserialize)]
@@ -110,8 +111,11 @@ static ROUTE_PATTERNS: LazyLock<Vec<Pattern>> = LazyLock::new(|| {
         method: String,
         path: String,
     }
-    let routes: Vec<Route> = serde_json::from_str(include_str!("../parity/routes.json"))
-        .expect("parity/routes.json is a list of routes");
+    let list = |text: &str| -> Vec<Route> {
+        serde_json::from_str(text).expect("the parity route lists are lists of routes")
+    };
+    let mut routes = list(include_str!("../parity/routes.json"));
+    routes.extend(list(include_str!("../parity/rust_only.json")));
     let mut by_path: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> =
         Default::default();
     for r in routes {

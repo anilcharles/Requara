@@ -13,4 +13,15 @@ pub struct Services {
     pub s3: Option<Arc<S3>>,
     pub runner: Runner,
     pub smtp: Smtp,
+    pub ask: Ask,
+}
+
+/// Where Ask Requara keeps its provider keys and finds its providers.
+#[derive(Clone, Default)]
+pub struct Ask {
+    /// REQUARA_ENV: the keys are at secret/requara/{env}/ask/{provider}.
+    pub env: String,
+    /// Other addresses for Anthropic and OpenRouter, for tests. Empty: their own.
+    pub anthropic: String,
+    pub openrouter: String,
 }

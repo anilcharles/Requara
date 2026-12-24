@@ -13,7 +13,8 @@ import { Alert, App, Button, Card, Descriptions, Empty, Form, Input, Layout, Mod
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
-import { del, get, post, put, type AdminOverview, type AdminToken, type DirectoryUser, type InstanceSettings, type ServerInfo } from "../../api";
+import AskCard from "../../ask/AskCard";
+import { ApiError, del, get, post, put, type AdminOverview, type AdminToken, type AskSettings, type DirectoryUser, type InstanceSettings, type ServerInfo } from "../../api";
 import { mono, PageHeader } from "../../components/bits";
 import { timeAgo } from "../../lib";
 import { useMe } from "../../shell/session";
@@ -395,8 +396,26 @@ function SettingsSection() {
   useEffect(() => {
     if (settings.data) setDraft(settings.data);
   }, [settings.data]);
+  const dirty = !!draft && JSON.stringify(draft) !== JSON.stringify(settings.data);
+  // Ask Requara has its own settings. A server from before it has no such page, and then there is no card.
+  const ask = useQuery({ queryKey: ["admin", "ask"], queryFn: () => get<AskSettings>("/api/admin/ask"), retry: false });
+  const [askEdit, setAskEdit] = useState<{ enabled?: boolean; defaultModel?: string }>({});
+  const askHas = (m?: string) => !!ask.data?.providers.some((p) => p.models.some((x) => `${p.id}/${x.id}` === m));
+  // An edit that the stored providers no longer allow is dropped.
+  const askNow = ask.data && {
+    enabled: ask.data.defaultModel || ask.data.providers.some((p) => p.models.length) ? (askEdit.enabled ?? ask.data.enabled) : false,
+    defaultModel: askHas(askEdit.defaultModel) ? askEdit.defaultModel! : ask.data.defaultModel,
+  };
+  const askDirty = !!ask.data && !!askNow && (askNow.enabled !== ask.data.enabled || askNow.defaultModel !== ask.data.defaultModel);
   const save = useMutation({
-    mutationFn: (s: InstanceSettings) => put<InstanceSettings>("/api/admin/settings", s),
+    mutationFn: async (s: InstanceSettings) => {
+      if (askDirty) {
+        qc.setQueryData(["admin", "ask"], await put<AskSettings>("/api/admin/ask", askNow));
+        setAskEdit({});
+        qc.invalidateQueries({ queryKey: ["ask"] });
+      }
+      return dirty ? put<InstanceSettings>("/api/admin/settings", s) : s;
+    },
     onSuccess: (s) => {
       qc.setQueryData(["admin", "settings"], s);
       qc.invalidateQueries({ queryKey: ["instance"] });
@@ -422,14 +441,13 @@ function SettingsSection() {
       <Card loading />
     );
   const set = (p: Partial<InstanceSettings>) => setDraft({ ...draft, ...p });
-  const dirty = JSON.stringify(draft) !== JSON.stringify(settings.data);
   return (
     <>
       <PageHeader
         title="Settings"
         subtitle="Changes apply right away for everyone"
         extra={
-          <Button type="primary" disabled={!dirty} loading={save.isPending} onClick={() => save.mutate(draft)}>
+          <Button type="primary" disabled={!dirty && !askDirty} loading={save.isPending} onClick={() => save.mutate(draft)}>
             Save
           </Button>
         }
@@ -469,6 +487,12 @@ function SettingsSection() {
           </LabelledSwitch>
         </Space>
       </Card>
+      {ask.data && askNow && <AskCard settings={ask.data} enabled={askNow.enabled} defaultModel={askNow.defaultModel} onChange={(p) => setAskEdit({ ...askEdit, ...p })} />}
+      {ask.isError && !(ask.error instanceof ApiError && ask.error.status === 404) && (
+        <div style={{ marginBottom: 16 }}>
+          <LoadError what="the Ask Requara settings" query={ask} />
+        </div>
+      )}
       <Card size="small" title="Request history">
         <Space direction="vertical" size={12}>
           <Space>

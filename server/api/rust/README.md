@@ -74,10 +74,10 @@ go run ./cmd/requara-routes          # regenerate rust/parity/routes.json after 
 go run ./cmd/requara-routes -check   # what CI runs
 
 cd rust
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
 cargo test -p requara-cli            # the CLI and its MCP tools, against the recording
-cargo test                           # database tests skip without REQUARA_TEST_DATABASE_URL
+cargo test --workspace               # database tests skip without REQUARA_TEST_DATABASE_URL
 REQUARA_TEST_DATABASE_REQUIRED=1 cargo test   # ... and fail instead of skipping, as Go's
 
 # a throwaway Postgres just for the tests, removed afterwards
@@ -185,7 +185,7 @@ The route groups import the request plumbing from `src/http/` instead of writing
 | `gojson.rs` | encoding/json's scanner and struct decoding | Go's wording for bad JSON, keys without regard to case, null as no change |
 | `params.rs` | urlParam, notFound | Unescaped path ids; "no row" told apart from other errors |
 | `audit.rs` | audit.go | The audit writer |
-| `mcp.rs` | auditMCP, mcpAction | The audit row for an MCP change the handler did not write |
+| `mcp.rs` | auditMCP, mcpAction | The audit row for a change made through MCP, or by the chat, that the handler did not write |
 | `request_log.rs` | requestLog | One info line per request; streams are skipped |
 
 ## Admin, audit, SCIM and instance routes (#785)
@@ -200,6 +200,24 @@ The route groups import the request plumbing from `src/http/` instead of writing
 The server's own configuration that the console shows (audit retention, SMTP, where the admin list
 came from, S3) sits in `AppState.admin` (`AdminInfo`). Go writes a map with its keys sorted; the
 handlers do the same (`smap`, `deep_sorted`).
+
+## Ask Requara (#791)
+
+The chat has no Go counterpart, so its routes are in `parity/rust_only.json`, not in `routes.json`.
+
+| Where | What it does |
+|---|---|
+| `ask/` | The `requara-ask` crate, which the desktop app uses too: the providers (Anthropic through its SDK, OpenAI-compatible services), the conversation, the actions with their previews, and the masking of secrets. It sees a workspace only through its `Workspace` trait |
+| `routes/ask.rs` | `/api/admin/ask` (providers, keys, models, on or off), `/api/ask` (what the panel offers; a question, answered as a stream) and `/api/ask/apply` (one previewed change) |
+
+- The chat reads and changes the workspace through this server's own routes, called in process with
+  the caller's session, so it has exactly the caller's rights.
+- A question never changes anything. A change comes back as a preview with a stamp of what it was
+  made from; apply makes it again and refuses (409) when the stamp is no longer the same.
+- Everything a provider gets has passed `requara_ask::mask::Masker`. When the workspace's secrets
+  can't be read, nothing is sent.
+- Provider keys are in OpenBao only (`secret/requara/<env>/ask/<provider>`, one version kept).
+- An applied change is audited with `details.client` `chat` (`http/mcp.rs`, `as_chat`).
 
 One route group per module. Each group adds its own module and one line in the router and in
 `parity/claims.json`, so the groups do not touch each other's files.
