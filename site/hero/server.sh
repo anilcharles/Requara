@@ -9,7 +9,7 @@ set -euo pipefail
 ST="${1:?usage: server.sh <state-dir> [stop]}"; mkdir -p "$ST"; ST="$(cd "$ST" && pwd)"
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 if [ "${2:-}" = stop ]; then
-  for p in server bao; do [ -s "$ST/$p.pid" ] && kill "$(cat "$ST/$p.pid")" 2>/dev/null || true; rm -f "$ST/$p.pid"; done
+  for p in server bao ask; do [ -s "$ST/$p.pid" ] && kill "$(cat "$ST/$p.pid")" 2>/dev/null || true; rm -f "$ST/$p.pid"; done
   exit 0
 fi
 cd "$ROOT"
@@ -40,8 +40,15 @@ export REQUARA_AUTH_FIELDLINE_ISSUER=http://localhost:8081/realms/fieldline REQU
 # The dev realm's client secret, as the running Keycloak has it.
 export REQUARA_AUTH_FIELDLINE_CLIENT_SECRET="$FIELDLINE_SECRET"
 export REQUARA_ALLOW_PRIVATE_NETWORK=true REQUARA_BACKUP_METHOD=off
-(cd server/api && go build -o "$ST/requara" ./cmd/requara)
-(cd server/api && exec "$ST/requara") > "$ST/server.log" 2>&1 &
+# The provider that Ask Requara asks, and the API its question is about.
+node site/hero/ask-provider.mjs > "$ST/ask.log" 2>&1 &
+echo $! > "$ST/ask.pid"
+# The Rust server, as in the image, and the Go helper it runs for OpenAPI.
+(cd server/api && go build -o "$ST/spec-tools" ./cmd/spec-tools)
+export REQUARA_SPEC_TOOLS="$ST/spec-tools"
+cargo build --locked --manifest-path server/api/rust/Cargo.toml --bin requara-server
+BIN="${CARGO_TARGET_DIR:-$ROOT/server/api/rust/target}/debug/requara-server"
+(cd server/api && exec "$BIN") > "$ST/server.log" 2>&1 &
 echo $! > "$ST/server.pid"
 for _ in $(seq 1 60); do curl -sf http://localhost:28080/healthz >/dev/null && break; sleep 1; done
 curl -sf http://localhost:28080/healthz >/dev/null && echo "server up on http://localhost:28080" || { tail -30 "$ST/server.log"; exit 1; }

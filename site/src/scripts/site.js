@@ -12,9 +12,13 @@ $$('.sec,.close,.facts').forEach(el=>io.observe(el));
 const LQ=matchMedia('(prefers-color-scheme: light)');
 const hv=$('#hv'),pp=$('#pp');
 const still=document.querySelector('.screen .still');
+/* the caption under the video names the scene that is playing (hero.vtt, written with the video) */
+function sceneCaptions(){const now=$('#hero-now'),tr=hv.querySelector('track').track;tr.mode='hidden';
+  tr.oncuechange=()=>{const c=tr.activeCues&&tr.activeCues[0];if(c&&!RM)now.textContent=c.text}}
 function heroSrc(t){if(!hv)return;const sfx=t==='light'?'-light':'';const want=B+'media/hero'+sfx+'.webm';
   if(hv.dataset.cur===want)return;hv.dataset.cur=want;const was=!hv.paused||!hv.dataset.started;
-  hv.poster=B+'media/hero'+sfx+'-poster.png';hv.innerHTML='<source src="'+want+'" type="video/webm"><source src="'+B+'media/hero'+sfx+'.mp4" type="video/mp4">';
+  hv.poster=B+'media/hero'+sfx+'-poster.png';hv.innerHTML='<source src="'+want+'" type="video/webm"><source src="'+B+'media/hero'+sfx+'.mp4" type="video/mp4"><track kind="metadata" src="'+B+'media/hero'+sfx+'.vtt">';
+  sceneCaptions();
   hv.load();if(still&&!still.hidden)still.src=B+'media/hero'+sfx+'-still.png';if(was&&!RM)hv.play().catch(()=>{})}
 function applyTheme(){const t=LQ.matches?'light':'dark';const h=document.documentElement;
   if(h.dataset.theme!==t&&!RM){h.classList.add('theming');setTimeout(()=>h.classList.remove('theming'),300)}
