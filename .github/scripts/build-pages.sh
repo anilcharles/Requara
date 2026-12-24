@@ -3,7 +3,15 @@
 #   stable  -> <out>/            base /Requara/       from the newest stable release
 # The site is built from the commit its release tag points at, never from HEAD.
 # Needs git (full history and tags), node + npm and gh (GH_TOKEN with contents read).
+#
+# The site carries a fingerprint of what it was built from (site-source.txt).
+# With ONLY_IF_CHANGED=true nothing is built when the live site has the same
+# fingerprint. Comparing with the live site, not with the previous release,
+# keeps a change whose publish failed. Writes publish=true|false to GITHUB_OUTPUT.
 set -euo pipefail
+
+FINGERPRINT=site-source.txt
+LIVE_URL="${LIVE_URL:-https://anilcharles.github.io/Requara/}"
 
 OUT="${1:?usage: build-pages.sh <out-dir>}"
 WORK="$(mktemp -d)"
@@ -82,14 +90,49 @@ build_tree() {
   mv "$src/site/dist" "$WORK/$name"
 }
 
+# fingerprint <commit>: a hash of all that goes into the built site: site/ at that
+# commit, without the video recorder and the tests, and this script. Releases,
+# versions and download links aren't in it: the pages load them from GitHub.
+fingerprint() {
+  local files
+  files="$(git ls-tree -r "$1" -- site)"
+  {
+    grep -vE $'\tsite/(hero|test)/' <<<"$files"
+    git hash-object "$0"
+  } | sha256sum | cut -d' ' -f1
+}
+
+# The live site's fingerprint, or nothing if it has none or can't be read (then
+# the site is published).
+live_fingerprint() {
+  curl -fsSL --retry 3 --max-time 20 "$LIVE_URL$FINGERPRINT" || true
+}
+
+set_publish() {
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "publish=$1" >> "$GITHUB_OUTPUT"; fi
+}
+
 stable_tag="$(newest_tag)"
 
 stable_sha="$(source_commit "$stable_tag")"
 echo "stable tree: tag ${stable_tag:-none} commit $stable_sha"
 
+new="$(fingerprint "$stable_sha")"
+if [ "${ONLY_IF_CHANGED:-}" = true ]; then
+  live="$(live_fingerprint)"
+  echo "fingerprint: live ${live:-unknown}, this release $new"
+  if [ "$live" = "$new" ]; then
+    echo "::notice::Nothing on the website changed since it was last published; skipping it."
+    set_publish false
+    exit 0
+  fi
+fi
+
 build_tree "$stable_sha" /Requara/ stable
+echo "$new" > "$WORK/stable/$FINGERPRINT"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
 cp -R "$WORK/stable/." "$OUT/"
 echo "packed $(find "$OUT" -type f | wc -l | tr -d ' ') files into $OUT"
+set_publish true
