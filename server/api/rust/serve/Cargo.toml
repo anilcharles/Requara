@@ -1,0 +1,16 @@
+[package]
+name = "requara-serve"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+description = "Serves an axum router with limits on how long a client may hold a connection"
+
+[dependencies]
+axum = "0.8.9"
+futures = "0.3.34"
+http-body = "1"
+hyper = { version = "1", features = ["server", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio", "server", "server-graceful", "http1"] }
+tokio = { version = "1.54.1", features = ["full"] }
+tower = "0.5.3"
+tracing = "0.1.44"

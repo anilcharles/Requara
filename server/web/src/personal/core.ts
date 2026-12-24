@@ -1,6 +1,7 @@
-// The personal workspace's engine: the server's Go code compiled to
-// WebAssembly (server/api/cmd/requara-wasm), run in a Web Worker so the page
-// stays responsive. It downloads once (about 16 MB) and is then cached.
+// The personal workspace's engine: the server's own code compiled to
+// WebAssembly (server/api/rust/browser), run in a Web Worker so the page
+// stays responsive. It downloads once (about 1.3 MB) and is then cached; the
+// spec checks (lint, changes) are a second download on first use (about 15 MB).
 let worker: Worker | null = null;
 let nextId = 1;
 let started = false;
@@ -47,7 +48,7 @@ function start(): Worker {
   return worker;
 }
 
-/** Calls an engine operation; see cmd/requara-wasm for the list. */
+/** Calls an engine operation; see server/api/rust/browser/src/ops.rs for the list. */
 export function core<T = unknown>(op: string, input: unknown, signal?: AbortSignal): Promise<T> {
   const w = start();
   const id = nextId++;

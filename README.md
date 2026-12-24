@@ -54,9 +54,10 @@ Without `--version`, Helm installs the chart of the newest release.
 ```
 server/
   api/rust/   The server, in Rust (HTTP API, sign-in, request runner, mocks, jobs, and the web UI),
-              and requara-cli (api/rust/cli)
+              requara-cli (api/rust/cli), requara-agent (api/rust/agent) and the browser engine
+              (api/rust/browser)
   api/        The Go code: the server before 1.0.0 (kept one release as the fallback),
-              requara-agent, the browser engine and the OpenAPI and SAML helper
+              and the OpenAPI and SAML helper
   web/        React + TypeScript web UI, built into the server image and served by the server
   deploy/     What customers run: docker-compose.yml, .env.example, OpenBao setup (bring your own OIDC provider)
   version.txt Server version (managed by release-please)
@@ -87,7 +88,7 @@ That starts the Go server, the quicker one to rebuild. The one a release ships i
   REQUARA_SPEC_TOOLS=$PWD/.dev/spec-tools cargo run --manifest-path rust/Cargo.toml)
 ```
 
-The first `npm run dev` also builds the browser engine (`npm run core`, Go to WebAssembly) that My workspace sends through; it is skipped once `server/web/public/core/` has it. Rebuild it with `npm run core` after changing the Go engine.
+The first `npm run dev` also builds the browser engine (`npm run core`, Rust and a little Go to WebAssembly) that My workspace sends through; it is skipped once `server/web/public/core/` has it. Rebuild it with `npm run core` after changing the engine.
 
 Sign in as `alex.chen` / `requara-dev`.
 Always start the API with `REQUARA_ADMIN_EMAILS=alex@acme.dev`: at start the server makes the admin list match it, so a server started without it against the shared dev database removes every admin. Stop everything with `./dev/scripts/dev-down.sh`.
@@ -154,7 +155,7 @@ The web UI has a Playwright suite in [`server/web/e2e`](server/web/e2e/README.md
 
 ```sh
 npx playwright install chromium firefox        # once per Playwright version
-npm run core && npm run build                  # the engine (Go as WebAssembly) and the UI
+npm run core && npm run build                  # the browser engine and the UI
 npm run e2e                                    # the signed-out app in Chromium and Firefox; no server needed
 REQUARA_E2E_URL=http://localhost:8080 npm run e2e:stack   # signed in, against the stack from "Develop"
 npm run screenshots                            # retakes docs/screenshots/web-dark.png and web-light.png

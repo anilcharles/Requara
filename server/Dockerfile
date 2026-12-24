@@ -54,18 +54,35 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
       -ldflags "-s -w" -o /out/spec-tools ./cmd/spec-tools
 
-# 3. The personal workspace's engine: the same Go code compiled to
-#    WebAssembly, which the web app runs in the browser (cmd/requara-wasm).
-FROM --platform=$BUILDPLATFORM golang:1.26 AS core
+# 3. The personal workspace's engine, which the web app runs in the browser as
+#    WebAssembly: the server's own code (api/rust/browser), and the OpenAPI lint
+#    and diff in Go (cmd/spec-wasm), which download only when they are used.
+FROM --platform=$BUILDPLATFORM rust:1.100-slim-bookworm AS engine
+RUN rustup target add wasm32-unknown-unknown
+WORKDIR /src
+# As in step 3b: rust/engine embeds qjs.wasm.
+COPY api/internal/sandbox/qjs.wasm ./internal/sandbox/qjs.wasm
+COPY api/rust ./rust
+WORKDIR /src/rust
+ARG CARGO_BUILD_JOBS
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/rust/target,id=engine-target,sharing=locked \
+    set -eux; \
+    cargo build --locked --profile browser -p requara-browser --target wasm32-unknown-unknown; \
+    mkdir -p /out/core; \
+    cp target/wasm32-unknown-unknown/browser/requara_browser.wasm /out/core/requara-core.wasm; \
+    gzip -9 -k /out/core/requara-core.wasm
+
+FROM --platform=$BUILDPLATFORM golang:1.26 AS checks
 WORKDIR /src
 COPY api/go.mod api/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY api/ .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     mkdir -p /out/core \
- && GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o /out/core/requara-core.wasm ./cmd/requara-wasm \
+ && GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o /out/core/requara-checks.wasm ./cmd/spec-wasm \
  && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" /out/core/ \
- && gzip -9 -k /out/core/requara-core.wasm
+ && gzip -9 -k /out/core/requara-checks.wasm
 
 # 3b. The Rust server (server/api/rust), cross-compiled for the target
 #     platform like the Go one: the build runs on the runner's architecture and
@@ -93,7 +110,7 @@ RUN set -eux; \
     fi
 WORKDIR /src
 COPY api/internal/db/migrations ./internal/db/migrations
-# qjs.wasm is embedded by include_bytes! at ../../../internal/sandbox/qjs.wasm (from rust/src/sandbox).
+# qjs.wasm is embedded by include_bytes! at ../../../internal/sandbox/qjs.wasm (from rust/engine/src/sandbox).
 COPY api/internal/sandbox/qjs.wasm ./internal/sandbox/qjs.wasm
 COPY api/rust ./rust
 WORKDIR /src/rust
@@ -128,7 +145,8 @@ RUN set -eux; \
     useradd -u 65532 -g 65532 -d /home/nonroot -m -s /usr/sbin/nologin nonroot; \
     install -d -o 65532 -g 65532 -m 700 /var/lib/requara/backups
 COPY --from=web /web/dist /web
-COPY --from=core /out/core/ /web/core/
+COPY --from=engine /out/core/ /web/core/
+COPY --from=checks /out/core/ /web/core/
 ENV REQUARA_ENV=prod \
     REQUARA_ADDR=:8080 \
     REQUARA_STATIC_DIR=/web \

@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "predev": "test -f public/core/requara-core.wasm -a -f public/core/wasm_exec.js || npm run core",
+    "predev": "test -f public/core/requara-core.wasm -a -f public/core/requara-checks.wasm || npm run core",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "typecheck": "tsc -b --noEmit",
@@ -13,7 +13,9 @@
     "e2e": "playwright test --project=chromium --project=firefox",
     "e2e:stack": "playwright test --project=stack --project=stack-firefox --workers=1",
     "screenshots": "playwright test --project=screenshots",
-    "core": "cd ../api && GOOS=js GOARCH=wasm go build -trimpath -ldflags '-s -w' -o ../web/public/core/requara-core.wasm ./cmd/requara-wasm && install -m 0644 \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" ../web/public/core/"
+    "core": "npm run core:engine && npm run core:checks",
+    "core:engine": "cd ../api/rust && cargo build --locked --profile browser -p requara-browser --target wasm32-unknown-unknown && install -m 0644 target/wasm32-unknown-unknown/browser/requara_browser.wasm ../../web/public/core/requara-core.wasm",
+    "core:checks": "cd ../api && GOOS=js GOARCH=wasm go build -trimpath -ldflags '-s -w' -o ../web/public/core/requara-checks.wasm ./cmd/spec-wasm && install -m 0644 \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" ../web/public/core/"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",

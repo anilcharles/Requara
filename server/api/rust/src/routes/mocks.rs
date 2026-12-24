@@ -727,12 +727,7 @@ async fn answer_mock(
     if latency > 0 {
         tokio::time::sleep(Duration::from_millis(latency as u64)).await;
     }
-    if err_rate > 0 && rand::rng().random_range(0..100) < err_rate {
-        let r = crate::core::problem(
-            500,
-            "Injected error",
-            &format!("This mock server returns errors for {err_rate}% of calls."),
-        );
+    if let Some(r) = crate::core::injected_error(err_rate.into()) {
         return write_mock(r);
     }
     // Go reads at most 1 MiB of the body, and only for a POST, PUT or PATCH.

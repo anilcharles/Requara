@@ -55,7 +55,15 @@
     },
     {
       "method": "GET",
+      "path": "/core/sandbox.js"
+    },
+    {
+      "method": "GET",
       "path": "/core/requara-core.wasm"
+    },
+    {
+      "method": "GET",
+      "path": "/core/requara-checks.wasm"
     },
     {
       "method": "GET",

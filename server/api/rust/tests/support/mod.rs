@@ -21,7 +21,7 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use requara_server::{
     app, auth::manager::Manager, db, http::identify::hash_token, routes::AppState,
-    runner::pipeline::Runner, services::Services, storage::S3,
+    runner::native::Runner, services::Services, storage::S3,
 };
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection, PgPool};

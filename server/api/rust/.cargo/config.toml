@@ -1,0 +1,4 @@
+# The browser engine (browser/): random numbers come from the page (browser/src/host.rs), and the
+# stack is what the server gives its deepest documents.
+[target.wasm32-unknown-unknown]
+rustflags = ['--cfg', 'getrandom_backend="custom"', "-C", "link-arg=-zstack-size=16777216"]
