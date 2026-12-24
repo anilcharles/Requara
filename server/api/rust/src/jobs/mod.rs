@@ -8,6 +8,7 @@
 
 pub mod args;
 pub mod email;
+pub mod monitor_runs;
 pub mod published;
 pub mod queue;
 pub mod schedule;

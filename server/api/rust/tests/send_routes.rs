@@ -15,6 +15,7 @@ use axum::{
     response::IntoResponse,
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use requara_server::jobs::monitor_runs::{LONGEST, MonitorRuns};
 use requara_server::routes::{monitors::run_due_monitors, variables::store_collection_vars};
 use serde_json::{Value, json};
 use support::{Env, setup};
@@ -707,6 +708,7 @@ async fn monitors_run_as_their_creator_and_mail_failures() {
     // Due monitors run once; the disabled one does not.
     run_due_monitors(e.state.clone()).await;
     run_due_monitors(e.state.clone()).await;
+    e.state.services.monitors.idle().await;
     let runs = "monitor_runs WHERE monitor_id::text=$1";
     assert_eq!(e.count(runs, &[&on]).await, 1);
     assert_eq!(e.count(runs, &[&off]).await, 0);
@@ -760,5 +762,275 @@ async fn monitors_run_as_their_creator_and_mail_failures() {
     let nope = "/api/monitors/nope/run";
     let v = ok(&e, &owner, "POST", nope, Value::Null, 400).await;
     assert_eq!(v["error"], "monitor not found");
+    e.done().await;
+}
+
+/// A target whose /slow answers only after the gate opens; every other path answers at once.
+async fn gated() -> (String, Arc<tokio::sync::Semaphore>, Seen) {
+    let gate = Arc::new(tokio::sync::Semaphore::new(0));
+    let (g, seen) = (gate.clone(), Seen::default());
+    let log = seen.clone();
+    let app = Router::new().fallback(move |uri: Uri| async move {
+        let path = uri.path().to_string();
+        let call = (path.clone(), String::new(), String::new(), 0);
+        log.0.lock().unwrap().push(call);
+        if path == "/slow" {
+            let _ = g.acquire().await.unwrap();
+        }
+        "ok"
+    });
+    (serve(app).await, gate, seen)
+}
+
+/// A monitor of a collection with these requests, one after the other.
+async fn monitor_of(e: &Env, owner: &str, url: &str, paths: &[&str]) -> String {
+    let c = collection(e, owner).await;
+    for path in paths {
+        // Its own timeout is far longer than a run may take.
+        let doc = json!({"name": path, "collectionId": c, "url": format!("{url}/{path}"), "settings": {"timeoutMs": 86_400_000}});
+        request(e, owner, doc).await;
+    }
+    let doc = json!({"target": c, "name": paths.join(" ")});
+    made(e, owner, "/api/monitors", doc).await
+}
+
+const RUNS: &str = "monitor_runs WHERE monitor_id::text=$1";
+
+async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
+    for _ in 0..300 {
+        if done().await {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("waited in vain: {what}");
+}
+
+/// A second server on the same database.
+fn another_server(e: &Env, runs: MonitorRuns) -> Arc<requara_server::routes::AppState> {
+    let s = &e.state;
+    let mut services = s.services.clone();
+    services.monitors = Arc::new(runs);
+    Arc::new(requara_server::routes::AppState {
+        pool: s.pool.clone(),
+        frontend_url: s.frontend_url.clone(),
+        org_name: s.org_name.clone(),
+        publisher_groups: vec![],
+        admin_groups: vec![],
+        admins: vec![],
+        allowed_domains: vec![],
+        admin: Default::default(),
+        services,
+        public_url: String::new(),
+        bao: s.bao.clone(),
+        hub: s.hub.clone(),
+        signin: requara_server::auth::manager::Manager::new(
+            vec![],
+            "http://localhost",
+            vec![0; 32],
+            reqwest::Client::new(),
+        ),
+    })
+}
+
+/// Issue #1106: a slow monitor holds up neither the others nor the next round, and doesn't run
+/// a second time while it runs, by the schedule, by hand or on another server.
+#[tokio::test]
+async fn a_slow_monitor_does_not_hold_up_the_others() {
+    let Some(e) = setup("monslow").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let (url, gate, seen) = gated().await;
+    let slow = monitor_of(&e, &owner, &url, &["slow"]).await;
+    let fast = monitor_of(&e, &owner, &url, &["fast"]).await;
+    let due = "UPDATE monitors SET next_run_at = now()";
+    let slow_calls = || {
+        let calls = seen.0.lock().unwrap();
+        calls.iter().filter(|c| c.0 == "/slow").count()
+    };
+
+    // A run is saved just before its lock is freed: wait until only the slow one's is held.
+    let locks = "pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())";
+    let only_slow_runs = async || e.count(locks, &[]).await == 1;
+
+    run_due_monitors(e.state.clone()).await;
+    until("the fast one", async || {
+        e.count(RUNS, &[&fast]).await == 1 && only_slow_runs().await
+    })
+    .await;
+    until("the slow one sends", async || slow_calls() == 1).await;
+    // The next round, here and on another server: the fast one runs, the slow one still does.
+    e.exec(due, &[]).await;
+    run_due_monitors(e.state.clone()).await;
+    until("the next round", async || {
+        e.count(RUNS, &[&fast]).await == 2 && only_slow_runs().await
+    })
+    .await;
+    let second = another_server(&e, MonitorRuns::default());
+    e.exec(due, &[]).await;
+    run_due_monitors(second.clone()).await;
+    second.services.monitors.idle().await;
+    assert_eq!(e.count(RUNS, &[&fast]).await, 3);
+    let path = format!("/api/monitors/{slow}/run");
+    let v = ok(&e, &owner, "POST", &path, Value::Null, 409).await;
+    assert_eq!(v["error"], "The monitor is already running");
+    assert_eq!((e.count(RUNS, &[&slow]).await, slow_calls()), (0, 1));
+
+    // Once it is done it can run again, here and there.
+    gate.add_permits(10);
+    e.state.services.monitors.idle().await;
+    assert_eq!(e.count(RUNS, &[&slow]).await, 1);
+    ok(&e, &owner, "POST", &path, Value::Null, 200).await;
+    e.exec(due, &[]).await;
+    run_due_monitors(second.clone()).await;
+    second.services.monitors.idle().await;
+    assert_eq!(e.count(RUNS, &[&slow]).await, 3);
+    drop(second);
+    e.done().await;
+}
+
+/// Only so many run at once: the next one waits for a slot.
+#[tokio::test]
+async fn scheduled_monitors_wait_for_a_free_slot() {
+    let Some(e) = setup("monslots").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let (url, gate, seen) = gated().await;
+    for _ in 0..3 {
+        monitor_of(&e, &owner, &url, &["slow"]).await;
+    }
+    let server = another_server(&e, MonitorRuns::new(2, LONGEST));
+    let round = tokio::spawn(run_due_monitors(server.clone()));
+    let calls = || seen.0.lock().unwrap().len();
+    until("two run", async || calls() == 2).await;
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(calls(), 2);
+    gate.add_permits(10);
+    round.await.unwrap();
+    server.services.monitors.idle().await;
+    assert_eq!(calls(), 3);
+    assert_eq!(e.count("monitor_runs", &[]).await, 3);
+    drop(server);
+    e.done().await;
+}
+
+/// A run that takes too long is kept as failed, with what it did until then and the reason.
+#[tokio::test]
+async fn a_monitor_that_runs_too_long_is_stopped_as_failed() {
+    let Some(e) = setup("monlong").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let (url, _gate, _) = gated().await;
+    let id = monitor_of(&e, &owner, &url, &["fast", "slow", "never"]).await;
+    let longest = std::time::Duration::from_secs(3);
+    let server = another_server(&e, MonitorRuns::new(2, longest));
+    run_due_monitors(server.clone()).await;
+    server.services.monitors.idle().await;
+    let runs = format!("/api/monitors/{id}/runs");
+    let run = &ok(&e, &owner, "GET", &runs, Value::Null, 200).await[0];
+    assert_eq!((&run["requests"], &run["errors"]), (&json!(2), &json!(1)));
+    let results = run["results"].as_array().unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(
+        (&results[0]["name"], &results[0]["status"]),
+        (&json!("fast"), &json!(200))
+    );
+    assert_eq!(results[1]["name"], "slow");
+    assert_eq!(
+        results[1]["error"],
+        "stopped after 3s, the longest a monitor may run"
+    );
+    drop(server);
+    e.done().await;
+}
+
+/// The lock connection breaks (Postgres restarts): the next run takes the locks again.
+#[tokio::test]
+async fn a_lost_lock_connection_is_replaced() {
+    let Some(e) = setup("monlock").await else {
+        return;
+    };
+    let (one, two) = (MonitorRuns::default(), MonitorRuns::default());
+    let a = one.lock(&e.pool, "a").await.unwrap().unwrap();
+    assert!(two.lock(&e.pool, "a").await.unwrap().is_none());
+    e.exec(
+        "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())",
+        &[],
+    )
+    .await;
+    let b = one.lock(&e.pool, "b").await.unwrap().unwrap();
+    assert!(
+        two.lock(&e.pool, "a").await.unwrap().is_none(),
+        "taken again"
+    );
+    a.release().await;
+    // Dropped, not released: freed beside the drop.
+    drop(b);
+    for id in ["a", "b"] {
+        until("free again", async || {
+            let lock = two.lock(&e.pool, id).await.unwrap();
+            let free = lock.is_some();
+            if let Some(l) = lock {
+                l.release().await;
+            }
+            free
+        })
+        .await;
+    }
+    e.done().await;
+}
+
+/// Runs that start together share the lock connection: each lock is taken once, so freeing it
+/// once frees it, also while the others still run.
+#[tokio::test]
+async fn monitors_started_together_free_their_own_lock() {
+    let Some(e) = setup("montogether").await else {
+        return;
+    };
+    let (one, two) = (MonitorRuns::default(), MonitorRuns::default());
+    let ids = ["a", "b", "c", "d"];
+    let locks = futures::future::join_all(ids.map(|id| one.lock(&e.pool, id))).await;
+    let mut locks: Vec<_> = locks.into_iter().map(|l| l.unwrap().unwrap()).collect();
+    for id in ["d", "c", "b"] {
+        locks.pop().unwrap().release().await;
+        let free = two.lock(&e.pool, id).await.unwrap();
+        free.expect(id).release().await;
+    }
+    assert!(two.lock(&e.pool, "a").await.unwrap().is_none());
+    locks.pop().unwrap().release().await;
+    e.done().await;
+}
+
+/// A scheduled monitor whose lock can't be taken (no connection left) is due again a minute later.
+#[tokio::test]
+async fn a_scheduled_monitor_that_could_not_start_stays_due() {
+    let Some(e) = setup("mondue").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let (url, _) = target().await;
+    let id = monitor_of(&e, &owner, &url, &["a"]).await;
+    // The pool's connections stay; new ones are refused.
+    let name = e.text("SELECT current_database()::text", &[]).await;
+    let base = requara_server::testdb::url().unwrap();
+    let mut admin = <sqlx::PgConnection as sqlx::Connection>::connect(&base)
+        .await
+        .unwrap();
+    for allow in [false, true] {
+        let sql = format!("ALTER DATABASE \"{name}\" ALLOW_CONNECTIONS {allow}");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        run_due_monitors(e.state.clone()).await;
+        e.state.services.monitors.idle().await;
+        assert_eq!(e.count(RUNS, &[&id]).await, i64::from(allow));
+        // The minute passes.
+        let soon = "UPDATE monitors SET next_run_at = next_run_at - interval '1 minute'";
+        e.exec(soon, &[]).await;
+    }
     e.done().await;
 }

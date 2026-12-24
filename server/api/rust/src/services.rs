@@ -4,7 +4,11 @@
 
 use std::sync::Arc;
 
-use crate::{jobs::Smtp, runner::native::Runner, storage::S3};
+use crate::{
+    jobs::{Smtp, monitor_runs::MonitorRuns},
+    runner::native::Runner,
+    storage::S3,
+};
 
 /// The default has no storage and no mail server: what the tests of other routes use.
 #[derive(Clone, Default)]
@@ -14,6 +18,7 @@ pub struct Services {
     pub runner: Runner,
     pub smtp: Smtp,
     pub ask: Ask,
+    pub monitors: Arc<MonitorRuns>,
 }
 
 /// Where Ask Requara keeps its provider keys and finds its providers.

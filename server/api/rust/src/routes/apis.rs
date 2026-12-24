@@ -12,7 +12,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::{PgConnection, PgPool, Row};
 
 use super::{
     AppState,
@@ -20,6 +20,7 @@ use super::{
     call::{Call, entry, no_content, only},
     go_time,
     import_file::{MAX_IMPORT_FILE, UploadError, read_upload},
+    slug,
     sync_requests::sync_requests,
 };
 use crate::{
@@ -314,15 +315,6 @@ async fn list_apis(c: Call) -> Response {
     write_json(StatusCode::OK, &Out { counts, items })
 }
 
-/// Go's slugify: lower case, every run of other characters a "-".
-pub(super) fn slugify(s: &str) -> String {
-    s.to_lowercase()
-        .split(|c: char| !c.is_ascii_lowercase() && !c.is_ascii_digit())
-        .filter(|w| !w.is_empty())
-        .collect::<Vec<_>>()
-        .join("-")
-}
-
 async fn get_api(c: Call) -> Response {
     let (a, doc) = match api_or_404(&c).await {
         Ok(v) => v,
@@ -402,6 +394,47 @@ impl SaveError {
     }
 }
 
+/// Saves a new API under a slug that is free in its workspace.
+async fn insert_api(
+    tx: &mut PgConnection,
+    c: &Call,
+    name: &str,
+    description: &str,
+    version: &str,
+    doc: &Spec,
+    base_url: &str,
+) -> Result<String, sqlx::Error> {
+    let base = slug::slug_or(name, "api");
+    for _ in 0..slug::TRIES {
+        let taken: Vec<String> = sqlx::query_scalar(
+            "SELECT slug FROM apis WHERE workspace_id=$1::uuid AND starts_with(slug, $2)",
+        )
+        .bind(c.ws())
+        .bind(&base)
+        .fetch_all(&mut *tx)
+        .await?;
+        let id: Option<String> = sqlx::query_scalar(
+            "INSERT INTO apis (workspace_id, name, slug, description, owner, base_url, draft_spec, draft_version)
+             VALUES ($1::uuid,$2,$3,$4,$5,$6,$7::text::jsonb,$8)
+             ON CONFLICT (workspace_id, slug) DO NOTHING RETURNING id::text",
+        )
+        .bind(c.ws())
+        .bind(name)
+        .bind(slug::free(&base, &taken))
+        .bind(core::first_sentence(description))
+        .bind(&c.p.name)
+        .bind(base_url)
+        .bind(to_json(doc))
+        .bind(version)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(id) = id {
+            return Ok(id);
+        }
+    }
+    Err(slug::none_free(&base))
+}
+
 async fn save_new_api(
     c: &Call,
     name: &str,
@@ -417,33 +450,8 @@ async fn save_new_api(
         description.to_string()
     };
     let mut tx = c.s.pool.begin().await?;
-    let mut slug = slugify(name);
-    let n: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM apis WHERE workspace_id=$1::uuid AND (slug=$2 OR slug LIKE $2 || '-%')",
-    )
-    .bind(c.ws())
-    .bind(&slug)
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap_or(0);
-    if n > 0 {
-        slug = format!("{slug}-{}", n + 1);
-    }
     let base = spec::base_url(&doc);
-    let id: String = sqlx::query_scalar(
-        "INSERT INTO apis (workspace_id, name, slug, description, owner, base_url, draft_spec, draft_version)
-         VALUES ($1::uuid,$2,$3,$4,$5,$6,$7::text::jsonb,$8) RETURNING id::text",
-    )
-    .bind(c.ws())
-    .bind(name)
-    .bind(&slug)
-    .bind(core::first_sentence(&description))
-    .bind(&c.p.name)
-    .bind(&base)
-    .bind(to_json(&doc))
-    .bind(version)
-    .fetch_one(&mut *tx)
-    .await?;
+    let id = insert_api(&mut tx, c, name, &description, version, &doc, &base).await?;
     sync_requests(&mut tx, c.ws(), &id, &doc, &base).await?;
     tx.commit().await?;
     Ok(id)
@@ -873,13 +881,6 @@ mod tests {
         let raw = r#"{"paths":{"/a":{"get":{},"POST":{},"parameters":[]},"/b":{"trace":{},"delete":{}}}}"#;
         assert_eq!(count_ops(raw), 3);
         assert_eq!(count_ops("{}"), 0);
-    }
-
-    #[test]
-    fn slugs_are_gos() {
-        assert_eq!(slugify("  Payments API (v2) "), "payments-api-v2");
-        assert_eq!(slugify("Caf\u{e9} 24/7"), "caf-24-7");
-        assert_eq!(slugify("!!"), "");
     }
 
     #[tokio::test]

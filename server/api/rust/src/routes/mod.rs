@@ -42,6 +42,7 @@ pub mod saml;
 pub mod scim;
 pub mod send;
 pub mod signin;
+pub mod slug;
 pub mod sync_requests;
 pub mod variables;
 pub mod version;
@@ -214,6 +215,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
             env: cfg.env.clone(),
             ..Default::default()
         },
+        monitors: Default::default(),
     };
     let admin = admin::AdminInfo {
         audit_retention_days: cfg.audit_retention_days,

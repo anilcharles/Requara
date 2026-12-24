@@ -389,7 +389,9 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
 - **Collection Runner** sends a collection in order, any number of iterations, with CSV or JSON
   data files whose columns become variables.
 - **Monitors** run a collection on the server on a schedule (every 5 minutes to every week) and
-  email the addresses you give when a test fails or a request errors (needs SMTP).
+  email the addresses you give when a test fails or a request errors (needs SMTP). A server runs up
+  to 8 scheduled monitors at once, a run is stopped as failed after 10 minutes, and a monitor that
+  is still running is not started a second time.
 - **requara-cli** runs collections in CI, like Newman: create an API key with
   `collections:read`, `runs:write` and, to use `--env`, `environments:read`, then
 

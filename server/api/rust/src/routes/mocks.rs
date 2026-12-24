@@ -20,7 +20,7 @@ use serde_json::{Map, json};
 use sqlx::Row;
 
 use super::account::read_body;
-use super::{AppState, authenticate, go_time, remote_addr, user_agent};
+use super::{AppState, authenticate, go_time, remote_addr, slug, user_agent};
 use crate::app::get_only;
 use crate::events::Event;
 use crate::http::{
@@ -54,24 +54,6 @@ pub fn routes() -> Router<Arc<AppState>> {
         )
         .route("/mock/{slug}/", any(serve_mock_root))
         .route("/mock/{slug}/{*rest}", any(serve_mock))
-}
-
-/// Go's slugify.
-pub fn slugify(s: &str) -> String {
-    let mut out = String::new();
-    let mut dash = false;
-    for c in s.to_lowercase().chars() {
-        if c.is_ascii_lowercase() || c.is_ascii_digit() {
-            if dash && !out.is_empty() {
-                out.push('-');
-            }
-            dash = false;
-            out.push(c);
-        } else {
-            dash = true;
-        }
-    }
-    out
 }
 
 #[derive(Serialize)]
@@ -202,6 +184,42 @@ struct CreateIn {
     error_rate: Option<i64>,
 }
 
+/// Saves a new mock server under a free slug: (id, slug).
+async fn insert_mock(
+    s: &AppState,
+    p: &Principal,
+    api_id: &str,
+    name: &str,
+    latency: i32,
+    rate: i32,
+) -> Result<(String, String), sqlx::Error> {
+    let base = slug::slug_or(name, "mock");
+    for _ in 0..slug::TRIES {
+        let taken: Vec<String> =
+            sqlx::query_scalar("SELECT slug FROM mock_servers WHERE starts_with(slug, $1)")
+                .bind(&base)
+                .fetch_all(&s.pool)
+                .await?;
+        let slug = slug::free(&base, &taken);
+        let id: Option<String> = sqlx::query_scalar(
+            "INSERT INTO mock_servers (workspace_id, api_id, name, slug, latency_ms, error_rate) VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6)
+             ON CONFLICT (slug) DO NOTHING RETURNING id::text",
+        )
+        .bind(&p.workspace_id)
+        .bind(api_id)
+        .bind(name)
+        .bind(&slug)
+        .bind(latency)
+        .bind(rate)
+        .fetch_optional(&s.pool)
+        .await?;
+        if let Some(id) = id {
+            return Ok((id, slug));
+        }
+    }
+    Err(slug::none_free(&base))
+}
+
 async fn create_mock(
     State(s): State<Arc<AppState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -245,30 +263,8 @@ async fn create_mock(
     if !(0..=100).contains(&rate) || !(0..=10000).contains(&latency) {
         return http_error(StatusCode::BAD_REQUEST, LATENCY_ERROR_RATE);
     }
-    let mut slug = slugify(&name);
-    let n: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM mock_servers WHERE slug=$1 OR slug LIKE $1 || '-%'",
-    )
-    .bind(&slug)
-    .fetch_one(&s.pool)
-    .await
-    .unwrap_or(0);
-    if n > 0 {
-        slug = format!("{slug}-{}", n + 1);
-    }
-    let id: Result<String, _> = sqlx::query_scalar(
-        "INSERT INTO mock_servers (workspace_id, api_id, name, slug, latency_ms, error_rate) VALUES ($1::uuid,$2::uuid,$3,$4,$5,$6) RETURNING id::text",
-    )
-    .bind(&p.workspace_id)
-    .bind(&api_id)
-    .bind(&name)
-    .bind(&slug)
-    .bind(latency as i32)
-    .bind(rate as i32)
-    .fetch_one(&s.pool)
-    .await;
-    let id = match id {
-        Ok(i) => i,
+    let (id, slug) = match insert_mock(&s, &p, &api_id, &name, latency as i32, rate as i32).await {
+        Ok(v) => v,
         Err(e) => return server_error(&e),
     };
     audit_write(&s, &p, &headers, peer, "mock.created", &id, &name).await;
@@ -750,14 +746,6 @@ async fn answer_mock(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn slugs_are_lower_case_runs_joined_by_dashes() {
-        assert_eq!(slugify("Payments API mock"), "payments-api-mock");
-        assert_eq!(slugify("  --A__b!! "), "a-b");
-        assert_eq!(slugify("!!!"), "");
-        assert_eq!(slugify("Ünï 1"), "n-1");
-    }
 
     #[test]
     fn problem_keys_are_sorted_like_gos_map_encoding() {

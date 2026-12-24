@@ -7,7 +7,7 @@
 //! (smap), and the structs keep their declared order.
 
 use std::net::SocketAddr;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use axum::{
     Router,
@@ -18,13 +18,12 @@ use axum::{
     routing::{MethodFilter, on},
 };
 use rand::Rng;
-use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 use sqlx::{Row, postgres::PgRow};
 
 use super::gofields::{Fields, read_object};
-use super::{AppState, authenticate, go_time, remote_addr, user_agent};
+use super::{AppState, authenticate, go_time, remote_addr, slug, user_agent};
 use crate::http::{
     audit::{self, AuditEntry},
     body::MAX_JSON_BODY,
@@ -1018,8 +1017,6 @@ async fn workspaces(
     }
 }
 
-static NON_SLUG: LazyLock<Regex> = LazyLock::new(|| Regex::new("[^a-z0-9]+").expect("regex"));
-
 /// Go's createWorkspace: a workspace with a unique slug and, when owner is set, that user as
 /// its owner.
 pub(super) async fn create_workspace(
@@ -1028,26 +1025,29 @@ pub(super) async fn create_workspace(
     auto_join: bool,
     owner: &str,
 ) -> Result<String, sqlx::Error> {
-    let lower = name.to_lowercase();
-    let mut base = NON_SLUG
-        .replace_all(&lower, "-")
-        .trim_matches('-')
-        .to_string();
-    if base.is_empty() {
-        base = "workspace".into();
-    }
+    let base = slug::slug_or(name, "workspace");
     let mut tx = s.pool.begin().await?;
-    let id: String = sqlx::query_scalar(
-        "INSERT INTO workspaces (name, slug, auto_join)
-         SELECT $1::text, CASE WHEN n = 0 THEN $2::text ELSE $2::text || '-' || (n + 1) END, $3::boolean
-         FROM (SELECT count(*) AS n FROM workspaces WHERE slug = $2::text OR slug ~ ('^' || $2::text || '-[0-9]+$')) c
-         RETURNING id::text",
-    )
-    .bind(name)
-    .bind(&base)
-    .bind(auto_join)
-    .fetch_one(&mut *tx)
-    .await?;
+    let mut made: Option<String> = None;
+    for _ in 0..slug::TRIES {
+        let taken: Vec<String> =
+            sqlx::query_scalar("SELECT slug FROM workspaces WHERE starts_with(slug, $1)")
+                .bind(&base)
+                .fetch_all(&mut *tx)
+                .await?;
+        made = sqlx::query_scalar(
+            "INSERT INTO workspaces (name, slug, auto_join) VALUES ($1, $2, $3)
+             ON CONFLICT (slug) DO NOTHING RETURNING id::text",
+        )
+        .bind(name)
+        .bind(slug::free(&base, &taken))
+        .bind(auto_join)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if made.is_some() {
+            break;
+        }
+    }
+    let id = made.ok_or_else(|| slug::none_free(&base))?;
     if !owner.is_empty() {
         sqlx::query(
             "INSERT INTO members (workspace_id, user_id, role) VALUES ($1::uuid, $2, 'owner')",
