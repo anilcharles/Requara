@@ -22,7 +22,7 @@ use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, h_fl
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use crate::api::{self, Client, Collection, Environments, Me, Provider, SendResult, Workspace};
+use crate::api::{self, Client, Collection, Environments, Me, Provider, Workspace};
 use crate::auth;
 use crate::local::{self, Auth, Kv, LocalResponse, RequestDoc};
 use crate::oauth;
@@ -31,6 +31,8 @@ use crate::signin;
 use crate::workspace::{self, Workspace as LocalWorkspace};
 
 pub mod already_open;
+mod ask;
+mod ask_setup;
 mod console;
 mod design;
 mod extras;
@@ -60,6 +62,7 @@ actions!(
         SaveRequest,
         SendRequest,
         ToggleConsole,
+        ToggleAsk,
         OpenSearch,
         FocusFilter,
         ZoomIn,
@@ -232,6 +235,7 @@ pub fn bind_keys(cx: &mut App) {
         // ⌥⌘C, as in the web app.
         KeyBinding::new(key("cmd-alt-c", "ctrl-alt-c"), ToggleConsole, None),
         KeyBinding::new(key("cmd-k", "ctrl-k"), OpenSearch, None),
+        KeyBinding::new(key("cmd-j", "ctrl-j"), ToggleAsk, None),
         // "/" opens the sidebar filter, unless a text field has focus.
         KeyBinding::new("/", FocusFilter, Some("!Input")),
         // UI zoom, 80% to 150% in 10% steps.
@@ -454,6 +458,8 @@ enum Dialog {
     NewApi,
     /// APIs › Import OpenAPI.
     ImportApi,
+    /// Who answers in Ask Requara on this computer (`ask_setup.rs`).
+    AskSetup,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -506,9 +512,8 @@ impl From<LocalResponse> for Resp {
     }
 }
 
-impl From<SendResult> for Resp {
-    fn from(s: SendResult) -> Self {
-        let r = s.result;
+impl From<api::RunResult> for Resp {
+    fn from(r: api::RunResult) -> Self {
         // Pretty-print JSON, like the web app.
         let body = serde_json::from_str::<serde_json::Value>(&r.body)
             .ok()
@@ -1234,6 +1239,7 @@ pub struct RequaraApp {
     me: Load<(Me, Vec<Workspace>)>,
     envs: Load<Environments>,
     active_env: Option<String>,
+    ask: ask::Ask,
     collections: Load<Vec<Collection>>,
     /// Counts the loads of the organization's list: only the last one's answer is shown.
     collections_seq: u64,
@@ -1359,6 +1365,7 @@ impl RequaraApp {
         let extras = extras::Extras::new(&mut subs, window, cx);
         let transfer = transfer::Transfer::new(&mut subs, window, cx);
         let updater = updater::Updater::new(&settings, cx);
+        let ask = ask::Ask::new(&settings, &mut subs, window, cx);
         let mut this = Self {
             settings,
             view: View::Requests,
@@ -1393,6 +1400,7 @@ impl RequaraApp {
             me: Load::Idle,
             envs: Load::Idle,
             active_env: None,
+            ask,
             collections: Load::Idle,
             collections_seq: 0,
             pages,
@@ -2194,6 +2202,9 @@ impl RequaraApp {
                         let result = result.map_err(|err| format!("{err:#}"));
                         if signed_out {
                             this.remember_send(&sent, &env_name, &result, &secrets);
+                            if let Some(entry) = this.sent.entries.first() {
+                                this.ask.last_response.insert(id.clone(), entry.id.clone());
+                            }
                         }
                         if let Some(e) = this.editors.iter_mut().find(|e| e.id == id) {
                             e.sent_at = None;
@@ -2226,7 +2237,10 @@ impl RequaraApp {
                         if let Some(e) = this.editors.iter_mut().find(|e| e.id == id) {
                             e.sent_at = None;
                             e.result = match r {
-                                Ok(s) => Load::Ready(s.into()),
+                                Ok(s) => {
+                                    this.ask.last_response.insert(e.id.clone(), s.history_id);
+                                    Load::Ready(s.result.into())
+                                }
                                 Err(err) => Load::Failed(err),
                             };
                             this.console.log(&sent, env_name, &e.result);
@@ -2426,6 +2440,7 @@ impl RequaraApp {
             |c| c.mocks(),
             |this, r| this.pages.mocks = r.map_or_else(Load::Failed, Load::Ready),
         );
+        self.load_ask(cx);
     }
 
     fn open_view(&mut self, view: View, cx: &mut Context<Self>) {
@@ -2653,6 +2668,7 @@ impl RequaraApp {
         self.pages.reset();
         self.design.reset();
         self.extras.reset();
+        self.ask.forget_organization();
         self.dialog = None;
         self.opening = None;
         self.confirm_close = None;
@@ -3344,6 +3360,7 @@ impl RequaraApp {
                 d.child(deferred(m))
             });
 
+        let ask = self.render_ask_button(&p, cx);
         // The top bar's right cluster now sits on the chrome row; the brand goes in the sidebar.
         let right = h_flex()
             .flex_none()
@@ -3351,6 +3368,7 @@ impl RequaraApp {
             .items_center()
             .child(env_picker)
             .child(theme_menu)
+            .children(ask)
             .children(share)
             .child(more);
         (
@@ -5691,6 +5709,7 @@ impl RequaraApp {
                     e.resp_tab = tab;
                 }
             },
+            self.render_ask_why(cx),
             cx,
         );
 
@@ -5752,6 +5771,7 @@ impl RequaraApp {
         state: &Load<Resp>,
         current: RespTab,
         set: fn(&mut Self, RespTab),
+        why: Option<AnyElement>,
         cx: &Context<Self>,
     ) -> AnyElement {
         let t = cx.theme();
@@ -6188,7 +6208,8 @@ impl RequaraApp {
         };
 
         let script_error = result.and_then(|r| r.script_error.clone());
-        let under_notice = script_error.is_some();
+        let script = script_error.is_some();
+        let under_notice = script || why.is_some();
         // The body starts 22 px under the tabs, as on the web: 16 px and the column's 6 px
         // gap. Under a script's notice it starts 12 px below that.
         v_flex()
@@ -6212,6 +6233,7 @@ impl RequaraApp {
                     .text_color(rgb(tok().dim))
                     .child(s)
             }))
+            .children(why.map(|b| div().mt(px(if script { 6. } else { 16. })).child(b)))
             .child(
                 div()
                     .w_full()
@@ -6303,6 +6325,8 @@ impl Render for RequaraApp {
         self.hold_for_return(cx);
         self.back_focus(window, cx);
         self.sign_in_focus_at_open(window, cx);
+        self.sync_ask(window, cx);
+        self.sync_setup(window, cx);
         #[cfg(feature = "screenshot")]
         if std::mem::take(&mut self.shot_editor) {
             self.shot_apply_editor(window, cx);
@@ -6497,6 +6521,8 @@ impl Render for RequaraApp {
         let dialog = self.render_dialog(window, cx);
         let toast = self.render_toast(cx);
         let update_row = self.render_update_row(cx);
+        let ask_docked = self.render_ask_docked(window, cx);
+        let ask_drawer = self.render_ask_drawer(window, cx);
         let p = pal(cx);
         let search_btn = icon_btn("search-open", IconName::Search, 28., &p).on_click(
             cx.listener(|this, _, window, cx| this.open_dialog(Dialog::Search, window, cx)),
@@ -6650,6 +6676,7 @@ impl Render for RequaraApp {
             .on_action(cx.listener(|this, _: &OpenSearch, window, cx| {
                 this.open_dialog(Dialog::Search, window, cx);
             }))
+            .on_action(cx.listener(|this, _: &ToggleAsk, window, cx| this.toggle_ask(window, cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| {
                 this.open_preferences(window, cx);
             }))
@@ -6694,27 +6721,35 @@ impl Render for RequaraApp {
                         .min_w_0()
                         .child(chrome)
                         .child(
-                            div()
+                            h_flex()
                                 .flex_1()
                                 .min_h_0()
-                                .relative()
-                                .mx(px(tokens::size::CANVAS_INSET))
-                                .mb(px(tokens::size::CANVAS_INSET))
-                                .rounded(px(12.))
-                                // The web's ring is drawn outside the card, over the frame
-                                // (--rq-shadow-card), and the content starts 1 px lower.
-                                .border_1()
-                                .border_color(p.frame.blend(p.hairline))
-                                .pt(px(1.))
-                                .bg(p.canvas)
-                                .overflow_hidden()
-                                .child(page),
+                                .items_stretch()
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .relative()
+                                        .mx(px(tokens::size::CANVAS_INSET))
+                                        .mb(px(tokens::size::CANVAS_INSET))
+                                        .rounded(px(12.))
+                                        // The web's ring is drawn outside the card, over the frame
+                                        // (--rq-shadow-card), and the content starts 1 px lower.
+                                        .border_1()
+                                        .border_color(p.frame.blend(p.hairline))
+                                        .pt(px(1.))
+                                        .bg(p.canvas)
+                                        .overflow_hidden()
+                                        .child(page),
+                                )
+                                .children(ask_docked),
                         )
                         // The console docks in the main column, under the card. Its bottom
                         // bar stays when the console is closed (#771, as the web #767).
                         .child(console),
                 ),
             )
+            .children(ask_drawer)
             .children(publish)
             .children(sign_in)
             .children(dialog)

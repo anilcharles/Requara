@@ -503,7 +503,7 @@ impl RequaraApp {
     // ----- deleting -----
 
     /// Tabs of local requests that are gone close, unsaved edits and all.
-    fn close_missing_tabs(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn close_missing_tabs(&mut self, cx: &mut Context<Self>) {
         let gone: Vec<String> = self
             .editors
             .iter()

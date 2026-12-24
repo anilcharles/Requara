@@ -8,6 +8,7 @@
 
 mod api;
 mod app;
+mod ask;
 mod auth;
 mod backup;
 mod history;
@@ -41,6 +42,7 @@ gpui_kit::assets::icon_assets!(
         Check,
         CircleAlert,
         CircleCheck,
+        ArrowUp,
         ChevronDown,
         ChevronRight,
         Clock,
@@ -54,12 +56,15 @@ gpui_kit::assets::icon_assets!(
         Ellipsis,
         ExternalLink,
         Funnel,
+        Globe,
         Info,
+        Key,
         // The local workspace ("This computer"), loaded by path: not in `IconName`.
         Laptop,
         Layers,
         Lock,
         LogOut,
+        MessageCircleQuestionMark,
         Monitor,
         Moon,
         Package,
@@ -76,6 +81,8 @@ gpui_kit::assets::icon_assets!(
         SlidersHorizontal,
         SlidersVertical,
         SquareTerminal,
+        Square,
+        SquarePen,
         Sun,
         Trash,
         UserPlus,

@@ -23,6 +23,10 @@ pub struct Settings {
     /// When GitHub was last asked for a newer version (Unix seconds).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_checked: Option<i64>,
+    /// Ask Requara: the providers of the workspaces on this computer (their keys are in the
+    /// keychain) and the model last chosen in each workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<crate::ask::AskSettings>,
     /// Keys this build doesn't know (a newer version's): kept when saving.
     #[serde(flatten)]
     pub other: serde_json::Map<String, serde_json::Value>,

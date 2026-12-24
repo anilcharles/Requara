@@ -71,8 +71,8 @@ pub struct Plan {
 }
 
 /// What became of a change.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Applied {
     /// "401 Unauthorized, 88 ms" for a send; empty when there is nothing more to say.
     pub summary: String,
@@ -511,7 +511,7 @@ async fn place(ws: &dyn Workspace, doc: &Value) -> Result<String, Refused> {
     let owner = [str_of(doc, "collectionId"), str_of(doc, "apiId")]
         .into_iter()
         .find(|s| !s.is_empty());
-    let mut at = String::from("Scratch");
+    let mut at = ws.home();
     if let Some(id) = owner
         && let Some(c) = collections(ws)
             .await?
@@ -1439,6 +1439,10 @@ fn outcome(c: &Change, answer: &Value, mask: &Masker) -> Applied {
             out.summary = mask.text(&format!("{s}, {} ms", r["durationMs"]));
             out.request_id = arg(&c.args, "id").to_string();
             out.history_id = str_of(answer, "historyId").to_string();
+        }
+        // A workspace that runs no tests says itself what came of the run.
+        "run_collection" if !str_of(answer, "summary").is_empty() => {
+            out.summary = mask.text(str_of(answer, "summary"));
         }
         "run_collection" => {
             let n = |k: &str| answer[k].as_i64().unwrap_or(0);

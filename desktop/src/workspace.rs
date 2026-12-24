@@ -1052,32 +1052,34 @@ impl Workspace {
 
     /// The selected environment's enabled secret values: what History masks.
     pub fn active_secrets(&self) -> Vec<String> {
-        self.selected_environment
-            .as_deref()
-            .and_then(|id| self.environments.iter().find(|e| e.id == id))
-            .map(|e| {
-                e.variables
-                    .iter()
-                    .filter(|v| v.enabled && v.kind == "secret" && !v.value.is_empty())
-                    .map(|v| v.value.clone())
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.secrets_in(self.selected_environment.as_deref().unwrap_or_default())
+    }
+
+    /// The enabled secret values of one environment.
+    pub fn secrets_in(&self, env: &str) -> Vec<String> {
+        self.environments
+            .iter()
+            .filter(|e| e.id == env)
+            .flat_map(|e| &e.variables)
+            .filter(|v| v.enabled && v.kind == "secret" && !v.value.is_empty())
+            .map(|v| v.value.clone())
+            .collect()
     }
 
     /// The selected environment's enabled variables, for a local send.
     pub fn active_values(&self) -> HashMap<String, String> {
-        self.selected_environment
-            .as_deref()
-            .and_then(|id| self.environments.iter().find(|e| e.id == id))
-            .map(|e| {
-                e.variables
-                    .iter()
-                    .filter(|v| v.enabled && !v.key.is_empty())
-                    .map(|v| (v.key.clone(), v.value.clone()))
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.values_in(self.selected_environment.as_deref().unwrap_or_default())
+    }
+
+    /// The enabled variables of one environment.
+    pub fn values_in(&self, env: &str) -> HashMap<String, String> {
+        self.environments
+            .iter()
+            .filter(|e| e.id == env)
+            .flat_map(|e| &e.variables)
+            .filter(|v| v.enabled && !v.key.is_empty())
+            .map(|v| (v.key.clone(), v.value.clone()))
+            .collect()
     }
 
     /// Runs `change`, then saves. The caller shows the error, if any.

@@ -21,6 +21,12 @@ Signing in to a team's Requara server is optional and adds the shared workspace.
 - **APIs:** the workspace's APIs and their endpoints.
 - **Requests:** saved requests by collection; send one and see the response.
 - **Mock servers:** URLs, status and today's call counts.
+- **Ask Requara:** a chat about the open workspace (`src/ask.rs`, `src/app/ask.rs`). It reads
+  requests, environments and History, and proposes changes that you apply one by one. On this
+  computer you choose who answers (Anthropic, OpenRouter, a local model such as Ollama, or another
+  OpenAI-compatible address) in "Set up Ask Requara" (`src/app/ask_setup.rs`); keys are kept in the
+  OS keychain. In an organization's workspace its server answers, with the models an admin allows.
+  Values of secret variables are masked before anything is sent.
 - **Updates:** the app checks this repo's GitHub releases when it starts and once a day (or from
   "Check for updates…" in the account menu). When a newer release exists, a row appears at the
   bottom of the sidebar; its dialog shows the release notes and downloads, verifies (SHA-256) and

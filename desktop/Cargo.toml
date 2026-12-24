@@ -11,11 +11,13 @@ path = "src/main.rs"
 
 [dependencies]
 gpui-kit = "0.11.0"
+# The chat's providers, tools and masking, shared with the server.
+requara-ask = { path = "../server/api/rust/ask" }
 anyhow = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
-tokio = { version = "1", features = ["rt", "net", "time", "sync"] }
+tokio = { version = "1", features = ["macros", "rt", "net", "time", "sync"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "rustls", "socks"] }
 keyring = "4"
 dirs = "7"
