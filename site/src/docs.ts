@@ -5,7 +5,7 @@ import raw from './content/docs.html?raw';
 // old anchor id -> page slug ('' is /docs/ itself)
 export const SLUGS: Record<string, string> = {
   'd-intro': '', 'd-install': 'install', 'd-first': 'first-request', 'd-env': 'environments', 'd-auth': 'auth',
-  'd-coll': 'collections', 'd-import': 'import-export', 'd-console': 'console', 'd-snippets': 'snippets',
+  'd-coll': 'collections', 'd-import': 'import-export', 'd-design': 'design', 'd-console': 'console', 'd-snippets': 'snippets',
   'd-runner': 'runner', 'd-monitors': 'monitors', 'd-cli': 'cli', 'd-agent': 'agent', 'd-ask': 'ask-requara', 'd-mcp': 'mcp',
   'd-desktop': 'desktop', 'd-compose': 'docker-compose', 'd-helm': 'helm', 'd-signin': 'sign-in',
   'd-admins': 'admins', 'd-prod': 'production',

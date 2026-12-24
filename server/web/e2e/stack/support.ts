@@ -9,6 +9,8 @@ const PASSWORD = process.env.REQUARA_E2E_PASSWORD ?? "requara-dev";
 export const USERS = {
   alex: { username: "alex.chen", email: "alex@acme.dev" },
   priya: { username: "priya.raman", email: "priya@acme.dev" },
+  /** In no publisher group. */
+  jonas: { username: "jonas.tan", email: "jonas@acme.dev" },
 } as const;
 export type User = keyof typeof USERS;
 

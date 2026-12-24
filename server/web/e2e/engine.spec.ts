@@ -1,6 +1,6 @@
 // The browser engine (server/api/rust/browser): scripts in their sandbox, and OpenAPI documents.
 import type { Page } from "@playwright/test";
-import { expect, newRequest, openApp, openRequestTab, responsePane, send, TARGET, test, urlBox } from "./support/app";
+import { expect, newRequest, openApp, openRequestTab, responsePane, send, TARGET, test, treeRequest, urlBox } from "./support/app";
 
 const OPENAPI = `openapi: 3.0.3
 info: { title: Orders API, version: 1.0.0 }
@@ -69,6 +69,9 @@ test("an OpenAPI document imports, and its docs, lint and changes are found", as
   await page.getByRole("button", { name: "Import OpenAPI" }).click();
   await page.locator('input[type="file"]').setInputFiles({ name: "orders.yaml", mimeType: "text/yaml", buffer: Buffer.from(OPENAPI) });
   await page.getByRole("dialog").getByRole("button", { name: "Import", exact: true }).click();
+  await expect(page).toHaveURL(/\/design\//);
+  await page.goto("/requests");
+  await treeRequest(page, "List orders").click();
   await expect(urlBox(page)).toHaveValue(/\/v1\/orders/);
   await send(page);
   expect(target.last.url.pathname).toBe("/v1/orders");

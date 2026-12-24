@@ -31,3 +31,63 @@
   .rq-docs-article { flex: none; max-width: none; }
   .rq-docs-samples { width: auto; }
 }
+
+/* Design: the bar with the endpoint's name and actions, then the editor with the checks beside it. */
+.rq-design { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; }
+.rq-design > .rq-design-scroll { flex: 1; min-height: 0; }
+.rq-design-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; min-height: 56px; padding: 10px 24px; border-bottom: 1px solid var(--rq-line); }
+.rq-design-crumb { flex: 1 1 240px; min-width: 0; display: flex; align-items: baseline; gap: 8px; font-size: 13px; color: var(--rq-text-muted); }
+.rq-design-crumb > * { flex: none; }
+.rq-design-crumb > span:first-child { flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rq-design-crumb > h2 { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--rq-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rq-design-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.rq-design-actions .rq-tag { margin-right: 0; }
+.rq-design-notes { display: flex; flex-direction: column; gap: 12px; padding: 0 24px; }
+.rq-design-notes > :first-child { margin-top: 16px; }
+.rq-design-cols { display: flex; align-items: flex-start; gap: 24px; padding: 24px; }
+.rq-design-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.rq-design-side { width: 340px; flex: none; display: flex; flex-direction: column; gap: 16px; }
+.rq-design-address { display: flex; gap: 8px; }
+.rq-design-address > .rq-design-method { width: 112px; flex: none; }
+.rq-design-address > .rq-affix { flex: 1; min-width: 0; }
+.rq-design-label { display: block; margin: 14px 0 6px; font-size: 13px; }
+.rq-design :is(input, textarea):disabled { cursor: not-allowed; color: var(--rq-dim); -webkit-text-fill-color: var(--rq-dim); opacity: 1; }
+
+.rq-fields-row { display: grid; grid-template-columns: minmax(110px, 1fr) 136px 64px minmax(110px, 1fr) 84px; align-items: start; gap: 8px; padding: 6px 16px; border-bottom: 1px solid var(--rq-line); font-size: 13px; }
+.rq-fields-row:last-child { border-bottom: 0; }
+.rq-fields-row--head { padding-block: 9px; background: var(--rq-raise); font-weight: 600; color: var(--rq-text-muted); }
+.rq-fields-row--new { background: color-mix(in srgb, var(--rq-ok) 7%, transparent); }
+.rq-fields-row > * { min-width: 0; }
+.rq-fields-name { display: flex; align-items: center; gap: 6px; min-height: 28px; }
+.rq-fields-name > .rq-affix { flex: 1; min-width: 0; }
+.rq-fields-name > .rq-tag { margin-right: 0; }
+.rq-fields-name input { font-weight: 500; text-overflow: ellipsis; }
+.rq-fields-type .rq-select { width: 100%; min-width: 0; padding-left: 0; }
+/* Room between the text and the focus edge, without moving the text off its column. */
+.rq-fields .rq-affix--bare { padding: 0 6px; margin-left: -6px; }
+.rq-fields-required { display: flex; align-items: center; min-height: 28px; }
+.rq-fields-actions { display: flex; align-items: center; min-height: 28px; }
+.rq-fields-area { display: block; width: 100%; max-height: 176px; padding: 4px 0; border: 0; border-radius: 4px; background: transparent; color: var(--rq-text); font: inherit; line-height: 20px; outline: none; resize: none; overflow: auto; }
+.rq-fields-area::placeholder { color: var(--rq-text-muted); }
+.rq-fields-area:focus { box-shadow: inset 0 -1px 0 var(--rq-text); }
+.rq-changes { list-style: none; margin: 0; padding: 0; }
+.rq-changes > li { display: flex; gap: 10px; padding: 4px 0; }
+
+@container (max-width: 959px) {
+  .rq-design-cols { flex-direction: column; align-items: stretch; }
+  .rq-design-side { width: auto; }
+}
+@container (max-width: 599px) {
+  .rq-design-bar { padding-inline: 16px; }
+  .rq-design-crumb { flex-basis: 100%; }
+  .rq-design-notes { padding-inline: 16px; }
+  .rq-design-cols { padding: 16px; }
+  /* Each field takes three lines: its name and actions, its type and whether it is required, its description. */
+  .rq-fields-row--head { display: none; }
+  .rq-fields-row { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding-block: 8px; }
+  .rq-fields-actions { grid-area: 1 / 2; }
+  .rq-fields-type { grid-area: 2 / 1; max-width: 160px; }
+  .rq-fields-required { grid-area: 2 / 2; }
+  .rq-fields-required label::after { content: "Required"; font-size: 12px; color: var(--rq-text-muted); }
+  .rq-fields-text { grid-column: 1 / -1; }
+}

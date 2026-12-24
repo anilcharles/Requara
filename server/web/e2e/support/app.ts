@@ -86,7 +86,7 @@ export const test = base.extend<{ target: Target; sealed: void }>({
   },
 });
 
-export { expect };
+export { expect, type Page };
 
 // ----- the request page -----
 

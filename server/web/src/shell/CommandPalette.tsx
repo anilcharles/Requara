@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { get } from "../api";
 import { Kbd, Method } from "../components/bits";
+import { designPath } from "../pages/design/path";
 
 type Item = { key: string; title: string; meta: string; method?: string; go: string; group: string; also?: string };
 
@@ -15,6 +16,7 @@ const PAGES: Item[] = [
   { key: "p-mock", title: "Mock servers", meta: "Live mocks", go: "/mocks", group: "Go to" },
   { key: "p-env", title: "Environments", meta: "Variables", go: "/environments", group: "Go to" },
   { key: "p-mon", title: "Monitors", meta: "Scheduled checks", go: "/monitors", group: "Go to" },
+  { key: "p-design", title: "Design", meta: "Edit and publish APIs", go: "/design", group: "Go to" },
   { key: "p-docs", title: "Docs", meta: "API reference", go: "/docs", group: "Go to" },
   { key: "p-keys", title: "API keys", meta: "Settings", go: "/settings/keys", group: "Go to" },
   { key: "p-prefs", title: "Preferences", meta: "Settings", go: "/settings/preferences", group: "Go to" },
@@ -38,7 +40,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     const pages = PAGES.filter((p) => !ql || p.title.toLowerCase().includes(ql) || p.also?.includes(ql));
     const hits = (search.data ?? []).map<Item>((h) =>
       h.kind === "api"
-        ? { key: "a" + h.id, title: h.title, meta: h.meta, go: `/apis?open=${h.id}`, group: "APIs" }
+        ? { key: "a" + h.id, title: h.title, meta: h.meta, go: designPath("design", h.id), group: "APIs" }
         : { key: "r" + h.id, title: h.title, meta: h.meta, method: h.method, go: `/requests/${h.id}`, group: "Requests" },
     );
     return [...pages, ...hits];

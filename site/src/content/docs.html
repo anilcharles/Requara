@@ -8,6 +8,8 @@
           <a href="#d-intro" aria-current="true">Introduction</a><a href="#d-install">Install</a><a href="#d-first">First request</a>
           <h5>API client</h5>
           <a href="#d-env">Environments and variables</a><a href="#d-auth">Auth</a><a href="#d-coll">Collections and scripts</a><a href="#d-import">Import and export</a><a href="#d-console">Console and timeline</a><a href="#d-snippets">Code snippets</a>
+          <h5>API design</h5>
+          <a href="#d-design">Design and publish an API</a>
           <h5>Testing and automation</h5>
           <a href="#d-runner">Collection Runner</a><a href="#d-monitors">Monitors</a><a href="#d-cli">Command line (requara-cli)</a><a href="#d-agent">Local agent (requara-agent)</a>
           <h5>AI assistants</h5>
@@ -75,7 +77,7 @@
         <div class="code"><div class="code-h"><span>Tests · List users</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">pm.test</span>(<span class="s">"returns admins"</span>, () =&gt; {</span><span class="l">  <span class="k">pm.expect</span>(pm.response.code).to.equal(200);</span><span class="l">  <span class="k">pm.expect</span>(pm.response.json().data.every(u =&gt; u.role === <span class="s">"admin"</span>)).to.be.true;</span><span class="l">});</span></pre></div>
 
         <h2 id="d-import">Import and export</h2>
-        <ul><li><b>Postman collections</b> v2.0 and v2.1: import a file or pasted JSON; export as Postman v2.1.</li><li><b>Files</b>: export a collection as YAML files in a .zip, to keep in Git; import the .zip again on the web, in the desktop app or on another server. The files keep each request's settings, a client key and passwords included, so use <code>{{variables}}</code> for secrets before you commit them. An export says what it leaves out, such as the contents of attached files. Signed out, the desktop app leaves out a collection's own variables, auth and scripts and says so.</li><li><b>cURL</b>: paste a command to create a request, into Scratch or a collection.</li><li><b>OpenAPI</b>: import a spec on the APIs page to design, lint, document and mock it.</li><li><b>Copy to team workspace</b> moves work from My workspace to your organization's server.</li></ul>
+        <ul><li><b>Postman collections</b> v2.0 and v2.1: import a file or pasted JSON; export as Postman v2.1.</li><li><b>Files</b>: export a collection as YAML files in a .zip, to keep in Git; import the .zip again on the web, in the desktop app or on another server. The files keep each request's settings, a client key and passwords included, so use <code>{{variables}}</code> for secrets before you commit them. An export says what it leaves out, such as the contents of attached files. Signed out, the desktop app leaves out a collection's own variables, auth and scripts and says so.</li><li><b>cURL</b>: paste a command to create a request, into Scratch or a collection.</li><li><b>OpenAPI</b>: import a spec on the APIs page to <a href="#d-design">design, lint, document</a> and mock it.</li><li><b>Copy to team workspace</b> moves work from My workspace to your organization's server.</li></ul>
 
         <h2 id="d-console">Console and timeline</h2>
         <p>The Console is a log of everything you send in this session, in the web app and the desktop app. Open it with <code>⌘⌥C</code> on macOS and <code>Ctrl Alt C</code> elsewhere.</p>
@@ -107,6 +109,23 @@
 
         <h2 id="d-snippets">Code snippets</h2>
         <p>Copy the open request as code, with its URL, headers, body and auth: <b>cURL</b>, <b>JavaScript</b> (fetch), <b>Python</b>, <b>Go</b> or <b>HTTPie</b>. The web app and the desktop app offer the same five.</p>
+
+        <h2 id="d-design">Design and publish an API</h2>
+        <p>An API in Requara is an OpenAPI document that you edit as endpoints. Create one or import a spec on the APIs page, and it opens in <b>Design</b>. Both screens are in the web app and, signed in, in the desktop app; on the web, <b>Design</b> and <b>Docs</b> are also in the More menu at the top right.</p>
+        <h3>Edit an endpoint</h3>
+        <p>Pick an endpoint in the sidebar and change its method, path, summary, description and the fields of its JSON request body. Edits are saved to the draft as you make them. Once an API has a published version, its docs show that version, not the draft.</p>
+        <ul><li><b>Style guide</b> checks the document and lists errors and warnings, such as a missing description.</li><li><b>Changes</b> lists what differs from the last published version, and says when a change breaks existing callers.</li><li><b>Discard</b> puts the whole API back to the last published version.</li></ul>
+        <h3>Publish</h3>
+        <p><b>Publish</b> makes the draft the new version, for the docs and the mock servers. Requara suggests the number: a new major version when a change is breaking. You can type another one, and choose whether workspace members get the changelog by email.</p>
+        <h3>Read the docs</h3>
+        <p><b>Docs</b> is the reference page of the published version: parameters, body fields, responses, and samples in several languages. The OpenAPI document can be downloaded there as YAML or JSON. <b>Preview docs</b> in Design shows the page with your unpublished changes.</p>
+        <h3>Who can do what</h3>
+        <table><thead><tr><th>Person</th><th>Can</th></tr></thead><tbody>
+          <tr><td>Viewer</td><td>Read the docs, the checks and the changes.</td></tr>
+          <tr><td>Editor</td><td>Also edit endpoints and discard changes.</td></tr>
+          <tr><td>Editor in a publisher group, or workspace owner</td><td>Also publish. The groups are set in <code>REQUARA_PUBLISHER_GROUPS</code> (<code>requara-admin</code> and <code>api-designer</code> unless changed).</td></tr>
+        </tbody></table>
+        <p>In <b>My workspace</b>, without signing in, everything works in your browser and you can publish; there is nobody to email, and the docs are yours alone.</p>
 
         <h2 id="d-runner">Collection Runner</h2>
         <p>The Runner sends a collection's requests in order, for any number of iterations. Give it a CSV or JSON data file and each row becomes one iteration; its columns become variables.</p>
