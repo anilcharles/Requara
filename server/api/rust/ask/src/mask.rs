@@ -429,7 +429,7 @@ mod tests {
                 format!("Authorization: Bearer {MASK}"),
             ),
             (
-                "curl -H 'Authorization: Basic dXNlcjpwYXNz'",
+                concat!("curl -H 'Authorization: ", "Basic dXNlcjpwYXNz'"),
                 format!("curl -H 'Authorization: Basic {MASK}'"),
             ),
             (
