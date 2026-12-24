@@ -117,6 +117,10 @@ spec:
             httpGet: { path: /healthz, port: http }
           livenessProbe:
             httpGet: { path: /healthz, port: http }
+          # An upgrade: keep answering until every node has taken this pod out of
+          # the Service. Requests still sent to a stopped pod are refused or hang.
+          lifecycle:
+            preStop: { exec: { command: [sleep, "5"] } }
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
