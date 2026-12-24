@@ -440,5 +440,7 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
   was: if it is marked "Everyone joins", new people join it (as viewers now). Turn that off, or
   delete the workspace, in the admin console. People can create their own workspaces unless an
   admin turns that off.
-- `REQUARA_ALLOW_PRIVATE_NETWORK=true` lets the request runner call internal addresses. Only turn
-  it on when your APIs are internal: it lets every user reach anything this server can.
+- `REQUARA_ALLOW_PRIVATE_NETWORK=true` lets the request runner call private and internal
+  addresses. Besides 10.x, 172.16.x, 192.168.x and localhost, these include the shared range
+  100.64.0.0/10, which some clouds and private networks use for internal services. Only turn it on
+  when your APIs are internal: it lets every user reach anything this server can.

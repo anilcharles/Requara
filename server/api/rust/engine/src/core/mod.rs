@@ -8,5 +8,6 @@ pub mod model;
 mod operations;
 pub mod postman;
 pub mod yaml;
+mod yaml_size;
 
 pub use self::operations::*;
