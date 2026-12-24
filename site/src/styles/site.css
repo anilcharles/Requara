@@ -32,7 +32,13 @@ a:hover{text-decoration-color:currentColor}
 .menu a{color:var(--mute);text-decoration:none;font-size:14px;padding:4px 0;border-bottom:1px solid transparent;transition:color var(--t-fast),border-color var(--t-fast)}
 .menu a:hover{color:var(--text)}
 .menu a[aria-current]{color:var(--text);border-bottom-color:var(--text)}
-.mast .ver{grid-column:11/13;justify-self:end;font:400 12px var(--mono);color:var(--mute)}
+.mend{grid-column:11/13;justify-self:end;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.mast .ver{font:400 12px var(--mono);color:var(--mute)}
+.tbtn{width:44px;height:44px;display:grid;place-items:center;background:none;border:0;border-radius:6px;color:var(--mute);cursor:pointer;transition:color var(--t-fast),background-color var(--t-fast)}
+@media (hover:hover){.tbtn:hover{color:var(--text);background:var(--hover)}}
+.tbtn svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.tbtn .sun,[data-theme="light"] .tbtn .moon{display:none}
+[data-theme="light"] .tbtn .sun{display:block}
 
 /* type */
 .kicker{font:500 11px/1 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
@@ -281,6 +287,11 @@ table.cat{grid-column:1/-1;width:100%;border-collapse:collapse;margin-top:48px;f
   .sec h2,.sec .body{grid-column:3/-1}.sec .side{grid-column:3/-1;margin-top:28px}
   .dmain{grid-column:4/-1}.dside{display:none}
   .menu{gap:22px}
+}
+@media (max-width:860px){
+  .mast .ver{display:none}
+}
+@media (max-width:1180px){
   .cli-l,.cli-r{grid-column:3/-1}.cli-r{margin-top:24px}
   .con .bd{grid-template-columns:minmax(0,1fr)}.con ul{border-right:0;border-bottom:1px solid var(--line)}
 }

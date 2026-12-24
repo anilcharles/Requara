@@ -8,8 +8,10 @@ const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.targ
 $$('.rv').forEach(el=>{const sib=[...el.parentElement.children].filter(x=>x.classList.contains('rv'));el.style.setProperty('--i',Math.min(sib.indexOf(el),5));io.observe(el)});
 $$('.sec,.close,.facts').forEach(el=>io.observe(el));
 
-/* theme follows the system; dark unless the system asks for light */
+/* theme follows the system (dark unless it asks for light) until the header button picks one, which is remembered */
 const LQ=matchMedia('(prefers-color-scheme: light)');
+const sys=()=>LQ.matches?'light':'dark',tb=$('#tbtn');
+let pick=null;try{const s=localStorage.getItem('rq-theme');if(s==='light'||s==='dark')pick=s}catch(e){}
 const hv=$('#hv'),pp=$('#pp');
 const still=document.querySelector('.screen .still');
 /* the caption under the video names the scene that is playing (hero.vtt, written with the video) */
@@ -20,10 +22,14 @@ function heroSrc(t){if(!hv)return;const sfx=t==='light'?'-light':'';const want=B
   hv.poster=B+'media/hero'+sfx+'-poster.png';hv.innerHTML='<source src="'+want+'" type="video/webm"><source src="'+B+'media/hero'+sfx+'.mp4" type="video/mp4"><track kind="metadata" src="'+B+'media/hero'+sfx+'.vtt">';
   sceneCaptions();
   hv.load();if(still&&!still.hidden)still.src=B+'media/hero'+sfx+'-still.png';if(was&&!RM)hv.play().catch(()=>{})}
-function applyTheme(){const t=LQ.matches?'light':'dark';const h=document.documentElement;
+function applyTheme(){const t=pick||sys();const h=document.documentElement;
+  tb.setAttribute('aria-label','Switch to '+(t==='light'?'dark':'light')+' theme');
   if(h.dataset.theme!==t&&!RM){h.classList.add('theming');setTimeout(()=>h.classList.remove('theming'),300)}
   h.dataset.theme=t;$$('.shot-web').forEach(i=>i.src=B+'img/web-'+t+'.png');$$('.shot-desk').forEach(i=>i.src=B+'img/desktop-'+t+'.png');heroSrc(t)}
 LQ.addEventListener('change',applyTheme);
+/* picking the system's own theme goes back to following it */
+tb.onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':'light';pick=t===sys()?null:t;
+  try{pick?localStorage.setItem('rq-theme',pick):localStorage.removeItem('rq-theme')}catch(e){}applyTheme()};
 
 /* self-host diagram (approved design): drawn into [data-dia] on Home */
 {
