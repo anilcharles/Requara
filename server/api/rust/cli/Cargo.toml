@@ -2,6 +2,7 @@
 name = "requara-cli"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 rust-version = "1.97"
 description = "Runs Requara collections from the command line and CI, and serves them to MCP clients"
 

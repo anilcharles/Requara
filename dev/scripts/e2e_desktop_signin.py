@@ -6,7 +6,7 @@ server and Keycloak, with this script in the place of the browser.
     python3 dev/scripts/e2e_desktop_signin.py [http://localhost:8080]
 
 The server is any running one whose first sign-in option is Keycloak's login
-form: the dev server ("Develop" in the README) or the one from
+form: the dev server ("Develop" in CONTRIBUTING.md) or the one from
 dev/scripts/e2e-server.sh (http://localhost:18080). Keycloak's address comes
 from the server's own redirect, so it needs no setting.
 

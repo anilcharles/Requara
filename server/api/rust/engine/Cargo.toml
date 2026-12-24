@@ -2,6 +2,7 @@
 name = "requara-engine"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 rust-version = "1.97"
 description = "Requara's requests, scripts and OpenAPI documents, for the server and the browser"
 

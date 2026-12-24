@@ -79,7 +79,7 @@ docker stop requara-rs-testpg
 The database tests make their own throwaway databases on that server (`requara_rs_*`) and drop
 them. They never touch the database in the URL. The URL's role needs CREATEDB.
 
-Run the server with the dev services: `./dev/scripts/server.sh` (see "Develop" in the root README).
+Run the server with the dev services: `./dev/scripts/server.sh` (see "Develop" in CONTRIBUTING.md).
 The end-to-end scripts against a throwaway server: `./dev/scripts/e2e-server.sh run`.
 
 Checking a copy of a real database (never run against the database you care about first):
