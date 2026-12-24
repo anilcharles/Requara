@@ -1,0 +1,10 @@
+[
+  {"method": "GET", "path": "/api/admin/ask"},
+  {"method": "PUT", "path": "/api/admin/ask"},
+  {"method": "PUT", "path": "/api/admin/ask/providers/{id}"},
+  {"method": "DELETE", "path": "/api/admin/ask/providers/{id}"},
+  {"method": "POST", "path": "/api/admin/ask/providers/{id}/check"},
+  {"method": "GET", "path": "/api/ask"},
+  {"method": "POST", "path": "/api/ask"},
+  {"method": "POST", "path": "/api/ask/apply"}
+]

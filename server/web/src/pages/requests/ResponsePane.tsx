@@ -1,11 +1,12 @@
 import { App } from "../../ui/kit";
-import { Check, Clock, Copy, Download, Loader2, X } from "lucide-react";
+import { Check, Clock, Copy, Download, Loader2, MessageCircleQuestionMark, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { SendResult } from "../../api";
+import { whyQuestion } from "../../ask/store";
 import CodeEditor from "../../components/CodeEditor";
 import { COPY_FAILED, copyText } from "../../components/copy";
 import { bytes, prettyBody } from "../../lib";
-import { IconButton, Status, Tabs } from "../../ui";
+import { Button, IconButton, Status, Tabs } from "../../ui";
 
 const phaseColors: Record<string, string> = {
   "Socket wait": "var(--rq-text-muted)",
@@ -76,7 +77,7 @@ function downloadText(text: string) {
   URL.revokeObjectURL(url);
 }
 
-export default function ResponsePane({ result: raw, sending, startingEngine = false, cancelledMs = null, showTests }: { result: SendResult | null; sending: boolean; startingEngine?: boolean; cancelledMs?: number | null; onSaveExample?: (r: SendResult) => void; showTests?: boolean }) {
+export default function ResponsePane({ result: raw, sending, startingEngine = false, cancelledMs = null, showTests, onAskWhy }: { /** Asks Ask Requara why it failed; without it there is no button. */ onAskWhy?: () => void; result: SendResult | null; sending: boolean; startingEngine?: boolean; cancelledMs?: number | null; onSaveExample?: (r: SendResult) => void; showTests?: boolean }) {
   // A request that didn't complete (bad URL, unreachable host, CORS) has no
   // response headers or timeline; older servers and history send null for them.
   const result = useMemo(
@@ -291,6 +292,13 @@ export default function ResponsePane({ result: raw, sending, startingEngine = fa
       </div>
       {result?.scriptError && !progress && (
         <div style={{ borderLeft: "2px solid var(--rq-warn)", padding: "2px 0 2px 10px", marginBottom: 12, color: "var(--rq-dim)", fontSize: 12.5 }}>{result.scriptError}</div>
+      )}
+      {onAskWhy && result && !sending && whyQuestion("", result) && (
+        <div style={{ marginBottom: 14 }}>
+          <Button size="sm" icon={<MessageCircleQuestionMark />} onClick={onAskWhy}>
+            Ask why
+          </Button>
+        </div>
       )}
       <div data-testid="response-content" style={{ flex: 1, minHeight: 0, overflow: tab === "body" ? "hidden" : "auto", ...dim }}>
         {content}

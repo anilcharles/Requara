@@ -40,3 +40,6 @@ b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:str
 b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:485
 b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:572
 b8fac072a2de6118a0877aa5b4d184fec5a9767b:server/api/rust/tests/probe_auth.rs:stripe-access-token:592
+
+# Made-up test value, not a secret: "user:pass" in the masking test (server/api/rust/ask/src/mask.rs), commit 6b08762 on the PR #1085 branch.
+6b08762d2a7ec9c368bffff96687e1ccc63f308a:server/api/rust/ask/src/mask.rs:curl-auth-header:432

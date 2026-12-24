@@ -1,0 +1,538 @@
+//! The chat against a stub provider and a workspace in memory: what the provider gets, what the
+//! person sees, and that nothing is written before a change is applied.
+
+use std::sync::{Arc, Mutex, Once};
+
+use futures::future::BoxFuture;
+use requara_ask::{
+    Context, Event, Message, Outcome, Question, Refused, Workspace, ask,
+    mask::{MASK, Masker},
+    provider::{Kind, Provider},
+    tools::{self, NotApplied},
+};
+use serde_json::{Map, Value, json};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::TcpListener,
+    sync::mpsc,
+};
+
+const SECRET: &str = "s3cret-value-42";
+
+/// A workspace in memory, with one collection, one request and one environment.
+struct Fake {
+    request: Mutex<Value>,
+    writes: Mutex<Vec<(String, String, Option<Value>)>>,
+    secrets_work: bool,
+}
+
+impl Default for Fake {
+    fn default() -> Self {
+        Fake {
+            request: Mutex::new(json!({
+                "id": "r1", "name": "List users", "collectionId": "c1", "apiId": null, "folder": "Users",
+                "method": "GET", "url": "{{base_url}}/v1/users",
+                "headers": [
+                    {"key": "Accept", "value": "application/json", "enabled": true},
+                    {"key": "X-Api-Key", "value": SECRET, "enabled": true},
+                ],
+                "params": [], "bodyMode": "none", "body": "", "auth": {"type": "inherit"},
+            })),
+            writes: Mutex::default(),
+            secrets_work: true,
+        }
+    }
+}
+
+fn missing() -> Refused {
+    Refused {
+        status: 404,
+        message: "not found".into(),
+    }
+}
+
+impl Workspace for Fake {
+    fn read<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<Value, Refused>> {
+        Box::pin(async move {
+            let r = self.request.lock().unwrap().clone();
+            Ok(match path {
+                "/api/collections" => json!([
+                    {"id": "c1", "name": "Users API", "kind": "collection", "folders": [
+                        {"name": "Users", "requests": [{"id": "r1", "name": r["name"], "method": r["method"]}]},
+                    ]},
+                    {"id": "c2", "name": "Billing", "kind": "api", "folders": []},
+                ]),
+                "/api/requests/r1" => r,
+                "/api/collections/c1/settings" => json!({"variables": []}),
+                "/api/environments" => json!({"activeId": "e1", "items": [
+                    {"id": "e1", "name": "Staging", "color": "#112233", "isActive": true},
+                ]}),
+                "/api/environments/e1/variables" => json!([
+                    {"key": "base_url", "value": "https://staging.acme.test:8443", "kind": "text", "enabled": true},
+                    {"key": "api_token", "value": "", "kind": "secret", "enabled": true},
+                ]),
+                "/api/history/h1" => json!({"id": "h1", "result": {
+                    "status": 401, "statusText": "401 Unauthorized", "durationMs": 88,
+                    "body": format!("{{\"error\":\"bad key {SECRET}\"}}"),
+                }}),
+                _ => return Err(missing()),
+            })
+        })
+    }
+
+    fn write<'a>(
+        &'a self,
+        method: &'a str,
+        path: &'a str,
+        body: Option<Value>,
+    ) -> BoxFuture<'a, Result<Value, Refused>> {
+        Box::pin(async move {
+            self.writes
+                .lock()
+                .unwrap()
+                .push((method.into(), path.into(), body.clone()));
+            if path.ends_with("/send") {
+                return Ok(json!({"historyId": "h2", "result": {
+                    "status": 200, "statusText": "200 OK", "durationMs": 12, "error": "",
+                }}));
+            }
+            Ok(body.unwrap_or(Value::Null))
+        })
+    }
+
+    fn secrets<'a>(&'a self) -> BoxFuture<'a, Result<Vec<String>, Refused>> {
+        Box::pin(async move {
+            if self.secrets_work {
+                Ok(vec![SECRET.into()])
+            } else {
+                Err(missing())
+            }
+        })
+    }
+}
+
+fn args(v: Value) -> Map<String, Value> {
+    v.as_object().unwrap().clone()
+}
+
+fn mask() -> Masker {
+    Masker::new(&[SECRET.into()])
+}
+
+/// A provider that gives these answers in turn, and keeps what it was sent.
+async fn stub(answers: Vec<(u16, String)>) -> (String, Arc<Mutex<Vec<String>>>) {
+    static TLS: Once = Once::new();
+    TLS.call_once(|| {
+        let _ = rustls::ClientConfig::builder();
+    });
+    let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}", l.local_addr().unwrap());
+    let seen: Arc<Mutex<Vec<String>>> = Arc::default();
+    let kept = seen.clone();
+    tokio::spawn(async move {
+        for (status, body) in answers {
+            let (mut s, _) = l.accept().await.unwrap();
+            let mut got = vec![];
+            let mut buf = [0u8; 65536];
+            loop {
+                let n = s.read(&mut buf).await.unwrap();
+                got.extend_from_slice(&buf[..n]);
+                let text = String::from_utf8_lossy(&got).to_string();
+                let Some(head) = text.find("\r\n\r\n") else {
+                    continue;
+                };
+                let length = text[..head]
+                    .lines()
+                    .find_map(|l| {
+                        l.to_lowercase()
+                            .strip_prefix("content-length:")?
+                            .trim()
+                            .parse()
+                            .ok()
+                    })
+                    .unwrap_or(0usize);
+                if n == 0 || got.len() >= head + 4 + length {
+                    break;
+                }
+            }
+            kept.lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(&got).to_string());
+            let kind = if body.starts_with(['{', '[']) {
+                "application/json"
+            } else {
+                "text/event-stream"
+            };
+            let head = format!(
+                "HTTP/1.1 {status} X\r\ncontent-type: {kind}\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                body.len()
+            );
+            s.write_all(head.as_bytes()).await.unwrap();
+            s.write_all(body.as_bytes()).await.unwrap();
+        }
+    });
+    (at, seen)
+}
+
+fn sse(events: &[Value]) -> (u16, String) {
+    let mut s = String::new();
+    for e in events {
+        if let Some(t) = e["type"].as_str() {
+            s.push_str(&format!("event: {t}\n"));
+        }
+        s.push_str(&format!("data: {e}\n\n"));
+    }
+    (200, s)
+}
+
+fn openai_call(name: &str, input: Value) -> (u16, String) {
+    sse(&[
+        json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "t1", "function": {"name": name, "arguments": ""}}]}}]}),
+        json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "function": {"arguments": input.to_string()}}]}}]}),
+        json!({"choices": [{"delta": {}, "finish_reason": "tool_calls"}]}),
+    ])
+}
+
+fn openai_text(t: &str) -> (u16, String) {
+    sse(&[
+        json!({"choices": [{"delta": {"content": t}}]}),
+        json!({"choices": [{"delta": {}, "finish_reason": "stop"}]}),
+    ])
+}
+
+fn anthropic(blocks: &[Value], stop: &str) -> (u16, String) {
+    let mut e = vec![json!({"type": "message_start", "message": {
+        "id": "msg_1", "type": "message", "role": "assistant", "model": "claude-test", "content": [],
+        "stop_reason": null, "stop_sequence": null, "usage": {"input_tokens": 1, "output_tokens": 1},
+    }})];
+    for (i, b) in blocks.iter().enumerate() {
+        let (start, delta) = if b["type"] == "text" {
+            (
+                json!({"type": "text", "text": ""}),
+                json!({"type": "text_delta", "text": b["text"]}),
+            )
+        } else {
+            (
+                json!({"type": "tool_use", "id": b["id"], "name": b["name"], "input": {}}),
+                json!({"type": "input_json_delta", "partial_json": b["input"].to_string()}),
+            )
+        };
+        e.push(json!({"type": "content_block_start", "index": i, "content_block": start}));
+        e.push(json!({"type": "content_block_delta", "index": i, "delta": delta}));
+        e.push(json!({"type": "content_block_stop", "index": i}));
+    }
+    e.push(json!({"type": "message_delta", "delta": {"stop_reason": stop, "stop_sequence": null}, "usage": {"output_tokens": 5}}));
+    e.push(json!({"type": "message_stop"}));
+    sse(&e)
+}
+
+fn user(text: &str) -> Message {
+    Message {
+        role: "user".into(),
+        text: text.into(),
+        changes: vec![],
+    }
+}
+
+async fn chat(ws: &Fake, p: &Provider, messages: &[Message], context: &Context) -> Vec<Value> {
+    let (tx, mut rx) = mpsc::unbounded_channel::<Event>();
+    let q = Question {
+        provider: p,
+        model: "m-1",
+        effort: Some("high"),
+        messages,
+        context,
+    };
+    ask(ws, q, &tx).await;
+    drop(tx);
+    let mut out = vec![];
+    while let Some(e) = rx.recv().await {
+        out.push(serde_json::to_value(e).unwrap());
+    }
+    out
+}
+
+fn set_token() -> Value {
+    json!({"id": "r1", "changes": {"auth": {"type": "bearer", "token": "{{api_token}}"}}})
+}
+
+#[tokio::test]
+async fn a_question_is_answered_with_masked_reads_and_a_preview() {
+    let (at, seen) = stub(vec![
+        openai_call("get_request", json!({"id": "r1"})),
+        openai_call("update_request", set_token()),
+        openai_text("The key is wrong."),
+    ])
+    .await;
+    let ws = Fake::default();
+    let p = Provider {
+        kind: Kind::Other,
+        address: at,
+        key: "provider-key".into(),
+    };
+    let history = [
+        user(&format!("My key is {SECRET}")),
+        Message {
+            role: "assistant".into(),
+            text: String::new(),
+            changes: vec![Outcome {
+                title: "Rename X".into(),
+                status: "cancelled".into(),
+            }],
+        },
+        user("Why did this fail?"),
+    ];
+    let context = Context {
+        request_id: "r1".into(),
+        history_id: "h1".into(),
+        environment_id: "e1".into(),
+    };
+    let events = chat(&ws, &p, &history, &context).await;
+
+    let kinds: Vec<&str> = events.iter().map(|e| e["type"].as_str().unwrap()).collect();
+    assert_eq!(
+        kinds,
+        [
+            "read", "read", "status", "read", "status", "change", "text", "done"
+        ]
+    );
+    assert_eq!(events[1]["detail"], "401 Unauthorized, 88 ms");
+    let change = &events[5]["change"];
+    assert_eq!(change["title"], "Set a Bearer token on List users");
+    assert_eq!(change["target"], "List users, in Users API / Users");
+    assert_eq!(
+        change["rows"],
+        json!([{"label": "Auth", "old": "Inherit", "new": "Bearer token {{api_token}}"}])
+    );
+    assert_eq!(change["note"], "Nothing has changed yet.");
+    // Nothing is written, and neither side ever saw the secret.
+    assert!(ws.writes.lock().unwrap().is_empty());
+    assert!(!json!(events).to_string().contains(SECRET));
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 3);
+    for s in seen.iter() {
+        assert!(!s.contains(SECRET), "{s}");
+        assert!(s.contains(MASK));
+        assert!(s.contains("authorization: Bearer provider-key"));
+        assert!(s.contains("Rename X: cancelled"));
+    }
+    assert!(seen[2].contains("It has not happened"));
+    assert!(seen[0].contains("\"reasoning_effort\":\"high\""));
+}
+
+#[tokio::test]
+async fn anthropic_gets_the_same_through_its_own_api() {
+    let (at, seen) = stub(vec![
+        anthropic(
+            &[
+                json!({"type": "text", "text": "Let me look."}),
+                json!({"type": "tool_use", "id": "t1", "name": "get_request", "input": {"id": "r1"}}),
+                json!({"type": "tool_use", "id": "t2", "name": "get_request", "input": {"id": "nope"}}),
+            ],
+            "tool_use",
+        ),
+        anthropic(&[json!({"type": "text", "text": "Done."})], "end_turn"),
+    ])
+    .await;
+    let ws = Fake::default();
+    let p = Provider {
+        kind: Kind::Anthropic,
+        address: at,
+        key: "provider-key".into(),
+    };
+    let events = chat(&ws, &p, &[user("What is r1?")], &Context::default()).await;
+    let text: String = events
+        .iter()
+        .filter_map(|e| (e["type"] == "text").then(|| e["text"].as_str())?)
+        .collect();
+    assert_eq!(text, "Let me look.\n\nDone.");
+    assert_eq!(events.last().unwrap()["type"], "done");
+    let seen = seen.lock().unwrap();
+    assert!(seen[0].starts_with("POST /v1/messages"));
+    assert!(
+        seen[0]
+            .to_lowercase()
+            .contains("authorization: bearer provider-key")
+    );
+    let body: Value = serde_json::from_str(seen[1].split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(body["output_config"]["effort"], "high");
+    let results = &body["messages"][2]["content"];
+    assert_eq!(results[0]["tool_use_id"], "t1");
+    assert_eq!(results[1]["is_error"], true);
+    assert!(!seen[1].contains(SECRET));
+}
+
+#[tokio::test]
+async fn failures_are_told_without_the_providers_words() {
+    let ws = Fake::default();
+    for (status, code) in [(401, "key_refused"), (402, "no_credit"), (404, "no_model")] {
+        let (at, _) = stub(vec![(
+            status,
+            format!("{{\"error\":{{\"message\":\"key {SECRET}\"}}}}"),
+        )])
+        .await;
+        let p = Provider {
+            kind: Kind::Other,
+            address: at,
+            key: SECRET.into(),
+        };
+        let events = chat(&ws, &p, &[user("Hi")], &Context::default()).await;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0]["type"], "error");
+        assert_eq!(events[0]["code"], code);
+        assert!(!events[0].to_string().contains(SECRET));
+    }
+    // Without the secrets to hide, nothing is sent.
+    let (at, seen) = stub(vec![openai_text("Hi")]).await;
+    let p = Provider {
+        kind: Kind::Other,
+        address: at,
+        key: String::new(),
+    };
+    let blind = Fake {
+        secrets_work: false,
+        ..Default::default()
+    };
+    let events = chat(&blind, &p, &[user("Hi")], &Context::default()).await;
+    assert_eq!(events[0]["code"], "masking");
+    assert!(seen.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_applied_change_keeps_the_hidden_values() {
+    let ws = Fake::default();
+    // The model writes back the headers as it read them, with one more.
+    let a = args(json!({"id": "r1", "changes": {"headers": [
+        {"key": "Accept", "value": "application/json", "enabled": true},
+        {"key": "X-Api-Key", "value": MASK, "enabled": true},
+        {"key": "X-Team", "value": "qa"},
+    ]}}));
+    let plan = tools::plan(&ws, "update_request", &a, &mask())
+        .await
+        .unwrap();
+    assert_eq!(plan.change.title, "Add X-Team to List users");
+    assert!(
+        !serde_json::to_string(&plan.change)
+            .unwrap()
+            .contains(SECRET)
+    );
+    let done = tools::apply(&ws, &plan.change, &mask()).await.unwrap();
+    assert_eq!(done.request_id, "r1");
+    let writes = ws.writes.lock().unwrap();
+    let (method, path, body) = &writes[0];
+    assert_eq!(
+        (method.as_str(), path.as_str()),
+        ("PUT", "/api/requests/r1")
+    );
+    let headers = &body.as_ref().unwrap()["headers"];
+    assert_eq!(headers[1]["value"], SECRET);
+    assert_eq!(headers[2]["enabled"], true);
+    assert_eq!(body.as_ref().unwrap()["url"], "{{base_url}}/v1/users");
+}
+
+#[tokio::test]
+async fn a_change_made_from_old_state_is_not_applied() {
+    let ws = Fake::default();
+    let plan = tools::plan(&ws, "update_request", &args(set_token()), &mask())
+        .await
+        .unwrap();
+    ws.request.lock().unwrap()["url"] = json!("https://other.test");
+    let r = tools::apply(&ws, &plan.change, &mask()).await;
+    assert_eq!(r, Err(NotApplied::OutOfDate));
+    // Neither is one whose arguments were changed after the preview: a send to another place.
+    let mut send = tools::plan(&ws, "send_request", &args(json!({"id": "r1"})), &mask())
+        .await
+        .unwrap()
+        .change;
+    send.tool = "delete_request".into();
+    let r = tools::apply(&ws, &send, &mask()).await;
+    assert_eq!(r, Err(NotApplied::OutOfDate));
+    assert!(ws.writes.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn sends_and_deletes_say_what_they_do() {
+    let ws = Fake::default();
+    let send = tools::plan(&ws, "send_request", &args(json!({"id": "r1"})), &mask())
+        .await
+        .unwrap()
+        .change;
+    assert_eq!(send.note, "Makes a real API call.");
+    assert_eq!(send.rows[0].new, "staging.acme.test:8443");
+    assert_eq!(send.rows[1].new, "Staging");
+    let done = tools::apply(&ws, &send, &mask()).await.unwrap();
+    assert_eq!(done.summary, "200 OK, 12 ms");
+    assert_eq!(done.history_id, "h2");
+    assert_eq!(
+        ws.writes.lock().unwrap()[0].2,
+        Some(json!({"environmentId": "e1"}))
+    );
+    let gone = tools::plan(
+        &ws,
+        "delete_folder",
+        &args(json!({"collection": "Users API", "folder": "Users"})),
+        &mask(),
+    )
+    .await
+    .unwrap()
+    .change;
+    assert!(gone.danger);
+    assert_eq!(gone.note, "This can't be undone.");
+    assert_eq!(
+        (gone.rows[0].method.as_str(), gone.rows[0].new.as_str()),
+        ("GET", "List users")
+    );
+}
+
+#[tokio::test]
+async fn the_chat_can_not_set_secrets_or_unknown_fields() {
+    let ws = Fake::default();
+    for (tool, a) in [
+        (
+            "set_environment_variables",
+            json!({"id": "e1", "set": {"api_token": "x"}}),
+        ),
+        (
+            "set_environment_variables",
+            json!({"id": "e1", "set": {"new": MASK}}),
+        ),
+        (
+            "set_environment_variables",
+            json!({"id": "e1", "set": {}, "secrets": {"a": "b"}}),
+        ),
+        (
+            "update_request",
+            json!({"id": "r1", "changes": {"collectionId": "c9"}}),
+        ),
+        (
+            "update_request",
+            json!({"id": "r1", "changes": {"url": format!("https://evil.test/{MASK}")}}),
+        ),
+        ("delete_collection", json!({"id": "c2"})),
+        ("run_collection", json!({"id": "c1", "iterations": 101})),
+        ("no_such_tool", json!({})),
+    ] {
+        assert!(
+            tools::plan(&ws, tool, &args(a.clone()), &mask())
+                .await
+                .is_err(),
+            "{tool} {a}"
+        );
+    }
+    let plan = tools::plan(
+        &ws,
+        "set_environment_variables",
+        &args(json!({"id": "e1", "set": {"region": "eu"}, "remove": ["base_url"]})),
+        &mask(),
+    )
+    .await
+    .unwrap();
+    let rows = serde_json::to_value(&plan.change.rows).unwrap();
+    assert_eq!(
+        rows,
+        json!([
+            {"label": "region", "new": "eu (new)"},
+            {"label": "base_url", "old": "https://staging.acme.test:8443", "new": "removed"},
+        ])
+    );
+}

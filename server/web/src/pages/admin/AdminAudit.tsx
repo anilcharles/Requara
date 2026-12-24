@@ -18,6 +18,7 @@ const AREAS = [
   { value: "admin_token.", label: "Admin tokens" },
   { value: "scim.", label: "SCIM provisioning" },
   { value: "settings.", label: "Settings" },
+  { value: "ask.", label: "Ask Requara" },
   { value: "api.", label: "API publishing" },
 ];
 
@@ -46,6 +47,10 @@ const VERB: Record<string, string> = {
   "scim.user_updated": "updated directory user",
   "scim.user_deleted": "deprovisioned",
   "settings.updated": "changed settings",
+  "ask.settings_updated": "changed the settings of",
+  "ask.provider_saved": "set up a provider for",
+  "ask.models_updated": "chose the models of",
+  "ask.provider_removed": "removed a provider from",
   "history.purged": "deleted all request history",
   "audit.exported": "exported the audit log",
   "api.published": "published",
@@ -192,6 +197,7 @@ export default function AdminAudit() {
                   {e.outcome === "failure" && <Tag color="error" style={{ marginRight: 6 }}>Failed</Tag>}
                   <strong>{e.actorLabel || (e.actorKind === "anonymous" ? "Someone" : e.actorKind)}</strong>
                   {e.actorKind === "token" && <Tag style={{ marginLeft: 6 }}>token</Tag>} {verbFor(e.action)} {e.targetLabel && e.action !== "member.left" && <strong>{e.targetLabel}</strong>}
+                  {e.details.client === "chat" && <Typography.Text type="secondary"> with Ask Requara</Typography.Text>}
                   {typeof e.details.role === "string" && <span> as {e.details.role}</span>}
                   {typeof e.details.provider === "string" && <Typography.Text type="secondary"> · {e.details.provider}</Typography.Text>}
                   {typeof e.details.reason === "string" && <Typography.Text type="danger"> · {e.details.reason}</Typography.Text>}
