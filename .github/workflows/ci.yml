@@ -7,6 +7,7 @@ name: CI
 #   Server API (Rust, server/api/rust): rustfmt; Server web UI (React): type-check;
 #   Desktop (macOS): cargo fmt; Dependency vulnerabilities: govulncheck, npm audit,
 #   cargo audit (desktop and server/api/rust).
+# Pull requests that change desktop files also build the app on a Mac (desktop-macos.yml).
 # Pushes to main also build the Rust server crate and the server's Docker image.
 # The release itself (images, desktop installers, CLI) is built by release.yml.
 #
