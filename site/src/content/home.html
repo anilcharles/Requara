@@ -3,7 +3,7 @@
  <div class="w hh">
  <div class="hcopy">
  <h1>The API client you run yourself.</h1>
- <p class="lead">Collections, tests, mocks and monitors for your team, on your own servers, with your own sign-in. Open source, with a native desktop app.</p>
+ <p class="lead">Collections, tests, mocks and monitors for your team, on your own servers, with your own sign-in. Ask it why a request fails. Open source, with a native desktop app.</p>
  <div class="row"><a class="btn pri" href="%BASE%download/">Download for macOS</a><a class="btn" href="%BASE%self-host/">Self-host with Docker</a></div>
  <p class="plat">Also for <a href="%BASE%download/">Windows</a>, <a href="%BASE%download/">Linux</a> and <a href="%BASE%download/">macOS Intel</a>. Or <a href="%BASE%docs/install/#web">open the web app</a> without an account.</p>
  </div>
@@ -69,6 +69,26 @@
  <p class="cap">The same phases appear in the response's Timeline tab. Every send is also kept in History. <a href="%BASE%docs/console/">Console docs</a></p>
 </div></section>
 <section class="band alt"><div class="w sec-h">
+ <div><h2>Ask why it failed</h2><p class="lead">Ask Requara is a chat that knows your workspace. It reads the request, the response and your environments, says what went wrong, and drafts the fix. Nothing changes until you click Apply.</p>
+  <ul class="pts">
+   <li><b>Your provider.</b> Anthropic, OpenRouter, a local model such as Ollama, or any OpenAI-compatible address.</li>
+   <li><b>Your secrets stay hidden.</b> Secret values are masked before anything is sent.</li>
+   <li><b>Your choice.</b> It is off on a server until an admin turns it on.</li>
+  </ul>
+  <p class="cap">In the web app and the desktop app. <a href="%BASE%docs/ask-requara/">Ask Requara docs</a></p></div>
+ <div class="ask" role="img" aria-label="Ask Requara example: asked why Retrieve a shipment returns 401, it finds that the request sends no token and proposes to inherit auth from the collection, with Cancel and Apply buttons">
+  <div class="hd"><b>Ask Requara</b><span>Fieldline Logistics</span></div>
+  <div class="bd">
+   <p class="q">Why does Retrieve a shipment return 401?</p>
+   <p class="rd">Read 2 items</p>
+   <p>The request has its auth set to <b>None</b>, so no token was sent. The collection already has a bearer token, and the other requests inherit it.</p>
+   <div class="ch"><b>Change Retrieve a shipment</b>
+    <div class="rw"><span>Auth</span><del>None</del><ins>Inherit from collection</ins></div>
+    <div class="ac"><span class="f">Cancel</span><span class="f on">Apply</span></div></div>
+  </div>
+ </div>
+</div></section>
+<section class="band"><div class="w sec-h">
  <div><h2>Run the same tests in CI</h2><p class="lead">Run a collection in the app's Runner with a data file, or from a terminal with <code>requara-cli</code>. It runs on your server, prints each request and test, writes JUnit for your CI, and sets the exit code.</p>
  <div class="ex"><div><b>0</b>every test passed</div><div><b class="e">1</b>a test failed or a request errored</div><div><b>2</b>wrong flags or can't reach the server</div></div>
  <p class="cap"><a href="%BASE%docs/cli/">Command line docs</a></p></div>
@@ -97,7 +117,7 @@
  </div>
 </div></section>
 
-<section class="band"><div class="w">
+<section class="band alt"><div class="w">
  <h2>The small things you reach for</h2>
  <div class="grid3">
   <div class="card"><h3>History</h3><p>Every request you sent, grouped by day. Filter by URL, method, status or environment, and open it again.</p></div>
@@ -109,7 +129,7 @@
   <div class="card"><h3>Local agent</h3><p><code>requara-agent</code> lets the web app reach <code>localhost</code> without CORS. It listens on 127.0.0.1 only and pairs with a token.</p></div>
  </div>
 </div></section>
-<section class="band alt"><div class="w">
+<section class="band"><div class="w">
  <h2>Mock it, watch it, design it</h2>
  <p class="lead" style="margin-top:16px">Mock servers, scheduled monitors and the API catalog run on the same server as your requests.</p>
  <div class="grid3">
@@ -119,7 +139,7 @@
  </div>
 </div></section>
 
-<section class="band"><div class="w sec-h">
+<section class="band alt"><div class="w sec-h">
  <div><h2>Built for teams</h2><p class="lead">Workspaces and roles, sign-in through your own provider, SCIM provisioning and an audit log. Admins are named in a file on the server, never promoted from the browser.</p></div>
  <div><div class="chips"><span class="chip">Okta</span><span class="chip">Microsoft</span><span class="chip">Google</span><span class="chip">GitHub</span><span class="chip">GitLab</span><span class="chip">Auth0</span><span class="chip">Keycloak</span><span class="chip">Any OIDC</span><span class="chip">SAML</span><span class="chip">Email link</span></div>
  <table style="margin-top:24px"><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>
@@ -128,9 +148,9 @@
  <tr><td class="mono">09:58</td><td>Sam Lee</td><td>Created mock server Users API</td></tr></tbody></table><p class="cap">Sample audit log</p></div>
 </div></section>
 
-<section class="band alt"><div class="w">
+<section class="band"><div class="w">
  <h2>Self-host it in one command</h2>
- <p class="lead" style="margin-top:16px">Four containers on your own machine. Requests, secrets and responses never leave your network.</p>
+ <p class="lead" style="margin-top:16px">Four containers on your own machine. Your workspaces, secrets and History are stored on your network.</p>
  <div class="dia" data-dia></div>
  <div class="facts">
   <div><b>Backed up first</b>Before every upgrade that migrates the database, to a file, S3 or SFTP.</div>
@@ -141,17 +161,19 @@
  <div class="row" style="margin-top:32px"><a class="btn" href="%BASE%self-host/">Read the self-host guide</a></div>
 </div></section>
 
-<section class="band"><div class="w sec-h">
+<section class="band alt"><div class="w sec-h">
  <div><h2>Your desk or your browser</h2><p class="lead">A native desktop app for macOS, Windows and Linux, built in Rust. The web app works too, even without an account: your data stays in the browser.</p></div>
  <div class="vid" style="margin-top:0"><img class="shot-desk" src="%BASE%img/desktop-dark.png" alt="Requara desktop app with the List users request open"></div>
 </div></section>
 
-<section class="band alt"><div class="w sec-h">
+<section class="band"><div class="w sec-h">
  <h2>Questions</h2>
  <div>
   <details open><summary>Is it free?</summary><p>Yes. Requara is open source. The desktop app, the web app and the server cost nothing; you pay only for where you run it.</p></details>
   <details><summary>Can I move from Postman?</summary><p>Export your collections from Postman and import them. Scripts that use <code>pm.*</code> run unchanged. Environments can't be imported yet: create them in Requara.</p></details>
   <details><summary>Does it work offline?</summary><p>The desktop app works on its own as a local client. Signing in to a server adds sharing.</p></details>
+  <details><summary>Do I have to use AI?</summary><p>No. Ask Requara answers only after you, or your organization's admin, set up a provider. With a model on your own network, such as Ollama, your questions never leave it. Everything else works without it.</p></details>
+  <details><summary>Can the AI see my secrets or change things by itself?</summary><p>No. Secret values are masked before anything goes to the provider, and every change waits for you to click Apply.</p></details>
   <details><summary>What do I have to run?</summary><p>Docker and about 1 GB of memory: the Requara server, Postgres, OpenBao and SeaweedFS, all from one Compose file.</p></details>
   <details><summary>How do I upgrade safely?</summary><p>Bump the version and restart. Requara backs up the database before it migrates, and stops if the backup fails.</p></details>
  </div>

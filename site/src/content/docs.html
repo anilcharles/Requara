@@ -11,7 +11,7 @@
           <h5>Testing and automation</h5>
           <a href="#d-runner">Collection Runner</a><a href="#d-monitors">Monitors</a><a href="#d-cli">Command line (requara-cli)</a><a href="#d-agent">Local agent (requara-agent)</a>
           <h5>AI assistants</h5>
-          <a href="#d-mcp">Claude Code (MCP)</a>
+          <a href="#d-ask">Ask Requara</a><a href="#d-mcp">Claude Code (MCP)</a>
           <h5>Desktop app</h5>
           <a href="#d-desktop">Install and connect</a>
           <h5>Self-hosting</h5>
@@ -28,6 +28,7 @@
         </tbody></table>
         <p>You can also use the web app without signing in. <b>My workspace</b> keeps your APIs, requests, environments, history and mock servers in your own browser and runs the same engine as the server, as WebAssembly (about 1.3 MB, downloaded once and cached; the OpenAPI lint and change list are another 15 MB on first use).</p>
         <p>The desktop app works without signing in too: collections, folders, requests and environments with their <code>{{variables}}</code> are kept on your computer, and requests are sent from it. History lists what you sent, with the responses; marked Secret variables, auth credentials and Set-Cookie values are redacted before an entry is stored; secrets typed into headers, the query or the body, and short values, are not. Mock servers run on your computer, on <code>127.0.0.1</code>: they answer with the latest response in History for the same method and path, and are stopped again each time the app starts. Postman collections and cURL commands can be imported, and a collection exported as Postman v2.1, without signing in; the files .zip (Export as files) needs a team server. Local collections have one level of folders, so a Postman folder nested deeper is flattened into one folder named like "A / B", and the import summary says which folders were flattened.</p>
+        <p><b>Ask Requara</b> is a chat inside both apps. It explains why a request fails and drafts changes, which are made only when you click Apply. It is optional: you, or your organization's admin, choose the AI provider or a model on your own network. See <a href="#d-ask">Ask Requara</a>.</p>
 
         <h2 id="d-install">Install</h2>
         <h3>Desktop app</h3>
@@ -44,7 +45,7 @@
         <p>Open your organization's Requara address in a browser. Nothing to install. To run your own server, see <a href="#d-compose">Docker Compose</a>.</p>
 
         <h2 id="d-first">First request</h2>
-        <ol><li>In Collections, create a collection named <code>Fieldline Shipments</code>, and pick the Staging environment in the top bar.</li><li>Add a request <code>List shipments</code> with the method <code>GET</code> and the URL <code>{{base_url}}/v2/shipments</code>.</li><li>Press Send (<code>⌘ Enter</code> on macOS, <code>Ctrl Enter</code> elsewhere). A list of shipments comes back with <code>200 OK</code>.</li><li>Add a request <code>Create shipment</code> with the method <code>POST</code> and the URL <code>{{base_url}}/v2/shipments</code>, edit one value in its JSON body, and press Send. The new shipment comes back with <code>201 Created</code> and its id.</li><li>Read the response: status, time and size, then Body, Headers, Cookies and Timeline.</li></ol>
+        <ol><li>In Collections, create a collection named <code>Fieldline Shipments</code>, and pick the Staging environment in the top bar.</li><li>Add a request <code>List shipments</code> with the method <code>GET</code> and the URL <code>{{base_url}}/v2/shipments</code>.</li><li>Press Send (<code>⌘ Enter</code> on macOS, <code>Ctrl Enter</code> elsewhere). A list of shipments comes back with <code>200 OK</code>.</li><li>Add a request <code>Create shipment</code> with the method <code>POST</code> and the URL <code>{{base_url}}/v2/shipments</code>, edit one value in its JSON body, and press Send. The new shipment comes back with <code>201 Created</code> and its id.</li><li>Read the response: status, time and size, then Body, Headers, Cookies and Timeline.</li><li>If a send fails, <b>Ask why</b> on the response puts the question to <a href="#d-ask">Ask Requara</a>, once it is set up.</li></ol>
         <div class="code"><div class="code-h"><span>request</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">GET</span> {{base_url}}/v2/shipments</span><span class="l">Accept: application/json</span></pre></div>
 
         <h2 id="d-env">Environments and variables</h2>
@@ -158,6 +159,40 @@
         <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class='k'>cargo install</span> --locked --git https://github.com/anilcharles/Requara requara-agent</span><span class="l"><span class='k'>requara-agent</span></span><span class="l">Requara agent listening on http://127.0.0.1:47321</span><span class="l"></span><span class="l">Pairing token (paste it in Requara → Preferences → Local agent):</span><span class="l"></span><span class="l">  <span class='c'>…</span></span></pre></div>
         <p>Paste the token once in Preferences › Local agent. A page without the token can't use the agent, so other websites you visit can't reach your machine through it. <code>requara-agent -new-token</code> makes a new token and unpairs every browser.</p>
 
+        <h2 id="d-ask">Ask Requara</h2>
+        <p>Ask Requara is a chat about the open workspace, in the web app and the desktop app. It reads your requests, environments and History to answer, and it can prepare changes for you. Open it with <b>Ask</b> in the top bar, or <code>⌘J</code> on macOS and <code>Ctrl J</code> elsewhere.</p>
+        <h3>Ask about a request</h3>
+        <ul><li>The open request and its last response go with your question. You can take them out.</li><li>When a send fails, returns 400 or higher, or a test fails, <b>Ask why</b> on the response opens the chat with the question filled in.</li><li>Under each answer, the chat lists what it read.</li><li>Pick the model under the text box, and the effort where the model has one. More effort is slower and costs more.</li><li>Each workspace has its own chat, kept while the app is open. <b>New chat</b> starts over.</li></ul>
+        <h3>Changes need your click</h3>
+        <p>The chat never changes, sends or runs anything by itself. It shows a card with the old and the new values, and nothing happens until you click <b>Apply</b>. If something changed after the card was made, it isn't applied, and you can ask again.</p>
+        <table><thead><tr><th>Area</th><th>What it can propose</th></tr></thead><tbody>
+          <tr><td>Collections and folders</td><td>Create, rename and delete them.</td></tr>
+          <tr><td>Requests</td><td>Create, change and delete them: URL, params, headers, body, auth, scripts.</td></tr>
+          <tr><td>Send and run</td><td>Send a saved request, or run a collection.</td></tr>
+          <tr><td>Environments</td><td>Create, change and delete them, and set plain variables. It can't set a secret.</td></tr>
+        </tbody></table>
+        <h3>Set it up on your computer</h3>
+        <p>For the workspace on this computer in the desktop app, you choose who answers. The first time you open the chat, <b>Set up Ask Requara</b> appears; later it is under Preferences › Ask Requara.</p>
+        <ol><li>Pick a provider. You can set up more than one.</li><li>Enter its key or address, and check it.</li><li>Tick the models you want to choose from in the chat.</li></ol>
+        <table><thead><tr><th>Provider</th><th>Needs</th></tr></thead><tbody>
+          <tr><td>Anthropic</td><td>An API key.</td></tr>
+          <tr><td>OpenRouter</td><td>An API key.</td></tr>
+          <tr><td>Local model</td><td>A running model server, such as Ollama on port 11434. Your questions stay on your computer.</td></tr>
+          <tr><td>Other address</td><td>Any service that speaks the OpenAI chat API, with a key if it asks for one.</td></tr>
+        </tbody></table>
+        <p>Keys are kept in your computer's keychain. You pay the provider for what you ask.</p>
+        <h3>Set it up for an organization</h3>
+        <p>In team workspaces, on the web and in the desktop app, your server answers. The chat is off until an instance admin turns it on, in the admin console under Settings › Ask Requara:</p>
+        <ol><li>Add a provider: Anthropic, OpenRouter, a local model such as <code>http://ollama:11434/v1</code>, or another OpenAI-compatible address.</li><li>Tick the models people may use, and pick the default one.</li><li>Turn on <b>Let people ask about their workspace</b>.</li></ol>
+        <p>Everyone uses the organization's provider and key. The key is kept in OpenBao and never shown again. Two things to check on your server:</p>
+        <ul><li>With <b>your own OpenBao</b>, its policy must let the server keep the key. Add the lines below. The Compose bundle and the Helm chart do this themselves.</li><li>A <b>reverse proxy</b> must not buffer <code>/api/ask</code>, or answers appear all at once.</li></ul>
+        <div class="code"><div class="code-h"><span>OpenBao policy</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">path</span> <span class="s">"secret/data/requara/prod/ask/*"</span> {</span><span class="l">  capabilities = ["create", "read", "update", "delete"]</span><span class="l">}</span><span class="l"><span class="k">path</span> <span class="s">"secret/metadata/requara/prod/ask/*"</span> {</span><span class="l">  capabilities = ["create", "read", "update", "delete"]</span><span class="l">}</span></pre></div>
+        <h3>What the provider sees</h3>
+        <ul><li>Your question, and what the chat reads to answer it: requests, plain variables, responses and History.</li><li>Not your secrets. Secret variables, and values that look like credentials, are replaced by <code>••••••••</code> before anything is sent.</li><li>With a model on your own network, none of this leaves it.</li><li>In a team workspace, the chat can read and change only what your role allows, and the audit log records each applied change as yours, marked <code>chat</code>.</li></ul>
+        <h3>Not covered</h3>
+        <ul><li><b>My workspace</b> (the web app without signing in): a web page can't keep a provider's key safely. Use the desktop app, or sign in to a server.</li></ul>
+        <p>To work on your workspace from a terminal or an editor instead, see <a href="#d-mcp">Claude Code (MCP)</a>.</p>
+
         <h2 id="d-mcp">Use Requara from Claude Code (MCP)</h2>
         <p><code>requara-cli mcp</code> is a Model Context Protocol server. Add it to Claude Code, or another MCP client, and Claude can read and change your collections, folders, requests and environments, send saved requests, run collections and read History in your team workspace, as you, with an API key you create for it. Sending and running need a key with <code>runs:write</code> (see Scopes).</p>
         <h3>Set it up</h3>
@@ -195,6 +230,7 @@
         <p>From the web app, <b>Open in desktop app</b> in the account menu opens the app on that server's sign-in options.</p>
         <p>Once connected, the desktop app and the web app share the same team workspaces.</p>
         <p>Once connected, a collection on your computer can be moved to your organization from its menu. Its secret values go with it, and the copy on your computer is removed only after the organization has it.</p>
+        <p><a href="#d-ask">Ask Requara</a> works both ways: with your own provider for the workspace on this computer, and with your organization's in its workspaces.</p>
 
         <h2 id="d-compose">Self-host with Docker Compose</h2>
         <p>The self-host bundle runs everything on one machine: the web UI and API, Postgres, OpenBao for secrets and SeaweedFS for S3 storage. Each server release attaches it as <code>requara-selfhost-X.Y.Z.tar.gz</code>, with the version pinned.</p>
@@ -225,14 +261,14 @@
 
         <h2 id="d-admins">Admins, SCIM and audit</h2>
         <p>Instance admins run the console at <code>&lt;REQUARA_URL&gt;/admin</code>: users, invites, workspaces, the audit log, SCIM, admin tokens and settings. Admins are named on the server, never in the browser: in <code>admins.txt</code> (a Docker secret), <code>REQUARA_ADMIN_EMAILS</code>, a Kubernetes Secret, or OpenBao.</p>
-        <ul><li><b>SCIM 2.0</b> at <code>&lt;REQUARA_URL&gt;/scim/v2</code>, with an admin token, creates and deactivates accounts.</li><li><b>Audit log</b>: sign-ins, membership, keys, settings and publishing events, and changes to collections, requests, environments, mock servers, monitors and APIs, kept for <code>REQUARA_AUDIT_RETENTION_DAYS</code> (default 365); export as CSV.</li><li><b>Admin API</b> under <code>/api/admin</code>, with <code>Authorization: Bearer sa_…</code>.</li></ul>
+        <ul><li><b>SCIM 2.0</b> at <code>&lt;REQUARA_URL&gt;/scim/v2</code>, with an admin token, creates and deactivates accounts.</li><li><b>Audit log</b>: sign-ins, membership, keys, settings and publishing events, and changes to collections, requests, environments, mock servers, monitors and APIs, kept for <code>REQUARA_AUDIT_RETENTION_DAYS</code> (default 365); export as CSV.</li><li><b>Ask Requara</b>, under Settings: add an AI provider, choose the models people may use, and turn the chat on. It is off by default. See <a href="#d-ask">Ask Requara</a>.</li><li><b>Admin API</b> under <code>/api/admin</code>, with <code>Authorization: Bearer sa_…</code>.</li></ul>
 
         <h2 id="d-prod">Production, upgrades, backups</h2>
         <ul><li>Put <code>REQUARA_URL</code> behind HTTPS (Caddy, Traefik or your load balancer) and pin <code>REQUARA_VERSION</code> to a release.</li><li>Back up the volumes <code>pgdata</code>, <code>s3data</code>, <code>openbao-data</code> <b>and</b> <code>openbao-keys</code>.</li><li><code>REQUARA_ALLOW_PRIVATE_NETWORK=true</code> lets the request runner call internal addresses. Turn it on only when your APIs are internal.</li></ul>
         <div class="callout"><b>Keep openbao-keys safe.</b> Losing it makes the encrypted environment secrets unreadable.</div>
         <div class="code"><div class="code-h"><span>upgrade</span><button class="copy">Copy</button></div><pre><span class="l"><span class="c"># set REQUARA_VERSION in .env to the new release</span></span><span class="l"><span class="k">docker compose</span> pull &amp;&amp; <span class="k">docker compose</span> up -d</span></pre></div>
         <p>Database migrations run when the API starts.</p>
-        <p>From 1.0.0 the server is written in Rust. Your settings and data stay as they are. Read <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#upgrading-to-100-the-server-is-now-the-rust-one">what is different, and how to go back to the Go server</a>, before you upgrade.</p>
+        <p>From 1.0.0 the server is written in Rust. Your settings and data stay as they are. If you upgrade from an older version, read <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#upgrading-to-100-the-server-is-now-the-rust-one">what is different</a> first. 1.0.0 is the only release that also comes as the earlier Go server, to go back to.</p>
         <div class="callout"><b>Upgrading from a bundle with the project name <code>requara</code>?</b> The bundle now uses its own Compose project, <code>requara-selfhost</code>, so a plain upgrade starts an empty install. Follow the <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#upgrading-from-a-bundle-with-the-project-name-requara">upgrade steps in server/deploy/README.md</a> to keep your data.</div>
       </article>
       <div class="dside">
