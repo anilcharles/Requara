@@ -22,7 +22,7 @@
 # scripts need the server's own address as its frontend URL, so they pass
 # against "ui built" but not against "ui <address>".
 #
-# The dev server (go run ./cmd/requara on :8080) can't serve the scripts: they
+# The dev server (server.sh, on :8080) can't serve the scripts: they
 # sign in through the providers "company", "corp" and "email", and need the
 # server's own address as its frontend URL. So this starts a second server on
 # :18080 with the settings CI uses, read from
@@ -114,13 +114,7 @@ case $mode in
   *) usage ;;
 esac
 
-case ${REQUARA_E2E_RUST:-} in
-  "" | 1) extra_ports=() ;;
-  both) extra_ports=("$((PORT + 10))") ;;
-  proxy) extra_ports=("$((PORT + 10))" "$((PORT + 11))") ;;
-  *) echo "REQUARA_E2E_RUST is 1, both or proxy, not \"$REQUARA_E2E_RUST\"" >&2; exit 2 ;;
-esac
-for port in "$PORT" "$KC_PORT" "$BAO_PORT" ${extra_ports[@]+"${extra_ports[@]}"}; do
+for port in "$PORT" "$KC_PORT" "$BAO_PORT"; do
   if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
     echo "port $port is in use: is another e2e-server.sh running? (REQUARA_E2E_SERVER_PORT, REQUARA_E2E_KEYCLOAK_PORT and REQUARA_E2E_BAO_PORT pick other ports)" >&2
     exit 1
@@ -132,13 +126,13 @@ if ! psql -c 'select 1' >/dev/null 2>&1 || ! curl -sf "http://localhost:$MAILPIT
   exit 1
 fi
 
-server_pid= rust_pid= proxy_pid= bao_pid= last_line=
+server_pid= bao_pid= last_line=
 # The logs outlive a failed run: without them a server that stopped on its own
 # can't be diagnosed.
 keep_logs() {
   mkdir -p "$KEPT"
   docker logs "$KC_NAME" > "$KEPT/keycloak.log" 2>&1 || rm -f "$KEPT/keycloak.log"
-  for f in server.log rust.log proxy.log bao.log script.out; do
+  for f in server.log bao.log script.out; do
     [ -f "$STATE/$f" ] && cp "$STATE/$f" "$KEPT/$f"
   done
   [ -n "$(ls -A "$KEPT")" ] || { rmdir "$KEPT"; return 1; }
@@ -149,8 +143,6 @@ cleanup() {
   echo "stopping the end-to-end server and removing what it used"
   # wait gives the process's own exit code; without "|| true" anything but 0 would end the clean-up here.
   [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null && { wait "$server_pid" 2>/dev/null || true; }
-  [ -n "$rust_pid" ] && kill "$rust_pid" 2>/dev/null
-  [ -n "$proxy_pid" ] && kill "$proxy_pid" 2>/dev/null && { wait "$proxy_pid" 2>/dev/null || true; }
   [ -n "$bao_pid" ] && kill "$bao_pid" 2>/dev/null
   # 130 is Ctrl-C, the normal way to stop.
   if [ "$status" != 0 ] && [ "$status" != 130 ] && keep_logs; then kept=1; fi
@@ -247,23 +239,12 @@ export REQUARA_ENV=dev REQUARA_ADDR=127.0.0.1:$PORT REQUARA_FRONTEND_URL=$FRONTE
 # built UI instead, which has those pages too.
 export REQUARA_STATIC_DIR=$STATIC
 
-(cd server/api && go build -o "$STATE/requara" ./cmd/requara)
-cargo build --manifest-path server/api/rust/Cargo.toml -p requara-cli
+cargo build --manifest-path server/api/rust/Cargo.toml --workspace --bin requara-server --bin requara-cli
+cp server/api/rust/target/debug/requara-server "$STATE/requara"
 cp server/api/rust/target/debug/requara-cli "$STATE/requara-cli"
-# REQUARA_E2E_RUST=1 starts the Rust server (server/api/rust) in place of the Go one, with the
-# Go sidecar it needs for SAML and OpenAPI lint. Every script passes against it, as against Go.
-# REQUARA_E2E_RUST=both keeps Go on the port and starts Rust next to it on the port + 10, with
-# the same settings and database (the same public address), for dev/scripts/route_diff.py.
-# REQUARA_E2E_RUST=proxy puts the strangler proxy on the port, with Rust behind it on the
-# port + 10 and Go on the port + 11. The proxy's address is the public one, so sign-in comes
-# back to it and the scripts reach Rust for every route in parity/claims.json, Go for the rest.
-rust_bin=
-if [ -n "${REQUARA_E2E_RUST:-}" ]; then
-  (cd server/api && go build -o "$STATE/spec-tools" ./cmd/spec-tools)
-  cargo build --manifest-path server/api/rust/Cargo.toml --bin requara-server
-  rust_bin=$PWD/server/api/rust/target/debug/requara-server
-  export REQUARA_SPEC_TOOLS=$STATE/spec-tools
-fi
+# The Go helper the server runs for SAML and OpenAPI lint.
+(cd server/spec-tools && go build -o "$STATE/spec-tools" .)
+export REQUARA_SPEC_TOOLS=$STATE/spec-tools
 
 # The server reads Keycloak's metadata when it starts, so Keycloak first.
 # Keycloak imports the realm before it answers, so once its own realm "master"
@@ -287,37 +268,15 @@ if ! kc_has acme; then
   die "Keycloak is not answering at $KC after 5 minutes (its log is above)"
 fi
 
-go_bin=$STATE/requara
-go_url=$URL
-case ${REQUARA_E2E_RUST:-} in
-  1) go_bin=$rust_bin ;;
-  proxy) go_url=http://127.0.0.1:$((PORT + 11)) ;;
-esac
-(cd server/api && REQUARA_ADDR=127.0.0.1:${go_url##*:} exec "$go_bin") > "$STATE/server.log" 2>&1 &
+(cd server/api && exec "$STATE/requara") > "$STATE/server.log" 2>&1 &
 server_pid=$!
 printf "waiting for the server"
 for _ in $(seq 1 60); do
-  curl -sf "$go_url/healthz" >/dev/null && break
+  curl -sf "$URL/healthz" >/dev/null && break
   kill -0 "$server_pid" 2>/dev/null || break
   printf .; sleep 1
 done; echo
-curl -sf "$go_url/healthz" >/dev/null || { tail -n 40 "$STATE/server.log" >&2; die "the server didn't start (its log is above)"; }
-if [ "${REQUARA_E2E_RUST:-}" = both ] || [ "${REQUARA_E2E_RUST:-}" = proxy ]; then
-  (cd server/api && REQUARA_ADDR=127.0.0.1:$((PORT + 10)) exec "$rust_bin") > "$STATE/rust.log" 2>&1 &
-  rust_pid=$!
-  for _ in $(seq 1 60); do curl -sf "http://127.0.0.1:$((PORT + 10))/healthz" >/dev/null && break; sleep 1; done
-  curl -sf "http://127.0.0.1:$((PORT + 10))/healthz" >/dev/null || { tail -n 40 "$STATE/rust.log" >&2; die "the Rust server didn't start (its log is above)"; }
-  echo "Rust server        http://127.0.0.1:$((PORT + 10))  (same settings and database as the Go server)"
-fi
-if [ "${REQUARA_E2E_RUST:-}" = proxy ]; then
-  python3 -u dev/scripts/strangler_proxy.py --listen "127.0.0.1:$PORT" --go "$go_url" \
-    --rust "http://127.0.0.1:$((PORT + 10))" > "$STATE/proxy.log" 2>&1 &
-  proxy_pid=$!
-  for _ in $(seq 1 30); do curl -sf "$URL/healthz" >/dev/null && break; sleep 1; done
-  curl -sf "$URL/healthz" >/dev/null || { tail -n 40 "$STATE/proxy.log" >&2; die "the strangler proxy didn't start (its log is above)"; }
-  echo "Strangler proxy    $URL  (Rust for the routes in parity/claims.json, Go for the rest)"
-fi
-
+curl -sf "$URL/healthz" >/dev/null || { tail -n 40 "$STATE/server.log" >&2; die "the server didn't start (its log is above)"; }
 export REQUARA_E2E_KEYCLOAK=$KC REQUARA_E2E_MAILPIT=http://localhost:$MAILPIT_PORT
 if [ "$mode" = run ]; then
   for round in $(seq 1 "$rounds"); do

@@ -1,6 +1,5 @@
 //! The Rust request plumbing must answer as the Go functions do (#797, #823, #824).
-//! Fixtures are written from the real Go code by
-//! server/api/internal/api/export_fixtures_test.go (`-update-http`).
+//! The Go server (removed in #790) wrote the fixtures; the test names below are its own.
 //!
 //! Go test mapping:
 //! - key_allows.json: TestKeyAllows (permissions_test.go), widened to every scope, method and path pair

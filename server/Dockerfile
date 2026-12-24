@@ -4,17 +4,10 @@
 #   docker build -t requara:dev --build-context branding=../branding .
 #
 # One image, one server: it serves the API, sign-in, mock servers and the web
-# UI from the same origin. The default target (requara, the last stage) is the
-# Rust server (api/rust) on a slim Debian base. It runs two other programs:
-# pg_dump, which backs the database up before a migration
-# (REQUARA_BACKUP_METHOD=file), and spec-tools, a small Go helper that lints and
-# compares OpenAPI documents and handles SAML.
-#
-# The Go server builds from the same file as a second target. It is the
-# fallback for one release (#788), published as <version>-go, and goes away
-# after it (#790):
-#   docker build --target requara-go -t requara-go:dev --build-context branding=../branding .
-# It has the same base, user, paths, env and entrypoint; only /requara differs.
+# UI from the same origin. The server is Rust (api/rust) on a slim Debian base.
+# It runs two other programs: pg_dump, which backs the database up before a
+# migration (REQUARA_BACKUP_METHOD=file), and spec-tools, a small Go helper that
+# lints and compares OpenAPI documents and handles SAML.
 #
 # Downloaded packages and compiled packages go into BuildKit cache mounts.
 # A builder that keeps its state (CI's, or your own machine's) then fetches
@@ -35,38 +28,28 @@ COPY web/ .
 COPY --from=branding provider-logos /branding/provider-logos
 RUN npm run build
 
-# 2. Build the Go programs, cross-compiling for the target platform: the
-#    fallback server and spec-tools.
-FROM --platform=$BUILDPLATFORM golang:1.26 AS api
+# 2. The helper the server runs as a child process, for the target platform:
+#    OpenAPI lint and diff (vacuum, oasdiff) and SAML.
+FROM --platform=$BUILDPLATFORM golang:1.26 AS spec-tools
 ARG TARGETOS TARGETARCH
 WORKDIR /src
-COPY api/go.mod api/go.sum ./
+COPY spec-tools/go.mod spec-tools/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY api/ .
-ARG VERSION=dev
+COPY spec-tools/ .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
-      -ldflags "-s -w -X github.com/anilcharles/requara/server/api/internal/api.Version=${VERSION}" \
-      -o /out/requara ./cmd/requara
-# The OpenAPI lint and diff (vacuum, oasdiff) and SAML helper the Rust server
-# runs as a child process; the Go server has the same code built in.
-RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath \
-      -ldflags "-s -w" -o /out/spec-tools ./cmd/spec-tools
+      -ldflags "-s -w" -o /out/spec-tools .
 
 # 3. The personal workspace's engine, which the web app runs in the browser as
 #    WebAssembly: the server's own code (api/rust/browser), and the OpenAPI lint
-#    and diff in Go (cmd/spec-wasm), which download only when they are used.
+#    and diff in Go (spec-tools/wasm), which download only when they are used.
 FROM --platform=$BUILDPLATFORM rust:1.100-slim-bookworm AS engine
 RUN rustup target add wasm32-unknown-unknown
 WORKDIR /src
-# As in step 3b: rust/engine embeds qjs.wasm.
-COPY api/internal/sandbox/qjs.wasm ./internal/sandbox/qjs.wasm
-COPY api/rust ./rust
-WORKDIR /src/rust
+COPY api/rust .
 ARG CARGO_BUILD_JOBS
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/rust/target,id=engine-target,sharing=locked \
+    --mount=type=cache,target=/src/target,id=engine-target,sharing=locked \
     set -eux; \
     cargo build --locked --profile browser -p requara-browser --target wasm32-unknown-unknown; \
     mkdir -p /out/core; \
@@ -75,20 +58,19 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 FROM --platform=$BUILDPLATFORM golang:1.26 AS checks
 WORKDIR /src
-COPY api/go.mod api/go.sum ./
+COPY spec-tools/go.mod spec-tools/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY api/ .
+COPY spec-tools/ .
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
     mkdir -p /out/core \
- && GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o /out/core/requara-checks.wasm ./cmd/spec-wasm \
+ && GOOS=js GOARCH=wasm go build -trimpath -ldflags "-s -w" -o /out/core/requara-checks.wasm ./wasm \
  && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" /out/core/ \
  && gzip -9 -k /out/core/requara-checks.wasm
 
 # 3b. The Rust server (server/api/rust), cross-compiled for the target
-#     platform like the Go one: the build runs on the runner's architecture and
+#     platform like spec-tools: the build runs on the runner's architecture and
 #     links with Debian's cross gcc when the target differs. bookworm, the same
 #     Debian as the image, so the binary needs no newer glibc than it has.
-#     build.rs embeds ../internal/db/migrations, so they keep that layout.
 FROM --platform=$BUILDPLATFORM rust:1.100-slim-bookworm AS api-rs
 ARG TARGETARCH
 RUN set -eux; \
@@ -109,17 +91,13 @@ RUN set -eux; \
       : > /rust-env; \
     fi
 WORKDIR /src
-COPY api/internal/db/migrations ./internal/db/migrations
-# qjs.wasm is embedded by include_bytes! at ../../../internal/sandbox/qjs.wasm (from rust/engine/src/sandbox).
-COPY api/internal/sandbox/qjs.wasm ./internal/sandbox/qjs.wasm
-COPY api/rust ./rust
-WORKDIR /src/rust
-# The version GET /api/version reports, as in the Go build above.
+COPY api/rust .
+# The version GET /api/version reports.
 ARG VERSION=dev
 # Optional: fewer compile jobs on a small or busy builder (--build-arg CARGO_BUILD_JOBS=2).
 ARG CARGO_BUILD_JOBS
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/rust/target,sharing=locked \
+    --mount=type=cache,target=/src/target,sharing=locked \
     set -eux; . /rust-env; triple=$(cat /rust-target); \
     REQUARA_VERSION="$VERSION" CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release --locked --target "$triple"; \
     mkdir -p /out; cp "target/$triple/release/requara-server" /out/requara
@@ -127,7 +105,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # 4. The image: the server binary, the built UI, and pg_dump from the PostgreSQL
 #    apt repository, the same major version as the bundled postgres:17
 #    (pg_dump refuses a newer server). Debian, not Alpine (see step 1).
-FROM debian:bookworm-slim AS runtime
+FROM debian:bookworm-slim
 ARG PG_MAJOR=17
 RUN set -eux; \
     apt-get update; \
@@ -158,14 +136,8 @@ EXPOSE 8080
 USER 65532:65532
 ENTRYPOINT ["/requara"]
 
-# 5. The Go server image, the fallback for one release: docker build --target requara-go.
-FROM runtime AS requara-go
-COPY --from=api /out/requara /requara
-
-# 6. The Rust server image: the default target, so it stays the last stage.
-FROM runtime AS requara
 COPY --from=api-rs /out/requara /requara
-COPY --from=api /out/spec-tools /usr/local/bin/spec-tools
-# NO_COLOR: plain text in the container's log, as the Go server writes it.
+COPY --from=spec-tools /out/spec-tools /usr/local/bin/spec-tools
+# NO_COLOR: plain text in the container's log.
 ENV REQUARA_SPEC_TOOLS=/usr/local/bin/spec-tools \
     NO_COLOR=1

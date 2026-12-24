@@ -2,7 +2,7 @@
 // The personal workspace: the same /api the Requara server offers, answered
 // in the browser. Data lives in IndexedDB (db.ts); the API-platform logic
 // (OpenAPI, lint, diff, docs, mocks, sending with scripts) is the server's
-// own Go code running as WebAssembly (core.ts). Pages don't know which one
+// own code running as WebAssembly (core.ts). Pages don't know which one
 // they talk to.
 import { core, CoreError, MOCK_BASE } from "./core";
 import { commit, db, isKept, newId, ready, SaveError, seed } from "./db";
@@ -797,7 +797,7 @@ const routes: Route[] = [
     },
   ],
 
-  // --- OAuth 2.0 authorization code (see server/api/internal/api/oauth2.go) ---
+  // --- OAuth 2.0 authorization code (see server/api/rust/src/routes/oauth2.rs) ---
   [
     "POST",
     /^\/api\/oauth2\/(authorize|token)$/,
@@ -975,7 +975,7 @@ const routes: Route[] = [
     },
   ],
   // Changes single variables, as the server's PATCH does (its comment in
-  // server/api/internal/api/environments.go has the rules): remove, then
+  // server/api/rust/src/routes/environments.rs has the rules): remove, then
   // rename, then set/secrets/script, then enabled.
   [
     "PATCH",

@@ -1358,7 +1358,7 @@ impl Client {
     }
 
     /// OAuth 2.0 authorization code: where the browser signs in. The server
-    /// fills in the auth's {{variables}} (server/api/internal/api/oauth2.go).
+    /// fills in the auth's {{variables}} (server/api/rust/src/routes/oauth2.rs).
     pub fn oauth2_authorize(
         &self,
         auth: &crate::local::Auth,

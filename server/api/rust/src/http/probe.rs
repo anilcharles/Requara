@@ -7,7 +7,7 @@
 //! environment or collection is created, renamed or looked up.
 //!
 //! They are not part of the server: they exist only with the `probe` cargo feature (off by
-//! default), and only `examples/probe_server.rs` and the tests mount them.
+//! default), and only `tests/probe_auth.rs` mounts them.
 
 use std::net::SocketAddr;
 

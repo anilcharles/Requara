@@ -1,4 +1,4 @@
-//! Lint and change detection, run by the Go sidecar cmd/spec-tools (#819), which uses
+//! Lint and change detection, run by the Go sidecar server/spec-tools (#819), which uses
 //! vacuum and oasdiff. The sidecar is found by REQUARA_SPEC_TOOLS, or "spec-tools" on
 //! PATH. Its stdout is JSON; a non-zero exit is an error with the message on stderr.
 //! Each run is bounded by TIMEOUT, and the child is killed if it passes that.

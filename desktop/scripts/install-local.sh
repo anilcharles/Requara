@@ -26,8 +26,8 @@ app_dir="$(cd "$app_dir" && pwd -P)"
 app="$app_dir/Requara.app"
 
 # A running copy must quit first: copying over its binary breaks its code pages.
-# Only the copy installed here: the dev server (`go run ./cmd/requara`) is
-# also a process called "requara" and must keep running.
+# Only the copy installed here: a server of the image is also a process called
+# "requara" and must keep running.
 # A process is a running copy when its program is the very file installed
 # here (`-ef`: the same file, however its path is written). Nothing is matched
 # as text or as a pattern, so no other process can be taken for it.

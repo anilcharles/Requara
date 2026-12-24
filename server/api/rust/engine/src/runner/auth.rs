@@ -1,5 +1,5 @@
 //! Request signing and token fetching for the runner: a port of
-//! server/api/internal/runner/auth.go (OAuth 2.0, JWT, AWS Signature Version 4
+//! the Go runner (removed in #790; OAuth 2.0, JWT, AWS Signature Version 4
 //! and HTTP Digest). The functions take plain values, and the clock is passed
 //! in (unix seconds, or a DateTime for SigV4), so the same inputs give the same
 //! answer. rust/fixtures/runner holds Go's answers; auth_tests.rs checks them

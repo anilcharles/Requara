@@ -70,7 +70,6 @@ spec:
     metadata:
       labels: {{- include "requara.selector" . | nindent 8 }}
       annotations:
-        requara.dev/server: {{ include "requara.server" . }}
         # Restart when the settings change.
         checksum/config: {{ printf "%v%v%v%v%v" .Values.auth .Values.extraEnv .Values.url .Values.admins .Values.backup | sha256sum }}
     spec:

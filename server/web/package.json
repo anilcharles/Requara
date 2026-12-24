@@ -15,7 +15,7 @@
     "screenshots": "playwright test --project=screenshots",
     "core": "npm run core:engine && npm run core:checks",
     "core:engine": "cd ../api/rust && cargo build --locked --profile browser -p requara-browser --target wasm32-unknown-unknown && install -m 0644 target/wasm32-unknown-unknown/browser/requara_browser.wasm ../../web/public/core/requara-core.wasm",
-    "core:checks": "cd ../api && GOOS=js GOARCH=wasm go build -trimpath -ldflags '-s -w' -o ../web/public/core/requara-checks.wasm ./cmd/spec-wasm && install -m 0644 \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" ../web/public/core/"
+    "core:checks": "cd ../spec-tools && GOOS=js GOARCH=wasm go build -trimpath -ldflags '-s -w' -o ../web/public/core/requara-checks.wasm ./wasm && install -m 0644 \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" ../web/public/core/"
   },
   "dependencies": {
     "@fontsource-variable/jetbrains-mono": "^5.3.0",

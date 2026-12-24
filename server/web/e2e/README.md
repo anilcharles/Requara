@@ -41,7 +41,7 @@ Every test starts with an empty browser profile, so with the first-use data only
 
 ```sh
 ./dev/scripts/dev-up.sh
-(cd server/api && go run ./cmd/requara)
+./dev/scripts/server.sh
 npm run dev
 REQUARA_E2E_URL=http://localhost:5173 npm run e2e:stack
 ```

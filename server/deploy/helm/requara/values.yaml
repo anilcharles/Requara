@@ -6,11 +6,6 @@ image:
   repository: ghcr.io/anilcharles/requara
   tag: ""                 # default: the chart's appVersion
   pullPolicy: IfNotPresent
-  # The server program: rust (the default) or go, the server before 1.0.0, kept
-  # for one release to go back to (server/deploy/README.md, "Going back to the
-  # Go server"). go runs the image <appVersion>-go; leave tag empty with it. A
-  # tag, when set, is what runs, whatever server says.
-  server: rust
 
 # Sessions, sign-in state and jobs live in Postgres, so replicas share them.
 replicaCount: 1

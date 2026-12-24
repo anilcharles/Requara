@@ -1,9 +1,9 @@
 //! The SAML routes (src/routes/saml.rs) through the router, against a real Postgres and the Go
-//! sidecar (built from cmd/spec-tools; needs the Go toolchain). The provider is the sidecar's
+//! sidecar (built from server/spec-tools; needs the Go toolchain). The provider is the sidecar's
 //! test identity provider, set up by certificate and SSO URL. The refusals are those of Go's
 //! FinishSAML. A signed response is only valid at the fixture's own time (see
-//! cmd/spec-tools/saml_accept_test.go), so accepting one is checked live against Keycloak by
-//! dev/scripts/e2e_rust_saml.py, not here.
+//! server/spec-tools/saml_accept_test.go), so accepting one is checked live against Keycloak by
+//! dev/scripts/e2e_admin.py, not here.
 //!
 //! Needs REQUARA_TEST_DATABASE_URL (a role that may CREATE DATABASE); without it the tests print
 //! a skip and pass.
@@ -27,12 +27,12 @@ use tower::ServiceExt;
 
 const FRONTEND: &str = "https://requara.test";
 
-fn api_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+fn spec_tools_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec-tools")
 }
 
 fn saml_dir() -> PathBuf {
-    api_dir().join("cmd/spec-tools/testdata/saml")
+    spec_tools_dir().join("testdata/saml")
 }
 
 /// Builds the sidecar once and points the server at it.
@@ -43,11 +43,11 @@ fn sidecar() {
         let status = Command::new("go")
             .args(["build", "-o"])
             .arg(&bin)
-            .arg("./cmd/spec-tools")
-            .current_dir(api_dir())
+            .arg(".")
+            .current_dir(spec_tools_dir())
             .status()
             .expect("go build");
-        assert!(status.success(), "building cmd/spec-tools failed");
+        assert!(status.success(), "building spec-tools failed");
         // Set once, before any request runs.
         unsafe { std::env::set_var("REQUARA_SPEC_TOOLS", &bin) };
     });

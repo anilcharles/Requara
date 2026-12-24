@@ -3,7 +3,7 @@
 // WebAssembly (server/api/rust/browser, whose page.rs has the other side of this file). It asks
 // this worker for what only a browser can do: a fetch, a script run, a pause.
 //
-// Lint and change detection are a second, larger module in Go (server/api/cmd/spec-wasm). It is
+// Lint and change detection need a second, larger module in Go (server/spec-tools/wasm). It is
 // loaded when one of them is first asked for.
 const RELOAD = "Reload the page to try again.";
 const utf8 = new TextEncoder();
@@ -204,6 +204,16 @@ function startChecks() {
   return checks;
 }
 
+/** Runs a check: "lint" on a document, "diff" on {published, draft}. */
+const check = async (name, input) => JSON.parse(await (await start(startChecks())).run(name, JSON.stringify(input)));
+
+/** The operations that need the checks; the engine does the rest. */
+const withChecks = {
+  lint: ({ doc }) => check("lint", doc),
+  changes: async ({ published, draft, ...versions }) =>
+    (await start(engine())).call("changes", { ...versions, changes: published ? ((await check("diff", { published, draft })) ?? []) : null }),
+};
+
 // ----- the page -----
 
 const start = (loading) =>
@@ -216,9 +226,7 @@ engine().then(() => self.postMessage({ started: true }), () => {});
 
 self.onmessage = async ({ data: { id, op, input } }) => {
   try {
-    const ok = op === "lint" || op === "changes"
-      ? JSON.parse(await (await start(startChecks())).call(op, JSON.stringify(input)))
-      : await (await start(engine())).call(op, input);
+    const ok = await (withChecks[op]?.(input) ?? start(engine()).then((e) => e.call(op, input)));
     self.postMessage({ id, ok });
   } catch (err) {
     self.postMessage({ id, err: failure(err?.status ?? 500, err?.message ?? String(err)) });

@@ -19,9 +19,8 @@ use crate::spec::{self, Spec};
 pub const SLUG: &str = "fieldline-logistics";
 const LEGACY_SLUG: &str = "acme-payments";
 
-/// The Shipments API's document. Go embeds internal/seed/specs/shipments.yaml; this
-/// copy lives in the Rust crate so the release image's Rust stage has it. The Go
-/// export test fails when the two differ.
+/// The Shipments API's document. It lives in the Rust crate so the
+/// release image's Rust stage has it.
 const SHIPMENTS_YAML: &[u8] = include_bytes!("../fixtures/seed/shipments.yaml");
 
 /// Encrypts a secret for storage (OpenBao Transit in production).

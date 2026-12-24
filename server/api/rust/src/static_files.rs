@@ -2,8 +2,7 @@
 //! (internal/api/static.go, with net/http's FileServer and ServeFile): the same
 //! status, content types, cache and range headers, redirects, 304s and error
 //! bodies, the app shell for client routes, and the precompressed core module
-//! for clients that take gzip. dev/scripts/route_diff.py checks both servers
-//! against the same build.
+//! for clients that take gzip.
 //!
 //! Content types come from Go's builtin table (the shipped image has no system
 //! mime table), else from the first bytes as net/http sniffs them: the font,

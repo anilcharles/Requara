@@ -1,6 +1,6 @@
 //! AWS Signature Version 4 and HTTP Digest, computed the way the server's
 //! runner computes them (`signAWS` and `digestAuthorization` in
-//! server/api/internal/runner/auth.go), so a request sent from this computer
+//! server/api/rust/engine/src/runner/auth.rs), so a request sent from this computer
 //! is signed like one the server sends.
 
 use anyhow::{Result, bail};
@@ -296,7 +296,7 @@ mod tests {
     }
 
     /// The cases of TestAWSCanonicalQueryCoversEverySentPair in
-    /// server/api/internal/runner/auth_test.go.
+    /// server/api/rust/engine/src/runner/auth_tests.rs.
     #[test]
     fn the_canonical_query_matches_the_server() {
         for (sent, want) in [

@@ -1,6 +1,6 @@
 //! OAuth 2.0 and JWT bearer auth for requests sent from this computer, as
 //! the server's runner does them for team requests
-//! (server/api/internal/runner/auth.go): a pasted access token, one fetched
+//! (server/api/rust/engine/src/runner/auth.rs): a pasted access token, one fetched
 //! with the client-credentials or password grant (kept until it expires), or
 //! one got by signing in in the browser (authorization code with PKCE); and
 //! an HS256/384/512 JWT signed here.

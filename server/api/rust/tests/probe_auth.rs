@@ -1,8 +1,7 @@
 //! Sessions, API keys and audit rows through the shared request plumbing (#921), against a
 //! real Postgres. The rows a Go server makes (sessions, api_keys, users, members) are
 //! written here with the Go hashes, and each refusal is checked against the status and the
-//! text Go sends (internal/api/server.go identify and authenticate). The same checks run
-//! against the real Go server in dev/scripts/e2e_rust_auth.py.
+//! text Go sends (internal/api/server.go identify and authenticate).
 //!
 //! Needs REQUARA_TEST_DATABASE_URL (a role that may CREATE DATABASE); each test makes its
 //! own throwaway database. Without the variable the tests print a skip and pass.

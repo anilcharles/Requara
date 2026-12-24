@@ -70,7 +70,7 @@ pub struct Kv {
 }
 
 /// A request's auth, with the server's field names (runner.Auth in
-/// server/api/internal/runner/runner.go). Fields the desktop doesn't know
+/// server/api/rust/engine/src/runner). Fields the desktop doesn't know
 /// stay in `extra` and are saved back unchanged.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -399,7 +399,7 @@ fn query_escape(text: &str) -> String {
 
 /// The length of the `{{name}}` that `text` starts with, if it starts with one.
 /// A variable is what the server fills in (`varRe` in
-/// server/api/internal/runner/runner.go): `{{`, a name of letters, digits and
+/// server/api/rust/engine/src/runner): `{{`, a name of letters, digits and
 /// `$_.-`, `}}`, with optional spaces or tabs around the name.
 fn variable_len(text: &str) -> Option<usize> {
     let inner = text.strip_prefix("{{")?;
@@ -1588,7 +1588,7 @@ mod tests {
         assert_eq!(again.last().unwrap().1, authz);
     }
 
-    /// As TestDigest in server/api/internal/runner/auth_test.go: a 401 with a
+    /// As TestDigest in server/api/rust/engine/src/runner/auth_tests.rs: a 401 with a
     /// challenge, then the same request with the answer, checked here.
     #[test]
     fn digest_answers_the_challenge_and_sends_again() {
@@ -1794,7 +1794,7 @@ mod tests {
     }
 
     /// As TestSendMasksSecretsEchoedInTheResponse in
-    /// server/api/internal/runner/runner_test.go: a token the auth made (signed
+    /// server/api/rust/engine/src/runner: a token the auth made (signed
     /// JWT, fetched OAuth 2.0 token) and the endpoint echoes back is masked in
     /// the response headers and body, while the request carries the real one.
     #[test]
@@ -2626,7 +2626,7 @@ mod tests {
     }
 
     /// The server's cases for "Encode URL" on (`TestQueryIsSentAsTyped` in
-    /// `server/api/internal/runner/runner_test.go`, issue #61), sent from here:
+    /// `server/api/rust/engine/src/runner`, issue #61), sent from here:
     /// the target must receive the same query. The server's cases with
     /// `{{variables}}` and a JWT are left out: a local send has neither.
     #[test]

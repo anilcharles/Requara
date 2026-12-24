@@ -1,6 +1,6 @@
 //! Requara's server. It loads the same settings as the Go server it replaced
 //! (#668), backs up an older schema, applies the same goose migrations and
-//! serves the same routes (parity/routes.json lists them all).
+//! serves the same routes (routes.json lists them all).
 
 pub use requara_engine::{core, runner, sandbox, spec};
 pub use requara_serve as serve;

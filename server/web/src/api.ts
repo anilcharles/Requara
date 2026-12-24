@@ -263,7 +263,7 @@ export const put = <T,>(path: string, json: unknown) => api<T>(path, { method: "
 export const patch = <T,>(path: string, json: unknown) => api<T>(path, { method: "PATCH", json });
 export const del = <T,>(path: string) => api<T>(path, { method: "DELETE" });
 
-// ----- types (mirror the Go handlers) -----
+// ----- types (mirror the server's answers) -----
 
 export type Prefs = {
   theme?: "light" | "dark" | "system";

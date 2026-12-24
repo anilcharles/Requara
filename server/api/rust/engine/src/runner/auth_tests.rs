@@ -1,6 +1,5 @@
-//! Tests for auth.rs. Go's answers are in rust/fixtures/runner (written by
-//! server/api/internal/runner/export_fixtures_test.go); the other tests port
-//! the Go auth tests (auth_test.go, oauth_code_test.go) that cover auth.go.
+//! Tests for auth.rs. The Go server's answers are in rust/fixtures/runner; the other tests
+//! port its auth tests.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};

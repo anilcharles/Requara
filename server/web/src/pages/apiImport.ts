@@ -1,5 +1,5 @@
 // The API import dialog's upload limit. The server has the same one
-// (maxImportFile and importTooLarge in server/api/internal/api/apis.go) and
+// (maxImportFile and importTooLarge in server/api/rust/src/routes/import_file.rs) and
 // answers 413 with this text. It stops reading a much larger upload early,
 // and a browser may then fail the request itself ("NetworkError when
 // attempting to fetch resource" in Firefox) without reading that answer. So

@@ -9,8 +9,7 @@ name: Release
 # GitHub Release, and the jobs below build and attach what it ships:
 #
 #   server-vX.Y.Z  → ghcr.io/<owner>/<repo> image, e.g. ghcr.io/anilcharles/requara:0.1.1
-#                    (the Rust server: API + UI), and for one release the Go
-#                    server as :X.Y.Z-go, to go back to (#788)
+#                    (API + UI)
 #                    + Helm chart oci://ghcr.io/<owner>/charts/requara
 #                    + requara-selfhost-X.Y.Z.tar.gz (compose bundle) on the Release
 #                    + requara-cli-<os>-<arch>.tar.gz (Windows: .zip) and
@@ -132,30 +131,6 @@ jobs:
           build-args: VERSION=${{ needs.release-please.outputs.server_version }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-      # The Go server, the fallback for one release (#788), as :X.Y.Z-go only.
-      # VERSION stays X.Y.Z: the server sends requara-cli downloads to the
-      # release of its own version. Releases before the switch have no such
-      # target (their main image is the Go server), so a rebuild skips this.
-      - id: go
-        run: |
-          if grep -q '^FROM .* AS requara-go$' server/Dockerfile; then echo "build=true" >> "$GITHUB_OUTPUT"; fi
-      - if: steps.go.outputs.build == 'true'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          cache-from: type=gha,scope=server-release
-          context: server
-          target: requara-go
-          build-contexts: |
-            branding=${{ github.workspace }}/branding
-          platforms: linux/amd64,linux/arm64
-          push: true
-          build-args: VERSION=${{ needs.release-please.outputs.server_version }}
-          tags: ${{ steps.name.outputs.image }}:${{ needs.release-please.outputs.server_version }}-go
-          labels: |
-            org.opencontainers.image.title=Requara server (Go)
-            org.opencontainers.image.version=${{ needs.release-please.outputs.server_version }}-go
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
   # The Helm chart, versioned with the server, as an OCI artifact:
   #   helm install requara oci://ghcr.io/<owner>/charts/requara --version X.Y.Z
@@ -201,15 +176,6 @@ jobs:
           cache-from: type=gha,scope=server-dry-run
           cache-to: type=gha,mode=max,scope=server-dry-run
           context: server
-          build-contexts: |
-            branding=${{ github.workspace }}/branding
-          platforms: linux/amd64,linux/arm64
-          push: false
-      # The same builder, so this builds only what the image above didn't.
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: server
-          target: requara-go
           build-contexts: |
             branding=${{ github.workspace }}/branding
           platforms: linux/amd64,linux/arm64

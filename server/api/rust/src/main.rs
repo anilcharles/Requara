@@ -1,6 +1,5 @@
-//! The Requara server. Run it from server/api:
-//!   cd server/api && cargo run --manifest-path rust/Cargo.toml
-//! It reads the same settings as the Go server and listens on REQUARA_ADDR.
+//! The Requara server. dev/scripts/server.sh runs it on your machine.
+//! Its settings are REQUARA_* environment variables; it listens on REQUARA_ADDR.
 
 use std::path::PathBuf;
 use std::time::Duration;

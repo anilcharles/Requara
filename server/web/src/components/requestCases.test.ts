@@ -9,7 +9,7 @@ import { snippet } from "./CodeSnippet";
 import shared from "../../../../testdata/request-cases.json";
 
 // The shared request-building cases (testdata/request-cases.json at the repo
-// root, issue #180), also run by the Go and desktop tests. Here the cURL
+// root, issue #180), also run by the server and desktop tests. Here the cURL
 // snippet's URL and headers are checked against each case's `curl`.
 
 type Out = { url: string; headers?: [string, string][]; absent?: string[] };

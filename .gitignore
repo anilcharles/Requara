@@ -13,7 +13,7 @@ server/deploy/.env
 
 .DS_Store
 
-# My workspace's engine (server/api/rust/browser) and its spec checks (server/api/cmd/spec-wasm), built with npm run core
+# My workspace's engine (server/api/rust/browser) and its spec checks (server/spec-tools/wasm), built with npm run core
 server/web/public/core/requara-core.wasm*
 server/web/public/core/requara-checks.wasm*
 server/web/public/core/wasm_exec.js

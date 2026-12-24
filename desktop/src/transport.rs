@@ -1,6 +1,6 @@
 //! The Network part of a request's settings for a send from this computer: the proxy, the
 //! client certificate with its key, and extra CA certificates. The rules and the messages are
-//! the server's (`requestTransport` in server/api/internal/runner/runner.go). They apply to
+//! the server's (`requestTransport` in server/api/rust/engine/src/runner). They apply to
 //! the request itself, not to the OAuth 2.0 token call.
 
 use crate::local::RequestDoc;
