@@ -8,7 +8,8 @@ name: CI
 #   Desktop (macOS): cargo fmt; Dependency vulnerabilities: govulncheck, npm audit,
 #   cargo audit (desktop and server/api/rust).
 # Pull requests that change desktop files also build the app on a Mac (desktop-macos.yml).
-# Pushes to main also build the Rust server crate and the server's Docker image.
+# Pushes to main also build the Rust server crate and the server's Docker images
+# (the Rust server, and the Go server kept as the fallback).
 # The release itself (images, desktop installers, CLI) is built by release.yml.
 #
 # Tests (Go, web unit, web end-to-end, Helm, desktop) are not run in CI; the
@@ -81,7 +82,7 @@ jobs:
       # rust/parity/routes.json is generated from the router; a route change must regenerate it.
       - run: go run ./cmd/requara-routes -check
 
-  # Phase 0 of the Rust rewrite (#668): formatting only on pull requests.
+  # Formatting only on pull requests; rust-build below compiles it on main.
   rust:
     name: Server API (Rust)
     timeout-minutes: 10
@@ -175,10 +176,30 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: cargo build --locked
 
+  # The image a release ships: the Rust server.
   image:
     name: Docker image
-    timeout-minutes: 30
+    timeout-minutes: 45
     needs: [secrets, api, web, desktop, vulnerabilities]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: server
+          build-contexts: |
+            branding=${{ github.workspace }}/branding
+          push: false
+          # No cache: GitHub's cache download stalls and expires on this runner (#668).
+
+  # The Go server image, the fallback for one release (#788). Same file and
+  # base; only the server binary differs. Main only, not pushed, and not one of
+  # the checks the rules for main require.
+  image-go:
+    name: Docker image (Go fallback)
+    timeout-minutes: 30
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
@@ -189,31 +210,12 @@ jobs:
       - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: server
+          target: requara-go
           build-contexts: |
             branding=${{ github.workspace }}/branding
           push: false
           cache-from: type=gha,scope=server-image
           cache-to: type=gha,mode=max,scope=server-image
-
-  # The Rust server image for testing (#787). Same file and base as the Go
-  # image; only the server binary differs. Main only, not pushed, and not one
-  # of the checks the rules for main require.
-  image-rs:
-    name: Docker image (Rust, testing)
-    timeout-minutes: 45
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: server
-          target: requara-rs
-          build-contexts: |
-            branding=${{ github.workspace }}/branding
-          push: false
-          # No cache: GitHub's cache download stalls and expires on this runner (#668).
 
   # Required by the rules for main (see the top of this file).
   image-required:

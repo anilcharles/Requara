@@ -2,7 +2,7 @@
 // of the UI (from a git worktree, say) can run next to the first without editing files.
 //
 //   REQUARA_WEB_PORT  the port the dev UI listens on (default 5173)
-//   REQUARA_API_URL   the Go server the UI's /api, /auth, /mock and /scim calls go to
+//   REQUARA_API_URL   the server the UI's /api, /auth, /mock and /scim calls go to
 //                     (default http://localhost:8080)
 //
 // The app itself never imports this; it is here so the unit tests cover it.

@@ -169,6 +169,71 @@ docker compose pull && docker compose up -d
 
 Database migrations run when the API starts.
 
+### Upgrading to 1.0.0: the server is now the Rust one
+
+From 1.0.0 the image runs the server rewritten in Rust. You upgrade as always: the address, `.env`
+and Helm settings, sign-in, database, stored secrets and files stay as they are. The Go server is
+published once more, as `1.0.0-go`, so you can go back (next section).
+
+**Before you upgrade, take a database dump.** The automatic backup below runs only when the
+database has to be migrated, and coming from 0.3.0 nothing has to be. In the install folder:
+
+```sh
+docker compose exec -T postgres pg_dump -U requara -Fc requara > before-1.0.0.dump
+```
+
+On Kubernetes, with the bundled Postgres of a release named `requara`:
+
+```sh
+kubectl -n requara exec requara-postgres-0 -- pg_dump -U requara -Fc requara > before-1.0.0.dump
+```
+
+With Helm, don't upgrade from 0.3.0 with `--reuse-values`: that keeps the old chart's default
+`image.server: go`, so the Go server goes on running. Use `--reset-then-reuse-values` (Helm 3.14 or
+later) or your values file, and take `image.server: go` out of that file if it is there.
+
+What is different:
+
+- A request that sets no `Accept` header is now sent with `Accept: */*`; the Go server sent none.
+  Set the header on the request to send something else. The order of the headers in a sent request
+  can differ too.
+- The server refuses to start with `BAO_AGENT_ADDR`, `BAO_PROXY_ADDR`, `BAO_HTTP_PROXY` or
+  `BAO_SRV_LOOKUP` set (or the same names with `VAULT_`), and says which one. Unset it and set
+  `BAO_ADDR` to the address of OpenBao itself. The bundle and the chart set none of them.
+- `BAO_MAX_RETRIES` and `BAO_RATE_LIMIT` are no longer read: a failed read from OpenBao at start is
+  not tried again.
+- Some error texts are worded differently, for example the reason after "not a Postman collection:"
+  when an imported file is broken.
+
+### Going back to the Go server
+
+If something doesn't work on 1.0.0, run the Go server on the same data. Both servers use the same
+database schema, so nothing is migrated and you keep what was added since the upgrade. Take a dump
+first, as above.
+
+With Docker Compose, set this in `.env`:
+
+```sh
+REQUARA_VERSION=1.0.0-go
+```
+
+then
+
+```sh
+docker compose pull requara && docker compose up -d requara
+```
+
+With Helm, set `image.server=go`, which runs the image `1.0.0-go`, and leave `image.tag` empty:
+
+```sh
+helm upgrade requara oci://ghcr.io/anilcharles/charts/requara --version 1.0.0 \
+  --namespace requara --reset-then-reuse-values --set image.server=go
+```
+
+To return to the Rust server, set `REQUARA_VERSION=1.0.0`, or `image.server=rust`, the same way.
+Please [open an issue](https://github.com/anilcharles/requara/issues) saying what went wrong: the Go
+image is there for this one release, and later releases have only the Rust server.
+
 ### Upgrading from a bundle with the project name `requara`
 
 Bundles up to 0.1.6-beta.1 have `name: requara` at the top of `docker-compose.yml`, the same
@@ -326,39 +391,6 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
   restrictions or localhost blocks, like the Postman Agent. Run it on your computer, paste the
   token it prints in Preferences → Local agent. It listens on 127.0.0.1 only, and only paired
   pages can use it. Build it with `go build ./cmd/requara-agent`.
-
-## Trying the Rust server (testing only)
-
-The Rust rewrite of the server (#668) is in the same image, next to the Go one, with its OpenAPI
-lint and diff helper (`spec-tools`, #819). It is not the release yet: the release image stays Go until the switch-over
-(#788), and the Rust server answers only the routes ported so far. Use it to
-test, not for work people depend on.
-
-Build the Rust image from a checkout (about the same steps as the Go image):
-
-```sh
-cd server
-docker build --target requara-rs -t requara-rs:dev --build-context branding=../branding .
-```
-
-With Docker Compose, set the image and tag in `.env` (both, so the Go release is not
-pulled) and start as usual:
-
-```sh
-REQUARA_IMAGE=requara-rs
-REQUARA_VERSION=dev
-```
-
-With Helm, point the chart at the Rust image; `image.server=rust` refuses an empty tag
-so it never falls back to the Go release:
-
-```sh
-helm upgrade --install requara ./helm/requara \
-  --set image.server=rust --set image.repository=<your-registry>/requara-rs --set image.tag=dev
-```
-
-The release workflow can dry-run the Rust image build for both platforms (Actions →
-Release → Run workflow, `rust` on). It pushes nothing.
 
 ## Notes
 

@@ -8,7 +8,7 @@ Design, mock and test APIs with your team. Requara ships as two products from th
 
 | Product | What it is | Where it's released |
 |---|---|---|
-| **Server** | One Go program serving the API and the React web UI. Companies self-host it with Docker. | Docker image [`ghcr.io/anilcharles/requara`](https://github.com/anilcharles/requara/pkgs/container/requara), plus a Docker Compose bundle on each `server-vX.Y.Z` [release](https://github.com/anilcharles/requara/releases) |
+| **Server** | One program, written in Rust, serving the API and the React web UI. Companies self-host it with Docker. | Docker image [`ghcr.io/anilcharles/requara`](https://github.com/anilcharles/requara/pkgs/container/requara), plus a Docker Compose bundle on each `server-vX.Y.Z` [release](https://github.com/anilcharles/requara/releases) |
 | **Desktop** | A native GPUI app. Works on its own as a local API client; signing in to a team's server (Google, GitHub, Microsoft, company SSO, …) adds collaboration. | Installers for macOS, Windows and Linux on each `desktop-vX.Y.Z` [release](https://github.com/anilcharles/requara/releases) |
 
 ## Run the server
@@ -53,8 +53,10 @@ Without `--version`, Helm installs the chart of the newest release.
 
 ```
 server/
-  api/        Go backend (HTTP API, OIDC sign-in, request runner, mocks, jobs, and the web UI)
-  web/        React + TypeScript web UI, built into the server image and served by Go
+  api/rust/   The server, in Rust (HTTP API, sign-in, request runner, mocks, jobs, and the web UI)
+  api/        The Go code: the server before 1.0.0 (kept one release as the fallback), requara-cli,
+              requara-agent, the browser engine and the OpenAPI and SAML helper
+  web/        React + TypeScript web UI, built into the server image and served by the server
   deploy/     What customers run: docker-compose.yml, .env.example, OpenBao setup (bring your own OIDC provider)
   version.txt Server version (managed by release-please)
 desktop/      GPUI desktop app (Rust)
@@ -64,7 +66,7 @@ dev/          Local development only: docker-compose for Postgres, Keycloak (loc
 .github/      CI, PR-title check, releases
 ```
 
-The Rust rewrite of `server/api` is in progress (phase 0): see [`server/api/rust/README.md`](server/api/rust/README.md).
+From 1.0.0 the server image runs the Rust server: see [`server/api/rust/README.md`](server/api/rust/README.md). The Go server is published once more, as `1.0.0-go`; [how to go back to it](server/deploy/README.md#going-back-to-the-go-server).
 
 The interface is set in Plus Jakarta Sans, and code (URLs, bodies, JSON) in JetBrains Mono, on the web and in the desktop app.
 
@@ -75,6 +77,13 @@ The interface is set in Plus Jakarta Sans, and code (URLs, bodies, JSON) in JetB
 (cd server/api && set -a && . ../../dev/dev.env && set +a && go run ./cmd/requara)  # API on :8080, sign-in through ACME ("company") and email
 (cd server/web && npm install && npm run dev)  # web UI on http://localhost:5173
 (cd desktop && cargo run)                      # desktop app; works locally, or sign in via http://localhost:5173
+```
+
+That starts the Go server, the quicker one to rebuild. The one a release ships is the Rust server; it reads the same settings, so start it in place of the Go one with:
+
+```sh
+(cd server/api && go build -o .dev/spec-tools ./cmd/spec-tools && set -a && . ../../dev/dev.env && set +a && \
+  REQUARA_SPEC_TOOLS=$PWD/.dev/spec-tools cargo run --manifest-path rust/Cargo.toml)
 ```
 
 The first `npm run dev` also builds the browser engine (`npm run core`, Go to WebAssembly) that My workspace sends through; it is skipped once `server/web/public/core/` has it. Rebuild it with `npm run core` after changing the Go engine.
@@ -186,10 +195,13 @@ The checkout can be anywhere (nothing is mounted into a container). When a start
 
 ### Upgrade from the Go server to the Rust one, and back
 
-`dev/scripts/e2e_server_switch.py` rehearses the switch of a self-hosted install (#788). It starts the Compose bundle as a throwaway stack, fills it with data on the Go image, starts the Rust image on the same volumes, compares every answer, writes some more, and goes back to Go. On both servers it also checks what runs without a request: the prune at start, queued mail, a monitor that is due, the request log and a clean stop. Build the Rust image first ([`server/deploy/README.md`](server/deploy/README.md)):
+`dev/scripts/e2e_server_switch.py` rehearses the switch of a self-hosted install (#788). It starts the Compose bundle as a throwaway stack, fills it with data on the Go image, starts the Rust image on the same volumes, compares every answer, writes some more, and goes back to Go. On both servers it also checks what runs without a request: the prune at start, queued mail, a monitor that is due, the request log and a clean stop.
 
 ```sh
-python3 dev/scripts/e2e_server_switch.py --to requara-rs:dev
+(cd server && docker build -t requara:dev --build-context branding=../branding .)                          # Rust
+(cd server && docker build -t requara-go:dev --target requara-go --build-context branding=../branding .)   # Go
+python3 dev/scripts/e2e_server_switch.py --to requara:dev                          # from the released 0.3.0
+python3 dev/scripts/e2e_server_switch.py --from requara-go:dev --to requara:dev    # the fallback image
 ```
 
 It uses ports 18780 and 18781 (`--port` moves them) and its own Compose project, `requara-switch-18780`, which it removes at the end. No other install is touched.

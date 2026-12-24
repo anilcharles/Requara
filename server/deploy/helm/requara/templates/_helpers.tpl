@@ -38,24 +38,28 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- toYaml $out -}}
 {{- end -}}
 
-{{/* The server program: image.server, go (default) or rust. */}}
+{{/* The server program: image.server, rust (default) or go. */}}
 {{- define "requara.server" -}}
-{{- $s := .Values.image.server | default "go" -}}
+{{- $s := .Values.image.server | default "rust" -}}
 {{- if not (has $s (list "go" "rust")) -}}
-{{- fail (printf "image.server must be go or rust, not %q" $s) -}}
+{{- fail (printf "image.server must be rust or go, not %q" $s) -}}
 {{- end -}}
 {{- $s -}}
 {{- end -}}
 
-{{/* The image tag. Go defaults to the chart's appVersion (the release); the
-     Rust image isn't published yet, so rust needs image.tag set. */}}
+{{/* The image tag: image.tag, or the chart's appVersion (the release), with
+     "-go" for the Go server. With the published image, go and a tag that is the
+     Rust server's (1.0.0 and later, without -go) contradict each other. */}}
 {{- define "requara.imageTag" -}}
-{{- if eq (include "requara.server" .) "rust" -}}
-{{- if or (not .Values.image.tag) (eq .Values.image.repository "ghcr.io/anilcharles/requara") -}}
-{{- fail "image.server=rust needs image.repository (not the Go default) and image.tag of a Rust image (see server/deploy/README.md, \"Trying the Rust server\")" -}}
-{{- end -}}
-{{- .Values.image.tag -}}
+{{- $tag := .Values.image.tag | default "" | toString -}}
+{{- if ne (include "requara.server" .) "go" -}}
+{{- $tag | default .Chart.AppVersion -}}
+{{- else if not $tag -}}
+{{- printf "%s-go" .Chart.AppVersion -}}
 {{- else -}}
-{{- .Values.image.tag | default .Chart.AppVersion -}}
+{{- if and (eq .Values.image.repository "ghcr.io/anilcharles/requara") (not (hasSuffix "-go" $tag)) (not (hasPrefix "0." $tag)) -}}
+{{- fail (printf "image.server=go, but image.tag %q is the Rust server: leave image.tag empty or set it to %s-go" $tag $tag) -}}
+{{- end -}}
+{{- $tag -}}
 {{- end -}}
 {{- end -}}

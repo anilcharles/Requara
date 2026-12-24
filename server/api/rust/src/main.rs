@@ -1,4 +1,4 @@
-//! The Rust server (phase 0 of #668). Run it from server/api, beside the Go server:
+//! The Requara server. Run it from server/api:
 //!   cd server/api && cargo run --manifest-path rust/Cargo.toml
 //! It reads the same settings as the Go server and listens on REQUARA_ADDR.
 
