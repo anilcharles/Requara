@@ -1,17 +1,46 @@
+<div align="center">
+
+<img src="branding/requara-icon.svg" alt="" width="96">
+
 # Requara
+
+**Design, mock and test APIs with your team, on your own servers.**
+
+[![Website](https://img.shields.io/badge/Website-3D8BFF?style=for-the-badge)](https://anilcharles.github.io/Requara/)
+[![Download](https://img.shields.io/badge/Download-2EA44F?style=for-the-badge)](https://anilcharles.github.io/Requara/download/)
+[![Docs](https://img.shields.io/badge/Docs-6E56CF?style=for-the-badge)](https://anilcharles.github.io/Requara/docs/)
+[![Self-host](https://img.shields.io/badge/Self--host-F2A900?style=for-the-badge)](https://anilcharles.github.io/Requara/self-host/)
+[![Latest desktop release](https://img.shields.io/github/v/release/anilcharles/requara?style=for-the-badge&filter=desktop-v*&label=Desktop)](https://github.com/anilcharles/requara/releases)
+[![Latest server release](https://img.shields.io/github/v/release/anilcharles/requara?style=for-the-badge&filter=server-v*&label=Server)](https://github.com/anilcharles/requara/releases)
+[![MIT license](https://img.shields.io/badge/License-MIT-555555?style=for-the-badge)](LICENSE)
+
+</div>
 
 ![Requara's web request page in dark mode: the List users request in the Users API collection, with its query parameters on the left and the JSON response on the right](docs/screenshots/web-dark.png)
 
-![The same request page in light mode](docs/screenshots/web-light.png)
+## What you can do
 
-Design, mock and test APIs with your team. Requara ships as two products from this repo:
+- **Send requests** with collections, environments, secrets, scripts, tests and History.
+- **Run and watch:** run a whole collection, or let a monitor run it on a schedule and email you when it fails.
+- **Mock** an API before it exists.
+- **Design and publish** APIs with style checks and a list of changes (desktop app, signed in to a server).
+- **Ask Requara**, a chat that explains why a request fails and changes things only when you click Apply.
+- **Use it from the terminal or an AI assistant** with `requara-cli` and its MCP server.
+- **Sign in your way:** Google, GitHub, Microsoft, company SSO or email links, with SCIM and an audit log.
 
-| Product | What it is | Where it's released |
-|---|---|---|
-| **Server** | One program, written in Rust, serving the API and the React web UI. Companies self-host it with Docker. | Docker image [`ghcr.io/anilcharles/requara`](https://github.com/anilcharles/requara/pkgs/container/requara), plus a Docker Compose bundle on each `server-vX.Y.Z` [release](https://github.com/anilcharles/requara/releases) |
-| **Desktop** | A native GPUI app. Works on its own as a local API client; signing in to a team's server (Google, GitHub, Microsoft, company SSO, …) adds collaboration. | Installers for macOS, Windows and Linux on each `desktop-vX.Y.Z` [release](https://github.com/anilcharles/requara/releases) |
+## Get started
 
-## Run the server
+### Desktop app
+
+Download the installer for your system from the [latest desktop release](https://github.com/anilcharles/requara/releases). The installers aren't signed with a publisher certificate yet, so your system asks you to confirm before the first run. These steps are temporary and go away once signing is in place.
+
+- **macOS** (`.dmg`, Apple silicon or Intel): drag Requara to Applications. Then, in Terminal, run `xattr -dr com.apple.quarantine /Applications/Requara.app` (the app isn't signed with an Apple Developer ID yet), and open Requara from Applications. The `.dmg` has the same note.
+- **Windows** (`requara_<version>_x64-setup.exe`): SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
+- **Linux**: the AppImage (`chmod +x requara_<version>_x86_64.AppImage`, then run it), the `.deb` (`sudo apt install ./requara_<version>_amd64.deb`), or the `.tar.gz` (extract it and run the `requara` binary).
+
+The app checks GitHub for a newer stable release when it starts and once a day, and offers it in the sidebar. There is no beta channel, so betas are never offered.
+
+### Server
 
 The server is one Docker image:
 
@@ -49,156 +78,14 @@ helm install requara oci://ghcr.io/anilcharles/charts/requara \
 Settings: [`server/deploy/helm/requara/values.yaml`](server/deploy/helm/requara/values.yaml).
 Without `--version`, Helm installs the chart of the newest release.
 
-## Layout
+## Two products
 
-```
-server/
-  api/rust/   The server, in Rust (HTTP API, sign-in, request runner, mocks, jobs, and the web UI),
-              requara-cli (api/rust/cli), requara-agent (api/rust/agent) and the browser engine
-              (api/rust/browser)
-  spec-tools/ The Go helper the server runs for OpenAPI lint, change detection and SAML
-  web/        React + TypeScript web UI, built into the server image and served by the server
-  deploy/     What customers run: docker-compose.yml, .env.example, OpenBao setup (bring your own OIDC provider)
-  version.txt Server version (managed by release-please)
-desktop/      GPUI desktop app (Rust)
-branding/     Logo SVGs and icongen, which renders every app icon from them
-docs/         README screenshots (web-dark, web-light, desktop-dark, desktop-light)
-dev/          Local development only: docker-compose for Postgres, Keycloak (local test IdP), S3, Mailpit, scripts
-.github/      CI, PR-title check, releases
-```
+Requara ships as two products from this repo:
 
-How the server is built: [`server/api/rust/README.md`](server/api/rust/README.md). Up to 1.0.0 there was a Go server too; [how to go back to it from 1.0.0](server/deploy/README.md#going-back-to-the-go-server).
-
-The interface is set in Plus Jakarta Sans, and code (URLs, bodies, JSON) in JetBrains Mono, on the web and in the desktop app.
-
-## Develop
-
-```sh
-./dev/scripts/dev-up.sh                        # Postgres, Keycloak, OpenBao, S3, Mailpit
-./dev/scripts/server.sh                        # API on :8080, sign-in through ACME ("company") and email
-(cd server/web && npm install && npm run dev)  # web UI on http://localhost:5173
-(cd desktop && cargo run)                      # desktop app; works locally, or sign in via http://localhost:5173
-```
-
-`server.sh` builds the Go helper into `.dev/spec-tools` and runs the server with `cargo run` and the settings of `dev/dev.env`; a setting already in the environment wins. It needs Rust and Go.
-
-The first `npm run dev` also builds the browser engine (`npm run core`, Rust and a little Go to WebAssembly) that My workspace sends through; it is skipped once `server/web/public/core/` has it. Rebuild it with `npm run core` after changing the engine.
-
-Sign in as `alex.chen` / `requara-dev`.
-`dev/dev.env` sets `REQUARA_ADMIN_EMAILS=alex@acme.dev`: at start the server makes the admin list match it, so a server started without it against the shared dev database removes every admin. Stop everything with `./dev/scripts/dev-down.sh`.
-
-For recordings there is a second dev realm, "Fieldline Logistics"
-(`dev/infra/keycloak/fieldline-realm.json`), with one person: `dana.okafor@fieldline.example`
-/ `requara-dev` (a dev password, like acme's). `dev-up.sh` adds it to the dev Keycloak, also
-to one that already has data. To offer it next to ACME on the sign-in screen, start the
-server with `dev/fieldline.env`:
-
-```sh
-./dev/scripts/server.sh dev/fieldline.env
-```
-
-Dana signs in through "Continue with Fieldline Logistics" and lands in the seeded Fieldline
-Logistics workspace: `REQUARA_DEV_DEMO_INVITES` in that file invites her to it as an owner
-on every dev start, until she is a member.
-
-The dev OpenBao keeps its data in `.dev/openbao/` (ignored by Git, with its unseal key next to it), and `dev-up.sh` unseals it. So the keys that encrypt each workspace's environment secrets survive a restart of OpenBao or of the Mac; the root token is still `root`. If an OpenBao from before this is still running in memory, the next `dev-up.sh` moves its keys over and restarts it once; restart the API afterwards.
-
-To reset the dev OpenBao: `./dev/scripts/dev-down.sh && rm -rf .dev/openbao`, then `dev-up.sh` again. Secrets already saved in workspaces can't be decrypted after that (sending says "Couldn't decrypt …"): re-enter them in Environments. The same goes for secrets saved before an earlier in-memory restart.
-
-The web UI's unit tests (Vitest) run with `cd server/web && npm test`.
-
-### A second copy on other ports
-
-A second server and web UI (from a git worktree, for example) can run next to the first and
-sign in. The dev Keycloak allows the web UI on ports 5173 to 5179; `dev-up.sh` adds them to a
-Keycloak that is already running, and keeps its people and data. Pick a free UI port in that
-range and any free API port, and tell each side about the other:
-
-```sh
-# the server: its own port, and where its UI is (sign-in comes back there)
-REQUARA_ADDR=:8090 REQUARA_PUBLIC_URL=http://localhost:8090 REQUARA_FRONTEND_URL=http://localhost:5174 \
-  ./dev/scripts/server.sh
-# the web UI: its own port, and where its server is
-(cd server/web && REQUARA_WEB_PORT=5174 REQUARA_API_URL=http://localhost:8090 npm run dev)
-# the signed-in browser tests (server/web/e2e/README.md), against that UI
-(cd server/web && REQUARA_E2E_URL=http://localhost:5174 npm run e2e:stack)
-```
-
-- `.dev/` (the server's OpenBao credentials) is made by `dev-up.sh` in the checkout it was run
-  from. A server started from a git worktree of that checkout takes the role id from there, and
-  logs the file it read. The secret id is never taken from another checkout: each worktree
-  needs its own. Run `./dev/scripts/bao-bootstrap.sh` in the worktree (it adds one secret id to
-  the shared AppRole and writes it to that worktree's `.dev/`; the existing secret ids and the
-  running servers are not touched). Where a worktree can't do that, point the server at files
-  with `BAO_SECRET_ID_FILE` (and `BAO_ROLE_ID_FILE`), or set `BAO_SECRET_ID` and `BAO_ROLE_ID`.
-- Both copies use the same dev database and the same sign-in session (a browser keeps one
-  cookie per host, whatever the port).
-- A UI port outside 5173 to 5179: `python3 dev/scripts/keycloak-ports.py http://localhost:6001`
-  adds it to the running Keycloak.
-- The script-driven end-to-end run has its own throwaway server; `REQUARA_E2E_SERVER_PORT` moves it:
-  `REQUARA_E2E_SERVER_PORT=18090 ./dev/scripts/e2e-server.sh run` (its Keycloak and OpenBao:
-  `REQUARA_E2E_KEYCLOAK_PORT`, `REQUARA_E2E_BAO_PORT`). Each script also takes the server's
-  address: `python3 dev/scripts/e2e_parity.py http://localhost:18090`.
-- For the signed-in browser tests against a server that is thrown away afterwards, with a
-  worktree's UI or the built UI, use `./dev/scripts/e2e-server.sh ui …` instead of this recipe:
-  see "End-to-end scripts" below.
-
-### End-to-end tests and the README screenshots
-
-The web UI has a Playwright suite in [`server/web/e2e`](server/web/e2e/README.md). From `server/web`:
-
-```sh
-npx playwright install chromium firefox        # once per Playwright version
-npm run core && npm run build                  # the browser engine and the UI
-npm run e2e                                    # the signed-out app in Chromium and Firefox; no server needed
-REQUARA_E2E_URL=http://localhost:8080 npm run e2e:stack   # signed in, against the stack from "Develop"
-npm run screenshots                            # retakes docs/screenshots/web-dark.png and web-light.png
-```
-
-The two web screenshots at the top of this page are made by `npm run screenshots`, from the same
-fixtures the tests use (`server/web/e2e/fixtures`). Retake them with it, never by hand: two runs
-give the same files.
-
-### End-to-end scripts
-
-`dev/scripts/e2e_admin.py`, `e2e_parity.py` and `e2e_collections.py` don't run against the dev server above: they sign in through the providers `company`, `corp` and `email`, as CI's Helm job sets them up. Start a server for them with `e2e-server.sh`, on top of `dev-up.sh`:
-
-```sh
-./dev/scripts/dev-up.sh              # if it isn't running: Postgres, S3 and Mailpit come from it
-./dev/scripts/e2e-server.sh run      # start the server, run the three scripts, stop it
-./dev/scripts/e2e-server.sh          # or: start it on http://localhost:18080 and leave it running; it prints the three commands
-```
-
-It runs next to the dev server and leaves its data alone: its own database (`requara_e2e_18080` in the dev Postgres, dropped on stop), its own Keycloak on :18081 (the dev realm plus what CI adds) and its own OpenBao on :18200. The sign-in settings are read from `server/deploy/helm/requara/ci/kind-values.yaml`, so CI and the local run can't drift apart. The scripts delete the workspaces and accounts they create, also when they fail part-way.
-
-The same server can sit behind a web UI, for the signed-in browser tests (`npm run e2e:stack`) or to look at a signed-in UI without touching the dev data. Say which UI:
-
-```sh
-# a UI that runs elsewhere, such as the Vite dev server of a git worktree (any free port)
-./dev/scripts/e2e-server.sh ui http://localhost:5174
-(cd server/web && REQUARA_WEB_PORT=5174 REQUARA_API_URL=http://localhost:18080 npm run dev)
-(cd server/web && REQUARA_E2E_URL=http://localhost:5174 npm run e2e:stack)
-
-# or the built UI (server/web/dist), served by the server itself
-(cd server/web && npm run core && npm run build)
-./dev/scripts/e2e-server.sh ui built
-(cd server/web && REQUARA_E2E_URL=http://localhost:18080 npm run e2e:stack)
-```
-
-Sign-in comes back to the UI's address: `ui` makes it the server's `REQUARA_FRONTEND_URL` and the redirect its own Keycloak allows, so the port doesn't have to be one of 5173 to 5179. The script prints the commands with its real ports (`REQUARA_E2E_SERVER_PORT` and the others move them). `ui` without an address, or with something that isn't `http://host:port` or `built`, stops and says what it needs. The three Python scripts pass against `ui built`, not against `ui <address>`: they need the server's own address as its frontend URL. `./dev/scripts/e2e-server-test.sh` checks how the script reads its arguments, without starting anything.
-
-The checkout can be anywhere (nothing is mounted into a container). When a start or a script fails, or the server stops on its own, the last line printed says what failed, and the logs are kept in `.dev/e2e-<port>-failed/` until the next start on that port.
-
-### Desktop sign-in, end to end
-
-`dev/scripts/e2e_desktop_signin.py` runs the whole sign-in of the desktop app: it starts the installed app, plays the browser (Keycloak's login form, then the redirects to the app's `http://127.0.0.1:<port>/callback`), and checks the app ends up signed in. It also sends the app's listener requests that aren't the callback and expects 404 for them. It needs the signed app with its test hooks, and a running server whose first sign-in option is Keycloak: the dev server from "Develop", or the one from `e2e-server.sh`:
-
-```sh
-REQUARA_FEATURES=screenshot desktop/scripts/install-local.sh    # once: builds, signs and installs /Applications/Requara.app
-python3 dev/scripts/e2e_desktop_signin.py http://localhost:18080   # the server's address; default http://localhost:8080
-```
-
-`--app`, `--user`, `--timeout` and `--screenshot <file>` change the app's path, who signs in, how long each step may take, and keep a picture of the signed-in app. It starts the app only from the signed install and in screenshot mode, where the app leaves the keychain and its saved settings alone, so no password prompt appears and nothing of yours changes. It prints no password, sign-in code or token, and removes its temporary files.
+| Product | What it is | Where it's released |
+|---|---|---|
+| **Server** | One program, written in Rust, serving the API and the React web UI. Companies self-host it with Docker. | Docker image [`ghcr.io/anilcharles/requara`](https://github.com/anilcharles/requara/pkgs/container/requara), plus a Docker Compose bundle on each `server-vX.Y.Z` [release](https://github.com/anilcharles/requara/releases) |
+| **Desktop** | A native GPUI app. Works on its own as a local API client; signing in to a team's server (Google, GitHub, Microsoft, company SSO, …) adds collaboration. | Installers for macOS, Windows and Linux on each `desktop-vX.Y.Z` [release](https://github.com/anilcharles/requara/releases) |
 
 ## Ask Requara
 
@@ -219,35 +106,9 @@ claude mcp add requara -- requara-cli mcp --server http://localhost:8080 --key r
 
 Instead of `--server` and `--key` you can set `REQUARA_URL` and `REQUARA_API_KEY`; `--workspace` (or `REQUARA_WORKSPACE`) picks a workspace other than your current one. Each change is recorded in the audit log as you, marked MCP; secret values never leave the server. More on the website's [Docs page](https://anilcharles.github.io/Requara/docs/mcp/).
 
-## Releases
+## Contributing
 
-[release-please](https://github.com/googleapis/release-please) reads commit messages (the PR title, since PRs are squash-merged) and keeps one release PR open per product:
-
-- `fix: …` → patch, `feat: …` → minor, `feat!: …` → major (0.x: one level lower)
-- Changes under `server/` release the server; changes under `desktop/` release the desktop app. Each only when its own files change.
-- Merging a release PR tags it (`server-v0.3.0`, `desktop-v0.2.1`) and the release workflow builds and attaches what that product ships. Each release is a normal stable version, built from main.
-
-After the first server release, make the `server` GHCR package public (Package settings → Change visibility) so customers can pull it.
-
-## Install the desktop app
-
-Download the installer for your system from the [latest desktop release](https://github.com/anilcharles/requara/releases). The installers aren't signed with a publisher certificate yet, so your system asks you to confirm before the first run. These steps are temporary and go away once signing is in place.
-
-- **macOS** (`.dmg`, Apple silicon or Intel): drag Requara to Applications. Then, in Terminal, run `xattr -dr com.apple.quarantine /Applications/Requara.app` (the app isn't signed with an Apple Developer ID yet), and open Requara from Applications. The `.dmg` has the same note.
-- **Windows** (`requara_<version>_x64-setup.exe`): SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
-- **Linux**: the AppImage (`chmod +x requara_<version>_x86_64.AppImage`, then run it), the `.deb` (`sudo apt install ./requara_<version>_amd64.deb`), or the `.tar.gz` (extract it and run the `requara` binary).
-
-The app checks GitHub for a newer stable release when it starts and once a day, and offers it in the sidebar. There is no beta channel, so betas are never offered.
-
-## Rolling back
-
-Releases are stable versions only (there is no beta channel). `rollback-stable.yml` points `latest` back at an earlier stable server version and marks newer stable releases as pre-releases, so the update check and the website offer the rolled-back version. Maintainers run it by hand; it runs in the `production` GitHub environment, so the owner approves each run. Nothing is deleted.
-
-## The desktop app and the server
-
-"Sign in to your organization" opens on the server's sign-in options when the app already knows the server: one it remembered, or one named by a `requara://signin?server=…` link. The first time, the app asks for the server address. Only `http` and `https` addresses are accepted, and a link for a different server than the remembered one asks before the app switches.
-
-The desktop app checks `GET /api/version` before signing in. The server reports its `api` level; the app knows which levels it supports (`desktop/src/api.rs`, `SUPPORTED_API`). Raise `APIVersion` in `server/api/internal/api/version.go` only for changes older apps can't handle, and ship a desktop release that supports it first.
+[CONTRIBUTING.md](CONTRIBUTING.md) covers the layout of the repository, running it locally, the tests and releases.
 
 ## License
 
