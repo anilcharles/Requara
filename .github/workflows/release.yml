@@ -36,12 +36,12 @@ on:
         default: ""
         type: string
       mac_runner:
-        description: "Desktop only: the hosted macOS label for both Mac installers (each is built for its own target, so any Mac runner works); default macos-15-intel"
+        description: "The hosted macOS label for both Mac installers and the Mac requara-cli (each is built for its own target, so any Mac runner works); default macos-15-intel"
         required: false
         default: ""
         type: string
       dry_run:
-        description: "Dry run of the server release from the branch this runs on: builds the Rust and the Go image for both platforms and requara-cli for all five, publishes nothing. Ignores tag and the other inputs. Needs the workflow file on that branch."
+        description: "Dry run of the server release from the branch this runs on: builds the Rust and the Go image for both platforms and requara-cli for all five, publishes nothing. Ignores tag and the other inputs, but for mac_runner. Needs the workflow file on that branch."
         required: false
         default: false
         type: boolean
@@ -261,7 +261,7 @@ jobs:
           - { name: linux-amd64, runner: ubuntu-24.04, targets: x86_64-unknown-linux-musl }
           - { name: linux-arm64, runner: ubuntu-24.04-arm, targets: aarch64-unknown-linux-musl }
           # Both in one job: hosted Macs are often short (#738).
-          - { name: darwin, runner: macos-15-intel, targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
+          - { name: darwin, runner: "${{ inputs.mac_runner || 'macos-15-intel' }}", targets: "aarch64-apple-darwin,x86_64-apple-darwin" }
           - { name: windows-amd64, runner: windows-latest, targets: x86_64-pc-windows-msvc }
     name: requara-cli · ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
@@ -316,9 +316,9 @@ jobs:
             if [ "$target" = aarch64-apple-darwin ]; then
               lipo -archs "$bin" | grep -qx arm64
               codesign --verify "$bin"
-            else
-              "$bin" --help | grep -q 'requara-cli run'
+              [ "$RUNNER_ARCH" = ARM64 ] || continue
             fi
+            "$bin" --help | grep -q 'requara-cli run'
           done
       - name: Attach to the release
         if: needs.release-please.outputs.server == 'true'
