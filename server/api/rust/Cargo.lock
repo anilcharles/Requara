@@ -3189,6 +3189,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
 
 [[package]]
+name = "requara-cli"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "rustls",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "requara-server"
 version = "0.1.0"
 dependencies = [
@@ -3244,7 +3254,9 @@ checksum = "eddd3ca559203180a307f12d114c268abf583f59b03cb906fd0b3ff8646c1147"
 dependencies = [
  "base64 0.22.1",
  "bytes",
+ "futures-channel",
  "futures-core",
+ "futures-util",
  "h2",
  "http 1.6.0",
  "http-body 1.1.0",

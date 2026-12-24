@@ -1,0 +1,3470 @@
+{
+ "help: no arguments": {
+  "args": []
+ },
+ "help: -h": {
+  "args": [
+   "-h"
+  ]
+ },
+ "help: --help": {
+  "args": [
+   "--help"
+  ]
+ },
+ "help: help": {
+  "args": [
+   "help"
+  ]
+ },
+ "help: after a command": {
+  "args": [
+   "run",
+   "-h"
+  ]
+ },
+ "help: --help after a command": {
+  "args": [
+   "run",
+   "--help"
+  ]
+ },
+ "args: no server or key": {
+  "args": [
+   "run",
+   "Orders API"
+  ]
+ },
+ "args: no key": {
+  "args": [
+   "run",
+   "Orders API",
+   "--server",
+   "{server}"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: unknown command": {
+  "args": [
+   "launch",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: unknown flag": {
+  "args": [
+   "run",
+   "--nope",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: unknown flag with a value": {
+  "args": [
+   "run",
+   "-nope=1",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: bad flag syntax": {
+  "args": [
+   "run",
+   "---x",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: bad flag syntax, =": {
+  "args": [
+   "run",
+   "-=x",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: flag needs an argument": {
+  "args": [
+   "run",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--env"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: iterations is not a number": {
+  "args": [
+   "run",
+   "Orders API",
+   "--iterations",
+   "many",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: delay is out of range": {
+  "args": [
+   "run",
+   "Orders API",
+   "--delay",
+   "99999999999999999999",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: no collection named": {
+  "args": [
+   "run",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: two collections named": {
+  "args": [
+   "run",
+   "Orders API",
+   "Scratch",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: no such collection": {
+  "args": [
+   "run",
+   "Billing",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: no such environment": {
+  "args": [
+   "run",
+   "Orders API",
+   "--env",
+   "QA",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: a lone dash is a name": {
+  "args": [
+   "run",
+   "-",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "args: two dashes": {
+  "args": [
+   "run",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--",
+   "-x",
+   "--delay",
+   "3"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"name\":\"-X\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "collections": {
+  "args": [
+   "collections",
+   "--server",
+   "{server}//",
+   "--key",
+   "rk_test",
+   "--workspace",
+   "ws-9"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "collections: wide names": {
+  "args": [
+   "collections",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"é\",\"kind\":\"日本\",\"name\":\"x\"}]"
+  }
+ },
+ "collections: from the environment": {
+  "args": [
+   "collections"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "env": {
+   "REQUARA_URL": "{server}",
+   "REQUARA_API_KEY": "rk_env",
+   "REQUARA_WORKSPACE": "ws-env"
+  }
+ },
+ "collections: flags win": {
+  "args": [
+   "collections",
+   "-server={server}",
+   "-key",
+   "rk_flag"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "env": {
+   "REQUARA_URL": "http://nowhere.test",
+   "REQUARA_API_KEY": "rk_env"
+  }
+ },
+ "collections: empty answer": {
+  "args": [
+   "collections",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": ""
+  }
+ },
+ "collections: null": {
+  "args": [
+   "collections",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "null"
+  }
+ },
+ "collections: object": {
+  "args": [
+   "collections",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "{}"
+  }
+ },
+ "collections: html": {
+  "args": [
+   "collections",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "<html>"
+  }
+ },
+ "collections: cut short": {
+  "args": [
+   "collections",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":"
+  }
+ },
+ "collections: items of another kind": {
+  "args": [
+   "collections",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[1]"
+  }
+ },
+ "collections: refused": {
+  "args": [
+   "collections",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": {
+    "status": "403 Forbidden",
+    "body": "{\"error\":\"You're not a member of that workspace\"}"
+   }
+  }
+ },
+ "collections: refused without a message": {
+  "args": [
+   "collections",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": {
+    "status": "403 Forbidden",
+    "body": ""
+   }
+  }
+ },
+ "collections: 500 with html": {
+  "args": [
+   "collections",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": {
+    "status": "500 Internal Server Error",
+    "body": "<html>"
+   }
+  }
+ },
+ "collections: nothing listens": {
+  "args": [
+   "collections",
+   "--server",
+   "http://127.0.0.1:1",
+   "--key",
+   "k"
+  ]
+ },
+ "collections: no scheme": {
+  "args": [
+   "collections",
+   "--server",
+   "requara.example",
+   "--key",
+   "k"
+  ]
+ },
+ "run": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "run: by id": {
+  "args": [
+   "run",
+   "c-1",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "run: failures": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":1,\"failed\":1,\"errors\":1,\"durationMs\":2550,\"iterations\":[{\"iteration\":1,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders?a=1&b=2\",\"status\":201,\"durationMs\":40,\"tests\":[{\"name\":\"is \\\"201\\\"\",\"pass\":true},{\"name\":\"has id\",\"pass\":false,\"error\":\"expected\\n\\tundefined to be 'defined'\"}]},{\"name\":\"Bare\",\"method\":\"GET\",\"status\":204,\"durationMs\":0}]},{\"iteration\":2,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders\\n\",\"status\":0,\"durationMs\":3,\"error\":\"connection refused\"}]}]}"
+  }
+ },
+ "run: json": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "run: json, failures": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":1,\"failed\":1,\"errors\":1,\"durationMs\":2550,\"iterations\":[{\"iteration\":1,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders?a=1&b=2\",\"status\":201,\"durationMs\":40,\"tests\":[{\"name\":\"is \\\"201\\\"\",\"pass\":true},{\"name\":\"has id\",\"pass\":false,\"error\":\"expected\\n\\tundefined to be 'defined'\"}]},{\"name\":\"Bare\",\"method\":\"GET\",\"status\":204,\"durationMs\":0}]},{\"iteration\":2,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders\\n\",\"status\":0,\"durationMs\":3,\"error\":\"connection refused\"}]}]}"
+  }
+ },
+ "run: json, to a file": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "json",
+   "--out",
+   "{dir}/report"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":1,\"failed\":1,\"errors\":1,\"durationMs\":2550,\"iterations\":[{\"iteration\":1,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders?a=1&b=2\",\"status\":201,\"durationMs\":40,\"tests\":[{\"name\":\"is \\\"201\\\"\",\"pass\":true},{\"name\":\"has id\",\"pass\":false,\"error\":\"expected\\n\\tundefined to be 'defined'\"}]},{\"name\":\"Bare\",\"method\":\"GET\",\"status\":204,\"durationMs\":0}]},{\"iteration\":2,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders\\n\",\"status\":0,\"durationMs\":3,\"error\":\"connection refused\"}]}]}"
+  },
+  "reads": [
+   "report"
+  ]
+ },
+ "run: junit": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "junit"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "run: junit, failures": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "junit"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":1,\"failed\":1,\"errors\":1,\"durationMs\":2550,\"iterations\":[{\"iteration\":1,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders?a=1&b=2\",\"status\":201,\"durationMs\":40,\"tests\":[{\"name\":\"is \\\"201\\\"\",\"pass\":true},{\"name\":\"has id\",\"pass\":false,\"error\":\"expected\\n\\tundefined to be 'defined'\"}]},{\"name\":\"Bare\",\"method\":\"GET\",\"status\":204,\"durationMs\":0}]},{\"iteration\":2,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders\\n\",\"status\":0,\"durationMs\":3,\"error\":\"connection refused\"}]}]}"
+  }
+ },
+ "run: junit, to a file": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "junit",
+   "--out",
+   "{dir}/report"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":1,\"failed\":1,\"errors\":1,\"durationMs\":2550,\"iterations\":[{\"iteration\":1,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders?a=1&b=2\",\"status\":201,\"durationMs\":40,\"tests\":[{\"name\":\"is \\\"201\\\"\",\"pass\":true},{\"name\":\"has id\",\"pass\":false,\"error\":\"expected\\n\\tundefined to be 'defined'\"}]},{\"name\":\"Bare\",\"method\":\"GET\",\"status\":204,\"durationMs\":0}]},{\"iteration\":2,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders\\n\",\"status\":0,\"durationMs\":3,\"error\":\"connection refused\"}]}]}"
+  },
+  "reads": [
+   "report"
+  ]
+ },
+ "run: cli": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "cli"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "run: cli, failures": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "cli"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":1,\"failed\":1,\"errors\":1,\"durationMs\":2550,\"iterations\":[{\"iteration\":1,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders?a=1&b=2\",\"status\":201,\"durationMs\":40,\"tests\":[{\"name\":\"is \\\"201\\\"\",\"pass\":true},{\"name\":\"has id\",\"pass\":false,\"error\":\"expected\\n\\tundefined to be 'defined'\"}]},{\"name\":\"Bare\",\"method\":\"GET\",\"status\":204,\"durationMs\":0}]},{\"iteration\":2,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders\\n\",\"status\":0,\"durationMs\":3,\"error\":\"connection refused\"}]}]}"
+  }
+ },
+ "run: cli, to a file": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "cli",
+   "--out",
+   "{dir}/report"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":1,\"failed\":1,\"errors\":1,\"durationMs\":2550,\"iterations\":[{\"iteration\":1,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders?a=1&b=2\",\"status\":201,\"durationMs\":40,\"tests\":[{\"name\":\"is \\\"201\\\"\",\"pass\":true},{\"name\":\"has id\",\"pass\":false,\"error\":\"expected\\n\\tundefined to be 'defined'\"}]},{\"name\":\"Bare\",\"method\":\"GET\",\"status\":204,\"durationMs\":0}]},{\"iteration\":2,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders\\n\",\"status\":0,\"durationMs\":3,\"error\":\"connection refused\"}]}]}"
+  },
+  "reads": [
+   "report"
+  ]
+ },
+ "run: other": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "other"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "run: other, failures": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "other"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":1,\"failed\":1,\"errors\":1,\"durationMs\":2550,\"iterations\":[{\"iteration\":1,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders?a=1&b=2\",\"status\":201,\"durationMs\":40,\"tests\":[{\"name\":\"is \\\"201\\\"\",\"pass\":true},{\"name\":\"has id\",\"pass\":false,\"error\":\"expected\\n\\tundefined to be 'defined'\"}]},{\"name\":\"Bare\",\"method\":\"GET\",\"status\":204,\"durationMs\":0}]},{\"iteration\":2,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders\\n\",\"status\":0,\"durationMs\":3,\"error\":\"connection refused\"}]}]}"
+  }
+ },
+ "run: other, to a file": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "other",
+   "--out",
+   "{dir}/report"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":1,\"failed\":1,\"errors\":1,\"durationMs\":2550,\"iterations\":[{\"iteration\":1,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders?a=1&b=2\",\"status\":201,\"durationMs\":40,\"tests\":[{\"name\":\"is \\\"201\\\"\",\"pass\":true},{\"name\":\"has id\",\"pass\":false,\"error\":\"expected\\n\\tundefined to be 'defined'\"}]},{\"name\":\"Bare\",\"method\":\"GET\",\"status\":204,\"durationMs\":0}]},{\"iteration\":2,\"results\":[{\"name\":\"Create <order>\",\"method\":\"POST\",\"url\":\"https://x.test/orders\\n\",\"status\":0,\"durationMs\":3,\"error\":\"connection refused\"}]}]}"
+  },
+  "reads": [
+   "report"
+  ]
+ },
+ "run: out in a folder that is not there": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--out",
+   "{dir}/no/report"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "run: refused": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": {
+    "status": "403 Forbidden",
+    "body": "{\"error\":\"This API key doesn't have the scope for this call\"}"
+   }
+  }
+ },
+ "run: empty answer, cli": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "cli"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": ""
+  }
+ },
+ "run: empty answer, json": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": ""
+  }
+ },
+ "run: empty answer, junit": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "junit"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": ""
+  }
+ },
+ "run: null lists, cli": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "cli"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"iterations\":null}"
+  }
+ },
+ "run: null lists, json": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"iterations\":null}"
+  }
+ },
+ "run: null lists, junit": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "junit"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"iterations\":null}"
+  }
+ },
+ "run: no results, cli": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "cli"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"iterations\":[{\"iteration\":1}],\"passed\":0}"
+  }
+ },
+ "run: no results, json": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"iterations\":[{\"iteration\":1}],\"passed\":0}"
+  }
+ },
+ "run: no results, junit": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "junit"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"iterations\":[{\"iteration\":1}],\"passed\":0}"
+  }
+ },
+ "run: an array, cli": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "cli"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "[]"
+  }
+ },
+ "run: an array, json": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "[]"
+  }
+ },
+ "run: an array, junit": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "junit"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "[]"
+  }
+ },
+ "run: long, cli": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "cli"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"iterations\":[{\"results\":[{\"name\":\"n\",\"method\":\"GET\",\"status\":200,\"durationMs\":1234567890}]}],\"durationMs\":1234567890}"
+  }
+ },
+ "run: long, json": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"iterations\":[{\"results\":[{\"name\":\"n\",\"method\":\"GET\",\"status\":200,\"durationMs\":1234567890}]}],\"durationMs\":1234567890}"
+  }
+ },
+ "run: long, junit": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--reporter",
+   "junit"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"iterations\":[{\"results\":[{\"name\":\"n\",\"method\":\"GET\",\"status\":200,\"durationMs\":1234567890}]}],\"durationMs\":1234567890}"
+  }
+ },
+ "run: every flag": {
+  "args": [
+   "run",
+   "--env",
+   "staging",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/users.csv",
+   "--iterations",
+   "0x2",
+   "--delay",
+   "5",
+   "--reporter",
+   "json",
+   "--out",
+   "{dir}/r.json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "users.csv": "name, age\nAda,36\nLin,41\n"
+  },
+  "reads": [
+   "r.json"
+  ]
+ },
+ "data: ok.csv": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/ok.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "ok.csv": "id, name ,extra\r\n1,\"Ada, \"\"L\"\"\",x\r\n\r\n2,\"two\r\nlines\",y"
+  }
+ },
+ "data: cr.csv": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/cr.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "cr.csv": "a\r\n1\r"
+  }
+ },
+ "data: html.csv": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/html.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "html.csv": "a,a\n<1>,&2\n"
+  }
+ },
+ "data: last.csv": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/last.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "last.csv": "a,b\n1,\"x\"\n"
+  }
+ },
+ "data: header.csv": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/header.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "header.csv": "id,name\n"
+  }
+ },
+ "data: empty.csv": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/empty.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "empty.csv": ""
+  }
+ },
+ "data: ragged.csv": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/ragged.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "ragged.csv": "a,b\n1,2,3\n"
+  }
+ },
+ "data: short.csv": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/short.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "short.csv": "a,b\n1,2\n\n3\n"
+  }
+ },
+ "data: bare.csv": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/bare.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "bare.csv": "a,b\n1,x\"y\n"
+  }
+ },
+ "data: open.csv": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/open.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "open.csv": "a,b\n1,\"xy\nz"
+  }
+ },
+ "data: extra.csv": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/extra.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "extra.csv": "a,b\n1,\"x\"y\n"
+  }
+ },
+ "data: extra2.csv": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/extra2.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "extra2.csv": "a,b\n1,\"x\ny\"z\n"
+  }
+ },
+ "data: ok.JSON": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/ok.JSON"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "ok.JSON": "[{\"id\": 1, \"name\": \"Ada\", \"tags\": [\"a<\"], \"on\": true, \"none\": null, \"big\": 12345678901234567890, \"f\": 1.50, \"o\":{\"z\":1,\"a\":2}}, null, {}]"
+  }
+ },
+ "data: object.json": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/object.json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "object.json": "{\"id\": 1}"
+  }
+ },
+ "data: broken.json": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/broken.json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "broken.json": "[{"
+  }
+ },
+ "data: numbers.json": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/numbers.json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "numbers.json": "[1]"
+  }
+ },
+ "data: null.json": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/null.json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "null.json": "null"
+  }
+ },
+ "data: none.json": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/none.json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "none.json": "[]"
+  }
+ },
+ "data: trailing.json": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/trailing.json"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "files": {
+   "trailing.json": "[] x"
+  }
+ },
+ "data: a file that is not there": {
+  "args": [
+   "run",
+   "orders api",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--data",
+   "{dir}/none.csv"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  }
+ },
+ "mcp: protocol": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+     "protocolVersion": "2025-03-26"
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 2,
+    "method": "initialize"
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 3,
+    "method": "initialize",
+    "params": {
+     "protocolVersion": 3
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "method": "notifications/initialized"
+   },
+   "",
+   "   ",
+   {
+    "jsonrpc": "2.0",
+    "id": 4,
+    "method": "ping"
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": "text <id>",
+    "method": "ping"
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": null,
+    "method": "ping"
+   },
+   "{\"jsonrpc\":\"2.0\",\"id\":12345678901234567890,\"method\":\"ping\"}",
+   "{\"id\":1.0,\"method\":\"ping\"}",
+   {
+    "jsonrpc": "2.0",
+    "id": 7,
+    "method": "nope"
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 8,
+    "method": "resources/list"
+   },
+   {
+    "id": 9
+   },
+   "not json",
+   "[]",
+   "1",
+   "null",
+   "{\"id\":1,\"method\":5}",
+   "{\"id\":1,\"method\":\"ping\"} x",
+   "{\"ID\":1,\"Method\":\"ping\"}",
+   {
+    "jsonrpc": "2.0",
+    "id": 9,
+    "method": "tools/call"
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 10,
+    "method": "tools/call",
+    "params": {
+     "name": "nope"
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 11,
+    "method": "tools/call",
+    "params": {
+     "name": 5
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 12,
+    "method": "tools/call",
+    "params": {
+     "name": "list_folders",
+     "arguments": [
+      1
+     ]
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 13,
+    "method": "tools/call",
+    "params": []
+   }
+  ]
+ },
+ "mcp: tools": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 14,
+    "method": "tools/list"
+   }
+  ]
+ },
+ "mcp: with a workspace": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test",
+   "--workspace",
+   "ws-1"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}"
+  },
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 15,
+    "method": "tools/call",
+    "params": {
+     "name": "list_collections"
+    }
+   }
+  ]
+ },
+ "mcp: collections": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}",
+   "GET /api/requests/r1": "{\"id\":\"r1\",\"body\":\"<b>\",\"folder\":\"F\",\"messages\":[12345678901234567890,1.0,0.10,1e3],\"name\":\"n\",\"settings\":{},\"tags\":[]}",
+   "GET /api/requests/r%2F2": "{\"id\":\"r/2\"}",
+   "PUT /api/requests/r1": "{\"saved\":1.0}",
+   "PUT /api/requests/r%2F2": "{}",
+   "POST /api/requests": {
+    "status": "201 Created",
+    "body": "{\"id\":\"r9\",\"name\":\"n\"}"
+   },
+   "DELETE /api/requests/r1": {
+    "status": "204 No Content",
+    "body": ""
+   },
+   "DELETE /api/requests/r%2F2": "",
+   "POST /api/collections": "{\"id\":\"c9\"}",
+   "PATCH /api/collections/c-1": "",
+   "DELETE /api/collections/c-1": "",
+   "POST /api/requests/r1/send": "{\"status\":200,\"body\":\"•••••••• & <x>\"}",
+   "POST /api/environments": "{\"id\":\"e9\"}",
+   "PATCH /api/environments/e-1": "",
+   "DELETE /api/environments/e-1": "",
+   "GET /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "PATCH /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "GET /api/history?": "[]",
+   "GET /api/history?method=GET&q=a+b%26c%2F%C3%A9": "[{\"id\":\"h1\"}]",
+   "GET /api/history/h1": "{\"id\":\"h1\",\"request\":{}}"
+  },
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 16,
+    "method": "tools/call",
+    "params": {
+     "name": "list_collections"
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 17,
+    "method": "tools/call",
+    "params": {
+     "name": "create_collection",
+     "arguments": {
+      "name": "N <1>"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 18,
+    "method": "tools/call",
+    "params": {
+     "name": "rename_collection",
+     "arguments": {
+      "id": "c-1",
+      "name": "M"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 19,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_collection",
+     "arguments": {
+      "id": "c-1"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 20,
+    "method": "tools/call",
+    "params": {
+     "name": "run_collection",
+     "arguments": {
+      "id": "c-1"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 21,
+    "method": "tools/call",
+    "params": {
+     "name": "run_collection",
+     "arguments": {
+      "id": "c-1",
+      "environmentId": "e-1",
+      "iterations": 1000000
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 22,
+    "method": "tools/call",
+    "params": {
+     "name": "run_collection",
+     "arguments": {
+      "id": "c-1",
+      "iterations": 2.9
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 23,
+    "method": "tools/call",
+    "params": {
+     "name": "run_collection",
+     "arguments": {
+      "id": "c-1",
+      "iterations": "3"
+     }
+    }
+   }
+  ]
+ },
+ "mcp: folders": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}",
+   "GET /api/requests/r1": "{\"id\":\"r1\",\"body\":\"<b>\",\"folder\":\"F\",\"messages\":[12345678901234567890,1.0,0.10,1e3],\"name\":\"n\",\"settings\":{},\"tags\":[]}",
+   "GET /api/requests/r%2F2": "{\"id\":\"r/2\"}",
+   "PUT /api/requests/r1": "{\"saved\":1.0}",
+   "PUT /api/requests/r%2F2": "{}",
+   "POST /api/requests": {
+    "status": "201 Created",
+    "body": "{\"id\":\"r9\",\"name\":\"n\"}"
+   },
+   "DELETE /api/requests/r1": {
+    "status": "204 No Content",
+    "body": ""
+   },
+   "DELETE /api/requests/r%2F2": "",
+   "POST /api/collections": "{\"id\":\"c9\"}",
+   "PATCH /api/collections/c-1": "",
+   "DELETE /api/collections/c-1": "",
+   "POST /api/requests/r1/send": "{\"status\":200,\"body\":\"•••••••• & <x>\"}",
+   "POST /api/environments": "{\"id\":\"e9\"}",
+   "PATCH /api/environments/e-1": "",
+   "DELETE /api/environments/e-1": "",
+   "GET /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "PATCH /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "GET /api/history?": "[]",
+   "GET /api/history?method=GET&q=a+b%26c%2F%C3%A9": "[{\"id\":\"h1\"}]",
+   "GET /api/history/h1": "{\"id\":\"h1\",\"request\":{}}"
+  },
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 24,
+    "method": "tools/call",
+    "params": {
+     "name": "list_folders",
+     "arguments": {
+      "collection": "orders api"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 25,
+    "method": "tools/call",
+    "params": {
+     "name": "list_folders",
+     "arguments": {
+      "collection": "scratch"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 26,
+    "method": "tools/call",
+    "params": {
+     "name": "list_folders",
+     "arguments": {
+      "collection": "none"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 27,
+    "method": "tools/call",
+    "params": {
+     "name": "rename_folder",
+     "arguments": {
+      "collection": "c-1",
+      "folder": "F",
+      "name": "G"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 28,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_folder",
+     "arguments": {
+      "collection": "c-1",
+      "folder": "F"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 29,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_folder",
+     "arguments": {
+      "collection": "c-1",
+      "folder": "Empty"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 30,
+    "method": "tools/call",
+    "params": {
+     "name": "rename_folder",
+     "arguments": {
+      "collection": "c-1",
+      "folder": "f",
+      "name": "G"
+     }
+    }
+   }
+  ]
+ },
+ "mcp: requests": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}",
+   "GET /api/requests/r1": "{\"id\":\"r1\",\"body\":\"<b>\",\"folder\":\"F\",\"messages\":[12345678901234567890,1.0,0.10,1e3],\"name\":\"n\",\"settings\":{},\"tags\":[]}",
+   "GET /api/requests/r%2F2": "{\"id\":\"r/2\"}",
+   "PUT /api/requests/r1": "{\"saved\":1.0}",
+   "PUT /api/requests/r%2F2": "{}",
+   "POST /api/requests": {
+    "status": "201 Created",
+    "body": "{\"id\":\"r9\",\"name\":\"n\"}"
+   },
+   "DELETE /api/requests/r1": {
+    "status": "204 No Content",
+    "body": ""
+   },
+   "DELETE /api/requests/r%2F2": "",
+   "POST /api/collections": "{\"id\":\"c9\"}",
+   "PATCH /api/collections/c-1": "",
+   "DELETE /api/collections/c-1": "",
+   "POST /api/requests/r1/send": "{\"status\":200,\"body\":\"•••••••• & <x>\"}",
+   "POST /api/environments": "{\"id\":\"e9\"}",
+   "PATCH /api/environments/e-1": "",
+   "DELETE /api/environments/e-1": "",
+   "GET /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "PATCH /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "GET /api/history?": "[]",
+   "GET /api/history?method=GET&q=a+b%26c%2F%C3%A9": "[{\"id\":\"h1\"}]",
+   "GET /api/history/h1": "{\"id\":\"h1\",\"request\":{}}"
+  },
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 31,
+    "method": "tools/call",
+    "params": {
+     "name": "get_request",
+     "arguments": {
+      "id": "r1"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 32,
+    "method": "tools/call",
+    "params": {
+     "name": "get_request",
+     "arguments": {
+      "id": "../r?1"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 33,
+    "method": "tools/call",
+    "params": {
+     "name": "create_request",
+     "arguments": {
+      "name": "n",
+      "url": "https://x.test/?a=1&b=<2>",
+      "settings": {
+       "z": 1,
+       "a": [
+        null,
+        true
+       ]
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 34,
+    "method": "tools/call",
+    "params": {
+     "name": "update_request",
+     "arguments": {
+      "id": "r1",
+      "changes": {
+       "name": "m",
+       "settings": {
+        "x": 1.5
+       }
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 35,
+    "method": "tools/call",
+    "params": {
+     "name": "update_request",
+     "arguments": {
+      "id": "r1",
+      "changes": {}
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 36,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_request",
+     "arguments": {
+      "id": "r1"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 37,
+    "method": "tools/call",
+    "params": {
+     "name": "send_request",
+     "arguments": {
+      "id": "r1"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 38,
+    "method": "tools/call",
+    "params": {
+     "name": "send_request",
+     "arguments": {
+      "id": "r1",
+      "environmentId": "e-1"
+     }
+    }
+   }
+  ]
+ },
+ "mcp: environments": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}",
+   "GET /api/requests/r1": "{\"id\":\"r1\",\"body\":\"<b>\",\"folder\":\"F\",\"messages\":[12345678901234567890,1.0,0.10,1e3],\"name\":\"n\",\"settings\":{},\"tags\":[]}",
+   "GET /api/requests/r%2F2": "{\"id\":\"r/2\"}",
+   "PUT /api/requests/r1": "{\"saved\":1.0}",
+   "PUT /api/requests/r%2F2": "{}",
+   "POST /api/requests": {
+    "status": "201 Created",
+    "body": "{\"id\":\"r9\",\"name\":\"n\"}"
+   },
+   "DELETE /api/requests/r1": {
+    "status": "204 No Content",
+    "body": ""
+   },
+   "DELETE /api/requests/r%2F2": "",
+   "POST /api/collections": "{\"id\":\"c9\"}",
+   "PATCH /api/collections/c-1": "",
+   "DELETE /api/collections/c-1": "",
+   "POST /api/requests/r1/send": "{\"status\":200,\"body\":\"•••••••• & <x>\"}",
+   "POST /api/environments": "{\"id\":\"e9\"}",
+   "PATCH /api/environments/e-1": "",
+   "DELETE /api/environments/e-1": "",
+   "GET /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "PATCH /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "GET /api/history?": "[]",
+   "GET /api/history?method=GET&q=a+b%26c%2F%C3%A9": "[{\"id\":\"h1\"}]",
+   "GET /api/history/h1": "{\"id\":\"h1\",\"request\":{}}"
+  },
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 39,
+    "method": "tools/call",
+    "params": {
+     "name": "list_environments"
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 40,
+    "method": "tools/call",
+    "params": {
+     "name": "get_environment",
+     "arguments": {
+      "id": "e-1"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 41,
+    "method": "tools/call",
+    "params": {
+     "name": "create_environment",
+     "arguments": {
+      "name": "N",
+      "color": "#112233"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 42,
+    "method": "tools/call",
+    "params": {
+     "name": "create_environment",
+     "arguments": {
+      "name": "N"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 43,
+    "method": "tools/call",
+    "params": {
+     "name": "update_environment",
+     "arguments": {
+      "id": "e-1",
+      "name": "M"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 44,
+    "method": "tools/call",
+    "params": {
+     "name": "update_environment",
+     "arguments": {
+      "id": "e-1"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 45,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_environment",
+     "arguments": {
+      "id": "e-1"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 46,
+    "method": "tools/call",
+    "params": {
+     "name": "set_environment_variables",
+     "arguments": {
+      "id": "e-1",
+      "set": {
+       "a": 1,
+       "b": [
+        "<",
+        {
+         "k": 1
+        }
+       ]
+      },
+      "secrets": {
+       "tok": "s"
+      },
+      "remove": [
+       "old",
+       1000000
+      ]
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 47,
+    "method": "tools/call",
+    "params": {
+     "name": "set_environment_variables",
+     "arguments": {
+      "id": "e-1"
+     }
+    }
+   }
+  ]
+ },
+ "mcp: numbers keep their digits": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}",
+   "GET /api/requests/r1": "{\"id\":\"r1\",\"body\":\"<b>\",\"folder\":\"F\",\"messages\":[12345678901234567890,1.0,0.10,1e3],\"name\":\"n\",\"settings\":{},\"tags\":[]}",
+   "GET /api/requests/r%2F2": "{\"id\":\"r/2\"}",
+   "PUT /api/requests/r1": "{\"saved\":1.0}",
+   "PUT /api/requests/r%2F2": "{}",
+   "POST /api/requests": {
+    "status": "201 Created",
+    "body": "{\"id\":\"r9\",\"name\":\"n\"}"
+   },
+   "DELETE /api/requests/r1": {
+    "status": "204 No Content",
+    "body": ""
+   },
+   "DELETE /api/requests/r%2F2": "",
+   "POST /api/collections": "{\"id\":\"c9\"}",
+   "PATCH /api/collections/c-1": "",
+   "DELETE /api/collections/c-1": "",
+   "POST /api/requests/r1/send": "{\"status\":200,\"body\":\"•••••••• & <x>\"}",
+   "POST /api/environments": "{\"id\":\"e9\"}",
+   "PATCH /api/environments/e-1": "",
+   "DELETE /api/environments/e-1": "",
+   "GET /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "PATCH /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "GET /api/history?": "[]",
+   "GET /api/history?method=GET&q=a+b%26c%2F%C3%A9": "[{\"id\":\"h1\"}]",
+   "GET /api/history/h1": "{\"id\":\"h1\",\"request\":{}}"
+  },
+  "stdin": [
+   "{\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"set_environment_variables\",\"arguments\":{\"id\":\"e-1\",\"set\":{\"a\":1000000,\"b\":12345678901234567890,\"c\":0.1,\"d\":1.50,\"e\":true,\"g\":\"2e3\"},\"remove\":[1.0]}}}",
+   "{\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"create_request\",\"arguments\":{\"name\":\"n\",\"settings\":{\"timeoutMs\":1000000,\"x\":12345678901234567890,\"y\":1.0}}}}",
+   "{\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"update_request\",\"arguments\":{\"id\":\"r1\",\"changes\":{\"settings\":{\"x\":12345678901234567890,\"y\":1.0}}}}}"
+  ]
+ },
+ "mcp: null variables": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}",
+   "GET /api/requests/r1": "{\"id\":\"r1\",\"body\":\"<b>\",\"folder\":\"F\",\"messages\":[12345678901234567890,1.0,0.10,1e3],\"name\":\"n\",\"settings\":{},\"tags\":[]}",
+   "GET /api/requests/r%2F2": "{\"id\":\"r/2\"}",
+   "PUT /api/requests/r1": "{\"saved\":1.0}",
+   "PUT /api/requests/r%2F2": "{}",
+   "POST /api/requests": {
+    "status": "201 Created",
+    "body": "{\"id\":\"r9\",\"name\":\"n\"}"
+   },
+   "DELETE /api/requests/r1": {
+    "status": "204 No Content",
+    "body": ""
+   },
+   "DELETE /api/requests/r%2F2": "",
+   "POST /api/collections": "{\"id\":\"c9\"}",
+   "PATCH /api/collections/c-1": "",
+   "DELETE /api/collections/c-1": "",
+   "POST /api/requests/r1/send": "{\"status\":200,\"body\":\"•••••••• & <x>\"}",
+   "POST /api/environments": "{\"id\":\"e9\"}",
+   "PATCH /api/environments/e-1": "",
+   "DELETE /api/environments/e-1": "",
+   "GET /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "PATCH /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "GET /api/history?": "[]",
+   "GET /api/history?method=GET&q=a+b%26c%2F%C3%A9": "[{\"id\":\"h1\"}]",
+   "GET /api/history/h1": "{\"id\":\"h1\",\"request\":{}}"
+  },
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 48,
+    "method": "tools/call",
+    "params": {
+     "name": "set_environment_variables",
+     "arguments": {
+      "id": "e-1",
+      "set": {
+       "a": "1",
+       "b": null
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 49,
+    "method": "tools/call",
+    "params": {
+     "name": "set_environment_variables",
+     "arguments": {
+      "id": "e-1",
+      "secrets": {
+       "b": null
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 50,
+    "method": "tools/call",
+    "params": {
+     "name": "set_environment_variables",
+     "arguments": {
+      "id": "e-1",
+      "remove": [
+       null
+      ]
+     }
+    }
+   }
+  ]
+ },
+ "mcp: history": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}",
+   "GET /api/requests/r1": "{\"id\":\"r1\",\"body\":\"<b>\",\"folder\":\"F\",\"messages\":[12345678901234567890,1.0,0.10,1e3],\"name\":\"n\",\"settings\":{},\"tags\":[]}",
+   "GET /api/requests/r%2F2": "{\"id\":\"r/2\"}",
+   "PUT /api/requests/r1": "{\"saved\":1.0}",
+   "PUT /api/requests/r%2F2": "{}",
+   "POST /api/requests": {
+    "status": "201 Created",
+    "body": "{\"id\":\"r9\",\"name\":\"n\"}"
+   },
+   "DELETE /api/requests/r1": {
+    "status": "204 No Content",
+    "body": ""
+   },
+   "DELETE /api/requests/r%2F2": "",
+   "POST /api/collections": "{\"id\":\"c9\"}",
+   "PATCH /api/collections/c-1": "",
+   "DELETE /api/collections/c-1": "",
+   "POST /api/requests/r1/send": "{\"status\":200,\"body\":\"•••••••• & <x>\"}",
+   "POST /api/environments": "{\"id\":\"e9\"}",
+   "PATCH /api/environments/e-1": "",
+   "DELETE /api/environments/e-1": "",
+   "GET /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "PATCH /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "GET /api/history?": "[]",
+   "GET /api/history?method=GET&q=a+b%26c%2F%C3%A9": "[{\"id\":\"h1\"}]",
+   "GET /api/history/h1": "{\"id\":\"h1\",\"request\":{}}"
+  },
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 51,
+    "method": "tools/call",
+    "params": {
+     "name": "list_history"
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 52,
+    "method": "tools/call",
+    "params": {
+     "name": "list_history",
+     "arguments": {
+      "q": "a b&c/é",
+      "method": "GET"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 53,
+    "method": "tools/call",
+    "params": {
+     "name": "get_history",
+     "arguments": {
+      "id": "h1"
+     }
+    }
+   }
+  ]
+ },
+ "mcp: missing arguments": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]",
+   "GET /api/environments": "{\"items\":[{\"id\":\"e-1\",\"name\":\"Staging\"},{\"id\":\"e-2\",\"name\":\"Production\"}],\"activeId\":\"e-2\"}",
+   "POST /api/collections/c-1/run": "{\"passed\":2,\"failed\":0,\"errors\":0,\"durationMs\":1234,\"iterations\":[{\"iteration\":1,\"data\":{\"b\":\"<2>\",\"a\":\"1\"},\"results\":[{\"name\":\"List orders\",\"method\":\"GET\",\"url\":\"https://x.test/orders\",\"status\":200,\"durationMs\":12,\"tests\":[{\"name\":\"is 200\",\"pass\":true},{\"name\":\"has items\",\"pass\":true}]}]}]}",
+   "GET /api/requests/r1": "{\"id\":\"r1\",\"body\":\"<b>\",\"folder\":\"F\",\"messages\":[12345678901234567890,1.0,0.10,1e3],\"name\":\"n\",\"settings\":{},\"tags\":[]}",
+   "GET /api/requests/r%2F2": "{\"id\":\"r/2\"}",
+   "PUT /api/requests/r1": "{\"saved\":1.0}",
+   "PUT /api/requests/r%2F2": "{}",
+   "POST /api/requests": {
+    "status": "201 Created",
+    "body": "{\"id\":\"r9\",\"name\":\"n\"}"
+   },
+   "DELETE /api/requests/r1": {
+    "status": "204 No Content",
+    "body": ""
+   },
+   "DELETE /api/requests/r%2F2": "",
+   "POST /api/collections": "{\"id\":\"c9\"}",
+   "PATCH /api/collections/c-1": "",
+   "DELETE /api/collections/c-1": "",
+   "POST /api/requests/r1/send": "{\"status\":200,\"body\":\"•••••••• & <x>\"}",
+   "POST /api/environments": "{\"id\":\"e9\"}",
+   "PATCH /api/environments/e-1": "",
+   "DELETE /api/environments/e-1": "",
+   "GET /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "PATCH /api/environments/e-1/variables": "[{\"key\":\"token\",\"value\":\"leak\",\"kind\":\"secret\",\"enabled\":true,\"hasValue\":true},{\"key\":\"a\",\"value\":\"1\",\"kind\":\"default\",\"enabled\":false,\"extra\":1,\"keep\":true}]",
+   "GET /api/history?": "[]",
+   "GET /api/history?method=GET&q=a+b%26c%2F%C3%A9": "[{\"id\":\"h1\"}]",
+   "GET /api/history/h1": "{\"id\":\"h1\",\"request\":{}}"
+  },
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 54,
+    "method": "tools/call",
+    "params": {
+     "name": "create_collection",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 55,
+    "method": "tools/call",
+    "params": {
+     "name": "rename_collection",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 56,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_collection",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 57,
+    "method": "tools/call",
+    "params": {
+     "name": "list_folders",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 58,
+    "method": "tools/call",
+    "params": {
+     "name": "rename_folder",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 59,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_folder",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 60,
+    "method": "tools/call",
+    "params": {
+     "name": "get_request",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 61,
+    "method": "tools/call",
+    "params": {
+     "name": "create_request",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 62,
+    "method": "tools/call",
+    "params": {
+     "name": "update_request",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 63,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_request",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 64,
+    "method": "tools/call",
+    "params": {
+     "name": "send_request",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 65,
+    "method": "tools/call",
+    "params": {
+     "name": "run_collection",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 66,
+    "method": "tools/call",
+    "params": {
+     "name": "get_environment",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 67,
+    "method": "tools/call",
+    "params": {
+     "name": "create_environment",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 68,
+    "method": "tools/call",
+    "params": {
+     "name": "update_environment",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 69,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_environment",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 70,
+    "method": "tools/call",
+    "params": {
+     "name": "set_environment_variables",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 71,
+    "method": "tools/call",
+    "params": {
+     "name": "get_history",
+     "arguments": {}
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 72,
+    "method": "tools/call",
+    "params": {
+     "name": "rename_collection",
+     "arguments": {
+      "id": "c-1"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 73,
+    "method": "tools/call",
+    "params": {
+     "name": "get_request",
+     "arguments": {
+      "id": 5
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 74,
+    "method": "tools/call",
+    "params": {
+     "name": "get_request",
+     "arguments": {
+      "ID": "r1"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 75,
+    "method": "tools/call",
+    "params": {
+     "name": "update_request",
+     "arguments": {
+      "id": "r1"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 76,
+    "method": "tools/call",
+    "params": {
+     "name": "rename_folder",
+     "arguments": {
+      "collection": "c-1",
+      "folder": "F"
+     }
+    }
+   }
+  ]
+ },
+ "mcp: nothing found": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "[{\"id\":\"c-1\",\"kind\":\"collection\",\"name\":\"Orders API\",\"folders\":[{\"name\":\"F\",\"requests\":[{\"id\":\"r1\",\"name\":\"One\",\"method\":\"GET\"},{\"id\":\"r/2\",\"name\":\"Two\",\"method\":\"POST\"}]},{\"name\":\"Empty\",\"requests\":[]},{\"name\":\"Nil\"}]},{\"id\":\"scratch\",\"kind\":\"scratch\",\"name\":\"Scratch\"}]"
+  },
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 77,
+    "method": "tools/call",
+    "params": {
+     "name": "list_collections",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 78,
+    "method": "tools/call",
+    "params": {
+     "name": "create_collection",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 79,
+    "method": "tools/call",
+    "params": {
+     "name": "rename_collection",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 80,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_collection",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 81,
+    "method": "tools/call",
+    "params": {
+     "name": "list_folders",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 82,
+    "method": "tools/call",
+    "params": {
+     "name": "rename_folder",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 83,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_folder",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 84,
+    "method": "tools/call",
+    "params": {
+     "name": "get_request",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 85,
+    "method": "tools/call",
+    "params": {
+     "name": "create_request",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 86,
+    "method": "tools/call",
+    "params": {
+     "name": "update_request",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 87,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_request",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 88,
+    "method": "tools/call",
+    "params": {
+     "name": "send_request",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 89,
+    "method": "tools/call",
+    "params": {
+     "name": "run_collection",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 90,
+    "method": "tools/call",
+    "params": {
+     "name": "list_environments",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 91,
+    "method": "tools/call",
+    "params": {
+     "name": "get_environment",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 92,
+    "method": "tools/call",
+    "params": {
+     "name": "create_environment",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 93,
+    "method": "tools/call",
+    "params": {
+     "name": "update_environment",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 94,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_environment",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 95,
+    "method": "tools/call",
+    "params": {
+     "name": "set_environment_variables",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 96,
+    "method": "tools/call",
+    "params": {
+     "name": "list_history",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 97,
+    "method": "tools/call",
+    "params": {
+     "name": "get_history",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   }
+  ]
+ },
+ "mcp: refused": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": {
+    "status": "403 Forbidden",
+    "body": "{\"error\":\"no\"}"
+   },
+   "POST /api/collections": {
+    "status": "403 Forbidden",
+    "body": "{\"error\":\"no\"}"
+   },
+   "PATCH /api/collections/x": {
+    "status": "403 Forbidden",
+    "body": "{\"error\":\"no\"}"
+   },
+   "GET /api/requests/x": {
+    "status": "403 Forbidden",
+    "body": "{\"error\":\"no\"}"
+   }
+  },
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 98,
+    "method": "tools/call",
+    "params": {
+     "name": "list_collections",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 99,
+    "method": "tools/call",
+    "params": {
+     "name": "create_collection",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 100,
+    "method": "tools/call",
+    "params": {
+     "name": "rename_collection",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 101,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_collection",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 102,
+    "method": "tools/call",
+    "params": {
+     "name": "list_folders",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 103,
+    "method": "tools/call",
+    "params": {
+     "name": "rename_folder",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 104,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_folder",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 105,
+    "method": "tools/call",
+    "params": {
+     "name": "get_request",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 106,
+    "method": "tools/call",
+    "params": {
+     "name": "create_request",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 107,
+    "method": "tools/call",
+    "params": {
+     "name": "update_request",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 108,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_request",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 109,
+    "method": "tools/call",
+    "params": {
+     "name": "send_request",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 110,
+    "method": "tools/call",
+    "params": {
+     "name": "run_collection",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 111,
+    "method": "tools/call",
+    "params": {
+     "name": "list_environments",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 112,
+    "method": "tools/call",
+    "params": {
+     "name": "get_environment",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 113,
+    "method": "tools/call",
+    "params": {
+     "name": "create_environment",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 114,
+    "method": "tools/call",
+    "params": {
+     "name": "update_environment",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 115,
+    "method": "tools/call",
+    "params": {
+     "name": "delete_environment",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 116,
+    "method": "tools/call",
+    "params": {
+     "name": "set_environment_variables",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 117,
+    "method": "tools/call",
+    "params": {
+     "name": "list_history",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 118,
+    "method": "tools/call",
+    "params": {
+     "name": "get_history",
+     "arguments": {
+      "id": "x",
+      "name": "n",
+      "collection": "Orders API",
+      "folder": "F",
+      "changes": {
+       "a": 1
+      }
+     }
+    }
+   }
+  ]
+ },
+ "mcp: empty and odd answers": {
+  "args": [
+   "mcp",
+   "--server",
+   "{server}",
+   "--key",
+   "rk_test"
+  ],
+  "answers": {
+   "GET /api/collections": "null",
+   "GET /api/environments/n/variables": "null",
+   "GET /api/environments/o/variables": "{}",
+   "GET /api/environments": "",
+   "GET /api/requests/h": "<html>",
+   "GET /api/requests/a": "[]",
+   "GET /api/history?": "{\"items\":[],\"next\":{}}"
+  },
+  "stdin": [
+   {
+    "jsonrpc": "2.0",
+    "id": 119,
+    "method": "tools/call",
+    "params": {
+     "name": "list_collections"
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 120,
+    "method": "tools/call",
+    "params": {
+     "name": "get_environment",
+     "arguments": {
+      "id": "n"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 121,
+    "method": "tools/call",
+    "params": {
+     "name": "get_environment",
+     "arguments": {
+      "id": "o"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 122,
+    "method": "tools/call",
+    "params": {
+     "name": "list_environments"
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 123,
+    "method": "tools/call",
+    "params": {
+     "name": "get_request",
+     "arguments": {
+      "id": "h"
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 124,
+    "method": "tools/call",
+    "params": {
+     "name": "update_request",
+     "arguments": {
+      "id": "a",
+      "changes": {
+       "b": 1
+      }
+     }
+    }
+   },
+   {
+    "jsonrpc": "2.0",
+    "id": 125,
+    "method": "tools/call",
+    "params": {
+     "name": "list_history"
+    }
+   }
+  ]
+ }
+}

@@ -53,8 +53,9 @@ Without `--version`, Helm installs the chart of the newest release.
 
 ```
 server/
-  api/rust/   The server, in Rust (HTTP API, sign-in, request runner, mocks, jobs, and the web UI)
-  api/        The Go code: the server before 1.0.0 (kept one release as the fallback), requara-cli,
+  api/rust/   The server, in Rust (HTTP API, sign-in, request runner, mocks, jobs, and the web UI),
+              and requara-cli (api/rust/cli)
+  api/        The Go code: the server before 1.0.0 (kept one release as the fallback),
               requara-agent, the browser engine and the OpenAPI and SAML helper
   web/        React + TypeScript web UI, built into the server image and served by the server
   deploy/     What customers run: docker-compose.yml, .env.example, OpenBao setup (bring your own OIDC provider)
@@ -221,7 +222,7 @@ python3 dev/scripts/e2e_desktop_signin.py http://localhost:18080   # the server'
 
 `requara-cli mcp` lets Claude Code (or any MCP client) read and change your collections, folders, requests and environments, send requests, run collections and read History, through a Requara server.
 
-1. Build the CLI and put it on your `PATH`: `(cd server/api && go build ./cmd/requara-cli)`.
+1. Build the CLI and put it on your `PATH`: `cargo install --path server/api/rust/cli`.
 2. In Requara, open Settings › Preferences and turn on **MCP access** (off by default, for each person).
 3. Create an API key there, or on the API keys page (`<your server>/settings/keys`, e.g. http://localhost:5173/settings/keys in dev). Its scopes decide what Claude may change.
 4. Add the server to Claude Code:

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compares the requara-cli MCP tools between the Go server and the Rust server (#668, #785).
 
-Runs every tool of `requara-cli mcp` (server/api/cmd/requara-cli/mcp.go), driven over stdio
+Runs every tool of `requara-cli mcp` (server/api/rust/cli/src/mcp.rs), driven over stdio
 as Claude Code drives it, once against the Go server and once against the Rust server (in
 practice the strangler proxy, which sends each claimed route to Rust), each in a workspace of
 its own made the same way. It prints one line per tool call, "match" or the first difference,
@@ -20,7 +20,7 @@ It is run by hand before the switch-over, not in CI. Locally:
     python3 dev/scripts/e2e_mcp_parity.py http://127.0.0.1:18091 http://localhost:18080 [requara-cli]
 
 (the proxy on the port, Rust on the port + 10, Go on the port + 11). Without a requara-cli
-path it builds one from server/api/cmd/requara-cli."""
+path it builds one from server/api/rust/cli."""
 import atexit, http.server, json, os, re, subprocess, sys, tempfile, threading, time
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -231,8 +231,9 @@ def main():
     cli = sys.argv[2] if len(sys.argv) > 2 else None
     tmp = tempfile.TemporaryDirectory()
     if not cli:
-        cli = os.path.join(tmp.name, "requara-cli")
-        subprocess.run(["go", "build", "-o", cli, "./cmd/requara-cli"], cwd=os.path.join(REPO, "server/api"), check=True)
+        rust = os.path.join(REPO, "server/api/rust")
+        subprocess.run(["cargo", "build", "-p", "requara-cli"], cwd=rust, check=True)
+        cli = os.path.join(rust, "target/debug/requara-cli")
 
     b = Browser()
     oidc_signin(b, "alex.chen")
