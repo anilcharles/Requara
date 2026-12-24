@@ -89,7 +89,8 @@ e2e)
   out=$(mktemp -d)
   trap 'rm -rf "$out"' EXIT
   arch=$(kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.architecture}')
-  (cd "$repo/server/api" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$out/requara-cli" ./cmd/requara-cli)
+  docker run --rm --platform "linux/$arch" -v "$repo/server/api/rust:/src:ro" -v "$out:/out" -w /src rust:1.100-slim-bookworm \
+    sh -c 'cargo build --locked -p requara-cli --target-dir /tmp/target && cp /tmp/target/debug/requara-cli /out/'
   k exec e2e -- mkdir -p /e2e
   k cp "$repo/dev/scripts" e2e:/e2e/scripts
   k cp "$out/requara-cli" e2e:/e2e/requara-cli

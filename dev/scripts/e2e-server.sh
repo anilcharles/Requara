@@ -247,7 +247,9 @@ export REQUARA_ENV=dev REQUARA_ADDR=127.0.0.1:$PORT REQUARA_FRONTEND_URL=$FRONTE
 # built UI instead, which has those pages too.
 export REQUARA_STATIC_DIR=$STATIC
 
-(cd server/api && go build -o "$STATE/requara" ./cmd/requara && go build -o "$STATE/requara-cli" ./cmd/requara-cli)
+(cd server/api && go build -o "$STATE/requara" ./cmd/requara)
+cargo build --manifest-path server/api/rust/Cargo.toml -p requara-cli
+cp server/api/rust/target/debug/requara-cli "$STATE/requara-cli"
 # REQUARA_E2E_RUST=1 starts the Rust server (server/api/rust) in place of the Go one, with the
 # Go sidecar it needs for SAML and OpenAPI lint. Every script passes against it, as against Go.
 # REQUARA_E2E_RUST=both keeps Go on the port and starts Rust next to it on the port + 10, with

@@ -4,7 +4,7 @@ name: CI
 #
 # Pull requests run only quick checks (seconds to about a minute):
 #   Secret scan; Server API (Go): gofmt, go vet, the route list is up to date;
-#   Server API (Rust, server/api/rust): rustfmt; Server web UI (React): type-check;
+#   Server API (Rust, server/api/rust): rustfmt and the requara-cli tests (MCP drift); Server web UI (React): type-check;
 #   Desktop (macOS): cargo fmt; Dependency vulnerabilities: govulncheck, npm audit,
 #   cargo audit (desktop and server/api/rust).
 # Pull requests that change desktop files also build the app on a Mac (desktop-macos.yml).
@@ -12,7 +12,7 @@ name: CI
 # (the Rust server, and the Go server kept as the fallback).
 # The release itself (images, desktop installers, CLI) is built by release.yml.
 #
-# Tests (Go, web unit, web end-to-end, Helm, desktop) are not run in CI; the
+# The other tests (Go, web unit, web end-to-end, Helm, desktop) are not run in CI; the
 # engineers run them locally before handing a change over (see CLAUDE.md).
 #
 # "Docker image (api)" and "Docker image (web)" are required by the rules for
@@ -82,7 +82,7 @@ jobs:
       # rust/parity/routes.json is generated from the router; a route change must regenerate it.
       - run: go run ./cmd/requara-routes -check
 
-  # Formatting only on pull requests; rust-build below compiles it on main.
+  # Formatting and the CLI's tests on pull requests; rust-build below compiles the server on main.
   rust:
     name: Server API (Rust)
     timeout-minutes: 10
@@ -92,6 +92,9 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: cargo fmt --all --check
+      # requara-cli's commands and its 21 MCP tools must do what was recorded: a client set up
+      # with `claude mcp add` breaks without a word when one changes.
+      - run: cargo test --locked -p requara-cli
 
   web:
     name: Server web UI (React)

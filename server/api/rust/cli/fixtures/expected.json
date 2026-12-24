@@ -1,0 +1,2645 @@
+{
+  "args: a lone dash is a name": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: no collection \"-\" (see requara-cli collections)\n",
+    "stdout": ""
+  },
+  "args: bad flag syntax": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "bad flag syntax: ---x\nRun Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\nrequara-cli: bad flag syntax: ---x\n",
+    "stdout": ""
+  },
+  "args: bad flag syntax, =": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "bad flag syntax: -=x\nRun Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\nrequara-cli: bad flag syntax: -=x\n",
+    "stdout": ""
+  },
+  "args: delay is out of range": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "invalid value \"99999999999999999999\" for flag -delay: value out of range\nRun Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\nrequara-cli: invalid value \"99999999999999999999\" for flag -delay: value out of range\n",
+    "stdout": ""
+  },
+  "args: flag needs an argument": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "flag needs an argument: -env\nRun Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\nrequara-cli: flag needs an argument: -env\n",
+    "stdout": ""
+  },
+  "args: iterations is not a number": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "invalid value \"many\" for flag -iterations: parse error\nRun Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\nrequara-cli: invalid value \"many\" for flag -iterations: parse error\n",
+    "stdout": ""
+  },
+  "args: no collection named": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: name the collection to run: requara-cli run \"Orders API\"\n",
+    "stdout": ""
+  },
+  "args: no key": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "requara-cli: set --server and --key (or REQUARA_URL and REQUARA_API_KEY)\n",
+    "stdout": ""
+  },
+  "args: no server or key": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "requara-cli: set --server and --key (or REQUARA_URL and REQUARA_API_KEY)\n",
+    "stdout": ""
+  },
+  "args: no such collection": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: no collection \"Billing\" (see requara-cli collections)\n",
+    "stdout": ""
+  },
+  "args: no such environment": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/environments"
+      }
+    ],
+    "stderr": "requara-cli: no environment \"QA\"\n",
+    "stdout": ""
+  },
+  "args: two collections named": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: name the collection to run: requara-cli run \"Orders API\"\n",
+    "stdout": ""
+  },
+  "args: two dashes": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":3,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "args: unknown command": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: unknown command \"launch\" (run, collections, mcp)\n",
+    "stdout": ""
+  },
+  "args: unknown flag": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "flag provided but not defined: -nope\nRun Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\nrequara-cli: flag provided but not defined: -nope\n",
+    "stdout": ""
+  },
+  "args: unknown flag with a value": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "flag provided but not defined: -nope\nRun Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\nrequara-cli: flag provided but not defined: -nope\n",
+    "stdout": ""
+  },
+  "collections": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-workspace": "ws-9"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "",
+    "stdout": "c-1                                    collection  Orders API\nscratch                                scratch     Scratch\n"
+  },
+  "collections: 500 with html": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: GET /api/collections: 500 Internal Server Error\n",
+    "stdout": ""
+  },
+  "collections: cut short": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: unexpected end of JSON input\n",
+    "stdout": ""
+  },
+  "collections: empty answer": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "",
+    "stdout": ""
+  },
+  "collections: flags win": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_flag",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "",
+    "stdout": "c-1                                    collection  Orders API\nscratch                                scratch     Scratch\n"
+  },
+  "collections: from the environment": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_env",
+          "content-type": "application/json",
+          "x-workspace": "ws-env"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "",
+    "stdout": "c-1                                    collection  Orders API\nscratch                                scratch     Scratch\n"
+  },
+  "collections: html": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: invalid character '<' looking for beginning of value\n",
+    "stdout": ""
+  },
+  "collections: items of another kind": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: json: cannot unmarshal number into Go value of type main.collection\n",
+    "stdout": ""
+  },
+  "collections: no scheme": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "requara-cli: Get \"requara.example/api/collections\": unsupported protocol scheme \"\"\n",
+    "stdout": ""
+  },
+  "collections: nothing listens": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "requara-cli: Get \"http://127.0.0.1:1/api/collections\": dial tcp 127.0.0.1:1: connect: connection refused\n",
+    "stdout": ""
+  },
+  "collections: null": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "",
+    "stdout": ""
+  },
+  "collections: object": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: json: cannot unmarshal object into Go value of type []main.collection\n",
+    "stdout": ""
+  },
+  "collections: refused": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: GET /api/collections: You're not a member of that workspace\n",
+    "stdout": ""
+  },
+  "collections: refused without a message": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: GET /api/collections: 403 Forbidden\n",
+    "stdout": ""
+  },
+  "collections: wide names": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "",
+    "stdout": "é                                      日本          x\n"
+  },
+  "data: a file that is not there": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: open {dir}/none.csv: no such file or directory\n",
+    "stdout": ""
+  },
+  "data: bare.csv": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: {dir}/bare.csv: parse error on line 2, column 4: bare \" in non-quoted-field\n",
+    "stdout": ""
+  },
+  "data: broken.json": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: {dir}/broken.json: a JSON data file is an array of objects: unexpected end of JSON input\n",
+    "stdout": ""
+  },
+  "data: cr.csv": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"data\":[{\"a\":\"1\"}],\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "data: empty.csv": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: {dir}/empty.csv: needs a header row and at least one data row\n",
+    "stdout": ""
+  },
+  "data: extra.csv": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: {dir}/extra.csv: parse error on line 2, column 5: extraneous or missing \" in quoted-field\n",
+    "stdout": ""
+  },
+  "data: extra2.csv": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: {dir}/extra2.csv: record on line 2; parse error on line 3, column 2: extraneous or missing \" in quoted-field\n",
+    "stdout": ""
+  },
+  "data: header.csv": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: {dir}/header.csv: needs a header row and at least one data row\n",
+    "stdout": ""
+  },
+  "data: html.csv": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"data\":[{\"a\":\"\\u00262\"}],\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "data: last.csv": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"data\":[{\"a\":\"1\",\"b\":\"x\"}],\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "data: none.json": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"data\":[],\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "data: null.json": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"data\":[],\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "data: numbers.json": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: {dir}/numbers.json: a JSON data file is an array of objects: json: cannot unmarshal number into Go value of type map[string]interface {}\n",
+    "stdout": ""
+  },
+  "data: object.json": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: {dir}/object.json: a JSON data file is an array of objects: json: cannot unmarshal object into Go value of type []map[string]interface {}\n",
+    "stdout": ""
+  },
+  "data: ok.JSON": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"data\":[{\"big\":\"12345678901234567890\",\"f\":\"1.50\",\"id\":\"1\",\"name\":\"Ada\",\"none\":\"null\",\"o\":\"{\\\"a\\\":2,\\\"z\\\":1}\",\"on\":\"true\",\"tags\":\"[\\\"a\\\\u003c\\\"]\"},{},{}],\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "data: ok.csv": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"data\":[{\"extra\":\"x\",\"id\":\"1\",\"name\":\"Ada, \\\"L\\\"\"},{\"extra\":\"y\",\"id\":\"2\",\"name\":\"two\\nlines\"}],\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "data: open.csv": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: {dir}/open.csv: record on line 2; parse error on line 3, column 2: extraneous or missing \" in quoted-field\n",
+    "stdout": ""
+  },
+  "data: ragged.csv": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: {dir}/ragged.csv: record on line 2: wrong number of fields\n",
+    "stdout": ""
+  },
+  "data: short.csv": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: {dir}/short.csv: record on line 4: wrong number of fields\n",
+    "stdout": ""
+  },
+  "data: trailing.json": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "requara-cli: {dir}/trailing.json: a JSON data file is an array of objects: invalid character 'x' after top-level value\n",
+    "stdout": ""
+  },
+  "help: --help": {
+    "exit": 0,
+    "files": {},
+    "requests": [],
+    "stderr": "",
+    "stdout": "Run Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\n"
+  },
+  "help: --help after a command": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "Run Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\nrequara-cli: flag: help requested\n",
+    "stdout": ""
+  },
+  "help: -h": {
+    "exit": 0,
+    "files": {},
+    "requests": [],
+    "stderr": "",
+    "stdout": "Run Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\n"
+  },
+  "help: after a command": {
+    "exit": 2,
+    "files": {},
+    "requests": [],
+    "stderr": "Run Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\nrequara-cli: flag: help requested\n",
+    "stdout": ""
+  },
+  "help: help": {
+    "exit": 0,
+    "files": {},
+    "requests": [],
+    "stderr": "",
+    "stdout": "Run Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\n"
+  },
+  "help: no arguments": {
+    "exit": 0,
+    "files": {},
+    "requests": [],
+    "stderr": "",
+    "stdout": "Run Requara collections from the command line and CI.\n\nUsage:\n  requara-cli run <collection> [flags]     run a collection (name or id; \"Scratch\" for loose requests)\n  requara-cli collections [flags]          list the collections you can run\n  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:\n                                           claude mcp add requara -- requara-cli mcp --server URL --key KEY\n                                           (turn on MCP access in Requara Settings first)\n\nFlags:\n  --server URL        your Requara server (env REQUARA_URL)\n  --key KEY           an API key with collections:read and runs:write, plus environments:read for --env (env REQUARA_API_KEY)\n  --workspace ID      the workspace (env REQUARA_WORKSPACE; default: your current one)\n  --env NAME          environment name or id\n  --data FILE         CSV or JSON file: one iteration per row, columns become variables\n  --iterations N      how many times to run (default: one per data row, else 1)\n  --delay MS          wait between iterations\n  --reporter NAME     cli (default), junit or json\n  --out FILE          write the report to FILE instead of standard output\n"
+  },
+  "mcp: collections": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"name\":\"N \\u003c1\\u003e\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/collections"
+      },
+      {
+        "body": "{\"name\":\"M\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PATCH /api/collections/c-1"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "DELETE /api/collections/c-1"
+      },
+      {
+        "body": "{\"environmentId\":\"\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/collections/c-1/run"
+      },
+      {
+        "body": "{\"environmentId\":\"e-1\",\"iterations\":1000000}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/collections/c-1/run"
+      },
+      {
+        "body": "{\"environmentId\":\"\",\"iterations\":2}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/collections/c-1/run"
+      },
+      {
+        "body": "{\"environmentId\":\"\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\"id\":16,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"[\\n  {\\n    \\\"id\\\": \\\"c-1\\\",\\n    \\\"kind\\\": \\\"collection\\\",\\n    \\\"name\\\": \\\"Orders API\\\",\\n    \\\"folders\\\": [\\n      {\\n        \\\"name\\\": \\\"F\\\",\\n        \\\"requests\\\": [\\n          {\\n            \\\"id\\\": \\\"r1\\\",\\n            \\\"name\\\": \\\"One\\\",\\n            \\\"method\\\": \\\"GET\\\"\\n          },\\n          {\\n            \\\"id\\\": \\\"r/2\\\",\\n            \\\"name\\\": \\\"Two\\\",\\n            \\\"method\\\": \\\"POST\\\"\\n          }\\n        ]\\n      },\\n      {\\n        \\\"name\\\": \\\"Empty\\\",\\n        \\\"requests\\\": []\\n      },\\n      {\\n        \\\"name\\\": \\\"Nil\\\",\\n        \\\"requests\\\": null\\n      }\\n    ]\\n  },\\n  {\\n    \\\"id\\\": \\\"scratch\\\",\\n    \\\"kind\\\": \\\"scratch\\\",\\n    \\\"name\\\": \\\"Scratch\\\",\\n    \\\"folders\\\": null\\n  }\\n]\",\"type\":\"text\"}]}}\n{\"id\":17,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"id\\\": \\\"c9\\\"\\n}\",\"type\":\"text\"}]}}\n{\"id\":18,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"ok\\\": true\\n}\",\"type\":\"text\"}]}}\n{\"id\":19,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"ok\\\": true\\n}\",\"type\":\"text\"}]}}\n{\"id\":20,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"durationMs\\\": 1234,\\n  \\\"errors\\\": 0,\\n  \\\"failed\\\": 0,\\n  \\\"iterations\\\": [\\n    {\\n      \\\"data\\\": {\\n        \\\"a\\\": \\\"1\\\",\\n        \\\"b\\\": \\\"\\\\u003c2\\\\u003e\\\"\\n      },\\n      \\\"iteration\\\": 1,\\n      \\\"results\\\": [\\n        {\\n          \\\"durationMs\\\": 12,\\n          \\\"method\\\": \\\"GET\\\",\\n          \\\"name\\\": \\\"List orders\\\",\\n          \\\"status\\\": 200,\\n          \\\"tests\\\": [\\n            {\\n              \\\"name\\\": \\\"is 200\\\",\\n              \\\"pass\\\": true\\n            },\\n            {\\n              \\\"name\\\": \\\"has items\\\",\\n              \\\"pass\\\": true\\n            }\\n          ],\\n          \\\"url\\\": \\\"https://x.test/orders\\\"\\n        }\\n      ]\\n    }\\n  ],\\n  \\\"passed\\\": 2\\n}\",\"type\":\"text\"}]}}\n{\"id\":21,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"durationMs\\\": 1234,\\n  \\\"errors\\\": 0,\\n  \\\"failed\\\": 0,\\n  \\\"iterations\\\": [\\n    {\\n      \\\"data\\\": {\\n        \\\"a\\\": \\\"1\\\",\\n        \\\"b\\\": \\\"\\\\u003c2\\\\u003e\\\"\\n      },\\n      \\\"iteration\\\": 1,\\n      \\\"results\\\": [\\n        {\\n          \\\"durationMs\\\": 12,\\n          \\\"method\\\": \\\"GET\\\",\\n          \\\"name\\\": \\\"List orders\\\",\\n          \\\"status\\\": 200,\\n          \\\"tests\\\": [\\n            {\\n              \\\"name\\\": \\\"is 200\\\",\\n              \\\"pass\\\": true\\n            },\\n            {\\n              \\\"name\\\": \\\"has items\\\",\\n              \\\"pass\\\": true\\n            }\\n          ],\\n          \\\"url\\\": \\\"https://x.test/orders\\\"\\n        }\\n      ]\\n    }\\n  ],\\n  \\\"passed\\\": 2\\n}\",\"type\":\"text\"}]}}\n{\"id\":22,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"durationMs\\\": 1234,\\n  \\\"errors\\\": 0,\\n  \\\"failed\\\": 0,\\n  \\\"iterations\\\": [\\n    {\\n      \\\"data\\\": {\\n        \\\"a\\\": \\\"1\\\",\\n        \\\"b\\\": \\\"\\\\u003c2\\\\u003e\\\"\\n      },\\n      \\\"iteration\\\": 1,\\n      \\\"results\\\": [\\n        {\\n          \\\"durationMs\\\": 12,\\n          \\\"method\\\": \\\"GET\\\",\\n          \\\"name\\\": \\\"List orders\\\",\\n          \\\"status\\\": 200,\\n          \\\"tests\\\": [\\n            {\\n              \\\"name\\\": \\\"is 200\\\",\\n              \\\"pass\\\": true\\n            },\\n            {\\n              \\\"name\\\": \\\"has items\\\",\\n              \\\"pass\\\": true\\n            }\\n          ],\\n          \\\"url\\\": \\\"https://x.test/orders\\\"\\n        }\\n      ]\\n    }\\n  ],\\n  \\\"passed\\\": 2\\n}\",\"type\":\"text\"}]}}\n{\"id\":23,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"durationMs\\\": 1234,\\n  \\\"errors\\\": 0,\\n  \\\"failed\\\": 0,\\n  \\\"iterations\\\": [\\n    {\\n      \\\"data\\\": {\\n        \\\"a\\\": \\\"1\\\",\\n        \\\"b\\\": \\\"\\\\u003c2\\\\u003e\\\"\\n      },\\n      \\\"iteration\\\": 1,\\n      \\\"results\\\": [\\n        {\\n          \\\"durationMs\\\": 12,\\n          \\\"method\\\": \\\"GET\\\",\\n          \\\"name\\\": \\\"List orders\\\",\\n          \\\"status\\\": 200,\\n          \\\"tests\\\": [\\n            {\\n              \\\"name\\\": \\\"is 200\\\",\\n              \\\"pass\\\": true\\n            },\\n            {\\n              \\\"name\\\": \\\"has items\\\",\\n              \\\"pass\\\": true\\n            }\\n          ],\\n          \\\"url\\\": \\\"https://x.test/orders\\\"\\n        }\\n      ]\\n    }\\n  ],\\n  \\\"passed\\\": 2\\n}\",\"type\":\"text\"}]}}\n"
+  },
+  "mcp: empty and odd answers": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/environments/n/variables"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/environments/o/variables"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/environments"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/h"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/a"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/history?"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\"id\":119,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"null\",\"type\":\"text\"}]}}\n{\"id\":120,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"null\",\"type\":\"text\"}]}}\n{\"id\":121,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"json: cannot unmarshal object into Go value of type []main.variable\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":122,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"null\",\"type\":\"text\"}]}}\n{\"id\":123,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"invalid character '\\u003c' looking for beginning of value\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":124,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"json: cannot unmarshal array into Go value of type map[string]interface {}\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":125,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"items\\\": [],\\n  \\\"next\\\": {}\\n}\",\"type\":\"text\"}]}}\n"
+  },
+  "mcp: environments": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/environments"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/environments/e-1/variables"
+      },
+      {
+        "body": "{\"color\":\"#112233\",\"name\":\"N\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/environments"
+      },
+      {
+        "body": "{\"color\":\"\",\"name\":\"N\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/environments"
+      },
+      {
+        "body": "{\"name\":\"M\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PATCH /api/environments/e-1"
+      },
+      {
+        "body": "{}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PATCH /api/environments/e-1"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "DELETE /api/environments/e-1"
+      },
+      {
+        "body": "{\"remove\":[\"old\",\"1000000\"],\"secrets\":{\"tok\":\"s\"},\"set\":{\"a\":\"1\",\"b\":\"[\\\"\\u003c\\\",{\\\"k\\\":1}]\"}}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PATCH /api/environments/e-1/variables"
+      },
+      {
+        "body": "{\"remove\":[],\"secrets\":{},\"set\":{}}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PATCH /api/environments/e-1/variables"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\"id\":39,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"activeId\\\": \\\"e-2\\\",\\n  \\\"items\\\": [\\n    {\\n      \\\"id\\\": \\\"e-1\\\",\\n      \\\"name\\\": \\\"Staging\\\"\\n    },\\n    {\\n      \\\"id\\\": \\\"e-2\\\",\\n      \\\"name\\\": \\\"Production\\\"\\n    }\\n  ]\\n}\",\"type\":\"text\"}]}}\n{\"id\":40,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"[\\n  {\\n    \\\"key\\\": \\\"token\\\",\\n    \\\"value\\\": \\\"\\\",\\n    \\\"kind\\\": \\\"secret\\\",\\n    \\\"enabled\\\": true,\\n    \\\"hasValue\\\": true\\n  },\\n  {\\n    \\\"key\\\": \\\"a\\\",\\n    \\\"value\\\": \\\"1\\\",\\n    \\\"kind\\\": \\\"default\\\",\\n    \\\"enabled\\\": false,\\n    \\\"hasValue\\\": false,\\n    \\\"keep\\\": true\\n  }\\n]\",\"type\":\"text\"}]}}\n{\"id\":41,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"id\\\": \\\"e9\\\"\\n}\",\"type\":\"text\"}]}}\n{\"id\":42,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"id\\\": \\\"e9\\\"\\n}\",\"type\":\"text\"}]}}\n{\"id\":43,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"ok\\\": true\\n}\",\"type\":\"text\"}]}}\n{\"id\":44,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"ok\\\": true\\n}\",\"type\":\"text\"}]}}\n{\"id\":45,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"ok\\\": true\\n}\",\"type\":\"text\"}]}}\n{\"id\":46,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"variables\\\": [\\n    \\\"token\\\",\\n    \\\"a\\\"\\n  ]\\n}\",\"type\":\"text\"}]}}\n{\"id\":47,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"variables\\\": [\\n    \\\"token\\\",\\n    \\\"a\\\"\\n  ]\\n}\",\"type\":\"text\"}]}}\n"
+  },
+  "mcp: folders": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/r1"
+      },
+      {
+        "body": "{\"body\":\"\\u003cb\\u003e\",\"folder\":\"G\",\"id\":\"r1\",\"messages\":[12345678901234567890,1.0,0.10,1e3],\"name\":\"n\",\"settings\":{},\"tags\":[]}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PUT /api/requests/r1"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/r%2F2"
+      },
+      {
+        "body": "{\"folder\":\"G\",\"id\":\"r/2\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PUT /api/requests/r%2F2"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "DELETE /api/requests/r1"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "DELETE /api/requests/r%2F2"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\"id\":24,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"[\\n  {\\n    \\\"name\\\": \\\"F\\\",\\n    \\\"requests\\\": 2\\n  },\\n  {\\n    \\\"name\\\": \\\"Empty\\\",\\n    \\\"requests\\\": 0\\n  },\\n  {\\n    \\\"name\\\": \\\"Nil\\\",\\n    \\\"requests\\\": 0\\n  }\\n]\",\"type\":\"text\"}]}}\n{\"id\":25,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"[]\",\"type\":\"text\"}]}}\n{\"id\":26,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"no collection \\\"none\\\"\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":27,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"moved\\\": 2\\n}\",\"type\":\"text\"}]}}\n{\"id\":28,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"deleted\\\": 2\\n}\",\"type\":\"text\"}]}}\n{\"id\":29,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"no folder \\\"Empty\\\" in Orders API\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":30,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"no folder \\\"f\\\" in Orders API\",\"type\":\"text\"}],\"isError\":true}}\n"
+  },
+  "mcp: history": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/history?"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/history?method=GET&q=a+b%26c%2F%C3%A9"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/history/h1"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\"id\":51,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"[]\",\"type\":\"text\"}]}}\n{\"id\":52,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"[\\n  {\\n    \\\"id\\\": \\\"h1\\\"\\n  }\\n]\",\"type\":\"text\"}]}}\n{\"id\":53,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"id\\\": \\\"h1\\\",\\n  \\\"request\\\": {}\\n}\",\"type\":\"text\"}]}}\n"
+  },
+  "mcp: missing arguments": {
+    "exit": 0,
+    "files": {},
+    "requests": [],
+    "stderr": "",
+    "stdout": "{\"id\":54,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"name is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":55,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":56,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":57,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"collection is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":58,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"collection is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":59,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"collection is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":60,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":61,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"name is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":62,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id and changes are required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":63,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":64,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":65,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":66,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":67,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"name is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":68,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":69,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":70,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":71,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":72,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"name is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":73,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":74,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":75,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"id and changes are required\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":76,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"name is required\",\"type\":\"text\"}],\"isError\":true}}\n"
+  },
+  "mcp: nothing found": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"name\":\"n\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/collections"
+      },
+      {
+        "body": "{\"name\":\"n\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PATCH /api/collections/x"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "DELETE /api/collections/x"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/r1"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "DELETE /api/requests/r1"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/x"
+      },
+      {
+        "body": "{\"changes\":{\"a\":1},\"collection\":\"Orders API\",\"folder\":\"F\",\"id\":\"x\",\"name\":\"n\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/requests"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/x"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "DELETE /api/requests/x"
+      },
+      {
+        "body": "{\"environmentId\":\"\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/requests/x/send"
+      },
+      {
+        "body": "{\"environmentId\":\"\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/collections/x/run"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/environments"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/environments/x/variables"
+      },
+      {
+        "body": "{\"color\":\"\",\"name\":\"n\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/environments"
+      },
+      {
+        "body": "{\"name\":\"n\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PATCH /api/environments/x"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "DELETE /api/environments/x"
+      },
+      {
+        "body": "{\"remove\":[],\"secrets\":{},\"set\":{}}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PATCH /api/environments/x/variables"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/history?"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/history/x"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\"id\":77,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"[\\n  {\\n    \\\"id\\\": \\\"c-1\\\",\\n    \\\"kind\\\": \\\"collection\\\",\\n    \\\"name\\\": \\\"Orders API\\\",\\n    \\\"folders\\\": [\\n      {\\n        \\\"name\\\": \\\"F\\\",\\n        \\\"requests\\\": [\\n          {\\n            \\\"id\\\": \\\"r1\\\",\\n            \\\"name\\\": \\\"One\\\",\\n            \\\"method\\\": \\\"GET\\\"\\n          },\\n          {\\n            \\\"id\\\": \\\"r/2\\\",\\n            \\\"name\\\": \\\"Two\\\",\\n            \\\"method\\\": \\\"POST\\\"\\n          }\\n        ]\\n      },\\n      {\\n        \\\"name\\\": \\\"Empty\\\",\\n        \\\"requests\\\": []\\n      },\\n      {\\n        \\\"name\\\": \\\"Nil\\\",\\n        \\\"requests\\\": null\\n      }\\n    ]\\n  },\\n  {\\n    \\\"id\\\": \\\"scratch\\\",\\n    \\\"kind\\\": \\\"scratch\\\",\\n    \\\"name\\\": \\\"Scratch\\\",\\n    \\\"folders\\\": null\\n  }\\n]\",\"type\":\"text\"}]}}\n{\"id\":78,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"POST /api/collections: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":79,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"PATCH /api/collections/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":80,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"DELETE /api/collections/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":81,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"[\\n  {\\n    \\\"name\\\": \\\"F\\\",\\n    \\\"requests\\\": 2\\n  },\\n  {\\n    \\\"name\\\": \\\"Empty\\\",\\n    \\\"requests\\\": 0\\n  },\\n  {\\n    \\\"name\\\": \\\"Nil\\\",\\n    \\\"requests\\\": 0\\n  }\\n]\",\"type\":\"text\"}]}}\n{\"id\":82,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/requests/r1: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":83,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"DELETE /api/requests/r1: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":84,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/requests/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":85,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"POST /api/requests: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":86,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/requests/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":87,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"DELETE /api/requests/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":88,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"POST /api/requests/x/send: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":89,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"POST /api/collections/x/run: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":90,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/environments: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":91,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/environments/x/variables: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":92,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"POST /api/environments: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":93,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"PATCH /api/environments/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":94,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"DELETE /api/environments/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":95,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"PATCH /api/environments/x/variables: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":96,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/history?: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":97,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/history/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n"
+  },
+  "mcp: null variables": {
+    "exit": 0,
+    "files": {},
+    "requests": [],
+    "stderr": "",
+    "stdout": "{\"id\":48,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"set.b: null is not a value: give text, or name the variable in remove\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":49,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"secrets.b: null is not a value: give text, or name the variable in remove\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":50,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"remove: null is not a value: give text, or name the variable in remove\",\"type\":\"text\"}],\"isError\":true}}\n"
+  },
+  "mcp: numbers keep their digits": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "{\"remove\":[\"1.0\"],\"secrets\":{},\"set\":{\"a\":\"1000000\",\"b\":\"12345678901234567890\",\"c\":\"0.1\",\"d\":\"1.50\",\"e\":\"true\",\"g\":\"2e3\"}}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PATCH /api/environments/e-1/variables"
+      },
+      {
+        "body": "{\"name\":\"n\",\"settings\":{\"timeoutMs\":1000000,\"x\":12345678901234567890,\"y\":1.0}}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/requests"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/r1"
+      },
+      {
+        "body": "{\"body\":\"\\u003cb\\u003e\",\"folder\":\"F\",\"id\":\"r1\",\"messages\":[12345678901234567890,1.0,0.10,1e3],\"name\":\"n\",\"settings\":{\"x\":12345678901234567890,\"y\":1.0},\"tags\":[]}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PUT /api/requests/r1"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"variables\\\": [\\n    \\\"token\\\",\\n    \\\"a\\\"\\n  ]\\n}\",\"type\":\"text\"}]}}\n{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"id\\\": \\\"r9\\\",\\n  \\\"name\\\": \\\"n\\\"\\n}\",\"type\":\"text\"}]}}\n{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"saved\\\": 1.0\\n}\",\"type\":\"text\"}]}}\n"
+  },
+  "mcp: protocol": {
+    "exit": 0,
+    "files": {},
+    "requests": [],
+    "stderr": "",
+    "stdout": "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{}},\"instructions\":\"Requara API client data: collections, folders, requests, environments and History. Secret variable values are never returned.\",\"protocolVersion\":\"2025-03-26\",\"serverInfo\":{\"name\":\"requara\",\"version\":\"requara-cli\"}}}\n{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{}},\"instructions\":\"Requara API client data: collections, folders, requests, environments and History. Secret variable values are never returned.\",\"protocolVersion\":\"2025-06-18\",\"serverInfo\":{\"name\":\"requara\",\"version\":\"requara-cli\"}}}\n{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{}},\"instructions\":\"Requara API client data: collections, folders, requests, environments and History. Secret variable values are never returned.\",\"protocolVersion\":\"2025-06-18\",\"serverInfo\":{\"name\":\"requara\",\"version\":\"requara-cli\"}}}\n{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{}}\n{\"id\":\"text \\u003cid\\u003e\",\"jsonrpc\":\"2.0\",\"result\":{}}\n{\"id\":null,\"jsonrpc\":\"2.0\",\"result\":{}}\n{\"id\":12345678901234567890,\"jsonrpc\":\"2.0\",\"result\":{}}\n{\"id\":1.0,\"jsonrpc\":\"2.0\",\"result\":{}}\n{\"error\":{\"code\":-32601,\"message\":\"method not found: nope\"},\"id\":7,\"jsonrpc\":\"2.0\"}\n{\"error\":{\"code\":-32601,\"message\":\"method not found: resources/list\"},\"id\":8,\"jsonrpc\":\"2.0\"}\n{\"error\":{\"code\":-32601,\"message\":\"method not found: \"},\"id\":9,\"jsonrpc\":\"2.0\"}\n{\"error\":{\"code\":-32700,\"message\":\"parse error\"},\"id\":null,\"jsonrpc\":\"2.0\"}\n{\"error\":{\"code\":-32700,\"message\":\"parse error\"},\"id\":null,\"jsonrpc\":\"2.0\"}\n{\"error\":{\"code\":-32700,\"message\":\"parse error\"},\"id\":null,\"jsonrpc\":\"2.0\"}\n{\"error\":{\"code\":-32700,\"message\":\"parse error\"},\"id\":null,\"jsonrpc\":\"2.0\"}\n{\"error\":{\"code\":-32700,\"message\":\"parse error\"},\"id\":null,\"jsonrpc\":\"2.0\"}\n{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{}}\n{\"error\":{\"code\":-32602,\"message\":\"unknown tool \"},\"id\":9,\"jsonrpc\":\"2.0\"}\n{\"error\":{\"code\":-32602,\"message\":\"unknown tool nope\"},\"id\":10,\"jsonrpc\":\"2.0\"}\n{\"error\":{\"code\":-32602,\"message\":\"unknown tool \"},\"id\":11,\"jsonrpc\":\"2.0\"}\n{\"id\":12,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"collection is required\",\"type\":\"text\"}],\"isError\":true}}\n{\"error\":{\"code\":-32602,\"message\":\"unknown tool \"},\"id\":13,\"jsonrpc\":\"2.0\"}\n"
+  },
+  "mcp: refused": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"name\":\"n\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/collections"
+      },
+      {
+        "body": "{\"name\":\"n\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PATCH /api/collections/x"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "DELETE /api/collections/x"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/x"
+      },
+      {
+        "body": "{\"changes\":{\"a\":1},\"collection\":\"Orders API\",\"folder\":\"F\",\"id\":\"x\",\"name\":\"n\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/requests"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/x"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "DELETE /api/requests/x"
+      },
+      {
+        "body": "{\"environmentId\":\"\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/requests/x/send"
+      },
+      {
+        "body": "{\"environmentId\":\"\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/collections/x/run"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/environments"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/environments/x/variables"
+      },
+      {
+        "body": "{\"color\":\"\",\"name\":\"n\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/environments"
+      },
+      {
+        "body": "{\"name\":\"n\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PATCH /api/environments/x"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "DELETE /api/environments/x"
+      },
+      {
+        "body": "{\"remove\":[],\"secrets\":{},\"set\":{}}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PATCH /api/environments/x/variables"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/history?"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/history/x"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\"id\":98,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/collections: no\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":99,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"POST /api/collections: no\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":100,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"PATCH /api/collections/x: no\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":101,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"DELETE /api/collections/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":102,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/collections: no\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":103,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/collections: no\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":104,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/collections: no\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":105,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/requests/x: no\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":106,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"POST /api/requests: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":107,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/requests/x: no\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":108,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"DELETE /api/requests/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":109,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"POST /api/requests/x/send: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":110,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"POST /api/collections/x/run: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":111,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/environments: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":112,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/environments/x/variables: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":113,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"POST /api/environments: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":114,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"PATCH /api/environments/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":115,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"DELETE /api/environments/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":116,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"PATCH /api/environments/x/variables: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":117,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/history?: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":118,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/history/x: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n"
+  },
+  "mcp: requests": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/r1"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/..%2Fr%3F1"
+      },
+      {
+        "body": "{\"name\":\"n\",\"settings\":{\"a\":[null,true],\"z\":1},\"url\":\"https://x.test/?a=1\\u0026b=\\u003c2\\u003e\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/requests"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/r1"
+      },
+      {
+        "body": "{\"body\":\"\\u003cb\\u003e\",\"folder\":\"F\",\"id\":\"r1\",\"messages\":[12345678901234567890,1.0,0.10,1e3],\"name\":\"m\",\"settings\":{\"x\":1.5},\"tags\":[]}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PUT /api/requests/r1"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "GET /api/requests/r1"
+      },
+      {
+        "body": "{\"body\":\"\\u003cb\\u003e\",\"folder\":\"F\",\"id\":\"r1\",\"messages\":[12345678901234567890,1.0,0.10,1e3],\"name\":\"n\",\"settings\":{},\"tags\":[]}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "PUT /api/requests/r1"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "DELETE /api/requests/r1"
+      },
+      {
+        "body": "{\"environmentId\":\"\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/requests/r1/send"
+      },
+      {
+        "body": "{\"environmentId\":\"e-1\"}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp"
+        },
+        "request": "POST /api/requests/r1/send"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\"id\":31,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"body\\\": \\\"\\\\u003cb\\\\u003e\\\",\\n  \\\"folder\\\": \\\"F\\\",\\n  \\\"id\\\": \\\"r1\\\",\\n  \\\"messages\\\": [\\n    12345678901234567890,\\n    1.0,\\n    0.10,\\n    1e3\\n  ],\\n  \\\"name\\\": \\\"n\\\",\\n  \\\"settings\\\": {},\\n  \\\"tags\\\": []\\n}\",\"type\":\"text\"}]}}\n{\"id\":32,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"GET /api/requests/..%2Fr%3F1: 404 Not Found\",\"type\":\"text\"}],\"isError\":true}}\n{\"id\":33,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"id\\\": \\\"r9\\\",\\n  \\\"name\\\": \\\"n\\\"\\n}\",\"type\":\"text\"}]}}\n{\"id\":34,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"saved\\\": 1.0\\n}\",\"type\":\"text\"}]}}\n{\"id\":35,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"saved\\\": 1.0\\n}\",\"type\":\"text\"}]}}\n{\"id\":36,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"ok\\\": true\\n}\",\"type\":\"text\"}]}}\n{\"id\":37,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"body\\\": \\\"•••••••• \\\\u0026 \\\\u003cx\\\\u003e\\\",\\n  \\\"status\\\": 200\\n}\",\"type\":\"text\"}]}}\n{\"id\":38,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\n  \\\"body\\\": \\\"•••••••• \\\\u0026 \\\\u003cx\\\\u003e\\\",\\n  \\\"status\\\": 200\\n}\",\"type\":\"text\"}]}}\n"
+  },
+  "mcp: tools": {
+    "exit": 0,
+    "files": {},
+    "requests": [],
+    "stderr": "",
+    "stdout": "{\"id\":14,\"jsonrpc\":\"2.0\",\"result\":{\"tools\":[{\"name\":\"list_collections\",\"description\":\"List collections (and APIs and Scratch) with their folders and requests.\",\"inputSchema\":{\"properties\":{},\"required\":[],\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":true}},{\"name\":\"create_collection\",\"description\":\"Create a collection.\",\"inputSchema\":{\"properties\":{\"name\":{\"description\":\"collection name\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}},{\"name\":\"rename_collection\",\"description\":\"Rename a collection.\",\"inputSchema\":{\"properties\":{\"id\":{\"description\":\"collection id\",\"type\":\"string\"},\"name\":{\"description\":\"new name\",\"type\":\"string\"}},\"required\":[\"id\",\"name\"],\"type\":\"object\"}},{\"name\":\"delete_collection\",\"description\":\"Delete a collection and its requests.\",\"inputSchema\":{\"properties\":{\"id\":{\"description\":\"collection id\",\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"},\"annotations\":{\"destructiveHint\":true}},{\"name\":\"list_folders\",\"description\":\"List a collection's folders and how many requests each holds. A folder exists while it holds a request: create one with create_request and a folder name.\",\"inputSchema\":{\"properties\":{\"collection\":{\"description\":\"collection id or name\",\"type\":\"string\"}},\"required\":[\"collection\"],\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":true}},{\"name\":\"rename_folder\",\"description\":\"Rename a folder (moves its requests to the new folder name).\",\"inputSchema\":{\"properties\":{\"collection\":{\"description\":\"collection id or name\",\"type\":\"string\"},\"folder\":{\"description\":\"folder name\",\"type\":\"string\"},\"name\":{\"description\":\"new folder name\",\"type\":\"string\"}},\"required\":[\"collection\",\"folder\",\"name\"],\"type\":\"object\"}},{\"name\":\"delete_folder\",\"description\":\"Delete a folder and every request in it.\",\"inputSchema\":{\"properties\":{\"collection\":{\"description\":\"collection id or name\",\"type\":\"string\"},\"folder\":{\"description\":\"folder name\",\"type\":\"string\"}},\"required\":[\"collection\",\"folder\"],\"type\":\"object\"},\"annotations\":{\"destructiveHint\":true}},{\"name\":\"get_request\",\"description\":\"Read a saved request: method, URL, params, headers, body, auth, scripts.\",\"inputSchema\":{\"properties\":{\"id\":{\"description\":\"request id\",\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":true}},{\"name\":\"create_request\",\"description\":\"Create a request. Without collectionId it goes to Scratch.\",\"inputSchema\":{\"properties\":{\"body\":{\"description\":\"request body\",\"type\":\"string\"},\"bodyMode\":{\"description\":\"none, raw, json, form, urlencoded…\",\"type\":\"string\"},\"collectionId\":{\"description\":\"collection id\",\"type\":\"string\"},\"folder\":{\"description\":\"folder name\",\"type\":\"string\"},\"headers\":{\"description\":\"[{key, value, enabled}]\",\"type\":\"array\"},\"method\":{\"description\":\"HTTP method (default GET)\",\"type\":\"string\"},\"name\":{\"description\":\"request name\",\"type\":\"string\"},\"params\":{\"description\":\"[{key, value, enabled}]\",\"type\":\"array\"},\"postScript\":{\"description\":\"test script\",\"type\":\"string\"},\"preScript\":{\"description\":\"pre-request script\",\"type\":\"string\"},\"url\":{\"description\":\"URL; {{variables}} allowed\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}},{\"name\":\"update_request\",\"description\":\"Change a request: only the fields given in changes are replaced (name, method, url, folder, headers, params, bodyMode, body, auth, preScript, postScript, settings).\",\"inputSchema\":{\"properties\":{\"changes\":{\"description\":\"fields to change\",\"type\":\"object\"},\"id\":{\"description\":\"request id\",\"type\":\"string\"}},\"required\":[\"id\",\"changes\"],\"type\":\"object\"}},{\"name\":\"delete_request\",\"description\":\"Delete a request.\",\"inputSchema\":{\"properties\":{\"id\":{\"description\":\"request id\",\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"},\"annotations\":{\"destructiveHint\":true}},{\"name\":\"send_request\",\"description\":\"Send a saved request and return its response. The value of every secret stored in the workspace is shown as •••••••• wherever it appears, in the request and in the response (headers, body, logs); a secret shorter than 4 characters is not masked.\",\"inputSchema\":{\"properties\":{\"environmentId\":{\"description\":\"environment id (default: your active one)\",\"type\":\"string\"},\"id\":{\"description\":\"request id\",\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"}},{\"name\":\"run_collection\",\"description\":\"Run every request in a collection and return the test results.\",\"inputSchema\":{\"properties\":{\"environmentId\":{\"description\":\"environment id\",\"type\":\"string\"},\"id\":{\"description\":\"collection id\",\"type\":\"string\"},\"iterations\":{\"description\":\"how many times (default 1)\",\"type\":\"integer\"}},\"required\":[\"id\"],\"type\":\"object\"}},{\"name\":\"list_environments\",\"description\":\"List environments.\",\"inputSchema\":{\"properties\":{},\"required\":[],\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":true}},{\"name\":\"get_environment\",\"description\":\"Read an environment's variables. Secrets show by name only, never their value.\",\"inputSchema\":{\"properties\":{\"id\":{\"description\":\"environment id\",\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":true}},{\"name\":\"create_environment\",\"description\":\"Create an environment.\",\"inputSchema\":{\"properties\":{\"color\":{\"description\":\"#RRGGBB\",\"type\":\"string\"},\"name\":{\"description\":\"environment name\",\"type\":\"string\"}},\"required\":[\"name\"],\"type\":\"object\"}},{\"name\":\"update_environment\",\"description\":\"Rename an environment or change its colour.\",\"inputSchema\":{\"properties\":{\"color\":{\"description\":\"#RRGGBB\",\"type\":\"string\"},\"id\":{\"description\":\"environment id\",\"type\":\"string\"},\"name\":{\"description\":\"new name\",\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"}},{\"name\":\"delete_environment\",\"description\":\"Delete an environment and its variables.\",\"inputSchema\":{\"properties\":{\"id\":{\"description\":\"environment id\",\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"},\"annotations\":{\"destructiveHint\":true}},{\"name\":\"set_environment_variables\",\"description\":\"Set or remove variables in an environment; other variables, and stored secrets, stay as they are.\",\"inputSchema\":{\"properties\":{\"id\":{\"description\":\"environment id\",\"type\":\"string\"},\"remove\":{\"description\":\"keys to remove\",\"type\":\"array\"},\"secrets\":{\"description\":\"{key: value} to add or change as secrets\",\"type\":\"object\"},\"set\":{\"description\":\"{key: value} to add or change (plain variables)\",\"type\":\"object\"}},\"required\":[\"id\"],\"type\":\"object\"}},{\"name\":\"list_history\",\"description\":\"Read History: the latest sent requests (up to 200).\",\"inputSchema\":{\"properties\":{\"method\":{\"description\":\"HTTP method\",\"type\":\"string\"},\"q\":{\"description\":\"filter by URL text or status\",\"type\":\"string\"}},\"required\":[],\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":true}},{\"name\":\"get_history\",\"description\":\"Read one History entry: the request sent and the response, with secret values shown as ••••••••.\",\"inputSchema\":{\"properties\":{\"id\":{\"description\":\"history id\",\"type\":\"string\"}},\"required\":[\"id\"],\"type\":\"object\"},\"annotations\":{\"readOnlyHint\":true}}]}}\n"
+  },
+  "mcp: with a workspace": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json",
+          "x-requara-client": "mcp",
+          "x-workspace": "ws-1"
+        },
+        "request": "GET /api/collections"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\"id\":15,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"[\\n  {\\n    \\\"id\\\": \\\"c-1\\\",\\n    \\\"kind\\\": \\\"collection\\\",\\n    \\\"name\\\": \\\"Orders API\\\",\\n    \\\"folders\\\": [\\n      {\\n        \\\"name\\\": \\\"F\\\",\\n        \\\"requests\\\": [\\n          {\\n            \\\"id\\\": \\\"r1\\\",\\n            \\\"name\\\": \\\"One\\\",\\n            \\\"method\\\": \\\"GET\\\"\\n          },\\n          {\\n            \\\"id\\\": \\\"r/2\\\",\\n            \\\"name\\\": \\\"Two\\\",\\n            \\\"method\\\": \\\"POST\\\"\\n          }\\n        ]\\n      },\\n      {\\n        \\\"name\\\": \\\"Empty\\\",\\n        \\\"requests\\\": []\\n      },\\n      {\\n        \\\"name\\\": \\\"Nil\\\",\\n        \\\"requests\\\": null\\n      }\\n    ]\\n  },\\n  {\\n    \\\"id\\\": \\\"scratch\\\",\\n    \\\"kind\\\": \\\"scratch\\\",\\n    \\\"name\\\": \\\"Scratch\\\",\\n    \\\"folders\\\": null\\n  }\\n]\",\"type\":\"text\"}]}}\n"
+  },
+  "run": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "run: an array, cli": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "requara-cli: json: cannot unmarshal array into Go value of type main.runResponse\n",
+    "stdout": ""
+  },
+  "run: an array, json": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "requara-cli: json: cannot unmarshal array into Go value of type main.runResponse\n",
+    "stdout": ""
+  },
+  "run: an array, junit": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "requara-cli: json: cannot unmarshal array into Go value of type main.runResponse\n",
+    "stdout": ""
+  },
+  "run: by id": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "run: cli": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "run: cli, failures": {
+    "exit": 1,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "\nIteration 1\n✗ POST Create <order>  201  40ms\n    ✓ is \"201\"\n    ✗ has id: expected\n\tundefined to be 'defined'\n✓ GET Bare  204  0ms\n\nIteration 2\n✗ POST Create <order>  0  3ms\n    error: connection refused\n\n1 passed, 1 failed, 1 errors in 2.5s\n"
+  },
+  "run: cli, to a file": {
+    "exit": 1,
+    "files": {
+      "report": "\nIteration 1\n✗ POST Create <order>  201  40ms\n    ✓ is \"201\"\n    ✗ has id: expected\n\tundefined to be 'defined'\n✓ GET Bare  204  0ms\n\nIteration 2\n✗ POST Create <order>  0  3ms\n    error: connection refused\n\n1 passed, 1 failed, 1 errors in 2.5s\n"
+    },
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": ""
+  },
+  "run: empty answer, cli": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "\n0 passed, 0 failed, 0 errors in 0.0s\n"
+  },
+  "run: empty answer, json": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\n  \"iterations\": null,\n  \"passed\": 0,\n  \"failed\": 0,\n  \"errors\": 0,\n  \"durationMs\": 0\n}\n"
+  },
+  "run: empty answer, junit": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites></testsuites>\n"
+  },
+  "run: every flag": {
+    "exit": 0,
+    "files": {
+      "r.json": "{\n  \"iterations\": [\n    {\n      \"iteration\": 1,\n      \"data\": {\n        \"a\": \"1\",\n        \"b\": \"\\u003c2\\u003e\"\n      },\n      \"results\": [\n        {\n          \"name\": \"List orders\",\n          \"method\": \"GET\",\n          \"url\": \"https://x.test/orders\",\n          \"status\": 200,\n          \"durationMs\": 12,\n          \"error\": \"\",\n          \"tests\": [\n            {\n              \"name\": \"is 200\",\n              \"pass\": true,\n              \"error\": \"\"\n            },\n            {\n              \"name\": \"has items\",\n              \"pass\": true,\n              \"error\": \"\"\n            }\n          ]\n        }\n      ]\n    }\n  ],\n  \"passed\": 2,\n  \"failed\": 0,\n  \"errors\": 0,\n  \"durationMs\": 1234\n}\n"
+    },
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/environments"
+      },
+      {
+        "body": "{\"data\":[{\"age\":\"36\",\"name\":\"Ada\"},{\"age\":\"41\",\"name\":\"Lin\"}],\"delayMs\":5,\"environmentId\":\"e-1\",\"iterations\":2}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "run: failures": {
+    "exit": 1,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "\nIteration 1\n✗ POST Create <order>  201  40ms\n    ✓ is \"201\"\n    ✗ has id: expected\n\tundefined to be 'defined'\n✓ GET Bare  204  0ms\n\nIteration 2\n✗ POST Create <order>  0  3ms\n    error: connection refused\n\n1 passed, 1 failed, 1 errors in 2.5s\n"
+  },
+  "run: json": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\n  \"iterations\": [\n    {\n      \"iteration\": 1,\n      \"data\": {\n        \"a\": \"1\",\n        \"b\": \"\\u003c2\\u003e\"\n      },\n      \"results\": [\n        {\n          \"name\": \"List orders\",\n          \"method\": \"GET\",\n          \"url\": \"https://x.test/orders\",\n          \"status\": 200,\n          \"durationMs\": 12,\n          \"error\": \"\",\n          \"tests\": [\n            {\n              \"name\": \"is 200\",\n              \"pass\": true,\n              \"error\": \"\"\n            },\n            {\n              \"name\": \"has items\",\n              \"pass\": true,\n              \"error\": \"\"\n            }\n          ]\n        }\n      ]\n    }\n  ],\n  \"passed\": 2,\n  \"failed\": 0,\n  \"errors\": 0,\n  \"durationMs\": 1234\n}\n"
+  },
+  "run: json, failures": {
+    "exit": 1,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\n  \"iterations\": [\n    {\n      \"iteration\": 1,\n      \"data\": null,\n      \"results\": [\n        {\n          \"name\": \"Create \\u003corder\\u003e\",\n          \"method\": \"POST\",\n          \"url\": \"https://x.test/orders?a=1\\u0026b=2\",\n          \"status\": 201,\n          \"durationMs\": 40,\n          \"error\": \"\",\n          \"tests\": [\n            {\n              \"name\": \"is \\\"201\\\"\",\n              \"pass\": true,\n              \"error\": \"\"\n            },\n            {\n              \"name\": \"has id\",\n              \"pass\": false,\n              \"error\": \"expected\\n\\tundefined to be 'defined'\"\n            }\n          ]\n        },\n        {\n          \"name\": \"Bare\",\n          \"method\": \"GET\",\n          \"url\": \"\",\n          \"status\": 204,\n          \"durationMs\": 0,\n          \"error\": \"\",\n          \"tests\": null\n        }\n      ]\n    },\n    {\n      \"iteration\": 2,\n      \"data\": null,\n      \"results\": [\n        {\n          \"name\": \"Create \\u003corder\\u003e\",\n          \"method\": \"POST\",\n          \"url\": \"https://x.test/orders\\n\",\n          \"status\": 0,\n          \"durationMs\": 3,\n          \"error\": \"connection refused\",\n          \"tests\": null\n        }\n      ]\n    }\n  ],\n  \"passed\": 1,\n  \"failed\": 1,\n  \"errors\": 1,\n  \"durationMs\": 2550\n}\n"
+  },
+  "run: json, to a file": {
+    "exit": 1,
+    "files": {
+      "report": "{\n  \"iterations\": [\n    {\n      \"iteration\": 1,\n      \"data\": null,\n      \"results\": [\n        {\n          \"name\": \"Create \\u003corder\\u003e\",\n          \"method\": \"POST\",\n          \"url\": \"https://x.test/orders?a=1\\u0026b=2\",\n          \"status\": 201,\n          \"durationMs\": 40,\n          \"error\": \"\",\n          \"tests\": [\n            {\n              \"name\": \"is \\\"201\\\"\",\n              \"pass\": true,\n              \"error\": \"\"\n            },\n            {\n              \"name\": \"has id\",\n              \"pass\": false,\n              \"error\": \"expected\\n\\tundefined to be 'defined'\"\n            }\n          ]\n        },\n        {\n          \"name\": \"Bare\",\n          \"method\": \"GET\",\n          \"url\": \"\",\n          \"status\": 204,\n          \"durationMs\": 0,\n          \"error\": \"\",\n          \"tests\": null\n        }\n      ]\n    },\n    {\n      \"iteration\": 2,\n      \"data\": null,\n      \"results\": [\n        {\n          \"name\": \"Create \\u003corder\\u003e\",\n          \"method\": \"POST\",\n          \"url\": \"https://x.test/orders\\n\",\n          \"status\": 0,\n          \"durationMs\": 3,\n          \"error\": \"connection refused\",\n          \"tests\": null\n        }\n      ]\n    }\n  ],\n  \"passed\": 1,\n  \"failed\": 1,\n  \"errors\": 1,\n  \"durationMs\": 2550\n}\n"
+    },
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "\nIteration 1\n✗ POST Create <order>  201  40ms\n    ✓ is \"201\"\n    ✗ has id: expected\n\tundefined to be 'defined'\n✓ GET Bare  204  0ms\n\nIteration 2\n✗ POST Create <order>  0  3ms\n    error: connection refused\n\n1 passed, 1 failed, 1 errors in 2.5s\n"
+  },
+  "run: junit": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites>\n  <testsuite name=\"orders api › List orders\" tests=\"2\" failures=\"0\" errors=\"0\" time=\"0.012\">\n    <testcase name=\"is 200\" classname=\"List orders\" time=\"0\"></testcase>\n    <testcase name=\"has items\" classname=\"List orders\" time=\"0\"></testcase>\n  </testsuite>\n</testsuites>\n"
+  },
+  "run: junit, failures": {
+    "exit": 1,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites>\n  <testsuite name=\"orders api › Create &lt;order&gt; (iteration 1)\" tests=\"2\" failures=\"1\" errors=\"0\" time=\"0.04\">\n    <testcase name=\"is &#34;201&#34;\" classname=\"Create &lt;order&gt;\" time=\"0\"></testcase>\n    <testcase name=\"has id\" classname=\"Create &lt;order&gt;\" time=\"0\">\n      <failure message=\"expected&#xA;&#x9;undefined to be &#39;defined&#39;\">expected&#xA;&#x9;undefined to be &#39;defined&#39;</failure>\n    </testcase>\n  </testsuite>\n  <testsuite name=\"orders api › Bare (iteration 1)\" tests=\"0\" failures=\"0\" errors=\"0\" time=\"0\"></testsuite>\n  <testsuite name=\"orders api › Create &lt;order&gt; (iteration 2)\" tests=\"1\" failures=\"0\" errors=\"1\" time=\"0.003\">\n    <testcase name=\"POST Create &lt;order&gt;\" classname=\"orders api\" time=\"0\">\n      <error message=\"connection refused\">https://x.test/orders&#xA;</error>\n    </testcase>\n  </testsuite>\n</testsuites>\n"
+  },
+  "run: junit, to a file": {
+    "exit": 1,
+    "files": {
+      "report": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites>\n  <testsuite name=\"orders api › Create &lt;order&gt; (iteration 1)\" tests=\"2\" failures=\"1\" errors=\"0\" time=\"0.04\">\n    <testcase name=\"is &#34;201&#34;\" classname=\"Create &lt;order&gt;\" time=\"0\"></testcase>\n    <testcase name=\"has id\" classname=\"Create &lt;order&gt;\" time=\"0\">\n      <failure message=\"expected&#xA;&#x9;undefined to be &#39;defined&#39;\">expected&#xA;&#x9;undefined to be &#39;defined&#39;</failure>\n    </testcase>\n  </testsuite>\n  <testsuite name=\"orders api › Bare (iteration 1)\" tests=\"0\" failures=\"0\" errors=\"0\" time=\"0\"></testsuite>\n  <testsuite name=\"orders api › Create &lt;order&gt; (iteration 2)\" tests=\"1\" failures=\"0\" errors=\"1\" time=\"0.003\">\n    <testcase name=\"POST Create &lt;order&gt;\" classname=\"orders api\" time=\"0\">\n      <error message=\"connection refused\">https://x.test/orders&#xA;</error>\n    </testcase>\n  </testsuite>\n</testsuites>\n"
+    },
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "\nIteration 1\n✗ POST Create <order>  201  40ms\n    ✓ is \"201\"\n    ✗ has id: expected\n\tundefined to be 'defined'\n✓ GET Bare  204  0ms\n\nIteration 2\n✗ POST Create <order>  0  3ms\n    error: connection refused\n\n1 passed, 1 failed, 1 errors in 2.5s\n"
+  },
+  "run: long, cli": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET n  200  1234567890ms\n\n0 passed, 0 failed, 0 errors in 1234567.9s\n"
+  },
+  "run: long, json": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\n  \"iterations\": [\n    {\n      \"iteration\": 0,\n      \"data\": null,\n      \"results\": [\n        {\n          \"name\": \"n\",\n          \"method\": \"GET\",\n          \"url\": \"\",\n          \"status\": 200,\n          \"durationMs\": 1234567890,\n          \"error\": \"\",\n          \"tests\": null\n        }\n      ]\n    }\n  ],\n  \"passed\": 0,\n  \"failed\": 0,\n  \"errors\": 0,\n  \"durationMs\": 1234567890\n}\n"
+  },
+  "run: long, junit": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites>\n  <testsuite name=\"orders api › n\" tests=\"0\" failures=\"0\" errors=\"0\" time=\"1.23456789e+06\"></testsuite>\n</testsuites>\n"
+  },
+  "run: no results, cli": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "\n0 passed, 0 failed, 0 errors in 0.0s\n"
+  },
+  "run: no results, json": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\n  \"iterations\": [\n    {\n      \"iteration\": 1,\n      \"data\": null,\n      \"results\": null\n    }\n  ],\n  \"passed\": 0,\n  \"failed\": 0,\n  \"errors\": 0,\n  \"durationMs\": 0\n}\n"
+  },
+  "run: no results, junit": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites></testsuites>\n"
+  },
+  "run: null lists, cli": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "\n0 passed, 0 failed, 0 errors in 0.0s\n"
+  },
+  "run: null lists, json": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "{\n  \"iterations\": null,\n  \"passed\": 0,\n  \"failed\": 0,\n  \"errors\": 0,\n  \"durationMs\": 0\n}\n"
+  },
+  "run: null lists, junit": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites></testsuites>\n"
+  },
+  "run: other": {
+    "exit": 0,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "✓ GET List orders  200  12ms\n    ✓ is 200\n    ✓ has items\n\n2 passed, 0 failed, 0 errors in 1.2s\n"
+  },
+  "run: other, failures": {
+    "exit": 1,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "\nIteration 1\n✗ POST Create <order>  201  40ms\n    ✓ is \"201\"\n    ✗ has id: expected\n\tundefined to be 'defined'\n✓ GET Bare  204  0ms\n\nIteration 2\n✗ POST Create <order>  0  3ms\n    error: connection refused\n\n1 passed, 1 failed, 1 errors in 2.5s\n"
+  },
+  "run: other, to a file": {
+    "exit": 1,
+    "files": {
+      "report": "\nIteration 1\n✗ POST Create <order>  201  40ms\n    ✓ is \"201\"\n    ✗ has id: expected\n\tundefined to be 'defined'\n✓ GET Bare  204  0ms\n\nIteration 2\n✗ POST Create <order>  0  3ms\n    error: connection refused\n\n1 passed, 1 failed, 1 errors in 2.5s\n"
+    },
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "",
+    "stdout": "\nIteration 1\n✗ POST Create <order>  201  40ms\n    ✓ is \"201\"\n    ✗ has id: expected\n\tundefined to be 'defined'\n✓ GET Bare  204  0ms\n\nIteration 2\n✗ POST Create <order>  0  3ms\n    error: connection refused\n\n1 passed, 1 failed, 1 errors in 2.5s\n"
+  },
+  "run: out in a folder that is not there": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "requara-cli: open {dir}/no/report: no such file or directory\n",
+    "stdout": ""
+  },
+  "run: refused": {
+    "exit": 2,
+    "files": {},
+    "requests": [
+      {
+        "body": "",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "GET /api/collections"
+      },
+      {
+        "body": "{\"delayMs\":0,\"iterations\":0}",
+        "headers": {
+          "authorization": "Bearer rk_test",
+          "content-type": "application/json"
+        },
+        "request": "POST /api/collections/c-1/run"
+      }
+    ],
+    "stderr": "requara-cli: POST /api/collections/c-1/run: This API key doesn't have the scope for this call\n",
+    "stdout": ""
+  }
+}

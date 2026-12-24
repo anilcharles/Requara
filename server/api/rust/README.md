@@ -35,8 +35,11 @@ request runner goes into both, and the parity harness compares them.
   (`server/web/dist`), with the same status, content types, cache headers, redirects, 304s and
   single byte ranges (206, 416) as the Go server. Paths on the route list are never the app shell.
   Not done: several ranges in one request get the whole file (Go answers multipart).
-- **Browser core and CLI/agent**: stay Go (`cmd/requara-wasm`, `cmd/requara-cli`, `cmd/requara-agent`)
-  until their phase (#789).
+- **requara-cli**: `cli/`, a crate of its own in this workspace, so it doesn't carry the server.
+  `cli/tests/recorded.rs` compares everything it prints, writes and sends with a recording of the
+  Go one it replaced, the 21 MCP tools included.
+- **Browser core and agent**: stay Go (`cmd/requara-wasm`, `cmd/requara-agent`) until their
+  turn (#789).
 
 ## Layout
 
@@ -73,6 +76,7 @@ go run ./cmd/requara-routes -check   # what CI runs
 cd rust
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
+cargo test -p requara-cli            # the CLI and its MCP tools, against the recording
 cargo test --workspace               # database tests skip without REQUARA_TEST_DATABASE_URL
 REQUARA_TEST_DATABASE_REQUIRED=1 cargo test   # ... and fail instead of skipping, as Go's
 

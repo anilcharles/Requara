@@ -1,5 +1,5 @@
 [workspace]
-members = ["ask"]
+members = ["ask", "cli"]
 
 [package]
 name = "requara-server"
