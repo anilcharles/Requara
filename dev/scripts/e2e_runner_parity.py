@@ -117,6 +117,8 @@ RAW = {
     "/repeated": answer("200 OK", ["X-Many: b", "X-Many: a", "Set-Cookie: a=1; Path=/", "Set-Cookie: b=2; Path=/"], b"x"),
     "/gzip": answer("200 OK", ["Content-Type: text/plain", "Content-Encoding: gzip"], gzip.compress(b"unpacked", mtime=0)),
     "/gzip-chunked": chunked("200 OK", ["Content-Encoding: gzip"], gzip.compress(b"unpacked", mtime=0)),
+    "/not-utf8": answer("200 OK", ["X-Latin: caf?"], b"\x1f\x8b\xe2\x82 end").replace(b"?", b"\xe9"),
+    "/nul": answer("200 OK", ["Content-Type: application/octet-stream"], b"a\x00b"),
     "/big": answer("200 OK", ["Content-Type: text/plain"], BIG),
     "/204": answer("204 No Content", length=False),
     "/304": answer("304 Not Modified", ['ETag: "x"'], length=False),
@@ -204,6 +206,7 @@ def cases(tls):
             add(f"answer {path[1:]}", path)
     add("answer big, HEAD", "/echo", "HEAD")
     add("own Accept-Encoding", "/echo", headers=kv(Accept_Encoding="gzip, br"))
+    add("gzip kept as it came", "/gzip", headers=kv(Accept_Encoding="gzip"))
     add("own headers", "/echo?q=a b&q=2", headers=kv(Accept="application/json", User_Agent="mine", X_Id="1", Connection="keep-alive"), params=kv(p="v w"))
     add("own framing headers", "/echo", "POST", bodyMode="raw", body="x", headers=kv(Content_Length="9", Host="else.test", Transfer_Encoding="chunked"))
     add("big body", "/echo", "POST", bodyMode="raw", body=BIG.decode())

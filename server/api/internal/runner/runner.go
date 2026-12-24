@@ -220,7 +220,10 @@ func (r *Runner) Send(ctx context.Context, s Spec, vars map[string]string, secre
 	// A secret the endpoint echoes back is masked too, for every caller and
 	// before anything is stored; scripts still see the real response. The
 	// closure reads secretValues at the end, so tokens the auth step adds count.
-	defer func() { maskResponse(res, responseMasker(secretValues)) }()
+	defer func() {
+		maskResponse(res, responseMasker(secretValues))
+		storableResult(res)
+	}()
 
 	// 1. The request as written: like Postman, the pre-request script sees
 	// {{variables}} unfilled, and what it sets is used to fill them.
@@ -911,6 +914,38 @@ func maskResponse(res *Result, mask func(string) string) {
 	}
 	res.Error = mask(res.Error)
 	res.ScriptError = mask(res.ScriptError)
+}
+
+// storableResult makes what History keeps of a send text that Postgres can
+// store, also when the response is binary (#1076). SizeBytes stays the size
+// the endpoint sent, and scripts have seen the body as it came.
+func storableResult(res *Result) {
+	res.URL, res.Error, res.Body = storable(res.URL), storable(res.Error), storable(res.Body)
+	for _, list := range [][]KV{res.ReqHeaders, res.ResHeaders} {
+		for i := range list {
+			list[i].Key, list[i].Value = storable(list[i].Key), storable(list[i].Value)
+		}
+	}
+	for i := range res.Tests {
+		res.Tests[i].Name, res.Tests[i].Error = storable(res.Tests[i].Name), storable(res.Tests[i].Error)
+	}
+}
+
+// storable replaces every byte that isn't UTF-8 and every NUL with U+FFFD:
+// a Postgres text or jsonb column refuses both.
+func storable(s string) string {
+	if utf8.ValidString(s) && !strings.Contains(s, "\x00") {
+		return s
+	}
+	var b strings.Builder
+	b.Grow(len(s))
+	for _, r := range s { // an invalid byte reads as U+FFFD
+		if r == 0 {
+			r = utf8.RuneError
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // minEchoSecret is the shortest secret masked in a response. Shorter values

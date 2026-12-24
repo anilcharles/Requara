@@ -335,6 +335,30 @@ fn mask_response(res: &mut SendResult, mask: &ResponseMasker) {
     res.script_error = mask.apply(&res.script_error);
 }
 
+/// Go's storableResult: what History keeps of a send is text that Postgres can store, also
+/// when the response is binary (#1076). size_bytes stays the size the endpoint sent.
+fn storable_result(res: &mut SendResult) {
+    for text in [&mut res.url, &mut res.error, &mut res.body] {
+        storable(text);
+    }
+    for h in res.request_headers.iter_mut().chain(&mut res.headers) {
+        storable(&mut h.key);
+        storable(&mut h.value);
+    }
+    for t in &mut res.tests {
+        storable(&mut t.name);
+        storable(&mut t.error);
+    }
+}
+
+/// Replaces every NUL with U+FFFD: a Postgres text or jsonb column refuses it. Bytes that
+/// aren't UTF-8 were replaced when they were read (go_lossy).
+fn storable(s: &mut String) {
+    if s.contains('\0') {
+        *s = s.replace('\0', "\u{FFFD}");
+    }
+}
+
 fn kv(key: &str, value: String) -> KV {
     KV {
         key: key.to_string(),
@@ -716,6 +740,7 @@ impl Runner {
         // A secret the endpoint echoes back is masked too, before anything is stored;
         // scripts still saw the real response. Tokens the auth step added count.
         mask_response(&mut res, &response_masker(&secrets));
+        storable_result(&mut res);
         res
     }
 
