@@ -1,0 +1,33 @@
+/* Design and Docs (#1126). Both lay out by the width of their pane, which the sidebar and Ask Requara narrow. */
+.rq-design-scroll { overflow: auto; container-type: inline-size; }
+
+/* Docs: the text, and the code samples beside it; under it once the pane has no room for both. */
+.rq-docs { display: flex; align-items: flex-start; gap: 48px; padding: 36px 40px 40px 48px; }
+.rq-docs-article { flex: 1; min-width: 0; max-width: 680px; }
+.rq-docs-samples { width: 480px; flex: none; display: flex; flex-direction: column; gap: 16px; }
+.rq-docs-url { display: inline-flex; align-items: baseline; gap: 10px; max-width: 100%; padding: 6px 12px; border: 1px solid var(--rq-line); border-radius: 7px; background: var(--rq-raise); font-size: 13px; overflow-wrap: anywhere; }
+.rq-docs-url > :last-child { min-width: 0; }
+.rq-docs-text { margin: 20px 0 0; line-height: 1.6; color: var(--rq-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rq-docs-section { margin: 32px 0 0; padding-bottom: 8px; border-bottom: 1px solid var(--rq-line); font-size: 14px; font-weight: 600; }
+.rq-docs-entry { padding-block: 12px; border-bottom: 1px solid var(--rq-line); font-size: 13px; }
+.rq-docs-entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; overflow-wrap: anywhere; }
+.rq-docs-entry-head > * { min-width: 0; }
+.rq-docs-entry-text { margin-top: 4px; color: var(--rq-dim); white-space: pre-wrap; overflow-wrap: anywhere; }
+.rq-docs-response { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; font-size: 13px; }
+.rq-docs-response > :last-child { min-width: 0; overflow-wrap: anywhere; }
+.rq-docs-links { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 32px; }
+.rq-docs-code { border: 1px solid var(--rq-line); border-radius: 10px; overflow: hidden; }
+.rq-docs-code > header { display: flex; align-items: center; gap: 16px; min-height: 44px; padding: 0 8px 0 16px; background: var(--rq-raise); border-bottom: 1px solid var(--rq-line); font-weight: 500; }
+.rq-docs-code > header > :first-child { flex: 1 0 auto; }
+.rq-docs-code > header > .rq-tabs { min-width: 0; }
+.rq-docs-code > pre { margin: 0; padding: 16px; font-size: 12px; line-height: 1.6; overflow: auto; max-height: 420px; outline-offset: -2px; }
+.rq-docs-code > pre:focus-visible { outline: 2px solid var(--rq-focus); }
+@container (max-width: 1159px) {
+  .rq-docs { gap: 32px; padding-inline: var(--rq-page-x); }
+  .rq-docs-samples { width: 400px; }
+}
+@container (max-width: 899px) {
+  .rq-docs { flex-direction: column; align-items: stretch; padding-block: 24px 32px; }
+  .rq-docs-article { flex: none; max-width: none; }
+  .rq-docs-samples { width: auto; }
+}

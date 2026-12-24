@@ -198,6 +198,29 @@ export async function importUsersApi(page: Page) {
   await expect(page.getByRole("heading", { name: "Users API" })).toBeVisible();
 }
 
+/** Imports the Orders API (e2e/fixtures/orders-api.yaml) on the APIs page. */
+export async function importOrdersApi(page: Page) {
+  await page.goto("/apis");
+  await page.getByRole("button", { name: "Import OpenAPI" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator('input[type="file"]').setInputFiles(fixturePath("orders-api.yaml"));
+  await dialog.getByRole("button", { name: "Import", exact: true }).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** Nothing in the page's main part reaches past the right edge of a window this wide. */
+export async function noWiderThan(page: Page, width: number) {
+  const wide = await page.locator("main").evaluate(
+    (main, width) =>
+      [main, ...main.querySelectorAll<HTMLElement>("*")]
+        // Tabs and code scroll sideways in their own box.
+        .filter((e) => !e.closest(".monaco-editor, .rq-sr-only, .rq-tabs, pre") && e.getBoundingClientRect().right > width + 1)
+        .map((e) => `${e.tagName}.${e.className}`),
+    width,
+  );
+  expect(wide).toEqual([]);
+}
+
 // ----- environments -----
 
 /** Creates an environment with these variables on the Environments page. */

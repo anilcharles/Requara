@@ -39,13 +39,24 @@ describe("page structure", () => {
     expect(screen.getByRole("link", { name: "Environments" }).getAttribute("aria-current")).toBe("page");
   });
 
-  it.each([["/requests/r1", "Collections"], ["/apis", "APIs"], ["/history", "History"], ["/mocks", "Mock servers"], ["/monitors", "Monitors"], ["/collections/c1", "Collection settings"], ["/runner/c1", "Collection runner"], ["/settings/keys", "Settings"], ["/admin/users", "Admin console"]])("%s is headed %s", async (path, title) => {
+  it.each([["/requests/r1", "Collections"], ["/apis", "APIs"], ["/docs/a1", "Docs"], ["/history", "History"], ["/mocks", "Mock servers"], ["/monitors", "Monitors"], ["/collections/c1", "Collection settings"], ["/runner/c1", "Collection runner"], ["/settings/keys", "Settings"], ["/admin/users", "Admin console"]])("%s is headed %s", async (path, title) => {
     await setup(path);
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe(title);
   });
 });
 
 describe("collections tree", () => {
+  it("picks an API's endpoints in Docs, and opens other requests as usual", async () => {
+    const api = { id: "a1", kind: "api", name: "Orders", folders: [{ name: "", requests: [{ ...req("r8", "List orders", "GET"), operationKey: "GET /orders" }, { ...req("r9", "Create order", "POST"), operationKey: "POST /orders" }] }] };
+    await setup("/docs/a1?op=GET+%2Forders&source=draft", { "GET /api/collections": json([...collections, api]) });
+    await waitFor(async () => expect((await item(/List orders/)).getAttribute("aria-selected")).toBe("true"));
+    fireEvent.click(await item(/Create order/));
+    expect(screen.getByTestId("where").textContent).toBe("/docs/a1?op=POST+%2Forders&source=draft");
+    expect((await item(/Create order/)).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(await item(/List charges/));
+    expect(screen.getByTestId("where").textContent).toBe("/requests/r1");
+  });
+
   it("is a tree: levels, what is open, and the selected request", async () => {
     await setup();
     expect(await screen.findByRole("tree", { name: "Collections" })).toBeTruthy();

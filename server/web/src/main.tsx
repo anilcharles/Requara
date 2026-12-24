@@ -4,6 +4,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import Apis from "./pages/Apis";
+import Docs from "./pages/design/Docs";
 import Environments from "./pages/Environments";
 import CollectionSettings from "./pages/CollectionSettings";
 import History from "./pages/History";
@@ -41,6 +42,7 @@ createRoot(document.getElementById("root")!).render(
             <Route element={<AppLayout />}>
               <Route index element={<Navigate to="/apis" replace />} />
               <Route path="/apis" element={<Apis />} />
+              <Route path="/docs/:id?" element={<Docs />} />
               <Route path="/requests/:id?" element={<Requests />} />
               {/* Rail sections with their own list fill the page; collection pages keep the tree. */}
               <Route element={<PageLayout />}>

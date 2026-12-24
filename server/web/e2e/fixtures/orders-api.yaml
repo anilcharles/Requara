@@ -1,0 +1,49 @@
+openapi: 3.1.0
+info: { title: Orders API, version: 1.0.0, description: Orders and their lines. }
+servers: [{ url: https://api.requara.test }]
+paths:
+  /v1/orders:
+    get:
+      summary: List orders
+      description: Every order of the account, newest first.
+      operationId: listOrders
+      tags: [Orders]
+      parameters:
+        - { name: limit, in: query, required: false, description: "How many orders to answer, 100 at most.", schema: { type: integer } }
+      responses:
+        "200":
+          description: The orders
+          content: { application/json: { schema: { type: array, items: { $ref: "#/components/schemas/Order" } } } }
+    post:
+      summary: Create an order
+      operationId: createOrder
+      tags: [Orders]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [customer]
+              properties:
+                customer:
+                  type: object
+                  description: Who the order is for.
+                  required: [email]
+                  properties:
+                    email: { type: string, format: email, description: Where the receipt goes. }
+                status: { type: string, enum: [open, paid, shipped], description: Starts as open. }
+                note: { type: string }
+      responses:
+        "201":
+          description: The new order
+          content: { application/json: { schema: { $ref: "#/components/schemas/Order" } } }
+        "400": { description: The order isn't valid }
+components:
+  schemas:
+    Order:
+      type: object
+      properties:
+        id: { type: string, example: ord_1 }
+        status: { type: string, example: open }
+        total: { type: integer, example: 4200 }
