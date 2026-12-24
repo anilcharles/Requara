@@ -30,7 +30,7 @@ RUN npm run build
 
 # 2. The helper the server runs as a child process, for the target platform:
 #    OpenAPI lint and diff (vacuum, oasdiff) and SAML.
-FROM --platform=$BUILDPLATFORM golang:1.26 AS spec-tools
+FROM --platform=$BUILDPLATFORM golang:1.27 AS spec-tools
 ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY spec-tools/go.mod spec-tools/go.sum ./
@@ -56,7 +56,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     cp target/wasm32-unknown-unknown/browser/requara_browser.wasm /out/core/requara-core.wasm; \
     gzip -9 -k /out/core/requara-core.wasm
 
-FROM --platform=$BUILDPLATFORM golang:1.26 AS checks
+FROM --platform=$BUILDPLATFORM golang:1.27 AS checks
 WORKDIR /src
 COPY spec-tools/go.mod spec-tools/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
