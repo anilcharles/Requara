@@ -1,0 +1,96 @@
+name: Collection action
+
+# Runs ../../action.yml as a workflow of another repository would, on each kind of runner,
+# against packaging/action/test/server.py. requara-cli itself is a real released one,
+# downloaded and checked as users get it.
+on:
+  pull_request:
+    paths: ['action.yml', 'packaging/action/**', '.github/workflows/action.yml']
+  push:
+    branches: [main]
+    paths: ['action.yml', 'packaging/action/**', '.github/workflows/action.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  run:
+    name: Action on ${{ matrix.runner }}
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    env:
+      SERVER: http://127.0.0.1:8765
+      KEY: rk_live_action_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Start the stand-in server
+        shell: bash
+        run: |
+          py=python3
+          [ "$RUNNER_OS" = Windows ] && py=python
+          "$py" packaging/action/test/server.py 8765 1.1.0 >"$RUNNER_TEMP/server.log" 2>&1 &
+          curl -sSf --retry 10 --retry-connrefused --retry-delay 1 -I "$SERVER/api/downloads/requara-cli-checksums.txt"
+          printf 'email\nana@example.com\nsam@example.com\n' >"users list.csv"
+
+      - name: A passing run, with the server's version
+        id: pass
+        uses: ./
+        with:
+          server-url: ${{ env.SERVER }}/
+          api-key: ${{ env.KEY }}
+          collection: Orders API
+          environment: Staging
+          data-file: users list.csv
+          reporter: junit
+          report-file: reports/orders.xml
+
+      - name: A failing test, with a pinned version
+        id: fail
+        continue-on-error: true
+        uses: ./
+        with:
+          server-url: ${{ env.SERVER }}
+          api-key: ${{ env.KEY }}
+          collection: -broken one
+          version: server-v1.0.0
+          reporter: junit
+
+      - name: A wrong key
+        id: refused
+        continue-on-error: true
+        uses: ./
+        with:
+          server-url: ${{ env.SERVER }}
+          api-key: rk_live_wrong
+          collection: Orders API
+
+      - name: A version that was never released
+        id: unreleased
+        continue-on-error: true
+        uses: ./
+        with:
+          server-url: ${{ env.SERVER }}
+          api-key: ${{ env.KEY }}
+          collection: Orders API
+          version: 0.0.0
+
+      - name: Each did what it should
+        shell: bash
+        env:
+          PASS: ${{ steps.pass.outputs.report }} ${{ steps.pass.outputs.cli-version }}
+          FAIL: ${{ steps.fail.outcome }} ${{ steps.fail.outputs.report }} ${{ steps.fail.outputs.cli-version }}
+          REFUSED: ${{ steps.refused.outcome }} [${{ steps.refused.outputs.report }}]
+          UNRELEASED: ${{ steps.unreleased.outcome }}
+        run: |
+          is() { [ "$2" = "$3" ] || { echo "$1: got '$2', want '$3'"; exit 1; }; }
+          is pass "$PASS" "reports/orders.xml 1.1.0"
+          is fail "$FAIL" "failure requara-results.xml 1.0.0"
+          is refused "$REFUSED" "failure []"
+          is unreleased "$UNRELEASED" failure
+          grep -q '<testcase name="status is 200"' reports/orders.xml
+          grep -q '<failure message="expected 404 to equal 200"' requara-results.xml
