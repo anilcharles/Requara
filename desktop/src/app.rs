@@ -55,6 +55,9 @@ pub use style::{ThemePref, apply_theme, load_fonts};
 /// `WINDOW_MIN_W`); the app has always allowed 960.
 pub const MIN_WINDOW_W: f32 = 960.;
 pub const MIN_WINDOW_H: f32 = 600.;
+/// The narrowest response head that holds the tab row (96), the gap (8) and the status
+/// (72) with time, size and buttons on one line. Below it they go under the tabs.
+const RESP_HEAD_ONE_LINE: f32 = 380.;
 
 actions!(
     requara,
@@ -1285,6 +1288,8 @@ pub struct RequaraApp {
     tab_focus: Vec<FocusHandle>,
     /// The response tabs' scroll position: they scroll when the meta takes room (#531).
     resp_tabs_scroll: ScrollHandle,
+    /// The response head is under `RESP_HEAD_ONE_LINE` wide.
+    resp_head_narrow: std::rc::Rc<std::cell::Cell<bool>>,
     /// Whether response tabs are cut off on the right, as measured in the last frame.
     resp_tabs_cut: std::rc::Rc<std::cell::Cell<bool>>,
     ws_scroll: ScrollHandle,
@@ -1424,6 +1429,7 @@ impl RequaraApp {
             tabs_focus_seen: Default::default(),
             tab_focus: (0..6).map(|_| cx.focus_handle().tab_stop(true)).collect(),
             resp_tabs_scroll: ScrollHandle::new(),
+            resp_head_narrow: Default::default(),
             resp_tabs_cut: Default::default(),
             ws_scroll: ScrollHandle::new(),
             ws_focus: cx.focus_handle().tab_stop(true),
@@ -4111,6 +4117,28 @@ impl RequaraApp {
         .size_full()
     }
 
+    /// Records in `narrow` whether the response head is too narrow for its tabs and its
+    /// status, time and size on one line.
+    fn measure_resp_head(
+        narrow: &std::rc::Rc<std::cell::Cell<bool>>,
+        view: EntityId,
+    ) -> impl IntoElement + use<> {
+        let narrow = narrow.clone();
+        canvas(
+            move |bounds, window, app| {
+                let now = bounds.size.width < px(RESP_HEAD_ONE_LINE);
+                if narrow.replace(now) != now {
+                    // As in `measure_cut`: render must run again.
+                    window.request_animation_frame();
+                    app.notify(view);
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full()
+    }
+
     /// Records in `narrow` whether the request pane is under 480 px wide (#546).
     fn measure_pane(narrow: &std::rc::Rc<std::cell::Cell<bool>>) -> impl IntoElement + use<> {
         let narrow = narrow.clone();
@@ -5812,6 +5840,7 @@ impl RequaraApp {
                 .child("Error")
                 .into_any_element()
         };
+        let narrow_head = self.resp_head_narrow.get();
         let status_meta: AnyElement = match &state {
             Load::Failed(_) => error_pill(),
             Load::Ready(r) if r.error.is_some() => error_pill(),
@@ -5828,7 +5857,7 @@ impl RequaraApp {
                     // Shrinks only once the tab row is at its 96 px (#1043); then the status cuts.
                     .flex_shrink(1.)
                     .min_w_0()
-                    .justify_end()
+                    .when(!narrow_head, |d| d.justify_end())
                     .whitespace_nowrap()
                     .text_size(fs())
                     .child(
@@ -6006,13 +6035,20 @@ impl RequaraApp {
             .when(self.resp_tabs_cut.get(), |d| {
                 d.child(tab_fade(false, p.canvas))
             });
-        let tabs = h_flex()
-            .relative()
-            .w_full()
-            .min_w_0()
-            .items_center()
-            .child(strip)
-            .child(
+        // Too narrow for both: the status, time and size take a line of their own under the
+        // tabs, where they would otherwise be drawn over them (#1112).
+        let has_meta = progress.is_some()
+            || cancelled.is_some()
+            || !matches!(state, Load::Idle | Load::Loading);
+        let tabs = if narrow_head {
+            v_flex()
+                .gap(px(8.))
+                .child(h_flex().w_full().min_w_0().child(strip))
+                .when(has_meta, |d| {
+                    d.child(h_flex().w_full().min_w_0().min_h(px(21.)).child(meta))
+                })
+        } else {
+            h_flex().items_center().child(strip).child(
                 h_flex()
                     .flex_grow(1.)
                     .flex_shrink(1.)
@@ -6020,7 +6056,15 @@ impl RequaraApp {
                     .justify_end()
                     .pl(px(8.))
                     .child(meta),
-            );
+            )
+        }
+        .relative()
+        .w_full()
+        .min_w_0()
+        .child(Self::measure_resp_head(
+            &self.resp_head_narrow,
+            cx.entity_id(),
+        ));
 
         let empty = |text: &str| {
             div()
@@ -7160,6 +7204,19 @@ mod tests {
         let (status, strip) = at(super::MIN_WINDOW_W, &mut cx);
         assert!(strip >= 95.5, "tab row keeps 96 px: {strip}");
         assert!(status >= 71.5, "status keeps 72 px: {status}");
+        // #1112: at the smallest window the status is under the tabs, never over them.
+        let pane = cx.debug_bounds("resp-status").unwrap();
+        let tabs = cx.debug_bounds("resp-tabs-strip").unwrap();
+        assert!(pane.top() >= tabs.bottom(), "{pane:?} under {tabs:?}");
+        for w in [1024., 1100., 1200., 1300., 1440.] {
+            at(w, &mut cx);
+            let status = cx.debug_bounds("resp-status").unwrap();
+            let tabs = cx.debug_bounds("resp-tabs-strip").unwrap();
+            assert!(
+                !status.intersects(&tabs),
+                "at {w}: {status:?} over {tabs:?}"
+            );
+        }
     }
 
     /// #1041: a request on this computer saves its response as an example, lists it in the
