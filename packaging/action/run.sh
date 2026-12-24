@@ -85,7 +85,8 @@ done
   fi
   [ "${got%% *}" = "$want" ] || die "$file does not match its published checksum."
   if [ "$ext" = zip ]; then
-    unzip -q "$file" "$exe"
+    # Windows' own tar reads zip files; Git Bash has no unzip and its tar can't.
+    "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$file" "$exe"
   else
     tar xzf "$file" "$exe"
   fi
