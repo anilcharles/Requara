@@ -3,12 +3,16 @@
 //! that do it, and a stamp of what it was made from. [apply] makes the plan again and runs it only
 //! when the stamp is still the same, so nothing is applied that the preview didn't show.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::{Duration, Instant},
+};
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use similar::{Algorithm, DiffOp, capture_diff_slices_deadline};
 
 use crate::{
     Event, Refused, Workspace,
@@ -101,8 +105,10 @@ impl From<Refused> for NotApplied {
 
 const NOTHING: &str = "Nothing has changed yet.";
 const NO_UNDO: &str = "This can't be undone.";
-/// The longest value shown in a preview row.
-const SHOWN: usize = 600;
+/// Longer values show only their changed lines in a preview row.
+const WHOLE: usize = 600;
+/// The longest old value shown. What a change writes is never cut.
+const MOST_OLD: usize = 20_000;
 const MAX_ITERATIONS: u64 = 100;
 
 const READS: [&str; 7] = [
@@ -408,16 +414,12 @@ fn count(n: usize, one: &str) -> String {
     }
 }
 
-fn shown(v: &Value) -> String {
-    let s = match v {
-        Value::Null => return String::new(),
+/// A value as a text.
+fn plain(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
         Value::String(s) => s.clone(),
         v => v.to_string(),
-    };
-    if s.chars().count() > SHOWN {
-        s.chars().take(SHOWN).chain(['…']).collect()
-    } else {
-        s
     }
 }
 
@@ -572,6 +574,13 @@ async fn read_raw(
             // The bytes of attached files say nothing to a model.
             if let Some(f) = d["bodyFile"].as_object_mut() {
                 f.remove("data");
+            }
+            for f in d["formData"].as_array_mut().into_iter().flatten() {
+                if str_of(f, "type") == "file"
+                    && let Some(f) = f.as_object_mut()
+                {
+                    f.remove("value");
+                }
             }
             let (n, m) = (str_of(&d, "name").to_string(), str_of(&d, "method").into());
             (d, n, "request".into(), m)
@@ -1072,8 +1081,9 @@ async fn plan_raw(
     c.title = mask.text(&c.title);
     c.target = mask.text(&c.target);
     for r in &mut c.rows {
-        r.old = hide(mask, &r.label, &r.old);
-        r.new = hide(mask, &r.label, &r.new);
+        let old = hide(mask, &r.label, &r.old);
+        let new = hide(mask, &r.label, &r.new);
+        (r.old, r.new) = sides((&r.old, &old), (&r.new, &new), r.label == "Auth");
     }
     Ok(Plan { change: c, steps })
 }
@@ -1085,12 +1095,114 @@ fn hide(mask: &Masker, label: &str, side: &str) -> String {
     }
     // auth_text has already hidden the credentials.
     if label == "Auth" {
-        return shown(&json!(mask.text(side)));
+        return mask.text(side);
     }
     let added = [" (new)", " (off)"].into_iter().find(|a| side.ends_with(a));
     let value = side.strip_suffix(added.unwrap_or("")).unwrap_or(side);
     let v = mask.value(&json!({"key": label, "value": value}));
-    shown(&v["value"]) + added.unwrap_or("")
+    plain(&v["value"]) + added.unwrap_or("")
+}
+
+/// Both sides of a row as the preview shows them, each given as it is and with its secrets
+/// hidden. Of a long value only what changes is shown, with how much was left out in between.
+/// `whole` is for a text whose raw side already hides values, so that a change of one can't be
+/// told from it.
+fn sides(old: (&str, &str), new: (&str, &str), whole: bool) -> (String, String) {
+    let long = |s: &str| s.chars().count() > WHOLE;
+    if !whole
+        && !old.0.is_empty()
+        && !matches!(new.0, "" | "removed" | "(empty)")
+        && (long(old.1) || long(new.1))
+        && let (Some(o), Some(n)) = (lines(old), lines(new))
+    {
+        let (o, n) = changed_lines(&o, &n);
+        return (cut_old(&o), n);
+    }
+    (cut_old(old.1), new.1.into())
+}
+
+/// The lines of a text, each as it is and as it is shown. None when hiding a value moved the
+/// lines, so that one can't be told from the other.
+fn lines<'a>((raw, seen): (&'a str, &'a str)) -> Option<Vec<(&'a str, &'a str)>> {
+    let (raw, seen): (Vec<_>, Vec<_>) = (raw.split('\n').collect(), seen.split('\n').collect());
+    let same = raw.len() == seen.len()
+        && raw
+            .iter()
+            .zip(&seen)
+            .all(|(r, s)| r == s || s.contains(MASK));
+    same.then(|| raw.into_iter().zip(seen).collect())
+}
+
+/// Lines are compared as they are, so a changed line shows even when only its hidden value
+/// changes.
+fn changed_lines(old: &[(&str, &str)], new: &[(&str, &str)]) -> (String, String) {
+    let until = Instant::now() + Duration::from_millis(500);
+    let (mut o, mut n): (Vec<String>, Vec<String>) = (vec![], vec![]);
+    let mut gap = false;
+    for op in capture_diff_slices_deadline(Algorithm::Myers, old, new, Some(until)) {
+        if let DiffOp::Equal { len, .. } = op {
+            n.push(format!("… {} …", count(len, "unchanged line")));
+            gap = true;
+            continue;
+        }
+        let (gone, come) = (&old[op.old_range()], &new[op.new_range()]);
+        if gap && !o.is_empty() && !gone.is_empty() {
+            o.push("…".into());
+        }
+        gap = false;
+        if come.is_empty() {
+            n.push(format!("… {} removed …", count(gone.len(), "line")));
+        }
+        if gone.len() == come.len() {
+            for (a, b) in gone.iter().zip(come) {
+                let (a, b) = changed_part(a.1, b.1);
+                o.push(a);
+                n.push(b);
+            }
+        } else {
+            o.extend(gone.iter().map(|l| l.1.to_string()));
+            n.extend(come.iter().map(|l| l.1.to_string()));
+        }
+    }
+    (o.join("\n"), n.join("\n"))
+}
+
+/// A long line that changes in one place, such as JSON on one line, without its unchanged start
+/// and end. One with a hidden value stays whole: that value may have changed too.
+fn changed_part(old: &str, new: &str) -> (String, String) {
+    const AROUND: usize = 60;
+    let (a, b): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+    if a.len().max(b.len()) <= WHOLE || old.contains(MASK) || new.contains(MASK) {
+        return (old.into(), new.into());
+    }
+    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let end = a[start..]
+        .iter()
+        .rev()
+        .zip(b[start..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (start, end) = (start.saturating_sub(AROUND), end.saturating_sub(AROUND));
+    let left_out = |n: usize| match n {
+        0 => String::new(),
+        n => format!("… {} …", count(n, "unchanged character")),
+    };
+    let part = |s: &[char]| {
+        let middle: String = s[start..s.len() - end].iter().collect();
+        format!("{}{middle}{}", left_out(start), left_out(end))
+    };
+    (part(&a), part(&b))
+}
+
+fn cut_old(s: &str) -> String {
+    match s.char_indices().nth(MOST_OLD) {
+        Some((i, _)) => format!(
+            "{}\n… {} not shown …",
+            &s[..i],
+            count(s[i..].chars().count(), "more character")
+        ),
+        None => s.into(),
+    }
 }
 
 fn only_collection(c: &Value) -> Result<(), Refused> {
@@ -1167,8 +1279,8 @@ fn auth_text(a: &Value) -> String {
     };
     let mut parts = vec![kind.to_string()];
     for (k, v) in a.as_object().into_iter().flatten() {
-        if k != "type" && !shown(v).is_empty() {
-            let v = shown(v);
+        if k != "type" && !plain(v).is_empty() {
+            let v = plain(v);
             parts.push(
                 if crate::mask::sensitive(k) || (k == "value" && kind == "API key") {
                     // A variable is shown, a value written out is not.
@@ -1227,7 +1339,7 @@ fn difference(old: &Value, new: &Value) -> Vec<Row> {
                     .collect();
                 for key in keys {
                     if o[key] != n[key] {
-                        rows.push(row(key, shown(&o[key]), shown(&n[key])));
+                        rows.push(row(key, plain(&o[key]), plain(&n[key])));
                     }
                 }
             }

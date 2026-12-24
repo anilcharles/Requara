@@ -852,6 +852,25 @@ mod tests {
     }
 
     #[test]
+    fn a_change_far_into_a_script_shows_and_leaves_the_files() {
+        let mut ws = workspace("https://x.test");
+        let tests: String = (0..100).map(|i| format!("check({i});\n")).collect();
+        let form = json!([{"key": "photo", "type": "file", "fileName": "me.png", "value": "Zm9ybQ==", "enabled": true}]);
+        let mut r = ws.request("r1").unwrap().clone();
+        r.extra.insert("postScript".into(), json!(tests));
+        r.extra.insert("formData".into(), form.clone());
+        ws.put_request(r);
+        let args = json!({"id": "r1", "changes": {"postScript": format!("{tests}last();")}});
+        let here = Here::new(ws.clone(), History::default());
+        let rows = plan(&here, "update_request", args.clone()).unwrap().rows;
+        assert_eq!(rows[0].new, "… 100 unchanged lines …\nlast();");
+        let (_, new) = make(&ws, "update_request", args);
+        let new = serde_json::to_value(new.request("r1").unwrap()).unwrap();
+        assert_eq!(new["formData"], form);
+        assert_eq!(new["postScript"], format!("{tests}last();"));
+    }
+
+    #[test]
     fn a_new_request_goes_where_the_preview_says() {
         let ws = workspace("https://x.test");
         let here = Here::new(ws.clone(), History::default());
