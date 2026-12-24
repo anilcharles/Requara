@@ -1,5 +1,5 @@
 // Set B: the signed-in app against a running server (REQUARA_E2E_URL), with
-// Keycloak as the sign-in provider and the dev users from README.md "Develop".
+// Keycloak as the sign-in provider and the dev users from CONTRIBUTING.md "Develop".
 import { expect, test as base, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 
 export const SERVER = process.env.REQUARA_E2E_URL ?? "";

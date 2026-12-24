@@ -22,7 +22,7 @@ use super::{
     go_time,
 };
 use crate::call_handler;
-use crate::core::model::{Auth, FormField, Kv};
+use crate::core::model::{Auth, FormField, Kv, RequestFile, RequestSettings};
 use crate::http::{
     body::decode_json,
     errors::{go_json_string, http_error, server_error, write_json},
@@ -51,44 +51,6 @@ pub fn routes() -> Router<Arc<AppState>> {
             "/api/search",
             only(on(MethodFilter::GET, call_handler!(search)), &["GET"]),
         )
-}
-
-/// Go's runner.Settings.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct RequestSettings {
-    #[serde(rename = "followRedirects", skip_serializing_if = "Option::is_none")]
-    pub follow_redirects: Option<bool>,
-    #[serde(rename = "verifySSL", skip_serializing_if = "Option::is_none")]
-    pub verify_ssl: Option<bool>,
-    #[serde(rename = "encodeURL", skip_serializing_if = "Option::is_none")]
-    pub encode_url: Option<bool>,
-    #[serde(rename = "timeoutMs", skip_serializing_if = "is_zero")]
-    pub timeout_ms: i64,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub proxy: String,
-    #[serde(rename = "clientCert", skip_serializing_if = "String::is_empty")]
-    pub client_cert: String,
-    #[serde(rename = "clientKey", skip_serializing_if = "String::is_empty")]
-    pub client_key: String,
-    #[serde(rename = "caCert", skip_serializing_if = "String::is_empty")]
-    pub ca_cert: String,
-}
-
-fn is_zero(n: &i64) -> bool {
-    *n == 0
-}
-
-/// Go's runner.File: a binary request body, base64.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct RequestFile {
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub name: String,
-    #[serde(rename = "contentType", skip_serializing_if = "String::is_empty")]
-    pub content_type: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub data: String,
 }
 
 /// Reads a time.Time field of a body and drops it: no handler uses one, but Go refuses the body
@@ -518,6 +480,9 @@ struct TreeReq {
     method: String,
     #[serde(rename = "operationKey")]
     operation_key: String,
+    /// Only with ?urls=1: the sidebar doesn't show it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -561,11 +526,12 @@ pub(super) async fn collections(c: Call) -> Response {
 async fn tree(c: &Call) -> Result<Vec<TreeColl>, sqlx::Error> {
     let pool = &c.s.pool;
     let ws = c.ws();
+    let urls = c.q("urls") == "1";
     let mut out: Vec<TreeColl> = vec![];
     let mut by_id: HashMap<String, usize> = HashMap::new();
     let rows = sqlx::query(
         "SELECT a.id::text AS aid, a.name AS aname, a.current_version, a.draft_version, a.status,
-                r.id::text AS rid, r.name AS rname, r.method AS rmethod, r.folder AS rfolder, r.operation_key AS rop
+                r.id::text AS rid, r.name AS rname, r.method AS rmethod, r.folder AS rfolder, r.operation_key AS rop, r.url AS rurl
          FROM apis a LEFT JOIN requests r ON r.api_id = a.id AND r.workspace_id = a.workspace_id
          WHERE a.workspace_id = $1::uuid
          ORDER BY a.status = 'deprecated', a.created_at, r.sort, r.name",
@@ -608,11 +574,12 @@ async fn tree(c: &Call) -> Result<Vec<TreeColl>, sqlx::Error> {
                     .try_get::<Option<String>, _>("rmethod")?
                     .unwrap_or_default(),
                 operation_key: r.try_get::<Option<String>, _>("rop")?.unwrap_or_default(),
+                url: r.try_get::<Option<String>, _>("rurl")?.filter(|_| urls),
             },
         );
     }
     let rows = sqlx::query(
-        "SELECT c.id::text AS cid, c.name AS cname, r.id::text AS rid, r.name AS rname, r.method AS rmethod, r.folder AS rfolder, r.kind AS rkind
+        "SELECT c.id::text AS cid, c.name AS cname, r.id::text AS rid, r.name AS rname, r.method AS rmethod, r.folder AS rfolder, r.kind AS rkind, r.url AS rurl
          FROM collections c LEFT JOIN requests r ON r.collection_id = c.id AND r.workspace_id = c.workspace_id
          WHERE c.workspace_id = $1::uuid AND c.api_id IS NULL
          ORDER BY c.sort, c.created_at, r.sort, r.created_at",
@@ -657,11 +624,12 @@ async fn tree(c: &Call) -> Result<Vec<TreeColl>, sqlx::Error> {
                 name: r.try_get::<Option<String>, _>("rname")?.unwrap_or_default(),
                 method,
                 operation_key: String::new(),
+                url: r.try_get::<Option<String>, _>("rurl")?.filter(|_| urls),
             },
         );
     }
     let rows = sqlx::query(
-        "SELECT id::text AS id, name, CASE WHEN kind = 'websocket' THEN 'WS' ELSE method END AS method, folder FROM requests
+        "SELECT id::text AS id, name, CASE WHEN kind = 'websocket' THEN 'WS' ELSE method END AS method, folder, url FROM requests
          WHERE workspace_id = $1::uuid AND api_id IS NULL AND collection_id IS NULL ORDER BY folder, sort, created_at",
     )
     .bind(ws)
@@ -688,6 +656,7 @@ async fn tree(c: &Call) -> Result<Vec<TreeColl>, sqlx::Error> {
                 name: r.try_get("name")?,
                 method: r.try_get("method")?,
                 operation_key: String::new(),
+                url: r.try_get::<Option<String>, _>("url")?.filter(|_| urls),
             },
         );
     }

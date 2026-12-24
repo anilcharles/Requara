@@ -103,6 +103,72 @@ pub struct FormField {
     pub enabled: bool,
 }
 
+/// A request's own settings. A flag that is absent has its default, on.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RequestSettings {
+    #[serde(rename = "followRedirects", skip_serializing_if = "Option::is_none")]
+    pub follow_redirects: Option<bool>,
+    #[serde(rename = "verifySSL", skip_serializing_if = "Option::is_none")]
+    pub verify_ssl: Option<bool>,
+    #[serde(rename = "encodeURL", skip_serializing_if = "Option::is_none")]
+    pub encode_url: Option<bool>,
+    #[serde(rename = "timeoutMs", skip_serializing_if = "is_zero_i64")]
+    pub timeout_ms: i64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub proxy: String,
+    #[serde(rename = "clientCert", skip_serializing_if = "String::is_empty")]
+    pub client_cert: String,
+    #[serde(rename = "clientKey", skip_serializing_if = "String::is_empty")]
+    pub client_key: String,
+    #[serde(rename = "caCert", skip_serializing_if = "String::is_empty")]
+    pub ca_cert: String,
+}
+
+impl RequestSettings {
+    fn is_unset(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// Whether every setting does what a request without settings does.
+    pub fn is_default(&self) -> bool {
+        let on = |flag: Option<bool>| flag.unwrap_or(true);
+        on(self.follow_redirects)
+            && on(self.verify_ssl)
+            && on(self.encode_url)
+            && self.timeout_ms <= 0
+            && [
+                &self.proxy,
+                &self.client_cert,
+                &self.client_key,
+                &self.ca_cert,
+            ]
+            .iter()
+            .all(|s| s.trim().is_empty())
+    }
+}
+
+/// A binary request body, base64.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RequestFile {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    #[serde(rename = "contentType", skip_serializing_if = "String::is_empty")]
+    pub content_type: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub data: String,
+}
+
+/// A message saved with a WebSocket request.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Message {
+    pub id: String,
+    pub name: String,
+    pub body: String,
+}
+
 /// A saved response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -118,6 +184,9 @@ pub struct Example {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Request {
+    /// "websocket", or empty (or "http") for an HTTP request.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub kind: String,
     pub folder: String,
     pub name: String,
     pub method: String,
@@ -132,6 +201,8 @@ pub struct Request {
     #[serde(rename = "formData")]
     #[serde(deserialize_with = "null_as_empty")]
     pub form_data: Vec<FormField>,
+    #[serde(rename = "bodyFile", skip_serializing_if = "Option::is_none")]
+    pub body_file: Option<RequestFile>,
     pub auth: Auth,
     #[serde(rename = "preScript")]
     pub pre_script: String,
@@ -139,6 +210,20 @@ pub struct Request {
     pub post_script: String,
     #[serde(deserialize_with = "null_as_empty")]
     pub examples: Vec<Example>,
+    #[serde(skip_serializing_if = "RequestSettings::is_unset")]
+    pub settings: RequestSettings,
+    /// The saved messages of a WebSocket request.
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_as_empty"
+    )]
+    pub messages: Vec<Message>,
+}
+
+impl Request {
+    pub fn is_websocket(&self) -> bool {
+        self.kind == "websocket"
+    }
 }
 
 /// A collection as Requara imports and exports it.

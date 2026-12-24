@@ -103,6 +103,16 @@ it("exports under the server's file name", async () => {
   expect(name).toBe("orders.zip");
 });
 
+it("says what an export leaves out", async () => {
+  const left = "Left out: the settings of 1 request.";
+  await server(() => new Response("{}", { headers: { "X-Requara-Left-Out": left } }));
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: () => {} }));
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  show(<div />);
+  await act(() => downloadCollection("c1"));
+  expect(await screen.findByText(left)).toBeTruthy();
+});
+
 describe("import", () => {
   const zip = () => {
     const f = new File(["PK"], "old.zip");

@@ -2,6 +2,7 @@
 name = "requara-serve"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 rust-version = "1.97"
 description = "Serves an axum router with limits on how long a client may hold a connection"
 

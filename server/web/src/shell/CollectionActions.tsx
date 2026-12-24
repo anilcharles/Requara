@@ -9,12 +9,13 @@ import { exportCollection } from "../personal/backend";
 /** Downloads a collection as a Postman v2.1 file, or as a zip of YAML files for Git. */
 export async function downloadCollection(id: string, format: "postman" | "files" = "postman") {
   try {
-    const { name, blob } = personalActive() ? await personalExport(id, format) : await teamExport(id, format);
+    const { name, blob, leftOut } = personalActive() ? await personalExport(id, format) : await teamExport(id, format);
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    if (leftOut) toast.warning(leftOut, 8);
   } catch (e) {
     toast.error((e as Error).message);
   }
@@ -24,8 +25,8 @@ async function personalExport(id: string, format: "postman" | "files") {
   const f = await exportCollection(id, format);
   const slug = f.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "untitled";
   return format === "files"
-    ? { name: `${slug}.zip`, blob: new Blob([Uint8Array.from(atob(f.text), (ch) => ch.charCodeAt(0))], { type: "application/zip" }) }
-    : { name: `${slug}.postman_collection.json`, blob: new Blob([f.text], { type: "application/json" }) };
+    ? { name: `${slug}.zip`, blob: new Blob([Uint8Array.from(atob(f.text), (ch) => ch.charCodeAt(0))], { type: "application/zip" }), leftOut: f.leftOut }
+    : { name: `${slug}.postman_collection.json`, blob: new Blob([f.text], { type: "application/json" }), leftOut: f.leftOut };
 }
 
 // Fetched, not opened: a refused export (session ended, collection gone) would replace the app with its error.
@@ -33,7 +34,7 @@ async function teamExport(id: string, format: "postman" | "files") {
   const res = await fetch(`/api/collections/${id}/export${format === "files" ? "?format=files" : ""}`, { credentials: "same-origin", headers: { "X-Requested-With": "requara" } });
   if (!res.ok) throw new Error((await res.json().catch(() => null))?.error || `The server answered ${res.status}`);
   const name = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1];
-  return { name: name ?? (format === "files" ? "collection.zip" : "collection.postman_collection.json"), blob: await res.blob() };
+  return { name: name ?? (format === "files" ? "collection.zip" : "collection.postman_collection.json"), blob: await res.blob(), leftOut: res.headers.get("X-Requara-Left-Out") ?? "" };
 }
 
 /** The requests a collection run sends, in sidebar order (HTTP only). */

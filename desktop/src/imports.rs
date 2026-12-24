@@ -975,14 +975,14 @@ pub fn parse_files(zip: &[u8]) -> Result<Imported> {
     })
 }
 
-/// A collection as the .zip of YAML files that the web app and the server export.
-/// `folders` are (name, requests); `examples` holds each request's saved responses by its id.
-pub fn export_files(
+/// A collection as the engine has it, with everything its requests have: their settings and
+/// the contents of attached files too. `folders` are (name, requests); `examples` holds each request's saved responses by its id.
+pub fn collection(
     name: &str,
     top: &[RequestDoc],
     folders: &[(String, Vec<RequestDoc>)],
     examples: &std::collections::HashMap<String, Vec<requara_engine::core::model::Example>>,
-) -> Result<Vec<u8>> {
+) -> Result<requara_engine::core::model::Collection> {
     let mut c = requara_engine::core::model::Collection {
         name: name.into(),
         ..Default::default()
@@ -1004,7 +1004,7 @@ pub fn export_files(
         r.examples = examples.get(&doc.id).cloned().unwrap_or_default();
         c.requests.push(r);
     }
-    requara_engine::core::files::export_files(&c).map_err(|e| anyhow!(e))
+    Ok(c)
 }
 
 #[cfg(test)]
