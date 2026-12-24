@@ -31,14 +31,14 @@ export function Dot({ color, size = 6 }: { color: string; size?: number }) {
 
 export function PageHeader({ title, subtitle, extra }: { title: string; subtitle?: ReactNode; extra?: ReactNode }) {
   return (
-    <div style={{ display: "flex", alignItems: "flex-end", gap: 12, marginBottom: 20 }}>
-      <div style={{ flex: 1, minWidth: 0 }}>
+    <div className="rq-page-head">
+      <div className="rq-page-head-title">
         <Typography.Title level={3} style={{ margin: 0, ...titlePage }}>
           {title}
         </Typography.Title>
         {subtitle && <Typography.Text type="secondary">{subtitle}</Typography.Text>}
       </div>
-      {extra && <div style={{ display: "flex", gap: 8 }}>{extra}</div>}
+      {extra && <div className="rq-page-head-extra">{extra}</div>}
     </div>
   );
 }

@@ -11,6 +11,7 @@ import { timeAgo } from "../lib";
 import { initials } from "../shell/Header";
 import { PERSONAL_ID } from "../personal/backend";
 import { useMe, usePrefs } from "../shell/session";
+import { shortcut } from "../ui/shortcut";
 import { McpCard } from "./settings/McpCard";
 import { SignedOut } from "./settings/SignedOut";
 
@@ -26,7 +27,7 @@ export default function Settings() {
   if (!SECTIONS.some((s) => s.key === section)) return <Navigate to="/settings/profile" replace />;
   return (
     <>
-      <Layout.Sider width={240} style={{ borderRight: `1px solid ${token.colorSplit}`, padding: "16px 8px" }}>
+      <Layout.Sider className="rq-subnav" width={240}>
         {/* The padding below the link is a margin, so its focus ring is drawn around the text. */}
         <Link to="/apis" className="rq-link" style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 8px", marginBottom: 8, borderRadius: 6, outlineOffset: -2, textDecoration: "none", color: token.colorTextSecondary }}>
           <LeftOutlined style={{ fontSize: 12 }} /> Back to workspace
@@ -48,7 +49,7 @@ export default function Settings() {
           ))}
         </nav>
       </Layout.Sider>
-      <Layout.Content style={{ overflow: "auto", padding: "28px 32px 32px" }}>
+      <Layout.Content style={{ overflow: "auto", padding: "28px var(--rq-page-x) 32px" }}>
         <div style={{ maxWidth: section === "keys" ? 1000 : 800 }}>{section === "profile" ? <Profile /> : section === "preferences" ? <Preferences /> : <Keys />}</div>
       </Layout.Content>
     </>
@@ -174,7 +175,7 @@ function SignedInProfile({ m }: { m: Me }) {
 function Row({ id, label, desc, children, last }: { id: string; label: string; desc?: string; children: ReactNode; last?: boolean }) {
   const { token } = theme.useToken();
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 24, padding: "14px 24px", borderBottom: last ? undefined : `1px solid ${token.colorSplit}` }}>
+    <div className="rq-setting" style={{ display: "flex", alignItems: "center", gap: 24, padding: "14px 24px", borderBottom: last ? undefined : `1px solid ${token.colorSplit}` }}>
       <div style={{ flex: 1 }}>
         <div id={`${id}-label`} style={{ fontWeight: 500 }}>{label}</div>
         {desc && <Typography.Text type="secondary" style={{ fontSize: 13 }}>{desc}</Typography.Text>}
@@ -246,7 +247,7 @@ function Preferences() {
           </Row>
         </Card>
         <Card title="Requests" {...card}>
-          <Row id="pref-send" label="Send with ⌘↵" desc="Otherwise ⌘↵ inserts a new line in the body editor.">
+          <Row id="pref-send" label={`Send with ${shortcut("⌘↵")}`} desc={`Otherwise ${shortcut("⌘↵")} inserts a new line in the body editor.`}>
             <Switch aria-labelledby="pref-send-label" checked={prefs.sendWithCmdEnter !== false} onChange={(v) => setPrefs({ sendWithCmdEnter: v })} />
           </Row>
           <Row id="pref-save" label="Save responses to history" desc={signedOut ? "History stays in this browser." : "Bodies over 64 KB go to object storage."}>

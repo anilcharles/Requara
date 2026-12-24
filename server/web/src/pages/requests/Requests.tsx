@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Breadcrumb, Button, Input, Layout, Space, Spin, Switch, theme, Typography } from "../../ui/kit";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Navigate, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { drafts, shownMethod, storeDraft, useDraftVersion } from "./drafts";
 import { api, ApiError, get, personalActive, post, put, type Field, type OperationDetail, type RequestDoc, type SendResult } from "../../api";
 import { mono } from "../../components/bits";
@@ -15,9 +15,11 @@ import { useExamples } from "./Examples";
 import WebSocketPanel from "./WebSocket";
 import { methodColor } from "../../lib";
 import { engineStarted, onEngineStarted } from "../../personal/core";
+import { useNewRequest } from "../../shell/CollectionActions";
 import { useCollections } from "../../shell/Layouts";
 import { useEnvironments, useMe, usePrefs } from "../../shell/session";
 import { Button as UIButton, IconButton, Menu, Tabs, TextInput } from "../../ui";
+import { shortcut } from "../../ui/shortcut";
 import { Check, ChevronDown, Code2, Loader2, MoreHorizontal, Plus, Send, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useTopbarSlot } from "../../shell/topbar";
@@ -152,9 +154,12 @@ function UrlInput({ value, onChange, onEnter }: { value: string; onChange: (v: s
 
 export default function Requests() {
   const { id } = useParams();
+  const [params] = useSearchParams();
   const cols = useCollections();
   if (!id) {
-    const first = cols.data?.[0]?.folders[0]?.requests[0];
+    // ?api=<id> is an API without requests, opened from the APIs list.
+    const api = cols.data?.find((c) => c.kind === "api" && c.id === params.get("api"));
+    const first = (api ? [api] : (cols.data ?? [])).flatMap((c) => c.folders).flatMap((f) => f.requests)[0];
     if (cols.isLoading) return <Spin style={{ margin: 40 }} />;
     // A list that didn't load isn't an empty workspace.
     if (cols.error && !cols.data) {
@@ -164,7 +169,7 @@ export default function Requests() {
         </div>
       );
     }
-    return first ? <Navigate to={`/requests/${first.id}`} replace /> : <EmptyRequests />;
+    return first ? <Navigate to={`/requests/${first.id}`} replace /> : api ? <EmptyApi id={api.id} name={api.name} /> : <EmptyRequests />;
   }
   return <Workspace id={id} />;
 }
@@ -268,6 +273,23 @@ function Workspace({ id }: { id: string }) {
   );
 }
 
+function EmptyApi({ id, name }: { id: string; name: string }) {
+  const me = useMe();
+  const add = useNewRequest();
+  const canEdit = me.data?.canEdit !== false;
+  return (
+    <div style={{ margin: "80px auto", padding: "0 16px", textAlign: "center" }}>
+      <Typography.Title level={4}>{name} has no requests yet</Typography.Title>
+      <Typography.Paragraph type="secondary">{canEdit ? "Add its first one here." : "Someone who can edit this workspace can add them."}</Typography.Paragraph>
+      {canEdit && (
+        <Button type="primary" loading={add.isPending} onClick={() => add.mutate({ apiId: id })}>
+          Add request
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function EmptyRequests() {
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -279,7 +301,7 @@ function EmptyRequests() {
     },
   });
   return (
-    <div style={{ margin: "80px auto", textAlign: "center" }}>
+    <div style={{ margin: "80px auto", padding: "0 16px", textAlign: "center" }}>
       <Typography.Title level={4}>No requests yet</Typography.Title>
       <Typography.Paragraph type="secondary">Send a request to any URL, or create or import an API to get one for every endpoint.</Typography.Paragraph>
       <Space>
@@ -702,7 +724,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
       <Breadcrumb style={{ flex: 1 }} items={[{ title: where?.api ?? "Requests" }, { title: where?.folder || "Scratch" }, { title: <Input variant="borderless" aria-label="Request name" value={draft.name} disabled={!!readOnly} onChange={(e) => set({ name: e.target.value })} style={{ fontWeight: 600, padding: 0, width: Math.max(120, draft.name.length * 8 + 20) }} /> }]} />
       <Button disabled={!dirty || readOnly} loading={save.isPending} onClick={() => saveNow()}>
-        Save <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 4 }}>⌘S</Typography.Text>
+        Save <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 4 }}>{shortcut("⌘S")}</Typography.Text>
       </Button>
     </div>
   );
@@ -722,18 +744,19 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, background: "var(--rq-canvas)" }}>
       <CodeSnippetModal request={draft} open={showCode} onClose={() => setShowCode(false)} />
       {/* The request reads like a document: where it lives, then its name as a title. */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "21px 28px 17px" }}>
+      <div className="rq-req-head">
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 10, minWidth: 0 }}>
+          <div className="rq-req-title">
             {/* The breadcrumb sits inline, before the title, on the same baseline. */}
             {crumbs(where).map((c, i) => (
               <span key={i} style={{ display: "contents" }}>
-                <span style={{ color: "var(--rq-text-muted)", whiteSpace: "nowrap" }}>{c}</span>
+                <span className="rq-req-crumb">{c}</span>
                 <span aria-hidden style={{ color: "var(--rq-text-muted)", opacity: 0.5 }}>/</span>
               </span>
             ))}
             {/* Sized to its text, so the chip sits right after the title. */}
-            <span style={{ display: "inline-flex" }}>
+            <span className="rq-req-name">
+            <span style={{ display: "inline-flex", minWidth: 0 }}>
               <TextInput
                 bare
                 className="rq-t-title-page"
@@ -757,6 +780,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
                   Saved
                 </>
               )}
+            </span>
             </span>
           </div>
         </div>
@@ -787,7 +811,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
         />
       </div>
       {/* Method, address and Send: one field, with Send inside it. */}
-      <div style={{ display: "flex", padding: "0 28px 18px" }}>
+      <div className="rq-req-url">
         <div className="rq-field rq-urlbar">
           <Menu
             trigger={
@@ -829,9 +853,9 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           </span>
         </div>
       </div>
-      {/* Editor and response side by side; the divider stops at the card's 22 px bottom padding. */}
-      <div style={{ flex: 1, minHeight: 0, display: "flex", paddingBottom: 22 }}>
-        <div style={{ flex: `0 0 ${split * 100}%`, minWidth: 0, display: "flex", flexDirection: "column", padding: "0 24px 0 28px" }}>
+      {/* Editor and response side by side, or one above the other on a phone; the divider stops at the card's 22 px bottom padding. */}
+      <div className="rq-req-split">
+        <div className="rq-req-edit" style={{ "--rq-split": `${split * 100}%` } as React.CSSProperties}>
           <div style={{ marginBottom: 6 }}>
             <Tabs
               label="Request"
@@ -849,10 +873,10 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           </div>
           <div style={{ flex: 1, minHeight: 0, overflow: tab === "body" || tab === "scripts" ? "hidden" : "auto" }}>{panel}</div>
         </div>
-        <div onMouseDown={startDrag} role="separator" aria-orientation="vertical" style={{ width: 9, marginLeft: -4, cursor: "col-resize", flexShrink: 0, display: "flex", justifyContent: "center" }}>
-          <div style={{ width: 1, background: "var(--rq-line)" }} />
+        <div onMouseDown={startDrag} role="separator" aria-orientation="vertical" className="rq-req-divider">
+          <div />
         </div>
-        <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+        <div className="rq-req-resp">
           <ResponsePane showTests={!!draft.postScript?.trim()} result={result} sending={sending} startingEngine={sending && personalActive() && !engineUp} cancelledMs={cancelledMs} onSaveExample={readOnly ? undefined : (r) => saveExample(r)} onAskWhy={ask.on && result ? () => askWhy(draft.name, result) : undefined} />
         </div>
       </div>

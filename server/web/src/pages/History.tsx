@@ -1,6 +1,6 @@
 import { SearchOutlined } from "../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Drawer, Input, Select, Space, Spin, Table, theme, Typography } from "../ui/kit";
+import { Alert, App, Button, Drawer, Input, Select, Space, Spin, Table, theme, Typography, type ColumnsType } from "../ui/kit";
 import dayjs from "dayjs";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -9,6 +9,7 @@ import { Method, mono, PageHeader, StatusTag } from "../components/bits";
 import { useEnvironments } from "../shell/session";
 import ResponsePane from "./requests/ResponsePane";
 import { methodColor, shortMethod } from "../lib";
+import { PHONE, useMedia } from "../ui/useMedia";
 
 function dayLabel(d: string) {
   const x = dayjs(d);
@@ -26,6 +27,7 @@ export default function History() {
   const nav = useNavigate();
   const qc = useQueryClient();
   const envs = useEnvironments();
+  const phone = useMedia(PHONE); // Method, Duration and Environment move under the URL
   const [q, setQ] = useState("");
   const [method, setMethod] = useState("");
   const [status, setStatus] = useState("");
@@ -51,7 +53,7 @@ export default function History() {
   }
 
   return (
-    <div style={{ padding: "28px 32px 32px" }}>
+    <div style={{ padding: "28px var(--rq-page-x) 32px" }}>
       <PageHeader
         title="History"
         subtitle="Requests you sent from this workspace. Variables marked Secret and auth credentials are redacted before they're stored. Secrets typed straight into headers, the query or the body are not, and neither are short values."
@@ -93,17 +95,22 @@ export default function History() {
           {
             title: "Time",
             render: (_, r) =>
-              r.header ? { children: <Typography.Text strong style={{ fontSize: 13 }}>{r.header}</Typography.Text>, props: { colSpan: 6 } } : <Typography.Text type="secondary" style={{ fontVariantNumeric: "tabular-nums" }}>{dayjs(r.createdAt).format("HH:mm")}</Typography.Text>,
-            width: 72,
-            onCell: (r) => (r.header ? { colSpan: 6, style: { background: token.colorFillQuaternary } } : {}),
+              r.header ? { children: <Typography.Text strong style={{ fontSize: 13 }}>{r.header}</Typography.Text>, props: { colSpan: phone ? 3 : 6 } } : <Typography.Text type="secondary" style={{ fontVariantNumeric: "tabular-nums" }}>{dayjs(r.createdAt).format("HH:mm")}</Typography.Text>,
+            width: phone ? 60 : 72,
+            onCell: (r) => (r.header ? { colSpan: phone ? 3 : 6, style: { background: token.colorFillQuaternary } } : {}),
           },
-          { title: "Method", width: 72, render: (_, r) => <Method method={r.method} width="auto" />, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          ...(phone ? [] : [{ title: "Method", width: 72, render: (_, r) => <Method method={r.method} width="auto" />, onCell: (r) => (r.header ? { colSpan: 0 } : {}) }] satisfies ColumnsType<HistoryItem & { header?: string }>),
           // code-sm (12 / 16), one line: a long URL ends in an ellipsis and shows whole on hover.
-          { title: "URL", ellipsis: true, minWidth: 120, tooltip: (r) => r.url, render: (_, r) => <span title={r.url} style={{ ...mono, fontSize: 12, lineHeight: "16px" }}>{r.url}</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
-          { title: "Status", width: 110, ellipsis: true, tooltip: (r) => (r.status ? String(r.status) : r.error), // A failed send reads "Failed" in the error colour, lined up with the codes; the full error is in the drawer (#509).
+          { title: "URL", ellipsis: true, minWidth: 120, tooltip: (r) => r.url, render: (_, r) => (
+            <>
+              <span title={r.url} style={{ ...mono, fontSize: 12, lineHeight: "16px" }}>{r.url}</span>
+              {phone && <Typography.Text type="secondary" style={{ display: "block", fontSize: 12, overflow: "hidden", textOverflow: "ellipsis" }}><Method method={r.method} width="auto" /> {[`${r.durationMs} ms`, r.envName].filter(Boolean).join(" · ")}</Typography.Text>}
+            </>
+          ), onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          { title: "Status", width: phone ? 84 : 110, ellipsis: true, tooltip: (r) => (r.status ? String(r.status) : r.error), // A failed send reads "Failed" in the error colour, lined up with the codes; the full error is in the drawer (#509).
           render: (_, r) => (r.status ? <StatusTag status={r.status} /> : <StatusTag status={0} text="Failed" />), onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
-          { title: "Duration", width: 90, align: "right", render: (_, r) => <span style={{ fontVariantNumeric: "tabular-nums" }}>{r.durationMs} ms</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
-          { title: "Environment", width: 120, align: "right", ellipsis: true, tooltip: (r) => r.envName, render: (_, r) => <Typography.Text type="secondary">{r.envName}</Typography.Text>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          ...(phone ? [] : [{ title: "Duration", width: 90, align: "right", render: (_, r) => <span style={{ fontVariantNumeric: "tabular-nums" }}>{r.durationMs} ms</span>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) },
+          { title: "Environment", width: 120, align: "right", ellipsis: true, tooltip: (r) => r.envName, render: (_, r) => <Typography.Text type="secondary">{r.envName}</Typography.Text>, onCell: (r) => (r.header ? { colSpan: 0 } : {}) }] satisfies ColumnsType<HistoryItem & { header?: string }>),
         ]}
       />}
       <Drawer

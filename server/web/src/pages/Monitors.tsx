@@ -19,12 +19,12 @@ const INTERVALS = [
   { value: 10080, label: "Every week" },
 ];
 
-/** Monitors table layouts (#469, design/proposals/2026-12-08-monitors-narrow.md): full from 944 px, middle from 776 px (pane widths; 960 and 792 before the 32 px padding of #1003), compact below. */
-type MonLayout = "full" | "middle" | "compact";
+/** Monitors table layouts (#469, design/proposals/2026-12-08-monitors-narrow.md): full from 944 px, middle from 776 px (pane widths; 960 and 792 before the 32 px padding of #1003), compact below, and phone under 600 px (#1110). */
+type MonLayout = "full" | "middle" | "compact" | "phone";
 function monLayout(width: number | undefined): MonLayout {
   // Pane widths, padding included: 32 px sides (#1003) keep the content widths the 40 px layout had at 960 and 792.
   if (width === undefined || width >= 944) return "full";
-  return width >= 776 ? "middle" : "compact";
+  return width >= 776 ? "middle" : width >= 600 ? "compact" : "phone";
 }
 
 /** The element's width, kept current as the pane resizes. Undefined until measured. */
@@ -74,6 +74,9 @@ function CutText({ text }: { text: string }) {
   return cut ? <Tooltip title={text}>{span}</Tooltip> : span;
 }
 
+const schedule = (m: Monitor) => SCHEDULE[m.intervalMin] ?? `Every ${m.intervalMin} min`;
+const nextRun = (m: Monitor) => (m.enabled ? dayjs(m.nextRunAt).format("MMM D, HH:mm") : "Paused");
+
 function LastRun({ m }: { m: Monitor }) {
   const { token } = theme.useToken();
   if (!m.lastRunAt) return <span style={{ color: token.colorTextSecondary }}>Not yet</span>;
@@ -89,7 +92,7 @@ function LastRun({ m }: { m: Monitor }) {
   );
 }
 
-/** Columns per layout. Collection hides in middle and compact; compact keeps the switch and moves Run now and Delete into a ⋯ menu. */
+/** Columns per layout. Collection hides in middle and compact; compact keeps the switch and moves Run now and Delete into a ⋯ menu; phone has the schedule and the next run under the name. */
 function monitorColumns(
   layout: MonLayout,
   a: { open: (m: Monitor) => void; runNow: (m: Monitor) => void; running: (m: Monitor) => boolean; toggle: (m: Monitor) => void; askDelete: (m: Monitor) => void },
@@ -102,17 +105,16 @@ function monitorColumns(
       render: (_, m) => (
         <button type="button" className="rq-name-btn" onClick={(e) => { e.stopPropagation(); a.open(m); }}>
           <CutText text={m.name} />
+          {layout === "phone" && <Typography.Text type="secondary" style={{ display: "block", fontSize: 12, whiteSpace: "normal" }}>{schedule(m)} · {m.enabled ? `next ${nextRun(m)}` : "Paused"}</Typography.Text>}
         </button>
       ),
     },
   ];
   if (layout === "full") cols.push({ title: "Collection", width: 164, ellipsis: true, dataIndex: "targetName", render: (v: string) => <CutText text={v ?? ""} /> });
-  cols.push(
-    { title: "Schedule", width: 104, render: (_, m) => <span style={{ whiteSpace: "nowrap" }}>{SCHEDULE[m.intervalMin] ?? `Every ${m.intervalMin} min`}</span> },
-    { title: "Last run", width: 120, render: (_, m) => <LastRun m={m} /> },
-    { title: "Next run", width: 116, render: (_, m) => <span style={{ whiteSpace: "nowrap" }}>{m.enabled ? dayjs(m.nextRunAt).format("MMM D, HH:mm") : "Paused"}</span> },
-  );
-  if (layout === "compact") {
+  if (layout !== "phone") cols.push({ title: "Schedule", width: 104, render: (_, m) => <span style={{ whiteSpace: "nowrap" }}>{schedule(m)}</span> });
+  cols.push({ title: "Last run", width: layout === "phone" ? 112 : 120, render: (_, m) => <LastRun m={m} /> });
+  if (layout !== "phone") cols.push({ title: "Next run", width: 116, render: (_, m) => <span style={{ whiteSpace: "nowrap" }}>{nextRun(m)}</span> });
+  if (layout === "compact" || layout === "phone") {
     cols.push({
       title: <span className="rq-sr-only">Actions</span>,
       width: 88,
@@ -183,7 +185,7 @@ export default function Monitors() {
   const paneRef = useRef<HTMLDivElement>(null);
   const layout = monLayout(useBoxWidth(paneRef));
   // Compact panes use 24 px side padding, the other layouts the list pages' 32 px (#1003, design/layout.md L11b).
-  const sidePad = layout === "compact" ? 24 : 32;
+  const sidePad = layout === "compact" ? "24px" : "var(--rq-page-x)";
   const [form] = Form.useForm();
   const refresh = () => qc.invalidateQueries({ queryKey: ["monitors"] });
   const fail = (e: Error) => message.error(e.message);
@@ -210,7 +212,7 @@ export default function Monitors() {
 
   if (personalActive()) {
     return (
-      <Layout.Content style={{ padding: "28px 32px" }}>
+      <Layout.Content style={{ padding: "28px var(--rq-page-x)" }}>
         <PageHeader title="Monitors" subtitle="Run a collection on a schedule and get an email when something breaks" />
         <Alert
           type="info"
@@ -225,7 +227,7 @@ export default function Monitors() {
   }
   return (
     <Layout.Content style={{ overflow: "auto", padding: 0 }}>
-      <div ref={paneRef} style={{ padding: `28px ${sidePad}px`, minHeight: "100%", boxSizing: "border-box" }}>
+      <div ref={paneRef} style={{ padding: `28px ${sidePad}`, minHeight: "100%", boxSizing: "border-box" }}>
         <PageHeader
           title="Monitors"
           subtitle="Run a collection on a schedule and get an email when a test fails or a request errors"
@@ -239,7 +241,7 @@ export default function Monitors() {
         {monitors.error && !monitors.data ? (
           <LoadError what="your monitors" error={monitors.error} retry={() => monitors.refetch()} />
         ) : (
-        <div className="rq-mon-table" style={{ "--rq-mon-min": `${layout === "full" ? 876 : layout === "middle" ? 712 : 628}px` } as CSSProperties}>
+        <div className="rq-mon-table" style={{ "--rq-mon-min": `${layout === "full" ? 876 : layout === "middle" ? 712 : layout === "compact" ? 628 : 0}px` } as CSSProperties}>
           <Table
             size="md"
             fixed

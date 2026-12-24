@@ -8,9 +8,8 @@ import { json } from "../test/helpers";
 import { TooltipProvider } from "../ui";
 import { App } from "../ui/kit";
 
-// jsdom has neither of these.
+// jsdom has no scrollIntoView.
 Element.prototype.scrollIntoView ??= () => {};
-window.matchMedia ??= ((query: string) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
 
 function Where() {
   const l = useLocation();

@@ -54,7 +54,7 @@ export default function Admin() {
   if (!SECTIONS.some((s) => s.key === section)) return <Navigate to="/admin/overview" replace />;
   return (
     <>
-      <Layout.Sider width={240} style={{ borderRight: `1px solid ${token.colorSplit}`, padding: "16px 8px" }}>
+      <Layout.Sider className="rq-subnav" width={240}>
         <Link to="/apis" className="rq-link" style={{ display: "flex", gap: 8, alignItems: "center", padding: "6px 8px 14px", color: token.colorTextSecondary, textDecoration: "none" }}>
           <LeftOutlined style={{ fontSize: 12 }} /> Back to workspace
         </Link>
@@ -85,7 +85,7 @@ export default function Admin() {
           ))}
         </nav>
       </Layout.Sider>
-      <Layout.Content style={{ overflow: "auto", padding: "28px 32px 48px" }}>
+      <Layout.Content style={{ overflow: "auto", padding: "28px var(--rq-page-x) 48px" }}>
         <div style={{ maxWidth: 1180 }}>
           {section === "overview" && <Overview />}
           {section === "users" && <AdminUsers />}

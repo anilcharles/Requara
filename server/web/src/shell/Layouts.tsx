@@ -1,7 +1,8 @@
 import { Folder, Globe, Layers, Server, ChevronDown, ChevronRight, Filter, History, MoreHorizontal, Plus } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button as AntButton, Layout, Result, Spin } from "../ui/kit";
+import { Alert, Button as AntButton, Drawer, Layout, Result, Spin } from "../ui/kit";
 import { Button, IconButton, Menu, TextInput, type MenuItem } from "../ui";
+import { NARROW, useMedia } from "../ui/useMedia";
 import { methodColor } from "../lib";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
@@ -25,6 +26,10 @@ export function AppLayout() {
   const me = useMe();
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const loc = useLocation();
+  // In a narrow window the sidebar opens over the page, and going anywhere closes it.
+  const narrow = useMedia(NARROW);
+  const [menu, setMenu] = useState(false);
+  useEffect(() => setMenu(false), [loc.key, narrow]);
   if (me.isLoading) {
     return (
       <div style={{ height: "100vh", display: "grid", placeItems: "center" }}>
@@ -35,12 +40,18 @@ export function AppLayout() {
   if (me.isError) return <Navigate to={`/signin?redirect=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   if (me.data && !me.data.workspaceId && !loc.pathname.startsWith("/admin")) return <NoWorkspace />;
   return (
-    <Layout style={{ height: "100vh", flexDirection: "column" }}>
+    <Layout className="rq-app" style={{ flexDirection: "column" }}>
       <InstanceBanner />
       <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
-        <AppSidebar />
+        {narrow ? (
+          <Drawer open={menu} onClose={() => setMenu(false)} width={300} title="Menu" classNames={{ root: "rq-drawer--menu" }} styles={{ body: { padding: 0, display: "flex", overflow: "hidden" } }}>
+            <AppSidebar />
+          </Drawer>
+        ) : (
+          <AppSidebar />
+        )}
         <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-          <Header setSlot={setSlot} />
+          <Header setSlot={setSlot} onMenu={() => setMenu(true)} />
           <TopbarSlot.Provider value={slot}>
             <div style={{ flex: 1, minHeight: 0, display: "flex" }}>
               <Canvas>
@@ -321,7 +332,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
   };
   const chevron = (o: boolean) => (o ? <ChevronDown style={{ width: 12, height: 12 }} /> : <ChevronRight style={{ width: 12, height: 12 }} />);
   return (
-    <aside style={{ width: 232, flexShrink: 0, display: "flex", flexDirection: "column", padding: "4px 10px 8px", minHeight: 0 }}>
+    <aside className="rq-sidebar">
       <WorkspaceSwitcher />
       <NavList />
       <div className="rq-section">

@@ -21,6 +21,9 @@ export default function AskCard({ settings, enabled, defaultModel, onChange }: {
           Let people ask about their workspace
         </LabelledSwitch>
       </div>
+      {settings.providers.length > 0 && !models.length && (
+        <p style={{ margin: "4px 0 0 38px", color: "var(--rq-warn)" }}>To turn this on, first tick a model: click Edit next to {settings.providers.length === 1 ? providerName(settings.providers[0]) : "a provider"}.</p>
+      )}
       <p style={{ margin: "4px 0 0 38px", maxWidth: "68ch", color: "var(--rq-text-muted)" }}>
         The provider of the chosen model gets the parts of requests, environments and History it needs to answer, and suggests changes. Each change waits for the person to click Apply. Secret values are never sent.
       </p>

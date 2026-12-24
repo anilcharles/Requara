@@ -28,7 +28,7 @@ function hiddenText(a: ApiSummary, hidden: Set<string>): string[] {
   return out;
 }
 
-/** Opens an API: its first request in the Requests view. False when it couldn't (the error is shown). */
+/** Opens an API: its first request in the Requests view, or the offer to add one. False when it couldn't (the error is shown). */
 function useOpenApi() {
   const nav = useNavigate();
   const qc = useQueryClient();
@@ -37,7 +37,7 @@ function useOpenApi() {
     try {
       const cols = await qc.fetchQuery({ queryKey: ["collections"], queryFn: () => get<Collection[]>("/api/collections"), staleTime: 0 });
       const first = cols.find((c) => c.id === id)?.folders.flatMap((f) => f.requests)[0];
-      nav(first ? `/requests/${first.id}` : "/requests", opts);
+      nav(first ? `/requests/${first.id}` : `/requests?api=${id}`, opts);
       return true;
     } catch (e) {
       message.error((e as Error).message);
@@ -149,7 +149,7 @@ export default function Apis() {
   const columns = all.filter((c) => !hidden.has(c.key ?? ""));
 
   return (
-    <Layout.Content style={{ overflow: "auto", padding: "28px 32px 32px" }}>
+    <Layout.Content style={{ overflow: "auto", padding: "28px var(--rq-page-x) 32px" }}>
       {/* Wraps at narrow panes (#653): the title keeps its width, the actions move to the next line. */}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-end", gap: 12, marginBottom: 20 }}>
         <div style={{ flex: "1 1 auto", minWidth: 0 }}>

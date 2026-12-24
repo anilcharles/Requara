@@ -48,6 +48,7 @@ describe("Monitors table layouts (#469)", () => {
     [943, 712, false, true],
     [776, 712, false, true],
     [775, 628, false, false],
+    [599, 0, false, false],
   ])("at %i px", async (width, min, collection, buttons) => {
     await open({}, width);
     await screen.findByText("Health");

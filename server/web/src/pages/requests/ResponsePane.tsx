@@ -7,6 +7,7 @@ import CodeEditor from "../../components/CodeEditor";
 import { COPY_FAILED, copyText } from "../../components/copy";
 import { bytes, prettyBody } from "../../lib";
 import { Button, IconButton, Status, Tabs } from "../../ui";
+import { shortcut } from "../../ui/shortcut";
 
 const phaseColors: Record<string, string> = {
   "Socket wait": "var(--rq-text-muted)",
@@ -165,7 +166,7 @@ export default function ResponsePane({ result: raw, sending, startingEngine = fa
   } else if (!result) {
     content = (
       <Quiet>
-        Send the request to see the response. <span className="rq-kbd">⌘↵</span>
+        Send the request to see the response. <span className="rq-kbd">{shortcut("⌘↵")}</span>
       </Quiet>
     );
   } else if (tab === "body") {
