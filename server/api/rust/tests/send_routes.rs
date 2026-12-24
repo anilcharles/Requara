@@ -65,6 +65,10 @@ async fn target() -> (String, Seen) {
                 let text = format!("{uri} {} {}", get("x-key"), String::from_utf8_lossy(&body));
                 return ([("x-echo", auth)], text).into_response();
             }
+            if let Some((_, hexed)) = uri.split_once("/bytes?") {
+                let latin = axum::http::HeaderValue::from_bytes(b"caf\xe9").unwrap();
+                return ([("x-latin", latin)], hex::decode(hexed).unwrap()).into_response();
+            }
             if let Some((_, v)) = uri.split_once("?set=") {
                 return ([("set-cookie", format!("session={v}; Path=/"))], "").into_response();
             }
@@ -406,6 +410,49 @@ async fn a_secret_the_target_echoes_is_shown_to_nobody() {
     }
     let rows = "history h WHERE to_jsonb(h)::text LIKE '%'||$1||'%'";
     assert_eq!(e.count(rows, &[used]).await, 0);
+    e.done().await;
+}
+
+/// Go's TestSendKeepsABinaryResponse. Issue #1076: a response that isn't text is shown and kept in History, with U+FFFD for each
+/// byte that Postgres can't store. The size stays the real one.
+#[tokio::test]
+async fn a_binary_response_is_shown_and_kept() {
+    let Some(e) = setup("send_binary").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let (base, _) = target().await;
+    for (bytes, shown) in [
+        (
+            &b"\x1f\x8b\xe2\x82 end"[..],
+            "\u{1f}\u{fffd}\u{fffd}\u{fffd} end",
+        ),
+        (b"a\0b", "a\u{fffd}b"),
+    ] {
+        let id = request(
+            &e,
+            &owner,
+            json!({
+                "url": format!("{base}/bytes?{}", hex::encode(bytes)),
+                "postScript": r#"pm.test("nul \u0000 name", () => { throw new Error("nul \u0000 error") })"#,
+            }),
+        )
+        .await;
+        let sent = send(&e, &owner, &id, json!({})).await;
+        assert_eq!(sent["result"]["status"], 200, "{sent}");
+        assert_eq!(sent["result"]["sizeBytes"], bytes.len());
+        assert_eq!(sent["result"]["body"], shown);
+        let kept: (String, i32, String, String) = sqlx::query_as(
+            "SELECT res_body, size_bytes, res_headers::text, tests::text FROM history WHERE request_id=$1::uuid",
+        )
+        .bind(&id)
+        .fetch_one(&e.pool)
+        .await
+        .unwrap();
+        assert_eq!((kept.0.as_str(), kept.1), (shown, bytes.len() as i32));
+        assert!(kept.2.contains("caf\u{fffd}"), "{}", kept.2);
+        assert!(kept.3.contains("nul \u{fffd} name"), "{}", kept.3);
+    }
     e.done().await;
 }
 
