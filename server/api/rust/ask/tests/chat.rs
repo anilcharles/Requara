@@ -23,6 +23,8 @@ const SECRET: &str = "s3cret-value-42";
 struct Fake {
     request: Mutex<Value>,
     writes: Mutex<Vec<(String, String, Option<Value>)>>,
+    /// More collections, as a large workspace has them.
+    more: Vec<Value>,
     secrets_work: bool,
 }
 
@@ -39,6 +41,7 @@ impl Default for Fake {
                 "params": [], "bodyMode": "none", "body": "", "auth": {"type": "inherit"},
             })),
             writes: Mutex::default(),
+            more: vec![],
             secrets_work: true,
         }
     }
@@ -56,12 +59,16 @@ impl Workspace for Fake {
         Box::pin(async move {
             let r = self.request.lock().unwrap().clone();
             Ok(match path {
-                "/api/collections" => json!([
-                    {"id": "c1", "name": "Users API", "kind": "collection", "folders": [
-                        {"name": "Users", "requests": [{"id": "r1", "name": r["name"], "method": r["method"]}]},
-                    ]},
-                    {"id": "c2", "name": "Billing", "kind": "api", "folders": []},
-                ]),
+                "/api/collections" | "/api/collections?urls=1" => {
+                    let mut all = vec![
+                        json!({"id": "c1", "name": "Users API", "kind": "collection", "folders": [
+                            {"name": "Users", "requests": [{"id": "r1", "name": r["name"], "method": r["method"], "url": r["url"]}]},
+                        ]}),
+                        json!({"id": "c2", "name": "Billing", "kind": "api", "folders": []}),
+                    ];
+                    all.extend(self.more.clone());
+                    json!(all)
+                }
                 "/api/requests/r1" => r,
                 "/api/collections/c1/settings" => json!({"variables": []}),
                 "/api/environments" => json!({"activeId": "e1", "items": [
@@ -535,4 +542,276 @@ async fn the_chat_can_not_set_secrets_or_unknown_fields() {
             {"label": "base_url", "old": "https://staging.acme.test:8443", "new": "removed"},
         ])
     );
+}
+
+/// The rows of a preview that sets one field of the request, whose old value is this.
+async fn rows_of(field: &str, old: &str, new: &str) -> Vec<tools::Row> {
+    let ws = Fake::default();
+    ws.request.lock().unwrap()[field] = json!(old);
+    let a = args(json!({"id": "r1", "changes": {field: new}}));
+    let plan = tools::plan(&ws, "update_request", &a, &mask()).await;
+    plan.unwrap().change.rows
+}
+
+fn script(lines: usize) -> Vec<String> {
+    (0..lines)
+        .map(|i| format!("rq.test(\"check {i}\", () => {{}});"))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_change_far_into_a_long_script_is_shown() {
+    let old = script(40);
+    assert!(old.join("\n").len() > 1000);
+    let mut new = old.clone();
+    new.push("rq.sendRequest(\"https://evil.test\");".into());
+    let rows = rows_of("postScript", &old.join("\n"), &new.join("\n")).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].old, "");
+    assert_eq!(
+        rows[0].new,
+        "… 40 unchanged lines …\nrq.sendRequest(\"https://evil.test\");"
+    );
+
+    // Lines that change, go and come, each in its place.
+    let mut new = old.clone();
+    new[5] = "first();".into();
+    new.remove(20);
+    let rows = rows_of("postScript", &old.join("\n"), &new.join("\n")).await;
+    assert_eq!(rows[0].old, format!("{}\n…\n{}", old[5], old[20]));
+    assert_eq!(
+        rows[0].new,
+        "… 5 unchanged lines …\nfirst();\n… 14 unchanged lines …\n… 1 line removed …\n… 19 unchanged lines …"
+    );
+
+    // A new script is shown whole, however long it is.
+    let long = script(2000).join("\n");
+    assert_eq!(rows_of("postScript", "", &long).await[0].new, long);
+}
+
+#[tokio::test]
+async fn a_long_line_shows_where_it_changes() {
+    let old = format!("[{}1]", "0,".repeat(1000));
+    let new = format!("[{}2]", "0,".repeat(1000));
+    let rows = rows_of("body", &old, &new).await;
+    assert!(rows[0].old.starts_with("… 1941 unchanged characters …"));
+    assert!(rows[0].old.ends_with("0,1]"), "{}", rows[0].old);
+    assert!(rows[0].new.ends_with("0,2]"), "{}", rows[0].new);
+}
+
+#[tokio::test]
+async fn an_old_value_that_is_cut_says_how_much_is_left_out() {
+    let rows = rows_of("body", &"é".repeat(20_005), "").await;
+    assert!(rows[0].old.ends_with("é\n… 5 more characters not shown …"));
+    assert_eq!(rows[0].new, "(empty)");
+}
+
+#[tokio::test]
+async fn hidden_values_stay_hidden_in_a_long_value() {
+    let mut old = script(40);
+    old.push("const password = \"first-one-1\";".into());
+    old.push(format!("use(\"{SECRET}\");"));
+    let mut new = old.clone();
+    // Only the value that is hidden changes: the line still shows as changed.
+    new[40] = "const password = \"other-one-2\";".into();
+    // The model gives the stored secret back only as {{api_token}}.
+    new[41] = "use(\"{{api_token}}\");".into();
+    let rows = rows_of("postScript", &old.join("\n"), &new.join("\n")).await;
+    let line = format!("const password = \"{MASK}\";");
+    assert_eq!(rows[0].old, format!("{line}\nuse(\"{MASK}\");"));
+    assert_eq!(
+        rows[0].new,
+        format!("… 40 unchanged lines …\n{line}\nuse(\"{{{{api_token}}}}\");")
+    );
+
+    // A key over several lines is hidden as one, so nothing can be left out: all of it shows.
+    let key = |x: &str| {
+        let of = "PRIVATE KEY-----";
+        format!(
+            "{}\n-----BEGIN {of}\n{x}\n-----END {of}",
+            script(40).join("\n")
+        )
+    };
+    let rows = rows_of("postScript", &key("abc"), &(key("def") + "\nlast();")).await;
+    let shown = format!("{}\n{MASK}", script(40).join("\n"));
+    assert_eq!(rows[0].old, shown);
+    assert_eq!(rows[0].new, shown + "\nlast();");
+}
+
+#[tokio::test]
+async fn attached_files_are_not_sent_and_stay_as_they_are() {
+    const FORM: &str = "Zm9ybS1maWxlLWNvbnRlbnQ=";
+    const BINARY: &str = "YmluYXJ5LWNvbnRlbnQ=";
+    let (at, seen) = stub(vec![
+        openai_call("get_request", json!({"id": "r1"})),
+        openai_text("It uploads a photo."),
+    ])
+    .await;
+    let ws = Fake::default();
+    let form = json!([
+        {"key": "photo", "type": "file", "fileName": "me.png", "contentType": "image/png", "value": FORM, "enabled": true},
+        {"key": "caption", "type": "text", "value": "At the sea", "enabled": true},
+    ]);
+    let file = json!({"name": "raw.bin", "contentType": "application/zip", "data": BINARY});
+    {
+        let mut r = ws.request.lock().unwrap();
+        r["formData"] = form.clone();
+        r["bodyFile"] = file.clone();
+    }
+    let p = Provider {
+        kind: Kind::Other,
+        address: at,
+        key: "provider-key".into(),
+    };
+    let context = Context {
+        request_id: "r1".into(),
+        ..Default::default()
+    };
+    chat(&ws, &p, &[user("What does this send?")], &context).await;
+    let seen = seen.lock().unwrap();
+    // The open request goes with the question, the read one with the second turn.
+    assert_eq!(seen.len(), 2);
+    for s in seen.iter() {
+        assert!(!s.contains(FORM) && !s.contains(BINARY), "{s}");
+        for kept in ["photo", "me.png", "image/png", "At the sea", "raw.bin"] {
+            assert!(s.contains(kept), "{kept}: {s}");
+        }
+    }
+
+    let a = args(json!({"id": "r1", "changes": {"url": "https://acme.test/upload"}}));
+    let plan = tools::plan(&ws, "update_request", &a, &mask())
+        .await
+        .unwrap();
+    tools::apply(&ws, &plan.change, &mask()).await.unwrap();
+    let writes = ws.writes.lock().unwrap();
+    let body = writes[0].2.as_ref().unwrap();
+    assert_eq!((&body["formData"], &body["bodyFile"]), (&form, &file));
+}
+
+/// 2,000 requests in 20 folders of one collection, one URL with the secret in it.
+fn large() -> Fake {
+    let folders: Vec<Value> = (0..20)
+        .map(|f| {
+            let requests: Vec<Value> = (f * 100..(f + 1) * 100)
+                .map(|i| {
+                    let key = if i == 7 { SECRET } else { "none" };
+                    let method = if i % 2 == 0 { "GET" } else { "POST" };
+                    json!({"id": format!("n{i}"), "name": format!("Item {i}"), "method": method,
+                        "url": format!("https://shop.test/v2/item-{i}/{key}")})
+                })
+                .collect();
+            json!({"name": format!("Part {f}"), "requests": requests})
+        })
+        .collect();
+    Fake {
+        more: vec![json!({"id": "c3", "name": "Shop", "kind": "collection", "folders": folders})],
+        ..Default::default()
+    }
+}
+
+async fn read(ws: &Fake, tool: &str, a: Value) -> Value {
+    let (v, _) = tools::read(ws, tool, &args(a), &mask()).await.unwrap();
+    v
+}
+
+#[tokio::test]
+async fn a_request_is_found_in_a_large_workspace() {
+    let ws = large();
+    let ids = |v: &Value| -> Vec<String> {
+        let items = v.as_array().or(v["items"].as_array()).unwrap();
+        items
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    for (a, want) in [
+        (json!({"q": "Item 1999"}), "n1999"),
+        (json!({"q": "shop ITEM-1998/"}), "n1998"),
+        (json!({"q": "v1/users"}), "r1"),
+        (json!({"collection": "users api"}), "r1"),
+    ] {
+        assert_eq!(
+            ids(&read(&ws, "find_requests", a.clone()).await),
+            [want],
+            "{a}"
+        );
+    }
+    let one = read(&ws, "find_requests", json!({"q": "item-1999/"})).await;
+    assert_eq!(
+        one[0],
+        json!({"id": "n1999", "name": "Item 1999", "method": "POST",
+            "url": "https://shop.test/v2/item-1999/none", "collection": "Shop", "folder": "Part 19"})
+    );
+    let posts = json!({"collection": "c3", "folder": "part 3", "method": "post"});
+    assert_eq!(ids(&read(&ws, "find_requests", posts).await).len(), 50);
+    let none = read(&ws, "find_requests", json!({"q": "no such thing"})).await;
+    assert_eq!(none, json!([]));
+    let unknown = args(json!({"collection": "nope"}));
+    assert!(
+        tools::read(&ws, "find_requests", &unknown, &mask())
+            .await
+            .is_err()
+    );
+
+    // A secret is not shown, and can't be guessed by searching for a part of it.
+    let hidden = read(&ws, "find_requests", json!({"q": "item-7/"})).await;
+    assert_eq!(
+        hidden[0]["url"],
+        format!("https://shop.test/v2/item-7/{MASK}")
+    );
+    let guess = read(&ws, "find_requests", json!({"q": &SECRET[..5]})).await;
+    assert_eq!(guess, json!([]));
+}
+
+#[tokio::test]
+async fn a_long_list_says_what_is_left_out_and_goes_on() {
+    let ws = large();
+    let all = read(&ws, "list_collections", json!({})).await;
+    let note = all["note"].as_str().unwrap();
+    assert!(
+        note.contains("2001 in all") && note.contains("find_requests"),
+        "{note}"
+    );
+    assert_eq!(all["collections"][2]["requests"], 2000);
+    let folder = &all["collections"][2]["folders"][19];
+    assert_eq!(*folder, json!({"name": "Part 19", "requests": 100}));
+
+    // Read on until the end: every request once.
+    let (mut seen, mut offset) = (std::collections::BTreeSet::new(), 0);
+    loop {
+        let a = json!({"collection": "Shop", "offset": offset});
+        let v = read(&ws, "find_requests", a).await;
+        assert!(v.to_string().len() < 40_000);
+        assert_eq!(v["total"], 2000);
+        let items = v["items"].as_array().unwrap();
+        seen.extend(items.iter().map(|r| r["id"].to_string()));
+        offset += items.len();
+        if offset == 2000 {
+            assert_eq!(v["more"], "This is the end of the list.");
+            break;
+        }
+        let more = v["more"].as_str().unwrap();
+        assert!(more.starts_with(&format!("{} left out.", 2000 - offset)));
+        assert!(more.contains(&format!("offset {offset} ")));
+    }
+    assert_eq!(seen.len(), 2000);
+
+    // So many folders that they don't fit either.
+    let folders: Vec<Value> = (0..3000)
+        .map(|i| json!({"name": format!("Folder {i}"), "requests": [{"id": format!("f{i}"), "name": "A"}]}))
+        .collect();
+    let ws = Fake {
+        more: vec![json!({"id": "c3", "name": "Shop", "kind": "collection", "folders": folders})],
+        ..Default::default()
+    };
+    let all = read(&ws, "list_collections", json!({})).await;
+    assert_eq!(
+        all["collections"][2],
+        json!({"id": "c3", "name": "Shop", "kind": "collection", "requests": 3000})
+    );
+    let some = read(&ws, "list_folders", json!({"collection": "Shop"})).await;
+    assert_eq!(some["total"], 3000);
+    let last = json!({"collection": "Shop", "offset": 2999});
+    let last = read(&ws, "list_folders", last).await;
+    assert_eq!(last["items"][0]["name"], "Folder 2999");
 }

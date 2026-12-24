@@ -3,12 +3,16 @@
 //! that do it, and a stamp of what it was made from. [apply] makes the plan again and runs it only
 //! when the stamp is still the same, so nothing is applied that the preview didn't show.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::{Duration, Instant},
+};
 
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
+use similar::{Algorithm, DiffOp, capture_diff_slices_deadline};
 
 use crate::{
     Event, Refused, Workspace,
@@ -101,12 +105,20 @@ impl From<Refused> for NotApplied {
 
 const NOTHING: &str = "Nothing has changed yet.";
 const NO_UNDO: &str = "This can't be undone.";
-/// The longest value shown in a preview row.
-const SHOWN: usize = 600;
+/// Longer values show only their changed lines in a preview row.
+const WHOLE: usize = 600;
+/// The longest old value shown. What a change writes is never cut.
+const MOST_OLD: usize = 20_000;
 const MAX_ITERATIONS: u64 = 100;
 
-const READS: [&str; 7] = [
+/// The longest list a read gives at once, in bytes, so that it isn't cut in the middle.
+const LIST: usize = 30_000;
+/// The most requests found that are given at once.
+const FOUND: usize = 100;
+
+const READS: [&str; 8] = [
     "list_collections",
+    "find_requests",
     "list_folders",
     "get_request",
     "list_environments",
@@ -123,6 +135,7 @@ pub fn is_read(name: &str) -> bool {
 pub fn doing(name: &str) -> &'static str {
     match name {
         "get_request" => "Reading a request",
+        "find_requests" => "Looking for requests",
         "list_environments" | "get_environment" => "Reading environments",
         "list_history" => "Reading History",
         "get_history" => "Reading a response",
@@ -146,6 +159,13 @@ fn object(props: &[(&str, Value)]) -> Value {
 
 fn text(description: &str) -> Value {
     json!({"type": "string", "description": description})
+}
+
+fn offset() -> (&'static str, Value) {
+    (
+        "offset",
+        json!({"type": "integer", "description": "how many entries to skip, to read on in a list that was cut"}),
+    )
 }
 
 fn pairs(what: &str) -> Value {
@@ -213,13 +233,27 @@ pub fn definitions() -> Vec<ToolDef> {
     vec![
         def(
             "list_collections",
-            "List collections, APIs and Scratch with their folders and requests.",
-            object(&[]),
+            "List collections, APIs and Scratch with their folders and requests. In a large workspace it gives only how many requests there are: use find_requests to list them.",
+            object(&[offset()]),
+        ),
+        def(
+            "find_requests",
+            "Find requests by any of these, or list all requests of a collection or folder. Gives id, name, method, URL, collection and folder.",
+            object(&[
+                (
+                    "q",
+                    text("words that are all in the name, URL, folder or collection name"),
+                ),
+                ("method", text("HTTP method, or WS for WebSocket")),
+                ("collection", text("collection id or name")),
+                ("folder", text("folder name")),
+                offset(),
+            ]),
         ),
         def(
             "list_folders",
             "List a collection's folders and how many requests each holds.",
-            object(&[("*collection", text("collection id or name"))]),
+            object(&[("*collection", text("collection id or name")), offset()]),
         ),
         def(
             "get_request",
@@ -408,16 +442,12 @@ fn count(n: usize, one: &str) -> String {
     }
 }
 
-fn shown(v: &Value) -> String {
-    let s = match v {
-        Value::Null => return String::new(),
+/// A value as a text.
+fn plain(v: &Value) -> String {
+    match v {
+        Value::Null => String::new(),
         Value::String(s) => s.clone(),
         v => v.to_string(),
-    };
-    if s.chars().count() > SHOWN {
-        s.chars().take(SHOWN).chain(['…']).collect()
-    } else {
-        s
     }
 }
 
@@ -448,7 +478,10 @@ async fn collections(ws: &dyn Workspace) -> Result<Vec<Value>, Refused> {
 
 /// A collection by its id or its name.
 async fn collection(ws: &dyn Workspace, id: &str) -> Result<Value, Refused> {
-    let all = collections(ws).await?;
+    one_of(&collections(ws).await?, id)
+}
+
+fn one_of(all: &[Value], id: &str) -> Result<Value, Refused> {
     all.iter()
         .find(|c| str_of(c, "id") == id)
         .or_else(|| {
@@ -470,6 +503,131 @@ fn requests_in<'a>(c: &'a Value, folder: Option<&str>) -> Vec<&'a Value> {
         .filter(|f| folder.is_none_or(|n| str_of(f, "name") == n))
         .flat_map(|f| f["requests"].as_array().into_iter().flatten())
         .collect()
+}
+
+fn size(v: &Value) -> usize {
+    v.to_string().len()
+}
+
+/// A list from `offset` on, as many entries as fit. When some are left out it says how many and
+/// how to get them.
+fn page(all: Vec<Value>, a: &Args, most: usize) -> Value {
+    let offset = match a.get("offset") {
+        Some(Value::String(s)) => s.trim().parse().unwrap_or(0),
+        v => v.and_then(Value::as_u64).unwrap_or(0) as usize,
+    };
+    let total = all.len();
+    let mut room = LIST;
+    let items: Vec<Value> = all
+        .into_iter()
+        .skip(offset)
+        .take(most)
+        .enumerate()
+        .take_while(|(i, v)| {
+            let n = size(v) + 1;
+            let fits = n <= room;
+            room = room.saturating_sub(n);
+            // The first always goes, or one long entry would end the list.
+            fits || *i == 0
+        })
+        .map(|(_, v)| v)
+        .collect();
+    if items.len() == total {
+        return json!(items);
+    }
+    let next = offset.saturating_add(items.len());
+    let more = if next < total {
+        format!(
+            "{} left out. Call this again with offset {next} to read on, or narrow it down.",
+            total - next
+        )
+    } else {
+        "This is the end of the list.".into()
+    };
+    json!({"total": total, "more": more, "items": items})
+}
+
+/// Every collection with its requests, or with how many there are when that is too long.
+fn all_collections(all: Vec<Value>, a: &Args) -> Value {
+    if size(&json!(all)) <= LIST {
+        return json!(all);
+    }
+    let short = |folders: bool| -> Vec<Value> {
+        all.iter()
+            .map(|c| {
+                let mut out = json!({
+                    "id": c["id"], "name": c["name"], "kind": c["kind"],
+                    "requests": requests_in(c, None).len(),
+                });
+                if folders {
+                    out["folders"] = json!(counted_folders(c));
+                }
+                out
+            })
+            .collect()
+    };
+    let with_folders = short(true);
+    let fits = size(&json!(with_folders)) <= LIST;
+    let left_out = if fits { "The" } else { "The folders and" };
+    json!({
+        "note": format!(
+            "{left_out} requests are left out, {} in all; \"requests\" is how many there are. Use find_requests to find or list them.",
+            all.iter().map(|c| requests_in(c, None).len()).sum::<usize>()
+        ),
+        "collections": page(if fits { with_folders } else { short(false) }, a, usize::MAX),
+    })
+}
+
+fn counted_folders(c: &Value) -> Vec<Value> {
+    c["folders"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| json!({"name": f["name"], "requests": f["requests"].as_array().map_or(0, Vec::len)}))
+        .collect()
+}
+
+/// The requests that hold every word of q and are where the other arguments say.
+async fn found(ws: &dyn Workspace, a: &Args, mask: &Masker) -> Result<Vec<Value>, Refused> {
+    let mut all = match ws.read("/api/collections?urls=1").await? {
+        Value::Array(all) => all,
+        _ => vec![],
+    };
+    if !arg(a, "collection").is_empty() {
+        all = vec![one_of(&all, arg(a, "collection"))?];
+    }
+    let words: Vec<String> = arg(a, "q")
+        .to_lowercase()
+        .split_whitespace()
+        .map(str::to_string)
+        .collect();
+    let is =
+        |k: &str, v: &str| arg(a, k).is_empty() || arg(a, k).to_lowercase() == v.to_lowercase();
+    let mut out = vec![];
+    for c in &all {
+        for f in c["folders"].as_array().into_iter().flatten() {
+            if !is("folder", str_of(f, "name")) {
+                continue;
+            }
+            for r in f["requests"].as_array().into_iter().flatten() {
+                if !is("method", str_of(r, "method")) {
+                    continue;
+                }
+                // Hidden before it is compared, or a search could guess a secret bit by bit.
+                let r = mask.value(&json!({
+                    "id": r["id"], "name": r["name"], "method": r["method"], "url": r["url"],
+                    "collection": c["name"], "folder": f["name"],
+                }));
+                let text = ["name", "url", "collection", "folder"]
+                    .map(|k| str_of(&r, k).to_lowercase())
+                    .join("\n");
+                if words.iter().all(|w| text.contains(w)) {
+                    out.push(r);
+                }
+            }
+        }
+    }
+    Ok(out)
 }
 
 async fn request(ws: &dyn Workspace, id: &str) -> Result<Value, Refused> {
@@ -535,7 +693,7 @@ pub async fn read(
     a: &Args,
     mask: &Masker,
 ) -> Result<(Value, Event), String> {
-    let (v, label, detail, method) = read_raw(ws, name, a).await.map_err(|r| r.message)?;
+    let (v, label, detail, method) = read_raw(ws, name, a, mask).await.map_err(|r| r.message)?;
     let event = Event::Read {
         label: mask.text(&label),
         detail: mask.text(&detail),
@@ -548,30 +706,43 @@ async fn read_raw(
     ws: &dyn Workspace,
     name: &str,
     a: &Args,
+    mask: &Masker,
 ) -> Result<(Value, String, String, String), Refused> {
     let none = String::new;
     Ok(match name {
         "list_collections" => {
             let all = collections(ws).await?;
             let n = count(all.len(), "collection");
-            (json!(all), "Collections".into(), n, none())
+            (all_collections(all, a), "Collections".into(), n, none())
+        }
+        "find_requests" => {
+            let all = found(ws, a, mask).await?;
+            let n = count(all.len(), "request");
+            (page(all, a, FOUND), "Requests".into(), n, none())
         }
         "list_folders" => {
             let c = collection(ws, need(a, "collection")?).await?;
-            let folders: Vec<Value> = c["folders"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|f| json!({"name": f["name"], "requests": f["requests"].as_array().map_or(0, Vec::len)}))
-                .collect();
+            let folders = counted_folders(&c);
             let n = count(folders.len(), "folder");
-            (json!(folders), str_of(&c, "name").into(), n, none())
+            (
+                page(folders, a, usize::MAX),
+                str_of(&c, "name").into(),
+                n,
+                none(),
+            )
         }
         "get_request" => {
             let mut d = request(ws, need(a, "id")?).await?;
             // The bytes of attached files say nothing to a model.
             if let Some(f) = d["bodyFile"].as_object_mut() {
                 f.remove("data");
+            }
+            for f in d["formData"].as_array_mut().into_iter().flatten() {
+                if str_of(f, "type") == "file"
+                    && let Some(f) = f.as_object_mut()
+                {
+                    f.remove("value");
+                }
             }
             let (n, m) = (str_of(&d, "name").to_string(), str_of(&d, "method").into());
             (d, n, "request".into(), m)
@@ -1072,8 +1243,9 @@ async fn plan_raw(
     c.title = mask.text(&c.title);
     c.target = mask.text(&c.target);
     for r in &mut c.rows {
-        r.old = hide(mask, &r.label, &r.old);
-        r.new = hide(mask, &r.label, &r.new);
+        let old = hide(mask, &r.label, &r.old);
+        let new = hide(mask, &r.label, &r.new);
+        (r.old, r.new) = sides((&r.old, &old), (&r.new, &new), r.label == "Auth");
     }
     Ok(Plan { change: c, steps })
 }
@@ -1085,12 +1257,114 @@ fn hide(mask: &Masker, label: &str, side: &str) -> String {
     }
     // auth_text has already hidden the credentials.
     if label == "Auth" {
-        return shown(&json!(mask.text(side)));
+        return mask.text(side);
     }
     let added = [" (new)", " (off)"].into_iter().find(|a| side.ends_with(a));
     let value = side.strip_suffix(added.unwrap_or("")).unwrap_or(side);
     let v = mask.value(&json!({"key": label, "value": value}));
-    shown(&v["value"]) + added.unwrap_or("")
+    plain(&v["value"]) + added.unwrap_or("")
+}
+
+/// Both sides of a row as the preview shows them, each given as it is and with its secrets
+/// hidden. Of a long value only what changes is shown, with how much was left out in between.
+/// `whole` is for a text whose raw side already hides values, so that a change of one can't be
+/// told from it.
+fn sides(old: (&str, &str), new: (&str, &str), whole: bool) -> (String, String) {
+    let long = |s: &str| s.chars().count() > WHOLE;
+    if !whole
+        && !old.0.is_empty()
+        && !matches!(new.0, "" | "removed" | "(empty)")
+        && (long(old.1) || long(new.1))
+        && let (Some(o), Some(n)) = (lines(old), lines(new))
+    {
+        let (o, n) = changed_lines(&o, &n);
+        return (cut_old(&o), n);
+    }
+    (cut_old(old.1), new.1.into())
+}
+
+/// The lines of a text, each as it is and as it is shown. None when hiding a value moved the
+/// lines, so that one can't be told from the other.
+fn lines<'a>((raw, seen): (&'a str, &'a str)) -> Option<Vec<(&'a str, &'a str)>> {
+    let (raw, seen): (Vec<_>, Vec<_>) = (raw.split('\n').collect(), seen.split('\n').collect());
+    let same = raw.len() == seen.len()
+        && raw
+            .iter()
+            .zip(&seen)
+            .all(|(r, s)| r == s || s.contains(MASK));
+    same.then(|| raw.into_iter().zip(seen).collect())
+}
+
+/// Lines are compared as they are, so a changed line shows even when only its hidden value
+/// changes.
+fn changed_lines(old: &[(&str, &str)], new: &[(&str, &str)]) -> (String, String) {
+    let until = Instant::now() + Duration::from_millis(500);
+    let (mut o, mut n): (Vec<String>, Vec<String>) = (vec![], vec![]);
+    let mut gap = false;
+    for op in capture_diff_slices_deadline(Algorithm::Myers, old, new, Some(until)) {
+        if let DiffOp::Equal { len, .. } = op {
+            n.push(format!("… {} …", count(len, "unchanged line")));
+            gap = true;
+            continue;
+        }
+        let (gone, come) = (&old[op.old_range()], &new[op.new_range()]);
+        if gap && !o.is_empty() && !gone.is_empty() {
+            o.push("…".into());
+        }
+        gap = false;
+        if come.is_empty() {
+            n.push(format!("… {} removed …", count(gone.len(), "line")));
+        }
+        if gone.len() == come.len() {
+            for (a, b) in gone.iter().zip(come) {
+                let (a, b) = changed_part(a.1, b.1);
+                o.push(a);
+                n.push(b);
+            }
+        } else {
+            o.extend(gone.iter().map(|l| l.1.to_string()));
+            n.extend(come.iter().map(|l| l.1.to_string()));
+        }
+    }
+    (o.join("\n"), n.join("\n"))
+}
+
+/// A long line that changes in one place, such as JSON on one line, without its unchanged start
+/// and end. One with a hidden value stays whole: that value may have changed too.
+fn changed_part(old: &str, new: &str) -> (String, String) {
+    const AROUND: usize = 60;
+    let (a, b): (Vec<char>, Vec<char>) = (old.chars().collect(), new.chars().collect());
+    if a.len().max(b.len()) <= WHOLE || old.contains(MASK) || new.contains(MASK) {
+        return (old.into(), new.into());
+    }
+    let start = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let end = a[start..]
+        .iter()
+        .rev()
+        .zip(b[start..].iter().rev())
+        .take_while(|(x, y)| x == y)
+        .count();
+    let (start, end) = (start.saturating_sub(AROUND), end.saturating_sub(AROUND));
+    let left_out = |n: usize| match n {
+        0 => String::new(),
+        n => format!("… {} …", count(n, "unchanged character")),
+    };
+    let part = |s: &[char]| {
+        let middle: String = s[start..s.len() - end].iter().collect();
+        format!("{}{middle}{}", left_out(start), left_out(end))
+    };
+    (part(&a), part(&b))
+}
+
+fn cut_old(s: &str) -> String {
+    match s.char_indices().nth(MOST_OLD) {
+        Some((i, _)) => format!(
+            "{}\n… {} not shown …",
+            &s[..i],
+            count(s[i..].chars().count(), "more character")
+        ),
+        None => s.into(),
+    }
 }
 
 fn only_collection(c: &Value) -> Result<(), Refused> {
@@ -1167,8 +1441,8 @@ fn auth_text(a: &Value) -> String {
     };
     let mut parts = vec![kind.to_string()];
     for (k, v) in a.as_object().into_iter().flatten() {
-        if k != "type" && !shown(v).is_empty() {
-            let v = shown(v);
+        if k != "type" && !plain(v).is_empty() {
+            let v = plain(v);
             parts.push(
                 if crate::mask::sensitive(k) || (k == "value" && kind == "API key") {
                     // A variable is shown, a value written out is not.
@@ -1227,7 +1501,7 @@ fn difference(old: &Value, new: &Value) -> Vec<Row> {
                     .collect();
                 for key in keys {
                     if o[key] != n[key] {
-                        rows.push(row(key, shown(&o[key]), shown(&n[key])));
+                        rows.push(row(key, plain(&o[key]), plain(&n[key])));
                     }
                 }
             }

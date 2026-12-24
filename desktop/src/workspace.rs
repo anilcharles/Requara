@@ -12,7 +12,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::Path;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::api;
@@ -605,11 +605,44 @@ impl Workspace {
 
     /// A local collection as a .zip of YAML files; `None` when there is no such collection.
     pub fn export_files(&self, id: &str) -> Option<Result<Vec<u8>>> {
+        let zip = |c| requara_engine::core::files::export_files(&c).map_err(|e| anyhow!(e));
+        Some(self.engine_collection(id, None)?.and_then(zip))
+    }
+
+    /// What an export of a local collection can't hold, as a sentence; empty when nothing is
+    /// left out.
+    pub fn left_out(&self, id: &str, files: bool) -> String {
+        use requara_engine::core::left_out::{Format, left_out};
+        let format = if files {
+            Format::Files
+        } else {
+            Format::Postman
+        };
+        match self.engine_collection(id, None) {
+            Some(Ok(c)) => left_out(&c, format),
+            _ => String::new(),
+        }
+    }
+
+    /// A local collection as the engine has it, or only its `part`: the top-level requests and
+    /// the folders with these ids. `None` when there is no such collection.
+    fn engine_collection(
+        &self,
+        id: &str,
+        part: Option<(&[String], &[String])>,
+    ) -> Option<Result<requara_engine::core::model::Collection>> {
         use requara_engine::core::model::{Example, Kv};
         let c = self.collections.iter().find(|c| c.id == id)?;
+        let top: Vec<RequestDoc> = c
+            .requests
+            .iter()
+            .filter(|r| part.is_none_or(|(requests, _)| requests.contains(&r.id)))
+            .cloned()
+            .collect();
         let folders: Vec<(String, Vec<RequestDoc>)> = c
             .folders
             .iter()
+            .filter(|f| part.is_none_or(|(_, folders)| folders.contains(&f.id)))
             .map(|f| (f.name.clone(), f.requests.clone()))
             .collect();
         let mut examples: HashMap<String, Vec<Example>> = HashMap::new();
@@ -630,12 +663,34 @@ impl Workspace {
                     body: e.body.clone(),
                 });
         }
-        Some(crate::imports::export_files(
-            &c.name,
-            &c.requests,
-            &folders,
-            &examples,
+        Some(crate::imports::collection(
+            &c.name, &top, &folders, &examples,
         ))
+    }
+
+    /// The chosen parts of a local collection as a move to an organization sends them (#541,
+    /// #1102): whole, and as a Postman file for a server that is too old for that. `None` when
+    /// there is no such collection.
+    pub fn move_part(
+        &self,
+        id: &str,
+        requests: &[String],
+        folders: &[String],
+    ) -> Option<Result<crate::move_org::Parcel>> {
+        let whole = self.engine_collection(id, Some((requests, folders)))?;
+        let postman = self.export_postman_part(id, requests, folders)?;
+        Some(whole.and_then(|c| {
+            Ok(crate::move_org::Parcel {
+                whole: serde_json::to_string(&c)?,
+                postman: postman?,
+                cut: c
+                    .requests
+                    .iter()
+                    .filter(|r| requara_engine::core::left_out::postman_cuts(r))
+                    .map(|r| r.name.clone())
+                    .collect(),
+            })
+        }))
     }
 
     /// The chosen parts of a local collection as Postman v2.1 JSON, for a
@@ -1480,6 +1535,8 @@ mod tests {
             "formData": [{"key": "name", "value": "Ada", "type": "text", "enabled": true}],
             "auth": {"type": "basic", "username": "ana", "password": "{{pw}}"},
             "preScript": "pm.variables.set('a', 1)", "postScript": "pm.test('ok', () => {})",
+            "settings": {"timeoutMs": 500, "verifySSL": false, "proxy": "http://proxy.test:3128",
+                "clientCert": "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"},
         }))
         .unwrap();
         ws.add_request(&place(None), sent.clone()).unwrap();
@@ -1510,6 +1567,51 @@ mod tests {
         );
         assert_eq!(ex[0].headers[0].key, "content-type");
         assert!(ws.export_files("nope").is_none());
+    }
+
+    /// #1102: a move sends each request's settings and attached files, and names the requests
+    /// that a Postman file would cut; an export says what it leaves out.
+    #[test]
+    fn a_move_takes_settings_and_files_and_an_export_says_what_it_leaves_out() {
+        let mut ws = Workspace::empty();
+        let c = ws.create_collection("Users API");
+        let place = Place {
+            collection: c.clone(),
+            folder: None,
+        };
+        let sent: RequestDoc = serde_json::from_value(serde_json::json!({
+            "id": "r1", "name": "Upload", "method": "POST", "url": "https://a.test/files",
+            "bodyMode": "form-data",
+            "formData": [{"key": "f", "value": "aGk=", "type": "file", "fileName": "a.txt", "enabled": true}],
+            "auth": {"type": "oauth2", "grantType": "authorization_code", "authUrl": "https://a.test/auth", "refreshToken": "rt"},
+            "settings": {"followRedirects": false, "clientKey": "{{client_key}}"},
+        }))
+        .unwrap();
+        ws.add_request(&place, sent).unwrap();
+        ws.add_request(&place, doc("r2", "List")).unwrap();
+
+        let ids = ["r1".to_string(), "r2".to_string()];
+        let parcel = ws.move_part(&c, &ids, &[]).unwrap().unwrap();
+        assert_eq!(parcel.cut, ["Upload"]);
+        let whole: serde_json::Value = serde_json::from_str(&parcel.whole).unwrap();
+        let r = &whole["requests"][0];
+        assert_eq!(r["formData"][0]["value"], "aGk=");
+        assert_eq!(r["auth"]["refreshToken"], "rt");
+        assert_eq!(
+            r["settings"],
+            serde_json::json!({"followRedirects": false, "clientKey": "{{client_key}}"})
+        );
+        let one = ws.move_part(&c, &ids[1..], &[]).unwrap().unwrap();
+        assert!(one.cut.is_empty() && !one.whole.contains("Upload"));
+
+        assert_eq!(
+            ws.left_out(&c, true),
+            "Left out: the contents of 1 attached file."
+        );
+        assert_eq!(
+            ws.left_out(&c, false),
+            "Left out: the settings of 1 request, some auth fields of 1 request and the contents of 1 attached file."
+        );
     }
 
     /// #1051: a Postman file's saved responses become this computer's examples, in the

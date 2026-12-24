@@ -465,3 +465,49 @@ async fn only_sessions_may_ask_and_only_when_it_is_on() {
     assert!(stub.asked.lock().unwrap().is_empty());
     e.done().await;
 }
+
+#[tokio::test]
+async fn any_of_2000_requests_is_found_in_the_own_workspace_only() {
+    let Some(e) = setup("ask_find").await else {
+        return;
+    };
+    let (_, olivia) = e.one_workspace().await;
+    let (stub, at) = Stub::start().await;
+    turned_on(&e, &at).await;
+    let (id, _) = users_api(&e, &olivia).await;
+    e.exec(
+        "INSERT INTO requests (workspace_id, collection_id, name, method, url, folder)
+         SELECT r.workspace_id, r.collection_id, 'Item ' || i, 'GET', 'https://x.test/item-' || i || '/end', 'Items'
+         FROM requests r, generate_series(1, 2000) i WHERE r.id::text = $1",
+        &[&id],
+    )
+    .await;
+    // The same request in a workspace of someone else.
+    e.exec(
+        "WITH w AS (INSERT INTO workspaces (name, slug) VALUES ('Other', 'other') RETURNING id)
+         INSERT INTO requests (workspace_id, name, method, url)
+         SELECT id, 'Not yours', 'GET', 'https://x.test/item-1999/end' FROM w",
+        &[],
+    )
+    .await;
+    stub.will_call("list_collections", json!({}));
+    stub.will_call("find_requests", json!({"q": "item-1999/"}));
+    stub.will_say("Found it.");
+    let events = ask(&e, &olivia, question("Where is item 1999?")).await;
+    let reads: Vec<&Value> = events.iter().filter(|e| e["type"] == "read").collect();
+    let last = reads.last().unwrap();
+    assert_eq!(
+        (&last["label"], &last["detail"]),
+        (&json!("Requests"), &json!("1 request"))
+    );
+    let asked = stub.asked.lock().unwrap();
+    let last = asked.last().unwrap();
+    assert!(last.contains("2001 in all"), "{last}");
+    assert!(last.contains("https://x.test/item-1999/end") && last.contains("Item 1999"));
+    assert!(!last.contains("Not yours"));
+    // The sidebar's own list stays as it was.
+    let (_, tree) = e.call(&olivia, "GET", "/api/collections", None).await;
+    assert!(!tree.to_string().contains("\"url\""));
+    drop(asked);
+    e.done().await;
+}

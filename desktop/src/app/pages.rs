@@ -587,18 +587,18 @@ impl RequaraApp {
             ("version", "Version", 96., false),
             ("status", "Status", 120., false),
             ("endpoints", "Endpoints", 96., true),
-            ("requests", "Requests · 24h", 128., true),
+            ("requests", "Requests · 24h", 112., true),
             ("p95", "p95 latency", 96., true),
             ("errors", "Error rate", 96., true),
             ("owner", "Owner", 136., false),
-            ("updated", "Updated", 136., false),
+            ("updated", "Updated", 132., false),
         ];
         // A narrow table hides columns first, least useful first, until the rest fit the
         // width the table was drawn at last frame (the web's hiddenToFit, #653). At 1024 px
         // the web drops Requests, p95, Owner and Error rate.
         const NAME_MIN: f32 = 200.;
         // The width the pinned columns need; below it Version, Status and Updated stack under the name.
-        const PINNED: f32 = NAME_MIN + 96. + 120. + 136.;
+        const PINNED: f32 = NAME_MIN + 96. + 120. + 132.;
         const DROP_ORDER: [&str; 5] = ["requests", "p95", "owner", "errors", "endpoints"];
         let table_w = f32::from(p.api_table.get().size.width);
         // Below the pinned width the web stacks Version, Status and Updated under the name (#653).
@@ -686,6 +686,10 @@ impl RequaraApp {
                             }
                             // The values of the columns that are hidden, for the name's tooltip (as the web's).
                             let mut extra: Vec<String> = Vec::new();
+                            // Its label may be cut beside a long name.
+                            if a.has_draft_changes && a.status != "draft" {
+                                extra.push("unpublished changes".into());
+                            }
                             if !shown("endpoints") {
                                 extra.push(count(a.endpoints, "endpoint"));
                             }
@@ -752,6 +756,7 @@ impl RequaraApp {
                                                 .gap_x_2()
                                                 .child(
                                                     div()
+                                                        .debug_selector(|| "api-name".into())
                                                         .min_w_0()
                                                         .flex_shrink_1()
                                                         .truncate()
@@ -764,7 +769,11 @@ impl RequaraApp {
                                                         d.child(
                                                             div()
                                                                 .min_w_0()
-                                                                .flex_shrink_1()
+                                                                // Gives way before the name does.
+                                                                .flex_shrink(1_000_000.)
+                                                                .debug_selector(|| {
+                                                                    "api-changes".into()
+                                                                })
                                                                 .truncate()
                                                                 .text_xs()
                                                                 .text_color(pl.warn)
@@ -773,14 +782,16 @@ impl RequaraApp {
                                                     },
                                                 ),
                                         )
-                                        .child(
-                                            div()
-                                                .text_sm()
-                                                .text_color(pl.mute)
-                                                .truncate()
-                                                .line_height(px(18.))
-                                                .child(a.description.clone()),
-                                        )
+                                        .when(!a.description.is_empty(), |d| {
+                                            d.child(
+                                                div()
+                                                    .text_sm()
+                                                    .text_color(pl.mute)
+                                                    .truncate()
+                                                    .line_height(px(18.))
+                                                    .child(a.description.clone()),
+                                            )
+                                        })
                                         .when(stacked, |d| d.child(meta)),
                                 )
                                 .when(shown("version"), |d| {
@@ -806,9 +817,9 @@ impl RequaraApp {
                                 })
                                 .when(shown("requests"), |d| {
                                     d.child(if a.calls_24h > 0 {
-                                        num(128.).child(time::compact(a.calls_24h))
+                                        num(112.).child(time::compact(a.calls_24h))
                                     } else {
-                                        num(128.).child(dash())
+                                        num(112.).child(dash())
                                     })
                                 })
                                 .when(shown("p95"), |d| {
@@ -835,7 +846,7 @@ impl RequaraApp {
                                 })
                                 .when(shown("updated"), |d| {
                                     d.child(
-                                        cell(136., false)
+                                        cell(132., false)
                                             .text_sm()
                                             .text_color(pl.mute)
                                             .child(time::ago(&a.updated_at)),
@@ -887,7 +898,7 @@ impl RequaraApp {
                         d.child(bar(96., true, px(24.).into()))
                     })
                     .when(shown("requests"), |d| {
-                        d.child(bar(128., true, px(48.).into()))
+                        d.child(bar(112., true, px(48.).into()))
                     })
                     .when(shown("p95"), |d| d.child(bar(96., true, px(40.).into())))
                     .when(shown("errors"), |d| d.child(bar(96., true, px(40.).into())))
@@ -895,7 +906,7 @@ impl RequaraApp {
                         d.child(bar(136., false, relative(0.7).into()))
                     })
                     .when(shown("updated"), |d| {
-                        d.child(bar(136., false, relative(0.6).into()))
+                        d.child(bar(132., false, relative(0.6).into()))
                     })
                     .into_any_element()
             }
@@ -2656,9 +2667,11 @@ impl RequaraApp {
             .unwrap_or_default();
         let selected = envs.iter().find(|e| Some(&e.id) == p.env_selected.as_ref());
 
+        // In a narrow window the list gives way first, then the Variable and Type columns.
         let list = v_flex()
             .w(px(240.))
-            .flex_none()
+            .flex_shrink(1_000_000.)
+            .min_w(px(160.))
             .p(px(4.))
             .rounded_lg()
             .border_1()
@@ -2708,15 +2721,9 @@ impl RequaraApp {
                     .text_color(pl.dim)
                     .child(div().w(px(44.)).flex_none())
                     // The web's `0 12px`, in pixels: `px_3()` follows the rem size.
-                    .child(
-                        div()
-                            .w(px(VAR_COL))
-                            .flex_none()
-                            .px(px(12.))
-                            .child("Variable"),
-                    )
-                    .child(div().flex_1().px(px(12.)).child("Value"))
-                    .child(div().w(px(140.)).flex_none().px(px(12.)).child("Type"))
+                    .child(var_col(div()).px(px(12.)).child("Variable"))
+                    .child(value_col(div()).px(px(12.)).child("Value"))
+                    .child(type_col(div()).px(px(12.)).child("Type"))
                     .child(div().w(px(40.)).flex_none());
                 let body =
                     rows.iter().enumerate().map(|(i, r)| {
@@ -2756,29 +2763,28 @@ impl RequaraApp {
                                 },
                             ))
                             .child(
-                                div()
-                                    .w(px(VAR_COL))
-                                    .flex_none()
+                                var_col(div())
                                     .font_family(MONO)
                                     .child(Input::new(&r.key).appearance(false).pl(px(CELL_INSET))),
                             )
                             .child(
-                                div().flex_1().min_w_0().font_family(MONO).child(
-                                    // A secret has a lock in front, like the web.
-                                    Input::new(&r.value)
-                                        .appearance(false)
-                                        .pl(px(CELL_INSET))
-                                        .when(r.kind == "secret", |d| {
-                                            d.prefix(icon(IconName::Lock, 14., pl.mute))
-                                        }),
-                                ),
+                                value_col(div())
+                                    .debug_selector(move || format!("var-value-{i}"))
+                                    .font_family(MONO)
+                                    .child(
+                                        // A secret has a lock in front, like the web.
+                                        Input::new(&r.value)
+                                            .appearance(false)
+                                            .pl(px(CELL_INSET))
+                                            .when(r.kind == "secret", |d| {
+                                                d.prefix(icon(IconName::Lock, 14., pl.mute))
+                                            }),
+                                    ),
                             )
                             .child(
                                 // Click to change the type: default → secret → set by script.
-                                h_flex()
+                                type_col(h_flex())
                                     .id(SharedString::from(format!("var-kind-{i}")))
-                                    .w(px(140.))
-                                    .flex_none()
                                     // The web's borderless Select: 1px edge plus 10px
                                     // padding, label filling, chevron at the right end.
                                     .px(px(11.))
@@ -2808,35 +2814,42 @@ impl RequaraApp {
                                         cx.notify();
                                     })),
                             )
-                            .child(h_flex().w(px(40.)).flex_none().justify_center().when(
-                                !blank,
-                                |d| {
-                                    d.child(
-                                        icon_btn(
-                                            SharedString::from(format!("var-del-{i}")),
-                                            IconName::Trash,
-                                            24.,
-                                            &pl,
+                            .child(
+                                h_flex()
+                                    .debug_selector(move || format!("var-del-cell-{i}"))
+                                    .w(px(40.))
+                                    .flex_none()
+                                    .justify_center()
+                                    .when(!blank, |d| {
+                                        d.child(
+                                            icon_btn(
+                                                SharedString::from(format!("var-del-{i}")),
+                                                IconName::Trash,
+                                                24.,
+                                                &pl,
+                                            )
+                                            // The web's text button is dim, not mute.
+                                            .text_color(pl.dim)
+                                            .on_click(
+                                                cx.listener(move |this, _, _, cx| {
+                                                    if let Some(rows) = this.pages.env_rows.as_mut()
+                                                        && i < rows.len()
+                                                    {
+                                                        rows.remove(i);
+                                                    }
+                                                    cx.notify();
+                                                }),
+                                            ),
                                         )
-                                        // The web's text button is dim, not mute.
-                                        .text_color(pl.dim)
-                                        .on_click(
-                                            cx.listener(move |this, _, _, cx| {
-                                                if let Some(rows) = this.pages.env_rows.as_mut()
-                                                    && i < rows.len()
-                                                {
-                                                    rows.remove(i);
-                                                }
-                                                cx.notify();
-                                            }),
-                                        ),
-                                    )
-                                },
-                            ))
+                                    }),
+                            )
                     });
                 let is_active = Some(&env.id) == self.active_env.as_ref();
                 v_flex()
-                    .flex_1()
+                    // The width at which every column has its full size.
+                    .flex_basis(px(44. + VAR_COL + VALUE_MIN + TYPE_COL + 40.))
+                    .flex_grow(1.)
+                    .flex_shrink(1.)
                     .min_w_0()
                     .gap_3()
                     .child(
@@ -4128,6 +4141,28 @@ impl RequaraApp {
 
 /// The Variable column of the Environments table, as on the web (200px).
 const VAR_COL: f32 = 200.;
+const TYPE_COL: f32 = 140.;
+/// The least room a variable's value gets.
+const VALUE_MIN: f32 = 160.;
+
+// The columns of the variables table, shared by its heading and its rows. In a narrow
+// window Variable and Type shrink so that Value keeps `VALUE_MIN`.
+fn var_col(d: Div) -> Div {
+    d.w(px(VAR_COL)).flex_shrink(1.).min_w(px(96.))
+}
+
+fn value_col(d: Div) -> Div {
+    d.flex_basis(px(VALUE_MIN))
+        .flex_grow(1.)
+        .flex_shrink(0.)
+        .min_w(px(VALUE_MIN))
+}
+
+fn type_col(d: Div) -> Div {
+    // "set by script" with its chevron needs 120.
+    d.w(px(TYPE_COL)).flex_shrink(1.).min_w(px(120.))
+}
+
 /// Left inset of a cell's text in that table: 10px left of its header label.
 const CELL_INSET: f32 = 1.;
 
@@ -4280,9 +4315,10 @@ fn page_header(title: &str, subtitle: &str, muted: Hsla) -> Div {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{frame, open};
-    use super::super::{Dialog, Load, View};
+    use super::super::{Dialog, Load, MIN_WINDOW_H, MIN_WINDOW_W, View, tokens};
+    use super::VALUE_MIN;
     use crate::api::Variable;
-    use gpui_kit::{self as gpui, TestAppContext, VisualTestContext};
+    use gpui_kit::{self as gpui, TestAppContext, VisualTestContext, px};
 
     fn var(id: &str, key: &str, value: &str) -> Variable {
         Variable {
@@ -4673,6 +4709,78 @@ mod tests {
                 cx.notify();
             });
             frame(&mut cx);
+        }
+    }
+
+    /// #1115: the "unpublished changes" label is cut before the API's name is.
+    #[gpui::test]
+    fn the_unpublished_label_is_cut_before_the_api_name(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, cx| {
+            // The page lists APIs only when signed in; nothing is fetched here.
+            app.client = Some(crate::api::Client::new("http://127.0.0.1:9", None).unwrap());
+            app.view = View::Apis;
+            app.pages.apis = Load::Ready(
+                serde_json::from_value(serde_json::json!({"counts": {}, "items": [{
+                    "id": "a1", "name": "Shipments API", "status": "published",
+                    "version": "1.0.0", "hasDraftChanges": true
+                }]}))
+                .unwrap(),
+            );
+            cx.notify();
+        });
+        let at = |w: f32, cx: &mut VisualTestContext| {
+            cx.simulate_resize(gpui::size(px(w), px(900.)));
+            frame(cx);
+            frame(cx);
+            let name = cx.debug_bounds("api-name").expect("name drawn");
+            let label = cx.debug_bounds("api-changes").expect("label drawn");
+            (f32::from(name.size.width), f32::from(label.size.width))
+        };
+        let (whole_name, whole_label) = at(3000., &mut cx);
+        for w in [1440., 1280., 1024., MIN_WINDOW_W] {
+            let (name, _) = at(w, &mut cx);
+            assert!(
+                (name - whole_name).abs() < 0.5,
+                "at {w}: {name} of {whole_name}"
+            );
+        }
+        // The test font is wider than the app's, so the label is the part that is cut here.
+        let (_, label) = at(1440., &mut cx);
+        assert!(label < whole_label, "label {label} of {whole_label}");
+    }
+
+    /// #1111: at the smallest window every value has room and the delete buttons are in view.
+    #[gpui::test]
+    fn variable_values_and_delete_buttons_fit_the_smallest_window(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        app.update(&mut cx, |app, cx| {
+            let id = app
+                .ws
+                .change(|w| Ok(w.create_environment("Staging")))
+                .unwrap();
+            app.refresh_local();
+            app.view = View::Environments;
+            app.pages.env_selected = Some(id);
+            app.pages.env_vars = Load::Ready(vec![var("v1", "base_url", "http://localhost")]);
+            app.pages.env_rows = None;
+            cx.notify();
+        });
+        for w in [MIN_WINDOW_W, 1024., 1440.] {
+            cx.simulate_resize(gpui::size(px(w), px(MIN_WINDOW_H)));
+            frame(&mut cx);
+            frame(&mut cx);
+            let value = cx.debug_bounds("var-value-0").expect("value drawn");
+            let delete = cx.debug_bounds("var-del-cell-0").expect("delete drawn");
+            assert!(value.size.width >= px(VALUE_MIN - 0.5), "at {w}: {value:?}");
+            assert!(
+                value.right() <= delete.left(),
+                "at {w}: {value:?} {delete:?}"
+            );
+            assert!(
+                delete.right() <= px(w - tokens::size::PAGE_PAD_X),
+                "at {w}: {delete:?}"
+            );
         }
     }
 

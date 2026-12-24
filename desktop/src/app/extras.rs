@@ -311,7 +311,14 @@ impl RequaraApp {
     }
 
     pub(super) fn toast(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
-        self.show_toast(text.into(), false, 2400, cx);
+        let text = text.into();
+        // Long enough to read what an import or an export says it left out.
+        let ms = if text.chars().count() > 60 {
+            8000
+        } else {
+            2400
+        };
+        self.show_toast(text, false, ms, cx);
     }
 
     /// As the web's `message.error`: a red mark, shown two seconds longer.

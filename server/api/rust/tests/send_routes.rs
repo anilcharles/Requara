@@ -850,14 +850,21 @@ async fn a_slow_monitor_does_not_hold_up_the_others() {
         calls.iter().filter(|c| c.0 == "/slow").count()
     };
 
+    // A run is saved just before its lock is freed: wait until only the slow one's is held.
+    let locks = "pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database())";
+    let only_slow_runs = async || e.count(locks, &[]).await == 1;
+
     run_due_monitors(e.state.clone()).await;
-    until("the fast one", async || e.count(RUNS, &[&fast]).await == 1).await;
+    until("the fast one", async || {
+        e.count(RUNS, &[&fast]).await == 1 && only_slow_runs().await
+    })
+    .await;
     until("the slow one sends", async || slow_calls() == 1).await;
     // The next round, here and on another server: the fast one runs, the slow one still does.
     e.exec(due, &[]).await;
     run_due_monitors(e.state.clone()).await;
     until("the next round", async || {
-        e.count(RUNS, &[&fast]).await == 2
+        e.count(RUNS, &[&fast]).await == 2 && only_slow_runs().await
     })
     .await;
     let second = another_server(&e, MonitorRuns::default());
@@ -972,6 +979,58 @@ async fn a_lost_lock_connection_is_replaced() {
             free
         })
         .await;
+    }
+    e.done().await;
+}
+
+/// Runs that start together share the lock connection: each lock is taken once, so freeing it
+/// once frees it, also while the others still run.
+#[tokio::test]
+async fn monitors_started_together_free_their_own_lock() {
+    let Some(e) = setup("montogether").await else {
+        return;
+    };
+    let (one, two) = (MonitorRuns::default(), MonitorRuns::default());
+    let ids = ["a", "b", "c", "d"];
+    let locks = futures::future::join_all(ids.map(|id| one.lock(&e.pool, id))).await;
+    let mut locks: Vec<_> = locks.into_iter().map(|l| l.unwrap().unwrap()).collect();
+    for id in ["d", "c", "b"] {
+        locks.pop().unwrap().release().await;
+        let free = two.lock(&e.pool, id).await.unwrap();
+        free.expect(id).release().await;
+    }
+    assert!(two.lock(&e.pool, "a").await.unwrap().is_none());
+    locks.pop().unwrap().release().await;
+    e.done().await;
+}
+
+/// A scheduled monitor whose lock can't be taken (no connection left) is due again a minute later.
+#[tokio::test]
+async fn a_scheduled_monitor_that_could_not_start_stays_due() {
+    let Some(e) = setup("mondue").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let (url, _) = target().await;
+    let id = monitor_of(&e, &owner, &url, &["a"]).await;
+    // The pool's connections stay; new ones are refused.
+    let name = e.text("SELECT current_database()::text", &[]).await;
+    let base = requara_server::testdb::url().unwrap();
+    let mut admin = <sqlx::PgConnection as sqlx::Connection>::connect(&base)
+        .await
+        .unwrap();
+    for allow in [false, true] {
+        let sql = format!("ALTER DATABASE \"{name}\" ALLOW_CONNECTIONS {allow}");
+        sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+            .execute(&mut admin)
+            .await
+            .unwrap();
+        run_due_monitors(e.state.clone()).await;
+        e.state.services.monitors.idle().await;
+        assert_eq!(e.count(RUNS, &[&id]).await, i64::from(allow));
+        // The minute passes.
+        let soon = "UPDATE monitors SET next_run_at = next_run_at - interval '1 minute'";
+        e.exec(soon, &[]).await;
     }
     e.done().await;
 }

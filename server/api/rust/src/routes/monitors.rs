@@ -510,13 +510,25 @@ async fn run_monitor(s: &AppState, id: &str, ws: &str) -> anyhow::Result<Option<
         created_by,
     };
     let runs = &s.services.monitors;
-    let Some(lock) = runs.lock(&s.pool, id).await? else {
+    let Some(lock) = runs.lock(&s.pool, id).await.map_err(NotStarted)? else {
         return Ok(None);
     };
     let ran = monitor.run(s, runs.longest).await;
     lock.release().await;
     ran.map(Some)
 }
+
+/// The run's lock couldn't be taken, so nothing was sent.
+#[derive(Debug)]
+struct NotStarted(sqlx::Error);
+
+impl std::fmt::Display for NotStarted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "couldn't start the monitor: {}", self.0)
+    }
+}
+
+impl std::error::Error for NotStarted {}
 
 /// What a run needs of a monitor.
 struct Monitor<'a> {
@@ -703,7 +715,18 @@ pub async fn run_due_monitors(s: Arc<AppState>) {
                     "monitor ran"
                 ),
                 Ok(None) => tracing::info!(monitor = %id, "monitor is still running, skipped"),
-                Err(e) => tracing::error!(monitor = %id, error = %e, "monitor run failed"),
+                Err(e) => {
+                    tracing::error!(monitor = %id, error = %e, "monitor run failed");
+                    if e.is::<NotStarted>() {
+                        // Due again in a minute, not at once: this round would go on trying.
+                        let _ = sqlx::query(
+                            "UPDATE monitors SET next_run_at = now() + interval '1 minute' WHERE id = $1::uuid",
+                        )
+                        .bind(&id)
+                        .execute(&s.pool)
+                        .await;
+                    }
+                }
             }
         });
     }

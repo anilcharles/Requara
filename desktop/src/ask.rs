@@ -3,7 +3,7 @@
 //! are in this computer's keychain and nowhere else. An organization's workspace is answered by
 //! its server instead (`api::Client::ask`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::future::Future;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
@@ -420,7 +420,16 @@ impl Here {
         let (path, query) = path.split_once('?').unwrap_or((path, ""));
         let parts: Vec<&str> = path.trim_start_matches("/api/").split('/').collect();
         Ok(match parts[..] {
-            ["collections"] => json!(
+            // With ?urls=1 each request says its URL, as on the server.
+            ["collections"] => {
+                let urls: HashMap<&str, &str> = match query {
+                    "urls=1" => ws
+                        .requests()
+                        .map(|r| (r.id.as_str(), r.url.as_str()))
+                        .collect(),
+                    _ => HashMap::new(),
+                };
+                json!(
                 ws.api_collections()
                     .iter()
                     .map(|c| {
@@ -431,7 +440,13 @@ impl Here {
                                 let requests: Vec<Value> = f
                                     .requests
                                     .iter()
-                                    .map(|r| json!({"id": r.id, "name": r.name, "method": r.method}))
+                                    .map(|r| {
+                                        let mut v = json!({"id": r.id, "name": r.name, "method": r.method});
+                                        if let Some(u) = urls.get(r.id.as_str()) {
+ v["url"] = json!(u);
+                                        }
+                                        v
+                                    })
                                     .collect();
                                 json!({"name": f.name, "requests": requests})
                             })
@@ -439,7 +454,8 @@ impl Here {
                         json!({"id": c.id, "name": c.name, "kind": "collection", "folders": folders})
                     })
                     .collect::<Vec<_>>()
-            ),
+            )
+            }
             // Collections here have no variables or auth of their own.
             ["collections", _, "settings"] => json!({"variables": []}),
             ["requests", id] => request(&ws, id).ok_or_else(|| gone("request"))?,
@@ -849,6 +865,61 @@ mod tests {
             tree(&ws),
             [at("Users", &["List"]), at("Admin", &[]), at("Zoo", &[])]
         );
+    }
+
+    #[test]
+    fn a_change_far_into_a_script_shows_and_leaves_the_files() {
+        let mut ws = workspace("https://x.test");
+        let tests: String = (0..100).map(|i| format!("check({i});\n")).collect();
+        let form = json!([{"key": "photo", "type": "file", "fileName": "me.png", "value": "Zm9ybQ==", "enabled": true}]);
+        let mut r = ws.request("r1").unwrap().clone();
+        r.extra.insert("postScript".into(), json!(tests));
+        r.extra.insert("formData".into(), form.clone());
+        ws.put_request(r);
+        let args = json!({"id": "r1", "changes": {"postScript": format!("{tests}last();")}});
+        let here = Here::new(ws.clone(), History::default());
+        let rows = plan(&here, "update_request", args.clone()).unwrap().rows;
+        assert_eq!(rows[0].new, "… 100 unchanged lines …\nlast();");
+        let (_, new) = make(&ws, "update_request", args);
+        let new = serde_json::to_value(new.request("r1").unwrap()).unwrap();
+        assert_eq!(new["formData"], form);
+        assert_eq!(new["postScript"], format!("{tests}last();"));
+    }
+
+    #[test]
+    fn any_of_2000_requests_is_found() {
+        let mut ws = workspace("https://x.test");
+        let mut place = ws.place_of("r2").unwrap();
+        for i in 0..2000 {
+            place.folder = place.folder.filter(|_| i < 1000);
+            let url = format!("https://x.test/item/{i}?token={SECRET}");
+            ws.add_request(&place, doc(&format!("n{i}"), &format!("Item {i}"), &url))
+                .unwrap();
+        }
+        let here = Here::new(ws, History::default());
+        let read = |tool: &str, args: Value| {
+            futures::executor::block_on(async {
+                let mask = requara_ask::masker(&here).await.unwrap();
+                let args = args.as_object().unwrap();
+                tools::read(&here, tool, args, &mask).await.unwrap().0
+            })
+        };
+        let all = read("list_collections", json!({}));
+        assert!(
+            all["note"].as_str().unwrap().contains("2003 in all"),
+            "{all}"
+        );
+        for (i, folder) in [(999, "Admin"), (1999, "")] {
+            let hit = read("find_requests", json!({"q": format!("/item/{i}?")}));
+            assert_eq!(hit.as_array().unwrap().len(), 1, "{hit}");
+            assert_eq!(
+                (&hit[0]["id"], &hit[0]["folder"]),
+                (&json!(format!("n{i}")), &json!(folder))
+            );
+            assert!(!hit.to_string().contains(SECRET));
+            let r = read("get_request", json!({"id": hit[0]["id"]}));
+            assert_eq!(r["name"], format!("Item {i}"));
+        }
     }
 
     #[test]

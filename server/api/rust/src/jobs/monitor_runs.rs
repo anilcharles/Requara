@@ -32,7 +32,7 @@ impl Default for MonitorRuns {
     }
 }
 
-fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -59,7 +59,7 @@ impl MonitorRuns {
         slot: OwnedSemaphorePermit,
         run: impl Future<Output = ()> + Send + 'static,
     ) {
-        let mut tasks = held(&self.tasks);
+        let mut tasks = locked(&self.tasks);
         while let Some(done) = tasks.try_join_next() {
             if let Err(e) = done
                 && e.is_panic()
@@ -81,13 +81,13 @@ impl MonitorRuns {
 
     /// Ends the scheduled runs, for a server that stops.
     pub fn stop(&self) {
-        held(&self.tasks).abort_all();
+        locked(&self.tasks).abort_all();
     }
 
     /// Marks the monitor as running until the lock is released or dropped. None when it already
     /// runs, here or on another server.
     pub async fn lock(&self, pool: &PgPool, id: &str) -> Result<Option<RunLock>, sqlx::Error> {
-        if !held(&self.locks.running).insert(id.to_string()) {
+        if !locked(&self.locks.running).insert(id.to_string()) {
             return Ok(None);
         }
         let lock = RunLock {
@@ -109,7 +109,15 @@ impl MonitorRuns {
 #[derive(Default)]
 struct Locks {
     running: Mutex<HashSet<String>>,
-    conn: tokio::sync::Mutex<Option<PgConnection>>,
+    held: tokio::sync::Mutex<Held>,
+}
+
+/// The connection and the monitors whose lock it took. A lock taken twice must be freed twice, so
+/// a monitor that is in running but still waits for its turn here is not among them.
+#[derive(Default)]
+struct Held {
+    conn: Option<PgConnection>,
+    taken: HashSet<String>,
 }
 
 async fn answer<T>(query: impl Future<Output = Result<T, sqlx::Error>>) -> Result<T, sqlx::Error> {
@@ -126,42 +134,44 @@ async fn try_lock(conn: &mut PgConnection, id: &str) -> Result<bool, sqlx::Error
 
 impl Locks {
     async fn take(&self, pool: &PgPool, id: &str) -> Result<bool, sqlx::Error> {
-        let mut conn = self.conn.lock().await;
-        if let Some(c) = conn.as_mut()
+        let mut held = self.held.lock().await;
+        if let Some(c) = held.conn.as_mut()
             && let Ok(got) = try_lock(c, id).await
         {
+            if got {
+                held.taken.insert(id.to_string());
+            }
             return Ok(got);
         }
         // No connection yet, or it broke and its locks went with it: take those again, too.
-        *conn = None;
+        held.conn = None;
         let mut fresh = answer(PgConnection::connect_with(&pool.connect_options())).await?;
-        let others: Vec<String> = held(&self.running)
-            .iter()
-            .filter(|o| *o != id)
-            .cloned()
-            .collect();
-        for other in others {
-            try_lock(&mut fresh, &other).await?;
+        for other in &held.taken {
+            try_lock(&mut fresh, other).await?;
         }
         let got = try_lock(&mut fresh, id).await?;
-        *conn = Some(fresh);
+        held.conn = Some(fresh);
+        if got {
+            held.taken.insert(id.to_string());
+        }
         Ok(got)
     }
 
     async fn release(&self, id: &str) {
-        let mut conn = self.conn.lock().await;
-        if let Some(c) = conn.as_mut() {
+        let mut held = self.held.lock().await;
+        held.taken.remove(id);
+        if let Some(c) = held.conn.as_mut() {
             let sql = "SELECT pg_advisory_unlock(hashtextextended('requara:monitor:' || $1, 0))";
             if answer(sqlx::query(sql).bind(id).execute(c)).await.is_err() {
-                *conn = None;
+                held.conn = None;
             }
         }
         let last = {
-            let mut running = held(&self.running);
+            let mut running = locked(&self.running);
             running.remove(id);
             running.is_empty()
         };
-        if last && let Some(c) = conn.take() {
+        if last && let Some(c) = held.conn.take() {
             let _ = answer(c.close()).await;
         }
     }

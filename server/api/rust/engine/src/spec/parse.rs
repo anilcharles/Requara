@@ -2,12 +2,27 @@
 //! kin-openapi's loader makes). The checks are a subset; see the PR for the gap.
 
 use super::{Spec, get};
+use crate::core::yaml_size::{self, Refused, Size};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+/// The most a document may hold once read. A short text can hold far more than its length: by
+/// aliases that repeat a large part, or by many tiny values, each a few hundred bytes in memory.
+/// A 10 MB document, the largest upload, reaches these only that way.
+const MAX_READ: Size = Size {
+    nodes: 2_000_000,
+    text: 50 << 20,
+};
 
 /// Parses a document the way the Go server's spec.Parse does.
 pub fn parse(data: &[u8]) -> Result<Spec, String> {
     let text = std::str::from_utf8(data).map_err(|e| format!("not valid YAML or JSON: {e}"))?;
+    yaml_size::measure(text, MAX_READ).map_err(|e| match e {
+        Refused::Values | Refused::Text => {
+            "the document is too large: it holds too many values, or aliases repeat too much of it"
+        }
+        Refused::Endless => "not valid YAML or JSON: an alias refers to itself",
+    })?;
     // Accepted difference (#878): Go's yaml.v3 wording and positions for a document
     // that is not YAML (for example "yaml: line 1: did not find expected ',' or ']'")
     // are not reproduced; serde_yaml_ng words and places its errors differently. The
@@ -338,6 +353,22 @@ pub fn blank(title: &str, version: &str, base_url: &str) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_document_that_grows_when_read_is_refused() {
+        let repeated = format!(
+            "openapi: 3.0.0\nx-a: &x {}\nx-b: [{}]\n",
+            "x".repeat(1 << 20),
+            "*x,".repeat(100)
+        );
+        let tiny = format!("openapi: 3.0.0\nx-b: [{}]\n", "a,".repeat(2_000_000));
+        for text in [repeated, tiny] {
+            let e = parse(text.as_bytes()).err().unwrap();
+            assert!(e.starts_with("the document is too large"), "{e}");
+        }
+        let shared = "openapi: 3.0.0\ninfo: &i {title: T, version: '1'}\npaths: {}\nx-i: *i\n";
+        assert!(parse(shared.as_bytes()).is_ok());
+    }
 
     #[test]
     fn swagger_base_url_uses_https_when_no_scheme_is_given() {

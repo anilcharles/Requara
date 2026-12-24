@@ -632,7 +632,7 @@ struct Node {
     order: Vec<String>,
 }
 
-/// Writes c as a Postman Collection v2.1, indented as encoding/json.MarshalIndent does.
+/// Writes c as a Postman Collection v2.1, which has no WebSocket requests, indented as encoding/json.MarshalIndent does.
 pub fn export_postman(c: &Collection) -> String {
     let mut root_items = Vec::new();
     let mut fields = vec![(
@@ -678,7 +678,8 @@ pub fn export_postman(c: &Collection) -> String {
         }
         n
     }
-    for (i, r) in c.requests.iter().enumerate() {
+    let http = c.requests.iter().filter(|r| !r.is_websocket());
+    for (i, r) in http.enumerate() {
         let item = request_item(r);
         let parent = folder_node(&mut arena, &r.folder);
         let key = format!("r:{i}");

@@ -167,10 +167,7 @@ impl RequaraApp {
             fail(self, "Sign in to an organization first.".into(), cx);
             return;
         };
-        let postman = match self
-            .ws
-            .export_postman_part(&state.collection, &reqs, &folders)
-        {
+        let parcel = match self.ws.move_part(&state.collection, &reqs, &folders) {
             Some(Ok(p)) => p,
             Some(Err(e)) => {
                 fail(
@@ -195,7 +192,7 @@ impl RequaraApp {
                 .background_executor()
                 .spawn({
                     let client = client.clone();
-                    async move { move_org::send(&client, &postman) }
+                    async move { move_org::send(&client, &parcel) }
                 })
                 .await;
             let _ = this.update(cx, |this, cx| match sent {
