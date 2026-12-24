@@ -31,6 +31,8 @@ serde_yaml_ng = "0.10"
 sha2 = "0.10.9"
 # yaml.v3 sorts keys with unicode.IsLetter and IsDigit: general categories L and Nd.
 unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category"] }
+# The parser inside serde_yaml_ng, to measure a document before it is read (core/yaml_size.rs).
+unsafe-libyaml = "0.2.11"
 url = "2.5.9"
 uuid = "1"
 zip = { version = "9", default-features = false, features = ["deflate"] }

@@ -3,11 +3,20 @@
 
 use super::model::{Auth, Collection, Example, FormField, Kv, Request};
 use super::yaml::{self, Y};
+use super::yaml_size::{self, Refused, Size};
 use std::collections::HashMap;
 use std::io::{Cursor, Read, Write};
 
 const FILES_VERSION: i64 = 1;
-const MAX_FILES_ZIP: u64 = 20 << 20;
+/// The most one file in a zip may hold once unpacked.
+const MAX_FILE: u64 = 20 << 20;
+/// The most all files read from a zip may hold once unpacked.
+const MAX_UNPACKED: u64 = 50 << 20;
+/// The most files read from a zip.
+const MAX_FILES: usize = 20_000;
+/// The most YAML values (texts, numbers, lists and mappings) read from a zip: each takes a few
+/// hundred bytes, however short it is written.
+const MAX_VALUES: u64 = 1_000_000;
 
 /// A Git-friendly name: lower case, runs of other characters become "-", at most 60.
 pub fn slug(s: &str) -> String {
@@ -363,6 +372,21 @@ fn example_y(e: &Example) -> Y {
 
 /// Reads a zip written by export_files (possibly re-zipped from a Git checkout).
 pub fn parse_files(data: &[u8]) -> Result<Collection, String> {
+    parse_files_within(data, MAX_UNPACKED, MAX_FILES)
+}
+
+fn parse_files_within(
+    data: &[u8],
+    max_unpacked: u64,
+    max_files: usize,
+) -> Result<Collection, String> {
+    let mut budget = Budget {
+        max_unpacked,
+        max_files,
+        unpacked: 0,
+        files: 0,
+        values: Size::default(),
+    };
     let mut archive =
         zip::ZipArchive::new(Cursor::new(data)).map_err(|_| "that isn't a zip file".to_string())?;
     // The shallowest collection.yaml is the collection's root.
@@ -385,9 +409,9 @@ pub fn parse_files(data: &[u8]) -> Result<Collection, String> {
         Some(i) => head[..i].to_string(),
         None => ".".to_string(),
     };
-    let head_bytes = read_entry(&mut archive, &head)?;
+    let head_bytes = read_entry(&mut archive, &head, &mut budget)?;
     let fc: serde_json::Value =
-        yaml_value(&head_bytes).map_err(|e| format!("collection.yaml: {e}"))?;
+        yaml_value(&head_bytes, &mut budget).map_err(|e| format!("collection.yaml: {e}"))?;
     let mut c = Collection {
         name: fc.get("name").map(text).unwrap_or_default(),
         description: fc.get("description").map(text).unwrap_or_default(),
@@ -432,8 +456,9 @@ pub fn parse_files(data: &[u8]) -> Result<Collection, String> {
         if rel.matches('/').count() > 1 || rel.rsplit('/').next() == Some("collection.yaml") {
             continue;
         }
-        let bytes = read_entry(&mut archive, &name)?;
-        let fr: serde_json::Value = yaml_value(&bytes).map_err(|e| format!("{rel}: {e}"))?;
+        let bytes = read_entry(&mut archive, &name, &mut budget)?;
+        let fr: serde_json::Value =
+            yaml_value(&bytes, &mut budget).map_err(|e| format!("{rel}: {e}"))?;
         let base = rel.rsplit('/').next().unwrap_or(&rel).to_string();
         let folder = fr.get("folder").map(text).unwrap_or_default();
         let mut r = Request {
@@ -548,8 +573,9 @@ fn file_kvs(v: Option<&serde_json::Value>) -> Vec<FileKv> {
         .unwrap_or_default()
 }
 
-fn yaml_value(bytes: &[u8]) -> Result<serde_json::Value, String> {
+fn yaml_value(bytes: &[u8], budget: &mut Budget) -> Result<serde_json::Value, String> {
     let text = std::str::from_utf8(bytes).map_err(|e| e.to_string())?;
+    budget.count_values(text)?;
     let v: serde_json::Value = serde_yaml_ng::from_str(text).map_err(|e| e.to_string())?;
     Ok(if v.is_null() {
         serde_json::Value::Object(Default::default())
@@ -562,14 +588,148 @@ fn entry_name(f: &zip::read::ZipFile<'_, Cursor<&[u8]>>) -> Result<String, Strin
     f.name().map(|n| n.to_string()).map_err(|e| e.to_string())
 }
 
-fn read_entry(archive: &mut zip::ZipArchive<Cursor<&[u8]>>, name: &str) -> Result<Vec<u8>, String> {
-    let f = archive.by_name(name).map_err(|e| e.to_string())?;
-    if f.size() > MAX_FILES_ZIP {
-        return Err(format!("{name} is too large"));
+/// What parse_files may still read from one zip. A small zip can unpack to a lot, so it counts
+/// the bytes read, not the sizes the zip states.
+struct Budget {
+    max_unpacked: u64,
+    max_files: usize,
+    unpacked: u64,
+    files: usize,
+    values: Size,
+}
+
+impl Budget {
+    fn too_large(&self) -> String {
+        format!(
+            "the zip is too large: its files may hold at most {} MB once unpacked",
+            self.max_unpacked >> 20
+        )
     }
+
+    /// Refuses a document that would take far more memory than its text, by many tiny values or
+    /// by aliases that repeat a large one.
+    fn count_values(&mut self, text: &str) -> Result<(), String> {
+        let left = Size {
+            nodes: MAX_VALUES - self.values.nodes,
+            text: self.max_unpacked.saturating_sub(self.values.text),
+        };
+        let size = yaml_size::measure(text, left).map_err(|e| match e {
+            Refused::Values => {
+                format!("the zip holds too much: at most {MAX_VALUES} values can be imported")
+            }
+            Refused::Text => self.too_large(),
+            Refused::Endless => "an alias refers to itself".to_string(),
+        })?;
+        self.values.add(size);
+        Ok(())
+    }
+}
+
+fn read_entry(
+    archive: &mut zip::ZipArchive<Cursor<&[u8]>>,
+    name: &str,
+    budget: &mut Budget,
+) -> Result<Vec<u8>, String> {
+    if budget.files >= budget.max_files {
+        return Err(format!(
+            "the zip has too many files: at most {} can be imported",
+            budget.max_files
+        ));
+    }
+    budget.files += 1;
+    let f = archive.by_name(name).map_err(|e| e.to_string())?;
+    let left = budget.max_unpacked - budget.unpacked;
     let mut out = Vec::new();
-    f.take(MAX_FILES_ZIP)
+    // One byte more than allowed, to tell a file at the limit from one past it.
+    f.take(MAX_FILE.min(left) + 1)
         .read_to_end(&mut out)
         .map_err(|e| e.to_string())?;
+    let read = out.len() as u64;
+    if read > MAX_FILE {
+        return Err(format!("{name} is too large"));
+    }
+    if read > left {
+        return Err(budget.too_large());
+    }
+    budget.unpacked += read;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A collection of n requests, each file holding size bytes or a little more.
+    fn zipped(n: usize, size: usize) -> Vec<u8> {
+        let mut buf = Cursor::new(Vec::new());
+        let mut z = zip::ZipWriter::new(&mut buf);
+        let options = zip::write::SimpleFileOptions::default();
+        z.start_file("big/collection.yaml", options).unwrap();
+        z.write_all(b"requara: 1\nname: Big\n").unwrap();
+        for i in 0..n {
+            z.start_file(format!("big/{i:05}.yaml"), options).unwrap();
+            z.write_all(b"name: r\n#").unwrap();
+            z.write_all(&vec![b'x'; size]).unwrap();
+        }
+        z.finish().unwrap();
+        buf.into_inner()
+    }
+
+    #[test]
+    fn a_small_zip_that_unpacks_to_too_much_is_refused() {
+        let zip = zipped(4, 15 << 20);
+        assert!(zip.len() < 1 << 20, "the zip itself is small");
+        let e = parse_files(&zip).unwrap_err();
+        assert!(e.contains("at most 50 MB once unpacked"), "{e}");
+        assert_eq!(parse_files(&zipped(3, 15 << 20)).unwrap().requests.len(), 3);
+    }
+
+    #[test]
+    fn a_file_past_its_own_limit_is_refused_whatever_size_it_states() {
+        let mut zip = zipped(1, 21 << 20);
+        let e = parse_files(&zip).unwrap_err();
+        assert_eq!(e, "big/00000.yaml is too large");
+        // The size the zip states, in the local header and the central directory, is made small.
+        let real = ((21u32 << 20) + 9).to_le_bytes();
+        let at: Vec<usize> = (0..zip.len() - 4)
+            .filter(|&i| zip[i..i + 4] == real)
+            .collect();
+        assert!(!at.is_empty());
+        for i in at {
+            zip[i..i + 4].copy_from_slice(&10u32.to_le_bytes());
+        }
+        assert!(parse_files(&zip).is_err());
+    }
+
+    #[test]
+    fn a_file_that_grows_when_read_is_refused() {
+        let zip = |yaml: &str| {
+            let mut z = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            let options = zip::write::SimpleFileOptions::default();
+            z.start_file("collection.yaml", options).unwrap();
+            z.write_all(b"name: Big\n").unwrap();
+            z.start_file("001-r.yaml", options).unwrap();
+            z.write_all(yaml.as_bytes()).unwrap();
+            z.finish().unwrap().into_inner()
+        };
+        let tiny = format!("params: [{}]", "a,".repeat(1_000_000));
+        let e = parse_files(&zip(&tiny)).unwrap_err();
+        assert!(e.contains("at most 1000000 values"), "{e}");
+        let repeated = format!("x: &x {}\ny: [{}]", "x".repeat(1 << 20), "*x,".repeat(100));
+        let e = parse_files(&zip(&repeated)).unwrap_err();
+        assert!(e.contains("at most 50 MB once unpacked"), "{e}");
+        let shared = "x: &x [{key: a, value: b}]\nparams: *x\nheaders: *x\n";
+        let c = parse_files(&zip(shared)).unwrap();
+        assert_eq!(c.requests[0].headers[0].key, "a");
+    }
+
+    #[test]
+    fn a_zip_with_too_many_files_is_refused() {
+        let zip = zipped(5, 0);
+        let e = parse_files_within(&zip, MAX_UNPACKED, 5).unwrap_err();
+        assert!(e.contains("too many files: at most 5"), "{e}");
+        // collection.yaml is one of the files.
+        let c = parse_files_within(&zip, MAX_UNPACKED, 6).unwrap();
+        assert_eq!(c.requests.len(), 5);
+    }
 }
