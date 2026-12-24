@@ -1439,7 +1439,7 @@ impl RequaraApp {
     }
 
     /// `fetch`, but the callback also gets the context, so it can change the view.
-    fn fetch_then<T: Send + 'static>(
+    pub(super) fn fetch_then<T: Send + 'static>(
         &mut self,
         cx: &mut Context<Self>,
         work: impl FnOnce(&Client) -> anyhow::Result<T> + Send + 'static,

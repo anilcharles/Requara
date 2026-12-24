@@ -196,3 +196,66 @@ fn serve(
     }
     stream.flush()
 }
+
+/// A WebSocket server: its `ws://127.0.0.1:<port>` address and the path of each connection.
+/// It picks the last subprotocol offered and sends each message back, except "binary" (three
+/// bytes come back), "bye" (it closes with code 4001) and "drop" (it hangs up).
+pub fn ws_server() -> (String, Receiver<String>) {
+    use futures::{SinkExt as _, StreamExt as _};
+    use tokio_tungstenite::tungstenite::{
+        Message,
+        handshake::server::{Request, Response},
+        protocol::CloseFrame,
+    };
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a free local port");
+    let url = format!("ws://{}", listener.local_addr().unwrap());
+    let (tx, seen) = channel();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let tx = tx.clone();
+            let talk = async move {
+                stream.set_nonblocking(true).unwrap();
+                let stream = tokio::net::TcpStream::from_std(stream).unwrap();
+                #[allow(clippy::result_large_err)] // the library's own signature
+                let greet = |request: &Request, mut response: Response| {
+                    let _ = tx.send(request.uri().to_string());
+                    let offered = request.headers().get("sec-websocket-protocol");
+                    if let Some(last) = offered
+                        .and_then(|v| v.to_str().ok())
+                        .and_then(|v| v.split(", ").last())
+                    {
+                        (response.headers_mut())
+                            .insert("sec-websocket-protocol", last.parse().unwrap());
+                    }
+                    Ok(response)
+                };
+                let Ok(mut ws) = tokio_tungstenite::accept_hdr_async(stream, greet).await else {
+                    return;
+                };
+                while let Some(Ok(message)) = ws.next().await {
+                    let Message::Text(text) = message else {
+                        continue;
+                    };
+                    let _ = match text.as_str() {
+                        "drop" => return,
+                        "binary" => ws.send(Message::binary(vec![1, 2, 3])).await,
+                        "bye" => {
+                            let code = 4001.into();
+                            let reason = "see you".into();
+                            ws.close(Some(CloseFrame { code, reason })).await
+                        }
+                        _ => ws.send(Message::Text(text)).await,
+                    };
+                }
+            };
+            std::thread::spawn(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap()
+                    .block_on(talk)
+            });
+        }
+    });
+    (url, seen)
+}

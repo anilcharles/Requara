@@ -589,7 +589,7 @@ impl RequaraApp {
                         "My requests".to_string(),
                         r.name.clone(),
                         "On this computer".to_string(),
-                        Some(r.method.clone()),
+                        Some(r.shown_method().to_string()),
                         SearchTarget::Local(r.id.clone()),
                     )
                 }),

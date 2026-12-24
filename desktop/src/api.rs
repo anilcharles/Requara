@@ -1306,6 +1306,23 @@ impl Client {
         self.get(&format!("/api/requests/{id}"))
     }
 
+    /// A new WebSocket request in a collection or API of the organization, as the web makes it.
+    pub fn create_websocket(&self, c: &Collection) -> Result<RequestDoc> {
+        let place = |kind: &str| (c.kind == kind).then_some(&c.id);
+        self.post(
+            "/api/requests",
+            json!({
+                "name": "WebSocket request",
+                "method": "GET",
+                "url": "wss://",
+                "folder": if c.kind == "scratch" { "Scratch" } else { "" },
+                "collectionId": place("collection"),
+                "apiId": place("api"),
+                "kind": "websocket",
+            }),
+        )
+    }
+
     pub fn save_request(&self, doc: &RequestDoc) -> Result<RequestDoc> {
         Self::read(
             self.request_builder(reqwest::Method::PUT, &format!("/api/requests/{}", doc.id))

@@ -571,6 +571,20 @@ impl RequaraApp {
             };
             items.push(mv.into_any_element());
         } else {
+            let can_edit = self.can_edit();
+            if can_edit {
+                let col = c.clone();
+                items.push(
+                    menu_item(SharedString::from(format!("cm-websocket-{}", c.id)), p)
+                        .child("Add WebSocket request")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.transfer.menu = None;
+                            this.new_team_websocket(&col, cx)
+                        }))
+                        .into_any_element(),
+                );
+            }
             if c.kind == "collection" {
                 let cid = c.id.clone();
                 items.push(
@@ -582,6 +596,8 @@ impl RequaraApp {
                         }))
                         .into_any_element(),
                 );
+            }
+            if !items.is_empty() {
                 items.push(menu_sep(p).into_any_element());
             }
         }

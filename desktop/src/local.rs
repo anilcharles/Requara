@@ -198,6 +198,28 @@ impl RequestDoc {
         }
     }
 
+    /// A WebSocket request: connected to, not sent.
+    pub fn is_websocket(&self) -> bool {
+        self.extra.get("kind").and_then(|v| v.as_str()) == Some("websocket")
+    }
+
+    /// The method the lists show: "WS" for a WebSocket request, as the server lists it.
+    pub fn shown_method(&self) -> &str {
+        if self.is_websocket() {
+            "WS"
+        } else {
+            &self.method
+        }
+    }
+
+    /// A new WebSocket request, as the web makes it.
+    pub fn new_websocket() -> Self {
+        let mut doc = Self::new_local("WebSocket request");
+        doc.url = "wss://".into();
+        doc.extra.insert("kind".into(), "websocket".into());
+        doc
+    }
+
     pub fn new_local(name: &str) -> Self {
         Self {
             id: new_id(),

@@ -558,6 +558,7 @@ impl RequaraApp {
             menu_item(SharedString::from(format!("cm-{key}-{id}")), p).child(label)
         };
         let (a, b, r, d) = (id.clone(), id.clone(), id.clone(), id.clone());
+        let w = id.clone();
         vec![
             item("new-request", "Add request")
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -569,6 +570,18 @@ impl RequaraApp {
                         folder: None,
                     };
                     this.new_local_in(Some(place), window, cx)
+                }))
+                .into_any_element(),
+            item("new-websocket", "Add WebSocket request")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.transfer.menu = None;
+                    this.view = View::Requests;
+                    let place = Place {
+                        collection: w.clone(),
+                        folder: None,
+                    };
+                    this.add_local(RequestDoc::new_websocket(), Some(place), window, cx)
                 }))
                 .into_any_element(),
             item("new-folder", "New folder")
@@ -605,6 +618,10 @@ impl RequaraApp {
         let key = format!("f-{folder}");
         let (c, f) = (collection.to_string(), folder.to_string());
         let (r, d) = (f.clone(), f.clone());
+        let ws_place = Place {
+            collection: c.clone(),
+            folder: Some(f.clone()),
+        };
         let items = vec![
             menu_item(SharedString::from(format!("fm-new-{f}")), p)
                 .child("New request")
@@ -617,6 +634,16 @@ impl RequaraApp {
                         folder: Some(f.clone()),
                     };
                     this.new_local_in(Some(place), window, cx)
+                }))
+                .into_any_element(),
+            menu_item(SharedString::from(format!("fm-new-ws-{r}")), p)
+                .child("New WebSocket request")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.local.menu = None;
+                    this.view = View::Requests;
+                    let place = Some(ws_place.clone());
+                    this.add_local(RequestDoc::new_websocket(), place, window, cx)
                 }))
                 .into_any_element(),
             menu_sep(p).into_any_element(),
