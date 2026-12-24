@@ -1,3 +1,6 @@
+[workspace]
+members = ["ask"]
+
 [package]
 name = "requara-server"
 version = "0.1.0"
@@ -66,6 +69,7 @@ wasmtime = "50"
 wasmtime-wasi = "50"
 zip = { version = "9", default-features = false, features = ["deflate"] }
 uuid = { version = "1", features = ["v4"] }
+requara-ask = { path = "ask" }
 
 [dev-dependencies]
 rcgen = { version = "0.14", default-features = false, features = ["ring", "pem"] }

@@ -22,6 +22,8 @@ import { Check, ChevronDown, Code2, Loader2, MoreHorizontal, Plus, Send, X } fro
 import { createPortal } from "react-dom";
 import { useTopbarSlot } from "../../shell/topbar";
 import { logSend } from "../../shell/consoleStore";
+import { askWhy, lastResponse } from "../../ask/store";
+import { useAsk } from "../../ask/useAsk";
 import ResponsePane, { useShownAfter } from "./ResponsePane";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
@@ -303,6 +305,9 @@ function NewRequestButton() {
   return <IconButton label="New request" icon={<Plus />} loading={create.isPending} onClick={() => create.mutate()} />;
 }
 
+/** Whether two copies of a request hold the same; when they were saved doesn't count. */
+const sameRequest = (a: RequestDoc, b: RequestDoc) => JSON.stringify({ ...a, updatedAt: "" }) === JSON.stringify({ ...b, updatedAt: "" });
+
 /** True when `el` has focus the browser shows a ring for (keyboard, not a mouse click). */
 function focusVisible(el: Element): boolean {
   try {
@@ -320,6 +325,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   const me = useMe();
   const { prefs } = usePrefs();
   const envs = useEnvironments();
+  const ask = useAsk();
   const saved = useQuery({ queryKey: ["request", id], queryFn: () => get<RequestDoc>(`/api/requests/${id}`) });
   const [draft, setDraft] = useState<RequestDoc | null>(() => drafts.get(id) ?? null);
   const [tab, setTab] = useState("params");
@@ -332,8 +338,14 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   const splitRef = useRef(split);
   const abort = useRef<AbortController | null>(null);
 
+  // The saved request as this editor last took it in.
+  const taken = useRef<RequestDoc | undefined>(undefined);
   useEffect(() => {
-    if (saved.data && !draft) setDraft(saved.data);
+    if (!saved.data) return;
+    const before = taken.current;
+    taken.current = saved.data;
+    // A change made elsewhere, such as one applied in Ask Requara, shows here unless there are unsaved edits.
+    if (!draft || (before && before !== saved.data && sameRequest(draft, before))) setDraft(saved.data);
   }, [saved.data, draft]);
 
   const op = useQuery({
@@ -352,13 +364,14 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
       setTab(draft.bodyMode !== "none" ? "body" : "params");
     }
   }, [id, draft]);
-  const dirty = !!draft && !!saved.data && JSON.stringify({ ...draft, updatedAt: "" }) !== JSON.stringify({ ...saved.data, updatedAt: "" });
+  const dirty = !!draft && !!saved.data && !sameRequest(draft, saved.data);
   const set = (p: Partial<RequestDoc>) => setDraft((d) => (d ? { ...d, ...p } : d));
   useEffect(() => storeDraft(id, dirty ? draft : null), [id, dirty, draft]);
 
   const save = useMutation({
     mutationFn: (doc: RequestDoc) => put<RequestDoc>(`/api/requests/${id}`, doc),
     onSuccess: (r, sent) => {
+      taken.current = r;
       qc.setQueryData(["request", id], r);
       // What was typed while the save ran stays, as unsaved changes.
       setDraft((d) => (d && d !== sent ? { ...d, updatedAt: r.updatedAt } : r));
@@ -410,7 +423,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     const envId = envs.data?.activeId;
     const entry = { name: draft.name, method: draft.method, url: draft.url, env: envs.data?.items.find((e) => e.id === envId)?.name ?? "" };
     try {
-      let data: { result: SendResult; environment: string };
+      let data: { result: SendResult; environment: string; historyId?: string };
       try {
         data = await api(`/api/requests/${id}/send`, { method: "POST", json: { draft, environmentId: envId }, signal: ctl.signal });
       } catch (err) {
@@ -420,6 +433,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
       // A response that arrives after Cancel is not shown.
       if (ctl.signal.aborted) return;
       setResult(data.result);
+      lastResponse.set(id, data.historyId ?? "");
       logSend({ ...entry, env: data.environment || entry.env, result: data.result });
       qc.invalidateQueries({ queryKey: ["history"] });
       qc.invalidateQueries({ queryKey: ["variables"] });
@@ -839,7 +853,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
           <div style={{ width: 1, background: "var(--rq-line)" }} />
         </div>
         <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
-          <ResponsePane showTests={!!draft.postScript?.trim()} result={result} sending={sending} startingEngine={sending && personalActive() && !engineUp} cancelledMs={cancelledMs} onSaveExample={readOnly ? undefined : (r) => saveExample(r)} />
+          <ResponsePane showTests={!!draft.postScript?.trim()} result={result} sending={sending} startingEngine={sending && personalActive() && !engineUp} cancelledMs={cancelledMs} onSaveExample={readOnly ? undefined : (r) => saveExample(r)} onAskWhy={ask.on && result ? () => askWhy(draft.name, result) : undefined} />
         </div>
       </div>
     </div>

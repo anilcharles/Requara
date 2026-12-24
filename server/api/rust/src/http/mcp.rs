@@ -29,6 +29,20 @@ tokio::task_local! {
     static CALL: Arc<Call>;
 }
 
+tokio::task_local! {
+    static CHAT: ();
+}
+
+/// Runs a change that Ask Requara makes for the person who applied it: its audit rows say
+/// client "chat". Only the server can say so; no header does.
+pub async fn as_chat<F: Future>(f: F) -> F::Output {
+    CHAT.scope((), f).await
+}
+
+pub fn in_chat() -> bool {
+    CHAT.try_with(|_| ()).is_ok()
+}
+
 /// Called by authenticate once it has let p in. The first caller stays: the MCP layer's own
 /// read of what a change replaces (mcpredact::stored_for) authenticates again, not as MCP.
 pub fn let_in(p: &Principal) {
@@ -51,13 +65,15 @@ pub fn mark_audited() {
 /// send or a run. A call that authenticate refused, and one to a route that does not use it (the
 /// admin API), gets none. Every JSON answer to a caller authenticate let in has the workspace's
 /// secret values masked, and a change written back from a masked answer keeps what it did not
-/// change (mcpredact, issue #980).
+/// change (mcpredact, issue #980). A change the chat makes is audited the same way; it masks and
+/// restores by itself (requara_ask::mask).
 pub async fn audit_layer(
     State((s, routes)): State<(Arc<AppState>, mcpredact::Routes)>,
     req: Request,
     next: Next,
 ) -> Response {
-    if !is_mcp(req.headers()) {
+    let chat = in_chat();
+    if !chat && !is_mcp(req.headers()) {
         return next.run(req).await;
     }
     let method = req.method().clone();
@@ -73,6 +89,9 @@ pub async fn audit_layer(
     let call = Arc::new(Call::default());
     let res = CALL
         .scope(call.clone(), async {
+            if chat {
+                return next.run(req).await;
+            }
             match mcpredact::unmask_write(&s, &routes, req).await {
                 Ok(req) => next.run(req).await,
                 Err(refused) => refused,
@@ -93,6 +112,9 @@ pub async fn audit_layer(
         )
     {
         audit::write(&s.pool, None, Some(&p), &remote, &ua, row).await;
+    }
+    if chat {
+        return res;
     }
     mcpredact::mask_answer(&s, &p, res).await
 }
@@ -206,7 +228,7 @@ pub fn mcp_audit_row(
     status: StatusCode,
     p: &Principal,
 ) -> Option<AuditEntry> {
-    if audited || p.client != "mcp" || method == "GET" || method == "HEAD" {
+    if audited || p.client.is_empty() || method == "GET" || method == "HEAD" {
         return None;
     }
     let a = mcp_action(method, path, p);
@@ -215,7 +237,7 @@ pub fn mcp_audit_row(
         return None;
     }
     let mut details = Map::new();
-    details.insert("client".into(), json!("mcp"));
+    details.insert("client".into(), json!(p.client));
     details.insert("method".into(), json!(method));
     details.insert("path".into(), json!(path));
     details.insert("status".into(), json!(status.as_u16()));

@@ -481,7 +481,7 @@ async fn stored_for(routes: &Routes, parts: &axum::http::request::Parts) -> J {
 
 /// Go's workspaceSecrets: every stored secret value that can be decrypted, in every
 /// environment, enabled or not.
-async fn workspace_secrets(s: &AppState, ws: &str) -> anyhow::Result<Vec<String>> {
+pub async fn workspace_secrets(s: &AppState, ws: &str) -> anyhow::Result<Vec<String>> {
     if ws.is_empty() {
         return Ok(vec![]);
     }

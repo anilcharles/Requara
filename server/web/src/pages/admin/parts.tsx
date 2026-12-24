@@ -19,11 +19,11 @@ export function LoadError({ what, query }: { what: string; query: { error: Error
 }
 
 /** A switch and the text next to it, which is also its accessible name. */
-export function LabelledSwitch({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
+export function LabelledSwitch({ checked, disabled, onChange, children }: { checked: boolean; disabled?: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
   const id = useId();
   return (
     <>
-      <Switch checked={checked} onChange={onChange} aria-labelledby={id} />
+      <Switch checked={checked} disabled={disabled} onChange={onChange} aria-labelledby={id} />
       <span id={id}>{children}</span>
     </>
   );
