@@ -4,6 +4,8 @@
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
+use requara_ask::Event;
+use requara_ask::tools::{Applied, Change as AskChange};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -640,6 +642,27 @@ pub struct Environments {
 #[derive(Clone, Debug, Deserialize)]
 pub struct SendResult {
     pub result: RunResult,
+    /// Its entry in History, from servers that say so.
+    #[serde(default, rename = "historyId")]
+    pub history_id: String,
+}
+
+/// `GET /api/ask`: whether the organization has the chat, and with which models.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct AskInfo {
+    pub enabled: bool,
+    pub models: Vec<AskModel>,
+    pub default_model: String,
+}
+
+/// A model to choose in the chat; its id is "provider/model".
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AskModel {
+    pub id: String,
+    pub name: String,
+    pub efforts: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -1388,6 +1411,109 @@ impl Client {
     }
 
     /// Ends this desktop session on the server.
+    /// Whether the chat is on here. A server from before it has no such page: that is off, too.
+    pub fn ask_info(&self) -> Result<AskInfo> {
+        let res = self
+            .request_builder(reqwest::Method::GET, "/api/ask")
+            .send()
+            .map_err(connect_error)?;
+        if res.status().is_client_error() && res.status() != reqwest::StatusCode::UNAUTHORIZED {
+            return Ok(AskInfo::default());
+        }
+        Self::read(res)
+    }
+
+    /// Asks the organization's chat; what happens arrives on `tx`, the end or the failure last.
+    /// Dropping the other end stops the answer.
+    pub async fn ask(self, body: Value, tx: tokio::sync::mpsc::UnboundedSender<Event>) {
+        let end = tokio::select! {
+            r = self.ask_events(&body, &tx) => r,
+            _ = tx.closed() => return,
+        };
+        let _ = tx.send(match end {
+            Ok(last) => last,
+            Err(_) => fail(
+                "network",
+                "The server can't be reached. Check your connection.",
+            ),
+        });
+    }
+
+    async fn ask_events(
+        &self,
+        body: &Value,
+        tx: &tokio::sync::mpsc::UnboundedSender<Event>,
+    ) -> Result<Event> {
+        let http = reqwest::Client::builder()
+            .user_agent(concat!("Requara-Desktop/", env!("CARGO_PKG_VERSION")))
+            .connect_timeout(Duration::from_secs(10))
+            // The server sends a sign of life every 15 s.
+            .read_timeout(Duration::from_secs(60))
+            .build()?;
+        let mut rb = http.post(format!("{}/api/ask", self.base)).json(body);
+        if let Some(t) = &self.token {
+            rb = rb.bearer_auth(t);
+        }
+        let mut res = rb.send().await?;
+        let status = res.status();
+        if !status.is_success() {
+            let v: Value = serde_json::from_slice(&res.bytes().await?).unwrap_or_default();
+            let message = v["error"]
+                .as_str()
+                .map_or(status.to_string(), str::to_string);
+            let code = v["code"].as_str().unwrap_or_default();
+            let status = status.as_u16().to_string();
+            return Ok(fail(if code.is_empty() { &status } else { code }, &message));
+        }
+        let mut rest: Vec<u8> = vec![];
+        while let Some(chunk) = res.chunk().await? {
+            rest.extend_from_slice(&chunk);
+            while let Some(end) = rest.iter().position(|b| *b == b'\n') {
+                let line: Vec<u8> = rest.drain(..=end).collect();
+                // Comments (the signs of life) and events of a newer server are passed over.
+                let event = line
+                    .strip_prefix(b"data:")
+                    .and_then(|l| serde_json::from_slice::<Event>(l).ok());
+                match event {
+                    Some(e @ (Event::Done { .. } | Event::Error { .. })) => return Ok(e),
+                    Some(e) => {
+                        let _ = tx.send(e);
+                    }
+                    None => {}
+                }
+            }
+        }
+        Ok(fail(
+            "cut_off",
+            "The answer was cut off. Check your connection.",
+        ))
+    }
+
+    /// Applies one change that the chat showed.
+    pub fn ask_apply(&self, change: &AskChange) -> Result<Applied, crate::ask::NotDone> {
+        use crate::ask::NotDone;
+        let res = self
+            .request_builder(reqwest::Method::POST, "/api/ask/apply")
+            .json(&json!({ "tool": change.tool, "args": change.args, "stamp": change.stamp }))
+            .send()
+            .map_err(|_| NotDone::Unsure)?;
+        let status = res.status();
+        let bytes = res.bytes().map_err(|_| NotDone::Unsure)?;
+        if status.is_success() {
+            return serde_json::from_slice(&bytes).map_err(|_| NotDone::Unsure);
+        }
+        if status == reqwest::StatusCode::CONFLICT {
+            return Err(NotDone::OutOfDate);
+        }
+        let v: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+        Err(NotDone::Refused {
+            message: v["error"]
+                .as_str()
+                .map_or(status.to_string(), str::to_string),
+            again: status != reqwest::StatusCode::FORBIDDEN,
+        })
+    }
+
     pub fn logout(&self) -> Result<()> {
         let _: Value = self.post("/auth/logout", json!({}))?;
         Ok(())
@@ -1425,6 +1551,13 @@ impl std::error::Error for Conflict {}
 
 pub fn is_conflict(e: &anyhow::Error) -> bool {
     e.downcast_ref::<Conflict>().is_some()
+}
+
+fn fail(code: &str, message: &str) -> Event {
+    Event::Error {
+        code: code.into(),
+        message: message.into(),
+    }
 }
 
 fn connect_error(e: reqwest::Error) -> anyhow::Error {

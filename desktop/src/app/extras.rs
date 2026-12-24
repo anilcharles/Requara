@@ -408,7 +408,8 @@ impl RequaraApp {
             | Dialog::MockSettings(_)
             | Dialog::DeleteMock(_)
             | Dialog::NewApi
-            | Dialog::ImportApi => {}
+            | Dialog::ImportApi
+            | Dialog::AskSetup => {}
             Dialog::Preferences => {}
         }
         self.dialog = Some(d);
@@ -439,6 +440,9 @@ impl RequaraApp {
         }
         if self.dialog == Some(Dialog::Update) {
             self.update_dialog_closed();
+        }
+        if self.dialog == Some(Dialog::AskSetup) {
+            self.setup_closed();
         }
         self.dialog = None;
         self.extras.naming_example = None;
@@ -491,6 +495,7 @@ impl RequaraApp {
                 Dialog::DeleteMock(id) => (web_top(window), self.render_mock_delete(&id, &p, cx)),
                 Dialog::NewApi => (90., self.render_new_api(&p, cx)),
                 Dialog::ImportApi => (90., self.render_import_api(&p, cx)),
+                Dialog::AskSetup => (web_top(window), self.render_ask_setup(&p, cx)),
             }
         };
         // Every dialog dims per theme, as the web's ui.css: black at 55% dark, 25% light.

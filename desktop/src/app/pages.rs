@@ -1528,7 +1528,7 @@ impl RequaraApp {
             |this, r| match r {
                 Ok(d) => {
                     this.pages.history_request = d.request_id;
-                    this.pages.history_detail = Load::Ready(SendResult { result: d.result }.into());
+                    this.pages.history_detail = Load::Ready(d.result.into());
                 }
                 Err(e) => this.pages.history_detail = Load::Failed(e),
             },
@@ -2048,6 +2048,7 @@ impl RequaraApp {
                         &p.history_detail,
                         p.history_tab,
                         |this, tab| this.pages.history_tab = tab,
+                        None,
                         cx,
                     ),
                 ))
@@ -2479,7 +2480,20 @@ impl RequaraApp {
         self.save_env(cx);
     }
 
-    fn select_env(&mut self, id: String, cx: &mut Context<Self>) {
+    /// Reads the variables on screen again, unless they have edits that are not saved.
+    pub(super) fn reload_env(&mut self, cx: &mut Context<Self>) {
+        let edited = match (&self.pages.env_rows, &self.pages.env_vars) {
+            (Some(rows), Load::Ready(vars)) => {
+                patch(vars, rows, cx).map_or(true, |p| !p.is_empty())
+            }
+            _ => false,
+        };
+        if let Some(id) = self.pages.env_selected.clone().filter(|_| !edited) {
+            self.select_env(id, cx);
+        }
+    }
+
+    pub(super) fn select_env(&mut self, id: String, cx: &mut Context<Self>) {
         self.pages.env_selected = Some(id.clone());
         self.pages.env_vars = Load::Loading;
         self.pages.env_rows = None;

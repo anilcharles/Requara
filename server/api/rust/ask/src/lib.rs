@@ -52,10 +52,14 @@ pub trait Workspace: Send + Sync {
     ) -> BoxFuture<'a, Result<Value, Refused>>;
     /// Every secret value the workspace stores.
     fn secrets<'a>(&'a self) -> BoxFuture<'a, Result<Vec<String>, Refused>>;
+    /// Where a request goes that names no collection.
+    fn home(&self) -> String {
+        "Scratch".into()
+    }
 }
 
 /// What the panel gets while an answer is made.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Event {
     /// More of the answer.
@@ -70,7 +74,7 @@ pub enum Event {
     Read {
         label: String,
         detail: String,
-        #[serde(skip_serializing_if = "String::is_empty")]
+        #[serde(default, skip_serializing_if = "String::is_empty")]
         method: String,
     },
     /// A change to apply or cancel.

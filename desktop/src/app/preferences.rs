@@ -398,6 +398,40 @@ impl RequaraApp {
                         .on_click(cx.listener(|this, _, window, cx| this.open_updates(window, cx))),
                 ),
         );
+        let ready: Vec<_> = self
+            .ask
+            .mine
+            .providers
+            .iter()
+            .filter(|s| !s.models.is_empty())
+            .collect();
+        let who = match ready.is_empty() {
+            true => "Choose who answers in workspaces kept on this computer.".to_string(),
+            false => ready
+                .iter()
+                .map(|s| ask_setup::group_name(s))
+                .collect::<Vec<_>>()
+                .join(", "),
+        };
+        let ask = card("Ask Requara", p).child(
+            row(true, p)
+                .child(
+                    v_flex()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(2.))
+                        .child(label("Providers"))
+                        .child(help(who, p)),
+                )
+                .child(
+                    ask::reach(
+                        btn("pref-ask", Btn::Secondary, false, p),
+                        "Set up providers",
+                    )
+                    .child("Set up providers…")
+                    .on_click(cx.listener(|this, _, window, cx| this.open_ask_setup(window, cx))),
+                ),
+        );
         dialog(640., p)
             .child(dialog_title("Settings", p).child(self.close_button(p, cx)))
             .child(
@@ -428,6 +462,7 @@ impl RequaraApp {
                             .gap(px(16.))
                             .child(appearance)
                             .child(updates)
+                            .child(ask)
                             .child(mcp),
                     ),
             )
