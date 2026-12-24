@@ -22,6 +22,9 @@ pub struct Imported {
     pub flattened: Vec<String>,
     /// How many requests sit in those flattened folders.
     pub flattened_requests: usize,
+    /// The file has variables, auth or scripts of the collection itself, which a local
+    /// collection has no place for.
+    pub left_out: bool,
 }
 
 fn kv(key: &str, value: &str) -> Value {
@@ -534,6 +537,7 @@ pub fn parse_postman(data: &str) -> Result<Imported> {
         requests: vec![],
         flattened: vec![],
         flattened_requests: 0,
+        left_out: false,
     };
     let top_auth = pc.get("auth").filter(|a| a.is_object());
     walk(items, "", 0, top_auth, top_auth, &mut out)?;
@@ -935,6 +939,72 @@ pub fn export_postman(
         "variable": [],
     });
     Ok(serde_json::to_string_pretty(&pc)?)
+}
+
+// ----- Requara files (a .zip of YAML files, for Git) -----
+
+/// Reads the .zip that Export as files writes, here, in the web app or on a server.
+pub fn parse_files(zip: &[u8]) -> Result<Imported> {
+    let c = requara_engine::core::files::parse_files(zip).map_err(|e| anyhow!(e))?;
+    let own_auth = !matches!(c.auth.kind.as_str(), "" | "none" | "inherit");
+    let left_out = own_auth
+        || !c.variables.is_empty()
+        || !c.pre_script.trim().is_empty()
+        || !c.post_script.trim().is_empty();
+    let requests = c
+        .requests
+        .into_iter()
+        .map(|mut r| {
+            let folder = std::mem::take(&mut r.folder);
+            let mut v = serde_json::to_value(r)?;
+            if let Some(o) = v.as_object_mut() {
+                // The folder is the place it goes to, not a field of a local request.
+                o.remove("folder");
+                o.retain(|k, v| {
+                    !matches!(k.as_str(), "formData" | "examples") || !arr(Some(v)).is_empty()
+                });
+            }
+            Ok((folder, to_doc(v)?))
+        })
+        .collect::<Result<_>>()?;
+    Ok(Imported {
+        name: c.name,
+        requests,
+        left_out,
+        ..Default::default()
+    })
+}
+
+/// A collection as the .zip of YAML files that the web app and the server export.
+/// `folders` are (name, requests); `examples` holds each request's saved responses by its id.
+pub fn export_files(
+    name: &str,
+    top: &[RequestDoc],
+    folders: &[(String, Vec<RequestDoc>)],
+    examples: &std::collections::HashMap<String, Vec<requara_engine::core::model::Example>>,
+) -> Result<Vec<u8>> {
+    let mut c = requara_engine::core::model::Collection {
+        name: name.into(),
+        ..Default::default()
+    };
+    let in_folders = folders
+        .iter()
+        .flat_map(|(f, list)| list.iter().map(move |r| (f.as_str(), r)));
+    for (folder, doc) in top.iter().map(|r| ("", r)).chain(in_folders) {
+        let mut v = serde_json::to_value(doc)?;
+        if let Some(fields) = v.get_mut("formData").and_then(Value::as_array_mut) {
+            for f in fields.iter_mut().filter_map(Value::as_object_mut) {
+                f.retain(|_, v| !v.is_null());
+                f.entry("enabled").or_insert(true.into());
+            }
+        }
+        let mut r: requara_engine::core::model::Request = serde_json::from_value(v)
+            .with_context(|| format!("the request {} couldn't be read", doc.name))?;
+        r.folder = folder.into();
+        r.examples = examples.get(&doc.id).cloned().unwrap_or_default();
+        c.requests.push(r);
+    }
+    requara_engine::core::files::export_files(&c).map_err(|e| anyhow!(e))
 }
 
 #[cfg(test)]

@@ -12,6 +12,7 @@ on:
     paths:
       - "desktop/**"
       - "server/api/rust/ask/**" # the chat, part of the app
+      - "server/api/rust/engine/**" # the files format, part of the app
       - "branding/provider-logos/**" # built into the app (desktop/src/signin.rs)
       - ".github/workflows/desktop-macos.yml"
   # Pull requests can reuse the build cache that a run on main saves.
@@ -20,6 +21,7 @@ on:
     paths:
       - "desktop/**"
       - "server/api/rust/ask/**" # the chat, part of the app
+      - "server/api/rust/engine/**" # the files format, part of the app
       - "branding/provider-logos/**" # built into the app (desktop/src/signin.rs)
       - ".github/workflows/desktop-macos.yml"
 

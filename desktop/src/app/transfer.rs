@@ -2,9 +2,8 @@
 //! Import dialog (a Postman collection, a Requara files `.zip`, or a cURL
 //! command), "Import cURL here" on a collection, and the two exports.
 //! Signed in, both go through the server (`POST /api/collections/import`,
-//! `GET /api/collections/{id}/export`). Signed out, cURL and Postman are read
-//! and written on this computer (`crate::imports`) into the local workspace;
-//! the files `.zip` still needs the server.
+//! `GET /api/collections/{id}/export`). Signed out, and for a collection of this
+//! computer, all of it happens here (`crate::imports`), in the local workspace.
 
 use super::*;
 use base64::Engine as _;
@@ -304,15 +303,10 @@ impl RequaraApp {
         }
         t.error = None;
         let kind = t.kind;
-        if kind == ImportKind::Postman && t.zip.is_some() {
-            t.error = Some(
-                "A files .zip can only be imported when signed in. Import the Postman export instead."
-                    .into(),
-            );
-            cx.notify();
-            return;
-        }
-        if text.trim().is_empty() {
+        let zip = (t.zip.as_ref())
+            .filter(|_| kind == ImportKind::Postman)
+            .map(|z| z.1.clone());
+        if zip.is_none() && text.trim().is_empty() {
             return;
         }
         let target = t.collection_id.clone();
@@ -344,7 +338,14 @@ impl RequaraApp {
                 }
             }
             ImportKind::Postman => {
-                let c = match crate::imports::parse_postman(&text) {
+                let read = match zip {
+                    Some(data) => base64::engine::general_purpose::STANDARD
+                        .decode(data)
+                        .map_err(anyhow::Error::from)
+                        .and_then(|zip| crate::imports::parse_files(&zip)),
+                    None => crate::imports::parse_postman(&text),
+                };
+                let c = match read {
                     Ok(c) => c,
                     Err(e) => {
                         self.transfer.error = Some(format!("{e:#}"));
@@ -366,11 +367,18 @@ impl RequaraApp {
                         " {f} folders nested deeper than one level were flattened into one level ({n} requests)."
                     ),
                 };
+                let left_out = if c.left_out {
+                    " The collection's own variables, auth and scripts were left out: collections on this computer don't have them."
+                } else {
+                    ""
+                };
                 let done = self.ws_edit(cx, |w| w.import(c));
                 if let Some(id) = done {
                     self.dialog = None;
                     self.tree_open.insert(format!("c{id}"), true);
-                    self.set_toast(format!("Imported {name} with {count} requests.{flattened}"));
+                    self.set_toast(format!(
+                        "Imported {name} with {count} requests.{flattened}{left_out}"
+                    ));
                 }
             }
         }
@@ -398,19 +406,26 @@ impl RequaraApp {
         let rx = cx.prompt_for_new_path(&dir, Some(&name));
         let id = c.id.clone();
         let local = (c.kind == crate::workspace::LOCAL_KIND)
-            .then(|| self.ws.export_postman(&id))
+            .then(|| {
+                if files {
+                    self.ws.export_files(&id)
+                } else {
+                    let json = self.ws.export_postman(&id)?;
+                    Some(json.map(String::into_bytes))
+                }
+            })
             .flatten();
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(path))) = rx.await else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                if let Some(json) = local {
+                if let Some(bytes) = local {
                     let name = path
                         .file_name()
                         .map(|n| n.to_string_lossy().to_string())
                         .unwrap_or_default();
-                    match json.and_then(|j| Ok(std::fs::write(&path, j)?)) {
+                    match bytes.and_then(|b| Ok(std::fs::write(&path, b)?)) {
                         Ok(()) => this.set_toast(format!("Saved {name}")),
                         Err(e) => this.set_toast(format!("Export failed: {e:#}")),
                     }
@@ -456,6 +471,14 @@ impl RequaraApp {
         self.run_import(cx);
     }
 
+    /// Tests: the Import dialog with a file chosen in it.
+    #[cfg(test)]
+    pub(super) fn import_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_import(None, window, cx);
+        self.take_file(path, window, cx);
+        self.run_import(cx);
+    }
+
     /// Screenshot mode: the Import dialog in one of its states.
     #[cfg(feature = "screenshot")]
     pub(super) fn shot_import(&mut self, state: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -493,7 +516,6 @@ impl RequaraApp {
         if c.kind == crate::workspace::LOCAL_KIND {
             items = self.local_collection_items(c, p, cx);
             let cid = c.id.clone();
-            let col = c.clone();
             items.push(menu_sep(p).into_any_element());
             items.push(
                 menu_item(SharedString::from(format!("cm-curl-{}", c.id)), p)
@@ -537,15 +559,6 @@ impl RequaraApp {
                     )
             };
             items.push(mv.into_any_element());
-            items.push(
-                menu_item(SharedString::from(format!("cm-export-false-{}", c.id)), p)
-                    .child("Export (Postman v2.1)")
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        cx.stop_propagation();
-                        this.export(&col, false, cx)
-                    }))
-                    .into_any_element(),
-            );
         } else {
             if c.kind == "collection" {
                 let cid = c.id.clone();
@@ -560,21 +573,21 @@ impl RequaraApp {
                 );
                 items.push(menu_sep(p).into_any_element());
             }
-            for (files, label) in [
-                (false, "Export (Postman v2.1)"),
-                (true, "Export as files (YAML, for Git)"),
-            ] {
-                let col = c.clone();
-                items.push(
-                    menu_item(SharedString::from(format!("cm-export-{files}-{}", c.id)), p)
-                        .child(label)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.stop_propagation();
-                            this.export(&col, files, cx)
-                        }))
-                        .into_any_element(),
-                );
-            }
+        }
+        for (files, label) in [
+            (false, "Export (Postman v2.1)"),
+            (true, "Export as files (YAML, for Git)"),
+        ] {
+            let col = c.clone();
+            items.push(
+                menu_item(SharedString::from(format!("cm-export-{files}-{}", c.id)), p)
+                    .child(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        cx.stop_propagation();
+                        this.export(&col, files, cx)
+                    }))
+                    .into_any_element(),
+            );
         }
         div()
             .relative()
