@@ -15,11 +15,11 @@
 %ARCH%      <div class="rv" style="grid-column:3/13;margin-top:48px">
         <div class="seg" role="tablist" aria-label="Install method"><button role="tab" id="tab-compose" aria-controls="t-compose" aria-selected="true" data-t="compose">Docker Compose</button><button role="tab" id="tab-helm" aria-controls="t-helm" aria-selected="false" data-t="helm">Helm</button></div>
         <div id="t-compose" role="tabpanel" aria-labelledby="tab-compose">
-          <p style="margin:0 0 18px;font-size:14px;color:var(--dim)">Save this as <code style="font-size:.9em">docker-compose.yml</code>, change every <code style="font-size:.9em">change-me</code> and the settings under <code style="font-size:.9em">Your settings</code>, then start it. It runs on its own, with no other files.</p>
+          <p style="margin:0 0 18px;font-size:14px;color:var(--dim)">Save this as <code style="font-size:.9em">docker-compose.yml</code>, change every <code style="font-size:.9em">change-me</code> you use and the settings under <code style="font-size:.9em">Your settings</code>, then start it. It runs on its own, with no other files.</p>
 %COMPOSE%
           <p style="margin:18px 0;font-size:14px;color:var(--dim)">Start it, then open <code style="font-size:.9em">http://localhost:8080</code>:</p>
           <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">docker compose</span> up -d</span></pre></div>
-          <p style="margin:18px 0;font-size:14px;color:var(--dim)">Each server release also attaches the same setup as a <a href="%BASE%docs/docker-compose/">bundle with a <code style="font-size:.9em">.env</code> file</a>, for SAML certificate files, S3 or SFTP backups and another secret store.</p>
+          <p style="margin:18px 0;font-size:14px;color:var(--dim)">Each server release also attaches the same setup as a <a href="%BASE%docs/docker-compose/">bundle with a <code style="font-size:.9em">.env</code> file</a>, for SAML with certificate files.</p>
         </div>
         <div id="t-helm" role="tabpanel" aria-labelledby="tab-helm" hidden>
           <p style="margin:0 0 18px;font-size:14px;color:var(--dim)">Put your sign-in provider's client secret in a Kubernetes Secret. GitHub is shown; <code style="font-size:.9em">values.yaml</code> below lists the name for every other provider:</p>
