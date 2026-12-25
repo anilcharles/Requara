@@ -483,7 +483,7 @@ export function CollectionsSider({ onPick, isSelected, openCollection }: SiderPr
             </Button>
           </div>
         )}
-        {cols.isSuccess && tree.length === 0 && <div style={{ padding: 10, color: "var(--rq-mute)", fontSize: 12.5 }}>{filter ? "Nothing matches." : "No collections yet. Use + to add a request, a collection or an import."}</div>}
+        {cols.isSuccess && tree.length === 0 && <div style={{ padding: 10, color: "var(--rq-mute)", fontSize: 12.5 }}>{filter ? "Nothing matches." : canEdit ? "No collections yet. Use + to add a request, a collection or an import." : "No collections yet."}</div>}
       </div>
       <NewCollectionModal open={creating} onClose={() => setCreating(false)} />
       <DeletedModal open={deleted} onClose={() => setDeleted(false)} />

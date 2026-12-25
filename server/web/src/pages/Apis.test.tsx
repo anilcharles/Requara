@@ -60,6 +60,13 @@ describe("the APIs list", () => {
     expect(await screen.findByText("1 API and 1 endpoint")).toBeTruthy();
   });
 
+  it("offers a viewer no way to create or import one", async () => {
+    await setup({ "GET /api/me": json({ id: "u1", email: "alex@example.com", name: "Alex", workspaceId: "ws1", prefs: {}, memberRole: "viewer", canEdit: false }) });
+    await screen.findByText("Payments");
+    await waitFor(() => expect(screen.queryByRole("button", { name: "New API" })).toBeNull());
+    expect(screen.queryByRole("button", { name: "Import OpenAPI" })).toBeNull();
+  });
+
   it("counts the APIs the filter shows, not all of them", async () => {
     await setup({ "GET /api/apis": (url: string) => (url.includes("status=published") ? json({ items: [summary({ endpoints: 1 })], counts: { all: 2, published: 1 } }) : json({ items: [summary(), summary({ id: "a2", status: "draft" })], counts: { all: 2, published: 1 } })) });
     await screen.findByText("2 APIs and 8 endpoints");

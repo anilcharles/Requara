@@ -279,6 +279,7 @@ function EmptyApi({ id, name }: { id: string; name: string }) {
 }
 
 function EmptyRequests() {
+  const canEdit = useMe().data?.canEdit !== false;
   const nav = useNavigate();
   const qc = useQueryClient();
   const create = useMutation({
@@ -291,11 +292,13 @@ function EmptyRequests() {
   return (
     <div style={{ margin: "80px auto", padding: "0 16px", textAlign: "center" }}>
       <Typography.Title level={4}>No requests yet</Typography.Title>
-      <Typography.Paragraph type="secondary">Send a request to any URL, or create or import an API to get one for every endpoint.</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">{canEdit ? "Send a request to any URL, or create or import an API to get one for every endpoint." : "Someone who can edit this workspace can add them."}</Typography.Paragraph>
       <Space>
-        <Button type="primary" loading={create.isPending} onClick={() => create.mutate()}>
-          New request
-        </Button>
+        {canEdit && (
+          <Button type="primary" loading={create.isPending} onClick={() => create.mutate()}>
+            New request
+          </Button>
+        )}
         <Button onClick={() => nav("/apis")}>Go to APIs</Button>
       </Space>
     </div>
@@ -303,6 +306,7 @@ function EmptyRequests() {
 }
 
 function NewRequestButton() {
+  const canEdit = useMe().data?.canEdit !== false;
   const nav = useNavigate();
   const qc = useQueryClient();
   const create = useMutation({
@@ -312,6 +316,7 @@ function NewRequestButton() {
       nav(`/requests/${r.id}`);
     },
   });
+  if (!canEdit) return null;
   return <IconButton label="New request" icon={<Plus />} loading={create.isPending} onClick={() => create.mutate()} />;
 }
 

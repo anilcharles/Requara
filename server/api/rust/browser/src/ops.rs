@@ -10,8 +10,8 @@ use requara_engine::core::{
 };
 use requara_engine::runner::{auth, pipeline, spec as request};
 use requara_engine::spec::{self, Spec, marshal};
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::net::{Agent, LocalMock, Net};

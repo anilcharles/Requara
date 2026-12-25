@@ -8,6 +8,7 @@ import { api, ApiError, get, post, type ApiSummary } from "../api";
 import { importFileError } from "./apiImport";
 import { designPath } from "./design/path";
 import { Dot, mono } from "../components/bits";
+import { useMe } from "../shell/session";
 import { compactNumber, pluralize, timeAgo } from "../lib";
 
 const statusDot: Record<string, string> = { published: "var(--rq-ok)", draft: "var(--rq-text-muted)", deprecated: "var(--rq-warn)" };
@@ -59,6 +60,7 @@ export default function Apis() {
   // A dialog this page opened goes back to the list's own entry; one opened by a link elsewhere replaces its entry. Either way Back neither reopens it nor stays on the page.
   const location = useLocation();
   const nav = useNavigate();
+  const canEdit = useMe().data?.canEdit !== false;
   const openDialog = (name: "new" | "import") => setParams({ [name]: "1" }, { state: { dialog: true } });
   const closeDialog = () => ((location.state as { dialog?: boolean } | null)?.dialog ? nav(-1) : setParams({}, { replace: true }));
   const counts = list.data?.counts ?? {};
@@ -148,12 +150,14 @@ export default function Apis() {
         <div style={{ display: "flex", flexWrap: "wrap", gap: 8, minWidth: 0 }}>
           <Input prefix={<SearchOutlined style={{ color: token.colorTextTertiary }} />} placeholder="Search APIs" allowClear style={{ width: 260, maxWidth: "100%" }} value={q} onChange={(e) => setQ(e.target.value)} />
           {/* The two buttons wrap together (#996): New API never sits alone on a row under Import. */}
-          <div style={{ display: "flex", gap: 8 }}>
-            <Button onClick={() => openDialog("import")}>Import OpenAPI</Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => openDialog("new")}>
-              New API
-            </Button>
-          </div>
+          {canEdit && (
+            <div style={{ display: "flex", gap: 8 }}>
+              <Button onClick={() => openDialog("import")}>Import OpenAPI</Button>
+              <Button type="primary" icon={<PlusOutlined />} onClick={() => openDialog("new")}>
+                New API
+              </Button>
+            </div>
+          )}
         </div>
       </div>
       <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 12, marginBottom: 16 }}>

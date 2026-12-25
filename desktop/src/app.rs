@@ -9106,6 +9106,19 @@ mod tests {
         });
         frame(&mut cx);
         assert!(cx.debug_bounds("new-import").is_none(), "nor is importing");
+        let imports = |view: View, cx: &mut VisualTestContext| {
+            app.update(cx, |app, cx| {
+                app.menu = None;
+                app.view = view;
+                cx.notify();
+            });
+            frame(cx);
+            cx.debug_bounds("import-api").is_some()
+        };
+        assert!(!imports(View::Apis, &mut cx), "nor an API");
+        me(true, &mut cx);
+        assert!(imports(View::Apis, &mut cx));
+        imports(View::Requests, &mut cx);
         me(true, &mut cx);
         server.drain();
         let deletes = || {

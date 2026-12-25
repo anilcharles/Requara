@@ -925,37 +925,41 @@ impl RequaraApp {
                     pl.mute,
                 )),
             ))
-            .child(if signed_out {
-                btn("import-api", Btn::Secondary, false, &pl)
-                    .opacity(DISABLED)
-                    .cursor_default()
-                    .child("Import OpenAPI")
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_CREATE)
-                            .build(window, cx)
-                    })
-            } else {
-                btn("import-api", Btn::Secondary, false, &pl)
-                    .child("Import OpenAPI")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        this.open_import_api(window, cx);
-                    }))
-            })
-            .child(if signed_out {
-                btn("new-api", Btn::Primary, false, &pl)
-                    .opacity(DISABLED)
-                    .cursor_default()
-                    .child(icon(IconName::Plus, 14., pl.on_accent))
-                    .child("New API")
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_CREATE)
-                            .build(window, cx)
-                    })
-            } else {
-                btn("new-api", Btn::Primary, false, &pl)
-                    .child(icon(IconName::Plus, 14., pl.on_accent))
-                    .child("New API")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_new_api(window, cx)))
+            // A viewer can't create or import, as on the web.
+            .when(signed_out || self.can_edit(), |d| {
+                d.child(if signed_out {
+                    btn("import-api", Btn::Secondary, false, &pl)
+                        .opacity(DISABLED)
+                        .cursor_default()
+                        .child("Import OpenAPI")
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_CREATE)
+                                .build(window, cx)
+                        })
+                } else {
+                    btn("import-api", Btn::Secondary, false, &pl)
+                        .debug_selector(|| "import-api".to_string())
+                        .child("Import OpenAPI")
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.open_import_api(window, cx);
+                        }))
+                })
+                .child(if signed_out {
+                    btn("new-api", Btn::Primary, false, &pl)
+                        .opacity(DISABLED)
+                        .cursor_default()
+                        .child(icon(IconName::Plus, 14., pl.on_accent))
+                        .child("New API")
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(SIGN_IN_TO_CREATE)
+                                .build(window, cx)
+                        })
+                } else {
+                    btn("new-api", Btn::Primary, false, &pl)
+                        .child(icon(IconName::Plus, 14., pl.on_accent))
+                        .child("New API")
+                        .on_click(cx.listener(|this, _, window, cx| this.open_new_api(window, cx)))
+                })
             });
         let head = h_flex()
             .flex_wrap()
