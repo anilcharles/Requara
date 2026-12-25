@@ -69,6 +69,9 @@ describe("version history", () => {
     expect(await screen.findByText(/Enter them again in: pin/)).toBeTruthy();
     expect(callsTo(f, "/api/environments/e1/versions/v1/restore")).toHaveLength(1);
     expect(onRestored).toHaveBeenCalledWith({ missing: ["pin"] });
+    // The dialog is closed, or it would hide what the next test renders.
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+    await waitFor(() => expect(screen.queryByText(/Enter them again in: pin/)).toBeNull());
   });
 
   it("brings a deleted collection back and says what to enter again", async () => {
