@@ -41,17 +41,17 @@
 
 
 <section class="band"><div class="w">
- <div class="sec-h"><div><h2>See every request you send</h2></div><p class="lead">The Console logs each request with its headers, body and timing, next to your script's <code>console.log</code> output and any errors. Filter to what you need; open it with ⌘⌥C or Ctrl Alt C.</p></div>
+ <div class="sec-h"><div><h2>Request logging in the Console</h2></div><p class="lead">The Console records each request with its headers, body and timing, together with the <code>console.log</code> output of your scripts and any errors. The log can be filtered, and it opens with ⌘⌥C or Ctrl Alt C.</p></div>
  <div class="con" data-con role="group" aria-label="Console example you can click through">
   <div class="hd"><b>Console</b><button type="button" class="f" data-f="all" aria-pressed="true">All</button><button type="button" class="f" data-f="net" aria-pressed="false">Network</button><button type="button" class="f" data-f="log" aria-pressed="false">Logs</button><button type="button" class="f" data-f="er" aria-pressed="false">Errors</button><span class="sp"></span><kbd>⌘⌥C</kbd><button type="button" class="f" data-clear>Clear</button></div>
   <div class="bd">
    <ul>
+    <li data-k="log"><button type="button" class="row log" data-row="2" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:07</span><span class="u">first user usr_1042</span></button></li>
     <li data-k="net"><button type="button" class="row" data-row="1" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:07</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users?limit=20</span><span class="ok">200</span><span class="r">84 ms</span></button></li>
-    <li data-k="log"><button type="button" class="row log" data-row="2" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:07</span><span class="u">log  first user usr_1042</span></button></li>
+    <li data-k="log er"><button type="button" class="row log er" data-row="4" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:11</span><span class="u">Test failed: returns 201: expected 422 to equal 201</span></button></li>
     <li data-k="net er-net"><button type="button" class="row" data-row="3" aria-pressed="true" aria-controls="con-detail"><span class="t">10:42:11</span><span class="k">POST</span><span class="u">{{base_url}}/v1/users</span><span class="x">422</span><span class="r">63 ms</span></button></li>
-    <li data-k="log er"><button type="button" class="row log er" data-row="4" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:11</span><span class="u">FAIL  returns 201: expected 422 to equal 201</span></button></li>
     <li data-k="net"><button type="button" class="row" data-row="5" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:15</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users/usr_1042</span><span class="ok">200</span><span class="r">41 ms</span></button></li>
-    <li class="none" hidden>Console cleared. <button type="button" class="f on" data-restore>Show the example again</button></li>
+    <li class="none" hidden>The Console has been cleared. <button type="button" class="f on" data-restore>Restore the example</button></li>
    </ul>
    <div class="dt" id="con-detail">
     <div class="pane" data-pane="1" data-off>
@@ -83,7 +83,7 @@
     </div>
     <div class="pane" data-pane="2" data-off>
      <div class="tabs"><span class="on">Script log</span></div>
-<h4>Output</h4><pre>first user usr_1042</pre><h4>Written by</h4><p>List users, post-response script</p><pre>console.log("first user", pm.response.json()[0].id);</pre>
+<h4>Output</h4><pre>first user usr_1042</pre><h4>Source</h4><p>List users, post-response script</p><pre>console.log("first user", pm.response.json()[0].id);</pre>
     </div>
     <div class="pane" data-pane="3">
      <div class="tabs" role="tablist" aria-label="Request details"><button type="button" role="tab" id="con-3-Request-t" aria-controls="con-3-Request" aria-selected="false" tabindex="-1" data-tab="Request">Request</button><button type="button" role="tab" id="con-3-Response-t" aria-controls="con-3-Response" aria-selected="false" tabindex="-1" data-tab="Response">Response</button><button type="button" role="tab" id="con-3-Timing-t" aria-controls="con-3-Timing" aria-selected="true" tabindex="0" data-tab="Timing">Timing</button><button type="button" role="tab" id="con-3-Tests-t" aria-controls="con-3-Tests" aria-selected="false" tabindex="-1" data-tab="Tests">Tests 1/2</button></div>
@@ -116,7 +116,7 @@
     </div>
     <div class="pane" data-pane="4" data-off>
      <div class="tabs"><span class="on">Failed test</span></div>
-<h4>Error</h4><p class="x">returns 201: expected 422 to equal 201</p><h4>Written by</h4><p>Create user, post-response script</p><pre>pm.test("returns 201", () => {
+<h4>Error</h4><p class="x">returns 201: expected 422 to equal 201</p><h4>Source</h4><p>Create user, post-response script</p><pre>pm.test("returns 201", () => {
   pm.expect(pm.response.code).to.equal(201);
 });</pre>
     </div>
@@ -151,7 +151,7 @@
    </div>
   </div>
  </div>
- <p class="cap">The same phases appear in the response's Timeline tab. Every send is also kept in History. <a href="%BASE%docs/console/">Console docs</a></p>
+ <p class="cap">The same timing phases appear on the Timeline tab of the response. Each request you send is also saved in History. <a href="%BASE%docs/console/">Console docs</a></p>
 </div></section>
 <section class="band alt"><div class="w sec-h">
  <div><h2>Ask why it failed</h2><p class="lead">Ask Requara is a chat that knows your workspace. It reads the request, the response and your environments, says what went wrong, and drafts the fix. Nothing changes until you click Apply.</p>

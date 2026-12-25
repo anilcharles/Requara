@@ -166,7 +166,7 @@
 #home .con .stk>div {grid-area:1/1;min-width:0}
 #home .con [data-off] {visibility:hidden}
 #home .con .tabs {display:flex;gap:18px;height:40px;align-items:end;border-bottom:1px solid var(--line);margin-bottom:12px;font-size:13px}
-#home .con .tabs>* {padding:0 0 9px;font:500 13px var(--sans);color:var(--mute);background:none;border:0;border-bottom:2px solid transparent}
+#home .con .tabs>* {white-space:nowrap;padding:0 0 9px;font:500 13px var(--sans);color:var(--mute);background:none;border:0;border-bottom:2px solid transparent}
 #home .con .tabs button {cursor:pointer}
 #home .con .tabs button:hover {color:var(--text)}
 #home .con .tabs .on,
@@ -212,7 +212,7 @@
 #home .con .hd {gap:2px;padding:0 6px}
 #home .con .hd b {margin-right:4px}
 #home .con .f {padding:0 6px}
-@media(max-width:380px){#home .con .hd {gap:0;padding:0 4px}#home .con .hd b {font-size:12px;margin-right:2px}#home .con .f {padding:0 3px;font-size:11.5px}}
+@media(max-width:380px){#home .con .hd {gap:0;padding:0 4px}#home .con .hd b {font-size:12px;margin-right:2px}#home .con .f {padding:0 3px;font-size:11.5px}#home .con .tabs {gap:12px}}
 #home .ex {grid-template-columns:minmax(0,1fr)}
 #home .ph {grid-template-columns:116px minmax(0,1fr) 52px}
 }
