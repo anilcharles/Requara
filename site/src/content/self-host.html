@@ -3,7 +3,7 @@
     <div class="g">
       <div class="kicker rv" style="grid-column:1/8">Self-host</div>
       <h1 class="display rv">Run it on your own servers.</h1>
-      <p class="lead rv" style="grid-column:1/9;margin-top:20px">One image serves the API and the web UI. It needs Postgres, a secret store and S3 storage next to it. The Docker Compose bundle and the Helm chart start all of them, wired together. The secret store is your choice: <a href="%BASE%docs/secret-stores/">OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google</a>. Out of the box, both start an OpenBao.</p>
+      <p class="lead rv" style="grid-column:1/9;margin-top:20px">One image serves the API and the web UI. It needs Postgres, a secret store and S3 storage next to it. Docker Compose and the Helm chart start all of them, wired together. The secret store is your choice: <a href="%BASE%docs/secret-stores/">OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google</a>. Out of the box, both start an OpenBao.</p>
       <div class="meta rv"><a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md">Configuration and sign-in setup</a><a href="https://github.com/anilcharles/Requara/tree/main/server/deploy/helm/requara">Helm chart</a><a href="%BASE%docs/docker-compose/">Self-hosting docs</a></div>
     </div>
   </div>
@@ -11,16 +11,23 @@
     <div class="g">
       <div class="num rv"><b>§ 1</b>Deploy</div>
       <h2 class="display rv">Four containers, one start command.</h2>
-      <div class="body rv"><p>The Compose bundle starts the Requara server with Postgres, a secret store and S3 storage next to it, wired together. The Helm chart runs the same four on Kubernetes.</p></div>
+      <div class="body rv"><p>Docker Compose starts the Requara server with Postgres, a secret store and S3 storage next to it, wired together. The Helm chart runs the same four on Kubernetes.</p></div>
 %ARCH%      <div class="rv" style="grid-column:3/13;margin-top:48px">
         <div class="seg" role="tablist" aria-label="Install method"><button role="tab" id="tab-compose" aria-controls="t-compose" aria-selected="true" data-t="compose">Docker Compose</button><button role="tab" id="tab-helm" aria-controls="t-helm" aria-selected="false" data-t="helm">Helm</button></div>
         <div id="t-compose" role="tabpanel" aria-labelledby="tab-compose">
-          <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">tar</span> xzf requara-selfhost-*.tar.gz</span><span class="l"><span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env</span><span class="l"><span class="k">echo</span> you@your-company.com &gt;&gt; admins.txt</span></pre></div>
-          <p style="margin:18px 0;font-size:14px;color:var(--dim)">In <code style="font-size:.9em">.env</code>, set your URL, your sign-in providers, who may join, and every value that says <code style="font-size:.9em">change-me</code>. Then start it:</p>
+          <p style="margin:0 0 18px;font-size:14px;color:var(--dim)">Save this as <code style="font-size:.9em">docker-compose.yml</code>, change every <code style="font-size:.9em">change-me</code> and the settings under <code style="font-size:.9em">Your settings</code>, then start it. It runs on its own, with no other files.</p>
+%COMPOSE%
+          <p style="margin:18px 0;font-size:14px;color:var(--dim)">Start it, then open <code style="font-size:.9em">http://localhost:8080</code>:</p>
           <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">docker compose</span> up -d</span></pre></div>
+          <p style="margin:18px 0;font-size:14px;color:var(--dim)">Each server release also attaches the same setup as a <a href="%BASE%docs/docker-compose/">bundle with a <code style="font-size:.9em">.env</code> file</a>, for SAML certificate files, S3 or SFTP backups and another secret store.</p>
         </div>
         <div id="t-helm" role="tabpanel" aria-labelledby="tab-helm" hidden>
-          <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">helm</span> install requara oci://ghcr.io/anilcharles/charts/requara \</span><span class="l">  --namespace requara --create-namespace \</span><span class="l">  --set url=https://requara.your-company.com --set <span class="s">'admins={you@your-company.com}'</span></span></pre></div>
+          <p style="margin:0 0 18px;font-size:14px;color:var(--dim)">Put your sign-in provider's client secret in a Kubernetes Secret:</p>
+          <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">kubectl</span> create namespace requara</span><span class="l"><span class="k">kubectl</span> create secret generic requara-auth --namespace requara \</span><span class="l">  --from-literal=REQUARA_AUTH_GITHUB_CLIENT_SECRET=<span class="s">change-me</span></span></pre></div>
+          <p style="margin:18px 0;font-size:14px;color:var(--dim)">Save this as <code style="font-size:.9em">values.yaml</code> and change it. The <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/helm/requara/values.yaml">chart's values.yaml</a> lists every setting.</p>
+%VALUES%
+          <p style="margin:18px 0;font-size:14px;color:var(--dim)">Install it:</p>
+          <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">helm</span> install requara oci://ghcr.io/anilcharles/charts/requara \</span><span class="l">  --namespace requara -f values.yaml</span></pre></div>
         </div>
       </div>
     </div>

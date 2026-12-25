@@ -1,6 +1,8 @@
 // Checks the built site (npm test builds it first): links, claims, versions and the release the Download page offers.
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import vm from 'node:vm';
@@ -86,4 +88,58 @@ test('the self-host page names the newest server release that has its bundle', (
   assert.equal(pickServer([rel('server-v0.3.0', 17, ['requara-cli-linux-amd64.tar.gz']), s2]), s2, 'bundle not uploaded yet');
   assert.equal(pickServer([rel('desktop-v0.3.0', 17, ['requara-selfhost-0.3.0.tar.gz']), s2]), s2);
   assert.equal(pickServer([{ ...s3, prerelease: true }, s2]), s2);
+});
+
+// The self-host page's single-file Compose setup and example values.yaml are copies: they
+// have to stay in step with server/deploy, which they are copied from.
+const deploy = path.join(root, '../server/deploy');
+const quickstart = path.join(root, 'src/content/quickstart');
+const hasCompose = spawnSync('docker', ['compose', 'version']).status === 0;
+
+function composeConfig(dir) {
+  const run = spawnSync('docker', ['compose', 'config', '--format', 'json'], { cwd: dir, encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  return JSON.parse(run.stdout);
+}
+
+test('the single Compose file runs the same setup as the bundle', { skip: !hasCompose && !process.env.CI && 'needs docker compose' }, () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'compose-'));
+  const [one, bundle] = ['one', 'bundle'].map((d) => path.join(tmp, d));
+  fs.mkdirSync(one);
+  fs.copyFileSync(path.join(quickstart, 'docker-compose.yml'), path.join(one, 'docker-compose.yml'));
+  fs.cpSync(deploy, bundle, { recursive: true });
+  fs.writeFileSync(path.join(bundle, '.env'), 'REQUARA_AUTH_PROVIDERS=github\nPOSTGRES_PASSWORD=change-me\nS3_SECRET_KEY=change-me\n');
+  const a = composeConfig(one);
+  const b = composeConfig(bundle);
+  fs.rmSync(tmp, { recursive: true });
+
+  assert.deepEqual(Object.keys(a.services).sort(), Object.keys(b.services).sort());
+  for (const [name, service] of Object.entries(b.services)) {
+    for (const key of ['entrypoint', 'command', 'healthcheck', 'depends_on', 'user']) assert.deepEqual(a.services[name][key], service[key], `${name}: ${key}`);
+    if (name !== 'requara') {
+      assert.equal(a.services[name].image, service.image, name);
+      assert.deepEqual(a.services[name].environment, service.environment, name);
+    }
+  }
+  const files = { entrypoint: 'entrypoint.sh', openbao: 'config.hcl', policy: 'requara-backend.hcl' };
+  for (const [config, file] of Object.entries(files)) {
+    // `config` writes a literal $ as $$, as the file does.
+    assert.equal(a.configs[config].content.replaceAll('$$', '$'), fs.readFileSync(path.join(deploy, 'openbao', file), 'utf8'), file);
+  }
+  assert.equal(Object.keys(files).length, fs.readdirSync(path.join(deploy, 'openbao')).length, 'a new OpenBao file');
+});
+
+test('the example values.yaml only sets what the chart has', () => {
+  const keys = (file) => [...fs.readFileSync(file, 'utf8').matchAll(/^([A-Za-z]\w*):/gm)].map((m) => m[1]);
+  const known = keys(path.join(deploy, 'helm/requara/values.yaml'));
+  assert.deepEqual(keys(path.join(quickstart, 'values.yaml')).filter((k) => !known.includes(k)), []);
+});
+
+test('the self-host page shows both files in full', () => {
+  const html = pages.get(BASE + 'self-host/');
+  for (const name of ['docker-compose.yml', 'values.yaml']) {
+    const block = html.match(new RegExp(`<pre tabindex="0" aria-label="${name}">([\\s\\S]*?)</pre>`))[1];
+    const shown = block.split('</span><span class="l">').map(text).join('\n') + '\n';
+    assert.equal(shown, fs.readFileSync(path.join(quickstart, name), 'utf8'), name);
+  }
 });

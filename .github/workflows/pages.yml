@@ -6,7 +6,7 @@ name: Website
 # Runs on a GitHub-hosted Linux runner, like the other workflows.
 on:
   pull_request:
-    paths: ['site/**', '.github/workflows/pages.yml', '.github/scripts/build-pages.sh']
+    paths: ['site/**', 'server/deploy/**', '.github/workflows/pages.yml', '.github/scripts/build-pages.sh']
   workflow_dispatch:
     inputs:
       only_if_changed:
@@ -38,6 +38,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
+      # The self-host page's Compose file and values.yaml are copies of server/deploy.
+      - name: Test this pull request's website
+        if: github.event_name == 'pull_request'
+        run: cd site && npm ci --no-audit --no-fund && npm test
       - name: Build the stable site
         id: site
         env:

@@ -73,6 +73,9 @@ In `.env`, set your URL, your sign-in providers, who may join, and every value t
 docker compose up -d
 ```
 
+To try it without the bundle, copy the single Compose file from the website's
+[Self-host page](https://anilcharles.github.io/Requara/self-host/), which also has an example Helm `values.yaml`.
+
 Configuration and sign-in setup: [`server/deploy/README.md`](server/deploy/README.md).
 On Kubernetes, use the Helm chart. It's versioned with the server, and by default runs its own
 Postgres, OpenBao and S3 storage, like the Compose setup:
