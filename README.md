@@ -24,12 +24,14 @@
 
 ## What you can do
 
-- **Send requests** with collections, environments, secrets, scripts, tests and History.
+- **Send requests** (HTTP, GraphQL, WebSocket, server-sent events) with collections, environments, secrets, scripts, tests and History.
+- **Bring what you have** from Postman, Bruno, Insomnia, OpenAPI or cURL.
+- **Go back** to an earlier version of a team's request, or restore a deleted one.
 - **Run and watch:** run a whole collection, or let a monitor run it on a schedule and email you when it fails.
 - **Mock** an API before it exists.
-- **Design and publish** APIs with style checks and a list of changes (desktop app, signed in to a server).
+- **Design and publish** APIs with style checks and a list of changes, and update them when their OpenAPI file changes.
 - **Ask Requara**, a chat that explains why a request fails and changes things only when you click Apply.
-- **Use it from the terminal or an AI assistant** with `requara-cli` and its MCP server.
+- **Use it from the terminal, CI or an AI assistant** with `requara-cli`, its [GitHub Action](https://anilcharles.github.io/Requara/docs/cli/) and its MCP server.
 - **Sign in your way:** Google, GitHub, Microsoft, company SSO or email links, with SCIM and an audit log.
 
 ## Get started
@@ -52,7 +54,9 @@ The server is one Docker image:
 docker pull ghcr.io/anilcharles/requara:latest   # the newest release; pin one in production with :X.Y.Z
 ```
 
-It needs Postgres, OpenBao (secrets) and S3 storage next to it. The Docker Compose
+It needs Postgres, a secret store and S3 storage next to it. The store is OpenBao unless you
+[choose another](server/deploy/README.md#choosing-where-secrets-are-kept): your own OpenBao or HashiCorp Vault, Kubernetes Secrets, AWS,
+Azure or Google Cloud. The Docker Compose
 setup in [`server/deploy/docker-compose.yml`](server/deploy/docker-compose.yml) starts
 all of them, wired together. Each server release attaches it as
 `requara-selfhost-X.Y.Z.tar.gz`, with the version already pinned:

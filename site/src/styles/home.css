@@ -190,6 +190,10 @@
 #home .con li .t {display:none}
 #home .con li.log {grid-template-columns:minmax(0,1fr)}
 #home .con .hd kbd {display:none}
+#home .con .hd {gap:2px;padding:0 6px}
+#home .con .hd b {margin-right:4px}
+#home .con .f {padding:0 6px}
+@media(max-width:380px){#home .con .hd .f:last-child {display:none}}
 #home .ex {grid-template-columns:minmax(0,1fr)}
 #home .ph {grid-template-columns:116px minmax(0,1fr) 52px}
 }
