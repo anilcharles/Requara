@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Breadcrumb, Button, Input, Layout, Space, Spin, Switch, theme, Typography } from "../../ui/kit";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { drafts, shownMethod, storeDraft, useDraftVersion } from "./drafts";
+import { drafts, keepOpenTabs, openTabs, shownMethod, storeDraft, useDraftVersion } from "./drafts";
 import VersionsDrawer from "../../versions/VersionsDrawer";
 import { api, ApiError, get, personalActive, post, put, type Field, type OperationDetail, type RequestDoc, type SendResult } from "../../api";
 import { mono } from "../../components/bits";
@@ -16,7 +16,7 @@ import { useExamples } from "./Examples";
 import WebSocketPanel from "./WebSocket";
 import { methodColor } from "../../lib";
 import { engineStarted, onEngineStarted } from "../../personal/core";
-import { useNewRequest } from "../../shell/CollectionActions";
+import { useDeleteRequest, useNewRequest } from "../../shell/CollectionActions";
 import { useCollections } from "../../shell/Layouts";
 import { useEnvironments, useMe, usePrefs } from "../../shell/session";
 import { Button as UIButton, IconButton, Menu, Tabs, TextInput } from "../../ui";
@@ -30,28 +30,15 @@ import { useAsk } from "../../ask/useAsk";
 import ResponsePane, { useShownAfter } from "./ResponsePane";
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"];
-const TABS_KEY = "requara.openTabs";
 /** A request timeout in ms that the server can't use: out of 100 to 300000 (#547). Empty (null) is the default, not invalid. */
 const timeoutInvalid = (v: number | null) => v !== null && (!Number.isInteger(v) || v < 100 || v > 300000);
 
 function useOpenTabs(current?: string) {
-  const [tabs, setTabs] = useState<string[]>(() => {
-    try {
-      return [...new Set<string>(JSON.parse(localStorage.getItem(TABS_KEY) ?? "[]"))];
-    } catch {
-      return [];
-    }
-  });
+  const [tabs, setTabs] = useState(openTabs);
   useEffect(() => {
     if (current) setTabs((t) => (t.includes(current) ? t : [...t, current].slice(-8)));
   }, [current]);
-  useEffect(() => {
-    try {
-      localStorage.setItem(TABS_KEY, JSON.stringify(tabs));
-    } catch {
-      /* ignore */
-    }
-  }, [tabs]);
+  useEffect(() => keepOpenTabs(tabs), [tabs]);
   return [tabs, setTabs] as const;
 }
 
@@ -357,6 +344,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   // Editor and response side by side; split is the editor's share of the width.
   const [split, setSplit] = useState(() => Number(localStorage.getItem("requara.hsplit") ?? 0.5));
   const examples = useExamples(id);
+  const deleteRequest = useDeleteRequest();
   const [showCode, setShowCode] = useState(false);
   const [showVersions, setShowVersions] = useState(false);
   const splitRef = useRef(split);
@@ -823,9 +811,11 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             ...(examples.list.length
               ? ([{ type: "separator", key: "s2" }, { type: "label", key: "ex", label: "Examples" }, ...examples.list.map((e) => ({ key: `ex:${e.id}`, label: e.name, end: String(e.status) }))] as const)
               : []),
+            ...(readOnly ? [] : ([{ type: "separator", key: "s3" }, { key: "delete", label: "Delete", danger: true }] as const)),
           ]}
           onSelect={(k) => {
-            if (k === "save") saveNow();
+            if (k === "delete") deleteRequest({ id, name: draft.name });
+            else if (k === "save") saveNow();
             else if (k === "save-send") { if (!timeoutBlocks()) save.mutateAsync(draft).then(send, () => {}); }
             else if (k === "example") saveExample(result!);
             else if (k === "versions") setShowVersions(true);

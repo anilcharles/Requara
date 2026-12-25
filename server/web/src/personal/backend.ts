@@ -209,6 +209,16 @@ async function addRequestsFor(api: ApiRow, doc: any, urlPrefix: string) {
   await commit(() => saveRequestsFor(api.id, fresh));
 }
 
+type Renamed = { key: string; from: string; to: string };
+
+/** An endpoint's request takes its new name, unless someone gave the request a name of its own. */
+function followNames(apiId: string, names: Renamed[]) {
+  const rows = db.all<RequestRow>("requests").filter((r) => r.apiId === apiId);
+  for (const n of names) {
+    for (const r of rows.filter((r) => r.operationKey === n.key && r.name === n.from)) db.put<RequestRow>("requests", { ...r, name: n.to });
+  }
+}
+
 function saveRequestsFor(apiId: string, fresh: any[]) {
   for (const nr of fresh) {
     db.put<RequestRow>("requests", {
@@ -569,13 +579,16 @@ const routes: Route[] = [
     async (c, id) => {
       const a = apiOr404(id);
       const out = await core<any>("updateOperation", { doc: a.draftSpec, edit: c.body });
+      const names = await core<Renamed[]>("renamed", { before: a.draftSpec, after: out.doc, moved: [c.body.key, out.key] });
       await commit(() => {
         db.put<ApiRow>("apis", { ...a, draftSpec: out.doc, updatedAt: now() });
-        if (out.key === c.body.key) return;
-        const method = String(out.key).split(" ")[0];
-        for (const r of db.all<RequestRow>("requests").filter((r) => r.apiId === id && r.operationKey === c.body.key)) {
-          db.put<RequestRow>("requests", { ...r, operationKey: out.key, method });
+        if (out.key !== c.body.key) {
+          const method = String(out.key).split(" ")[0];
+          for (const r of db.all<RequestRow>("requests").filter((r) => r.apiId === id && r.operationKey === c.body.key)) {
+            db.put<RequestRow>("requests", { ...r, operationKey: out.key, method });
+          }
         }
+        followNames(id, names);
       });
       return { key: out.key };
     },
@@ -611,10 +624,14 @@ const routes: Route[] = [
   [
     "POST",
     /^\/api\/apis\/([^/]+)\/discard$/,
-    (_c, id) => {
+    async (_c, id) => {
       const a = apiOr404(id);
       const v = latest(id) ?? fail(400, "Nothing published yet, so there's nothing to go back to");
-      db.put<ApiRow>("apis", { ...a, draftSpec: v.spec, draftVersion: v.version, updatedAt: now() });
+      const names = await core<Renamed[]>("renamed", { before: a.draftSpec, after: v.spec, moved: null });
+      await commit(() => {
+        db.put<ApiRow>("apis", { ...a, draftSpec: v.spec, draftVersion: v.version, updatedAt: now() });
+        followNames(id, names);
+      });
       return undefined;
     },
   ],

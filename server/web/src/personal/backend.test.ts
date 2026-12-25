@@ -157,6 +157,26 @@ describe("requests", () => {
   });
 });
 
+describe("an API's requests", () => {
+  it("follow their endpoints' names and keys, and keep a name someone gave them", async () => {
+    let names: unknown[] = [];
+    core.mockImplementation(async (op: string, input: any) => {
+      if (op === "blank") return { description: "", version: "1.0.0", doc: { v: 1 } };
+      if (op === "requestsFor") return ["GET /pets", "POST /pets"].filter((k) => !input.existing.includes(k)).map((k) => ({ folder: "", name: k === "GET /pets" ? "List pets" : "Add a pet", method: k.split(" ")[0], url: "{{base_url}}/pets", params: [], headers: [], body: "", operationKey: k }));
+      if (op === "updateOperation") return { doc: { v: 2 }, key: input.edit.newKey ?? input.edit.key };
+      if (op === "renamed") return names;
+      throw new Error(`unexpected ${op}`);
+    });
+    const { id } = await call<{ id: string }>("POST", "/api/apis", { name: "Pets" });
+    const requests = async () => (await call<Collection[]>("GET", "/api/collections")).find((c) => c.id === id)!.folders.flatMap((f) => f.requests).map((r) => `${r.method} ${r.name}`);
+    expect((await requests()).sort()).toEqual(["GET List pets", "POST Add a pet"]);
+
+    names = [{ key: "PUT /pets", from: "Add a pet", to: "Put a pet" }, { key: "GET /pets", from: "Another name", to: "All pets" }];
+    await call("PUT", `/api/apis/${id}/operation`, { key: "POST /pets", newKey: "PUT /pets" });
+    expect((await requests()).sort()).toEqual(["GET List pets", "PUT Put a pet"]);
+  });
+});
+
 describe("collections", () => {
   it("creates a collection, with a name", async () => {
     expect(await call("POST", "/api/collections", { name: "  " }, 400)).toEqual({ error: "Give the collection a name" });

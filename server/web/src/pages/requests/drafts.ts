@@ -1,6 +1,25 @@
 import { useSyncExternalStore } from "react";
 import type { RequestDoc } from "../../api";
 
+const TABS_KEY = "requara.openTabs";
+
+/** The ids of the open request tabs, as this browser keeps them. Those of other workspaces are among them. */
+export function openTabs(): string[] {
+  try {
+    return [...new Set<string>(JSON.parse(localStorage.getItem(TABS_KEY) ?? "[]"))];
+  } catch {
+    return [];
+  }
+}
+
+export function keepOpenTabs(tabs: string[]) {
+  try {
+    localStorage.setItem(TABS_KEY, JSON.stringify(tabs));
+  } catch {
+    /* storage unavailable */
+  }
+}
+
 // Unsaved edits per request, kept while you switch tabs (the editor remounts per request).
 export const drafts = new Map<string, RequestDoc>();
 const draftListeners = new Set<() => void>();

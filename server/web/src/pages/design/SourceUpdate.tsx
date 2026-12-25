@@ -43,10 +43,11 @@ export function SourceUpdate({ id, saved, before, onClose, onApplied }: { id: st
       <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
         <div>
           <label className="rq-design-label" style={{ marginTop: 0 }} htmlFor="rq-source-url">File address</label>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             <Input
               id="rq-source-url"
               className="rq-mono"
+              style={{ flex: "1 1 220px", width: "auto" }}
               placeholder="https://example.com/openapi.yaml"
               value={url}
               onChange={(e) => {

@@ -283,6 +283,10 @@
 /* Hidden with opacity, not visibility, so Tab reaches the actions (accessibility.md A-02). */
 .rq-row .rq-reveal { opacity: 0; }
 .rq-row:hover .rq-reveal, .rq-row:focus-within .rq-reveal, .rq-row .rq-reveal[data-state="open"] { opacity: 1; }
+/* A request row's actions take no room from its name until they show. */
+@media (hover: hover) {
+  .rq-row:not(:hover, :focus-within, :has([data-state="open"])) .rq-row-tuck { width: 0; margin-left: -8px; overflow: hidden; }
+}
 .rq-section {
   display: flex;
   align-items: center;

@@ -8,7 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import DeletedModal from "../versions/DeletedModal";
 import { get, personalActive, type Collection, type CollectionRequest, type Instance } from "../api";
-import { downloadCollection, ImportModal, NewCollectionModal, RenameCollectionModal, useDeleteCollection, useNewRequest } from "./CollectionActions";
+import { downloadCollection, ImportModal, NewCollectionModal, RenameCollectionModal, useDeleteCollection, useDeleteRequest, useNewRequest } from "./CollectionActions";
 import AskPanel from "../ask/AskPanel";
 import ConsoleDock from "./Console";
 import Header, { CreateWorkspaceModal, SidebarUser, WorkspaceSwitcher } from "./Header";
@@ -102,11 +102,13 @@ function AppSidebar() {
   // In Design and Docs the tree picks endpoints: an API's request shows its endpoint there. Others open as usual.
   const [, screen, api] = loc.pathname.match(/^\/(design|docs)\/([^/]+)/) ?? [];
   const query = new URLSearchParams(loc.search);
+  const page = loc.pathname.match(/^\/(?:collections|runner)\/([^/]+)/)?.[1];
   const endpoint = (r: CollectionRequest, c: Collection) => !!api && c.kind === "api" && !!r.operationKey;
   return (
     <CollectionsSider
       onPick={(r, c) => nav(endpoint(r, c) ? designPath(screen as DesignScreen, c.id, r.operationKey, c.id === api && query.get("source") === "draft") : `/requests/${r.id}`)}
       isSelected={(r, c) => (endpoint(r, c) ? c.id === api && r.operationKey === query.get("op") : r.id === open)}
+      openCollection={page}
     />
   );
 }
@@ -203,18 +205,22 @@ type SiderProps = {
   selected?: string; // request id, or "apiId|operationKey"
   onPick: (r: CollectionRequest, c: Collection) => void;
   isSelected?: (r: CollectionRequest, c: Collection) => boolean;
+  openCollection?: string; // the collection whose settings or runner is open
 };
 
-export function CollectionsSider({ onPick, isSelected }: SiderProps) {
+export function CollectionsSider({ onPick, isSelected, openCollection }: SiderProps) {
   useDraftVersion(); // re-render when an open request's unsaved method changes
   const nav = useNavigate();
   const newRequest = useNewRequest();
   const deleteCollection = useDeleteCollection();
+  const deleteRequest = useDeleteRequest();
+  const canEdit = !!useMe().data?.canEdit;
   const [creating, setCreating] = useState(false);
   const [deleted, setDeleted] = useState(false);
   const [importing, setImporting] = useState<{ collectionId?: string | null } | null>(null);
   const [renaming, setRenaming] = useState<Collection | null>(null);
   const collectionItems = (c: Collection): MenuItem[] => [
+    ...(c.kind === "api" ? ([{ key: "design", label: "Open in Design" }, { key: "docs", label: "Open docs" }, { type: "separator", key: "s0" }] as MenuItem[]) : []),
     { key: "add", label: "Add request" },
     { key: "ws", label: "Add WebSocket request" },
     ...(c.kind === "collection" ? [{ key: "curl", label: "Import cURL here" }] : []),
@@ -227,6 +233,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
   ];
   const onCollection = (c: Collection, key: string) => {
     const target = c.kind === "collection" ? { collectionId: c.id } : c.kind === "api" ? { apiId: c.id } : {};
+    if (key === "design" || key === "docs") nav(designPath(key, c.id));
     if (key === "add") newRequest.mutate(target);
     if (key === "ws") newRequest.mutate({ ...target, kind: "websocket" });
     if (key === "curl") setImporting({ collectionId: c.id });
@@ -277,12 +284,14 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
       .filter((c) => c.folders.length || c.name.toLowerCase().includes(f));
   }, [cols.data, filter]);
 
-  // Expand the API and folder that hold the selected request, and scroll it into view,
+  // Expand the API and folder that hold the selected request, or the collection whose page is open, and scroll it into view,
   // so picking an API elsewhere (APIs table, search, docs links) shows up here too.
   const selectedPath: string[] = [];
-  for (const c of cols.data ?? [])
+  for (const c of cols.data ?? []) {
+    if (c.id === openCollection) selectedPath.push("c" + c.id);
     for (const f of c.folders)
       if (f.requests.some((r) => isSelected?.(r, c))) selectedPath.push("c" + c.id, "c" + c.id + "/" + f.name);
+  }
   const selectedKey = selectedPath.join("|");
   const selectedRow = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -404,7 +413,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                   </span>
                 </>,
                 () => toggle(ck, ci === 0),
-                { expanded: co, label: [c.name, c.version].filter(Boolean).join(" ") },
+                { selected: c.id === openCollection, expanded: co, label: [c.name, c.version].filter(Boolean).join(" ") },
               )}
               {co &&
                 c.folders.map((f, fi) => {
@@ -436,9 +445,19 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
                             <>
                               <span className="rq-mlabel" style={{ width: 40, flexShrink: 0, textAlign: "right", color: methodColor[m] ?? "var(--rq-mute)" }}>{m === "DELETE" ? "DEL" : m}</span>
                               <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{r.name}</span>
+                              {canEdit && (
+                                <span className="rq-row-end rq-row-tuck" onClick={(e) => e.stopPropagation()}>
+                                  <Menu
+                                    align="start"
+                                    trigger={<Button variant="ghost" size="sm" className="rq-reveal" icon={<MoreHorizontal />} aria-label={`${r.name} actions`} style={{ width: 22, height: 22 }} />}
+                                    items={[{ key: "delete", label: "Delete", danger: true }]}
+                                    onSelect={() => deleteRequest(r)}
+                                  />
+                                </span>
+                              )}
                             </>,
                             () => onPick(r, c),
-                            { selected: sel, level: flat ? 2 : 3 }, // a lone unnamed folder is not drawn, so its requests sit one level up
+                            { selected: sel, label: `${m === "DELETE" ? "DEL" : m} ${r.name}`, level: flat ? 2 : 3 }, // a lone unnamed folder is not drawn, so its requests sit one level up
                           );
                         })}
                     </div>

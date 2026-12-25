@@ -2,8 +2,10 @@ import { InboxOutlined } from "../ui/icons";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Input, message as toast, Modal, Segmented, Typography, Upload } from "../ui/kit";
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { del, patch, personalActive, post, type Collection, type RequestDoc } from "../api";
+import { pluralize } from "../lib";
+import { openTabs, storeDraft } from "../pages/requests/drafts";
 import { exportCollection } from "../personal/backend";
 
 /** Downloads a collection as a Postman v2.1 file, or as a zip of YAML files for Git. */
@@ -139,8 +141,8 @@ export function ImportModal({ open, onClose, collectionId }: { open: boolean; on
       onClose();
       if (r.requestId) nav(`/requests/${r.requestId}`);
       else {
-        const envs = r.environments ? ` and ${r.environments} environment${r.environments === 1 ? "" : "s"}` : "";
-        message.success(`Imported ${r.name} with ${r.requests} requests${envs}`);
+        const envs = r.environments ? ` and ${pluralize(r.environments, "environment")}` : "";
+        message.success(`Imported ${r.name} with ${pluralize(r.requests ?? 0, "request")}${envs}`);
         if (r.environments) qc.invalidateQueries({ queryKey: ["environments"] });
         nav(`/collections/${r.id}`);
         // What the file had that the collection doesn't, until it is read.
@@ -213,10 +215,52 @@ export function ImportModal({ open, onClose, collectionId }: { open: boolean; on
   );
 }
 
-export function useDeleteCollection() {
-  const { modal } = App.useApp();
+/** What follows a delete: the lists reload, unsaved edits go, and a page that showed something
+ * deleted makes way for the last open tab. Any other page stays. */
+function useAfterDelete() {
   const qc = useQueryClient();
   const nav = useNavigate();
+  const { pathname } = useLocation();
+  return async (gone: string[], collection?: string) => {
+    gone.forEach((id) => storeDraft(id, null));
+    qc.invalidateQueries({ queryKey: ["deleted"] });
+    // Awaited: /requests opens the first request of the list, which must not be one that is gone.
+    await qc.invalidateQueries({ queryKey: ["collections"] });
+    const [, page, id] = pathname.match(/^\/(requests|collections|runner)\/([^/]+)/) ?? [];
+    if (!id || (page === "requests" ? !gone.includes(id) : id !== collection)) return;
+    const left = (qc.getQueryData<Collection[]>(["collections"]) ?? []).flatMap((c) => c.folders).flatMap((f) => f.requests);
+    const next = openTabs().filter((t) => !gone.includes(t) && left.some((r) => r.id === t)).pop();
+    nav(next ? `/requests/${next}` : "/requests");
+  };
+}
+
+/** Asks, then deletes a saved request. */
+export function useDeleteRequest() {
+  const { modal } = App.useApp();
+  const after = useAfterDelete();
+  return (r: { id: string; name: string }) =>
+    modal.confirm({
+      title: `Delete ${r.name}?`,
+      content: personalActive()
+        ? "Its saved examples are deleted too. You can't undo this."
+        : "Its saved examples are deleted too. You can bring it back from Recently deleted; secret values typed into it are not kept.",
+      okText: "Delete",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        try {
+          await del(`/api/requests/${r.id}`);
+        } catch (e) {
+          toast.error((e as Error).message);
+          return;
+        }
+        await after([r.id]);
+      },
+    });
+}
+
+export function useDeleteCollection() {
+  const { modal } = App.useApp();
+  const after = useAfterDelete();
   return (c: Collection) =>
     modal.confirm({
       title: `Delete ${c.name}?`,
@@ -232,9 +276,7 @@ export function useDeleteCollection() {
           toast.error((e as Error).message);
           return;
         }
-        qc.invalidateQueries({ queryKey: ["collections"] });
-        qc.invalidateQueries({ queryKey: ["deleted"] });
-        nav("/requests");
+        await after(c.folders.flatMap((f) => f.requests).map((r) => r.id), c.id);
       },
     });
 }

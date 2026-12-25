@@ -8,7 +8,11 @@ use futures::future::BoxFuture;
 use serde_json::Value;
 use sqlx::PgConnection;
 
-use crate::{core::requests_for, seed, spec::Spec};
+use crate::{
+    core::{Renamed, requests_for},
+    seed,
+    spec::Spec,
+};
 
 /// Adds a saved request for every operation of the document that has none yet.
 pub async fn sync_requests(
@@ -43,6 +47,27 @@ pub async fn sync_requests(
         .bind(&nr.body)
         .bind(&nr.operation_key)
         .bind(nr.sort as i32)
+        .execute(&mut *conn)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Renames the saved requests of endpoints that were renamed. One that someone gave a name of
+/// its own keeps it.
+pub async fn follow_names(
+    conn: &mut PgConnection,
+    api_id: &str,
+    names: &[Renamed],
+) -> Result<(), sqlx::Error> {
+    for n in names {
+        sqlx::query(
+            "UPDATE requests SET name=$4 WHERE api_id=$1::uuid AND operation_key=$2 AND name=$3",
+        )
+        .bind(api_id)
+        .bind(&n.key)
+        .bind(&n.from)
+        .bind(&n.to)
         .execute(&mut *conn)
         .await?;
     }

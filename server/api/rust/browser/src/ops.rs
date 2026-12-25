@@ -27,6 +27,7 @@ pub async fn run(op: &str, input: &[u8]) -> Result<String, Failure> {
         "requestsFor" => requests_for(read(input)?),
         "operations" => operations(read(input)?),
         "operation" => operation(read(input)?),
+        "renamed" => renamed(read(input)?),
         "updateOperation" => update_operation(read(input)?),
         "publish" => publish(read(input)?),
         "changes" => changes(read(input)?),
@@ -188,6 +189,21 @@ fn operation(x: OperationOf) -> Outcome {
             message,
         }
     })
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Renaming {
+    before: Option<Value>,
+    after: Option<Value>,
+    /// The old and the new key of an endpoint that was moved.
+    moved: Option<(String, String)>,
+}
+
+fn renamed(x: Renaming) -> Outcome {
+    let moved = x.moved.as_ref().map(|(a, b)| (a.as_str(), b.as_str()));
+    let list = core::renamed(&required(x.before)?, &required(x.after)?, moved);
+    Ok(serde_json::to_value(list)?)
 }
 
 #[derive(Default, Deserialize)]

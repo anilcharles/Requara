@@ -1669,7 +1669,7 @@ async fn a_deleted_collection_and_request_come_back() {
     assert_eq!(back["id"], json!(coll));
     assert_eq!(
         back["missing"],
-        json!(["collection authorization", "saved examples"])
+        json!(["List (saved examples)", "collection authorization"])
     );
     let again = e.get(OWNER, &format!("/api/requests/{id}")).await.want(200);
     assert_eq!(

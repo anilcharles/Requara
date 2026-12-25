@@ -658,7 +658,14 @@ async fn undeleted(c: &Call) -> anyhow::Result<Option<Restored>> {
         .execute(&mut *tx)
         .await?;
         for r in doc["requests"].as_array().into_iter().flatten() {
-            put_back(&mut tx, ws, r, &files, &masker, &mut out.missing).await?;
+            let mut lost = vec![];
+            put_back(&mut tx, ws, r, &files, &masker, &mut lost).await?;
+            lost.sort();
+            lost.dedup();
+            if !lost.is_empty() {
+                let name = r["doc"]["name"].as_str().unwrap_or("Request");
+                out.missing.push(format!("{name} ({})", lost.join(", ")));
+            }
         }
     } else {
         put_back(&mut tx, ws, &doc, &files, &masker, &mut out.missing).await?;
