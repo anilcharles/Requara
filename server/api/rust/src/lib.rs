@@ -25,3 +25,4 @@ pub mod services;
 pub mod static_files;
 pub mod storage;
 pub mod testdb;
+pub mod versions;

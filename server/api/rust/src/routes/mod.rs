@@ -48,6 +48,7 @@ pub mod spec_merge;
 pub mod sync_requests;
 pub mod variables;
 pub mod version;
+pub mod versions;
 pub mod workspaces;
 
 /// What the handlers share: the database and the settings Go keeps in its
@@ -271,6 +272,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(workspaces::routes())
         .merge(environments::routes())
         .merge(collections::routes())
+        .merge(versions::routes())
         .merge(requests::routes())
         .merge(send::routes())
         .merge(runs::routes())
