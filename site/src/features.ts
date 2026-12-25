@@ -21,8 +21,8 @@ export const GROUPS: { name: string; features: Feature[] }[] = [
   ] },
   { name: 'Teams and apps', features: [
     { slug: 'teams', nav: 'Teams and administration', title: 'Teams, sign-in and administration', summary: 'Shared workspaces, roles, single sign-on, SCIM provisioning and an audit log.', docs: 'admins' },
-    { slug: 'version-history', nav: 'Version history', title: 'Version history', summary: 'See who changed what, restore an earlier version and recover deleted items.', docs: 'version-history' },
-    { slug: 'import-export', nav: 'Import and export', title: 'Import and export', summary: 'Bring collections from Postman, Bruno, Insomnia, OpenAPI and cURL, and export them again.', docs: 'import-export' },
+    { slug: 'version-history', nav: 'Version history', title: 'Version history', summary: 'Review changes and their authors, restore earlier versions and recover deleted items.', docs: 'version-history' },
+    { slug: 'import-export', nav: 'Import and export', title: 'Import and export', summary: 'Import from Postman, Bruno, Insomnia, OpenAPI and cURL, and export your collections.', docs: 'import-export' },
     { slug: 'desktop', nav: 'Desktop app', title: 'Desktop app', summary: 'A native application for macOS, Windows and Linux that also works without a server.', docs: 'desktop' },
   ] },
 ];
