@@ -11,6 +11,7 @@
 //! straight from it. Signing in to the organization's Requara server adds the
 //! team's collections, environments, APIs, monitors and mock servers.
 
+use gpui_kit::component::RopeExt as _;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use std::collections::HashMap;
 
@@ -2137,7 +2138,7 @@ impl RequaraApp {
                     this.tree_open.insert(format!("c{id}"), true);
                     this.tree_open.insert(format!("c{id}/"), true);
                     this.focus_url = Some(doc.id.clone());
-                    this.pending_open.push((doc, name, "Requests".to_string()));
+                    this.pending_open.push((doc, name, String::new()));
                     this.reload_collections(cx);
                 }
                 Err(e) => this.toast_error(format!("Couldn't add the request: {e}"), cx),
@@ -3767,7 +3768,8 @@ impl RequaraApp {
                     continue;
                 }
                 for r in requests {
-                    let (id, api, folder) = (r.id.clone(), c.name.clone(), folder_name.clone());
+                    // The tree's "Requests" level is not a folder, so the tab names none.
+                    let (id, api, folder) = (r.id.clone(), c.name.clone(), f.name.clone());
                     let (api_id, op_key) = (c.id.clone(), r.operation_key.clone());
                     // In Design and Docs the tree picks an endpoint; elsewhere a request.
                     let active = if in_design {
@@ -5173,16 +5175,7 @@ impl RequaraApp {
                 format!("{api}  /  {folder}")
             }
         } else {
-            let folder = if e.folder.is_empty() {
-                "Scratch".to_string()
-            } else {
-                e.folder.clone()
-            };
-            if folder == e.api {
-                e.api.clone()
-            } else {
-                format!("{}  /  {folder}", e.api)
-            }
+            team_crumb(&e.api, &e.folder)
         };
         // The title box takes the title's measured width, so Saved sits 10px after it.
         let title_w = {
@@ -6609,6 +6602,17 @@ impl RequaraApp {
     }
 }
 
+/// Where an organization's request lives, as the web's breadcrumb names it: the API or
+/// collection, then the folder if there is one; "Scratch" when there is neither.
+fn team_crumb(api: &str, folder: &str) -> String {
+    match (api, folder) {
+        ("", "") => "Scratch".to_string(),
+        ("", one) | (one, "") => one.to_string(),
+        (a, f) if a == f => a.to_string(),
+        (a, f) => format!("{a}  /  {f}"),
+    }
+}
+
 impl Render for RequaraApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // Before anything draws: the focus look of the element that has the focus (#1047).
@@ -6624,8 +6628,16 @@ impl Render for RequaraApp {
             if self.focus_url.as_deref() == Some(id.as_str()) {
                 self.focus_url = None;
                 if let Some(e) = self.editor() {
+                    // As a click on the address: the input isn't drawn yet, so it
+                    // must be told to show, or typing doesn't reach it.
+                    e.url_focused.set(true);
                     let url = e.url.clone();
-                    url.update(cx, |s, cx| s.focus(window, cx));
+                    url.update(cx, |s, cx| {
+                        // After a {{base_url}}/, ready for the path.
+                        let end = s.text().offset_to_position(s.text().len());
+                        s.set_cursor_position(end, window, cx);
+                        s.focus(window, cx);
+                    });
                 }
             }
         }
@@ -8903,6 +8915,17 @@ mod tests {
         })
     }
 
+    #[test]
+    fn a_team_request_names_no_folder_it_is_not_in() {
+        assert_eq!(super::team_crumb("Chat", ""), "Chat");
+        assert_eq!(super::team_crumb("Scratch", ""), "Scratch");
+        assert_eq!(super::team_crumb("", ""), "Scratch");
+        assert_eq!(
+            super::team_crumb("Users API", "Users"),
+            "Users API  /  Users"
+        );
+    }
+
     #[gpui::test]
     fn signed_in_new_requests_are_made_in_the_organization(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
@@ -8917,6 +8940,38 @@ mod tests {
         );
         assert!(team);
         assert_eq!(local, 0);
+    }
+
+    #[gpui::test]
+    fn typing_goes_into_the_address_of_a_new_team_request(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        // An address with a variable is drawn coloured until it is being edited.
+        let made = TEAM_REQUEST.replace(
+            &serde_json::from_str::<serde_json::Value>(TEAM_REQUEST).unwrap()["url"].to_string(),
+            r#""{{base_url}}/""#,
+        );
+        let server =
+            TestServer::start(
+                move |seen| match (seen.method.as_str(), seen.target.as_str()) {
+                    ("POST", "/api/requests") => Reply::json(200, &made),
+                    _ => Reply::json(200, "[]"),
+                },
+            );
+        let (app, mut cx) = open(vec![], cx);
+        let client = Client::new(&server.url, Some("tok".into())).unwrap();
+        app.update(&mut cx, |app, cx| {
+            app.client = Some(client);
+            app.new_team_request(None, false, "{{base_url}}/", cx);
+        });
+        frame(&mut cx);
+        frame(&mut cx);
+        cx.simulate_input("ab");
+        frame(&mut cx);
+        cx.simulate_input("cd");
+        app.update(&mut cx, |app, cx| {
+            let url = app.editor().unwrap().url.read(cx).value().to_string();
+            assert_eq!(url, "{{base_url}}/abcd");
+        });
     }
 
     #[gpui::test]

@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use gpui_kit::base::FocusTrapElement as _;
 use gpui_kit::base::SelectableText;
+use gpui_kit::component::Icon;
 use gpui_kit::component::text::{TextView, TextViewStyle};
-use gpui_kit::component::{Icon, RopeExt as _};
 use requara_ask::provider::Kind;
 use requara_ask::tools::{Applied, Change, Row};
 use requara_ask::{Context as Open, Event, Message, Outcome};
