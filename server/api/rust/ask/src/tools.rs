@@ -238,8 +238,8 @@ pub fn definitions() -> Vec<ToolDef> {
     let mut create = vec![
         ("*name", text("request name")),
         (
-            "collectionId",
-            text("collection id; without it the request goes to Scratch"),
+            "collection",
+            text("collection id or name (not an API). Always give the one the person named"),
         ),
     ];
     create.extend(request_fields());
@@ -497,12 +497,13 @@ async fn collection(ws: &dyn Workspace, id: &str) -> Result<Value, Refused> {
 }
 
 fn one_of(all: &[Value], id: &str) -> Result<Value, Refused> {
+    let named = |n: &str| all.iter().find(|c| str_of(c, "name").to_lowercase() == n);
+    let low = id.to_lowercase();
     all.iter()
         .find(|c| str_of(c, "id") == id)
-        .or_else(|| {
-            all.iter()
-                .find(|c| str_of(c, "name").to_lowercase() == id.to_lowercase())
-        })
+        .or_else(|| named(&low))
+        // "the Billing collection" is at times passed on as "Billing collection".
+        .or_else(|| named(low.strip_suffix(" collection")?))
         .cloned()
         .ok_or_else(|| Refused {
             status: 404,
@@ -984,18 +985,20 @@ async fn plan_raw(
             if arg(a, "method").is_empty() {
                 doc.insert("method".into(), json!("GET"));
             }
-            let id = arg(a, "collectionId");
+            // `collectionId` is what the MCP server calls it.
+            let id = Some(arg(a, "collection"))
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| arg(a, "collectionId"));
+            doc.remove("collectionId");
             let mut stamped = Value::Null;
             if !id.is_empty() {
                 let col = collection(ws, id).await?;
                 if str_of(&col, "kind") == "api" {
                     return Err(bad(
-                        "A request can't be added to an API here. Choose a collection",
+                        "This chat can't add a request to an API; the person can, with Add request in the API's menu. Tell them that, and don't put it somewhere else unless they ask",
                     ));
                 }
-                if str_of(&col, "kind") == "scratch" || str_of(&col, "id") == "scratch" {
-                    doc.remove("collectionId");
-                } else {
+                if str_of(&col, "kind") != "scratch" && str_of(&col, "id") != "scratch" {
                     doc.insert("collectionId".into(), col["id"].clone());
                 }
                 stamped = col["id"].clone();
@@ -1422,11 +1425,15 @@ fn fields(a: &Args, new: bool) -> Result<Args, Refused> {
                 .is_some_and(|l| l.iter().all(|x| x["key"].is_string())),
             "auth" => v["type"].is_string(),
             "settings" => v.is_object(),
-            "collectionId" if new => v.is_string() || v.is_null(),
+            "collectionId" | "collection" if new => v.is_string() || v.is_null(),
             _ => return Err(bad(format!("{k} can't be set here"))),
         };
         if !ok {
             return Err(bad(format!("{k} is not of the right kind")));
+        }
+        // Where a new request goes is looked up, not stored as it was given.
+        if k == "collection" {
+            continue;
         }
         let mut v = v.clone();
         if k == "method" {
