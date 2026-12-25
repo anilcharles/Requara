@@ -31,7 +31,7 @@
 - **Mock** an API before it exists.
 - **Design and publish** APIs with style checks and a list of changes, and update them when their OpenAPI file changes.
 - **Ask Requara**, a chat that explains why a request fails and changes things only when you click Apply.
-- **Use it from the terminal, CI or an AI assistant** with `requara-cli`, its [GitHub Action](https://anilcharles.github.io/Requara/docs/cli/) and its MCP server.
+- **Use it from the terminal, CI or an AI assistant** with `requara-cli`, its [GitHub Action](https://anilcharles.github.io/Requara/docs/cli/#github-actions) and its MCP server.
 - **Sign in your way:** Google, GitHub, Microsoft, company SSO or email links, with SCIM and an audit log.
 
 ## Get started

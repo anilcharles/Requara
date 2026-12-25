@@ -370,13 +370,22 @@ fn postman_and_requara_files_still_import() {
     assert!(
         parse("not a collection")
             .unwrap_err()
-            .starts_with("not a Postman collection")
+            .starts_with("this isn't a Postman, Bruno or Insomnia collection")
     );
     assert!(
         parse("{}")
             .unwrap_err()
-            .starts_with("not a Postman collection")
+            .starts_with("this isn't a Postman, Bruno or Insomnia collection")
     );
+}
+
+#[test]
+fn a_file_that_can_not_be_read_says_why() {
+    let error = parse("{\"info\": oops").unwrap_err();
+    assert!(error.contains("Bruno or Insomnia"), "{error}");
+    assert!(error.contains("isn't valid JSON"), "{error}");
+    let half = parse(r#"{"item": 1}"#).unwrap_err();
+    assert!(half.starts_with("not a Postman collection"), "{half}");
 }
 
 #[test]

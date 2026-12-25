@@ -1,5 +1,6 @@
 //! Import and export without a server: a cURL command, a Postman Collection
-//! (v2.0 or v2.1) and the Postman v2.1 export. A port of the server's
+//! (v2.0 or v2.1), Bruno and Insomnia collections, Requara files (.zip) and the Postman v2.1 export.
+//! Bruno and Insomnia are read by the engine; the rest is here. A port of the server's
 //! `internal/core/curl.go` and `postman.go`, so a signed-out import gives the
 //! same requests as a signed-in one. Requests are built in the server's JSON
 //! shape and read into [`RequestDoc`], so fields the desktop doesn't edit
@@ -546,6 +547,13 @@ pub fn parse_postman(data: &str) -> Result<Imported> {
         notes: vec![],
     };
     let top_auth = pc.get("auth").filter(|a| a.is_object());
+    // An export without auth can still name its type.
+    let own_auth = top_auth.is_some_and(|a| !matches!(s(a, "type"), "" | "noauth"));
+    let (pre, post) = scripts(pc.get("event"));
+    out.left_out = own_auth
+        || !arr(pc.get("variable")).is_empty()
+        || !pre.trim().is_empty()
+        || !post.trim().is_empty();
     walk(items, "", 0, top_auth, top_auth, &mut out)?;
     Ok(out)
 }
@@ -1153,6 +1161,23 @@ mod tests {
         let c = parse_postman(flat).unwrap();
         assert!(c.flattened.is_empty());
         assert_eq!(c.flattened_requests, 0);
+    }
+
+    #[test]
+    fn what_a_postman_collection_has_of_its_own_is_said_to_be_left_out() {
+        let file = |own: &str| {
+            format!(
+                r#"{{"info":{{"name":"n","schema":"v2.1.0"}},{own}"item":[{{"name":"r","request":"https://x.test"}}]}}"#
+            )
+        };
+        let left_out = |own: &str| parse_postman(&file(own)).unwrap().left_out;
+        assert!(!left_out(""));
+        assert!(!left_out(r#""auth":{"type":"noauth"},"variable":[],"#));
+        assert!(left_out(r#""variable":[{"key":"host","value":"x"}],"#));
+        assert!(left_out(r#""auth":{"type":"bearer","bearer":[]},"#));
+        assert!(left_out(
+            r#""event":[{"listen":"test","script":{"exec":["pm.test('a')"]}}],"#
+        ));
     }
 
     #[test]

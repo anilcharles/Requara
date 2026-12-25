@@ -10,8 +10,8 @@ use requara_engine::core::{
 };
 use requara_engine::runner::{auth, pipeline, spec as request};
 use requara_engine::spec::{self, Spec, marshal};
+use serde::Deserialize;
 use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::net::{Agent, LocalMock, Net};
@@ -239,17 +239,11 @@ struct Publish {
 #[serde(rename_all = "camelCase", default)]
 struct ChangesIn {
     /// None when nothing is published yet.
-    changes: Option<Vec<Change>>,
+    changes: Option<Vec<spec::Change>>,
+    published: Option<Value>,
+    draft: Option<Value>,
     published_version: String,
     draft_version: String,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Change {
-    kind: String,
-    text: String,
-    operation: String,
-    breaking: bool,
 }
 
 fn changes(x: ChangesIn) -> Outcome {
@@ -265,9 +259,13 @@ fn changes(x: ChangesIn) -> Outcome {
             breaking: c.breaking,
         })
         .collect();
+    // What the comparison passes over, such as a summary, is listed too, as on the server.
+    let published = stored(&required(x.published)?);
+    let draft = stored(&required(x.draft)?);
+    let places = spec_merge::unpublished(&published, &draft);
     Ok(json!({
         "suggestedVersion": core::bump(&x.published_version, &flags),
-        "from": x.published_version, "changes": changes,
+        "from": x.published_version, "changes": spec_merge::listed(changes, places),
         "breaking": flags.iter().any(|c| c.breaking),
     }))
 }

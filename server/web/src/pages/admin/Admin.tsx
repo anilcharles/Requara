@@ -247,13 +247,14 @@ function Provisioning() {
           rowKey="id"
           loading={dir.isLoading}
           dataSource={dir.data ?? []}
+          fixed
           locale={{ emptyText: <Empty description="Nobody provisioned yet" /> }}
           columns={[
-            { title: "User name", dataIndex: "userName" },
-            { title: "Name", dataIndex: "name" },
-            { title: "Email", dataIndex: "email" },
-            { title: "Status", dataIndex: "active", render: (a: boolean) => (a ? <Tag color="success">Active</Tag> : <Tag color="error">Deactivated</Tag>) },
-            { title: "Updated", dataIndex: "updatedAt", render: (v: string) => timeAgo(v) },
+            { title: "User name", dataIndex: "userName", ellipsis: true, minWidth: 120 },
+            { title: "Name", dataIndex: "name", ellipsis: true, minWidth: 120, hideNarrow: true },
+            { title: "Email", dataIndex: "email", ellipsis: true, hideBelow900: true },
+            { title: "Status", dataIndex: "active", width: 116, render: (a: boolean) => (a ? <Tag color="success">Active</Tag> : <Tag color="error">Deactivated</Tag>) },
+            { title: "Updated", dataIndex: "updatedAt", width: 140, hideNarrow: true, render: (v: string) => timeAgo(v) },
           ]}
         />
       )}
@@ -311,14 +312,14 @@ function Tokens() {
           fixed
           expandable={{ expandedRowRender: (t: AdminToken) => (
             <span>
-              Created {timeAgo(t.createdAt)}{t.createdBy ? ` by ${t.createdBy}` : ""}
+              <span style={mono}>{`${t.prefix}…${t.last4}`}</span> · Created {timeAgo(t.createdAt)}{t.createdBy ? ` by ${t.createdBy}` : ""}
               {t.lastUsedAt ? ` · Last used ${timeAgo(t.lastUsedAt)}` : ""}
               {t.expiresAt ? ` · Expires ${dayjs(t.expiresAt).format("MMM D, YYYY")}` : ""}
             </span>
           ) }}
           columns={[
             { title: "Name", dataIndex: "name", ellipsis: true, minWidth: 100 },
-            { title: "Token", render: (_, t) => <span style={mono}>{`${t.prefix}…${t.last4}`}</span> },
+            { title: "Token", hideBelow900: true, render: (_, t) => <span style={mono}>{`${t.prefix}…${t.last4}`}</span> },
             { title: "Created", ellipsis: true, minWidth: 100, hideNarrow: true, tooltip: (t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}`, render: (_, t) => `${timeAgo(t.createdAt)}${t.createdBy ? ` by ${t.createdBy}` : ""}` },
             { title: "Last used", dataIndex: "lastUsedAt", hideBelow900: true, render: (v: string | null) => timeAgo(v) },
             {
@@ -346,7 +347,7 @@ function Tokens() {
             {
               title: "",
               align: "right",
-              width: 84,
+              width: 96,
               pin: "right",
               render: (_, t) =>
                 !t.revokedAt && (

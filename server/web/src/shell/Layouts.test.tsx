@@ -161,6 +161,18 @@ describe("collections tree", () => {
     expect(screen.getByTestId("where").textContent).toBe("/requests/r1");
   });
 
+  it("offers a viewer nothing to create or import", async () => {
+    await setup("/requests/r1", { "GET /api/me": ownerMe({ memberRole: "viewer", canEdit: false }) });
+    await item(/List charges/);
+    expect(screen.getByRole("button", { name: "Filter collections" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "New" })).toBeNull();
+  });
+
+  it("doesn't send a viewer without collections to a button they don't have", async () => {
+    await setup("/apis", { "GET /api/me": ownerMe({ memberRole: "viewer", canEdit: false }), "GET /api/collections": json([]) });
+    expect(await screen.findByText("No collections yet.")).toBeTruthy();
+  });
+
   it("offers a viewer no way to delete a request", async () => {
     await setup("/requests/r1", { "GET /api/me": ownerMe({ memberRole: "viewer", canEdit: false }) });
     await item(/List charges/);

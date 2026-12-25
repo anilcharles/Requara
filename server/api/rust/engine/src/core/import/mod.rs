@@ -61,6 +61,9 @@ pub struct Imported {
     pub left_out: Vec<String>,
 }
 
+/// Said of a file that is none of the formats [`parse`] reads.
+const UNKNOWN: &str = "this isn't a Postman, Bruno or Insomnia collection";
+
 /// Reads a collection file of any supported format.
 pub fn parse(data: &str) -> Result<Imported, String> {
     let data = data.strip_prefix('\u{feff}').unwrap_or(data);
@@ -70,16 +73,17 @@ pub fn parse(data: &str) -> Result<Imported, String> {
             ..Imported::default()
         })
     };
+    let unknown = || Err(UNKNOWN.to_string());
     let value = if data.trim_start().starts_with(['{', '[']) {
         check_json(data)?;
         match serde_json::from_str::<Value>(data) {
             Ok(v) => v,
-            Err(_) => return postman(), // which words the mistake
+            Err(e) => return Err(format!("{UNKNOWN}. The file isn't valid JSON: {e}")),
         }
     } else {
         match yaml(data)? {
             Some(v) if is_opencollection(&v) || insomnia::is_v5(&v) => v,
-            _ => return postman(),
+            _ => return unknown(),
         }
     };
     if value.get("info").is_some() && value.get("item").is_some() {
@@ -93,8 +97,10 @@ pub fn parse(data: &str) -> Result<Imported, String> {
         bruno::parse_opencollection(&value)
     } else if bruno::is_export(&value) {
         bruno::parse_export(&value)
+    } else if value.get("info").is_some() || value.get("item").is_some() {
+        postman() // which words what is missing
     } else {
-        postman()
+        unknown()
     }
 }
 

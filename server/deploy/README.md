@@ -551,8 +551,8 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
 ## Collections, runner, monitors and the CLI
 
 - **Collections** work like Postman's: variables, auth and pre-request/test scripts on the
-  collection apply to every request in it. Import Postman collections (v2.0/v2.1) and cURL
-  commands, export as Postman v2.1. Scripts written for Postman (`pm.test`, `pm.expect`,
+  collection apply to every request in it. Import Postman (v2.0/v2.1), Bruno
+  and Insomnia collections and cURL commands, export as Postman v2.1 or as files (YAML, for Git). Scripts written for Postman (`pm.test`, `pm.expect`,
   `pm.response`, `pm.environment`, …) run unchanged.
 - **Collection Runner** sends a collection in order, any number of iterations, with CSV or JSON
   data files whose columns become variables.
@@ -566,17 +566,6 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
   ```sh
   REQUARA_URL=https://requara.acme.com REQUARA_API_KEY=rk_live_… \
     requara-cli run "Orders API" --env Staging --data users.csv --reporter junit --out results.xml
-  ```
-
-  In GitHub Actions, the repository's action downloads it, checks it and runs the collection
-  (inputs: [`action.yml`](../../action.yml); the runner must be able to reach your server):
-
-  ```yaml
-  - uses: anilcharles/Requara@main   # or a server-vX.Y.Z tag
-    with:
-      server-url: https://requara.acme.com
-      api-key: ${{ secrets.REQUARA_API_KEY }}
-      collection: Orders API
   ```
 
   It exits with 1 when a test fails. Download it from your own server, which sends you to the
@@ -598,6 +587,17 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
 
   Server releases after 0.1.5 carry them.
   GitHub's `releases/latest` link doesn't work for these: it points at the newest desktop release.
+
+  In GitHub Actions, the repository's action downloads `requara-cli`, checks it and runs the collection
+  (inputs: [`action.yml`](https://github.com/anilcharles/Requara/blob/main/action.yml); the runner must be able to reach your server):
+
+  ```yaml
+  - uses: anilcharles/Requara@main   # or a server-vX.Y.Z tag, from 1.2.0 on
+    with:
+      server-url: https://requara.acme.com
+      api-key: ${{ secrets.REQUARA_API_KEY }}
+      collection: Orders API
+  ```
 - **requara-agent** lets My workspace (in the browser) send requests without CORS limits, cookie
   restrictions or localhost blocks, like the Postman Agent. Run it on your computer, paste the
   token it prints in Preferences → Local agent. It listens on 127.0.0.1 only, and only paired
@@ -621,8 +621,8 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
   was: if it is marked "Everyone joins", new people join it (as viewers now). Turn that off, or
   delete the workspace, in the admin console. People can create their own workspaces unless an
   admin turns that off.
-- `REQUARA_ALLOW_PRIVATE_NETWORK=true` lets the request runner call private and internal
-  addresses. Besides 10.x, 172.16.x, 192.168.x and localhost, these include the shared range
+- `REQUARA_ALLOW_PRIVATE_NETWORK=true` lets the request runner, importing an API from a URL, and
+  Update from file in Design call private and internal addresses. Besides 10.x, 172.16.x, 192.168.x and localhost, these include the shared range
   100.64.0.0/10, which some clouds and private networks use for internal services. Only turn it on
   when your APIs are internal: it lets every user reach anything this server can. Only the addresses
   where a cloud machine or pod gets its own identity (such as 169.254.169.254) stay refused.

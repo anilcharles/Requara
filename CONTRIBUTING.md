@@ -14,6 +14,9 @@ server/
   deploy/     What customers run: docker-compose.yml, .env.example, OpenBao setup (bring your own OIDC provider)
   version.txt Server version (managed by release-please)
 desktop/      GPUI desktop app (Rust)
+site/         The website and its docs
+action.yml    The GitHub Action that runs a collection; its script and tests are in packaging/action
+packaging/    What the action and the desktop packages need
 branding/     Logo SVGs and icongen, which renders every app icon from them
 docs/         README screenshots (web-dark, web-light, desktop-dark, desktop-light)
 dev/          Local development only: docker-compose for Postgres, Keycloak (local test IdP), S3, Mailpit, scripts

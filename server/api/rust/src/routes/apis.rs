@@ -520,7 +520,7 @@ async fn import_data(c: &mut Call) -> Result<(Vec<u8>, String), Response> {
     Ok((data, keep))
 }
 
-/// Downloads an OpenAPI file from a public address, up to the size an upload may have.
+/// Downloads an OpenAPI file from an address, up to the size an upload may have.
 pub(super) async fn fetch_spec(c: &Call, url: &str) -> Result<Vec<u8>, Response> {
     let fetched = c.s.services.runner.fetch(url, MAX_IMPORT_FILE as u64);
     fetched.await.map_err(|e| {
@@ -710,6 +710,9 @@ async fn changes_for(pool: &PgPool, a: &ApiRow, draft: &Spec) -> anyhow::Result<
     let list = sidecar::diff(Some(live.root()), draft.root())
         .await
         .map_err(anyhow::Error::msg)?;
+    // What the comparison passes over, such as a summary, is published too. It is listed, and
+    // leaves the suggested version a patch.
+    let places = core::spec_merge::unpublished(live.root(), draft.root());
     let flags: Vec<ChangeFlag> = list
         .iter()
         .map(|c| ChangeFlag {
@@ -718,7 +721,11 @@ async fn changes_for(pool: &PgPool, a: &ApiRow, draft: &Spec) -> anyhow::Result<
         })
         .collect();
     let next = core::bump(&from, &flags);
-    Ok(Changes { list, from, next })
+    Ok(Changes {
+        list: core::spec_merge::listed(list, places),
+        from,
+        next,
+    })
 }
 
 async fn api_changes(c: Call) -> Response {

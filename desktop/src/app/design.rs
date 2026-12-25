@@ -23,6 +23,8 @@ struct FieldRow {
     required: bool,
     depth: usize,
     is_new: bool,
+    /// Added here and never named: not part of the endpoint yet.
+    blank: bool,
     /// What the app doesn't edit (format, example).
     extra: serde_json::Map<String, serde_json::Value>,
 }
@@ -70,7 +72,8 @@ pub(super) struct Design {
     publishing: bool,
     publish_version: Entity<InputState>,
     publish_notify: bool,
-    just_published: Option<String>,
+    /// The version that just went live, and whether its changelog was emailed.
+    just_published: Option<(String, bool)>,
     notice: Option<String>,
 
     // Update from the OpenAPI file
@@ -78,6 +81,8 @@ pub(super) struct Design {
     source_url: Entity<InputState>,
     /// What the last check found; Idle until one is asked for.
     source: Load<SourceCheck>,
+    /// The latest check. An answer to an earlier one, or one about another address, is dropped.
+    source_check: u64,
     applying: bool,
     just_updated: bool,
     /// An API to load again at the next frame, after an update changed its draft.
@@ -122,6 +127,14 @@ impl Design {
         window: &mut Window,
         cx: &mut Context<RequaraApp>,
     ) -> Self {
+        let source_url = text_input("https://example.com/openapi.yaml", "", subs, window, cx);
+        // What was found is about the address that was checked.
+        subs.push(cx.subscribe(&source_url, |this, _, event: &InputEvent, _| {
+            if matches!(event, InputEvent::Change) && !this.design.applying {
+                this.design.source = Load::Idle;
+                this.design.source_check += 1;
+            }
+        }));
         Design {
             api_id: None,
             op_key: None,
@@ -143,8 +156,9 @@ impl Design {
             just_published: None,
             notice: None,
             source_open: false,
-            source_url: text_input("https://example.com/openapi.yaml", "", subs, window, cx),
+            source_url,
             source: Load::Idle,
+            source_check: 0,
             applying: false,
             just_updated: false,
             reload: None,
@@ -248,6 +262,7 @@ fn field_row(
         required: f.required,
         depth: f.depth,
         is_new: f.is_new,
+        blank: f.name.is_empty(),
         extra: f.extra.clone(),
     }
 }
@@ -262,6 +277,7 @@ fn form_input(key: &str, form: &Form, cx: &App) -> OperationInput {
         fields: form
             .fields
             .iter()
+            .filter(|r| !(r.blank && r.name.read(cx).value().trim().is_empty()))
             .map(|r| Field {
                 name: r.name.read(cx).value().to_string(),
                 kind: r.kind.clone(),
@@ -282,6 +298,39 @@ fn form_input(key: &str, form: &Form, cx: &App) -> OperationInput {
             })
             .collect(),
     }
+}
+
+/// One difference between two documents: its sign, what changed and where.
+fn change_line(c: &crate::api::Change, muted: Hsla, danger: Hsla) -> Div {
+    let (sign, color): (&str, Hsla) = match c.kind.as_str() {
+        "added" => ("+", rgb(tok().ok).into()),
+        "removed" => ("−", danger),
+        _ => ("~", rgb(tok().warn).into()),
+    };
+    h_flex()
+        .items_start()
+        .flex_none()
+        .gap_2()
+        .text_sm()
+        .child(
+            div()
+                .font_family(MONO)
+                .font_weight(FontWeight::BOLD)
+                .text_color(if c.breaking { danger } else { color })
+                .child(sign),
+        )
+        .child(v_flex().flex_1().min_w_0().child(c.text.clone()).when(
+            !c.operation.is_empty(),
+            |el| {
+                el.child(
+                    div()
+                        .font_family(MONO)
+                        .text_xs()
+                        .text_color(muted)
+                        .child(c.operation.clone()),
+                )
+            },
+        ))
 }
 
 fn op_input(op: &OperationDetail) -> OperationInput {
@@ -507,7 +556,15 @@ impl RequaraApp {
             return;
         }
         let input = form_input(&key, form, cx);
-        if input.path.is_empty() || d.saved.as_ref() == Some(&input) {
+        if d.saved.as_ref() == Some(&input) {
+            // Typed back to what is saved: nothing is wrong any more.
+            if matches!(d.save, SaveState::Failed(_)) {
+                self.design.save = SaveState::Idle;
+                cx.notify();
+            }
+            return;
+        }
+        if input.path.is_empty() {
             return;
         }
         self.design.save = SaveState::Saving;
@@ -568,12 +625,12 @@ impl RequaraApp {
         self.fetch(
             cx,
             move |c| c.publish(&id, &version, notify),
-            |this, r| {
+            move |this, r| {
                 this.design.publishing = false;
                 match r {
                     Ok(v) => {
                         this.design.publish_open = false;
-                        this.design.just_published = Some(v);
+                        this.design.just_published = Some((v, notify));
                         this.design.notice = None;
                     }
                     Err(e) => this.design.notice = Some(format!("Couldn't publish: {e}")),
@@ -644,6 +701,19 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Why the update can't go on yet: the draft on the server isn't what is on the screen.
+    fn unsaved_edit(&self, cx: &App) -> Option<&'static str> {
+        let d = &self.design;
+        if matches!(d.save, SaveState::Saving) {
+            return Some("Your last edit is still being saved. Try again in a moment.");
+        }
+        let (Some(key), Some(form)) = (&d.op_key, &d.form) else {
+            return None;
+        };
+        (d.saved.as_ref() != Some(&form_input(key, form, cx)))
+            .then_some("Your last edit wasn't saved. Fix it first.")
+    }
+
     fn check_source(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.design.api_id.clone() else {
             return;
@@ -652,7 +722,14 @@ impl RequaraApp {
         if url.is_empty() || matches!(self.design.source, Load::Loading) {
             return;
         }
+        if let Some(why) = self.unsaved_edit(cx) {
+            self.design.source = Load::Failed(why.into());
+            cx.notify();
+            return;
+        }
         self.design.source = Load::Loading;
+        self.design.source_check += 1;
+        let check = self.design.source_check;
         let (api, sent) = (id.clone(), url.clone());
         self.fetch(
             cx,
@@ -668,7 +745,9 @@ impl RequaraApp {
                 {
                     a.source_url = sent;
                 }
-                this.design.source = r.map_or_else(Load::Failed, Load::Ready);
+                if this.design.source_check == check {
+                    this.design.source = r.map_or_else(Load::Failed, Load::Ready);
+                }
             },
         );
         cx.notify();
@@ -682,7 +761,13 @@ impl RequaraApp {
         if self.design.applying {
             return;
         }
-        let (token, key) = (found.token.clone(), self.design.op_key.clone());
+        let found = found.token.clone();
+        if let Some(why) = self.unsaved_edit(cx) {
+            self.design.source = Load::Failed(why.into());
+            cx.notify();
+            return;
+        }
+        let (token, key) = (found, self.design.op_key.clone());
         self.design.applying = true;
         let api = id.clone();
         self.fetch(
@@ -788,6 +873,7 @@ impl RequaraApp {
             .child(div().text_sm().text_color(muted).child(match &d.save {
                 SaveState::Saving => "Saving…",
                 SaveState::Saved => "Draft saved",
+                SaveState::Failed(_) => "Not saved",
                 _ => "",
             }))
             .child(state_tag)
@@ -875,7 +961,10 @@ impl RequaraApp {
                         }))),
                 )
             })
-            .children(d.just_published.clone().map(|v| banner(format!("{api_name} {v} is live. Docs are updated and subscribers were emailed."), rgb(tok().ok).into())))
+            .children(d.just_published.clone().map(|(v, emailed)| {
+                let emailed = if emailed { " and subscribers were emailed" } else { "" };
+                banner(format!("{api_name} {v} is live. Docs are updated{emailed}."), rgb(tok().ok).into())
+            }))
             .when(d.just_updated, |b| {
                 b.child(banner("The draft is updated from the file".into(), rgb(tok().ok).into()))
             })
@@ -959,26 +1048,28 @@ impl RequaraApp {
                         })),
                 ))
             });
-        let endpoint =
-            card()
-                .p_6()
-                .gap_2()
-                .child(
-                    h_flex().pb_2().child(method_picker).child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .font_family(MONO)
-                            .child(field(Input::new(&form.path)).disabled(!can_edit)),
-                    ),
-                )
-                .child(div().text_sm().child("Summary"))
-                .child(field(Input::new(&form.summary)).disabled(!can_edit))
-                .child(div().pt_2().text_sm().child("Description"))
-                .child(field(Textarea::new(&form.description)).h(px(84.)))
-                .child(div().text_sm().text_color(muted).child(
-                    "Markdown supported. Shown at the top of this endpoint's reference page.",
-                ));
+        let endpoint = card()
+            .p_6()
+            .gap_2()
+            .child(
+                h_flex().pb_2().child(method_picker).child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .font_family(MONO)
+                        .child(field(Input::new(&form.path)).disabled(!can_edit)),
+                ),
+            )
+            .child(div().text_sm().child("Summary"))
+            .child(field(Input::new(&form.summary)).disabled(!can_edit))
+            .child(div().pt_2().text_sm().child("Description"))
+            .child(field(Textarea::new(&form.description)).h(px(84.)))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(muted)
+                    .child("Shown at the top of this endpoint's reference page."),
+            );
 
         // Request body fields
         let head = h_flex()
@@ -1235,21 +1326,27 @@ impl RequaraApp {
                 v_flex().child(head).children(rows).into_any_element()
             });
 
-        let responses =
-            card()
-                .child(card_title("Responses".into()))
-                .child(
-                    v_flex()
-                        .px_5()
+        let responses = card().child(card_title("Responses".into())).child(
+            v_flex()
+                .px_5()
+                .py_2()
+                .when(op.responses.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .py_2()
+                            .text_sm()
+                            .text_color(muted)
+                            .child("No responses documented"),
+                    )
+                })
+                .children(op.responses.iter().map(|r| {
+                    h_flex()
                         .py_2()
-                        .children(op.responses.iter().map(|r| {
-                            h_flex()
-                                .py_2()
-                                .gap_3()
-                                .child(status_code_tag(&r.status))
-                                .child(div().text_sm().child(r.description.clone()))
-                        })),
-                );
+                        .gap_3()
+                        .child(status_code_tag(&r.status))
+                        .child(div().text_sm().child(r.description.clone()))
+                })),
+        );
 
         // Style guide
         let lint_card = {
@@ -1301,7 +1398,10 @@ impl RequaraApp {
                                 l.passed.len(),
                                 l.rules,
                                 if more > 0 {
-                                    format!(" · {more} more findings")
+                                    format!(
+                                        " · {more} more finding{}",
+                                        if more == 1 { "" } else { "s" }
+                                    )
                                 } else {
                                     String::new()
                                 }
@@ -1318,7 +1418,9 @@ impl RequaraApp {
                         let color = if is_error { tok().err } else { tok().warn };
                         tag(text, rgb(color).into())
                     }
-                    None => tag("Passing".into(), rgb(tok().ok).into()),
+                    None if d.lint.ready().is_some() => tag("Passing".into(), rgb(tok().ok).into()),
+                    // Still checking, or it couldn't.
+                    None => div(),
                 }))
                 .child(
                     v_flex()
@@ -1398,7 +1500,7 @@ impl RequaraApp {
                             )
                         } else {
                             (
-                                "Non-breaking. Safe to ship as a minor version.".into(),
+                                format!("Non-breaking. Safe to ship as {}.", c.suggested_version),
                                 rgb(tok().ok).into(),
                             )
                         };
@@ -1480,10 +1582,11 @@ impl RequaraApp {
         let intro = match report {
             Some(r) if !r.from.is_empty() => format!(
                 "{n} {} will go live for everyone using this API.",
-                if r.breaking {
-                    "changes, including breaking ones,"
-                } else {
-                    "non-breaking changes"
+                match (r.breaking, n) {
+                    (true, 1) => "breaking change",
+                    (true, _) => "changes, including breaking ones,",
+                    (false, 1) => "non-breaking change",
+                    (false, _) => "non-breaking changes",
                 }
             ),
             _ => "This is the first published version. Docs and mock servers will use it."
@@ -1508,25 +1611,22 @@ impl RequaraApp {
             )
             .child(div().text_sm().text_color(muted).child(intro))
             .when(n > 0, |el| {
-                el.child(v_flex().p_3().rounded_md().bg(t.muted).children(
-                    report.into_iter().flat_map(|r| r.changes.iter()).map(|c| {
-                        h_flex()
-                            .gap_2()
-                            .text_sm()
-                            .child(
-                                div()
-                                    .font_family(MONO)
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(if c.breaking {
-                                        danger
-                                    } else {
-                                        rgb(tok().ok).into()
-                                    })
-                                    .child(if c.kind == "added" { "+" } else { "~" }),
-                            )
-                            .child(div().flex_1().min_w_0().child(c.text.clone()))
-                    }),
-                ))
+                el.child(
+                    v_flex()
+                        .id("publish-changes")
+                        .max_h(px(240.))
+                        .overflow_y_scroll()
+                        .p_3()
+                        .gap_1()
+                        .rounded_md()
+                        .bg(t.muted)
+                        .children(
+                            report
+                                .into_iter()
+                                .flat_map(|r| r.changes.iter())
+                                .map(|c| change_line(c, muted, danger)),
+                        ),
+                )
             })
             .child(
                 v_flex()
@@ -1661,7 +1761,7 @@ impl RequaraApp {
                         div()
                             .text_sm()
                             .text_color(muted)
-                            .child("A public address, such as a raw file URL from your Git host."),
+                            .child("An address the server can reach, such as a raw file URL from your Git host."),
                     ),
             )
             .children(match &d.source {
@@ -1703,40 +1803,7 @@ impl RequaraApp {
                             .gap_1()
                             .rounded_md()
                             .bg(t.muted)
-                            .children(f.changes.iter().map(|c| {
-                                let (sign, color): (&str, Hsla) = match c.kind.as_str() {
-                                    "added" => ("+", rgb(tok().ok).into()),
-                                    "removed" => ("−", danger),
-                                    _ => ("~", warn),
-                                };
-                                h_flex()
-                                    .items_start()
-                                    .flex_none()
-                                    .gap_2()
-                                    .text_sm()
-                                    .child(
-                                        div()
-                                            .font_family(MONO)
-                                            .font_weight(FontWeight::BOLD)
-                                            .text_color(if c.breaking { danger } else { color })
-                                            .child(sign),
-                                    )
-                                    .child(
-                                        v_flex()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .child(c.text.clone())
-                                            .when(!c.operation.is_empty(), |el| {
-                                                el.child(
-                                                    div()
-                                                        .font_family(MONO)
-                                                        .text_xs()
-                                                        .text_color(muted)
-                                                        .child(c.operation.clone()),
-                                                )
-                                            }),
-                                    )
-                            })),
+                            .children(f.changes.iter().map(|c| change_line(c, muted, danger))),
                     )
                     .child(
                         div()

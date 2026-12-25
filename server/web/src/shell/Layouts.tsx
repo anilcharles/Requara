@@ -221,15 +221,20 @@ export function CollectionsSider({ onPick, isSelected, openCollection }: SiderPr
   const [renaming, setRenaming] = useState<Collection | null>(null);
   const collectionItems = (c: Collection): MenuItem[] => [
     ...(c.kind === "api" ? ([{ key: "design", label: "Open in Design" }, { key: "docs", label: "Open docs" }, { type: "separator", key: "s0" }] as MenuItem[]) : []),
-    { key: "add", label: "Add request" },
-    { key: "ws", label: "Add WebSocket request" },
-    ...(c.kind === "collection" ? [{ key: "curl", label: "Import cURL here" }] : []),
-    { type: "separator", key: "s1" },
+    // A viewer can't change what is here, so they don't get the actions that do.
+    ...(canEdit
+      ? ([
+          { key: "add", label: "Add request" },
+          { key: "ws", label: "Add WebSocket request" },
+          ...(c.kind === "collection" ? [{ key: "curl", label: "Import cURL here" }] : []),
+          { type: "separator", key: "s1" },
+        ] as MenuItem[])
+      : []),
     { key: "run", label: "Run collection" },
     ...(c.kind !== "scratch" ? [{ key: "settings", label: "Variables, auth and scripts" }] : []),
     { key: "export", label: "Export (Postman v2.1)" },
     { key: "export-files", label: "Export as files (YAML, for Git)" },
-    ...(c.kind === "collection" ? ([{ type: "separator", key: "s2" }, { key: "rename", label: "Rename" }, { key: "delete", label: "Delete", danger: true }] as MenuItem[]) : []),
+    ...(canEdit && c.kind === "collection" ? ([{ type: "separator", key: "s2" }, { key: "rename", label: "Rename" }, { key: "delete", label: "Delete", danger: true }] as MenuItem[]) : []),
   ];
   const onCollection = (c: Collection, key: string) => {
     const target = c.kind === "collection" ? { collectionId: c.id } : c.kind === "api" ? { apiId: c.id } : {};
@@ -363,25 +368,27 @@ export function CollectionsSider({ onPick, isSelected, openCollection }: SiderPr
         <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
           {!personalActive() && <IconButton size="sm" label="Recently deleted" icon={<Trash2 />} onClick={() => setDeleted(true)} />}
           <IconButton size="sm" label="Filter collections" icon={<Filter />} aria-pressed={filterOpen} onClick={() => setFilterOpen((v) => !v)} />
-          <Menu
-          align="end"
-          trigger={<Button variant="ghost" size="sm" icon={<Plus />} aria-label="New" />}
-          items={[
-            { key: "request", label: "New request" },
-            { key: "ws", label: "New WebSocket request" },
-            { key: "collection", label: "New collection" },
-            { type: "separator", key: "s" },
-            { key: "import", label: "Import collection or cURL…" },
-            { key: "api", label: "New API from an OpenAPI spec…" },
-          ]}
-          onSelect={(key) => {
-            if (key === "request") newRequest.mutate({});
-            if (key === "ws") newRequest.mutate({ kind: "websocket" });
-            if (key === "collection") setCreating(true);
-            if (key === "import") setImporting({});
-            if (key === "api") nav("/apis?new=1");
-          }}
-        />
+          {canEdit && (
+            <Menu
+              align="end"
+              trigger={<Button variant="ghost" size="sm" icon={<Plus />} aria-label="New" />}
+              items={[
+                { key: "request", label: "New request" },
+                { key: "ws", label: "New WebSocket request" },
+                { key: "collection", label: "New collection" },
+                { type: "separator", key: "s" },
+                { key: "import", label: "Import collection or cURL…" },
+                { key: "api", label: "New API from an OpenAPI spec…" },
+              ]}
+              onSelect={(key) => {
+                if (key === "request") newRequest.mutate({});
+                if (key === "ws") newRequest.mutate({ kind: "websocket" });
+                if (key === "collection") setCreating(true);
+                if (key === "import") setImporting({});
+                if (key === "api") nav("/apis?new=1");
+              }}
+            />
+          )}
         </div>
       </div>
       {filterOpen && (
@@ -476,7 +483,7 @@ export function CollectionsSider({ onPick, isSelected, openCollection }: SiderPr
             </Button>
           </div>
         )}
-        {cols.isSuccess && tree.length === 0 && <div style={{ padding: 10, color: "var(--rq-mute)", fontSize: 12.5 }}>{filter ? "Nothing matches." : "No collections yet. Use + to add a request, a collection or an import."}</div>}
+        {cols.isSuccess && tree.length === 0 && <div style={{ padding: 10, color: "var(--rq-mute)", fontSize: 12.5 }}>{filter ? "Nothing matches." : canEdit ? "No collections yet. Use + to add a request, a collection or an import." : "No collections yet."}</div>}
       </div>
       <NewCollectionModal open={creating} onClose={() => setCreating(false)} />
       <DeletedModal open={deleted} onClose={() => setDeleted(false)} />

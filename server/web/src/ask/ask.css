@@ -91,6 +91,10 @@
 .rq-ask-pick svg { width: 12px; height: 12px; flex: none; }
 .rq-ask-models { width: 356px; max-width: calc(100vw - 24px); }
 .rq-ask-efforts { width: 220px; }
+/* A long model name wraps, and every name starts at the same place. */
+.rq-ask-models .rq-menu-item { height: auto; min-height: 30px; padding-block: 5px; }
+.rq-ask-models .rq-menu-item svg { flex: none; }
+.rq-ask-models .rq-menu-text { min-width: 0; overflow-wrap: anywhere; }
 .rq-ask-label svg { width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; }
 .rq-ask :is(button):focus-visible, .rq-ask-link:focus-visible { outline: 2px solid var(--rq-focus); outline-offset: 2px; }
 

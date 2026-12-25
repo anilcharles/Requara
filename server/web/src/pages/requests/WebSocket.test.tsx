@@ -53,7 +53,7 @@ beforeEach(() => {
   stubFetch({
     "GET /api/me": signedInMe(),
     "GET /api/environments": json({ items: [{ id: "env1", name: "Dev" }], activeId: "env1" }),
-    "GET /api/environments/env1/variables": json([{ key: "who", value: "ada", kind: "default" }, { key: "pw", value: "x", kind: "secret" }]),
+    "GET /api/environments/env1/variables": json([{ key: "who", value: "ada", kind: "default", enabled: true }, { key: "pw", value: "x", kind: "secret", enabled: true }, { key: "off", value: "y", kind: "default", enabled: false }]),
   });
 });
 
@@ -88,9 +88,9 @@ describe("WebSocket request", () => {
     expect(await screen.findByText("A WebSocket URL starts with ws:// or wss://")).toBeTruthy();
   });
 
-  it("fills in variables, but never a secret one", async () => {
-    open({ url: "wss://x.test/{{who}}?p={{pw}}" });
-    await vi.waitFor(() => expect(connectUrl()).toBe("wss://x.test/ada?p={{pw}}"));
+  it("fills in variables, but never a secret one or one that is switched off", async () => {
+    open({ url: "wss://x.test/{{who}}?p={{pw}}&o={{off}}" });
+    await vi.waitFor(() => expect(connectUrl()).toBe("wss://x.test/ada?p={{pw}}&o={{off}}"));
   });
   function connectUrl() {
     const s = connect();

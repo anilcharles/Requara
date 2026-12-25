@@ -388,6 +388,17 @@ async fn an_api_is_designed_published_and_discarded() {
     // An edit after publishing, then discard goes back to the published document.
     let edit = json!({"key": "POST /pets", "summary": "Add a pet", "description": ""});
     ok(&e, &owner, "PUT", &format!("{api}/operation"), edit, 200).await;
+    // A new summary is a change to publish, as a patch (#1200).
+    let path = format!("{api}/changes");
+    let changes = ok(&e, &owner, "GET", &path, Value::Null, 200).await;
+    let texts: Vec<&str> = changes["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["text"].as_str())
+        .collect();
+    assert_eq!(texts, ["POST /pets: summary"], "{changes}");
+    assert_eq!(changes["suggestedVersion"], "v1.1.1", "{changes}");
     let ops = ok(
         &e,
         &owner,

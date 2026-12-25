@@ -11,8 +11,8 @@ use crate::api::{DeletedItem, FieldChange, Version};
 pub(super) struct VersionsUi {
     pub list: Load<Vec<Version>>,
     pub deleted: Load<Vec<DeletedItem>>,
-    /// Days the admin keeps both; 0 is for good.
-    pub days: i64,
+    /// Days the admin keeps both; 0 is for good, None until the server said it.
+    pub days: Option<i64>,
     /// The version whose changes are shown.
     shown: Option<String>,
     /// The version a second click restores.
@@ -27,7 +27,7 @@ impl Default for VersionsUi {
         VersionsUi {
             list: Load::Idle,
             deleted: Load::Idle,
-            days: 0,
+            days: None,
             shown: None,
             confirm: None,
             note: None,
@@ -154,7 +154,7 @@ impl RequaraApp {
             |this, r| {
                 this.versions.list = match r {
                     Ok(v) => {
-                        this.versions.days = v.retention_days;
+                        this.versions.days = Some(v.retention_days);
                         Load::Ready(v.versions)
                     }
                     Err(e) => Load::Failed(e),
@@ -174,7 +174,7 @@ impl RequaraApp {
             |this, r| {
                 this.versions.deleted = match r {
                     Ok(v) => {
-                        this.versions.days = v.retention_days;
+                        this.versions.days = Some(v.retention_days);
                         Load::Ready(v.items)
                     }
                     Err(e) => Load::Failed(e),
@@ -493,10 +493,12 @@ impl RequaraApp {
                                     )
                                 }),
                         )
-                        .when(confirm && env, |d| {
-                            d.child(div().text_size(fs_sm()).text_color(p.mute).child(
-                                "Secret values stay as they are now, and secrets added since stay.",
-                            ))
+                        .when(confirm, |d| {
+                            d.child(div().text_size(fs_sm()).text_color(p.dim).child(if env {
+                                "Secret values stay as they are now, and secrets added since stay."
+                            } else {
+                                "Secret values stay as they are now."
+                            }))
                         })
                         .when(open, |d| {
                             d.children(v.changes.iter().map(|c| change_block(c, p)))
@@ -622,10 +624,12 @@ impl RequaraApp {
                     .overflow_y_scrollbar()
                     .child(body),
             )
-            .child(div().text_size(fs_sm()).text_color(p.mute).child(format!(
-                "{} Secret values are never kept.",
-                kept(self.versions.days)
-            )))
+            .children(self.versions.days.map(|days| {
+                div()
+                    .text_size(fs_sm())
+                    .text_color(p.mute)
+                    .child(format!("{} Secret values are never kept.", kept(days)))
+            }))
             .into_any_element()
     }
 }

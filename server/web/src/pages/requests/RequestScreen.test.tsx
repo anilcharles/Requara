@@ -130,6 +130,7 @@ describe("with no request open", () => {
     await openScreen("?api=a0");
     await screen.findByText("Someone who can edit this workspace can add them.");
     expect(screen.queryByRole("button", { name: "Add request" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New request" })).toBeNull();
   });
 });
 

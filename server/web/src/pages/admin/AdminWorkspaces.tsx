@@ -58,8 +58,8 @@ export default function AdminWorkspaces() {
               minWidth: 120,
               tooltip: (w) => w.name,
               render: (_, w) => (
-                <Space>
-                  <span style={{ fontWeight: 500 }}>{w.name}</span>
+                <Space style={{ maxWidth: "100%" }}>
+                  <span style={{ fontWeight: 500, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }}>{w.name}</span>
                   {w.autoJoin && <Tag color="blue">Auto-join · viewer</Tag>}
                   {w.owners === 0 && <Tag color="warning">No owner</Tag>}
                 </Space>

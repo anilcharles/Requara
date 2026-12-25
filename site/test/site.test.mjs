@@ -53,9 +53,13 @@ test('home claims only what the app does', () => {
 test('commands can be pasted as they are', () => {
   for (const [page, html] of pages) assert.doesNotMatch(text(html), /&& up -d/, page);
   const yaml = text(home.match(/api-tests\.yml[\s\S]*?<pre>([\s\S]*?)<\/pre>/)[1]);
-  // Without "|", YAML folds the lines into one and the shell escapes the space after the backslash.
-  assert.match(yaml, /^- run: \|\n/);
-  assert.match(yaml, /dl=\$REQUARA_URL\/api\/downloads\n\s*curl -fL \$dl\/requara-cli-linux-amd64\.tar\.gz \| tar xz\n/);
+  // The step runs as it is: the action, and every input it needs, by the names action.yml gives them.
+  assert.match(yaml, /^- uses: anilcharles\/Requara@main\n  with:\n/);
+  const inputs = fs.readFileSync(path.join(root, '../action.yml'), 'utf8').match(/^inputs:\n([\s\S]*?)^\S/m)[1];
+  const known = [...inputs.matchAll(/^  ([\w-]+):/gm)].map((m) => m[1]);
+  const used = [...yaml.matchAll(/^    ([\w-]+):/gm)].map((m) => m[1]);
+  for (const name of used) assert.ok(known.includes(name), `action.yml has no input ${name}`);
+  for (const name of ['server-url', 'api-key', 'collection']) assert.ok(used.includes(name), `${name} is missing`);
 });
 
 const { pickRelease, pickServer } = vm.runInNewContext(fs.readFileSync(path.join(root, 'src/scripts/release.js'), 'utf8') + ';({ pickRelease, pickServer })');

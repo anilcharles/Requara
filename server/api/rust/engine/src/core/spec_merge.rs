@@ -178,6 +178,14 @@ pub fn listed(mut changes: Vec<Change>, places: Vec<Place>) -> Vec<Change> {
     changes
 }
 
+/// Where the draft differs from what is published. The version isn't an edit: publishing asks for
+/// it and writes it.
+pub fn unpublished(live: &Value, draft: &Value) -> Vec<Place> {
+    let mut all = places(live, draft);
+    all.retain(|p| p.text != "API details: version");
+    all
+}
+
 /// Where the two documents differ.
 pub fn places(from: &Value, to: &Value) -> Vec<Place> {
     let mut out = vec![];
@@ -187,6 +195,11 @@ pub fn places(from: &Value, to: &Value) -> Vec<Place> {
 
 fn walk(from: Option<&Value>, to: Option<&Value>, path: &mut Vec<String>, out: &mut Vec<Place>) {
     if from == to {
+        return;
+    }
+    // Saving an endpoint writes the description it doesn't have as an empty one.
+    let empty = |v: Option<&Value>| v.is_none_or(|v| v == "");
+    if empty(from) && empty(to) {
         return;
     }
     let kind = match (from, to) {
@@ -282,6 +295,21 @@ mod tests {
             .map(|c| c.text)
             .collect();
         assert_eq!(texts, ["added a field", "GET /a: summary", "GET /ab: tags"]);
+    }
+
+    #[test]
+    fn a_new_version_number_alone_is_nothing_to_publish() {
+        let mut draft = doc("a", "b");
+        draft["info"]["version"] = json!("2");
+        assert_eq!(unpublished(&doc("a", "b"), &draft), []);
+        draft["paths"]["/a"]["get"]["operationId"] = json!("");
+        assert_eq!(unpublished(&doc("a", "b"), &draft), []);
+        draft["paths"]["/a"]["get"]["summary"] = json!("new");
+        let texts: Vec<String> = unpublished(&doc("a", "b"), &draft)
+            .into_iter()
+            .map(|p| p.text)
+            .collect();
+        assert_eq!(texts, ["GET /a: summary"]);
     }
 
     #[test]

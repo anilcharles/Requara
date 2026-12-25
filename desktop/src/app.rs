@@ -3959,16 +3959,21 @@ impl RequaraApp {
                                                     )),
                                             )
                                         })
-                                        // Signed out, imports go to this computer.
-                                        .child(menu_sep(&p))
-                                        .child(
-                                            menu_item("new-import", &p)
-                                                .child("Import collection or cURL…")
-                                                .on_click(cx.listener(|this, _, window, cx| {
-                                                    this.menu = None;
-                                                    this.open_import(None, window, cx)
-                                                })),
-                                        ),
+                                        // Signed out, imports go to this computer; signed in,
+                                        // to the organization, for people who can change it.
+                                        .when(self.client.is_none() || self.can_edit(), |m| {
+                                            m.child(menu_sep(&p)).child(
+                                                menu_item("new-import", &p)
+                                                    .debug_selector(|| "new-import".to_string())
+                                                    .child("Import collection or cURL…")
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.menu = None;
+                                                            this.open_import(None, window, cx)
+                                                        },
+                                                    )),
+                                            )
+                                        }),
                                 ))
                             }),
                     ),
@@ -9160,6 +9165,25 @@ mod tests {
         };
         me(false, &mut cx);
         assert!(cx.debug_bounds("editor-delete").is_none(), "not a viewer's");
+        app.update(&mut cx, |app, cx| {
+            app.menu = Some(super::Menu::NewItem);
+            cx.notify();
+        });
+        frame(&mut cx);
+        assert!(cx.debug_bounds("new-import").is_none(), "nor is importing");
+        let imports = |view: View, cx: &mut VisualTestContext| {
+            app.update(cx, |app, cx| {
+                app.menu = None;
+                app.view = view;
+                cx.notify();
+            });
+            frame(cx);
+            cx.debug_bounds("import-api").is_some()
+        };
+        assert!(!imports(View::Apis, &mut cx), "nor an API");
+        me(true, &mut cx);
+        assert!(imports(View::Apis, &mut cx));
+        imports(View::Requests, &mut cx);
         me(true, &mut cx);
         server.drain();
         let deletes = || {
@@ -10065,7 +10089,7 @@ mod tests {
             assert_eq!(c.requests[0].url, "https://a.test/users");
             let toast = app.extras.toast.clone().unwrap();
             assert!(
-                toast.starts_with("Imported Users API with 1 requests."),
+                toast.starts_with("Imported Users API with 1 request."),
                 "{toast}"
             );
             assert!(toast.contains("scripts were left out"), "{toast}");

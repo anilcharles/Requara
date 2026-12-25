@@ -75,6 +75,7 @@ export default function ShareModal({ open, onClose }: { open: boolean; onClose: 
           aria-label={isOwner ? "Add people by email" : undefined}
           placeholder={isOwner ? "Add people by email" : "Only workspace owners can invite"}
           disabled={!isOwner}
+          style={{ flex: "1 1 0", width: "auto", minWidth: 0 }}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           onPressEnter={sendInvite}
@@ -92,15 +93,17 @@ export default function ShareModal({ open, onClose }: { open: boolean; onClose: 
       <Space direction="vertical" size={12} style={{ width: "100%" }}>
         {(members.data ?? []).map((m, i) => {
           return (
-            <div key={m.email} style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div key={m.email} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "4px 12px" }}>
               <Avatar style={{ fontSize: 12, fontWeight: 500 }}>{initials(m.name || m.email)}</Avatar>
-              <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ flex: "1 1 200px", minWidth: 0, overflowWrap: "anywhere" }}>
                 <div style={{ fontWeight: 500 }}>
                   {m.name || m.email}
                   {m.email === me.data?.email && <span style={{ color: token.colorTextTertiary, fontWeight: 400 }}> (you)</span>}
                 </div>
                 <div style={{ fontSize: 12, color: token.colorTextTertiary }}>{m.email}</div>
               </div>
+              {/* On a phone the role goes under a long address, on the right. */}
+              <div style={{ display: "flex", alignItems: "center", gap: 12, marginLeft: "auto" }}>
               {m.pending && <Tag>Invited</Tag>}
               {isOwner && m.email !== me.data?.email ? (
                 <>
@@ -123,6 +126,7 @@ export default function ShareModal({ open, onClose }: { open: boolean; onClose: 
               ) : (
                 <Typography.Text type="secondary">{m.role === "owner" ? "Owner" : m.role === "editor" ? "Can edit" : "Can view"}</Typography.Text>
               )}
+              </div>
             </div>
           );
         })}

@@ -439,7 +439,7 @@ function Changes({ report, error }: { report?: ChangeReport; error: Error | null
               <Alert
                 style={{ marginTop: 12 }}
                 type={report.breaking ? "warning" : "success"}
-                message={report.breaking ? `Breaking. Publishing needs a new major version (${report.suggestedVersion}).` : "Non-breaking. Safe to ship as a minor version."}
+                message={report.breaking ? `Breaking. Publishing needs a new major version (${report.suggestedVersion}).` : `Non-breaking. Safe to ship as ${report.suggestedVersion}.`}
               />
             </>
           )}

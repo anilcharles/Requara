@@ -280,6 +280,7 @@ function EmptyApi({ id, name }: { id: string; name: string }) {
 }
 
 function EmptyRequests() {
+  const canEdit = useMe().data?.canEdit !== false;
   const nav = useNavigate();
   const qc = useQueryClient();
   const create = useMutation({
@@ -292,11 +293,13 @@ function EmptyRequests() {
   return (
     <div style={{ margin: "80px auto", padding: "0 16px", textAlign: "center" }}>
       <Typography.Title level={4}>No requests yet</Typography.Title>
-      <Typography.Paragraph type="secondary">Send a request to any URL, or create or import an API to get one for every endpoint.</Typography.Paragraph>
+      <Typography.Paragraph type="secondary">{canEdit ? "Send a request to any URL, or create or import an API to get one for every endpoint." : "Someone who can edit this workspace can add them."}</Typography.Paragraph>
       <Space>
-        <Button type="primary" loading={create.isPending} onClick={() => create.mutate()}>
-          New request
-        </Button>
+        {canEdit && (
+          <Button type="primary" loading={create.isPending} onClick={() => create.mutate()}>
+            New request
+          </Button>
+        )}
         <Button onClick={() => nav("/apis")}>Go to APIs</Button>
       </Space>
     </div>
@@ -304,6 +307,7 @@ function EmptyRequests() {
 }
 
 function NewRequestButton() {
+  const canEdit = useMe().data?.canEdit !== false;
   const nav = useNavigate();
   const qc = useQueryClient();
   const create = useMutation({
@@ -313,6 +317,7 @@ function NewRequestButton() {
       nav(`/requests/${r.id}`);
     },
   });
+  if (!canEdit) return null;
   return <IconButton label="New request" icon={<Plus />} loading={create.isPending} onClick={() => create.mutate()} />;
 }
 
@@ -729,8 +734,8 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     />
   );
   const topBar = (
-    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-      <Breadcrumb style={{ flex: 1 }} items={[...crumbs(where).map((c) => ({ title: c })), { title: <Input variant="borderless" aria-label="Request name" value={draft.name} disabled={!!readOnly} onChange={(e) => set({ name: e.target.value })} style={{ fontWeight: 600, padding: 0, width: Math.max(120, draft.name.length * 8 + 20) }} /> }]} />
+    <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
+      <Breadcrumb style={{ flex: "1 1 240px", minWidth: 0 }} items={[...crumbs(where).map((c) => ({ title: c })), { title: <Input variant="borderless" aria-label="Request name" value={draft.name} disabled={!!readOnly} onChange={(e) => set({ name: e.target.value })} style={{ fontWeight: 600, padding: 0, width: Math.max(120, draft.name.length * 8 + 20) }} /> }]} />
       {!personalActive() && (
         <Button onClick={() => setShowVersions(true)}>Versions</Button>
       )}

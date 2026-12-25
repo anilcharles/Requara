@@ -58,6 +58,7 @@ const VERB: Record<string, string> = {
   "session.revoked": "signed out a session of",
   "api.created": "created API",
   "api.imported": "imported API",
+  "api.updated_from_source": "took the file's changes into",
   "api.discarded": "discarded the draft of",
   "api.operation_updated": "updated an operation in",
   "collection.created": "created collection",
