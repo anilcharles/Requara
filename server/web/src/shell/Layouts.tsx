@@ -132,8 +132,8 @@ const HEADINGS: [prefix: string, title: string][] = [
 function Canvas({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   return (
-    <div className="rq-canvas">
-      <main className="rq-canvas-page">
+    <div className="rq-panel">
+      <main className="rq-canvas">
         <h1 className="rq-sr-only">{HEADINGS.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? "Collections"}</h1>
         {children}
       </main>

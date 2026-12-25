@@ -1307,7 +1307,7 @@ pub struct RequaraApp {
     pages: pages::Pages,
     /// Design and Docs.
     design: design::Design,
-    /// The log of this session's sends, at the bottom of the window.
+    /// The log of this session's sends, at the foot of the work card.
     console: console::Console,
     /// Search, Share, Code, Cookies, Monitors and Examples.
     extras: extras::Extras,
@@ -7149,40 +7149,35 @@ impl Render for RequaraApp {
             .child(
                 // The sidebar runs the full height; the chrome row and the inset card sit beside it.
                 h_flex().flex_1().min_h_0().child(sidebar).child(
-                    v_flex()
-                        .flex_1()
-                        .h_full()
-                        .min_w_0()
-                        .child(chrome)
-                        .child(
-                            h_flex()
-                                .flex_1()
-                                .min_h_0()
-                                .items_stretch()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .relative()
-                                        .mx(px(tokens::size::CANVAS_INSET))
-                                        .mb(px(tokens::size::CANVAS_INSET))
-                                        .rounded(px(12.))
-                                        // The web's ring is drawn outside the card, over the frame
-                                        // (--rq-shadow-card), and the content starts 1 px lower.
-                                        .border_1()
-                                        .border_color(p.frame.blend(p.hairline))
-                                        .pt(px(1.))
-                                        .bg(p.canvas)
-                                        .overflow_hidden()
-                                        .flex()
-                                        .flex_col()
-                                        .child(div().flex_1().min_h_0().child(page))
-                                        // The console docks at the foot of the card. Its bottom
-                                        // bar stays when the console is closed (#771, as the web #767).
-                                        .child(console),
-                                )
-                                .children(ask_docked),
-                        ),
+                    v_flex().flex_1().h_full().min_w_0().child(chrome).child(
+                        h_flex()
+                            .flex_1()
+                            .min_h_0()
+                            .items_stretch()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .relative()
+                                    .mx(px(tokens::size::CANVAS_INSET))
+                                    .mb(px(tokens::size::CANVAS_INSET))
+                                    .rounded(px(12.))
+                                    // The web's ring is drawn outside the card, over the frame
+                                    // (--rq-shadow-card), and the content starts 1 px lower.
+                                    .border_1()
+                                    .border_color(p.frame.blend(p.hairline))
+                                    .pt(px(1.))
+                                    .bg(p.canvas)
+                                    .overflow_hidden()
+                                    .flex()
+                                    .flex_col()
+                                    .child(div().flex_1().min_h_0().child(page))
+                                    // The console docks at the foot of the card. Its bottom
+                                    // bar stays when the console is closed (#771, as the web #767).
+                                    .child(console),
+                            )
+                            .children(ask_docked),
+                    ),
                 ),
             )
             .children(ask_drawer)

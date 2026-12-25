@@ -239,7 +239,8 @@ impl Console {
 
     /// Follows the pointer while the top edge is dragged.
     pub(super) fn drag_to(&mut self, pointer_y: f32, window_height: f32) {
-        self.height = (window_height - pointer_y - 28. - tokens::size::CANVAS_INSET).clamp(120., window_height * 0.75);
+        self.height = (window_height - pointer_y - 28. - tokens::size::CANVAS_INSET)
+            .clamp(120., window_height * 0.75);
     }
 
     /// Records a finished send.

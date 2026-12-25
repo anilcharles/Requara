@@ -300,7 +300,8 @@
 /* A canvas surface outside the canvas (the History drawer): the canvas colour and its
    sub-tab styling, so the response pane looks as on the request page. */
 .rq-surface { background: var(--rq-canvas); }
-.rq-canvas {
+/* The work panel: the page (.rq-canvas) above the Console, which keeps its own control sizes. */
+.rq-panel {
   flex: 1;
   min-width: 0;
   display: flex;
@@ -312,7 +313,7 @@
   background: var(--rq-canvas);
   overflow: hidden;
 }
-.rq-canvas-page { flex: 1; min-width: 0; min-height: 0; display: flex; overflow: hidden; }
+.rq-canvas { flex: 1; min-width: 0; min-height: 0; display: flex; overflow: hidden; background: var(--rq-canvas); }
 .rq-dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
 /* #508: status text (Status, StatusTag) is type.label, 12 / 16, 600, tabular, with its 7 px tone dot. */
 .rq-status { display: inline-flex; align-items: center; gap: 6px; font-family: "Plus Jakarta Sans Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; font-size: 12px; line-height: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -818,10 +819,10 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 .rq-console-toggle[aria-expanded="true"] { color: var(--rq-accent); }
 [data-theme="light"] .rq-console-toggle[aria-expanded="true"] { color: var(--rq-accent-text); }
 
-/* Console toolbar count (Console.tsx): the full count from 1440 px (the toolbar's content is 1184 px there, so the
-   switch is at 1183 px); narrower, the short form "N requests". Never cut mid-word. */
+/* Console toolbar count (Console.tsx): the full count from 1440 px (the toolbar's content is 1164 px there, so the
+   switch is at 1163 px); narrower, the short form "N requests". Never cut mid-word. */
 .rq-console-count-short { display: none; }
-@container (max-width: 1183px) {
+@container (max-width: 1163px) {
   .rq-console-count-full { display: none; }
   .rq-console-count-short { display: inline; }
 }
@@ -894,8 +895,8 @@ aside .rq-section { color: var(--rq-side-mute); font-weight: 600; }
 
 @media (max-width: 699px) {
   :root { --rq-page-x: 16px; }
-  .rq-canvas { margin: 0 8px 8px; }
-  .rq-canvas-page { flex-direction: column; }
+  .rq-panel { margin: 0 8px 8px; }
+  .rq-canvas { flex-direction: column; }
   /* The open requests take a second line in the top bar. */
   .rq-topbar { height: auto; flex-wrap: wrap; row-gap: 0; padding: 8px 8px 6px; }
   .rq-topbar > button:first-child { margin-right: auto; }
