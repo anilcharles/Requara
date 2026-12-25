@@ -7,7 +7,7 @@
           <h5>Getting started</h5>
           <a href="#d-intro" aria-current="true">Introduction</a><a href="#d-install">Install</a><a href="#d-first">First request</a>
           <h5>API client</h5>
-          <a href="#d-env">Environments and variables</a><a href="#d-auth">Auth</a><a href="#d-coll">Collections and scripts</a><a href="#d-import">Import and export</a><a href="#d-console">Console and timeline</a><a href="#d-snippets">Code snippets</a>
+          <a href="#d-env">Environments and variables</a><a href="#d-auth">Auth</a><a href="#d-coll">Collections and scripts</a><a href="#d-versions">Version history</a><a href="#d-import">Import and export</a><a href="#d-console">Console and timeline</a><a href="#d-snippets">Code snippets</a>
           <h5>API design</h5>
           <a href="#d-design">Design and publish an API</a>
           <h5>Testing and automation</h5>
@@ -75,6 +75,17 @@
         <h2 id="d-coll">Collections and scripts</h2>
         <p>Collections work like Postman's: variables, auth and pre-request and test scripts on the collection apply to every request in it. Scripts written for Postman run unchanged: <code>pm.test</code>, <code>pm.expect</code>, <code>pm.response</code>, <code>pm.environment</code> and <code>pm.sendRequest</code>.</p>
         <div class="code"><div class="code-h"><span>Tests · List users</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">pm.test</span>(<span class="s">"returns admins"</span>, () =&gt; {</span><span class="l">  <span class="k">pm.expect</span>(pm.response.code).to.equal(200);</span><span class="l">  <span class="k">pm.expect</span>(pm.response.json().data.every(u =&gt; u.role === <span class="s">"admin"</span>)).to.be.true;</span><span class="l">});</span></pre></div>
+
+        <h2 id="d-versions">Version history</h2>
+        <p>A team workspace keeps the earlier versions of its saved requests. There is nothing to set up and no Git to learn. My workspace and requests kept on your computer have no history.</p>
+        <h3>See and restore a version</h3>
+        <p>Open a request and pick <strong>Versions</strong> from its <strong>More</strong> menu (⋯), on the web or in the desktop app. Each entry says who saved it, when and what changed, and <strong>Show changes</strong> puts the old and new values side by side. <strong>Restore</strong> gives everyone in the workspace that version back. The restore is a version too, so you can undo it.</p>
+        <h3>Bring back what was deleted</h3>
+        <p><strong>Recently deleted</strong>, the bin next to <strong>Collections</strong>, lists the deleted requests and collections. Restoring one brings it back with its saved examples and its history.</p>
+        <h3>Secrets are never kept</h3>
+        <p>A version holds no secret value. Passwords, tokens and keys typed into a request are hidden before it is stored, as are the workspace's secret variables; <code>{{variables}}</code> are kept as written. Restoring a version keeps the secret values the request has now. A deleted request or collection comes back without the ones typed into it, and Requara says which to enter again. Uploaded files are kept as they are.</p>
+        <h3>How long they are kept</h3>
+        <p>90 days. An admin changes that in the admin console under Settings, <strong>Version history</strong>; 0 keeps them for good. The newest version of each request stays.</p>
 
         <h2 id="d-import">Import and export</h2>
         <ul><li><b>Postman collections</b> v2.0 and v2.1: import a file or pasted JSON; export as Postman v2.1.</li><li><b>Bruno collections</b>: a Bruno Collection export (.json), an OpenCollection file (.yml), or a .zip of the collection's folder, with .bru or YAML files.</li><li><b>Insomnia collections</b>: the YAML it exports now, and the older JSON (v4) export. HAR files aren't read.</li><li><b>What a Bruno or Insomnia import carries over</b>: folders, requests, auth, variables, environments, and scripts and tests. A folder's auth, headers and scripts are copied onto its requests. Scripts are rewritten to <code>pm.*</code> where there is an equivalent. The import lists what it left out, such as gRPC requests, attached files, the values of secret variables, other kinds of auth, and scripts to check. Signed out, the desktop app also copies the collection's auth and scripts onto its requests and puts its variables into environments.</li><li><b>Files</b>: export a collection as YAML files in a .zip, to keep in Git; import the .zip again on the web, in the desktop app or on another server. The files keep each request's settings, a client key and passwords included, so use <code>{{variables}}</code> for secrets before you commit them. An export says what it leaves out, such as the contents of attached files. Signed out, the desktop app leaves out the variables, auth and scripts of a Postman collection or of files, and says so.</li><li><b>cURL</b>: paste a command to create a request, into Scratch or a collection.</li><li><b>OpenAPI</b>: import a spec on the APIs page to <a href="#d-design">design, lint, document</a> and mock it.</li><li><b>Copy to team workspace</b> moves work from My workspace to your organization's server.</li></ul>

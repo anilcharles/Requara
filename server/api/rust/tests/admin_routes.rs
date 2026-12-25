@@ -877,7 +877,7 @@ async fn settings_are_saved_validated_and_shown_to_everyone() {
         .await;
     assert_eq!(
         s,
-        json!({"banner": {"enabled": false, "message": "", "level": "info"}, "historyEnabled": true, "allowWorkspaceCreation": true})
+        json!({"banner": {"enabled": false, "message": "", "level": "info"}, "historyEnabled": true, "allowWorkspaceCreation": true, "versionRetentionDays": 90})
     );
     for (body, msg) in [
         (
@@ -912,7 +912,7 @@ async fn settings_are_saved_validated_and_shown_to_everyone() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(
         s,
-        json!({"banner": {"enabled": true, "message": "Maintenance <soon>", "level": "info"}, "historyEnabled": true, "allowWorkspaceCreation": false})
+        json!({"banner": {"enabled": true, "message": "Maintenance <soon>", "level": "info"}, "historyEnabled": true, "allowWorkspaceCreation": false, "versionRetentionDays": 90})
     );
     let rows = env.audit("settings.updated", 1).await;
     assert_eq!(rows[0]["details"]["before"]["banner"]["enabled"], false);

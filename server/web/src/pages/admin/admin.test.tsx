@@ -19,7 +19,7 @@ const overview: AdminOverview = {
 const ws = (over: Partial<AdminWorkspace> = {}): AdminWorkspace => ({ id: "w1", name: "Platform", slug: "platform", autoJoin: false, members: 1, owners: 1, apis: 0, requests: 0, invites: 0, createdAt: at, ...over });
 const user = (over: Partial<AdminUser> = {}): AdminUser => ({ id: "u2", name: "Ana", email: "ana@acme.dev", username: "ana", provider: "corp", emailVerified: true, isAdmin: false, disabledAt: null, createdAt: at, lastLoginAt: at, workspaces: 1, sessions: 1, directoryActive: null, ...over });
 const token: AdminToken = { id: "t1", name: "Okta", prefix: "sa_live", last4: "abcd", createdBy: "", expiresAt: null, lastUsedAt: null, revokedAt: null, createdAt: at };
-const settings: InstanceSettings = { banner: { enabled: false, level: "info", message: "" }, historyEnabled: true, allowWorkspaceCreation: true };
+const settings: InstanceSettings = { banner: { enabled: false, level: "info", message: "" }, historyEnabled: true, allowWorkspaceCreation: true, versionRetentionDays: 90 };
 const event = (over: Partial<AuditEvent>): AuditEvent => ({ id: 1, at, actorKind: "user", actorId: "u1", actorLabel: "alex@acme.dev", action: "auth.signin", outcome: "success", targetType: "", targetId: "", targetLabel: "", workspaceId: null, ip: "", userAgent: "", details: {}, ...over });
 const audit = (items: AuditEvent[]) => json({ items, more: false, retentionDays: 90 });
 // Toasts outlive a test, so a test that looks for one uses its own message.
@@ -286,7 +286,7 @@ describe("instance settings", () => {
     expect(screen.getByRole("switch", { name: "Keep request history (requests and responses people send)" })).toBeTruthy();
     click("Save");
     expect(await screen.findByText("Saved")).toBeTruthy();
-    expect(callsTo(f, "/api/admin/settings").find((c) => c.init.method === "PUT")!.body).toEqual({ banner: { enabled: true, level: "info", message: "Down at 10" }, historyEnabled: true, allowWorkspaceCreation: false });
+    expect(callsTo(f, "/api/admin/settings").find((c) => c.init.method === "PUT")!.body).toEqual({ banner: { enabled: true, level: "info", message: "Down at 10" }, historyEnabled: true, allowWorkspaceCreation: false, versionRetentionDays: 90 });
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   });
 

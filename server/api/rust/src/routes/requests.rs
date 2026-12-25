@@ -14,12 +14,12 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
-use sqlx::{Row, postgres::PgRow};
+use sqlx::{PgConnection, Row, postgres::PgRow};
 
 use super::{
     AppState,
     call::{Call, no_content, only},
-    go_time,
+    go_time, versions,
 };
 use crate::call_handler;
 use crate::core::model::{Auth, FormField, Kv, RequestFile, RequestSettings};
@@ -283,7 +283,7 @@ fn raw_messages(body: &[u8]) -> Option<Box<RawValue>> {
 }
 
 /// A request's body, decoded as Go fills its requestDoc.
-fn decode_doc(body: &[u8]) -> Result<RequestDoc, Response> {
+pub(super) fn decode_doc(body: &[u8]) -> Result<RequestDoc, Response> {
     let mut d: RequestDoc =
         decode_json(body, MAX_REQUEST_BODY).map_err(|(s, m)| http_error(s, &m))?;
     d.messages = raw_messages(body);
@@ -714,35 +714,10 @@ async fn create_request(mut c: Call) -> Response {
     {
         return http_error(StatusCode::BAD_REQUEST, "API not found");
     }
-    let st = marshal(&d);
-    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
-        "INSERT INTO requests (workspace_id, api_id, collection_id, kind, folder, name, method, url, params, headers, body_mode, body, auth, pre_script, post_script, settings, form_data, body_file, messages, sort)
-         VALUES ($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13::jsonb,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,$19::jsonb,
-                 COALESCE((SELECT max(sort) + 1 FROM requests WHERE workspace_id = $1::uuid AND collection_id IS NOT DISTINCT FROM $3::uuid AND api_id IS NOT DISTINCT FROM $2::uuid), 0))
-         RETURNING {REQUEST_COLS}"
-    )))
-    .bind(c.ws())
-    .bind(&d.api_id)
-    .bind(&d.collection_id)
-    .bind(&d.kind)
-    .bind(&d.folder)
-    .bind(&d.name)
-    .bind(go_upper(&d.method))
-    .bind(&d.url)
-    .bind(&st.params)
-    .bind(&st.headers)
-    .bind(&d.body_mode)
-    .bind(&d.body)
-    .bind(&st.auth)
-    .bind(&d.pre_script)
-    .bind(&d.post_script)
-    .bind(&st.settings)
-    .bind(&st.form_data)
-    .bind(&st.body_file)
-    .bind(&st.messages)
-    .fetch_one(&c.s.pool)
-    .await
-    .and_then(|r| scan_request(&r));
+    let row = match c.s.pool.acquire().await {
+        Ok(mut conn) => insert_request(&mut conn, c.ws(), None, &d, None).await,
+        Err(e) => Err(e),
+    };
     match row {
         Ok(out) => {
             c.audit_write("request.created", "request", &out.id, &out.name)
@@ -768,15 +743,64 @@ async fn update_request(mut c: Call) -> Response {
     if request_too_big(&d) {
         return http_error(StatusCode::PAYLOAD_TOO_LARGE, FILES_TOO_BIG);
     }
-    let st = marshal(&d);
+    match save(&c, &c.param("id"), &d).await {
+        Ok(None) => http_error(StatusCode::NOT_FOUND, "Request not found"),
+        Ok(Some(out)) => {
+            c.audit_write("request.updated", "request", &out.id, &out.name)
+                .await;
+            write_json(StatusCode::OK, &out)
+        }
+        Err(e) => server_error(&e),
+    }
+}
+
+/// Writes a request and keeps its version, in one transaction. None when there is no such
+/// request.
+async fn save(c: &Call, id: &str, d: &RequestDoc) -> Result<Option<RequestDoc>, sqlx::Error> {
+    // A version must hold no secret: when the workspace's can't be read, the save goes on and
+    // keeps none.
+    let masker = match versions::masker(&c.s, c.ws()).await {
+        Ok(m) => Some(m),
+        Err(e) => {
+            tracing::error!(error = %format!("{e:#}"), "version history: read the secrets to hide");
+            None
+        }
+    };
+    let mut tx = c.s.pool.begin().await?;
+    let old = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {REQUEST_COLS} FROM requests WHERE workspace_id=$1::uuid AND id::text=$2 FOR UPDATE"
+    )))
+    .bind(c.ws())
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(old) = old.as_ref().map(scan_request).transpose()? else {
+        return Ok(None);
+    };
+    let out = write_request(&mut tx, c.ws(), &old.id, d).await?;
+    if let (Some(out), Some(masker)) = (&out, &masker) {
+        versions::keep(&mut tx, c, masker, &old, out, "saved").await?;
+    }
+    tx.commit().await?;
+    Ok(out)
+}
+
+/// The UPDATE of a saved request: what it holds after it.
+pub(super) async fn write_request(
+    conn: &mut PgConnection,
+    ws: &str,
+    id: &str,
+    d: &RequestDoc,
+) -> Result<Option<RequestDoc>, sqlx::Error> {
+    let st = marshal(d);
     let row = sqlx::query(sqlx::AssertSqlSafe(format!(
         "UPDATE requests SET name=$3, method=$4, url=$5, params=$6::jsonb, headers=$7::jsonb, body_mode=$8, body=$9, auth=$10::jsonb,
                 pre_script=$11, post_script=$12, settings=$13::jsonb, form_data=$14::jsonb, body_file=$15::jsonb, messages=$16::jsonb,
                 folder=COALESCE(NULLIF($17,''), folder), updated_at=now()
          WHERE workspace_id=$1::uuid AND id::text=$2 RETURNING {REQUEST_COLS}"
     )))
-    .bind(c.ws())
-    .bind(c.param("id"))
+    .bind(ws)
+    .bind(id)
     .bind(&d.name)
     .bind(go_upper(&d.method))
     .bind(&d.url)
@@ -792,20 +816,52 @@ async fn update_request(mut c: Call) -> Response {
     .bind(&st.body_file)
     .bind(&st.messages)
     .bind(&d.folder)
-    .fetch_optional(&c.s.pool)
-    .await;
-    match row {
-        Ok(None) => http_error(StatusCode::NOT_FOUND, "Request not found"),
-        Ok(Some(r)) => match scan_request(&r) {
-            Ok(out) => {
-                c.audit_write("request.updated", "request", &out.id, &out.name)
-                    .await;
-                write_json(StatusCode::OK, &out)
-            }
-            Err(e) => server_error(&e),
-        },
-        Err(e) => server_error(&e),
-    }
+    .fetch_optional(conn)
+    .await?;
+    row.as_ref().map(scan_request).transpose()
+}
+
+/// A new request's row. An id and a place in the order are given when a deleted one comes back.
+pub(super) async fn insert_request(
+    conn: &mut PgConnection,
+    ws: &str,
+    id: Option<&str>,
+    d: &RequestDoc,
+    sort: Option<i32>,
+) -> Result<RequestDoc, sqlx::Error> {
+    let st = marshal(d);
+    let row = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO requests (id, workspace_id, api_id, collection_id, kind, folder, name, method, url, params, headers, body_mode, body, auth, pre_script, post_script, settings, form_data, body_file, messages, operation_key, sort)
+         VALUES (COALESCE($20::uuid, gen_random_uuid()),$1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11,$12,$13::jsonb,$14,$15,$16::jsonb,$17::jsonb,$18::jsonb,$19::jsonb,$21,
+                 COALESCE($22::int, (SELECT max(sort) + 1 FROM requests WHERE workspace_id = $1::uuid AND collection_id IS NOT DISTINCT FROM $3::uuid AND api_id IS NOT DISTINCT FROM $2::uuid), 0))
+         RETURNING {REQUEST_COLS}"
+    )))
+    .bind(ws)
+    .bind(&d.api_id)
+    .bind(&d.collection_id)
+    .bind(&d.kind)
+    .bind(&d.folder)
+    .bind(&d.name)
+    .bind(go_upper(&d.method))
+    .bind(&d.url)
+    .bind(&st.params)
+    .bind(&st.headers)
+    .bind(&d.body_mode)
+    .bind(&d.body)
+    .bind(&st.auth)
+    .bind(&d.pre_script)
+    .bind(&d.post_script)
+    .bind(&st.settings)
+    .bind(&st.form_data)
+    .bind(&st.body_file)
+    .bind(&st.messages)
+    .bind(id)
+    // Only a request that comes back keeps the operation it was made for.
+    .bind(if id.is_some() { d.operation_key.as_str() } else { "" })
+    .bind(sort)
+    .fetch_one(conn)
+    .await?;
+    scan_request(&row)
 }
 
 async fn delete_request(c: Call) -> Response {
@@ -813,14 +869,9 @@ async fn delete_request(c: Call) -> Response {
         return r;
     }
     let id = c.param("id");
-    match sqlx::query("DELETE FROM requests WHERE workspace_id=$1::uuid AND id::text=$2")
-        .bind(c.ws())
-        .bind(&id)
-        .execute(&c.s.pool)
-        .await
-    {
-        Ok(r) => {
-            if r.rows_affected() > 0 {
+    match versions::delete_request(&c, &id).await {
+        Ok(deleted) => {
+            if deleted {
                 c.audit_write("request.deleted", "request", &id, "").await;
             }
             no_content()

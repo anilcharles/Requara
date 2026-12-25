@@ -45,6 +45,7 @@ mod style;
 mod tokens;
 mod transfer;
 mod updater;
+mod versions;
 mod websocket;
 
 use style::px;
@@ -464,6 +465,10 @@ enum Dialog {
     ImportApi,
     /// Who answers in Ask Requara on this computer (`ask_setup.rs`).
     AskSetup,
+    /// The versions of one of the organization's requests (`versions.rs`).
+    Versions(String),
+    /// The organization's deleted requests and collections.
+    Deleted,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1273,6 +1278,7 @@ pub struct RequaraApp {
     console: console::Console,
     /// Search, Share, Code, Cookies, Monitors and Examples.
     extras: extras::Extras,
+    versions: versions::VersionsUi,
     transfer: transfer::Transfer,
     /// The in-app update: the sidebar row and its dialog.
     updater: updater::Updater,
@@ -1431,6 +1437,7 @@ impl RequaraApp {
             design,
             console,
             extras,
+            versions: Default::default(),
             transfer,
             updater,
             mcp: preferences::McpState::default(),
@@ -3713,6 +3720,17 @@ impl RequaraApp {
             .child(
                 h_flex()
                     .gap(px(2.))
+                    .when(self.client.is_some(), |d| {
+                        d.child(
+                            style::section_btn("recently-deleted", IconName::Trash, &p)
+                                .debug_selector(|| "recently-deleted".to_string())
+                                .role(Role::Button)
+                                .aria_label("Recently deleted")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_dialog(Dialog::Deleted, window, cx)
+                                })),
+                        )
+                    })
                     .child(
                         style::section_btn("filter-toggle", IconName::Funnel, &p).on_click(
                             cx.listener(|this, _, _, cx| {
@@ -4818,9 +4836,21 @@ impl RequaraApp {
                 this.save_active(cx);
             }))
             .into_any_element();
+        // Only the organization's requests keep versions.
+        let versions = (e.origin == Origin::Team).then(|| {
+            let id = e.id.clone();
+            menu_key_item("editor-versions", "Versions", p)
+                .debug_selector(|| "editor-versions".to_string())
+                .child("Versions")
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.menu = None;
+                    this.open_dialog(Dialog::Versions(id.clone()), window, cx);
+                }))
+                .into_any_element()
+        });
         // The rest is about an HTTP send and its answer.
         if e.ws.is_some() {
-            return Some(vec![save]);
+            return Some(std::iter::once(save).chain(versions).collect());
         }
         let mut items: Vec<AnyElement> = vec![
             save,
@@ -4849,6 +4879,7 @@ impl RequaraApp {
                 })
                 .into_any_element(),
         );
+        items.extend(versions);
         items.extend([
             menu_sep(p).into_any_element(),
             menu_key_item("editor-code", "Code snippet", p)
@@ -8571,6 +8602,55 @@ mod tests {
         assert_eq!(fetched[0].target, "/api/requests/r1");
         assert_eq!(fetched[0].header("authorization"), Some("Bearer tok"));
         (app, cx)
+    }
+
+    #[gpui::test]
+    fn an_old_version_of_a_team_request_is_restored_after_a_second_click(cx: &mut TestAppContext) {
+        let server = TestServer::start(|seen| match (seen.method.as_str(), seen.target.as_str()) {
+            ("GET", "/api/requests/r1") => Reply::json(200, TEAM_REQUEST),
+            ("GET", "/api/requests/r1/versions") => Reply::json(
+                200,
+                r#"{"retentionDays":90,"versions":[
+                    {"id":"v2","author":"Sara","createdAt":"2026-01-02T10:15:00Z","action":"saved","secretsChanged":false,
+                     "changes":[{"field":"URL","before":"a","after":"b"}]},
+                    {"id":"v1","author":"","createdAt":"2026-01-01T10:00:00Z","action":"original","secretsChanged":false,"changes":[]}]}"#,
+            ),
+            ("POST", "/api/requests/r1/versions/v1/restore") => Reply::json(
+                200,
+                &format!(
+                    r#"{{"request":{},"missing":[]}}"#,
+                    TEAM_REQUEST.replace("List users", "List everyone")
+                ),
+            ),
+            ("GET", "/api/collections" | "/api/requests/r1/examples") => Reply::json(200, "[]"),
+            _ => Reply::json(404, r#"{"error":"not found"}"#),
+        });
+        let (app, mut cx) = open_team(&server, cx);
+        app.update_in(&mut cx, |app, window, cx| {
+            app.me = super::Load::Ready((
+                serde_json::from_str(r#"{"name":"Alex","email":"a@b.c","canEdit":true}"#).unwrap(),
+                vec![],
+            ));
+            app.open_dialog(super::Dialog::Versions("r1".into()), window, cx);
+        });
+        frame(&mut cx);
+        frame(&mut cx);
+        server.drain();
+        click_on("version-restore-1", &mut cx);
+        assert!(
+            server.drain().iter().all(|s| s.method != "POST"),
+            "asks first"
+        );
+        click_on("version-restore-1", &mut cx);
+        frame(&mut cx);
+        assert!(
+            server
+                .drain()
+                .iter()
+                .any(|s| s.target == "/api/requests/r1/versions/v1/restore")
+        );
+        // The open tab holds what was restored.
+        assert_eq!(draft(&app, &mut cx).name, "List everyone");
     }
 
     #[gpui::test]

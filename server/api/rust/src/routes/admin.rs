@@ -20,6 +20,7 @@ use axum::{
 use rand::Rng;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
+use sqlx::PgPool;
 use sqlx::{Row, postgres::PgRow};
 
 use super::gofields::{Fields, read_object};
@@ -1597,6 +1598,9 @@ pub struct InstanceSettings {
     pub history_enabled: bool,
     #[serde(rename = "allowWorkspaceCreation")]
     pub allow_workspace_creation: bool,
+    /// How long old versions and deleted items are kept, in days; 0 keeps them for good.
+    #[serde(rename = "versionRetentionDays")]
+    pub version_retention_days: i64,
 }
 
 impl Default for InstanceSettings {
@@ -1609,6 +1613,7 @@ impl Default for InstanceSettings {
             },
             history_enabled: true,
             allow_workspace_creation: true,
+            version_retention_days: 90,
         }
     }
 }
@@ -1660,6 +1665,11 @@ impl InstanceSettings {
             Ok(None) => {}
             Err(m) => note(Err(m)),
         }
+        match f.int("versionRetentionDays") {
+            Ok(Some(v)) => self.version_retention_days = v,
+            Ok(None) => {}
+            Err(m) => note(Err(m)),
+        }
         match f.boolean("allowWorkspaceCreation") {
             Ok(Some(v)) => self.allow_workspace_creation = v,
             Ok(None) => {}
@@ -1674,10 +1684,15 @@ impl InstanceSettings {
 
 /// Go's s.settings: the saved settings over the defaults.
 pub async fn load_settings(s: &AppState) -> InstanceSettings {
+    settings_of(&s.pool).await
+}
+
+/// [load_settings] for what has only the database.
+pub async fn settings_of(pool: &PgPool) -> InstanceSettings {
     let mut st = InstanceSettings::default();
     let raw: Option<String> =
         sqlx::query_scalar("SELECT value::text FROM instance_settings WHERE key = 'settings'")
-            .fetch_optional(&s.pool)
+            .fetch_optional(pool)
             .await
             .ok()
             .flatten();
@@ -1726,6 +1741,9 @@ async fn put_settings(
     if input.banner.enabled && input.banner.message.is_empty() {
         return bad("Write the banner message");
     }
+    if !(0..=3650).contains(&input.version_retention_days) {
+        return bad("Keep versions for 0 to 3650 days; 0 keeps them for good");
+    }
     let raw = serde_json::to_string(&input).unwrap_or_default();
     let by = if call.p.kind == "token" {
         format!("token:{}", call.p.token_name)
@@ -1742,6 +1760,10 @@ async fn put_settings(
     .await
     {
         return server_error(&e);
+    }
+    // A shorter time to keep versions takes effect now, not at the next daily run.
+    if input.version_retention_days != before.version_retention_days {
+        super::versions::prune(&s.pool).await;
     }
     let mut e = entry("settings.updated", "settings", "", "");
     e.details = details(vec![

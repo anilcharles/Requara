@@ -1,0 +1,487 @@
+//! Version history of the organization's saved requests (the web's Versions drawer and Recently
+//! deleted): what each save changed, going back to a version, and bringing back what was deleted.
+
+use super::extras::short_time;
+use super::style::*;
+use super::*;
+use crate::api::{DeletedItem, FieldChange, Version};
+
+pub(super) struct VersionsUi {
+    pub list: Load<Vec<Version>>,
+    pub deleted: Load<Vec<DeletedItem>>,
+    /// Days the admin keeps both; 0 is for good.
+    pub days: i64,
+    /// The version whose changes are shown.
+    shown: Option<String>,
+    /// The version a second click restores.
+    confirm: Option<String>,
+    /// What the last restore did, or why it failed.
+    note: Option<String>,
+    busy: bool,
+}
+
+impl Default for VersionsUi {
+    fn default() -> Self {
+        VersionsUi {
+            list: Load::Idle,
+            deleted: Load::Idle,
+            days: 0,
+            shown: None,
+            confirm: None,
+            note: None,
+            busy: false,
+        }
+    }
+}
+
+/// The names of fields as a list in a sentence: "URL, headers and body".
+fn sentence_list(words: &[String]) -> String {
+    match words {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// What a version did, as the web says it after the name of who did it.
+pub(super) fn summary(v: &Version) -> String {
+    if v.action == "original" {
+        return "Before the first saved change".into();
+    }
+    let fields: Vec<String> = v.changes.iter().map(|c| c.field.clone()).collect();
+    let fields = sentence_list(&fields);
+    let what = match (v.action.as_str(), fields.is_empty()) {
+        ("restored", true) => "Restored an earlier version".to_string(),
+        ("restored", false) => format!("Restored an earlier version: {fields}"),
+        (_, false) => format!("Changed the {fields}"),
+        (_, true) if v.secrets_changed => "Changed a secret value".into(),
+        _ => "Saved".into(),
+    };
+    if v.author.is_empty() {
+        what
+    } else {
+        let mut chars = what.chars();
+        let first = chars.next().map(|c| c.to_ascii_lowercase()).unwrap_or(' ');
+        format!("{} {first}{}", v.author, chars.as_str())
+    }
+}
+
+fn kept(days: i64) -> String {
+    match days {
+        0 => "Kept for good.".into(),
+        1 => "Kept for 1 day.".into(),
+        n => format!("Kept for {n} days."),
+    }
+}
+
+fn missing_note(missing: &[String]) -> Option<String> {
+    (!missing.is_empty()).then(|| {
+        format!(
+            "Secret values are not kept in history. Enter them again in: {}.",
+            sentence_list(missing)
+        )
+    })
+}
+
+fn change_block(c: &FieldChange, p: &Pal) -> Div {
+    let side = |sign: &str, text: &str| {
+        h_flex()
+            .items_start()
+            .gap(px(8.))
+            .p(px(8.))
+            .rounded(px(6.))
+            .border_1()
+            .border_color(p.line)
+            .font_family(MONO)
+            .text_size(fs_sm())
+            .child(div().flex_none().text_color(p.mute).child(sign.to_string()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(if text.is_empty() { "(empty)" } else { text }.to_string()),
+            )
+    };
+    v_flex()
+        .gap(px(4.))
+        .child(
+            div()
+                .text_size(fs_sm())
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(c.field.clone()),
+        )
+        .child(side("−", &c.before))
+        .child(side("+", &c.after).bg(p.hover))
+}
+
+impl RequaraApp {
+    /// Viewers look at history and restore nothing.
+    fn may_restore(&self) -> bool {
+        self.me.ready().is_some_and(|(me, _)| me.can_edit)
+    }
+
+    pub(super) fn load_versions(&mut self, id: String, cx: &mut Context<Self>) {
+        self.versions = VersionsUi {
+            list: Load::Loading,
+            ..Default::default()
+        };
+        self.fetch(
+            cx,
+            move |c| c.versions(&id),
+            |this, r| {
+                this.versions.list = match r {
+                    Ok(v) => {
+                        this.versions.days = v.retention_days;
+                        Load::Ready(v.versions)
+                    }
+                    Err(e) => Load::Failed(e),
+                };
+            },
+        );
+    }
+
+    pub(super) fn load_deleted(&mut self, cx: &mut Context<Self>) {
+        self.versions = VersionsUi {
+            deleted: Load::Loading,
+            ..Default::default()
+        };
+        self.fetch(
+            cx,
+            |c| c.deleted(),
+            |this, r| {
+                this.versions.deleted = match r {
+                    Ok(v) => {
+                        this.versions.days = v.retention_days;
+                        Load::Ready(v.items)
+                    }
+                    Err(e) => Load::Failed(e),
+                };
+            },
+        );
+    }
+
+    fn restore_version(&mut self, request: String, version: String, cx: &mut Context<Self>) {
+        if self.versions.busy {
+            return;
+        }
+        self.versions.busy = true;
+        self.versions.note = None;
+        let id = request.clone();
+        self.fetch(
+            cx,
+            move |c| c.restore_version(&id, &version),
+            move |this, r| {
+                this.versions.busy = false;
+                this.versions.confirm = None;
+                match r {
+                    Ok(restored) => {
+                        this.versions.note = Some(
+                            missing_note(&restored.missing).unwrap_or_else(|| "Restored.".into()),
+                        );
+                        // The open tab is read again from what was restored; unsaved edits go.
+                        if let Some(i) = this.editors.iter().position(|e| e.id == request) {
+                            let e = this.editors.remove(i);
+                            if this.active >= i && this.active > 0 {
+                                this.active -= 1;
+                            }
+                            this.pending_open.push((restored.request, e.api, e.folder));
+                        }
+                        this.transfer.reload = true;
+                        this.versions.shown = None;
+                        this.versions.list = Load::Idle;
+                    }
+                    Err(e) => this.versions.note = Some(format!("Couldn't restore: {e}")),
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    fn restore_deleted(&mut self, item: DeletedItem, cx: &mut Context<Self>) {
+        if self.versions.busy {
+            return;
+        }
+        self.versions.busy = true;
+        self.versions.note = None;
+        let id = item.id.clone();
+        self.fetch(
+            cx,
+            move |c| c.restore_deleted(&id),
+            move |this, r| {
+                this.versions.busy = false;
+                match r {
+                    Ok(back) => {
+                        let mut note = format!("{} is back.", item.name);
+                        if let Some(more) = missing_note(&back.missing) {
+                            note = format!("{note} {more}");
+                        }
+                        this.versions.note = Some(note);
+                        if let Load::Ready(items) = &mut this.versions.deleted {
+                            items.retain(|i| i.id != item.id);
+                        }
+                        this.transfer.reload = true;
+                    }
+                    Err(e) => this.versions.note = Some(format!("Couldn't restore: {e}")),
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    pub(super) fn render_versions(
+        &mut self,
+        id: &str,
+        p: &Pal,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // A restore empties the list: it is read again, with the new version on top.
+        if matches!(self.versions.list, Load::Idle) && !self.versions.busy {
+            let (note, id) = (self.versions.note.take(), id.to_string());
+            self.load_versions(id, cx);
+            self.versions.note = note;
+        }
+        let dirty = self.editors.iter().any(|e| e.id == id && e.is_dirty(cx));
+        let can_edit = self.may_restore();
+        let body: AnyElement = match &self.versions.list {
+            Load::Ready(list) if list.is_empty() => div()
+                .text_color(p.mute)
+                .child("No earlier versions yet. Each save that changes this request is kept here.")
+                .into_any_element(),
+            Load::Ready(list) => v_flex()
+                .children(list.iter().enumerate().map(|(i, v)| {
+                    let open = self.versions.shown.as_deref() == Some(v.id.as_str());
+                    let confirm = self.versions.confirm.as_deref() == Some(v.id.as_str());
+                    let (show_id, restore_id, request) =
+                        (v.id.clone(), v.id.clone(), id.to_string());
+                    let mut when = short_time(&v.created_at);
+                    if i == 0 {
+                        when.push_str(" · Current");
+                    }
+                    if v.secrets_changed && !v.changes.is_empty() {
+                        when.push_str(" · A secret value changed too");
+                    }
+                    v_flex()
+                        .py(px(10.))
+                        .gap(px(8.))
+                        .border_b_1()
+                        .border_color(p.line)
+                        .child(
+                            h_flex()
+                                .gap(px(8.))
+                                .child(
+                                    v_flex()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(div().child(summary(v)))
+                                        .child(
+                                            div().text_size(fs_sm()).text_color(p.mute).child(when),
+                                        ),
+                                )
+                                .when(!v.changes.is_empty(), |d| {
+                                    d.child(
+                                        btn(
+                                            SharedString::from(format!("version-show-{i}")),
+                                            Btn::Ghost,
+                                            false,
+                                            p,
+                                        )
+                                        .child(if open { "Hide changes" } else { "Show changes" })
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                this.versions.shown =
+                                                    (!open).then(|| show_id.clone());
+                                                cx.notify();
+                                            }),
+                                        ),
+                                    )
+                                })
+                                .when(i > 0 && can_edit, |d| {
+                                    d.child(
+                                        btn(
+                                            SharedString::from(format!("version-restore-{i}")),
+                                            Btn::Secondary,
+                                            false,
+                                            p,
+                                        )
+                                        .debug_selector(move || format!("version-restore-{i}"))
+                                        .child(match (confirm, dirty) {
+                                            (false, _) => "Restore",
+                                            (true, false) => "Restore for everyone",
+                                            (true, true) => "Drop my edits and restore",
+                                        })
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
+                                                if confirm {
+                                                    this.restore_version(
+                                                        request.clone(),
+                                                        restore_id.clone(),
+                                                        cx,
+                                                    );
+                                                } else {
+                                                    this.versions.confirm =
+                                                        Some(restore_id.clone());
+                                                    cx.notify();
+                                                }
+                                            }),
+                                        ),
+                                    )
+                                }),
+                        )
+                        .when(open, |d| {
+                            d.children(v.changes.iter().map(|c| change_block(c, p)))
+                        })
+                }))
+                .into_any_element(),
+            Load::Failed(e) => load_error(
+                "versions-load-error",
+                "Couldn't load the versions",
+                e.clone(),
+                p,
+                cx.listener(|this, _, _, cx| {
+                    this.versions.list = Load::Idle;
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
+            _ => div()
+                .text_color(p.mute)
+                .child("Loading…")
+                .into_any_element(),
+        };
+        self.history_dialog("Versions", body, p, cx)
+    }
+
+    pub(super) fn render_deleted(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        let can_edit = self.may_restore();
+        let body: AnyElement = match &self.versions.deleted {
+            Load::Ready(items) if items.is_empty() => div()
+                .text_color(p.mute)
+                .child("Nothing deleted. Deleted requests and collections show up here.")
+                .into_any_element(),
+            Load::Ready(items) => v_flex()
+                .children(items.iter().enumerate().map(|(i, d)| {
+                    let one = d.clone();
+                    let what = if d.kind == "collection" {
+                        let s = if d.requests == 1 { "" } else { "s" };
+                        format!("Collection with {} request{s}", d.requests)
+                    } else {
+                        format!("Request in {}", d.place)
+                    };
+                    let by = if d.deleted_by.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" by {}", d.deleted_by)
+                    };
+                    h_flex()
+                        .py(px(10.))
+                        .gap(px(8.))
+                        .border_b_1()
+                        .border_color(p.line)
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .child(
+                                    div()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .truncate()
+                                        .child(d.name.clone()),
+                                )
+                                .child(div().text_size(fs_sm()).text_color(p.mute).child(format!(
+                                    "{what} · deleted {}{by}",
+                                    short_time(&d.deleted_at)
+                                ))),
+                        )
+                        .when(can_edit, |row| {
+                            row.child(
+                                btn(
+                                    SharedString::from(format!("deleted-restore-{i}")),
+                                    Btn::Secondary,
+                                    false,
+                                    p,
+                                )
+                                .debug_selector(move || format!("deleted-restore-{i}"))
+                                .child("Restore")
+                                .on_click(cx.listener(
+                                    move |this, _, _, cx| this.restore_deleted(one.clone(), cx),
+                                )),
+                            )
+                        })
+                }))
+                .into_any_element(),
+            Load::Failed(e) => load_error(
+                "deleted-load-error",
+                "Couldn't load what was deleted",
+                e.clone(),
+                p,
+                cx.listener(|this, _, _, cx| this.load_deleted(cx)),
+            )
+            .into_any_element(),
+            _ => div()
+                .text_color(p.mute)
+                .child("Loading…")
+                .into_any_element(),
+        };
+        self.history_dialog("Recently deleted", body, p, cx)
+    }
+
+    fn history_dialog(
+        &self,
+        title: &'static str,
+        body: AnyElement,
+        p: &Pal,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        dialog(640., p)
+            .child(dialog_title(title, p).child(self.close_button(p, cx)))
+            .children(
+                self.versions
+                    .note
+                    .clone()
+                    .map(|n| div().text_color(p.dim).child(n)),
+            )
+            .child(
+                div()
+                    .id("versions-list")
+                    .max_h(px(420.))
+                    .overflow_y_scrollbar()
+                    .child(body),
+            )
+            .child(div().text_size(fs_sm()).text_color(p.mute).child(format!(
+                "{} Secret values are never kept.",
+                kept(self.versions.days)
+            )))
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::summary;
+    use crate::api::{FieldChange, Version};
+
+    #[test]
+    fn a_version_says_who_changed_what() {
+        let mut v = Version {
+            author: "Sara".into(),
+            action: "saved".into(),
+            changes: vec![
+                FieldChange {
+                    field: "URL".into(),
+                    ..Default::default()
+                },
+                FieldChange {
+                    field: "headers".into(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(summary(&v), "Sara changed the URL and headers");
+        v.changes.clear();
+        v.secrets_changed = true;
+        assert_eq!(summary(&v), "Sara changed a secret value");
+        v.action = "original".into();
+        assert_eq!(summary(&v), "Before the first saved change");
+    }
+}

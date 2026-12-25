@@ -9,7 +9,7 @@ import {
   TeamOutlined,
 } from "../../ui/icons";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Alert, App, Button, Card, Descriptions, Empty, Form, Input, Layout, Modal, Popconfirm, Segmented, Select, Space, Statistic, Table, Tag, theme, Typography } from "../../ui/kit";
+import { Alert, App, Button, Card, Descriptions, Empty, Form, Input, Layout, Modal, Popconfirm, Segmented, Select, Space, Statistic, Table, Tag, theme, Typography, InputNumber } from "../../ui/kit";
 import dayjs from "dayjs";
 import { useEffect, useState } from "react";
 import { Link, Navigate, useParams } from "react-router-dom";
@@ -493,6 +493,13 @@ function SettingsSection() {
           <LoadError what="the Ask Requara settings" query={ask} />
         </div>
       )}
+      <Card size="small" title="Version history" style={{ marginBottom: 16 }}>
+        <Space wrap>
+          <label htmlFor="version-days">Keep old versions and deleted items for</label>
+          <InputNumber id="version-days" min={0} max={3650} value={draft.versionRetentionDays} onChange={(v) => set({ versionRetentionDays: v ?? 0 })} suffix="days" style={{ width: 130 }} />
+          <span style={{ color: "var(--rq-dim)" }}>0 keeps them for good.</span>
+        </Space>
+      </Card>
       <Card size="small" title="Request history">
         <Space direction="vertical" size={12}>
           <Space>

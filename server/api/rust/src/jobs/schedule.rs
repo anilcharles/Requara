@@ -22,7 +22,7 @@ where
 }
 
 /// Go's Prune: drops audit events older than the retention (0 keeps them forever) and expired
-/// sign-in state. Errors are logged (audit) or ignored, and the next run tries again.
+/// sign-in state, and request versions past the admin's time. Errors are logged (audit) or ignored, and the next run tries again.
 pub async fn prune(pool: &PgPool, audit_retention_days: i64) {
     if audit_retention_days > 0 {
         let res = sqlx::query(
@@ -49,6 +49,7 @@ pub async fn prune(pool: &PgPool, audit_retention_days: i64) {
     ] {
         let _ = sqlx::query(sql).execute(pool).await;
     }
+    crate::routes::versions::prune(pool).await;
 }
 
 #[cfg(test)]

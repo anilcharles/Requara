@@ -1,4 +1,4 @@
-import { Folder, Globe, Layers, Server, ChevronDown, ChevronRight, Filter, History, MoreHorizontal, Plus } from "lucide-react";
+import { Folder, Globe, Layers, Server, ChevronDown, ChevronRight, Filter, History, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { Alert, Button as AntButton, Drawer, Layout, Result, Spin } from "../ui/kit";
 import { Button, IconButton, Menu, TextInput, type MenuItem } from "../ui";
@@ -6,7 +6,8 @@ import { NARROW, useMedia } from "../ui/useMedia";
 import { methodColor } from "../lib";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { get, type Collection, type CollectionRequest, type Instance } from "../api";
+import DeletedModal from "../versions/DeletedModal";
+import { get, personalActive, type Collection, type CollectionRequest, type Instance } from "../api";
 import { downloadCollection, ImportModal, NewCollectionModal, RenameCollectionModal, useDeleteCollection, useNewRequest } from "./CollectionActions";
 import AskPanel from "../ask/AskPanel";
 import ConsoleDock from "./Console";
@@ -210,6 +211,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
   const newRequest = useNewRequest();
   const deleteCollection = useDeleteCollection();
   const [creating, setCreating] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const [importing, setImporting] = useState<{ collectionId?: string | null } | null>(null);
   const [renaming, setRenaming] = useState<Collection | null>(null);
   const collectionItems = (c: Collection): MenuItem[] => [
@@ -350,6 +352,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
       <div className="rq-section">
         <span>Collections</span>
         <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
+          {!personalActive() && <IconButton size="sm" label="Recently deleted" icon={<Trash2 />} onClick={() => setDeleted(true)} />}
           <IconButton size="sm" label="Filter collections" icon={<Filter />} aria-pressed={filterOpen} onClick={() => setFilterOpen((v) => !v)} />
           <Menu
           align="end"
@@ -457,6 +460,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
         {cols.isSuccess && tree.length === 0 && <div style={{ padding: 10, color: "var(--rq-mute)", fontSize: 12.5 }}>{filter ? "Nothing matches." : "No collections yet. Use + to add a request, a collection or an import."}</div>}
       </div>
       <NewCollectionModal open={creating} onClose={() => setCreating(false)} />
+      <DeletedModal open={deleted} onClose={() => setDeleted(false)} />
       <ImportModal open={!!importing} collectionId={importing?.collectionId} onClose={() => setImporting(null)} />
       <RenameCollectionModal collection={renaming} onClose={() => setRenaming(null)} />
     <SidebarUser />
