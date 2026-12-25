@@ -56,19 +56,6 @@ describe("version history", () => {
     expect(callsTo(f, "/api/requests/r1/versions/v1/restore")).toHaveLength(1);
   });
 
-  it("brings a deleted collection back and says what to enter again", async () => {
-    const { default: DeletedModal } = await import("./DeletedModal");
-    const f = await show(<DeletedModal open onClose={() => {}} />, {
-      "GET /api/me": json({ id: "u1", email: "a@b.c", name: "Alex", workspaceId: "ws1", canEdit: true, prefs: {} }),
-      "GET /api/deleted": json({ items: [{ id: "d1", kind: "collection", name: "Orders", place: "", requests: 2, deletedBy: "Sara", deletedAt: "2026-01-02T10:15:00Z" }], retentionDays: 90 }),
-      "POST /api/deleted/d1/restore": json({ kind: "collection", id: "c1", name: "Orders", missing: ["collection authorization"] }),
-    });
-    expect(await screen.findByText(/Collection with 2 requests/)).toBeTruthy();
-    fireEvent.click(await screen.findByRole("button", { name: "Restore Orders" }));
-    expect(await screen.findByText(/Enter them again in: collection authorization/)).toBeTruthy();
-    expect(callsTo(f, "/api/deleted/d1/restore")).toHaveLength(1);
-  });
-
   it("restores an environment's version and says secrets added since stay", async () => {
     const { default: VersionsDrawer } = await import("./VersionsDrawer");
     const onRestored = vi.fn();
@@ -82,5 +69,18 @@ describe("version history", () => {
     expect(await screen.findByText(/Enter them again in: pin/)).toBeTruthy();
     expect(callsTo(f, "/api/environments/e1/versions/v1/restore")).toHaveLength(1);
     expect(onRestored).toHaveBeenCalledWith({ missing: ["pin"] });
+  });
+
+  it("brings a deleted collection back and says what to enter again", async () => {
+    const { default: DeletedModal } = await import("./DeletedModal");
+    const f = await show(<DeletedModal open onClose={() => {}} />, {
+      "GET /api/me": json({ id: "u1", email: "a@b.c", name: "Alex", workspaceId: "ws1", canEdit: true, prefs: {} }),
+      "GET /api/deleted": json({ items: [{ id: "d1", kind: "collection", name: "Orders", place: "", requests: 2, deletedBy: "Sara", deletedAt: "2026-01-02T10:15:00Z" }], retentionDays: 90 }),
+      "POST /api/deleted/d1/restore": json({ kind: "collection", id: "c1", name: "Orders", missing: ["collection authorization"] }),
+    });
+    expect(await screen.findByText(/Collection with 2 requests/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "Restore Orders" }));
+    expect(await screen.findByText(/Enter them again in: collection authorization/)).toBeTruthy();
+    expect(callsTo(f, "/api/deleted/d1/restore")).toHaveLength(1);
   });
 });
