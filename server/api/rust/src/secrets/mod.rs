@@ -241,6 +241,18 @@ impl Store {
         }
     }
 
+    /// Whether this store encrypted the ciphertext. An error reads as no: OpenBao and Vault
+    /// refuse ciphertext that isn't theirs.
+    pub async fn can_read(&self, key: &str, ciphertext: &str) -> bool {
+        match self {
+            Store::Bao(c, _) => c
+                .decrypt_batch(key, &[ciphertext.to_string()])
+                .await
+                .is_ok_and(|(_, ok)| ok[0]),
+            Store::Sealed(e) => e.can_read(key, ciphertext),
+        }
+    }
+
     pub async fn put_value(&self, path: &str, value: &str) -> Result<()> {
         match self {
             Store::Bao(c, _) => c.put_value(path, value).await,

@@ -217,18 +217,16 @@ impl Key {
         })
     }
 
-    /// wrapkey or unwrapkey on a key path ("name" or "name/version").
-    async fn operate(&self, key: &str, op: &str, value: &[u8]) -> Result<(String, Vec<u8>)> {
+    /// wrapkey or unwrapkey on a key path ("name/version").
+    async fn operate(&self, key: &str, op: &str, value: &[u8]) -> Result<Vec<u8>> {
         let url = format!("{}/keys/{key}/{op}?{API}", self.vault);
-        // An unversioned key has an empty segment: /keys/name//wrapkey is refused by Azure.
         let body = json!({ "alg": "RSA-OAEP-256", "value": URL_SAFE_NO_PAD.encode(value) });
         let (status, text) = self.api.call(Method::POST, &url, Some(&body)).await?;
         let v = rest::answer(&url, status, &text)?;
-        let out = v["value"]
+        v["value"]
             .as_str()
             .and_then(|s| URL_SAFE_NO_PAD.decode(s.trim_end_matches('=')).ok())
-            .ok_or_else(|| anyhow!("{url}: no value in the answer"))?;
-        Ok((v["kid"].as_str().unwrap_or("").to_string(), out))
+            .ok_or_else(|| anyhow!("{url}: no value in the answer"))
     }
 }
 
@@ -240,14 +238,20 @@ fn key_path(kid: &str) -> Option<&str> {
 impl Wrapper for Key {
     fn wrap<'a>(&'a self, key: &'a [u8]) -> BoxFuture<'a, Result<(String, Vec<u8>)>> {
         Box::pin(async move {
-            let (kid, wrapped) = self.operate(&self.name, "wrapkey", key).await?;
-            // The version that wrapped it: unwrapping needs that one after the key is rotated.
-            let path = key_path(&kid).context("no key id in the answer")?;
+            // The newest version, by name: unwrapping needs that one after the key is rotated.
+            let url = format!("{}/keys/{}?{API}", self.vault, self.name);
+            let (status, text) = self.api.call(Method::GET, &url, None).await?;
+            let v = rest::answer(&url, status, &text)?;
+            let path = v["key"]["kid"]
+                .as_str()
+                .and_then(key_path)
+                .context("no key id in the answer")?;
+            let wrapped = self.operate(path, "wrapkey", key).await?;
             Ok((path.to_string(), wrapped))
         })
     }
 
     fn unwrap_key<'a>(&'a self, kek: &'a str, wrapped: &'a [u8]) -> BoxFuture<'a, Result<Vec<u8>>> {
-        Box::pin(async move { Ok(self.operate(kek, "unwrapkey", wrapped).await?.1) })
+        Box::pin(async move { self.operate(kek, "unwrapkey", wrapped).await })
     }
 }

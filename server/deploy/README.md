@@ -148,7 +148,8 @@ a provider and turns it on in the console under Settings. Any of these can answe
   that speaks the OpenAI chat API. With one of these, nothing leaves your network.
 
 The admin chooses which models people may use. Everyone uses the organization's provider and key.
-The key is kept in OpenBao only (`secret/requara/prod/ask/<provider>`) and is never shown again.
+The key is kept by the [secrets provider](#choosing-where-secrets-are-kept) (with OpenBao,
+`secret/requara/prod/ask/<provider>`) and is never shown again.
 Before anything goes to the provider, the server hides every secret value of the workspace, and
 values that look like credentials. People can read and change what their role allows, and nothing
 more. An applied change is in the audit log with the client `chat`.
@@ -172,6 +173,131 @@ A reverse proxy in front of Requara must not buffer `/api/ask`, or answers appea
 Everything in the console is an API under `/api/admin` (users, invites, workspaces, members,
 audit, settings, history purge), usable with `Authorization: Bearer sa_…`. Admin tokens can't
 create or revoke admin tokens.
+
+## Choosing where secrets are kept
+
+Requara keeps two kinds of secret: its own settings (database, storage, email, session and backup
+keys), and what people save in it (secret environment values and the Ask Requara keys). One
+setting, `REQUARA_SECRETS_PROVIDER` (Helm: `secrets.provider`), decides where both live. Every
+choice does the same job; take the one your company already runs.
+
+| Provider | Settings are read from | Saved secrets are encrypted by |
+|---|---|---|
+| `openbao` (default) | OpenBao KV v2 | OpenBao Transit |
+| `vault` | HashiCorp Vault KV v2 | Vault Transit |
+| `kubernetes` | a mounted Secret | a key in that Secret |
+| `aws` | Secrets Manager, or a mounted Secret | a KMS key |
+| `azure` | Key Vault secrets, or a mounted Secret | a Key Vault key |
+| `google` | Secret Manager, or a mounted Secret | a Cloud KMS key |
+
+Choose at install. Secrets saved with one provider can't be read with another until you
+[move them](#moving-to-another-provider).
+
+### The settings
+
+The other providers read the same names OpenBao does: `postgres` (`url`), `s3` (`endpoint`,
+`access_key`, `secret_key`, `bucket`), `smtp` (`addr`, `from`), `session` (`hash_key`, 32
+characters or more), and when you use them `auth` (`<id>_client_secret`), `oidc`, `admins`
+(`emails`) and `backup`. All of `postgres`, `s3`, `smtp` and `session` must exist.
+
+- **A mounted Secret** (`REQUARA_SECRETS_DIR`, Helm: `secrets.existingSecret`): one key per value,
+  named `<name>.<key>`, such as `postgres.url` and `session.hash_key`. A plain Secret, Sealed
+  Secrets and the External Secrets Operator all work.
+- **A cloud secret manager** (no `REQUARA_SECRETS_DIR`): one secret per name, holding a JSON
+  object such as `{"url": "postgres://…"}`. The secrets are named `requara/prod/<name>` on AWS
+  and `requara-prod-<name>` on Azure and Google (`REQUARA_SECRETS_PREFIX` changes the prefix).
+
+### OpenBao or Vault
+
+`vault` works as `openbao` does: set `BAO_ADDR` (Helm: `openbao.addr`), an AppRole in
+`BAO_ROLE_ID` and `BAO_SECRET_ID`, the KV v2 engine at `secret/`, the Transit engine, and the
+policy in [openbao/](openbao). With Helm, `vault` needs `bundled.enabled=false`.
+
+### Kubernetes Secrets
+
+```yaml
+secrets:
+  provider: kubernetes
+  existingSecret: requara-settings   # leave empty with the bundled Postgres and S3
+```
+
+The Secret also holds `encryption.keys`: one line, `1:<key>`, where the key is
+`openssl rand -base64 32`. To replace the key, add a new line above the old one with a new id;
+keep the old line, or what it encrypted can't be read. **Back up this key**: without it the saved
+secrets are lost. With the bundled services the chart makes the Secret `<release>-settings`.
+
+### AWS, Azure and Google
+
+Set `bundled.enabled=false` and run your own Postgres and S3 storage. The server makes a data key,
+has your cloud key wrap it, and stores only the wrapped key in Postgres. Rotating the cloud key
+is fine; don't delete or replace the key it was wrapped with. Give the server's
+identity these permissions:
+
+| | On the key | On the secrets (only when settings come from them) |
+|---|---|---|
+| AWS | `kms:Encrypt`, `kms:Decrypt` | `secretsmanager:GetSecretValue` |
+| Azure (RBAC) | Key Vault Crypto User | Key Vault Secrets User |
+| Google | Cloud KMS CryptoKey Encrypter/Decrypter | Secret Manager Secret Accessor |
+
+```yaml
+# AWS: IRSA or EKS Pod Identity
+secrets: { provider: aws, aws: { kmsKey: alias/requara, region: eu-west-1 } }
+serviceAccount:
+  create: true
+  annotations: { eks.amazonaws.com/role-arn: "arn:aws:iam::123456789012:role/requara" }
+```
+
+```yaml
+# Azure: workload identity. A user-assigned managed identity on a VM works
+# with clientId alone.
+secrets:
+  provider: azure
+  azure:
+    vaultUrl: https://mycompany.vault.azure.net
+    key: requara            # an RSA key
+    clientId: <client id>
+    tenantId: <tenant id>
+serviceAccount:
+  create: true
+  annotations: { azure.workload.identity/client-id: "<client id>" }
+podLabels: { azure.workload.identity/use: "true" }
+```
+
+```yaml
+# Google: GKE Workload Identity
+secrets:
+  provider: google
+  google:
+    kmsKey: projects/p/locations/europe-west1/keyRings/r/cryptoKeys/requara
+    project: p              # where the settings secrets are
+serviceAccount:
+  create: true
+  annotations: { iam.gke.io/gcp-service-account: "requara@p.iam.gserviceaccount.com" }
+```
+
+Outside Kubernetes the usual credentials are picked up: the AWS SDK's chain;
+`AZURE_CLIENT_ID` with a managed identity, `AZURE_CLIENT_SECRET` or
+`AZURE_FEDERATED_TOKEN_FILE`; `GOOGLE_APPLICATION_CREDENTIALS` or the metadata server.
+
+### Moving to another provider
+
+Back up Postgres first. Configure the new provider, add `REQUARA_SECRETS_FROM` naming the old
+one with whatever that one needs to be reached, then run once, inside the server's container:
+
+```sh
+/requara migrate-secrets
+```
+
+It re-encrypts the saved environment secrets and moves the Ask Requara keys. It can run while the
+server does, and can be run again. It does not copy the settings: create those in the new place
+yourself. The old provider must still be running and reachable.
+
+- From OpenBao or Vault: it signs in with `REQUARA_FROM_BAO_ADDR`, `REQUARA_FROM_BAO_ROLE_ID`
+  and `REQUARA_FROM_BAO_SECRET_ID`, or the `BAO_` settings.
+- From the OpenBao the Helm chart runs, to `kubernetes`: upgrade with `secrets.provider=kubernetes`
+  and `secrets.migrateFrom=openbao` (the bundled OpenBao stays up), run
+  `kubectl exec deploy/<release> -- /requara migrate-secrets`, then upgrade again without
+  `migrateFrom`.
 
 ## 2. Start
 

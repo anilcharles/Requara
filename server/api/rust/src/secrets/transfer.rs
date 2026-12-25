@@ -59,13 +59,13 @@ pub async fn run(pool: &PgPool, from: &Store, to: &Store, key_paths: &[String]) 
         let (id, name, sealed, ws): (String, String, String, String) =
             (row.get(0), row.get(1), row.get(2), row.get(3));
         let key = format!("ws-{ws}");
-        let one = std::slice::from_ref(&sealed);
-        // The new provider first: the old one refuses ciphertext that isn't its own. An error
-        // here means the same, and a provider that is down fails at encrypt below.
-        if to.decrypt_batch(&key, one).await.is_ok_and(|(_, ok)| ok[0]) {
+        // The new provider first: the old one refuses ciphertext that isn't its own. A new
+        // provider that is down fails at encrypt below.
+        if to.can_read(&key, &sealed).await {
             moved.already += 1;
             continue;
         }
+        let one = std::slice::from_ref(&sealed);
         let (plain, ok) = from
             .decrypt_batch(&key, one)
             .await

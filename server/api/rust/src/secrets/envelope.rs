@@ -175,6 +175,11 @@ impl Envelope {
         Ok(String::from_utf8_lossy(plain).into_owned())
     }
 
+    /// Whether this provider encrypted it, without a log line when it didn't.
+    pub fn can_read(&self, name: &str, sealed: &str) -> bool {
+        self.open(name, sealed).is_ok()
+    }
+
     pub async fn decrypt_batch(
         &self,
         name: &str,

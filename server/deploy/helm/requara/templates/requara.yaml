@@ -157,8 +157,13 @@ spec:
             {{- if and $bao .Values.openbao.existingSecret }}
             - secretRef: { name: {{ .Values.openbao.existingSecret }} }
             {{- end }}
-          {{- if and (eq $provider "openbao") .Values.bundled.enabled (not .Values.openbao.existingSecret) }}
+          {{- $migrate := and (eq ($sec.migrateFrom | default "") "openbao") .Values.bundled.enabled (not $bao) }}
+          {{- if or $migrate (and (eq $provider "openbao") .Values.bundled.enabled (not .Values.openbao.existingSecret)) }}
           env:
+            {{- if $migrate }}
+            - { name: REQUARA_SECRETS_FROM, value: openbao }
+            - { name: BAO_ADDR, value: "http://{{ $full }}-openbao:8200" }
+            {{- end }}
             - name: BAO_ROLE_ID
               valueFrom: { secretKeyRef: { name: {{ $full }}-generated, key: bao-role-id } }
             - name: BAO_SECRET_ID

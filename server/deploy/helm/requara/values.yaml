@@ -76,6 +76,9 @@ secrets:
   # openbao (default), vault, kubernetes, aws, azure or google. Choose it at
   # install: secrets saved with one provider can't be read with another.
   provider: openbao
+  # Only while moving an install off the bundled OpenBao: "openbao" keeps it
+  # running so that `requara migrate-secrets` can read from it.
+  migrateFrom: ""
   # kubernetes, aws, azure, google: a Secret with the settings, one key per value
   # (postgres.url, s3.access_key, session.hash_key, …). Sealed Secrets and the
   # External Secrets Operator can fill it. For kubernetes it also holds
