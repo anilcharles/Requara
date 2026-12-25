@@ -5,6 +5,7 @@ import dayjs, { type Dayjs } from "dayjs";
 import { useMemo, useState } from "react";
 import { get, type AuditEvent } from "../../api";
 import { mono, PageHeader } from "../../components/bits";
+import { PHONE, useMedia } from "../../ui/useMedia";
 import { LoadError, SelectLabel } from "./parts";
 
 const AREAS = [
@@ -102,6 +103,7 @@ export function verbFor(action: string): string {
 }
 
 export default function AdminAudit() {
+  const phone = useMedia(PHONE);
   const [area, setArea] = useState("");
   const [outcome, setOutcome] = useState("");
   const [q, setQ] = useState("");
@@ -186,7 +188,8 @@ export default function AdminAudit() {
             },
             {
               title: "Event",
-              ellipsis: true,
+              ellipsis: !phone, // a phone has no room for the sentence on one line, and no hover to read the rest
+              onCell: () => (phone ? { style: { whiteSpace: "normal", overflowWrap: "anywhere", paddingBlock: 6 } } : {}),
               // The rest of the row (#1001): a cut cell has no width of its own, so without this the fixed columns took the spare room.
               width: "100%",
               minWidth: 160,

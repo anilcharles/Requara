@@ -17,7 +17,7 @@ struct FieldRow {
     /// Wraps long text inside its column, growing up to eight lines.
     description: Entity<TextareaState>,
     /// "a, b, c" when the field is an enum.
-    options: Entity<InputState>,
+    options: Entity<TextareaState>,
     kind: String,
     is_enum: bool,
     required: bool,
@@ -63,6 +63,8 @@ pub(super) struct Design {
     save: SaveState,
     edits: u64,
     menu: Option<DesignMenu>,
+    /// The menu the last mouse press closed by landing outside it.
+    menu_left: Option<DesignMenu>,
     confirm_discard: bool,
     publish_open: bool,
     publishing: bool,
@@ -89,6 +91,26 @@ pub(super) struct Design {
 }
 
 impl Design {
+    pub(super) fn menu_open(&self) -> bool {
+        self.menu.is_some()
+    }
+
+    pub(super) fn close_menu(&mut self) {
+        self.menu = None;
+    }
+
+    /// A mouse press anywhere, before an open menu hears of it.
+    pub(super) fn press(&mut self) {
+        self.menu_left = None;
+    }
+
+    /// Opens or closes a menu from its button. The press of the click has closed it already
+    /// when it was open.
+    fn toggle(&mut self, m: DesignMenu) {
+        let was_open = self.menu == Some(m) || self.menu_left.take() == Some(m);
+        self.menu = (!was_open).then_some(m);
+    }
+
     /// Screenshot mode: open the method picker.
     #[cfg(feature = "screenshot")]
     pub(super) fn open_method_menu(&mut self) {
@@ -112,6 +134,7 @@ impl Design {
             save: SaveState::Idle,
             edits: 0,
             menu: None,
+            menu_left: None,
             confirm_discard: false,
             publish_open: false,
             publishing: false,
@@ -181,6 +204,30 @@ fn design_input(
     e
 }
 
+/// A field that grows with its text, with the same autosave.
+fn design_area(
+    placeholder: &'static str,
+    value: &str,
+    subs: &mut Vec<Subscription>,
+    window: &mut Window,
+    cx: &mut Context<RequaraApp>,
+) -> Entity<TextareaState> {
+    let value = value.to_string();
+    let e = cx.new(|cx| {
+        TextareaState::new(window, cx)
+            .auto_grow(1, 8)
+            .placeholder(placeholder)
+            .default_value(value)
+    });
+    super::style::register_field(&e.focus_handle(cx));
+    subs.push(cx.subscribe(&e, |this, _, event: &InputEvent, cx| {
+        if matches!(event, InputEvent::Change) {
+            this.design_touched(cx);
+        }
+    }));
+    e
+}
+
 fn field_row(
     f: &Field,
     subs: &mut Vec<Subscription>,
@@ -190,23 +237,8 @@ fn field_row(
     let options = f.options.clone().unwrap_or_default();
     FieldRow {
         name: design_input("name", &f.name, subs, window, cx),
-        description: {
-            let value = f.description.clone();
-            let e = cx.new(|cx| {
-                TextareaState::new(window, cx)
-                    .auto_grow(1, 8)
-                    .placeholder("Description")
-                    .default_value(value)
-            });
-            super::style::register_field(&e.focus_handle(cx));
-            subs.push(cx.subscribe(&e, |this, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.design_touched(cx);
-                }
-            }));
-            e
-        },
-        options: design_input("value, other", &options.join(", "), subs, window, cx),
+        description: design_area("Description", &f.description, subs, window, cx),
+        options: design_area("value, other", &options.join(", "), subs, window, cx),
         kind: if f.kind.is_empty() {
             "string".into()
         } else {
@@ -237,7 +269,7 @@ fn form_input(key: &str, form: &Form, cx: &App) -> OperationInput {
                     r.options
                         .read(cx)
                         .value()
-                        .split(',')
+                        .split([',', '\n'])
                         .map(|s| s.trim().to_string())
                         .filter(|s| !s.is_empty())
                         .collect()
@@ -271,6 +303,15 @@ fn op_input(op: &OperationDetail) -> OperationInput {
 }
 
 impl RequaraApp {
+    fn design_menu_out(
+        cx: &Context<Self>,
+    ) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.design.menu_left = this.design.menu.take();
+            cx.notify();
+        })
+    }
+
     // ----- loading -----
 
     /// Opens Design (or Docs, if that's the current view) on an API and endpoint.
@@ -889,19 +930,16 @@ impl RequaraApp {
                     .text_sm()
                     .text_color(method_color(&form.method))
                     .child(form.method.clone())
-                    .child(div().text_xs().text_color(muted).child("▾"))
+                    .child(super::style::icon(IconName::ChevronDown, 12., muted))
                     .on_click(cx.listener(|this, _, _, cx| {
-                        this.design.menu = if this.design.menu == Some(DesignMenu::Method) {
-                            None
-                        } else {
-                            Some(DesignMenu::Method)
-                        };
+                        this.design.toggle(DesignMenu::Method);
                         cx.notify();
                     })),
             )
             .when(d.menu == Some(DesignMenu::Method) && can_edit, |el| {
                 el.child(deferred(
                     menu(&pal(cx))
+                        .on_mouse_down_out(Self::design_menu_out(cx))
                         .top(px(34. + MENU_GAP))
                         .left_0()
                         .w(px(120.))
@@ -1035,21 +1073,20 @@ impl RequaraApp {
                                 .font_family(MONO)
                                 .text_color(type_color)
                                 .child(type_label)
-                                .child(div().text_xs().text_color(muted).child("▾"))
+                                .child(super::style::icon(IconName::ChevronDown, 12., muted))
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    let m = DesignMenu::FieldType(i);
-                                    this.design.menu = if this.design.menu == Some(m) {
-                                        None
-                                    } else {
-                                        Some(m)
-                                    };
+                                    this.design.toggle(DesignMenu::FieldType(i));
                                     cx.notify();
                                 })),
                         )
                         .when(d.menu == Some(DesignMenu::FieldType(i)) && can_edit, |el| {
                             el.child(deferred(
-                                menu(&pal(cx)).top(px(26.)).left_0().w(px(150.)).children(
-                                    TYPES.map(|ty| {
+                                menu(&pal(cx))
+                                    .on_mouse_down_out(Self::design_menu_out(cx))
+                                    .top(px(26.))
+                                    .left_0()
+                                    .w(px(150.))
+                                    .children(TYPES.map(|ty| {
                                         menu_item(
                                             SharedString::from(format!("ft-{i}-{ty}")),
                                             &pal(cx),
@@ -1068,8 +1105,7 @@ impl RequaraApp {
                                                 })
                                             }),
                                         )
-                                    }),
-                                ),
+                                    })),
                             ))
                         }),
                 )
@@ -1096,12 +1132,19 @@ impl RequaraApp {
                         .when(f.is_enum, |el| {
                             el.child(
                                 h_flex()
+                                    .items_start()
                                     .gap_1()
-                                    .child(div().pl_2().text_xs().text_color(muted).child("one of"))
                                     .child(
-                                        div().flex_1().font_family(MONO).child(
-                                            Input::new(&f.options)
-                                                .small()
+                                        div()
+                                            .pl_2()
+                                            .pt(px(6.))
+                                            .text_xs()
+                                            .text_color(muted)
+                                            .child("one of"),
+                                    )
+                                    .child(
+                                        div().flex_1().min_w_0().font_family(MONO).child(
+                                            Textarea::new(&f.options)
                                                 .appearance(false)
                                                 .disabled(!can_edit),
                                         ),

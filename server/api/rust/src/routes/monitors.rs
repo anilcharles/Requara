@@ -358,17 +358,19 @@ async fn delete_monitor(
     if let Err((st, m)) = require_edit(&p) {
         return http_error(st, &m);
     }
-    let res = sqlx::query("DELETE FROM monitors WHERE workspace_id::text=$1 AND id::text=$2")
-        .bind(&p.workspace_id)
-        .bind(&id)
-        .execute(&s.pool)
-        .await;
+    let res: Result<Option<String>, _> = sqlx::query_scalar(
+        "DELETE FROM monitors WHERE workspace_id::text=$1 AND id::text=$2 RETURNING name",
+    )
+    .bind(&p.workspace_id)
+    .bind(&id)
+    .fetch_optional(&s.pool)
+    .await;
     match res {
         Err(e) => return server_error(&e),
-        Ok(r) if r.rows_affected() > 0 => {
-            audit_write(&s, &p, &headers, peer, "monitor.deleted", &id, "").await;
+        Ok(Some(name)) => {
+            audit_write(&s, &p, &headers, peer, "monitor.deleted", &id, &name).await;
         }
-        Ok(_) => {}
+        Ok(None) => {}
     }
     StatusCode::NO_CONTENT.into_response()
 }
@@ -451,7 +453,13 @@ async fn run_monitor_now(
     // Audited: a manual run writes a run record and sends the collection's requests as the
     // monitor's creator, so the caller who started it is recorded. Scheduled runs are not
     // caller writes.
-    audit_write(&s, &p, &headers, peer, "monitor.run", &id, "").await;
+    let name: Option<String> = sqlx::query_scalar("SELECT name FROM monitors WHERE id::text=$1")
+        .bind(&id)
+        .fetch_optional(&s.pool)
+        .await
+        .unwrap_or_default();
+    let name = name.unwrap_or_default();
+    audit_write(&s, &p, &headers, peer, "monitor.run", &id, &name).await;
     write_json(StatusCode::OK, &run)
 }
 

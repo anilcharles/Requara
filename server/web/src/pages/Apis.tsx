@@ -79,13 +79,17 @@ export default function Apis() {
         <div>
           <div style={{ fontWeight: 500, color: token.colorText }}>
             {a.name}
-            {a.hasDraftChanges && a.status !== "draft" && (
-              <Typography.Text type="warning" style={{ fontSize: 12, marginLeft: 8, fontWeight: 400 }}>
-                unpublished changes
-              </Typography.Text>
-            )}
           </div>
-          <div style={{ fontSize: 13, color: token.colorTextTertiary }}>{a.description}</div>
+          {/* In front of the description: beside the name it was the first thing cut. */}
+          <div style={{ fontSize: 13, color: token.colorTextTertiary }}>
+            {a.hasDraftChanges && a.status !== "draft" && (
+              <>
+                <Typography.Text type="warning" style={{ fontSize: 12 }}>unpublished changes</Typography.Text>
+                {a.description && " · "}
+              </>
+            )}
+            {a.description}
+          </div>
           {stacked && (
             <div style={{ fontSize: 12, color: token.colorTextSecondary, marginTop: 2, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <span style={mono}>{a.version}</span>

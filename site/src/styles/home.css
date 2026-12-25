@@ -75,6 +75,8 @@
 #home .e {color:var(--err)}
 #home .c {color:var(--mute)}
 #home .grid3 {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:48px}
+/* a card left alone in the last row fills it */
+#home .grid3 > :last-child:nth-child(3n+1) {grid-column:1/-1}
 #home .grid2 {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:48px}
 #home .card {border:1px solid var(--line2);border-radius:12px;padding:24px;background:var(--canvas)}
 #home .band.alt .card {background:var(--frame)}

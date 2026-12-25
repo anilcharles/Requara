@@ -1362,8 +1362,8 @@ async fn writes_that_change_something_are_audited() {
         ("request.updated", "request", &r, "r2"),
         ("collection.updated", "collection", &c, "By key"),
         ("collection.renamed", "collection", &c, "Renamed"),
-        ("example.deleted", "example", &x, ""),
-        ("request.deleted", "request", &r, ""),
+        ("example.deleted", "example", &x, "ex"),
+        ("request.deleted", "request", &r, "r2"),
     ] {
         let n = w
             .e
@@ -1382,7 +1382,7 @@ async fn writes_that_change_something_are_audited() {
     let n =
         w.e.audit_rows(
             1,
-            "action='collection.deleted' AND target_id=$1 AND details='{}'",
+            "action='collection.deleted' AND target_id=$1 AND target_label='Renamed' AND details='{}'",
             &[&c],
         )
         .await;

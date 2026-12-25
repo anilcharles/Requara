@@ -374,19 +374,19 @@ async fn delete_mock(
     if let Err((st, m)) = require_edit(&p) {
         return http_error(st, &m);
     }
-    let res = sqlx::query("DELETE FROM mock_servers WHERE workspace_id::text=$1 AND id::text=$2")
-        .bind(&p.workspace_id)
-        .bind(&id)
-        .execute(&s.pool)
-        .await;
-    match res {
+    let res: Result<Option<String>, _> = sqlx::query_scalar(
+        "DELETE FROM mock_servers WHERE workspace_id::text=$1 AND id::text=$2 RETURNING name",
+    )
+    .bind(&p.workspace_id)
+    .bind(&id)
+    .fetch_optional(&s.pool)
+    .await;
+    let name = match res {
         Err(e) => return server_error(&e),
-        Ok(r) if r.rows_affected() == 0 => {
-            return http_error(StatusCode::NOT_FOUND, "Mock server not found");
-        }
-        Ok(_) => {}
-    }
-    audit_write(&s, &p, &headers, peer, "mock.deleted", &id, "").await;
+        Ok(None) => return http_error(StatusCode::NOT_FOUND, "Mock server not found"),
+        Ok(Some(name)) => name,
+    };
+    audit_write(&s, &p, &headers, peer, "mock.deleted", &id, &name).await;
     StatusCode::NO_CONTENT.into_response()
 }
 

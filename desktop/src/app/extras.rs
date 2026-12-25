@@ -513,6 +513,7 @@ impl RequaraApp {
         let scrim = cx.theme().overlay;
         Some(
             overlay("dialog-overlay", &p)
+                .track_focus(&self.dialog_focus)
                 .bg(scrim)
                 .on_mouse_down(
                     MouseButton::Left,
@@ -987,6 +988,7 @@ impl RequaraApp {
                                 .when(open, |d| {
                                     d.child(deferred(
                                         menu(p)
+                                            .on_mouse_down_out(Self::menu_out(cx))
                                             .top(px(28. + MENU_GAP))
                                             .right_0()
                                             .w(px(160.))
@@ -1147,6 +1149,7 @@ impl RequaraApp {
                 .when(role_menu_open && is_owner, |d| {
                     d.child(deferred(
                         menu(p)
+                            .on_mouse_down_out(Self::menu_out(cx))
                             .top(px(32. + MENU_GAP))
                             .right_0()
                             .w(px(150.))

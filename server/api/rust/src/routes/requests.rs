@@ -871,8 +871,9 @@ async fn delete_request(c: Call) -> Response {
     let id = c.param("id");
     match versions::delete_request(&c, &id).await {
         Ok(deleted) => {
-            if deleted {
-                c.audit_write("request.deleted", "request", &id, "").await;
+            if let Some(name) = deleted {
+                c.audit_write("request.deleted", "request", &id, &name)
+                    .await;
             }
             no_content()
         }

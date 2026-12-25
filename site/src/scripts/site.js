@@ -152,6 +152,19 @@ if(srvVer.length)releases(false).then(c=>{if(c.srv)srvVer.forEach(e=>e.textConte
 const hver=$('#hdr-ver'),fver=$('#ftr-ver');
 const fillHdr=rel=>{if(fver&&rel){fver.textContent=' · '+rel.tag_name.replace(/^desktop-/,'');fver.hidden=false}if(hver&&rel){hver.textContent=rel.tag_name.replace(/^desktop-/,'')+' · '+new Date(rel.published_at).toLocaleDateString('en-GB',{month:'short',year:'numeric'});hver.hidden=false}};
 
+/* the visitor's system; '' on phones and tablets (an iPad says it is a Mac, but has a touch screen) */
+const ua=(navigator.userAgentData&&navigator.userAgentData.platform)||navigator.userAgent;
+const OS=/Android|iPhone|iPad/i.test(ua)||(/Mac/i.test(ua)&&navigator.maxTouchPoints>1)?'':/Mac/i.test(ua)?'mac':/Win/i.test(ua)?'win':/Linux|X11/i.test(ua)?'linux':'';
+
+/* home: the download button and the line under it name that system first; as written, they are for a Mac */
+const also=$('#also');
+if(also&&OS!=='mac'){
+  const [btn,lead,...rest]={win:['Download for Windows','Also for','macOS','Linux','macOS Intel'],linux:['Download for Linux','Also for','macOS','Windows','macOS Intel']}[OS]||['Download','For','macOS','Windows','Linux'];
+  $$('.dl-os').forEach(b=>b.textContent=btn);
+  also.firstElementChild.textContent=lead;
+  also.querySelectorAll('a').forEach((a,i)=>a.textContent=rest[i]);
+}
+
 /* download: newest stable desktop-v* release from the GitHub API, fetched in the browser */
 const cat=$('#cat');
 if(cat){
@@ -164,8 +177,6 @@ if(cat){
     {os:'deb',re:/_amd64\.deb$/,pl:'Linux',ar:'amd64',fm:'Debian package',name:'Linux, Debian'},
     {os:'tar',re:/\.tar\.gz$/,pl:'Linux',ar:'x86_64',fm:'Tarball',name:'Linux x86_64'},
     {os:'arch',re:/^PKGBUILD$/,pl:'Linux',ar:'Arch',fm:'Build script',name:'Arch Linux'}];
-  const ua=(navigator.userAgentData&&navigator.userAgentData.platform)||navigator.userAgent;
-  const want=/Mac/i.test(ua)?'mac':/Win/i.test(ua)?'win':/Linux|X11/i.test(ua)?'linux':'';
   const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
   const show=st=>{$('#cat-ready').hidden=st!=='ok';$('#cat-loading').hidden=st!=='load';cat.hidden=st==='err';$('#picked').hidden=st!=='ok';$('#dl-err').hidden=st!=='err';$('#dl-note').hidden=st!=='ok'};
   async function load(){
@@ -175,7 +186,7 @@ if(cat){
       if(!rel){$('#dl-err-t').textContent=(BETA?'No beta desktop release has been published yet.':'No desktop release has been published yet.');show('err');return}
       const rows=RULES.map(u=>({...u,a:rel.assets.find(a=>u.re.test(a.name))})).filter(u=>u.a);
       if(!rows.length)throw new Error('no assets');
-      const det=rows.find(u=>u.os===want);
+      const det=rows.find(u=>u.os===OS);
       $('#cat-ready').innerHTML=rows.map(u=>'<tr'+(u===det?' class="det"':'')+'><td class="pl">'+u.pl+(u===det?'<small>Detected</small>':'')+'</td><td>'+u.ar+'</td><td>'+u.fm+'</td><td class="fn">'+esc(u.a.name)+'</td><td class="go"><a href="'+esc(u.a.browser_download_url)+'">Download</a></td></tr>').join('');
       $('#rel-ver').textContent=rel.tag_name.replace(/^desktop-/,'');
       $('#rel-date').textContent=new Date(rel.published_at).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric'});
