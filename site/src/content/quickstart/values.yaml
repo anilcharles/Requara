@@ -10,13 +10,15 @@ orgName: Your Company
 # GitHub is switched on. To use other providers, list them in "providers"
 # (several work together, e.g. github,google), uncomment their lines under
 # "env", and put their client secrets in the Secret named below, one
-# --from-literal each. Every provider's callback URL is <url>/auth/callback.
+# --from-literal each. The callback URL is <url>/auth/callback, except for SAML
+# (below) and email links, which need none.
 auth:
   providers: github
   env:
     # GitHub. Secret key: REQUARA_AUTH_GITHUB_CLIENT_SECRET
     REQUARA_AUTH_GITHUB_CLIENT_ID: change-me
     # REQUARA_AUTH_GITHUB_ALLOWED_ORGS: your-org   # only its members may sign in
+    # REQUARA_AUTH_GITHUB_URL: https://github.your-company.com   # GitHub Enterprise Server
 
     # Google (google). Secret key: REQUARA_AUTH_GOOGLE_CLIENT_SECRET
     # REQUARA_AUTH_GOOGLE_CLIENT_ID: change-me
@@ -149,7 +151,8 @@ backup:
 # backup:
 #   method: database
 
-# S3-compatible storage (keys go in the secret store's "backup" secret):
+# S3-compatible storage (keys go in the secret store's "backup" secret, stored
+# before you switch: https://anilcharles.github.io/Requara/docs/production/):
 # backup:
 #   method: s3
 #   s3:
@@ -157,7 +160,8 @@ backup:
 #     region: eu-west-1
 #     bucket: requara-backups
 
-# A remote host over SFTP (private key and known_hosts go in the "backup" secret):
+# A remote host over SFTP (private key and known_hosts go in the "backup" secret,
+# stored the same way):
 # backup:
 #   method: sftp
 #   sftp:

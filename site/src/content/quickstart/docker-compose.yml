@@ -1,6 +1,6 @@
 # Requara on one machine, in one file. Needs Docker Compose 2.23.1 or newer.
 #   1. Save this as docker-compose.yml.
-#   2. Change every "change-me" and the settings under "Your settings".
+#   2. Change every "change-me" you use, and the settings under "Your settings".
 #   3. docker compose up -d     then open http://localhost:8080
 # Sign-in is GitHub unless you choose another below. Register an OAuth App (GitHub > Settings > Developer
 # settings) with the callback URL http://localhost:8080/auth/callback
@@ -27,6 +27,7 @@ services:
       REQUARA_AUTH_GITHUB_CLIENT_ID: change-me
       REQUARA_AUTH_GITHUB_CLIENT_SECRET: change-me
       # REQUARA_AUTH_GITHUB_ALLOWED_ORGS: your-org
+      # REQUARA_AUTH_GITHUB_URL: https://github.your-company.com   # GitHub Enterprise Server
       # Google (google):
       # REQUARA_AUTH_GOOGLE_CLIENT_ID: change-me
       # REQUARA_AUTH_GOOGLE_CLIENT_SECRET: change-me
@@ -56,14 +57,15 @@ services:
       # backups volume.
       # REQUARA_BACKUP_METHOD: database      # a copy on the same Postgres server
       # REQUARA_BACKUP_METHOD: "off"         # no backup
-      # S3-compatible storage. First put access_key and secret_key in the secret
-      # store's "backup" secret (see the docs):
+      # S3-compatible storage. Start once as it is, then store access_key and
+      # secret_key as the "backup" secret before you switch. The command:
+      # https://anilcharles.github.io/Requara/docs/production/
       # REQUARA_BACKUP_METHOD: s3
       # REQUARA_BACKUP_S3_ENDPOINT: https://s3.eu-west-1.amazonaws.com
       # REQUARA_BACKUP_S3_REGION: eu-west-1
       # REQUARA_BACKUP_S3_BUCKET: requara-backups
-      # A remote host over SFTP. First put private_key and known_hosts in the
-      # "backup" secret:
+      # A remote host over SFTP. Store private_key and known_hosts as the
+      # "backup" secret first, the same way:
       # REQUARA_BACKUP_METHOD: sftp
       # REQUARA_BACKUP_SFTP_HOST: backup.your-company.com
       # REQUARA_BACKUP_SFTP_USER: requara
@@ -81,7 +83,8 @@ services:
       # REQUARA_SECRETS_PROVIDER: vault      # or openbao
       # BAO_ROLE_ID: change-me
       # BAO_SECRET_ID: change-me
-      # AWS:
+      # AWS (on EC2 or ECS the machine's role is used; elsewhere add AWS_ACCESS_KEY_ID
+      # and AWS_SECRET_ACCESS_KEY):
       # REQUARA_SECRETS_PROVIDER: aws
       # REQUARA_KMS_KEY: alias/requara
       # AWS_REGION: eu-west-1
@@ -92,7 +95,8 @@ services:
       # AZURE_TENANT_ID: change-me           # with AZURE_CLIENT_ID and AZURE_CLIENT_SECRET,
       # AZURE_CLIENT_ID: change-me           # or leave all three out to use the
       # AZURE_CLIENT_SECRET: change-me       # machine's managed identity
-      # Google Cloud:
+      # Google Cloud (on Google Cloud the machine's service account is used; elsewhere
+      # mount a key file and set GOOGLE_APPLICATION_CREDENTIALS to its path):
       # REQUARA_SECRETS_PROVIDER: google
       # REQUARA_KMS_KEY: projects/p/locations/europe-west1/keyRings/r/cryptoKeys/requara
       # REQUARA_GCP_PROJECT: p
