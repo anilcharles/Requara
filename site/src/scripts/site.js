@@ -74,6 +74,30 @@ if(hv){
   hv.addEventListener('play',setPP);hv.addEventListener('pause',setPP);
 }else applyTheme();
 
+/* console example: rows, filters, tabs and Clear work like the app's Console */
+const con=$('[data-con]');
+if(con){
+  const all=s=>[...con.querySelectorAll(s)],rows=all('.row'),none=con.querySelector('.none');
+  let cleared=false,filter='all';
+  const show=id=>{rows.forEach(r=>r.setAttribute('aria-pressed',r.dataset.row===id));all('.pane').forEach(p=>p.toggleAttribute('data-off',p.dataset.pane!==id))};
+  /* Logs is every line that is not a request; Errors is the failed test and the request that got an error status */
+  const fits={all:()=>true,net:k=>k.includes('net'),log:k=>k.includes('log'),er:k=>k.some(x=>x.startsWith('er'))};
+  const list=()=>{all('[data-f]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===filter));
+    rows.forEach(r=>r.parentElement.hidden=cleared||!fits[filter](r.parentElement.dataset.k.split(' ')));
+    none.hidden=!cleared;con.querySelector('.dt').style.visibility=cleared?'hidden':'';
+    const open=rows.filter(r=>!r.parentElement.hidden);
+    if(open.length&&!open.some(r=>r.getAttribute('aria-pressed')==='true'))show(open[0].dataset.row)};
+  rows.forEach(r=>r.onclick=()=>show(r.dataset.row));
+  all('[data-f]').forEach(b=>b.onclick=()=>{filter=b.dataset.f;list()});
+  con.querySelector('[data-clear]').onclick=()=>{cleared=true;list()};
+  con.querySelector('[data-restore]').onclick=()=>{cleared=false;list();rows.find(r=>!r.parentElement.hidden).focus()};
+  /* the picked tab stays when another request is picked; one Tab stop, arrows move along the tabs */
+  const names=['Request','Response','Timing','Tests'];
+  const tab=n=>{all('[data-tab]').forEach(b=>{const on=b.dataset.tab===n;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});all('[data-panel]').forEach(p=>p.toggleAttribute('data-off',p.dataset.panel!==n))};
+  all('[data-tab]').forEach(b=>{b.onclick=()=>tab(b.dataset.tab);
+    b.onkeydown=e=>{const i=names.indexOf(b.dataset.tab),n={ArrowRight:(i+1)%4,ArrowLeft:(i+3)%4,Home:0,End:3}[e.key];if(n===undefined)return;e.preventDefault();tab(names[n]);b.parentElement.querySelector('[data-tab="'+names[n]+'"]').focus()}});
+}
+
 /* self-host tabs: one Tab stop; Left, Right, Home and End move between them */
 const tabs=[...$$('[data-t]')];
 const pickTab=b=>{tabs.forEach(x=>{x.setAttribute('aria-selected',x===b);x.tabIndex=x===b?0:-1});$('#t-compose').hidden=b.dataset.t!=='compose';$('#t-helm').hidden=b.dataset.t!=='helm'};
