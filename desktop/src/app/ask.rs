@@ -520,7 +520,15 @@ impl RequaraApp {
         })
     }
 
+    /// Whether the focus is in the drawer, which covers the page.
+    pub(super) fn ask_drawer_focused(&self, window: &Window, cx: &App) -> bool {
+        self.ask.open && self.ask.trap.contains_focused(window, cx)
+    }
+
     pub(super) fn toggle_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page_covered() {
+            return;
+        }
         if self.ask.open {
             self.close_ask(window, cx);
         } else {
@@ -529,7 +537,7 @@ impl RequaraApp {
     }
 
     pub(super) fn open_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ask_on() || self.dialog.is_some() || self.design_panel_open() {
+        if !self.ask_on() || self.page_covered() {
             return;
         }
         self.menu = None;

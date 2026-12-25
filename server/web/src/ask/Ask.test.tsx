@@ -207,6 +207,20 @@ test("⌘J opens and closes it, and in a narrow window it is a dialog", async ()
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
+test("⌘J does nothing behind another dialog", async () => {
+  await show();
+  await screen.findByRole("button", { name: "Ask" });
+  fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+  await screen.findByRole("dialog");
+  fireEvent.keyDown(window, { key: "j", ctrlKey: true });
+  await act(async () => {});
+  expect(screen.queryByRole("complementary", { name: "Ask Requara" })).toBeNull();
+  fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  fireEvent.keyDown(window, { key: "j", ctrlKey: true });
+  await screen.findByRole("complementary", { name: "Ask Requara" });
+});
+
 test("Ask why asks about what went wrong, and only then", () => {
   const r = { status: 200, statusText: "", durationMs: 1, sizeBytes: 0, requestHeaders: [], headers: [], body: "", truncated: false, timeline: [], tests: null, logs: null, url: "", method: "GET" };
   expect(whyQuestion("List users", r)).toBeUndefined();

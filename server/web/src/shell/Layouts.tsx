@@ -1,6 +1,6 @@
 import { Folder, Globe, Layers, Server, ChevronDown, ChevronRight, Filter, History, MoreHorizontal, Plus, Trash2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { Alert, Button as AntButton, Drawer, Layout, Result, Spin } from "../ui/kit";
+import { Alert, Button as AntButton, Drawer, Layout, Result, Spin, topDialog } from "../ui/kit";
 import { Button, IconButton, Menu, TextInput, type MenuItem } from "../ui";
 import { NARROW, useMedia } from "../ui/useMedia";
 import { methodColor } from "../lib";
@@ -254,12 +254,16 @@ export function CollectionsSider({ onPick, isSelected, openCollection }: SiderPr
   // The filter row is hidden until asked for: the header's filter button, or "/". Esc hides it again.
   const [filterOpen, setFilterOpen] = useState(false);
   const filterRef = useRef<HTMLInputElement>(null);
+  const sidebar = useRef<HTMLElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       // Monaco's input is a plain div with role="textbox" where the browser has EditContext (Chrome, Edge).
       const typing = !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable || t.getAttribute?.("role") === "textbox");
       if (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey) {
+        // Not behind a dialog. On a phone the sidebar is in a drawer itself.
+        const top = topDialog();
+        if (top && !top.contains(sidebar.current)) return;
         e.preventDefault();
         setFilterOpen(true);
       } else if (e.key === "Escape" && filterOpen && !e.defaultPrevented) {
@@ -360,7 +364,7 @@ export function CollectionsSider({ onPick, isSelected, openCollection }: SiderPr
   };
   const chevron = (o: boolean) => (o ? <ChevronDown style={{ width: 12, height: 12 }} /> : <ChevronRight style={{ width: 12, height: 12 }} />);
   return (
-    <aside className="rq-sidebar">
+    <aside ref={sidebar} className="rq-sidebar">
       <WorkspaceSwitcher />
       <NavList />
       <div className="rq-section">

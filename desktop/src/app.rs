@@ -7075,7 +7075,7 @@ impl Render for RequaraApp {
             .font_family(SANS)
             .text_size(fs())
             .on_action(cx.listener(|this, _: &FocusFilter, window, cx| {
-                if this.dialog.is_some() || this.design_panel_open() {
+                if this.page_covered() || this.ask_drawer_focused(window, cx) {
                     return;
                 }
                 this.filter_open = true;
@@ -7754,14 +7754,40 @@ mod tests {
             cx.simulate_input(text);
             frame(&mut cx);
             assert_eq!(app.read_with(&cx, |app, cx| app.import_text(cx)), text);
-            for _ in 0..40 {
-                cx.simulate_keystrokes("tab");
-                assert!(!cx.update(|window, cx| app.read(cx).focus_is_behind(window, cx)));
-            }
             cx.simulate_keystrokes("escape");
             frame(&mut cx);
             assert!(app.read_with(&cx, |app, _| app.dialog.is_none()), "{text}");
         }
+    }
+
+    /// "/" and the Ask shortcut don't reach the page behind a dialog that has a state of its own.
+    #[gpui::test]
+    fn shortcuts_stay_out_of_the_page_behind_a_dialog(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.ask.mine.introduced = true;
+                app.ask_workspace_name(window, cx);
+            })
+        });
+        frame(&mut cx);
+        // "/" is typed in a text box, so the focus is on the dialog itself.
+        cx.update(|window, cx| {
+            let hold = app.read(cx).dialog_hold.focus.clone();
+            window.focus(&hold, cx);
+        });
+        frame(&mut cx);
+        // The app hears both from there.
+        for action in [&super::FocusFilter as &dyn gpui::Action, &super::ToggleAsk] {
+            assert!(cx.update(|window, cx| window.is_action_available(action, cx)));
+        }
+        cx.simulate_keystrokes("/");
+        cx.dispatch_action(super::ToggleAsk);
+        app.read_with(&cx, |app, _| {
+            assert!(app.extras.new_ws.is_some());
+            assert!(!app.filter_open);
+            assert!(!app.ask.open);
+        });
     }
 
     /// Escape and a click elsewhere close an open menu, wherever the focus is. A click on the

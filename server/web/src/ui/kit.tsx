@@ -891,6 +891,9 @@ export function Modal({ open, title, onCancel, onOk, okText = "OK", cancelText =
     </Dialog.Root>
   );
 }
+/** The dialog or drawer on top of the page, for shortcuts that must not reach what is behind it. */
+export const topDialog = () => [...document.querySelectorAll<HTMLElement>(".rq-dialog, .rq-drawer")].at(-1);
+
 export function Drawer({ open, title, onClose, width = 480, children, loading, extra, styles, classNames }: { [k: string]: any }) {
   const returnFocus = useReturnFocus(!!open);
   return (

@@ -5,7 +5,7 @@ import { openInDesktop } from "./openInDesktop";
 import CookiesModal from "./Cookies";
 import { envDotColor, openSearch, toggleConsole } from "./topbar";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { App, Input, Modal, Typography } from "../ui/kit";
+import { App, Input, Modal, topDialog, Typography } from "../ui/kit";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { get, isSignedIn, post, selectWorkspace, serverApi } from "../api";
@@ -242,7 +242,9 @@ export default function Header({ setSlot, onMenu }: { setSlot: (el: HTMLElement 
       }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "j" && ask.on) {
         e.preventDefault();
-        toggleAsk();
+        // Not from behind another dialog; Ask's own drawer it closes.
+        const top = topDialog();
+        if (!top || top.classList.contains("rq-ask")) toggleAsk();
       }
     };
     window.addEventListener("keydown", onKey);

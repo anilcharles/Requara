@@ -467,6 +467,20 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Whether a dialog, a panel of Design or sign-in is over the page.
+    pub(super) fn page_covered(&self) -> bool {
+        self.dialog.is_some()
+            || self.local.naming.is_some()
+            || self.local.moving.is_some()
+            || self.move_org.is_some()
+            || self.extras.new_ws.is_some()
+            || self.extras.naming_example.is_some()
+            || self.extras.monitor_form.is_some()
+            || self.extras.runs.is_some()
+            || !matches!(self.sign_in, SignIn::Closed)
+            || self.design_panel_open()
+    }
+
     pub(super) fn render_dialog(
         &mut self,
         window: &Window,
