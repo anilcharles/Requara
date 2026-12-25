@@ -9,7 +9,6 @@
  </div>
  <div class="stage">
   <div class="win">
-   <div class="wbar" aria-hidden="true"><i></i><i></i><i></i></div>
    <div class="screen"><video id="hv" tabindex="-1" aria-describedby="hero-cap" muted loop playsinline preload="auto" poster="%BASE%media/hero-poster.png" data-dark="media/hero" data-light="media/hero-light" aria-label="Recording of the Requara web app: signing in to Fieldline Logistics through its single sign-on, sending List shipments (200 OK) and Create a shipment (201 Created, tests passed) to the Staging environment, asking Ask Requara why Retrieve a shipment returns 401 and applying its fix (200 OK), running the whole collection, then its mock servers and a monitor's runs"><source src="%BASE%media/hero.webm" type="video/webm"><source src="%BASE%media/hero.mp4" type="video/mp4"></video><img class="still" hidden src="%BASE%media/hero-still.png" alt="The Requara web app after Create a shipment was sent to Staging: 201 Created with the new shipment"></div>
   </div>
   <div class="vbar"><p class="cap" id="hero-cap"><span id="hero-now">The web app: sign in, send and test requests, ask why one fails, run a collection, mock an API and monitor it.</span> Sample data.</p>
@@ -93,7 +92,7 @@
  <div class="ex"><div><b>0</b>every test passed</div><div><b class="e">1</b>a test failed or a request errored</div><div><b>2</b>wrong flags or can't reach the server</div></div>
  <p class="cap">On GitHub, the <a href="%BASE%docs/cli/#github-actions">Requara action</a> runs a collection in one step. <a href="%BASE%docs/cli/">Command line docs</a></p></div>
  <div class="stack">
- <div class="term" role="img" aria-label="Terminal running requara-cli on the Shipments API: one test fails, exit code 1"><div class="bar"><i></i><i></i><i></i><span>terminal</span></div><pre><span class="c">$</span> requara-cli run <span class="s">"Shipments API"</span> --env Staging \
+ <div class="term" role="img" aria-label="Terminal running requara-cli on the Shipments API: one test fails, exit code 1"><div class="bar"><span>terminal</span></div><pre><span class="c">$</span> requara-cli run <span class="s">"Shipments API"</span> --env Staging \
     --reporter junit --out results.xml
 <span class="s">✓</span> GET List shipments  200  84ms
     <span class="s">✓</span> returns 200

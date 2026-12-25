@@ -39,8 +39,6 @@
 #home .stage {min-width:0}
 #home .win {border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:var(--canvas);box-shadow:0 24px 64px -24px rgba(0,0,0,.55)}
 [data-theme=light] #home .win {box-shadow:0 24px 64px -28px rgba(15,23,42,.28)}
-#home .wbar {display:flex;align-items:center;gap:6px;height:28px;padding:0 12px;background:var(--raise);border-bottom:1px solid var(--line)}
-#home .wbar i {width:9px;height:9px;border-radius:50%;background:var(--line2)}
 #home .screen {aspect-ratio:16/10;background:var(--canvas)}
 #home .screen video,
 #home .screen .still {width:100%;height:100%;display:block;object-fit:cover}
@@ -170,8 +168,6 @@
 #home .term {background:#0b0b0d;border:1px solid var(--line2);border-radius:10px;overflow:hidden;color:#d6d6db}
 [data-theme=light] #home .term {border-color:#2e2e30}
 #home .term .bar {display:flex;align-items:center;gap:6px;height:36px;padding:0 14px;border-bottom:1px solid #26262a;font:12px var(--mono);color:#9a9aa2}
-#home .term .bar i {width:10px;height:10px;border-radius:50%;background:#3a3a3e}
-#home .term .bar span {margin-left:8px}
 #home .term pre {padding:16px 18px;font:13px/1.75 var(--mono);overflow-x:auto}
 #home .term .c {color:#8e8e96}
 #home .term .s {color:#4ade80}
