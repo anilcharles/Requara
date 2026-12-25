@@ -106,6 +106,8 @@ impl From<Refused> for NotApplied {
 const NOTHING: &str = "Nothing has changed yet.";
 const NO_UNDO: &str = "This can't be undone.";
 const KEPT: &str = "Recently deleted can bring it back, without the secret values.";
+/// A folder's requests are kept one by one.
+const KEPT_EACH: &str = "Recently deleted can bring them back, without the secret values.";
 
 /// What a delete preview says about getting it back.
 fn deleting(ws: &dyn Workspace) -> String {
@@ -934,7 +936,12 @@ async fn plan_raw(
             if name == "delete_folder" {
                 c.title = format!("Delete the {folder} folder");
                 c.rows = listed(&inside, "Deletes");
-                (c.note, c.danger) = (deleting(ws), true);
+                let note = if ws.keeps_deleted() {
+                    KEPT_EACH
+                } else {
+                    NO_UNDO
+                };
+                (c.note, c.danger) = (note.into(), true);
                 c.stamp = stamp(&[&col]);
                 inside
                     .iter()

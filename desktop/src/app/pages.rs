@@ -2491,7 +2491,6 @@ impl RequaraApp {
         self.save_env(cx);
     }
 
-    /// Reads the variables on screen again, unless they have edits that are not saved.
     /// Whether the variables table has unsaved edits.
     pub(super) fn env_edited(&self, cx: &App) -> bool {
         match (&self.pages.env_rows, &self.pages.env_vars) {
@@ -2502,6 +2501,7 @@ impl RequaraApp {
         }
     }
 
+    /// Reads the variables on screen again, unless they have edits that are not saved.
     pub(super) fn reload_env(&mut self, cx: &mut Context<Self>) {
         let edited = self.env_edited(cx);
         if let Some(id) = self.pages.env_selected.clone().filter(|_| !edited) {

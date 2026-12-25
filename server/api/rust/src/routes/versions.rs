@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use axum::{
     Router,
-    http::StatusCode,
+    http::{Method, StatusCode},
     response::Response,
     routing::{MethodFilter, on},
 };
@@ -25,7 +25,7 @@ use super::{
 use crate::call_handler;
 use crate::http::{
     errors::{http_error, server_error, write_json},
-    identify::Principal,
+    identify::{Principal, key_allows},
     mcpredact::workspace_secrets,
 };
 use crate::versions;
@@ -557,13 +557,28 @@ struct DeletedOut {
     deleted_at: String,
 }
 
+/// Whether the caller may see (or bring back) deleted environments: an API key needs the
+/// environment scope for it, as for /api/environments.
+fn reaches_environments(c: &Call) -> bool {
+    let method = if c.method == Method::GET {
+        Method::GET
+    } else {
+        Method::POST
+    };
+    c.p.key_scopes
+        .as_ref()
+        .is_none_or(|s| key_allows(s, &method, "/api/environments"))
+}
+
 async fn list_deleted(c: Call) -> Response {
     let rows = sqlx::query(
         "SELECT id::text AS id, kind, name, place, cardinality(request_ids) AS requests, deleted_name,
                 to_char(deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US') AS deleted
-         FROM deleted_items WHERE workspace_id=$1::uuid ORDER BY deleted_at DESC LIMIT 200",
+         FROM deleted_items WHERE workspace_id=$1::uuid AND (kind<>'environment' OR $2)
+         ORDER BY deleted_at DESC LIMIT 200",
     )
     .bind(c.ws())
+    .bind(reaches_environments(&c))
     .fetch_all(&c.s.pool)
     .await;
     let out = rows.and_then(|rows| {
@@ -621,11 +636,12 @@ async fn undeleted(c: &Call) -> anyhow::Result<Option<Restored>> {
     let mut tx = c.s.pool.begin().await?;
     writing(&mut tx).await?;
     let Some(row) = sqlx::query(
-        "DELETE FROM deleted_items WHERE workspace_id=$1::uuid AND id::text=$2
+        "DELETE FROM deleted_items WHERE workspace_id=$1::uuid AND id::text=$2 AND (kind<>'environment' OR $3)
          RETURNING kind, item_id::text AS item, name, doc::text AS doc, files",
     )
     .bind(ws)
     .bind(c.param("id"))
+    .bind(reaches_environments(c))
     .fetch_optional(&mut *tx)
     .await?
     else {

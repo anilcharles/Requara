@@ -1392,6 +1392,27 @@ async fn environment_versions_and_a_deleted_one_never_hold_secrets() {
     assert_eq!(st, StatusCode::NO_CONTENT);
     requara_server::jobs::schedule::prune(&env.pool, 0).await;
     env.make_env(&who, "Staging").await;
+    // A key without the environment scopes doesn't reach deleted environments either.
+    sqlx::query("INSERT INTO api_keys (user_id, name, prefix, last4, hash, scopes) VALUES ('vera', 'c', 'rk_test', 'xxxx', $1, ARRAY['collections:read','collections:write'])")
+        .bind(hash_token("rk_test_colls"))
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (st, mine) = env
+        .call(Method::GET, "/api/deleted", "rk_test_colls", None)
+        .await;
+    assert_eq!((st, &mine["items"]), (StatusCode::OK, &json!([])), "{mine}");
+    let (_, all) = env.call(Method::GET, "/api/deleted", &who, None).await;
+    let hidden = all["items"][0]["id"].as_str().unwrap();
+    let (st, _) = env
+        .call(
+            Method::POST,
+            &format!("/api/deleted/{hidden}/restore"),
+            "rk_test_colls",
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
     let (_, d) = env.call(Method::GET, "/api/deleted", &who, None).await;
     assert_eq!(d["items"][0]["kind"], "environment", "{d}");
     assert_eq!(d["items"][0]["place"], "5 variables");
