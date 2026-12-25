@@ -214,10 +214,10 @@
         <p>Paste the token once in Preferences › Local agent. A page without the token can't use the agent, so other websites you visit can't reach your machine through it. <code>requara-agent -new-token</code> makes a new token and unpairs every browser.</p>
 
         <h2 id="d-ask">Ask Requara</h2>
-        <p>Ask Requara is a chat about the open workspace, in the web app and the desktop app. It reads your requests, environments and History to answer, and it can prepare changes for you. Open it with <b>Ask</b> in the top bar, or <code>⌘J</code> on macOS and <code>Ctrl J</code> elsewhere.</p>
+        <p>Ask Requara is a chat about the open workspace, in the web app and the desktop app. It reads your requests, environments and History to answer, and it can prepare changes for you. Open it with <b>Ask</b> in the top bar, or <code>⌘J</code> on macOS and <code>Ctrl J</code> elsewhere. For examples with screenshots, see <a href="%BASE%features/ask-requara/">What you can ask</a>.</p>
         <h3>Ask about a request</h3>
         <ul><li>The open request and its last response go with your question. You can take them out.</li><li>When a send fails, returns 400 or higher, or a test fails, <b>Ask why</b> on the response opens the chat with the question filled in.</li><li>Under each answer, the chat lists what it read.</li><li>Pick the model under the text box, and the effort where the model has one. More effort is slower and costs more.</li><li>Each workspace has its own chat, kept while the app is open. <b>New chat</b> starts over.</li></ul>
-        <h3>Changes need your click</h3>
+        <h3>Changes require your approval</h3>
         <p>The chat never changes, sends or runs anything by itself. It shows a card with the old and the new values, and nothing happens until you click <b>Apply</b>. If something changed after the card was made, it isn't applied, and you can ask again.</p>
         <table><thead><tr><th>Area</th><th>What it can propose</th></tr></thead><tbody>
           <tr><td>Collections and folders</td><td>Create, rename and delete them.</td></tr>
@@ -227,7 +227,7 @@
         </tbody></table>
         <h3>Set it up on your computer</h3>
         <p>For the workspace on this computer in the desktop app, you choose who answers. The first time you open the chat, <b>Set up Ask Requara</b> appears; later it is under Preferences › Ask Requara.</p>
-        <ol><li>Pick a provider. You can set up more than one.</li><li>Enter its key or address, and check it.</li><li>Tick the models you want to choose from in the chat.</li></ol>
+        <ol><li>Pick a provider. You can set up more than one.</li><li>Enter its key or address, and check it.</li><li>Select the models that the chat offers.</li></ol>
         <table><thead><tr><th>Provider</th><th>Needs</th></tr></thead><tbody>
           <tr><td>Anthropic</td><td>An API key.</td></tr>
           <tr><td>OpenRouter</td><td>An API key.</td></tr>
@@ -237,7 +237,7 @@
         <p>Keys are kept in your computer's keychain. You pay the provider for what you ask.</p>
         <h3>Set it up for an organization</h3>
         <p>In team workspaces, on the web and in the desktop app, your server answers. The chat is off until an instance admin turns it on, in the admin console under Settings › Ask Requara:</p>
-        <ol><li>Add a provider: Anthropic, OpenRouter, a local model such as <code>http://ollama:11434/v1</code>, or another OpenAI-compatible address.</li><li>Tick the models people may use, and pick the default one.</li><li>Turn on <b>Let people ask about their workspace</b>.</li></ol>
+        <ol><li>Add a provider: Anthropic, OpenRouter, a local model such as <code>http://ollama:11434/v1</code>, or another OpenAI-compatible address.</li><li>Select the models that people can use, and the default model.</li><li>Turn on <b>Let people ask about their workspace</b>.</li></ol>
         <p>Everyone uses the organization's provider and key. The key is kept encrypted by the server's <a href="#d-secrets">secret store</a> and never shown again. Two things to check on your server:</p>
         <ul><li>With <b>your own OpenBao or Vault</b>, its policy must let the server keep the key. Add the lines below. The Compose bundle and the Helm chart do this themselves.</li><li>A <b>reverse proxy</b> must not buffer <code>/api/ask</code>, or answers appear all at once.</li></ul>
         <div class="code"><div class="code-h"><span>OpenBao policy</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">path</span> <span class="s">"secret/data/requara/prod/ask/*"</span> {</span><span class="l">  capabilities = ["create", "read", "update", "delete"]</span><span class="l">}</span><span class="l"><span class="k">path</span> <span class="s">"secret/metadata/requara/prod/ask/*"</span> {</span><span class="l">  capabilities = ["create", "read", "update", "delete"]</span><span class="l">}</span></pre></div>
