@@ -76,12 +76,15 @@
         <p>Collections work like Postman's: variables, auth and pre-request and test scripts on the collection apply to every request in it. Scripts written for Postman run unchanged: <code>pm.test</code>, <code>pm.expect</code>, <code>pm.response</code>, <code>pm.environment</code> and <code>pm.sendRequest</code>.</p>
         <div class="code"><div class="code-h"><span>Tests · List users</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">pm.test</span>(<span class="s">"returns admins"</span>, () =&gt; {</span><span class="l">  <span class="k">pm.expect</span>(pm.response.code).to.equal(200);</span><span class="l">  <span class="k">pm.expect</span>(pm.response.json().data.every(u =&gt; u.role === <span class="s">"admin"</span>)).to.be.true;</span><span class="l">});</span></pre></div>
 
+        <h3>WebSocket requests</h3>
+        <p>A WebSocket request has a <code>ws://</code> or <code>wss://</code> address, in the web app and the desktop app. <b>Connect</b>, type a message and <b>Send</b> it, and read what comes back in the log, which you can search. <b>Save message</b> keeps one you send often with the request, and <b>Subprotocols</b> names the ones to ask the server for. <code>{{variables}}</code> in the address and in messages are filled from the active environment; secret variables are not. In the web app the browser opens the connection, in the desktop app your computer does.</p>
+
         <h2 id="d-versions">Version history</h2>
         <p>A team workspace keeps the earlier versions of its saved requests. There is nothing to set up and no Git to learn. My workspace and requests kept on your computer have no history.</p>
         <h3>See and restore a version</h3>
         <p>Open a request and pick <strong>Versions</strong> from its <strong>More</strong> menu (⋯), on the web or in the desktop app. Each entry says who saved it, when and what changed, and <strong>Show changes</strong> puts the old and new values side by side. <strong>Restore</strong> gives everyone in the workspace that version back. The restore is a version too, so you can undo it.</p>
         <h3>Bring back what was deleted</h3>
-        <p><strong>Recently deleted</strong>, the bin next to <strong>Collections</strong>, lists the deleted requests and collections. Restoring one brings it back with its saved examples and its history.</p>
+        <p><strong>Recently deleted</strong>, the bin next to <strong>Collections</strong>, lists the deleted requests and collections. Restoring one brings it back with its saved examples and its history. To delete a request, open it and pick <strong>Delete</strong> from its <strong>More</strong> menu.</p>
         <h3>Secrets are never kept</h3>
         <p>A version holds no secret value. Passwords, tokens and keys typed into a request are hidden before it is stored, as are the workspace's secret variables; <code>{{variables}}</code> are kept as written. Restoring a version keeps the secret values the request has now. A deleted request or collection comes back without the ones typed into it, and Requara says which to enter again. Uploaded files are kept as they are.</p>
         <h3>How long they are kept</h3>
@@ -128,7 +131,7 @@
         <ul><li><b>Style guide</b> checks the document and lists errors and warnings, such as a missing description.</li><li><b>Changes</b> lists what differs from the last published version, and says when a change breaks existing callers.</li><li><b>Discard</b> puts the whole API back to the last published version.</li></ul>
         <h3>Update from the OpenAPI file</h3>
         <p>When the file an API came from changes, <b>Update from file</b> in Design brings the changes into the same API. An API imported from a URL remembers it; you can set or change the address there, for one imported from a file too. A raw file URL from a Git host works. <b>Check for updates</b> lists what differs from the draft, and nothing changes until you choose <b>Apply to draft</b>. Publishing stays a separate step.</p>
-        <ul><li><b>Your edits stay</b> where the file didn't change the same thing. Where it did, the file wins, and the list names each edit it replaces before you apply.</li><li><b>APIs imported before server 1.3, or created in Requara</b>: Requara can't tell what was edited the first time, so everything that differs is replaced by the file, and it says so.</li><li><b>Limits</b>: the address must be public, without a password, and the file up to 10 MB. You check by hand. This needs edit access and a team server, not My workspace.</li></ul>
+        <ul><li><b>Your edits stay</b> where the file didn't change the same thing. Where it did, the file wins, and the list names each edit it replaces before you apply.</li><li><b>APIs imported before server 1.2, or created in Requara</b>: Requara can't tell what was edited the first time, so everything that differs is replaced by the file, and it says so.</li><li><b>Limits</b>: the address must be public, without a password, and the file up to 10 MB. You check by hand. This needs edit access and a team server, not My workspace.</li></ul>
         <h3>Publish</h3>
         <p><b>Publish</b> makes the draft the new version, for the docs and the mock servers. Requara suggests the number: a new major version when a change is breaking. You can type another one, and choose whether workspace members get the changelog by email.</p>
         <h3>Read the docs</h3>
@@ -311,7 +314,7 @@
         <p>With a cloud, the server's identity needs these permissions:</p>
         <table><thead><tr><th>Cloud</th><th>On the key</th><th>On the secrets (when settings come from them)</th></tr></thead><tbody>
           <tr><td>AWS</td><td><code>kms:Encrypt</code>, <code>kms:Decrypt</code></td><td><code>secretsmanager:GetSecretValue</code></td></tr>
-          <tr><td>Azure (RBAC)</td><td>Key Vault Crypto User</td><td>Key Vault Secrets User</td></tr>
+          <tr><td>Azure (RBAC)</td><td>Key Vault Crypto Service Encryption User</td><td>Key Vault Secrets User</td></tr>
           <tr><td>Google</td><td>Cloud KMS CryptoKey Encrypter/Decrypter</td><td>Secret Manager Secret Accessor</td></tr>
         </tbody></table>
         <p>An existing install can be moved: configure the new store, set <code>REQUARA_SECRETS_FROM</code> to the old one and run <code>requara migrate-secrets</code> in the server's container. It moves the saved secrets, not the settings.</p>

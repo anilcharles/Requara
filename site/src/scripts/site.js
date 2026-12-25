@@ -44,15 +44,17 @@ ${N(400,150,240,'requara','Rust server · web UI · API','m')}
 ${N(780,110,250,'Identity provider','OIDC · SAML · email','v')}
 ${N(780,190,250,'Your APIs','requests · monitors','v')}
 ${N(70,300,240,'postgres','postgres:17 · data')}
-${N(400,300,240,'openbao','openbao:2.4 · secrets')}
+${N(400,300,240,'openbao','secrets · or use yours')}
 ${N(730,300,240,'s3','seaweedfs · bodies')}
 ${N(70,400,360,'backups','volume · or S3 bucket · or SFTP','v')}
 </svg>`;
-const mob=`<svg class="dia-m" viewBox="0 0 320 560" role="img" aria-label="Self-host diagram">
-<path class="ln" d="M160 74 V110 M160 174 V200 M40 200 H160 M40 200 V560 M40 260 H60 M40 350 H60 M40 440 H60"/>
+/* phone: one column, backups hanging under postgres as on the wide diagram */
+const mob=`<svg class="dia-m" viewBox="0 0 320 572" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses postgres, openbao and s3; postgres is backed up">
+<path class="ln" d="M160 74 V110 M160 174 V200 M40 200 H160 M40 200 V530 M40 260 H60 M40 440 H60 M40 530 H60"/>
+<path class="ln o" d="M180 292 V318"/>
 ${N(20,10,280,'Browser · Desktop · CLI',':8080')}${N(40,110,240,'requara','Rust server','m')}
-${N(60,228,240,'postgres','data')}${N(60,318,240,'openbao','secrets')}${N(60,408,240,'s3','response bodies')}
-${N(60,494,240,'backups','file · S3 · SFTP','v')}</svg>`;
+${N(60,228,240,'postgres','data')}${N(60,318,240,'backups','file · S3 · SFTP','v')}
+${N(60,408,240,'openbao','secrets · or use yours')}${N(60,498,240,'s3','response bodies')}</svg>`;
 document.querySelectorAll('[data-dia]').forEach(d=>d.innerHTML=desk+mob);
 }
 /* hero video: autoplay muted loop; reduced motion = poster only */

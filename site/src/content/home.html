@@ -91,7 +91,7 @@
 <section class="band"><div class="w sec-h">
  <div><h2>Run the same tests in CI</h2><p class="lead">Run a collection in the app's Runner with a data file, or from a terminal with <code>requara-cli</code>. It runs on your server, prints each request and test, writes JUnit for your CI, and sets the exit code.</p>
  <div class="ex"><div><b>0</b>every test passed</div><div><b class="e">1</b>a test failed or a request errored</div><div><b>2</b>wrong flags or can't reach the server</div></div>
- <p class="cap"><a href="%BASE%docs/cli/">Command line docs</a></p></div>
+ <p class="cap">On GitHub, the <a href="%BASE%docs/cli/#github-actions">Requara action</a> runs a collection in one step. <a href="%BASE%docs/cli/">Command line docs</a></p></div>
  <div class="stack">
  <div class="term" role="img" aria-label="Terminal running requara-cli on the Shipments API: one test fails, exit code 1"><div class="bar"><i></i><i></i><i></i><span>terminal</span></div><pre><span class="c">$</span> requara-cli run <span class="s">"Shipments API"</span> --env Staging \
     --reporter junit --out results.xml
