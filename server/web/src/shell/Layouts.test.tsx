@@ -204,6 +204,15 @@ describe("the filter", () => {
     expect(box()).toBeNull();
   });
 
+  it("leaves / alone behind a dialog", async () => {
+    await setup("/history", { "GET /api/search": json([]) });
+    await item("Payments");
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const search = await screen.findByPlaceholderText("Jump to a page, request or API…");
+    fireEvent.keyDown(search.closest('[role="dialog"]')!, { key: "/" });
+    expect(box()).toBeNull();
+  });
+
   it("leaves / alone in an editor that is not an input (Monaco's edit context is a div)", async () => {
     await setup("/history");
     await item("Payments");

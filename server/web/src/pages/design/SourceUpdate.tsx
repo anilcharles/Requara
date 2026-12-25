@@ -46,6 +46,7 @@ export function SourceUpdate({ id, saved, personal, before, onClose, onApplied }
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
             <Input
               id="rq-source-url"
+              autoFocus
               className="rq-mono"
               style={{ flex: "1 1 220px", width: "auto" }}
               placeholder="https://example.com/openapi.yaml"

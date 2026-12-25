@@ -293,6 +293,24 @@ enum Load<T> {
     Failed(String),
 }
 
+/// The focus of a dialog that is open.
+struct FocusHold {
+    /// Has the focus when the dialog has no field to give it to, so it hears Escape and
+    /// nothing under it is typed into.
+    focus: FocusHandle,
+    /// The focus before the dialog took it. None while it isn't open.
+    from: Option<Option<FocusHandle>>,
+}
+
+impl FocusHold {
+    fn new(cx: &App) -> Self {
+        FocusHold {
+            focus: cx.focus_handle(),
+            from: None,
+        }
+    }
+}
+
 impl<T> Load<T> {
     fn is_loading(&self) -> bool {
         matches!(self, Load::Loading)
@@ -1335,10 +1353,10 @@ pub struct RequaraApp {
     ws_scroll: ScrollHandle,
     /// The menu the last mouse press closed by landing outside it (see `leave_menu`).
     menu_left: Option<Menu>,
-    /// Holds the focus of a dialog that has no field to give it to, so it hears Escape.
-    dialog_focus: FocusHandle,
-    /// The focus before the open dialog took it. None while no dialog is open.
-    dialog_from: Option<Option<FocusHandle>>,
+    dialog_hold: FocusHold,
+    /// The same for Publish and Update from file in Design.
+    panel_hold: FocusHold,
+    /// The focus in the last frame.
     focus_seen: Option<FocusHandle>,
     /// Keyboard focus for the workspace button and the menu's "This computer" row.
     ws_focus: FocusHandle,
@@ -1483,8 +1501,8 @@ impl RequaraApp {
             resp_tabs_cut: Default::default(),
             ws_scroll: ScrollHandle::new(),
             menu_left: None,
-            dialog_focus: cx.focus_handle(),
-            dialog_from: None,
+            dialog_hold: FocusHold::new(cx),
+            panel_hold: FocusHold::new(cx),
             focus_seen: None,
             ws_focus: cx.focus_handle().tab_stop(true),
             ws_local_focus: cx.focus_handle(),
@@ -2879,7 +2897,7 @@ impl RequaraApp {
         })
     }
 
-    /// Escape closes the open menu wherever the focus is. The workspace switcher and the
+    /// Escape closes the open menu, or else Design's open panel, wherever the focus is. The workspace switcher and the
     /// request's "…" menu hear it themselves: they also give the focus back to their button.
     fn close_menus_on_escape(cx: &mut Context<Self>) -> Subscription {
         let app = cx.weak_entity();
@@ -2897,8 +2915,14 @@ impl RequaraApp {
                     this.transfer.menu = None;
                     this.design.close_menu();
                     cx.notify();
+                    return true;
                 }
-                open
+                let panel = !own && this.dialog.is_none() && this.design_panel_open();
+                if panel {
+                    this.design.close_panels();
+                    cx.notify();
+                }
+                panel
             });
             if closed.unwrap_or(false) {
                 cx.stop_propagation();
@@ -2906,27 +2930,54 @@ impl RequaraApp {
         })
     }
 
-    /// A dialog takes the focus when it opens, unless it gave it to a field of its own, and
-    /// gives it back when it closes.
-    fn sync_dialog_focus(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let now = window.focused(cx);
-        if open && self.dialog_from.is_none() {
-            let before = self.focus_seen.take();
-            if now == before {
-                window.focus(&self.dialog_focus, cx);
-            }
-            self.dialog_from = Some(before);
-        } else if !open {
-            if let Some(before) = self.dialog_from.take()
-                && self.dialog_focus.is_focused(window)
+    /// A dialog, or a panel of Design under it, takes the focus when it opens, unless it gave
+    /// it to a field of its own, and gives it back when it closes.
+    fn sync_dialog_focus(
+        &mut self,
+        panel: bool,
+        dialog: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let seen = self.focus_seen.take();
+        // What closed last was on top: the dialog gives the focus back before the panel does.
+        for (hold, open) in [
+            (&mut self.dialog_hold, dialog),
+            (&mut self.panel_hold, panel),
+        ] {
+            if !open
+                && let Some(before) = hold.from.take()
+                && hold.focus.contains_focused(window, cx)
             {
                 match before {
                     Some(h) => window.focus(&h, cx),
                     None => window.blur(cx),
                 }
             }
-            self.focus_seen = window.focused(cx);
         }
+        for (hold, open) in [
+            (&mut self.panel_hold, panel),
+            (&mut self.dialog_hold, dialog),
+        ] {
+            if open && hold.from.is_none() {
+                if window.focused(cx) == seen {
+                    window.focus(&hold.focus, cx);
+                }
+                hold.from = Some(seen.clone());
+            }
+        }
+        self.focus_seen = window.focused(cx);
+    }
+
+    /// Whether the focus is on something under the open dialog or panel.
+    #[cfg(test)]
+    fn focus_is_behind(&self, window: &Window, cx: &App) -> bool {
+        let top = if self.dialog.is_some() {
+            &self.dialog_hold.focus
+        } else {
+            &self.panel_hold.focus
+        };
+        !top.contains_focused(window, cx)
     }
 
     // ----- header -----
@@ -6892,7 +6943,8 @@ impl Render for RequaraApp {
         let source = self.render_source_panel(cx);
         let console = self.render_console(window, cx);
         let dialog = self.render_dialog(window, cx);
-        self.sync_dialog_focus(dialog.is_some(), window, cx);
+        let panel = publish.is_some() || source.is_some();
+        self.sync_dialog_focus(panel, dialog.is_some(), window, cx);
         let toast = self.render_toast(cx);
         let update_row = self.render_update_row(cx);
         let ask_docked = self.render_ask_docked(window, cx);
@@ -7023,6 +7075,9 @@ impl Render for RequaraApp {
             .font_family(SANS)
             .text_size(fs())
             .on_action(cx.listener(|this, _: &FocusFilter, window, cx| {
+                if this.page_covered() || this.ask_drawer_focused(window, cx) {
+                    return;
+                }
                 this.filter_open = true;
                 this.filter.update(cx, |s, cx| s.focus(window, cx));
                 cx.notify();
@@ -7687,6 +7742,52 @@ mod tests {
         app.update(&mut cx, |app, _| assert!(app.menu.is_none()));
         let button = cx.update(|window, cx| app.read(cx).request_focus.is_focused(window));
         assert!(button, "Escape returns the focus to the button");
+    }
+
+    /// Import gives its text box the focus each time it opens, not only the first.
+    #[gpui::test]
+    fn import_can_be_typed_into_every_time_it_opens(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        for text in ["first", "second"] {
+            cx.update(|window, cx| app.update(cx, |app, cx| app.open_import(None, window, cx)));
+            frame(&mut cx);
+            cx.simulate_input(text);
+            frame(&mut cx);
+            assert_eq!(app.read_with(&cx, |app, cx| app.import_text(cx)), text);
+            cx.simulate_keystrokes("escape");
+            frame(&mut cx);
+            assert!(app.read_with(&cx, |app, _| app.dialog.is_none()), "{text}");
+        }
+    }
+
+    /// "/" and the Ask shortcut don't reach the page behind a dialog that has a state of its own.
+    #[gpui::test]
+    fn shortcuts_stay_out_of_the_page_behind_a_dialog(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.ask.mine.introduced = true;
+                app.ask_workspace_name(window, cx);
+            })
+        });
+        frame(&mut cx);
+        // "/" is typed in a text box, so the focus is on the dialog itself.
+        cx.update(|window, cx| {
+            let hold = app.read(cx).dialog_hold.focus.clone();
+            window.focus(&hold, cx);
+        });
+        frame(&mut cx);
+        // The app hears both from there.
+        for action in [&super::FocusFilter as &dyn gpui::Action, &super::ToggleAsk] {
+            assert!(cx.update(|window, cx| window.is_action_available(action, cx)));
+        }
+        cx.simulate_keystrokes("/");
+        cx.dispatch_action(super::ToggleAsk);
+        app.read_with(&cx, |app, _| {
+            assert!(app.extras.new_ws.is_some());
+            assert!(!app.filter_open);
+            assert!(!app.ask.open);
+        });
     }
 
     /// Escape and a click elsewhere close an open menu, wherever the focus is. A click on the

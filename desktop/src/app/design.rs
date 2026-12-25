@@ -2,6 +2,8 @@
 //! changes and publishing) and Docs (the reference page with code samples),
 //! laid out like the web app's.
 
+use gpui_kit::base::FocusTrapElement as _;
+
 use super::*;
 use crate::api::{
     ApiDetail, ChangeReport, Docs, Field, LintReport, OperationDetail, OperationInput, SourceCheck,
@@ -104,6 +106,12 @@ impl Design {
         self.menu = None;
     }
 
+    /// Closes Publish or Update from file, as their Cancel does.
+    pub(super) fn close_panels(&mut self) {
+        self.publish_open = false;
+        self.source_open = false;
+    }
+
     /// A mouse press anywhere, before an open menu hears of it.
     pub(super) fn press(&mut self) {
         self.menu_left = None;
@@ -129,12 +137,18 @@ impl Design {
     ) -> Self {
         let source_url = text_input("https://example.com/openapi.yaml", "", subs, window, cx);
         // What was found is about the address that was checked.
-        subs.push(cx.subscribe(&source_url, |this, _, event: &InputEvent, _| {
-            if matches!(event, InputEvent::Change) && !this.design.applying {
-                this.design.source = Load::Idle;
-                this.design.source_check += 1;
-            }
-        }));
+        subs.push(
+            cx.subscribe(&source_url, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) && !this.design.applying {
+                    this.design.source = Load::Idle;
+                    this.design.source_check += 1;
+                }
+                // Enter checks, as on the web.
+                if matches!(event, InputEvent::PressEnter { .. }) && !this.design.applying {
+                    this.check_source(cx);
+                }
+            }),
+        );
         Design {
             api_id: None,
             op_key: None,
@@ -682,6 +696,11 @@ impl RequaraApp {
 
     // ----- update from the OpenAPI file -----
 
+    /// Whether Publish or Update from file is on the screen.
+    pub(super) fn design_panel_open(&self) -> bool {
+        self.view == View::Design && (self.design.publish_open || self.design.source_open)
+    }
+
     fn open_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // What is compared is what is on the screen.
         self.save_design(cx);
@@ -691,9 +710,10 @@ impl RequaraApp {
             .ready()
             .map(|a| a.source_url.clone())
             .unwrap_or_default();
-        self.design
-            .source_url
-            .update(cx, |s, cx| s.set_value(url, window, cx));
+        self.design.source_url.update(cx, |s, cx| {
+            s.set_value(url, window, cx);
+            s.focus(window, cx);
+        });
         self.design.source = Load::Idle;
         self.design.source_open = true;
         self.design.just_updated = false;
@@ -1308,6 +1328,7 @@ impl RequaraApp {
                                         ..Default::default()
                                     };
                                     let row = field_row(&blank, &mut f.subs, window, cx);
+                                    row.name.update(cx, |s, cx| s.focus(window, cx));
                                     f.fields.push(row);
                                 }
                                 this.design_touched(cx);
@@ -1674,22 +1695,30 @@ impl RequaraApp {
                     ),
             );
         Some(
-            deferred(
-                div()
-                    .id("publish-backdrop")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(black().opacity(0.45))
-                    .occlude()
-                    .child(panel),
-            )
-            .with_priority(1)
-            .into_any_element(),
+            div()
+                .id("publish-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(black().opacity(0.45))
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.design.close_panels();
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    panel
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .focus_trap("design-panel", &self.panel_hold.focus),
+                )
+                .into_any_element(),
         )
     }
 
@@ -1836,23 +1865,31 @@ impl RequaraApp {
                     ),
             );
         Some(
-            deferred(
-                div()
-                    .id("source-backdrop")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .p_6()
-                    .bg(black().opacity(0.45))
-                    .occlude()
-                    .child(panel),
-            )
-            .with_priority(1)
-            .into_any_element(),
+            div()
+                .id("source-backdrop")
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_6()
+                .bg(black().opacity(0.45))
+                .occlude()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.design.close_panels();
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    panel
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .focus_trap("design-panel", &self.panel_hold.focus),
+                )
+                .into_any_element(),
         )
     }
 
@@ -2223,5 +2260,74 @@ mod lint_tag_tests {
     #[test]
     fn no_errors_or_warnings_shows_no_tag() {
         assert_eq!(lint_tag_label(0, 0), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::gpui::{self, Focusable as _, TestAppContext};
+
+    use super::super::tests::{frame, open};
+    use super::super::{Dialog, View};
+
+    #[gpui::test]
+    fn update_from_file_can_be_typed_into_and_escape_closes_it(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.view = View::Design;
+                app.design.api_id = Some("a1".into());
+                app.open_source(window, cx);
+            })
+        });
+        frame(&mut cx);
+        // Its field has the focus.
+        cx.simulate_input("https://x.test/a.yaml");
+        let address = app.read_with(&cx, |app, cx| app.design.source_url.read(cx).value());
+        assert_eq!(address, "https://x.test/a.yaml");
+        cx.simulate_keystrokes("escape");
+        assert!(!app.read_with(&cx, |app, _| app.design.source_open));
+    }
+
+    #[gpui::test]
+    fn publish_keeps_the_keyboard_from_the_endpoint_behind_it(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        // Any field in the window stands for the endpoint's.
+        let field = app.read_with(&cx, |app, _| app.editors[app.active].url.clone());
+        let before = app.read_with(&cx, |_, cx| field.read(cx).value());
+        cx.update(|window, cx| field.update(cx, |s, cx| s.focus(window, cx)));
+        frame(&mut cx);
+        for (search, closed) in [(false, 1), (true, 2)] {
+            app.update(&mut cx, |app, cx| {
+                app.view = View::Design;
+                app.design.publish_open = true;
+                cx.notify();
+            });
+            frame(&mut cx);
+            if search {
+                cx.update(|window, cx| {
+                    app.update(cx, |app, cx| app.open_dialog(Dialog::Search, window, cx))
+                });
+                frame(&mut cx);
+            }
+            cx.simulate_input("typed");
+            cx.simulate_keystrokes("/");
+            // Tab goes round in the open one, and "/" doesn't open the filter behind it.
+            for _ in 0..40 {
+                cx.simulate_keystrokes("tab");
+                let behind = cx.update(|window, cx| app.read(cx).focus_is_behind(window, cx));
+                assert!(!behind);
+            }
+            app.update(&mut cx, |app, _| assert!(!app.filter_open));
+            assert_eq!(field.read_with(&cx, |s, _| s.value()), before);
+            for _ in 0..closed {
+                assert!(app.read_with(&cx, |app, _| app.design.publish_open));
+                cx.simulate_keystrokes("escape");
+                frame(&mut cx);
+            }
+            assert!(!app.read_with(&cx, |app, _| app.design.publish_open));
+            let back = cx.update(|window, cx| field.read(cx).focus_handle(cx).is_focused(window));
+            assert!(back, "the field has the focus again");
+        }
     }
 }

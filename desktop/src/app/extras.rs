@@ -2,6 +2,8 @@
 //! (members and invites), Code (the request in other languages), Cookies,
 //! Monitors and Examples (saved responses).
 
+use gpui_kit::base::FocusTrapElement as _;
+
 use super::*;
 use crate::api::{Cookie, Example, Member, Monitor, MonitorRun, SearchHit};
 use crate::local::{shell_method, sq};
@@ -465,6 +467,21 @@ impl RequaraApp {
         cx.notify();
     }
 
+    /// Whether a dialog, a panel of Design or History, or sign-in is over the page.
+    pub(super) fn page_covered(&self) -> bool {
+        self.dialog.is_some()
+            || self.local.naming.is_some()
+            || self.local.moving.is_some()
+            || self.move_org.is_some()
+            || self.extras.new_ws.is_some()
+            || self.extras.naming_example.is_some()
+            || self.extras.monitor_form.is_some()
+            || self.extras.runs.is_some()
+            || !matches!(self.sign_in, SignIn::Closed)
+            || self.design_panel_open()
+            || (self.view == View::History && self.pages.history_open.is_some())
+    }
+
     pub(super) fn render_dialog(
         &mut self,
         window: &Window,
@@ -524,9 +541,17 @@ impl RequaraApp {
         };
         // Every dialog dims per theme, as the web's ui.css: black at 55% dark, 25% light.
         let scrim = cx.theme().overlay;
+        let own_trap = matches!(
+            self.dialog,
+            Some(Dialog::Update | Dialog::Return | Dialog::AskSetup)
+        );
+        let slot = dialog_slot(top)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(body);
         Some(
             overlay("dialog-overlay", &p)
-                .track_focus(&self.dialog_focus)
+                // Those with a focus trap of their own keep Tab inside themselves.
+                .when(own_trap, |d| d.track_focus(&self.dialog_hold.focus))
                 .bg(scrim)
                 .on_mouse_down(
                     MouseButton::Left,
@@ -559,11 +584,12 @@ impl RequaraApp {
                     }
                     let _ = window;
                 }))
-                .child(
-                    dialog_slot(top)
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(body),
-                )
+                .child(if own_trap {
+                    slot.into_any_element()
+                } else {
+                    slot.focus_trap("dialog", &self.dialog_hold.focus)
+                        .into_any_element()
+                })
                 .into_any_element(),
         )
     }
