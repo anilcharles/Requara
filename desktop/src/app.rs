@@ -2874,7 +2874,7 @@ impl RequaraApp {
         })
     }
 
-    /// Escape closes the open menu wherever the focus is. The workspace switcher and the
+    /// Escape closes the open menu, or else Design's open panel, wherever the focus is. The workspace switcher and the
     /// request's "…" menu hear it themselves: they also give the focus back to their button.
     fn close_menus_on_escape(cx: &mut Context<Self>) -> Subscription {
         let app = cx.weak_entity();
@@ -2892,8 +2892,16 @@ impl RequaraApp {
                     this.transfer.menu = None;
                     this.design.close_menu();
                     cx.notify();
+                    return true;
                 }
-                open
+                let panel = !own
+                    && this.dialog.is_none()
+                    && this.view == View::Design
+                    && this.design.close_panels();
+                if panel {
+                    cx.notify();
+                }
+                panel
             });
             if closed.unwrap_or(false) {
                 cx.stop_propagation();
@@ -2913,7 +2921,7 @@ impl RequaraApp {
             self.dialog_from = Some(before);
         } else if !open {
             if let Some(before) = self.dialog_from.take()
-                && self.dialog_focus.is_focused(window)
+                && self.dialog_focus.contains_focused(window, cx)
             {
                 match before {
                     Some(h) => window.focus(&h, cx),
@@ -7682,6 +7690,22 @@ mod tests {
         app.update(&mut cx, |app, _| assert!(app.menu.is_none()));
         let button = cx.update(|window, cx| app.read(cx).request_focus.is_focused(window));
         assert!(button, "Escape returns the focus to the button");
+    }
+
+    /// Import gives its text box the focus each time it opens, not only the first.
+    #[gpui::test]
+    fn import_can_be_typed_into_every_time_it_opens(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        for text in ["first", "second"] {
+            cx.update(|window, cx| app.update(cx, |app, cx| app.open_import(None, window, cx)));
+            frame(&mut cx);
+            cx.simulate_input(text);
+            frame(&mut cx);
+            assert_eq!(app.read_with(&cx, |app, cx| app.import_text(cx)), text);
+            cx.simulate_keystrokes("escape");
+            frame(&mut cx);
+            assert!(app.read_with(&cx, |app, _| app.dialog.is_none()), "{text}");
+        }
     }
 
     /// Escape and a click elsewhere close an open menu, wherever the focus is. A click on the

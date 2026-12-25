@@ -209,7 +209,7 @@ impl RequaraApp {
         self.open_dialog(Dialog::Import, window, cx);
     }
 
-    fn import_text(&self, cx: &App) -> String {
+    pub(super) fn import_text(&self, cx: &App) -> String {
         let t = &self.transfer;
         match t.kind {
             ImportKind::Postman => t.postman.read(cx).value().to_string(),

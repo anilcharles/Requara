@@ -104,6 +104,14 @@ impl Design {
         self.menu = None;
     }
 
+    /// Closes Publish or Update from file, as their Cancel does. Whether one was open.
+    pub(super) fn close_panels(&mut self) -> bool {
+        let open = self.publish_open || self.source_open;
+        self.publish_open = false;
+        self.source_open = false;
+        open
+    }
+
     /// A mouse press anywhere, before an open menu hears of it.
     pub(super) fn press(&mut self) {
         self.menu_left = None;
@@ -129,12 +137,18 @@ impl Design {
     ) -> Self {
         let source_url = text_input("https://example.com/openapi.yaml", "", subs, window, cx);
         // What was found is about the address that was checked.
-        subs.push(cx.subscribe(&source_url, |this, _, event: &InputEvent, _| {
-            if matches!(event, InputEvent::Change) && !this.design.applying {
-                this.design.source = Load::Idle;
-                this.design.source_check += 1;
-            }
-        }));
+        subs.push(
+            cx.subscribe(&source_url, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) && !this.design.applying {
+                    this.design.source = Load::Idle;
+                    this.design.source_check += 1;
+                }
+                // Enter checks, as on the web.
+                if matches!(event, InputEvent::PressEnter { .. }) && !this.design.applying {
+                    this.check_source(cx);
+                }
+            }),
+        );
         Design {
             api_id: None,
             op_key: None,
@@ -691,9 +705,10 @@ impl RequaraApp {
             .ready()
             .map(|a| a.source_url.clone())
             .unwrap_or_default();
-        self.design
-            .source_url
-            .update(cx, |s, cx| s.set_value(url, window, cx));
+        self.design.source_url.update(cx, |s, cx| {
+            s.set_value(url, window, cx);
+            s.focus(window, cx);
+        });
         self.design.source = Load::Idle;
         self.design.source_open = true;
         self.design.just_updated = false;
@@ -1308,6 +1323,7 @@ impl RequaraApp {
                                         ..Default::default()
                                     };
                                     let row = field_row(&blank, &mut f.subs, window, cx);
+                                    row.name.update(cx, |s, cx| s.focus(window, cx));
                                     f.fields.push(row);
                                 }
                                 this.design_touched(cx);
@@ -2223,5 +2239,32 @@ mod lint_tag_tests {
     #[test]
     fn no_errors_or_warnings_shows_no_tag() {
         assert_eq!(lint_tag_label(0, 0), None);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::gpui::{self, TestAppContext};
+
+    use super::super::View;
+    use super::super::tests::{frame, open};
+
+    #[gpui::test]
+    fn update_from_file_can_be_typed_into_and_escape_closes_it(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        cx.update(|window, cx| {
+            app.update(cx, |app, cx| {
+                app.view = View::Design;
+                app.design.api_id = Some("a1".into());
+                app.open_source(window, cx);
+            })
+        });
+        frame(&mut cx);
+        // Its field has the focus.
+        cx.simulate_input("https://x.test/a.yaml");
+        let address = app.read_with(&cx, |app, cx| app.design.source_url.read(cx).value());
+        assert_eq!(address, "https://x.test/a.yaml");
+        cx.simulate_keystrokes("escape");
+        assert!(!app.read_with(&cx, |app, _| app.design.source_open));
     }
 }
