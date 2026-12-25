@@ -19,6 +19,7 @@ use crate::http::{errors::http_error, identify, workspace};
 pub mod account;
 pub mod admin;
 pub mod apis;
+pub mod apis_source;
 pub mod ask;
 pub mod audit;
 pub mod call;
@@ -43,6 +44,7 @@ pub mod scim;
 pub mod send;
 pub mod signin;
 pub mod slug;
+pub mod spec_merge;
 pub mod sync_requests;
 pub mod variables;
 pub mod version;
@@ -280,6 +282,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
             crate::http::mcp::audit_layer,
         ))
         .merge(apis::routes())
+        .merge(apis_source::routes())
         .merge(import_export::routes())
         .merge(ask::routes(me.clone()))
         .with_state(state);

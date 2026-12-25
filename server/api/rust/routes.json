@@ -42,6 +42,8 @@
   {"method": "PUT", "path": "/api/apis/{id}/operation"},
   {"method": "GET", "path": "/api/apis/{id}/operations"},
   {"method": "POST", "path": "/api/apis/{id}/publish"},
+  {"method": "POST", "path": "/api/apis/{id}/source/apply"},
+  {"method": "POST", "path": "/api/apis/{id}/source/check"},
   {"method": "GET", "path": "/api/apis/{id}/spec"},
   {"method": "GET", "path": "/api/ask"},
   {"method": "POST", "path": "/api/ask"},

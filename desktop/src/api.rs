@@ -420,6 +420,9 @@ pub struct ApiDetail {
     pub name: String,
     #[serde(default)]
     pub version: String,
+    /// Where its OpenAPI file is; empty for viewers and when there is none.
+    #[serde(default, rename = "sourceUrl")]
+    pub source_url: String,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -555,6 +558,23 @@ pub struct Docs {
     pub mock_url: String,
     #[serde(default, deserialize_with = "null_default")]
     pub operations: Vec<OperationDetail>,
+}
+
+/// What applying the API's OpenAPI file to the draft would do.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceCheck {
+    #[serde(default)]
+    pub up_to_date: bool,
+    /// Names what was seen; applying sends it back.
+    pub token: String,
+    #[serde(default, deserialize_with = "null_default")]
+    pub changes: Vec<Change>,
+    /// Edits made in Requara that the update replaces.
+    #[serde(default, deserialize_with = "null_default")]
+    pub overwritten: Vec<String>,
+    #[serde(default)]
+    pub edits_known: bool,
 }
 
 /// What `PUT /api/apis/{id}/operation` takes.
@@ -1031,6 +1051,24 @@ impl Client {
 
     pub fn changes(&self, api_id: &str) -> Result<ChangeReport> {
         self.get(&format!("/api/apis/{api_id}/changes"))
+    }
+
+    /// Reads the API's OpenAPI file and says what an update would do. `url` is kept as the
+    /// API's source address once the file at it has been read.
+    pub fn check_source(&self, api_id: &str, url: &str) -> Result<SourceCheck> {
+        self.post(
+            &format!("/api/apis/{api_id}/source/check"),
+            json!({ "url": url }),
+        )
+    }
+
+    /// Applies to the draft what [Self::check_source] showed.
+    pub fn apply_source(&self, api_id: &str, token: &str) -> Result<()> {
+        let _: Value = self.post(
+            &format!("/api/apis/{api_id}/source/apply"),
+            json!({ "token": token }),
+        )?;
+        Ok(())
     }
 
     pub fn publish(&self, api_id: &str, version: &str, notify: bool) -> Result<String> {

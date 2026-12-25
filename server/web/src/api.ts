@@ -454,6 +454,8 @@ export type OperationDetail = Operation & { fields: Field[]; params: Param[]; re
 export type LintReport = { issues: { rule: string; severity: string; message: string; path: string }[]; passed: string[]; rules: number };
 export type Change = { kind: "added" | "changed" | "removed"; text: string; operation: string; breaking: boolean };
 export type ChangeReport = { from: string; suggestedVersion: string; changes: Change[]; breaking: boolean };
+/** What applying the API's OpenAPI file to the draft would do. */
+export type SourceCheck = { upToDate: boolean; token: string; url: string; changes: Change[]; overwritten: string[]; editsKnown: boolean };
 
 export type DocsOperation = Operation & {
   params: Param[];

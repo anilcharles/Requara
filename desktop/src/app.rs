@@ -6615,6 +6615,7 @@ impl Render for RequaraApp {
         let sidebar_body = self.render_sidebar(cx);
         let sign_in = self.render_sign_in(cx);
         let publish = self.render_publish_panel(cx);
+        let source = self.render_source_panel(cx);
         let console = self.render_console(window, cx);
         let dialog = self.render_dialog(window, cx);
         let toast = self.render_toast(cx);
@@ -6849,6 +6850,7 @@ impl Render for RequaraApp {
             )
             .children(ask_drawer)
             .children(publish)
+            .children(source)
             .children(sign_in)
             .children(dialog)
             .children(toast)

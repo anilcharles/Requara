@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::api::{
-    ApiDetail, ChangeReport, Docs, Field, LintReport, OperationDetail, OperationInput,
+    ApiDetail, ChangeReport, Docs, Field, LintReport, OperationDetail, OperationInput, SourceCheck,
 };
 
 const TYPES: [&str; 7] = [
@@ -71,6 +71,16 @@ pub(super) struct Design {
     just_published: Option<String>,
     notice: Option<String>,
 
+    // Update from the OpenAPI file
+    source_open: bool,
+    source_url: Entity<InputState>,
+    /// What the last check found; Idle until one is asked for.
+    source: Load<SourceCheck>,
+    applying: bool,
+    just_updated: bool,
+    /// An API to load again at the next frame, after an update changed its draft.
+    reload: Option<(String, Option<String>)>,
+
     // Docs
     docs: Load<Docs>,
     pub(super) docs_draft: bool,
@@ -109,6 +119,12 @@ impl Design {
             publish_notify: true,
             just_published: None,
             notice: None,
+            source_open: false,
+            source_url: text_input("https://example.com/openapi.yaml", "", subs, window, cx),
+            source: Load::Idle,
+            applying: false,
+            just_updated: false,
+            reload: None,
             docs: Load::Idle,
             docs_draft: false,
             docs_lang: "cURL".into(),
@@ -133,6 +149,11 @@ impl Design {
         self.save = SaveState::Idle;
         self.menu = None;
         self.publish_open = false;
+        self.source_open = false;
+        self.source = Load::Idle;
+        self.applying = false;
+        self.just_updated = false;
+        self.reload = None;
         self.docs = Load::Idle;
     }
 }
@@ -267,6 +288,7 @@ impl RequaraApp {
         self.design.save = SaveState::Idle;
         self.design.menu = None;
         self.design.notice = None;
+        self.design.source_open = false;
         self.design.op = Load::Loading;
         if !same_api {
             self.design.api = Load::Loading;
@@ -275,6 +297,7 @@ impl RequaraApp {
             self.design.docs = Load::Idle;
             self.design.docs_draft = false;
             self.design.just_published = None;
+            self.design.just_updated = false;
         }
         let id = api_id.clone();
         self.fetch(
@@ -353,6 +376,12 @@ impl RequaraApp {
     pub(super) fn materialize_design(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.view, View::Design | View::Docs) || self.client.is_none() {
             return;
+        }
+        if let Some((id, key)) = self.design.reload.take() {
+            self.design.api_id = None; // a full reload
+            self.open_design(id, key, cx);
+            self.design.just_updated = true;
+            self.reload_collections(cx);
         }
         // Like the server demo: Shipments API if there is one, else the first.
         if self.design.api_id.is_none()
@@ -553,6 +582,89 @@ impl RequaraApp {
         cx.notify();
     }
 
+    // ----- update from the OpenAPI file -----
+
+    fn open_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // What is compared is what is on the screen.
+        self.save_design(cx);
+        let url = self
+            .design
+            .api
+            .ready()
+            .map(|a| a.source_url.clone())
+            .unwrap_or_default();
+        self.design
+            .source_url
+            .update(cx, |s, cx| s.set_value(url, window, cx));
+        self.design.source = Load::Idle;
+        self.design.source_open = true;
+        self.design.just_updated = false;
+        self.design.menu = None;
+        cx.notify();
+    }
+
+    fn check_source(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.design.api_id.clone() else {
+            return;
+        };
+        let url = self.design.source_url.read(cx).value().trim().to_string();
+        if url.is_empty() || matches!(self.design.source, Load::Loading) {
+            return;
+        }
+        self.design.source = Load::Loading;
+        let (api, sent) = (id.clone(), url.clone());
+        self.fetch(
+            cx,
+            move |c| c.check_source(&id, &url),
+            move |this, r| {
+                // The panel may be another API's by now.
+                if this.design.api_id.as_deref() != Some(api.as_str()) {
+                    return;
+                }
+                // A new address is kept by the check.
+                if r.is_ok()
+                    && let Load::Ready(a) = &mut this.design.api
+                {
+                    a.source_url = sent;
+                }
+                this.design.source = r.map_or_else(Load::Failed, Load::Ready);
+            },
+        );
+        cx.notify();
+    }
+
+    fn apply_source(&mut self, cx: &mut Context<Self>) {
+        let (Some(id), Some(found)) = (self.design.api_id.clone(), self.design.source.ready())
+        else {
+            return;
+        };
+        if self.design.applying {
+            return;
+        }
+        let (token, key) = (found.token.clone(), self.design.op_key.clone());
+        self.design.applying = true;
+        let api = id.clone();
+        self.fetch(
+            cx,
+            move |c| {
+                c.apply_source(&id, &token)?;
+                // The endpoint on screen may be gone from the file.
+                Ok(key.filter(|k| c.operation(&id, k).is_ok()))
+            },
+            move |this, r| {
+                this.design.applying = false;
+                if this.design.api_id.as_deref() != Some(api.as_str()) {
+                    return;
+                }
+                match r {
+                    Ok(key) => this.design.reload = Some((api, key)),
+                    Err(e) => this.design.source = Load::Failed(e),
+                }
+            },
+        );
+        cx.notify();
+    }
+
     // ----- Design page -----
 
     pub(super) fn render_design(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -654,6 +766,13 @@ impl RequaraApp {
                 },
             )
             .child(
+                Button::new("update-source")
+                    .outline()
+                    .label("Update from file")
+                    .disabled(!can_edit || d.api.ready().is_none())
+                    .on_click(cx.listener(|this, _, window, cx| this.open_source(window, cx))),
+            )
+            .child(
                 Button::new("preview-docs")
                     .outline()
                     .label("Preview docs")
@@ -716,6 +835,9 @@ impl RequaraApp {
                 )
             })
             .children(d.just_published.clone().map(|v| banner(format!("{api_name} {v} is live. Docs are updated and subscribers were emailed."), rgb(tok().ok).into())))
+            .when(d.just_updated, |b| {
+                b.child(banner("The draft is updated from the file".into(), rgb(tok().ok).into()))
+            })
             .children(match &d.save {
                 SaveState::Failed(e) => Some(banner(e.clone(), danger)),
                 _ => None,
@@ -1419,6 +1541,202 @@ impl RequaraApp {
                     .flex()
                     .items_center()
                     .justify_center()
+                    .bg(black().opacity(0.45))
+                    .occlude()
+                    .child(panel),
+            )
+            .with_priority(1)
+            .into_any_element(),
+        )
+    }
+
+    pub(super) fn render_source_panel(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let d = &self.design;
+        if !d.source_open || self.view != View::Design {
+            return None;
+        }
+        let t = cx.theme();
+        let (muted, danger) = (t.muted_foreground, t.danger);
+        let warn: Hsla = rgb(tok().warn).into();
+        let has_url = !d.source_url.read(cx).value().trim().is_empty();
+        let checking = matches!(d.source, Load::Loading);
+        let found = d.source.ready();
+        let ready = found.is_some_and(|f| !f.up_to_date);
+        let notice = |color: Hsla| {
+            v_flex()
+                .p_3()
+                .gap_1()
+                .rounded_md()
+                .bg(color.opacity(0.12))
+                .text_sm()
+        };
+
+        let panel = v_flex()
+            .id("source-panel")
+            .w(px(560.))
+            .max_h_full()
+            .overflow_y_scroll()
+            .p_6()
+            .gap_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(t.border)
+            .bg(t.background)
+            .shadow_lg()
+            .occlude()
+            .child(
+                div()
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Update from OpenAPI file"),
+            )
+            .child(
+                v_flex()
+                    .flex_none()
+                    .gap_2()
+                    .child(div().text_sm().child("File address"))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .font_family(MONO)
+                                    .child(field(Input::new(&d.source_url))),
+                            )
+                            .child(
+                                Button::new("source-check")
+                                    .outline()
+                                    .label("Check for updates")
+                                    .loading(checking)
+                                    .disabled(!has_url)
+                                    .on_click(cx.listener(|this, _, _, cx| this.check_source(cx))),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child("A public address, such as a raw file URL from your Git host."),
+                    ),
+            )
+            .children(match &d.source {
+                Load::Failed(e) => Some(notice(danger).child(e.clone())),
+                Load::Ready(f) if f.up_to_date => Some(
+                    notice(rgb(tok().ok).into())
+                        .child("Up to date. The file has nothing the draft doesn't."),
+                ),
+                _ => None,
+            })
+            .children(found.filter(|_| ready).map(|f| {
+                v_flex()
+                    .flex_none()
+                    .gap_4()
+                    .when(!f.edits_known, |el| {
+                        el.child(notice(warn).child("Requara can't tell what was edited here, so everything that differs is replaced by the file."))
+                    })
+                    .when(!f.overwritten.is_empty(), |el| {
+                        el.child(
+                            notice(warn)
+                                .child("The file changed these too. Applying replaces your edits:")
+                                .child(
+                                    v_flex()
+                                        .id("source-overwritten")
+                                        .max_h(px(120.))
+                                        .overflow_y_scroll()
+                                        .font_family(MONO)
+                                        .text_xs()
+                                        .children(f.overwritten.iter().map(|o| div().flex_none().child(o.clone()))),
+                                ),
+                        )
+                    })
+                    .child(
+                        v_flex()
+                            .id("source-changes")
+                            .max_h(px(240.))
+                            .overflow_y_scroll()
+                            .p_3()
+                            .gap_1()
+                            .rounded_md()
+                            .bg(t.muted)
+                            .children(f.changes.iter().map(|c| {
+                                let (sign, color): (&str, Hsla) = match c.kind.as_str() {
+                                    "added" => ("+", rgb(tok().ok).into()),
+                                    "removed" => ("−", danger),
+                                    _ => ("~", warn),
+                                };
+                                h_flex()
+                                    .items_start()
+                                    .flex_none()
+                                    .gap_2()
+                                    .text_sm()
+                                    .child(
+                                        div()
+                                            .font_family(MONO)
+                                            .font_weight(FontWeight::BOLD)
+                                            .text_color(if c.breaking { danger } else { color })
+                                            .child(sign),
+                                    )
+                                    .child(
+                                        v_flex()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .child(c.text.clone())
+                                            .when(!c.operation.is_empty(), |el| {
+                                                el.child(
+                                                    div()
+                                                        .font_family(MONO)
+                                                        .text_xs()
+                                                        .text_color(muted)
+                                                        .child(c.operation.clone()),
+                                                )
+                                            }),
+                                    )
+                            })),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(muted)
+                            .child("Only the draft changes. Publish when you're ready."),
+                    )
+            }))
+            .child(
+                h_flex()
+                    .flex_none()
+                    .justify_end()
+                    .gap_2()
+                    .child(
+                        Button::new("source-cancel")
+                            .ghost()
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.design.source_open = false;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("source-apply")
+                            .primary()
+                            .label("Apply to draft")
+                            .loading(d.applying)
+                            .disabled(!ready)
+                            .on_click(cx.listener(|this, _, _, cx| this.apply_source(cx))),
+                    ),
+            );
+        Some(
+            deferred(
+                div()
+                    .id("source-backdrop")
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .p_6()
                     .bg(black().opacity(0.45))
                     .occlude()
                     .child(panel),
