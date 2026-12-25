@@ -7,6 +7,8 @@ import { ApiError, get, patch, personalActive, post, type Variable } from "../ap
 import { ColorSwatches, defaultEnvColor } from "../ui/swatches";
 import { Dot, mono, PageHeader } from "../components/bits";
 import { useEnvironments, useMe } from "../shell/session";
+import DeletedModal from "../versions/DeletedModal";
+import VersionsDrawer from "../versions/VersionsDrawer";
 import { isEmptyPatch, type Row, secretsDropped, variablesPatch, withKind } from "./variablesPatch";
 
 const toRows = (vars: Variable[]): Row[] => vars.map((v) => ({ ...v, keep: v.kind === "secret" && v.hasValue }));
@@ -58,12 +60,19 @@ export default function Environments() {
   const nav = useNavigate();
   const envs = useEnvironments();
   const [creating, setCreating] = useState(false);
+  const [deleted, setDeleted] = useState(false);
   const selected = envId ?? envs.data?.activeId ?? envs.data?.items[0]?.id;
   const env = envs.data?.items.find((e) => e.id === selected);
 
   return (
     <div style={{ padding: "28px var(--rq-page-x) 32px" }}>
-      <PageHeader title="Environments" subtitle="Variables resolve in URLs, headers, bodies and scripts as {{name}}." extra={<Button type="primary" onClick={() => setCreating(true)}>New environment</Button>} />
+      <PageHeader title="Environments" subtitle="Variables resolve in URLs, headers, bodies and scripts as {{name}}." extra={
+          <>
+            {/* My workspace lives in this browser and keeps no history. */}
+            {!personalActive() && <Button onClick={() => setDeleted(true)}>Recently deleted</Button>}
+            <Button type="primary" onClick={() => setCreating(true)}>New environment</Button>
+          </>
+        } />
       <div className="rq-envs">
         {/* A list that didn't load leaves no empty box: the error beside it says so. */}
         {!(envs.error && !envs.data) && (
@@ -97,6 +106,7 @@ export default function Environments() {
           </EnvironmentPane>
         </div>
       </div>
+      <DeletedModal open={deleted} onClose={() => setDeleted(false)} />
       <NewEnv open={creating} onClose={() => setCreating(false)} onCreated={(id) => nav(`/environments/${id}`)} />
     </div>
   );
@@ -109,6 +119,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
   const me = useMe();
   const vars = useQuery({ queryKey: ["variables", envId], queryFn: () => get<Variable[]>(`/api/environments/${envId}/variables`) });
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [showVersions, setShowVersions] = useState(false);
   // The list the rows were loaded from: saving sends only what differs from it.
   const base = useRef<Variable[]>([]);
   const load = (v: Variable[]) => {
@@ -125,6 +136,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
       load(v);
       qc.setQueryData(["variables", envId], v);
       qc.invalidateQueries({ queryKey: ["environments"] });
+      qc.invalidateQueries({ queryKey: ["versions", envId] });
       message.success("Variables saved");
     },
     // A 409 is a rename onto a name someone else has since taken; your edits stay on screen.
@@ -159,6 +171,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
         </Typography.Text>
         {active && <Tag color="success">Active</Tag>}
         {global && <Tag>Applies to every environment</Tag>}
+        {!personal && <Button onClick={() => setShowVersions(true)}>Versions</Button>}
         <Button type="primary" disabled={!dirty || !canEdit} loading={save.isPending} onClick={saveAsking}>
           Save
         </Button>
@@ -213,6 +226,23 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
           );
         })}
       </div>
+      {!personal && (
+        <VersionsDrawer
+          kind="environment"
+          id={envId}
+          open={showVersions}
+          dirty={dirty}
+          readOnly={!canEdit}
+          onClose={() => setShowVersions(false)}
+          onRestored={async () => {
+            qc.invalidateQueries({ queryKey: ["environments"] });
+            // Unsaved edits go: the rows are read again from what was restored.
+            const v = await get<Variable[]>(`/api/environments/${envId}/variables`);
+            load(v);
+            qc.setQueryData(["variables", envId], v);
+          }}
+        />
+      )}
       <Alert type="warning" showIcon message={personal ? "Environments in My workspace are kept in this browser, secret values included." : "Secret values are encrypted on the server and never sent back to the browser, written to history, or included in shared links."} />
     </Space>
   );

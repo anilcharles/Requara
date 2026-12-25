@@ -2,13 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Alert, App, Button, Input, Layout, Segmented, Space, Spin, Tabs, theme, Typography } from "../ui/kit";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ApiError, get, put, type CollectionSettings as Settings } from "../api";
+import { ApiError, get, personalActive, put, type CollectionSettings as Settings } from "../api";
 import AuthEditor from "../components/AuthEditor";
 import { PageHeader } from "../components/bits";
 import CodeEditor from "../components/CodeEditor";
 import KeyValueTable from "../components/KeyValueTable";
 import { downloadCollection } from "../shell/CollectionActions";
 import { useMe } from "../shell/session";
+import VersionsDrawer from "../versions/VersionsDrawer";
 
 // Unsaved edits per collection, kept while you look at other pages (like a request's draft).
 // Only the edited parts: the rest always comes from the saved settings.
@@ -33,6 +34,9 @@ export default function CollectionSettings() {
   const [, redraw] = useState(0);
   const [tab, setTab] = useState("variables");
   const [script, setScript] = useState<"pre" | "post">("pre");
+  const [showVersions, setShowVersions] = useState(false);
+  // Counts restores: the authorization editor starts again from what came back.
+  const [restores, setRestores] = useState(0);
   const save = useMutation({
     mutationFn: (v: { id: string; settings: Settings }) => put<Settings>(`/api/collections/${v.id}/settings`, v.settings),
     onSuccess: (s, sent) => {
@@ -40,6 +44,7 @@ export default function CollectionSettings() {
       // What was typed while this was saving is still unsaved.
       keepEdits(sent.id, unsaved.get(sent.id) ?? {}, sent.settings);
       qc.invalidateQueries({ queryKey: ["collections"] });
+      qc.invalidateQueries({ queryKey: ["versions", sent.id] });
       message.success("Saved");
     },
     onError: (e: Error) => message.error(e.message),
@@ -77,6 +82,7 @@ export default function CollectionSettings() {
           <>
             <Button onClick={() => nav(`/runner/${id}`)}>Run</Button>
             <Button onClick={() => downloadCollection(id)}>Export</Button>
+            {!personalActive() && <Button onClick={() => setShowVersions(true)}>Versions</Button>}
             <Button type="primary" disabled={!dirty || !!readOnly} loading={save.isPending} onClick={() => save.mutate({ id, settings: draft })}>
               Save
             </Button>
@@ -105,7 +111,7 @@ export default function CollectionSettings() {
             children: (
               <>
                 <Typography.Paragraph type="secondary">Requests set to "Inherit from collection" use this.</Typography.Paragraph>
-                <AuthEditor key={id} auth={draft.auth} onChange={(auth) => set({ auth })} inheritLabel="None set (requests use their own)" readOnly={!!readOnly} collectionId={draft.id} />
+                <AuthEditor key={`${id}-${restores}`} auth={draft.auth} onChange={(auth) => set({ auth })} inheritLabel="None set (requests use their own)" readOnly={!!readOnly} collectionId={draft.id} />
               </>
             ),
           },
@@ -133,6 +139,21 @@ export default function CollectionSettings() {
           },
         ]}
       />
+      {!personalActive() && (
+        <VersionsDrawer
+          kind="collection"
+          id={draft.id}
+          open={showVersions}
+          dirty={dirty}
+          readOnly={!!readOnly}
+          onClose={() => setShowVersions(false)}
+          onRestored={async () => {
+            unsaved.delete(id);
+            await qc.invalidateQueries({ queryKey: ["collection-settings", id] });
+            setRestores((n) => n + 1);
+          }}
+        />
+      )}
     </Layout.Content>
   );
 }

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { drafts, keepOpenTabs, openTabs, shownMethod, storeDraft, useDraftVersion } from "./drafts";
 import VersionsDrawer from "../../versions/VersionsDrawer";
+import type { RestoredVersion } from "../../versions/api";
 import { api, ApiError, get, personalActive, post, put, type Field, type OperationDetail, type RequestDoc, type SendResult } from "../../api";
 import { mono } from "../../components/bits";
 import CodeEditor from "../../components/CodeEditor";
@@ -713,13 +714,14 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
 
   // My workspace lives in this browser and keeps no versions.
   const versions = !personalActive() && (
-    <VersionsDrawer
-      requestId={id}
+    <VersionsDrawer<RestoredVersion>
+      kind="request"
+      id={id}
       open={showVersions}
       dirty={dirty}
       readOnly={!!readOnly}
       onClose={() => setShowVersions(false)}
-      onRestored={(r) => {
+      onRestored={({ request: r }) => {
         taken.current = r;
         qc.setQueryData(["request", id], r);
         setDraft(r);
