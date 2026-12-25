@@ -196,7 +196,8 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
     };
     if setting(smtp, "addr").is_empty() && providers.iter().any(|p| p.kind == "email") {
         anyhow::bail!(
-            "the email sign-in provider needs SMTP: set addr in OpenBao secret/requara/{}/smtp",
+            "the email sign-in provider needs SMTP: set addr in {} secret/requara/{}/smtp",
+            cfg.provider.name(),
             cfg.env
         );
     }

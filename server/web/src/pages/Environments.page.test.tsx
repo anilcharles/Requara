@@ -44,7 +44,7 @@ describe("Environments page", () => {
     const secret = await screen.findByLabelText<HTMLInputElement>("Secret value of token");
     expect(secret.type).toBe("password");
     expect(secret.value).toBe("");
-    expect(secret.placeholder).toContain("stored in the server");
+    expect(secret.placeholder).toContain("stored on the server");
     await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Value of host").disabled).toBe(false));
     fireEvent.change(screen.getByLabelText("Value of host"), { target: { value: "b.test" } });
     fireEvent.click(save());

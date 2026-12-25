@@ -1,7 +1,7 @@
 # Self-hosting Requara
 
 Runs the whole server on one machine with Docker Compose: the web UI, the API,
-Postgres, OpenBao (secrets) and SeaweedFS (S3 storage). People sign in with the
+Postgres, OpenBao (secrets, unless you [choose another store](#choosing-where-secrets-are-kept)) and SeaweedFS (S3 storage). People sign in with the
 providers you enable: Google, Microsoft, GitHub, GitLab, your company's own
 SSO (any OpenID Connect or SAML 2.0 provider) or one-time email links, several
 at once if you like. For Kubernetes, use the Helm chart in [helm/requara](helm/requara/values.yaml)
@@ -97,8 +97,8 @@ in the browser**, so nobody can make themselves admin:
 - `REQUARA_ADMIN_EMAILS=ana@acme.com,ops@acme.com` in `.env`,
 - on Kubernetes, a Secret mounted as a file or passed as an env var (see
   [kubernetes/requara.yaml](kubernetes/requara.yaml)),
-- or OpenBao: `secret/requara/prod/admins`, key `emails`. The secret is optional, but the
-  server's OpenBao policy must allow `read` on `secret/data/requara/prod/admins` even when you
+- or the secret store's `admins` secret (OpenBao: `secret/requara/prod/admins`), key `emails`. The secret is optional, but the
+  server's OpenBao or Vault policy must allow `read` on `secret/data/requara/prod/admins` even when you
   list admins another way: if the read fails, the server does not start, because an unreadable
   list would take admin rights away. The same goes for `secret/data/requara/prod/auth`, the
   sign-in providers' client secrets (`oidc` instead when `REQUARA_AUTH_PROVIDERS` is not set).
@@ -211,7 +211,26 @@ characters or more), and when you use them `auth` (`<id>_client_secret`), `oidc`
 
 `vault` works as `openbao` does: set `BAO_ADDR` (Helm: `openbao.addr`), an AppRole in
 `BAO_ROLE_ID` and `BAO_SECRET_ID`, the KV v2 engine at `secret/`, the Transit engine, and the
-policy in [openbao/](openbao). With Helm, `vault` needs `bundled.enabled=false`.
+policy in [openbao/](openbao). With Helm, `vault` needs `bundled.enabled=false`. With Docker
+Compose, put `REQUARA_BAO_ADDR`, `BAO_ROLE_ID` and `BAO_SECRET_ID` in `.env`; the bundled OpenBao
+still starts, unused.
+
+### The variables
+
+Helm sets these from `secrets.*`. Elsewhere, such as with Docker Compose, set them yourself (with
+Compose, in `.env`). `kubernetes` is meant for Helm: the Compose file mounts no Secret.
+
+| Variable | For |
+|---|---|
+| `REQUARA_SECRETS_PROVIDER` | `openbao` (default), `vault`, `kubernetes`, `aws`, `azure` or `google` |
+| `REQUARA_SECRETS_DIR` | the folder of a mounted Secret; unset, a cloud reads its secret manager |
+| `REQUARA_SECRETS_PREFIX` | the secret manager's name prefix (optional) |
+| `REQUARA_ENCRYPTION_KEY_FILE` | `kubernetes`: the key file, default `encryption.keys` in `REQUARA_SECRETS_DIR` |
+| `REQUARA_KMS_KEY` | `aws`: a KMS key id, ARN or `alias/…`. `google`: `projects/…/locations/…/keyRings/…/cryptoKeys/…` |
+| `AWS_REGION` | `aws`: the region |
+| `REQUARA_AZURE_VAULT_URL`, `REQUARA_AZURE_KEY` | `azure`: `https://<name>.vault.azure.net` and the name of an RSA key in it |
+| `AZURE_TENANT_ID`, `AZURE_CLIENT_ID` | `azure`: which identity (see below) |
+| `REQUARA_GCP_PROJECT` | `google`: the project of the settings secrets, when they come from Secret Manager |
 
 ### Kubernetes Secrets
 
@@ -500,7 +519,7 @@ For `s3`, set where the backup goes:
 | `REQUARA_BACKUP_S3_PREFIX` | `requara/` (optional) |
 | `REQUARA_BACKUP_S3_PATH_STYLE` | `true` for SeaweedFS |
 
-The keys are not environment variables: put them in OpenBao,
+The keys are not environment variables: put them in the secret store's `backup` secret. With OpenBao,
 `bao kv put -mount=secret requara/prod/backup access_key=… secret_key=…`. The key needs
 permission to upload (`s3:PutObject`, including multipart uploads, and `s3:AbortMultipartUpload`) to the bucket. When `REQUARA_BACKUP_S3_REGION` is empty, the client first asks the bucket for its region, so the key also needs `s3:GetBucketLocation`; set the region to avoid that. The dump is
 uploaded in 16 MiB parts held in memory. If pg_dump or the upload fails, the unfinished upload
@@ -517,7 +536,7 @@ For `sftp`, set where the backup goes (Helm: `backup.sftp.host`, `port`, `user`,
 
 The key is not an environment variable: put a private key without a passphrase (OpenSSH or
 PEM; add its public key to the user's `authorized_keys`) and the host's key in known_hosts
-format in OpenBao:
+format in the secret store's `backup` secret. With OpenBao:
 `bao kv put -mount=secret requara/prod/backup private_key=@id_ed25519 known_hosts="$(ssh-keyscan -p 22 backup.example.com)"`.
 Host-key checking is always on: a host key not in `known_hosts` stops the backup (and so the
 migration). Hashed known_hosts entries are not supported; `ssh-keyscan` without `-H` prints

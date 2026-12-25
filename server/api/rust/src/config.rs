@@ -72,7 +72,7 @@ impl Secrets {
         };
         Self::read_from(&source, auth_providers, |name| {
             format!(
-                "the OpenBao policy must allow read on secret/data/requara/{env}/{name}, even when \
+                "the server's OpenBao or Vault policy must allow read on secret/data/requara/{env}/{name}, even when \
                  that secret isn't used"
             )
         })
@@ -160,8 +160,10 @@ pub async fn load() -> Result<Config> {
                         _ => "key",
                     };
                     format!(
-                        "the {} backup method reads its {what} from OpenBao secret/requara/{}/backup",
-                        cfg.backup_method, cfg.env
+                        "the {} backup method reads its {what} from {} secret/requara/{}/backup",
+                        cfg.backup_method,
+                        cfg.provider.name(),
+                        cfg.env
                     )
                 })?;
         }
@@ -197,7 +199,11 @@ pub async fn load() -> Result<Config> {
     cfg.database_url = cfg.secrets.postgres.get("url").cloned().unwrap_or_default();
     if cfg.database_url.is_empty() {
         match cfg.provider.is_bao() {
-            true => bail!("openbao secret/requara/{}/postgres has no url", cfg.env),
+            true => bail!(
+                "{} secret/requara/{}/postgres has no url",
+                cfg.provider.name(),
+                cfg.env
+            ),
             false => bail!("the postgres secret has no url"),
         }
     }
@@ -220,7 +226,8 @@ pub fn check_secrets(cfg: &Config, getenv: impl Fn(&str) -> String + Copy) -> Re
     {
         match cfg.provider.is_bao() {
             true => bail!(
-                "the email sign-in provider needs SMTP: set addr in OpenBao secret/requara/{}/smtp",
+                "the email sign-in provider needs SMTP: set addr in {} secret/requara/{}/smtp",
+                cfg.provider.name(),
                 cfg.env
             ),
             false => bail!("the email sign-in provider needs SMTP: set addr in the smtp secret"),

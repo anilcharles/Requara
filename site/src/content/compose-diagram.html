@@ -14,7 +14,7 @@
           </div>
           <div class="tier bot">
             <div class="node" id="n-pg"><h4>postgres</h4><span class="img">postgres:17</span><p>Workspaces, collections, environments, history, users and the audit log</p><div class="vol">pgdata</div><span class="via">↑ requara starts once it is healthy</span></div>
-            <div class="node" id="n-bao"><h4>openbao <span class="port">:8200</span></h4><span class="img">openbao/openbao:2.4</span><p>Keeps the server's own settings and encrypts environment secrets. Starts, unseals and configures itself.</p><div class="vol">openbao-data · openbao-keys · openbao-creds</div><span class="via">↑ requara signs in with AppRole (<code>BAO_ADDR</code>)</span></div>
+            <div class="node" id="n-bao"><h4>openbao <span class="port">:8200</span></h4><span class="img">openbao/openbao:2.4</span><p>Keeps the server's own settings and encrypts environment secrets. Starts, unseals and configures itself. You can use your own secret store instead.</p><div class="vol">openbao-data · openbao-keys · openbao-creds</div><span class="via">↑ requara signs in with AppRole (<code>BAO_ADDR</code>)</span></div>
             <div class="node" id="n-s3"><h4>s3 <span class="port">:8333</span></h4><span class="img">chrislusf/seaweedfs</span><p>S3-compatible storage for large response bodies</p><div class="vol">s3data</div><span class="via">↑ used by requara</span></div>
           </div>
         </div>

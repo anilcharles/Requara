@@ -317,7 +317,7 @@
           <tr><td>Azure (RBAC)</td><td>Key Vault Crypto Service Encryption User</td><td>Key Vault Secrets User</td></tr>
           <tr><td>Google</td><td>Cloud KMS CryptoKey Encrypter/Decrypter</td><td>Secret Manager Secret Accessor</td></tr>
         </tbody></table>
-        <p>An existing install can be moved: configure the new store, set <code>REQUARA_SECRETS_FROM</code> to the old one and run <code>requara migrate-secrets</code> in the server's container. It moves the saved secrets, not the settings.</p>
+        <p>An existing install can be moved: configure the new store, set <code>REQUARA_SECRETS_FROM</code> to the old one and run <code>/requara migrate-secrets</code> in the server's container. It moves the saved secrets, not the settings.</p>
         <p>The settings each store needs, examples for each cloud and the steps for moving are in <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#choosing-where-secrets-are-kept">the install guide</a>.</p>
 
         <h2 id="d-signin">Sign-in providers</h2>

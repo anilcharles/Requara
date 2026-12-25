@@ -184,7 +184,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
                 <Input.Password
                   variant="borderless"
                   prefix={<LockOutlined style={{ color: token.colorTextTertiary }} />}
-                  placeholder={r.keep ? `•••••••••••• stored in ${personal ? "this browser" : "the server"} · type to replace` : "Enter a secret value"}
+                  placeholder={r.keep ? `•••••••••••• stored ${personal ? "in this browser" : "on the server"} · type to replace` : "Enter a secret value"}
                   aria-label={`Secret value of ${named}`}
                   value={r.newValue ?? ""}
                   disabled={!canEdit}
