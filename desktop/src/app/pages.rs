@@ -131,7 +131,7 @@ pub(super) struct Pages {
     history: Load<Vec<HistoryItem>>,
     history_search: Entity<InputState>,
     /// The entry shown in the side panel: id, method, URL.
-    history_open: Option<(String, String, String)>,
+    pub(super) history_open: Option<(String, String, String)>,
     history_detail: Load<Resp>,
     history_request: Option<String>,
     history_tab: RespTab,
@@ -4436,6 +4436,11 @@ mod tests {
             panel_focused(&mut cx),
             "the panel has the focus before Escape"
         );
+        cx.simulate_keystrokes("/");
+        assert!(
+            !app.read_with(&cx, |app, _| app.filter_open),
+            "\"/\" doesn't open the filter from the panel"
+        );
         let stroke = gpui::Keystroke::parse("escape").unwrap();
         cx.simulate_event(gpui::KeyDownEvent {
             keystroke: stroke.clone(),
@@ -4446,6 +4451,8 @@ mod tests {
         frame(&mut cx);
         assert!(app.read_with(&cx, |app, _| app.pages.history_open.is_none()));
         assert!(focused("a", &mut cx), "Escape returns the focus to row a");
+        cx.simulate_keystrokes("/");
+        assert!(app.read_with(&cx, |app, _| app.filter_open));
 
         // Signing out with the panel open drops the row it would return to.
         let row_a = app.read_with(&cx, |app, _| app.pages.history_rows["a"].clone());

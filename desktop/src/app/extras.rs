@@ -467,7 +467,7 @@ impl RequaraApp {
         cx.notify();
     }
 
-    /// Whether a dialog, a panel of Design or sign-in is over the page.
+    /// Whether a dialog, a panel of Design or History, or sign-in is over the page.
     pub(super) fn page_covered(&self) -> bool {
         self.dialog.is_some()
             || self.local.naming.is_some()
@@ -479,6 +479,7 @@ impl RequaraApp {
             || self.extras.runs.is_some()
             || !matches!(self.sign_in, SignIn::Closed)
             || self.design_panel_open()
+            || (self.view == View::History && self.pages.history_open.is_some())
     }
 
     pub(super) fn render_dialog(
