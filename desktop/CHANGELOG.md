@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.6.0](https://github.com/anilcharles/Requara/compare/desktop-v0.5.0...desktop-v0.6.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** delete a team's saved request ([#1189](https://github.com/anilcharles/Requara/issues/1189)) ([bc93543](https://github.com/anilcharles/Requara/commit/bc9354315397f1427dac9ed29a87f2ff670339fe)), closes [#1183](https://github.com/anilcharles/Requara/issues/1183)
+* **desktop:** export and import collections as files without signing in ([#1093](https://github.com/anilcharles/Requara/issues/1093)) ([4120a96](https://github.com/anilcharles/Requara/commit/4120a96948a05fdb6a2f44a606f44604904bfddc))
+* **desktop:** WebSocket requests, as the web app has them ([#1133](https://github.com/anilcharles/Requara/issues/1133)) ([db2a6e1](https://github.com/anilcharles/Requara/commit/db2a6e14a674a3840767aad0f1581368ee1c001e)), closes [#1127](https://github.com/anilcharles/Requara/issues/1127)
+* **server,desktop:** let Ask Requara search requests in large workspaces ([#1124](https://github.com/anilcharles/Requara/issues/1124)) ([30ceddb](https://github.com/anilcharles/Requara/commit/30ceddbb162a6c6b453b8d6f05e57ef36d41bccf)), closes [#1109](https://github.com/anilcharles/Requara/issues/1109)
+* **server,helm:** choose where secrets are kept (OpenBao, Vault, Kubernetes, AWS, Azure, Google) ([#1146](https://github.com/anilcharles/Requara/issues/1146)) ([6fdd5c2](https://github.com/anilcharles/Requara/commit/6fdd5c22625bb4e418bb24e9789d5b8384b11e2c))
+* **web,desktop,server:** import Bruno and Insomnia collections ([#1142](https://github.com/anilcharles/Requara/issues/1142)) ([eb81444](https://github.com/anilcharles/Requara/commit/eb814447ec17ce2ecb525ff0be325de33ee26e02))
+* **web,desktop,server:** update an API from its OpenAPI file ([#1143](https://github.com/anilcharles/Requara/issues/1143)) ([5d882b8](https://github.com/anilcharles/Requara/commit/5d882b81f6a5e66d1d58a97b0c8030f3206002da))
+* **web,desktop,server:** version history for saved requests ([#1144](https://github.com/anilcharles/Requara/issues/1144)) ([4b181d8](https://github.com/anilcharles/Requara/commit/4b181d8ae3830d5b58dc134b22fb9b4c300faa08))
+
+
+### Bug Fixes
+
+* **desktop,server:** keep request settings, files and WebSocket requests when moving and exporting ([#1122](https://github.com/anilcharles/Requara/issues/1122)) ([520dbed](https://github.com/anilcharles/Requara/commit/520dbedee4e218045420262d7ac754bd9651b3a2)), closes [#1102](https://github.com/anilcharles/Requara/issues/1102)
+* **desktop,site,server,web:** close menus with Escape, taller editors, and a clearer audit log ([#1188](https://github.com/anilcharles/Requara/issues/1188)) ([0852652](https://github.com/anilcharles/Requara/commit/0852652c59e2b82991aeb1491b53b78497ba878c))
+* **desktop:** keep values, statuses and API names readable in a narrow window ([#1125](https://github.com/anilcharles/Requara/issues/1125)) ([c26ebdc](https://github.com/anilcharles/Requara/commit/c26ebdc9b0721b7216692fde287d4b0d3ea3d3c9))
+* **desktop:** show only what changed in the update dialog ([#1140](https://github.com/anilcharles/Requara/issues/1140)) ([cb59a8c](https://github.com/anilcharles/Requara/commit/cb59a8c7e566f4cc8f40243e8cde49482b3a592b))
+* **server,desktop:** show every change in Ask Requara's preview and keep attached files private ([#1121](https://github.com/anilcharles/Requara/issues/1121)) ([054f239](https://github.com/anilcharles/Requara/commit/054f239534054f76e22e636a1641671dc2629733)), closes [#1103](https://github.com/anilcharles/Requara/issues/1103) [#1104](https://github.com/anilcharles/Requara/issues/1104)
+* **server:** limit what a files .zip unpacks to and refuse all special-purpose addresses ([#1118](https://github.com/anilcharles/Requara/issues/1118)) ([efc1ebb](https://github.com/anilcharles/Requara/commit/efc1ebbdd9da54cc5aefa2192095101ab02ceb94)), closes [#1105](https://github.com/anilcharles/Requara/issues/1105) [#1108](https://github.com/anilcharles/Requara/issues/1108)
+* **web:** don't name a Scratch folder over a WebSocket request in a collection ([#1145](https://github.com/anilcharles/Requara/issues/1145)) ([a73d5ea](https://github.com/anilcharles/Requara/commit/a73d5ea3bfa7aaf89ed62d6e88ff2ff1fe1531ea))
+
 ## [0.5.0](https://github.com/anilcharles/Requara/compare/desktop-v0.4.0...desktop-v0.5.0) (2026-12-24)
 
 

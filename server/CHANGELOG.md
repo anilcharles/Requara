@@ -1,5 +1,35 @@
 # Changelog
 
+## [1.2.0](https://github.com/anilcharles/Requara/compare/server-v1.1.0...server-v1.2.0) (2026-12-25)
+
+
+### Features
+
+* **cli:** a GitHub Action that runs a Requara collection ([#1138](https://github.com/anilcharles/Requara/issues/1138)) ([4d373b1](https://github.com/anilcharles/Requara/commit/4d373b1b56edfbd259f84907227a730ec997c54b))
+* **server,desktop:** let Ask Requara search requests in large workspaces ([#1124](https://github.com/anilcharles/Requara/issues/1124)) ([30ceddb](https://github.com/anilcharles/Requara/commit/30ceddbb162a6c6b453b8d6f05e57ef36d41bccf)), closes [#1109](https://github.com/anilcharles/Requara/issues/1109)
+* **server,helm:** choose where secrets are kept (OpenBao, Vault, Kubernetes, AWS, Azure, Google) ([#1146](https://github.com/anilcharles/Requara/issues/1146)) ([6fdd5c2](https://github.com/anilcharles/Requara/commit/6fdd5c22625bb4e418bb24e9789d5b8384b11e2c))
+* **web,desktop,server:** import Bruno and Insomnia collections ([#1142](https://github.com/anilcharles/Requara/issues/1142)) ([eb81444](https://github.com/anilcharles/Requara/commit/eb814447ec17ce2ecb525ff0be325de33ee26e02))
+* **web,desktop,server:** update an API from its OpenAPI file ([#1143](https://github.com/anilcharles/Requara/issues/1143)) ([5d882b8](https://github.com/anilcharles/Requara/commit/5d882b81f6a5e66d1d58a97b0c8030f3206002da))
+* **web,desktop,server:** version history for saved requests ([#1144](https://github.com/anilcharles/Requara/issues/1144)) ([4b181d8](https://github.com/anilcharles/Requara/commit/4b181d8ae3830d5b58dc134b22fb9b4c300faa08))
+* **web,server:** delete a single request, and keep the sidebar in step ([#1182](https://github.com/anilcharles/Requara/issues/1182)) ([65d7520](https://github.com/anilcharles/Requara/commit/65d7520559d415bac957f28939d105aa9651a3c8))
+* **web:** design and publish an API in the web app ([#1134](https://github.com/anilcharles/Requara/issues/1134)) ([52d7376](https://github.com/anilcharles/Requara/commit/52d73763c0934382a4e3d46dbf5903ff29e59fa0))
+* **web:** show an API's reference page in the web app ([#1132](https://github.com/anilcharles/Requara/issues/1132)) ([f916932](https://github.com/anilcharles/Requara/commit/f91693237c7755c6390065680b054ea6c3774f41))
+
+
+### Bug Fixes
+
+* **desktop,server:** keep request settings, files and WebSocket requests when moving and exporting ([#1122](https://github.com/anilcharles/Requara/issues/1122)) ([520dbed](https://github.com/anilcharles/Requara/commit/520dbedee4e218045420262d7ac754bd9651b3a2)), closes [#1102](https://github.com/anilcharles/Requara/issues/1102)
+* **desktop,site,server,web:** close menus with Escape, taller editors, and a clearer audit log ([#1188](https://github.com/anilcharles/Requara/issues/1188)) ([0852652](https://github.com/anilcharles/Requara/commit/0852652c59e2b82991aeb1491b53b78497ba878c))
+* **server,cli:** runs that pass without running, lost edits and other bugs of the second code review ([#1175](https://github.com/anilcharles/Requara/issues/1175)) ([c6730d8](https://github.com/anilcharles/Requara/commit/c6730d8c97ae426d79ba23ee78191b29c2576858))
+* **server,desktop:** show every change in Ask Requara's preview and keep attached files private ([#1121](https://github.com/anilcharles/Requara/issues/1121)) ([054f239](https://github.com/anilcharles/Requara/commit/054f239534054f76e22e636a1641671dc2629733)), closes [#1103](https://github.com/anilcharles/Requara/issues/1103) [#1104](https://github.com/anilcharles/Requara/issues/1104)
+* **server,web:** editing an endpoint keeps what the field table doesn't show ([#1187](https://github.com/anilcharles/Requara/issues/1187)) ([a22a469](https://github.com/anilcharles/Requara/commit/a22a469b5f70b93aac62db05dfe78a346cfed956)), closes [#1186](https://github.com/anilcharles/Requara/issues/1186)
+* **server:** cloud keys checked before use, and secrets that move back or between clouds ([#1185](https://github.com/anilcharles/Requara/issues/1185)) ([5b6278d](https://github.com/anilcharles/Requara/commit/5b6278db0831f44a9f6f931ee145ccdf32d4d822))
+* **server:** limit what a files .zip unpacks to and refuse all special-purpose addresses ([#1118](https://github.com/anilcharles/Requara/issues/1118)) ([efc1ebb](https://github.com/anilcharles/Requara/commit/efc1ebbdd9da54cc5aefa2192095101ab02ceb94)), closes [#1105](https://github.com/anilcharles/Requara/issues/1105) [#1108](https://github.com/anilcharles/Requara/issues/1108)
+* **server:** limit what an imported API description holds once read ([#1120](https://github.com/anilcharles/Requara/issues/1120)) ([a934cfb](https://github.com/anilcharles/Requara/commit/a934cfbd5c68578df71c1ac41c8ccfeb65b1316e)), closes [#1119](https://github.com/anilcharles/Requara/issues/1119)
+* **server:** run monitors at the same time and find a free address for new mock servers ([#1130](https://github.com/anilcharles/Requara/issues/1130)) ([4ce0b5e](https://github.com/anilcharles/Requara/commit/4ce0b5e11858a81f4dccabd04e2ae13b73a90daa))
+* **web:** don't name a Scratch folder over a WebSocket request in a collection ([#1145](https://github.com/anilcharles/Requara/issues/1145)) ([a73d5ea](https://github.com/anilcharles/Requara/commit/a73d5ea3bfa7aaf89ed62d6e88ff2ff1fe1531ea))
+* **web:** make the app usable on a phone and in a narrow window ([#1129](https://github.com/anilcharles/Requara/issues/1129)) ([542ca2c](https://github.com/anilcharles/Requara/commit/542ca2cb185cc04016b56dd147f021c24ab7cf12))
+
 ## [1.1.0](https://github.com/anilcharles/Requara/compare/server-v1.0.0...server-v1.1.0) (2026-12-24)
 
 
