@@ -18,6 +18,8 @@ pub(super) enum NameTarget {
     RenameFolder(String),
     RenameRequest(String),
     RenameEnvironment(String),
+    /// One of the organization's collections, renamed on the server.
+    RenameTeamCollection(String),
 }
 
 impl NameTarget {
@@ -25,7 +27,9 @@ impl NameTarget {
         match self {
             NameTarget::NewCollection => "New collection",
             NameTarget::NewFolder(_) => "New folder",
-            NameTarget::RenameCollection(_) => "Rename collection",
+            NameTarget::RenameCollection(_) | NameTarget::RenameTeamCollection(_) => {
+                "Rename collection"
+            }
             NameTarget::RenameFolder(_) => "Rename folder",
             NameTarget::RenameRequest(_) => "Rename request",
             NameTarget::RenameEnvironment(_) => "Rename environment",
@@ -227,8 +231,15 @@ impl RequaraApp {
                 .iter()
                 .find(|e| &e.id == id)
                 .map(|e| e.name.clone()),
+            NameTarget::RenameTeamCollection(id) => self
+                .collections
+                .ready()
+                .and_then(|all| all.iter().find(|c| &c.id == id))
+                .map(|c| c.name.clone()),
             _ => None,
         };
+        // The team's rename says here when the server refuses.
+        self.versions = Default::default();
         self.menu = None;
         self.transfer.menu = None;
         self.local.menu = None;
@@ -248,9 +259,15 @@ impl RequaraApp {
         if name.is_empty() {
             return;
         }
+        // The server is asked first: the dialog stays until it has answered.
+        if let NameTarget::RenameTeamCollection(id) = target {
+            self.rename_team_collection(id, name, cx);
+            return;
+        }
         self.local.naming = None;
         let n = name.clone();
         match target {
+            NameTarget::RenameTeamCollection(_) => unreachable!("sent to the server above"),
             NameTarget::NewCollection => {
                 self.ws_edit(cx, |w| Ok(w.create_collection(&n)));
             }
@@ -284,6 +301,40 @@ impl RequaraApp {
         cx.notify();
     }
 
+    fn rename_team_collection(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+        if self.versions.busy {
+            return;
+        }
+        self.versions.busy = true;
+        self.versions.note = None;
+        let (collection, new) = (id.clone(), name.clone());
+        self.fetch_then(
+            cx,
+            move |c| c.rename_collection(&collection, &new),
+            move |this, r, cx| {
+                this.versions.busy = false;
+                match r {
+                    Ok(()) => {
+                        let target = NameTarget::RenameTeamCollection(id.clone());
+                        if this.local.naming == Some(target) {
+                            this.close_dialog(cx);
+                        }
+                        // The crumbs of its open tabs take the new name.
+                        let requests = this.team_collection_requests(&id);
+                        for e in &mut this.editors {
+                            if e.origin == Origin::Team && requests.contains(&e.id) {
+                                e.api = name.clone();
+                            }
+                        }
+                        this.reload_collections(cx);
+                    }
+                    Err(e) => this.versions.note = Some(format!("Couldn't rename: {e}")),
+                }
+            },
+        );
+        cx.notify();
+    }
+
     pub(super) fn render_local_name(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
         let Some(target) = self.local.naming.clone() else {
             return div().into_any_element();
@@ -291,6 +342,12 @@ impl RequaraApp {
         dialog(420., p)
             .child(dialog_title(target.title(), p).child(self.close_button(p, cx)))
             .child(field(Input::new(&self.local.name)))
+            .children(
+                self.versions
+                    .note
+                    .clone()
+                    .map(|e| div().text_sm().text_color(p.err).child(e)),
+            )
             .child(
                 h_flex()
                     .justify_end()
@@ -302,6 +359,7 @@ impl RequaraApp {
                     )
                     .child(
                         btn("local-name-save", Btn::Primary, false, p)
+                            .debug_selector(|| "local-name-save".to_string())
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(target.action())
                             .on_click(cx.listener(|this, _, window, cx| {

@@ -477,6 +477,11 @@ enum Dialog {
         id: String,
         name: String,
     },
+    /// Asks before one of the organization's collections is deleted (`versions.rs`).
+    DeleteCollection {
+        id: String,
+        name: String,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -9205,6 +9210,104 @@ mod tests {
         click_on("request-delete-ok", &mut cx);
         frame(&mut cx);
         assert_eq!(deletes(), 1);
+        app.update(&mut cx, |app, _| {
+            assert!(app.dialog.is_none());
+            assert!(app.editors.iter().all(|e| e.id != "r1"), "its tab closes");
+        });
+    }
+
+    /// #1207: a team's collection is renamed and deleted from its menu; a refusal is said
+    /// where it was asked, an API has Open in Design and Open docs instead, and a viewer
+    /// changes nothing.
+    #[gpui::test]
+    fn a_team_collection_is_renamed_and_deleted_from_its_menu(cx: &mut TestAppContext) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let refuse = std::sync::Arc::new(AtomicBool::new(true));
+        let refused = refuse.clone();
+        let server = TestServer::start(move |seen| {
+            let no = || Reply::json(500, r#"{"error":"try later"}"#);
+            match (seen.method.as_str(), seen.target.as_str()) {
+                ("GET", "/api/requests/r1") => Reply::json(200, TEAM_REQUEST),
+                ("PATCH" | "DELETE", "/api/collections/c1") => {
+                    if refused.swap(false, Ordering::SeqCst) {
+                        no()
+                    } else {
+                        Reply::json(200, "{}")
+                    }
+                }
+                ("GET", "/api/collections") => Reply::json(
+                    200,
+                    r#"[{"id":"c1","name":"Users API","kind":"collection","folders":[{"name":"Users",
+                        "requests":[{"id":"r1","name":"List users","method":"GET"}]}]},
+                        {"id":"a1","name":"Billing","kind":"api","folders":[]}]"#,
+                ),
+                ("GET", "/api/requests/r1/examples") => Reply::json(200, "[]"),
+                _ => Reply::json(404, r#"{"error":"not found"}"#),
+            }
+        });
+        let (app, mut cx) = open_team(&server, cx);
+        app.update(&mut cx, |app, cx| {
+            app.reload_collections(cx);
+        });
+        frame(&mut cx);
+        let menu = |id: &str, can_edit: bool, cx: &mut VisualTestContext| {
+            app.update(cx, |app, cx| {
+                let me = format!(r#"{{"name":"Alex","email":"a@b.c","canEdit":{can_edit}}}"#);
+                app.me = super::Load::Ready((serde_json::from_str(&me).unwrap(), vec![]));
+                app.view = View::Requests;
+                app.transfer.menu = Some(id.into());
+                cx.notify();
+            });
+            frame(cx);
+        };
+        menu("c1", false, &mut cx);
+        assert!(cx.debug_bounds("cm-rename-c1").is_none(), "not a viewer's");
+        assert!(cx.debug_bounds("cm-delete-c1").is_none());
+        menu("a1", true, &mut cx);
+        assert!(cx.debug_bounds("cm-design-a1").is_some());
+        assert!(cx.debug_bounds("cm-docs-a1").is_some());
+        assert!(cx.debug_bounds("cm-rename-a1").is_none(), "the APIs page's");
+
+        let sent = |method: &str| {
+            let seen = server.drain();
+            seen.iter().filter(|s| s.method == method).count()
+        };
+        menu("c1", true, &mut cx);
+        server.drain();
+        click_on("cm-rename-c1", &mut cx);
+        let name = app.update(&mut cx, |app, _| app.local.name.clone());
+        set(&name, "People", &mut cx);
+        click_on("local-name-save", &mut cx);
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.local.naming.is_some(), "stays, saying why");
+            assert_eq!(
+                app.versions.note.as_deref(),
+                Some("Couldn't rename: try later")
+            );
+        });
+        click_on("local-name-save", &mut cx);
+        frame(&mut cx);
+        assert_eq!(sent("PATCH"), 2);
+        app.update(&mut cx, |app, _| {
+            assert!(app.local.naming.is_none());
+            let e = app.editors.iter().find(|e| e.id == "r1").unwrap();
+            assert_eq!(e.api, "People", "the tab's crumb");
+        });
+
+        refuse.store(true, Ordering::SeqCst);
+        menu("c1", true, &mut cx);
+        click_on("cm-delete-c1", &mut cx);
+        assert_eq!(sent("DELETE"), 0, "asks first");
+        click_on("collection-delete-ok", &mut cx);
+        frame(&mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.dialog.is_some());
+            assert_eq!(app.editors.len(), 2);
+        });
+        click_on("collection-delete-ok", &mut cx);
+        frame(&mut cx);
+        assert_eq!(sent("DELETE"), 2);
         app.update(&mut cx, |app, _| {
             assert!(app.dialog.is_none());
             assert!(app.editors.iter().all(|e| e.id != "r1"), "its tab closes");

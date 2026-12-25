@@ -18,8 +18,8 @@ pub(super) struct VersionsUi {
     /// The version a second click restores.
     confirm: Option<String>,
     /// What the last restore did, or why it failed.
-    note: Option<String>,
-    busy: bool,
+    pub(super) note: Option<String>,
+    pub(super) busy: bool,
 }
 
 impl Default for VersionsUi {
@@ -331,6 +331,47 @@ impl RequaraApp {
         cx.notify();
     }
 
+    fn delete_team_collection(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.versions.busy {
+            return;
+        }
+        self.versions.busy = true;
+        self.versions.note = None;
+        let collection = id.clone();
+        self.fetch_then(
+            cx,
+            move |c| c.delete_collection(&collection),
+            move |this, r, cx| {
+                this.versions.busy = false;
+                match r {
+                    Ok(()) => {
+                        if matches!(&this.dialog, Some(Dialog::DeleteCollection { id: open, .. }) if *open == id)
+                        {
+                            this.close_dialog(cx);
+                        }
+                        // The tabs of its requests close, unsaved edits and all.
+                        for request in this.team_collection_requests(&id) {
+                            this.close_tab(&request, true, cx);
+                        }
+                        this.reload_collections(cx);
+                    }
+                    Err(e) => this.versions.note = Some(format!("Couldn't delete: {e}")),
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    /// The ids of the requests in one of the organization's collections, as listed.
+    pub(super) fn team_collection_requests(&self, id: &str) -> Vec<String> {
+        (self.collections.ready().into_iter().flatten())
+            .filter(|c| c.id == id)
+            .flat_map(|c| &c.folders)
+            .flat_map(|f| &f.requests)
+            .map(|r| r.id.clone())
+            .collect()
+    }
+
     /// Asks before a request is deleted, in the web's words.
     pub(super) fn render_delete_request(
         &self,
@@ -340,12 +381,55 @@ impl RequaraApp {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = id.to_string();
+        self.confirm_delete(
+            name,
+            "Its saved examples are deleted too. You can bring it back from Recently deleted; secret values typed into it are not kept.",
+            ["request-delete-cancel", "request-delete-ok"],
+            move |this, cx| this.delete_team_request(id.clone(), cx),
+            p,
+            cx,
+        )
+    }
+
+    /// Asks before a collection is deleted, in the web's words.
+    pub(super) fn render_delete_collection(
+        &self,
+        id: &str,
+        name: &str,
+        p: &Pal,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = id.to_string();
+        self.confirm_delete(
+            name,
+            "Its requests, examples and settings are deleted too. You can bring it back from Recently deleted; secret values typed into it are not kept.",
+            ["collection-delete-cancel", "collection-delete-ok"],
+            move |this, cx| this.delete_team_collection(id.clone(), cx),
+            p,
+            cx,
+        )
+    }
+
+    /// "Delete {name}?" with Cancel and Delete; `ids` names those two.
+    fn confirm_delete(
+        &self,
+        name: &str,
+        what: &'static str,
+        [cancel, ok]: [&'static str; 2],
+        delete: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+        p: &Pal,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         mock_dialog(p)
             .gap(px(14.))
             .child(self.mock_dialog_title(format!("Delete {name}?"), p, cx))
-            .child(div().text_sm().line_height(px(18.85)).text_color(p.mute).child(
-                "Its saved examples are deleted too. You can bring it back from Recently deleted; secret values typed into it are not kept.",
-            ))
+            .child(
+                div()
+                    .text_sm()
+                    .line_height(px(18.85))
+                    .text_color(p.mute)
+                    .child(what),
+            )
             .children(
                 self.versions
                     .note
@@ -358,25 +442,21 @@ impl RequaraApp {
                     .gap(px(8.))
                     .mt(px(4.))
                     .child(
-                        Button::new("request-delete-cancel")
+                        Button::new(cancel)
                             .outline()
                             .h(px(28.))
                             .label("Cancel")
                             .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
                     )
                     .child(
-                        div()
-                            .debug_selector(|| "request-delete-ok".to_string())
-                            .child(
-                                Button::new("request-delete-ok")
-                                    .danger()
-                                    .h(px(28.))
-                                    .label("Delete")
-                                    .disabled(self.versions.busy)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.delete_team_request(id.clone(), cx)
-                                    })),
-                            ),
+                        div().debug_selector(move || ok.to_string()).child(
+                            Button::new(ok)
+                                .danger()
+                                .h(px(28.))
+                                .label("Delete")
+                                .disabled(self.versions.busy)
+                                .on_click(cx.listener(move |this, _, _, cx| delete(this, cx))),
+                        ),
                     ),
             )
             .into_any_element()
