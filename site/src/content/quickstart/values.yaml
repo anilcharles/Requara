@@ -33,7 +33,8 @@ ingress:
     - secretName: requara-tls
       hosts: [requara.your-company.com]
 
-# openbao (default), vault, kubernetes, aws, azure or google. Choose it now:
+# openbao (default) or kubernetes. vault, aws, azure and google also work, with
+# bundled.enabled: false and your own Postgres and S3 (see the docs). Choose now:
 # secrets saved with one provider can't be read with another.
 secrets:
   provider: openbao

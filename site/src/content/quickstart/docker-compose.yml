@@ -22,6 +22,7 @@ services:
       REQUARA_PUBLIC_URL: *url
       REQUARA_ORG_NAME: Your Company
       # google, microsoft, github, gitlab, email, or your own OIDC/SAML ids.
+      # email also needs SMTP_ADDR, under openbao below.
       REQUARA_AUTH_PROVIDERS: github
       REQUARA_AUTH_GITHUB_CLIENT_ID: change-me
       REQUARA_AUTH_GITHUB_CLIENT_SECRET: change-me
