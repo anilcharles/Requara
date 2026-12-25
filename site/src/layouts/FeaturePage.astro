@@ -1,0 +1,27 @@
+---
+// One feature page: breadcrumb, the feature's text and the links to its neighbours.
+import Site from './Site.astro';
+import { FEATURES, GROUPS } from '../features';
+import '../styles/features.css';
+interface Props { slug: string }
+const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
+const i = FEATURES.findIndex(f => f.slug === Astro.props.slug);
+const f = FEATURES[i], prev = FEATURES[i - 1], next = FEATURES[i + 1];
+const group = GROUPS.find(g => g.features.includes(f))!.name;
+const url = (s: string) => base + 'features/' + s + '/';
+---
+<Site title={f.title + ' — Requara'} current="features" feature={f.slug}>
+<main class="fp">
+  <header class="fp-head fp-w">
+    <p class="kicker"><a href={base + 'features/'}>Features</a> · {group}</p>
+    <h1 class="display">{f.title}</h1>
+    <p class="lead">{f.summary}</p>
+    {f.docs && <p><a href={base + 'docs/' + f.docs + '/'}>Read the documentation</a></p>}
+  </header>
+  <div class="fp-w fp-body"><slot /></div>
+  <nav class="fp-w fp-next" aria-label="Previous and next feature">
+    <span>{prev && <a href={url(prev.slug)}>←&nbsp;{prev.nav}</a>}</span>
+    <span>{next && <a href={url(next.slug)}>{next.nav}&nbsp;→</a>}</span>
+  </nav>
+</main>
+</Site>

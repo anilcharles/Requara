@@ -1,0 +1,12 @@
+<p>An API in Requara is an OpenAPI document that you edit as a list of endpoints. Create one, or import an existing specification. Design and publishing are available in the web app and, when signed in, in the desktop app.</p>
+{{shot:apis|The API catalog listing six APIs with their version, status, endpoints, latency and owner|The API catalog of a team.}}
+<h2>Design</h2>
+<p>Change an endpoint's method, path, summary, description and request body fields. Edits are saved to a draft as you make them.</p>
+<ul><li>The <b>style guide</b> lists errors and warnings, such as a missing description.</li><li><b>Changes</b> lists the differences from the last published version and identifies changes that break existing callers.</li><li><b>Discard</b> returns the API to the last published version.</li></ul>
+{{shot:design|The design screen of an endpoint with its request body fields, style guide warnings and changes since the last version|Editing an endpoint, with style checks and the list of changes.}}
+<h2>Updating from a file</h2>
+<p>When the OpenAPI file behind an API changes, <b>Update from file</b> lists what differs and applies it to the draft only when you confirm. The <a href="%BASE%docs/design/">documentation</a> explains how your own edits are kept.</p>
+<h2>Publishing and documentation</h2>
+<p><b>Publish</b> turns the draft into a new version. Requara suggests the version number, choosing a new major version for a breaking change, and can email the changelog to workspace members.</p>
+<p>Each published version has a reference page with parameters, body fields, responses and code samples. The OpenAPI document can be downloaded as YAML or JSON.</p>
+{{shot:docs|The reference page of an endpoint with its body parameters, a request sample and an example response|The published reference page.}}

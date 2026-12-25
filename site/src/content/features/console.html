@@ -1,0 +1,14 @@
+<p>The Console records everything that you send during a session, in the web app and the desktop app. Open it with <code>⌘⌥C</code> on macOS or <code>Ctrl Alt C</code> elsewhere.</p>
+{{shot:console|The Console below a request, showing the request headers of a POST that returned 201 Created|The Console with one request expanded.}}
+<h2>What each entry shows</h2>
+<table><thead><tr><th>Tab</th><th>Contents</th></tr></thead><tbody>
+<tr><td>Request</td><td>The address as sent, with variables resolved, and the request headers and body.</td></tr>
+<tr><td>Response</td><td>Status, response headers and body, or the error.</td></tr>
+<tr><td>Timing</td><td>The duration of each phase, from DNS lookup and TLS handshake to content download.</td></tr>
+<tr><td>Tests</td><td>The number of tests that passed and the result of each.</td></tr>
+</tbody></table>
+<p>Filter the log to network requests, script output or errors, or search it by address, status code or message.</p>
+<h2>History</h2>
+<p>History keeps the requests that you send, grouped by day, with their responses. Filter it by address, method, status or environment, and open an earlier request again.</p>
+{{shot:history|The History page listing sent requests with their status, duration and environment|History.}}
+<p>Secret variables and authentication credentials are redacted before an entry is stored. Secrets typed directly into headers, the query or the body are not, and neither are short values. An administrator can turn History off for a server.</p>

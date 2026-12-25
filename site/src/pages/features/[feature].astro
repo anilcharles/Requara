@@ -1,0 +1,17 @@
+---
+import FeaturePage from '../../layouts/FeaturePage.astro';
+import { FEATURES } from '../../features';
+const pages = import.meta.glob<string>('../../content/features/*.html', { query: '?raw', import: 'default', eager: true });
+export function getStaticPaths() {
+  return FEATURES.filter(f => !f.own).map(f => ({ params: { feature: f.slug } }));
+}
+const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
+const slug = Astro.params.feature!;
+const html = pages[`../../content/features/${slug}.html`];
+if (!html) throw new Error(`features.ts: ${slug} has no content/features/${slug}.html`);
+// {{shot:name|alt|caption}} is a screenshot of the web app in both themes (public/img/features).
+const body = html.replace(/\{\{shot:([\w-]+)\|([^|}]*)\|([^}]*)\}\}/g, (_, n, alt, cap) =>
+  `<figure class="fp-shot">${['dark', 'light'].map(t => `<a class="on-${t}" href="${base}img/features/${n}-${t}.webp" title="Open full size"><img src="${base}img/features/${n}-${t}.webp" width="1600" height="1000" loading="lazy" alt="${alt}"></a>`).join('')}<figcaption>${cap}</figcaption></figure>`,
+).replaceAll('%BASE%', base);
+---
+<FeaturePage slug={slug}><Fragment set:html={body} /></FeaturePage>
