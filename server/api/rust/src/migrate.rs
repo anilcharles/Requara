@@ -380,10 +380,10 @@ mod tests {
     #[test]
     fn embedded_migrations_are_the_go_ones() {
         let all = embedded().unwrap();
-        assert_eq!(all.len(), 6, "the six migrations of internal/db/migrations");
+        assert_eq!(all.len(), 7, "the migrations of migrations/");
         assert_eq!(all[0].version, 1);
         assert_eq!(all[0].name, "00001_init.sql");
-        assert_eq!(latest_version(&all), 6);
+        assert_eq!(latest_version(&all), 7);
         for w in all.windows(2) {
             assert!(w[0].version < w[1].version, "versions are increasing");
         }

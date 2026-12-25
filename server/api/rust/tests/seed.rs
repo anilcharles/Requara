@@ -165,8 +165,8 @@ async fn seeded_sections(pool: &PgPool) -> Value {
     json!({
         "workspaces": dump(pool, "SELECT to_jsonb(w) FROM workspaces w ORDER BY w.slug").await,
         "invites": dump(pool, "SELECT to_jsonb(i) || jsonb_build_object('workspace', w.slug) FROM invites i JOIN workspaces w ON w.id = i.workspace_id ORDER BY i.email").await,
-        "apis": dump(pool, "SELECT to_jsonb(a) FROM apis a ORDER BY a.slug").await,
-        "api_versions": dump(pool, "SELECT to_jsonb(v) || jsonb_build_object('api', a.slug) FROM api_versions v JOIN apis a ON a.id = v.api_id ORDER BY a.slug, v.version").await,
+        "apis": dump(pool, "SELECT to_jsonb(a) - 'source_url' - 'source_spec' FROM apis a ORDER BY a.slug").await,
+        "api_versions": dump(pool, "SELECT (to_jsonb(v) - 'source_spec') || jsonb_build_object('api', a.slug) FROM api_versions v JOIN apis a ON a.id = v.api_id ORDER BY a.slug, v.version").await,
         "mock_servers": dump(pool, "SELECT to_jsonb(m) || jsonb_build_object('api', a.slug) FROM mock_servers m LEFT JOIN apis a ON a.id = m.api_id ORDER BY m.slug").await,
         "environments": dump(pool, "SELECT to_jsonb(e) FROM environments e ORDER BY e.sort").await,
         "env_vars": dump(pool, "SELECT to_jsonb(v) || jsonb_build_object('env', e.name) FROM env_vars v JOIN environments e ON e.id = v.env_id ORDER BY e.sort, v.sort").await,

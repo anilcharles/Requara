@@ -447,6 +447,173 @@ async fn an_api_is_designed_published_and_discarded() {
     e.done().await;
 }
 
+/// Import from a URL, edit in Requara, change the file, check and apply (#1137).
+#[tokio::test]
+async fn an_api_is_updated_from_its_openapi_file() {
+    let Some(e) = setup("api_source").await else {
+        return;
+    };
+    // SAFETY: the value every test of this binary sets.
+    unsafe { std::env::set_var("REQUARA_SPEC_TOOLS", spec_tools()) };
+    let (ws, owner) = e.one_workspace().await;
+    let viewer = e.user("vic").await;
+    e.join(&ws, "vic", "viewer").await;
+
+    let first = json!({"openapi": "3.0.3", "info": {"title": "Pets", "version": "1.0.0"},
+        "components": {"schemas": {"Pet": {"type": "object", "properties": {"name": {"type": "string"}}}}},
+        "paths": {"/pets": {
+            "get": {"summary": "All pets", "responses": {"200": {"description": "ok"}}},
+            "post": {"summary": "New pet", "requestBody": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Pet"}}}},
+                "responses": {"201": {"description": "made"}}}}}});
+    let file = Arc::new(std::sync::Mutex::new(first.clone()));
+    let served = file.clone();
+    let origin = serve(Router::new().fallback(move || {
+        let body = served.lock().unwrap().to_string();
+        async move { body }
+    }))
+    .await;
+    let url = format!("{origin}/openapi.json");
+    let made = ok(
+        &e,
+        &owner,
+        "POST",
+        "/api/apis/import",
+        json!({"url": url}),
+        201,
+    )
+    .await;
+    let id = made["id"].as_str().unwrap().to_string();
+    let api = format!("/api/apis/{id}");
+    let check = format!("{api}/source/check");
+    let apply = format!("{api}/source/apply");
+
+    let got = ok(&e, &owner, "GET", &api, Value::Null, 200).await;
+    assert_eq!(got["sourceUrl"], url.as_str(), "{got}");
+    let got = ok(&e, &viewer, "GET", &api, Value::Null, 200).await;
+    assert_eq!(got["sourceUrl"], "", "{got}");
+    ok(&e, &viewer, "POST", &check, json!({}), 403).await;
+    ok(&e, &viewer, "POST", &apply, json!({"token": "x"}), 403).await;
+
+    let none = ok(&e, &owner, "POST", &check, json!({}), 200).await;
+    assert_eq!(none["upToDate"], true, "{none}");
+
+    // Saving an endpoint as Design does (every field, unchanged) is not an edit of its body.
+    let q = format!("{api}/operation?key=POST%20/pets");
+    let op = ok(&e, &owner, "GET", &q, Value::Null, 200).await;
+    let edit = json!({"key": "POST /pets", "summary": "Add my pet", "description": "", "fields": op["fields"]});
+    ok(&e, &owner, "PUT", &format!("{api}/operation"), edit, 200).await;
+    let edit = json!({"key": "GET /pets", "summary": "My list", "description": ""});
+    ok(&e, &owner, "PUT", &format!("{api}/operation"), edit, 200).await;
+    let none = ok(&e, &owner, "POST", &check, json!({}), 200).await;
+    assert_eq!(none["upToDate"], true, "{none}");
+
+    // The file renames GET, adds a field to the shared schema and a new endpoint.
+    let mut next = first.clone();
+    next["paths"]["/pets"]["get"]["summary"] = json!("List every pet");
+    next["components"]["schemas"]["Pet"]["properties"]["age"] = json!({"type": "integer"});
+    next["paths"]["/owners"] = json!({"get": {"responses": {"200": {"description": "ok"}}}});
+    *file.lock().unwrap() = next;
+    let seen = ok(&e, &owner, "POST", &check, json!({}), 200).await;
+    assert_eq!(seen["upToDate"], false, "{seen}");
+    assert_eq!(seen["editsKnown"], true, "{seen}");
+    assert_eq!(seen["overwritten"], json!(["GET /pets: summary"]), "{seen}");
+    assert!(seen["changes"].to_string().contains("/owners"), "{seen}");
+    // Checking changes nothing.
+    let ops = ok(
+        &e,
+        &owner,
+        "GET",
+        &format!("{api}/operations"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert!(!ops.to_string().contains("/owners"), "{ops}");
+
+    // Only what was seen is applied.
+    ok(&e, &owner, "POST", &apply, json!({"token": "old"}), 409).await;
+    let token = json!({"token": seen["token"]});
+    ok(&e, &owner, "POST", &apply, token.clone(), 200).await;
+    ok(&e, &owner, "POST", &apply, token, 409).await;
+    let ops = ok(
+        &e,
+        &owner,
+        "GET",
+        &format!("{api}/operations"),
+        Value::Null,
+        200,
+    )
+    .await
+    .to_string();
+    assert!(
+        ops.contains("List every pet") && ops.contains("Add my pet") && ops.contains("/owners"),
+        "{ops}"
+    );
+    let body = ok(&e, &owner, "GET", &q, Value::Null, 200).await;
+    assert!(body["fields"].to_string().contains("\"age\""), "{body}");
+    assert_eq!(e.count("requests WHERE api_id::text=$1", &[&id]).await, 3);
+    assert_eq!(
+        e.count("api_versions WHERE api_id::text=$1", &[&id]).await,
+        0
+    );
+    let none = ok(&e, &owner, "POST", &check, json!({}), 200).await;
+    assert_eq!(none["upToDate"], true, "{none}");
+
+    // Discarding goes back to the published draft, and the file's newer content is offered again.
+    ok(
+        &e,
+        &owner,
+        "POST",
+        &format!("{api}/publish"),
+        json!({}),
+        200,
+    )
+    .await;
+    let mut third = file.lock().unwrap().clone();
+    third["paths"]["/vets"] = json!({"get": {"responses": {"200": {"description": "ok"}}}});
+    *file.lock().unwrap() = third;
+    let seen = ok(&e, &owner, "POST", &check, json!({}), 200).await;
+    assert_eq!(seen["overwritten"], json!([]), "{seen}");
+    ok(
+        &e,
+        &owner,
+        "POST",
+        &apply,
+        json!({"token": seen["token"]}),
+        200,
+    )
+    .await;
+    ok(
+        &e,
+        &owner,
+        "POST",
+        &format!("{api}/discard"),
+        Value::Null,
+        204,
+    )
+    .await;
+    let seen = ok(&e, &owner, "POST", &check, json!({}), 200).await;
+    assert_eq!(seen["upToDate"], false, "{seen}");
+
+    // A new address is kept only once a file was read from it.
+    ok(
+        &e,
+        &owner,
+        "POST",
+        &check,
+        json!({"url": "ftp://example.test/a"}),
+        400,
+    )
+    .await;
+    let got = ok(&e, &owner, "GET", &api, Value::Null, 200).await;
+    assert_eq!(got["sourceUrl"], url.as_str(), "{got}");
+    let moved = format!("{origin}/moved.json");
+    ok(&e, &owner, "POST", &check, json!({"url": moved}), 200).await;
+    let got = ok(&e, &owner, "GET", &api, Value::Null, 200).await;
+    assert_eq!(got["sourceUrl"], moved.as_str(), "{got}");
+    e.done().await;
+}
+
 /// POST /api/collections/import (cURL and a Postman collection) and the export back.
 #[tokio::test]
 async fn a_collection_is_imported_and_exported() {

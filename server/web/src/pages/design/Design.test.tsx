@@ -262,3 +262,32 @@ describe("publishing", () => {
     expect(screen.getByText("Paths start with /")).toBeTruthy();
   });
 });
+
+describe("updating from the OpenAPI file", () => {
+  const found = { upToDate: false, token: "t1", url: "https://example.com/a.yaml", changes: [{ kind: "added", text: "Added owners", operation: "GET /owners", breaking: false }], overwritten: ["POST /v1/orders: summary"], editsKnown: true };
+  const open = async (routes: Routes_ = {}) => {
+    const calls = await setup({ "GET /api/apis/a1": json({ id: "a1", name: "Orders API", version: "v1.0.0", sourceUrl: "https://example.com/a.yaml" }), ...routes });
+    await ready();
+    await waitFor(() => expect(button("Update from file").disabled).toBe(false));
+    fireEvent.click(button("Update from file"));
+    return { calls, dialog: within(await screen.findByRole("dialog", { name: "Update from OpenAPI file" })) };
+  };
+
+  it("shows what differs and the edits it replaces, then applies what was seen", async () => {
+    const { calls, dialog } = await open({ "POST /api/apis/a1/source/check": json(found), "POST /api/apis/a1/source/apply": json({ applied: true }) });
+    const apply = () => dialog.getByRole<HTMLButtonElement>("button", { name: "Apply to draft" });
+    expect(apply().disabled).toBe(true);
+    fireEvent.click(dialog.getByRole("button", { name: "Check for updates" }));
+    expect(await dialog.findByText("Added owners")).toBeTruthy();
+    expect(dialog.getByText("POST /v1/orders: summary")).toBeTruthy();
+    fireEvent.click(apply());
+    await waitFor(() => expect(callsTo(calls, "/api/apis/a1/source/apply").map((c) => c.body)).toEqual([{ token: "t1" }]));
+  });
+
+  it("has nothing to apply when the draft is up to date", async () => {
+    const { dialog } = await open({ "POST /api/apis/a1/source/check": json({ ...found, upToDate: true, changes: [], overwritten: [] }) });
+    fireEvent.click(dialog.getByRole("button", { name: "Check for updates" }));
+    expect(await dialog.findByText("Up to date. The file has nothing the draft doesn't.")).toBeTruthy();
+    expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Apply to draft" }).disabled).toBe(true);
+  });
+});
