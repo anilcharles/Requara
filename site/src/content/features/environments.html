@@ -6,7 +6,7 @@
 <tr><td>Secret</td><td>Tokens and passwords. On a team server they are stored encrypted by your <a href="%BASE%docs/secret-stores/">secret store</a> and are not displayed again after saving.</td></tr>
 <tr><td>Set by script</td><td>Values that pre-request or test scripts write, for example the identifier of a record that was just created.</td></tr>
 </tbody></table>
-<p>Variables are resolved in this order: the Runner's data file, the environment, the collection and then the Global environment.</p>
+<p>Variables are resolved in this order: the Runner's data file, the environment, the collection and then the Global environment. Collections kept on your computer in the desktop app have no variables or authentication of their own.</p>
 <h2>Authentication</h2>
 <p>Set authentication on a request, or set it once on the collection and leave its requests on <b>Inherit from collection</b>.</p>
 {{shot:auth|The Auth tab of a request, set to Inherit from collection|A request that inherits its collection's authentication.}}

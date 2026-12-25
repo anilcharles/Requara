@@ -433,3 +433,6 @@ table.cat{grid-column:1/-1;width:100%;border-collapse:collapse;margin-top:48px;f
 .sheet .fm-m a{font-size:17px;font-weight:400;padding:12px 0 12px 16px}
 .sheet .fm-g b{padding:18px 0 4px 16px}
 @media (max-width:1000px){.fm-p{left:-150px}}
+.menu a,.fm{white-space:nowrap}
+@media (max-width:860px){.menu{gap:14px}}
+@media (max-width:960px){.mast .ver{display:none}}

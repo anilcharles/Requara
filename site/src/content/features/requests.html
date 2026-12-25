@@ -2,14 +2,14 @@
 {{shot:requests|The List shipments request in the web app, with a 200 OK JSON response beside it|A GET request and its response.}}
 <h2>Protocols</h2>
 <table><thead><tr><th>Protocol</th><th>What you can do</th></tr></thead><tbody>
-<tr><td>HTTP</td><td>Send requests with a JSON, URL-encoded, form data, raw or binary body.</td></tr>
-<tr><td>GraphQL</td><td>Write the query and its variables in the GraphQL body editor.</td></tr>
+<tr><td>HTTP</td><td>Send requests with a JSON, URL-encoded or raw body. The web app also sends form data and binary bodies.</td></tr>
+<tr><td>GraphQL</td><td>In the web app, send a JSON body that holds the query and its variables. In a request kept on your computer, the desktop app takes the query.</td></tr>
 <tr><td>WebSocket</td><td>Connect to a <code>ws://</code> or <code>wss://</code> address, send messages, search the message log, save the messages you send often and request subprotocols. Available in the web app and the desktop app.</td></tr>
-<tr><td>Server-sent events</td><td>Read a <code>text/event-stream</code> response as a list of events.</td></tr>
+<tr><td>Server-sent events</td><td>In the web app, read a <code>text/event-stream</code> response as a list of events.</td></tr>
 </tbody></table>
 <h2>Responses</h2>
 <p>Each response shows its status, duration and size, followed by the body, headers, cookies, test results and a timeline of the send. You can save a response as an example, which is kept with its request.</p>
-<p>Cookies that a site sets are kept and sent with later requests to it. You can view and delete them by domain.</p>
+<p>In the web app, and in the desktop app signed in to a server, cookies that a site sets are kept and sent with later requests to it, and you can view and delete them by domain. In My workspace on the web this needs the local agent.</p>
 <h2>Code snippets</h2>
 <p>Copy the open request, including its headers, body and authentication, as cURL, JavaScript, Python, Go or HTTPie.</p>
 {{shot:snippets|The Code snippet window showing the request as a cURL command|The same request as a cURL command.}}
