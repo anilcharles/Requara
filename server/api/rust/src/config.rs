@@ -32,8 +32,30 @@ pub struct Config {
     pub backup_sftp: crate::backup_sftp::SftpSettings,
     pub database_url: String,
     pub secrets: Secrets,
+    /// REQUARA_STORAGE_PROVIDER: where large response bodies are kept.
+    pub storage: Storage,
     /// REQUARA_SECRETS_PROVIDER: where the secrets live and what encrypts them.
     pub provider: Provider,
+}
+
+/// The object storage for large response bodies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Storage {
+    /// Anything S3-compatible: the `s3` secret.
+    #[default]
+    S3,
+    /// Azure Blob Storage: the `blob` secret.
+    Azure,
+}
+
+impl Storage {
+    pub fn parse(v: &str) -> Result<Storage> {
+        Ok(match v.trim().to_ascii_lowercase().as_str() {
+            "" | "s3" => Storage::S3,
+            "azure" => Storage::Azure,
+            other => bail!("REQUARA_STORAGE_PROVIDER {other:?}: use s3 or azure"),
+        })
+    }
 }
 
 /// What the server reads from OpenBao at start (secret/requara/<env>/*), as Go's config.Load reads
@@ -41,7 +63,10 @@ pub struct Config {
 #[derive(Clone, Default, PartialEq)]
 pub struct Secrets {
     pub postgres: Secret,
+    /// The object storage of Storage::S3. Empty with another.
     pub s3: Secret,
+    /// The object storage of Storage::Azure. Empty with another.
+    pub blob: Secret,
     pub smtp: Secret,
     pub session: Secret,
     /// "<id>_client_secret" per sign-in provider. Optional.
@@ -65,12 +90,17 @@ impl std::fmt::Debug for Secrets {
 
 impl Secrets {
     /// Reads them from OpenBao or Vault.
-    pub async fn read(client: &bao::Client, env: &str, auth_providers: &str) -> Result<Secrets> {
+    pub async fn read(
+        client: &bao::Client,
+        env: &str,
+        auth_providers: &str,
+        storage: Storage,
+    ) -> Result<Secrets> {
         let source = Bao {
             client,
             env: env.to_string(),
         };
-        Self::read_from(&source, auth_providers, |name| {
+        Self::read_from(&source, auth_providers, storage, |name| {
             format!(
                 "the server's OpenBao or Vault policy must allow read on secret/data/requara/{env}/{name}, even when \
                  that secret isn't used"
@@ -83,6 +113,7 @@ impl Secrets {
     async fn read_from(
         source: &dyn secrets::Settings,
         auth_providers: &str,
+        storage: Storage,
         access: impl Fn(&str) -> String,
     ) -> Result<Secrets> {
         let required = |name: &'static str| async move {
@@ -103,11 +134,14 @@ impl Secrets {
         };
         let mut s = Secrets {
             postgres: required("postgres").await?,
-            s3: required("s3").await?,
             smtp: required("smtp").await?,
             session: required("session").await?,
             ..Default::default()
         };
+        match storage {
+            Storage::S3 => s.s3 = required("s3").await?,
+            Storage::Azure => s.blob = required("blob").await?,
+        }
         if list(auth_providers).is_empty() {
             s.oidc = optional("oidc", "can't read the sign-in provider's settings").await?;
         } else {
@@ -149,7 +183,7 @@ pub async fn load() -> Result<Config> {
     if cfg.provider.is_bao() {
         let (role_id, secret_id) = bao::credentials()?;
         let client = bao::Client::login(&bao_addr(), &role_id, &secret_id).await?;
-        cfg.secrets = Secrets::read(&client, &cfg.env, &providers).await?;
+        cfg.secrets = Secrets::read(&client, &cfg.env, &providers, cfg.storage).await?;
         if let "s3" | "sftp" = cfg.backup_method.as_str() {
             cfg.secrets.backup = client
                 .kv(&format!("requara/{}/backup", cfg.env))
@@ -169,7 +203,7 @@ pub async fn load() -> Result<Config> {
         }
     } else {
         let source = secrets::settings(cfg.provider, &cfg.env, &getenv).await?;
-        cfg.secrets = Secrets::read_from(source.as_ref(), &providers, |name| {
+        cfg.secrets = Secrets::read_from(source.as_ref(), &providers, cfg.storage, |name| {
             format!(
                 "the server must be allowed to read {}",
                 source.location(name)
@@ -276,7 +310,9 @@ pub fn from_env(getenv: impl Fn(&str) -> Option<String>) -> Result<Config> {
                 _ => bail!("REQUARA_AUDIT_RETENTION_DAYS must be a number of days (0 = forever)"),
             },
         };
+    let storage = Storage::parse(&getenv("REQUARA_STORAGE_PROVIDER").unwrap_or_default())?;
     Ok(Config {
+        storage,
         frontend_url: get("REQUARA_FRONTEND_URL", "http://localhost:5173")
             .trim_end_matches('/')
             .to_string(),

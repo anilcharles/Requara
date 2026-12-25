@@ -7,14 +7,14 @@ use std::sync::Arc;
 use crate::{
     jobs::{Smtp, monitor_runs::MonitorRuns},
     runner::native::Runner,
-    storage::S3,
+    storage::Objects,
 };
 
 /// The default has no storage and no mail server: what the tests of other routes use.
 #[derive(Clone, Default)]
 pub struct Services {
     /// Large response bodies of the request history. None only in tests.
-    pub s3: Option<Arc<S3>>,
+    pub objects: Option<Arc<Objects>>,
     pub runner: Runner,
     pub smtp: Smtp,
     pub ask: Ask,

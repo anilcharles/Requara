@@ -54,7 +54,8 @@ The server is one Docker image:
 docker pull ghcr.io/anilcharles/requara:latest   # the newest release; pin one in production with :X.Y.Z
 ```
 
-It needs Postgres, a secret store and S3 storage next to it. For the store,
+It needs Postgres, a secret store and object storage next to it: anything S3-compatible, or
+[Azure Blob Storage](server/deploy/README.md#response-storage). For the store,
 [choose one](server/deploy/README.md#choosing-where-secrets-are-kept): OpenBao, HashiCorp Vault,
 Kubernetes Secrets, AWS, Azure or Google Cloud. By default, OpenBao is started for you. The Docker Compose
 setup in [`server/deploy/docker-compose.yml`](server/deploy/docker-compose.yml) starts

@@ -1,7 +1,7 @@
 # Self-hosting Requara
 
 Runs the whole server on one machine with Docker Compose: the web UI, the API,
-Postgres, OpenBao (secrets, unless you [choose another store](#choosing-where-secrets-are-kept)) and SeaweedFS (S3 storage). People sign in with the
+Postgres, OpenBao (secrets, unless you [choose another store](#choosing-where-secrets-are-kept)) and SeaweedFS (S3 storage; or use your own, see [Response storage](#response-storage)). People sign in with the
 providers you enable: Google, Microsoft, GitHub, GitLab, your company's own
 SSO (any OpenID Connect or SAML 2.0 provider) or one-time email links, several
 at once if you like. For Kubernetes, use the Helm chart in [helm/requara](helm/requara/values.yaml)
@@ -174,6 +174,53 @@ Everything in the console is an API under `/api/admin` (users, invites, workspac
 audit, settings, history purge), usable with `Authorization: Bearer sa_…`. Admin tokens can't
 create or revoke admin tokens.
 
+## Response storage
+
+Response bodies over 64 KB are kept in object storage, so the database stays small.
+`REQUARA_STORAGE_PROVIDER` (Helm: `storage.provider`) says which kind, and the settings are read
+from your [secret store](#choosing-where-secrets-are-kept), like the rest.
+
+**`s3` (default)**: any S3-compatible service that takes an access key and a secret key, addressed
+path-style. The secret `s3` holds `endpoint`, `access_key`, `secret_key` and `bucket`. `endpoint`
+is `host:port` (plain HTTP, for storage next to the server) or `https://host` for TLS. The Compose
+bundle and the Helm chart write this setting themselves, to the SeaweedFS they start. To use AWS S3
+or another service instead, put its settings in the `s3` secret of your own secret store, and with
+Helm also set `bundled.enabled=false`. The bundled OpenBao can't point elsewhere: it sets `s3` to
+SeaweedFS at every start.
+
+**`azure`**: Azure Blob Storage. The secret `blob` holds:
+
+| Key | Value |
+|---|---|
+| `url` | the account's blob endpoint, `https://<account>.blob.core.windows.net` |
+| `container` | optional, default `requara-bodies`; made at start when it is not there |
+| `account_key` | the account's access key; leave it out to sign in with an identity |
+
+Without `account_key`, the server signs in as it does [for Key Vault](#aws-azure-and-google):
+workload identity (`AZURE_FEDERATED_TOKEN_FILE`), a client secret (`AZURE_CLIENT_SECRET`), else the
+managed identity of the machine or pod (`AZURE_CLIENT_ID` names a user-assigned one). Give it
+**Storage Blob Data Contributor** on the container, or on the account if the server should make the
+container. A SAS token is not supported.
+
+- **Docker Compose** with its bundled OpenBao: set `REQUARA_STORAGE_PROVIDER=azure`,
+  `REQUARA_AZURE_BLOB_URL` and, unless you use an identity, `REQUARA_AZURE_BLOB_KEY` in `.env`.
+  SeaweedFS still starts, unused, and `S3_SECRET_KEY` is still needed. In the website's single
+  Compose file, the `REQUARA_AZURE_BLOB_` settings are under the `openbao` service and
+  `REQUARA_STORAGE_PROVIDER` goes under `requara`.
+- **Helm**: set `bundled.enabled=false` and `storage.provider=azure`, with your own Postgres and
+  secret store. For an identity, `secrets.azure.clientId` and `tenantId` with the service account
+  and pod label shown [below](#aws-azure-and-google) apply to storage too.
+
+**Google Cloud Storage** has no provider of its own: use `s3` with its
+[S3 interoperability](https://cloud.google.com/storage/docs/interoperability), with `endpoint`
+`https://storage.googleapis.com` and an HMAC key. Create the bucket first, and let the key's service
+account read the bucket itself as well as its objects (for example Storage Object User and Storage
+Legacy Bucket Reader on the bucket). This follows Google's documentation; it has not been tested
+against Cloud Storage.
+
+Changing storage does not move what is already saved. Copy the `history/` objects under the same
+names, or older large responses open without their body.
+
 ## Choosing where secrets are kept
 
 Requara keeps two kinds of secret: its own settings (database, storage, email, session and backup
@@ -198,12 +245,10 @@ Choose at install. Secrets saved with one provider can't be read with another un
 The other providers read the same names OpenBao does: `postgres` (`url`), `s3` (`endpoint`,
 `access_key`, `secret_key`, `bucket`), `smtp` (`addr`, `from`), `session` (`hash_key`, 32
 characters or more), and when you use them `auth` (`<id>_client_secret`), `oidc`, `admins`
-(`emails`) and `backup`. All of `postgres`, `s3`, `smtp` and `session` must exist.
+(`emails`) and `backup`. All of `postgres`, `s3`, `smtp` and `session` must exist; with Azure Blob
+Storage, `blob` takes the place of `s3`.
 
-`s3` is the storage for large response bodies: any S3-compatible service that takes an access key
-and a secret key, addressed path-style. Its `endpoint` is `host:port` (plain HTTP, for storage next
-to the server) or `https://host` for TLS. The Compose bundle writes this setting itself, to the
-SeaweedFS it starts.
+`s3` (or `blob`) is the storage for large response bodies, see [Response storage](#response-storage).
 
 - **A mounted Secret** (`REQUARA_SECRETS_DIR`, Helm: `secrets.existingSecret`): one key per value,
   named `<name>.<key>`, such as `postgres.url` and `session.hash_key`. A plain Secret, Sealed
@@ -257,7 +302,7 @@ in etcd unless your cluster turns on
 
 ### AWS, Azure and Google
 
-Set `bundled.enabled=false` and run your own Postgres and S3 storage. The server makes a data key,
+Set `bundled.enabled=false` and run your own Postgres and [object storage](#response-storage). The server makes a data key,
 has your cloud key wrap it, and stores only the wrapped key in Postgres. Rotating the cloud key
 is fine; don't delete or replace the key it was wrapped with. Give the server's
 identity these permissions:
@@ -360,7 +405,8 @@ service's `environment`, and admins are listed in `REQUARA_ADMIN_EMAILS`. The pa
 - Put `REQUARA_URL` behind HTTPS (Caddy, Traefik or your load balancer) and use the `https://`
   URL in `.env` and at your providers. Sign-in cookies are marked Secure automatically.
 - Pin `REQUARA_VERSION` to a release instead of `latest`.
-- Back up the volumes: `pgdata`, `s3data`, `openbao-data` **and** `openbao-keys`.
+- Back up the volumes: `pgdata`, `s3data` (or your own [object storage](#response-storage)),
+  `openbao-data` **and** `openbao-keys`.
   Losing `openbao-keys` makes the encrypted environment secrets unreadable.
 - OpenBao unseals itself with a key stored in the `openbao-keys` volume. That keeps the
   install unattended; for stricter setups use OpenBao auto-unseal (cloud KMS/HSM) or an

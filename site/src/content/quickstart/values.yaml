@@ -34,10 +34,13 @@ ingress:
       hosts: [requara.your-company.com]
 
 # openbao (default) or kubernetes. vault, aws, azure and google also work, with
-# bundled.enabled: false and your own Postgres and S3 (see the docs). Choose now:
+# bundled.enabled: false and your own Postgres and object storage. Choose now:
 # secrets saved with one provider can't be read with another.
 secrets:
   provider: openbao
+
+# For Azure Blob Storage instead of S3, set storage.provider: azure (with
+# bundled.enabled: false, see the docs).
 
 # Postgres, OpenBao and S3 storage inside the chart: good for trying it out and
 # small teams. For production, run your own and turn this off (see the docs).

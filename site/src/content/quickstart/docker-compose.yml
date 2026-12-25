@@ -65,6 +65,13 @@ services:
       POSTGRES_PASSWORD: *postgres_password
       S3_ACCESS_KEY: requara
       S3_SECRET_KEY: *s3_secret_key
+      # Azure Blob Storage for response bodies instead of SeaweedFS: set the URL
+      # (https://<account>.blob.core.windows.net) and add REQUARA_STORAGE_PROVIDER: azure
+      # under requara. The container is requara-bodies unless you name another; an empty
+      # key means the managed identity.
+      REQUARA_AZURE_BLOB_URL: ""
+      REQUARA_AZURE_BLOB_CONTAINER: ""
+      REQUARA_AZURE_BLOB_KEY: ""
       SMTP_ADDR: "" # host:port of your mail server, for invites and email sign-in
       SMTP_FROM: Requara <no-reply@localhost>
     configs:
@@ -80,7 +87,7 @@ services:
       interval: 3s
       retries: 60
 
-  # S3-compatible storage for large response bodies.
+  # S3-compatible storage for large response bodies (or Azure Blob Storage, see openbao).
   s3:
     image: chrislusf/seaweedfs:latest
     restart: unless-stopped
@@ -166,6 +173,11 @@ configs:
         url="postgres://requara:$${POSTGRES_PASSWORD}@postgres:5432/requara?sslmode=disable" >/dev/null
       bao kv put -mount=secret requara/prod/s3 \
         endpoint="s3:8333" access_key="$${S3_ACCESS_KEY}" secret_key="$${S3_SECRET_KEY}" bucket=requara-bodies >/dev/null
+      # Azure Blob Storage, for REQUARA_STORAGE_PROVIDER=azure.
+      if [ -n "$${REQUARA_AZURE_BLOB_URL:-}" ]; then
+        bao kv put -mount=secret requara/prod/blob url="$${REQUARA_AZURE_BLOB_URL}" \
+          container="$${REQUARA_AZURE_BLOB_CONTAINER:-requara-bodies}" account_key="$${REQUARA_AZURE_BLOB_KEY:-}" >/dev/null
+      fi
       bao kv put -mount=secret requara/prod/smtp addr="$${SMTP_ADDR}" from="$${SMTP_FROM}" >/dev/null
       # The session signing key is generated once and kept.
       if ! bao kv get -mount=secret requara/prod/session >/dev/null 2>&1; then
