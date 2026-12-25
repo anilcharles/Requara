@@ -340,8 +340,11 @@ fn enum_strings(schema: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The deepest level of the field list.
+const MAX_DEPTH: i64 = 3;
+
 fn flatten(spec: &Spec, schema: &Value, depth: i64, out: &mut Vec<Field>) {
-    if depth > 3 {
+    if depth > MAX_DEPTH {
         return;
     }
     let req = required_set(schema);
@@ -491,6 +494,151 @@ fn build_schema(fields: &[Field]) -> Result<Value, String> {
     Ok(materialize(&nodes, 0))
 }
 
+/// How the options box shows a list of values, and what it is read back as.
+fn as_typed(values: &[String]) -> Vec<String> {
+    let text = values.join(",");
+    let parts = text.split(',').map(|v| v.trim().to_string());
+    parts.filter(|v| !v.is_empty()).collect()
+}
+
+/// One value of the options box, as the type of its field.
+fn typed_value(kind: &str, text: &str) -> Value {
+    let read = serde_json::from_str::<Value>(text).ok();
+    let fits = |v: &Value| match kind {
+        "integer" => v.is_i64() || v.is_u64(),
+        "number" => v.is_number(),
+        "boolean" => v.is_boolean(),
+        _ => false,
+    };
+    read.filter(fits).unwrap_or_else(|| json!(text))
+}
+
+/// A schema built from the field list, with everything the list doesn't show taken over from the
+/// schema it replaces: limits, patterns, what an array holds, the fields of deeper objects. One
+/// that says the same as before is given back as it was, so a $ref stays. `level` is how many
+/// objects it is inside of.
+fn keep_rest(spec: &Spec, before: &Value, new: Value, level: i64) -> Value {
+    let Some(old) = spec.resolve(before) else {
+        return new;
+    };
+    let (Some(old_map), Some(new_map)) = (old.as_object(), new.as_object()) else {
+        return new;
+    };
+    let kind = type_of(old);
+    if str_of(&new, "type") != kind {
+        return new;
+    }
+    let mut out = old_map.clone();
+    if level > 0 {
+        for key in ["format", "description", "example"] {
+            match new_map.get(key) {
+                Some(v) => out.insert(key.into(), v.clone()),
+                None if get(old, key).is_some() => out.remove(key),
+                None => None,
+            };
+        }
+        let values = enum_strings(&new);
+        if as_typed(&values) != as_typed(&enum_strings(old)) {
+            out.remove("enum");
+            if !values.is_empty() {
+                let values: Vec<Value> = values.iter().map(|v| typed_value(&kind, v)).collect();
+                out.insert("enum".into(), json!(values));
+            }
+        }
+    }
+    if kind == "object" {
+        keep_properties(spec, old, new_map, level, &mut out);
+    }
+    if kind == "array" && !out.contains_key("items") {
+        out.extend(new_map.get("items").map(|i| ("items".into(), i.clone())));
+    }
+    let out = Value::Object(out);
+    if out == *old { before.clone() } else { out }
+}
+
+/// keep_rest for the properties of an object, and which of them are required and in what order.
+fn keep_properties(
+    spec: &Spec,
+    old: &Value,
+    new: &Map<String, Value>,
+    level: i64,
+    out: &mut Map<String, Value>,
+) {
+    let none = Map::new();
+    let props = |v: Option<&Value>| v.and_then(Value::as_object).cloned().unwrap_or_default();
+    let old_props = get(old, "properties")
+        .and_then(Value::as_object)
+        .unwrap_or(&none);
+    let new_props = props(new.get("properties"));
+    let names = |v: Option<&Value>| -> Vec<String> {
+        let list = v.and_then(Value::as_array);
+        let list = list.map(|a| a.iter().filter_map(Value::as_str).map(String::from));
+        list.map(Iterator::collect).unwrap_or_default()
+    };
+    // The list shows neither what is deeper than flatten goes nor a $ref that leads nowhere.
+    let shown = |name: &String| {
+        level <= MAX_DEPTH
+            && old_props
+                .get(name)
+                .is_some_and(|p| spec.resolve(p).is_some())
+    };
+    let old_order: Vec<String> = ordered_props(old).into_iter().filter(shown).collect();
+    let order = names(new.get("x-order"));
+    let (was_required, required) = (names(old.get("required")), names(new.get("required")));
+
+    let mut merged: Map<String, Value> = old_props
+        .iter()
+        .filter(|(name, _)| !shown(name))
+        .map(|(name, p)| (name.clone(), p.clone()))
+        .collect();
+    for (i, name) in order.iter().enumerate() {
+        let Some(p) = new_props.get(name) else {
+            continue;
+        };
+        // A new name in the place of one that is gone, and nothing else changed: it was renamed.
+        let renamed = || {
+            let was = old_order.get(i).filter(|n| !order.contains(n))?;
+            let before = old_props.get(was)?;
+            let r = spec.resolve(before)?;
+            let same = type_of(r) == str_of(p, "type")
+                && ["format", "description"].map(|k| str_of(r, k) == str_of(p, k)) == [true; 2]
+                && get(r, "example") == get(p, "example")
+                && as_typed(&enum_strings(r)) == as_typed(&enum_strings(p))
+                && was_required.contains(was) == required.contains(name);
+            same.then_some(before)
+        };
+        let before = old_props.get(name).or_else(renamed);
+        let p = match before {
+            Some(b) => keep_rest(spec, b, p.clone(), level + 1),
+            None => p.clone(),
+        };
+        merged.insert(name.clone(), p);
+    }
+    if !merged.is_empty() || out.contains_key("properties") {
+        out.insert("properties".into(), Value::Object(merged));
+    }
+
+    let mut want: Vec<String> = was_required
+        .iter()
+        .filter(|n| !shown(n) && !order.contains(n))
+        .cloned()
+        .collect();
+    want.extend(required);
+    let set = |l: &[String]| l.iter().cloned().collect::<HashSet<_>>();
+    if set(&want) != set(&was_required) {
+        out.remove("required");
+        if !want.is_empty() {
+            out.insert("required".into(), json!(want));
+        }
+    }
+    if order != old_order {
+        out.remove("x-order");
+        if !order.is_empty() {
+            out.insert("x-order".into(), json!(order));
+        }
+    }
+}
+
 /// The JSON pointer of an operation: /paths/{path}/{method}.
 fn operation_pointer(key: &str) -> Option<String> {
     let (method, path) = split_key(key)?;
@@ -502,13 +650,36 @@ fn operation_pointer(key: &str) -> Option<String> {
     })
 }
 
-/// Replaces the JSON request-body schema of an operation with fields. As in Go, a
+/// Takes the JSON request body away from an operation; one in another format stays.
+pub fn clear_fields(spec: &mut Spec, key: &str) {
+    let Some(body) = operation_mut(spec, key).and_then(Value::as_object_mut) else {
+        return;
+    };
+    let content = body
+        .get_mut("requestBody")
+        .and_then(|rb| rb.get_mut("content"))
+        .and_then(Value::as_object_mut);
+    if let Some(content) = content {
+        content.remove("application/json");
+        if !content.is_empty() {
+            return;
+        }
+    }
+    body.remove("requestBody");
+}
+
+/// Writes fields into the JSON request-body schema of an operation. What the list doesn't show
+/// of a field stays as it is (keep_rest). As in Go, a
 /// request body given as $ref is edited where it is defined, so every operation
 /// that shares it changes too.
 pub fn set_fields(spec: &mut Spec, key: &str, fields: &[Field]) -> Result<(), String> {
-    let root = build_schema(fields)?;
+    let mut root = build_schema(fields)?;
     let unknown = || format!("unknown operation {}", gojson::quote(key));
     let op_ptr = operation_pointer(key).ok_or_else(unknown)?;
+    let before = spec.root().pointer(&op_ptr);
+    if let Some(s) = before.and_then(|op| get(request_media(spec, op)?, "schema")) {
+        root = keep_rest(spec, s, root, 0);
+    }
     if !spec.root().pointer(&op_ptr).is_some_and(Value::is_object) {
         return Err(unknown());
     }
@@ -546,7 +717,17 @@ pub fn set_fields(spec: &mut Spec, key: &str, fields: &[Field]) -> Result<(), St
     let Some(content) = content.as_object_mut() else {
         return Err("requestBody.content is not an object".into());
     };
-    content.insert("application/json".into(), json!({"schema": root}));
+    match content
+        .get_mut("application/json")
+        .and_then(Value::as_object_mut)
+    {
+        Some(json) => {
+            json.insert("schema".into(), root);
+        }
+        None => {
+            content.insert("application/json".into(), json!({"schema": root}));
+        }
+    }
     Ok(())
 }
 
@@ -863,6 +1044,107 @@ mod tests {
             ..Field::default()
         }];
         assert_eq!(build_schema(&blank).unwrap_err(), "field 1 has no name");
+    }
+
+    const PAYMENT: &str = r##"
+openapi: 3.0.3
+info: {title: t, version: '1'}
+paths:
+  /pay:
+    post:
+      requestBody:
+        content:
+          multipart/form-data: {schema: {type: object}}
+          application/json:
+            examples: {one: {value: {amount: 5}}}
+            schema: {$ref: '#/components/schemas/Payment'}
+      responses: {'200': {description: ok}}
+components:
+  schemas:
+    Money: {type: object, properties: {cents: {type: integer, maximum: 99}}}
+    Payment:
+      type: object
+      additionalProperties: false
+      required: [amount]
+      properties:
+        amount: {type: integer, minimum: 1, description: How much}
+        code: {type: string, pattern: '^[A-Z]+$', enum: ['A, B', C]}
+        level: {type: integer, enum: [1, 2]}
+        items: {type: array, items: {$ref: '#/components/schemas/Money'}}
+        price: {$ref: '#/components/schemas/Money'}
+        a: {type: object, properties: {b: {type: object, properties: {c: {type: object, properties: {d: {type: object, properties: {e: {type: string}}}}}}}}}
+"##;
+
+    fn schema(spec: &Spec) -> Value {
+        let (op, _) = find(spec, "POST /pay").unwrap();
+        get(request_media(spec, op).unwrap(), "schema")
+            .unwrap()
+            .clone()
+    }
+
+    #[test]
+    fn writing_the_same_fields_changes_nothing() {
+        let mut spec = doc(PAYMENT);
+        let before = spec.root().clone();
+        let (op, _) = find(&spec, "POST /pay").unwrap();
+        let mut same = fields(&spec, op);
+        // As the options box gives it back: the comma in "A, B" splits it.
+        for f in &mut same {
+            f.values = as_typed(&f.values);
+        }
+        set_fields(&mut spec, "POST /pay", &same).unwrap();
+        assert_eq!(*spec.root(), before);
+    }
+
+    #[test]
+    fn an_edited_field_keeps_what_the_list_does_not_show() {
+        let mut spec = doc(PAYMENT);
+        let before = spec.resolve(&schema(&spec)).unwrap().clone();
+        let (op, _) = find(&spec, "POST /pay").unwrap();
+        let mut edited = fields(&spec, op);
+        let at = |l: &[Field], name: &str| l.iter().position(|f| f.name == name).unwrap();
+        let i = at(&edited, "amount");
+        edited[i].description = "In cents".into();
+        let i = at(&edited, "code");
+        edited[i].name = "coupon".into();
+        let i = at(&edited, "level");
+        edited[i].values.push("3".into());
+        edited[i].required = true;
+        set_fields(&mut spec, "POST /pay", &edited).unwrap();
+
+        let got = schema(&spec);
+        let (props, old) = (&got["properties"], &before["properties"]);
+        assert_eq!(
+            props["amount"],
+            json!({"type": "integer", "minimum": 1, "description": "In cents"})
+        );
+        assert_eq!(props["coupon"], old["code"]);
+        assert_eq!(props["level"]["enum"], json!([1, 2, 3]));
+        for same in ["items", "price", "a"] {
+            assert_eq!(props[same], old[same], "{same}");
+        }
+        assert_eq!(got["additionalProperties"], json!(false));
+        assert_eq!(got["required"], json!(["amount", "level"]));
+        let (op, _) = find(&spec, "POST /pay").unwrap();
+        assert!(request_media(&spec, op).unwrap().get("examples").is_some());
+
+        // Another type starts afresh, and a removed field is gone.
+        let i = at(&edited, "amount");
+        edited[i].kind = "string".into();
+        edited.retain(|f| f.name != "level");
+        set_fields(&mut spec, "POST /pay", &edited).unwrap();
+        let got = schema(&spec);
+        assert_eq!(
+            got["properties"]["amount"],
+            json!({"type": "string", "description": "In cents"})
+        );
+        assert!(got["properties"].get("level").is_none());
+        assert_eq!(got["required"], json!(["amount"]));
+
+        clear_fields(&mut spec, "POST /pay");
+        let (op, _) = find(&spec, "POST /pay").unwrap();
+        assert!(fields(&spec, op).is_empty());
+        assert!(op["requestBody"]["content"]["multipart/form-data"].is_object());
     }
 
     #[test]

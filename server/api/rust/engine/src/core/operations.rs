@@ -570,8 +570,12 @@ pub fn update_operation(doc: &mut Spec, input: &OperationEdit) -> Result<String,
     }
     if let Some(fields) = &input.fields {
         if fields.is_empty() {
-            if let Some(obj) = op_mut.as_object_mut() {
-                obj.remove("requestBody");
+            // The desktop app sends the list with every edit. An upload, or a body that is an
+            // array, has none and stays.
+            let shown =
+                spec::find(doc, &input.key).is_ok_and(|(op, _)| !spec::fields(doc, op).is_empty());
+            if shown {
+                spec::clear_fields(doc, &input.key);
             }
         } else {
             spec::set_fields(doc, &input.key, fields)

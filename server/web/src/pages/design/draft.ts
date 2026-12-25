@@ -89,8 +89,8 @@ export function useAutosave({ api, op, draft, onSaved, onLost }: { api: string; 
         return why;
       }
       setState({ at: "saving" });
-      // The fields go along only when they changed: writing them replaces the body's schema, and
-      // the table doesn't show all that a schema can say (what an array holds, for one).
+      // The fields go along only when they changed. The server keeps what the table doesn't show of
+      // them (what an array holds, for one).
       const { fields, ...rest } = edit;
       try {
         const { key } = await put<{ key: string }>(`/api/apis/${api}/operation`, { key: saved.current.key, ...rest, ...(same(fields, saved.current.edit.fields) ? {} : { fields }) });
