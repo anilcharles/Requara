@@ -154,21 +154,21 @@
  <p class="cap">The same timing phases appear on the Timeline tab of the response. Requests you send are also saved in History, unless an administrator has turned History off. <a href="%BASE%docs/console/">Console docs</a></p>
 </div></section>
 <section class="band alt"><div class="w sec-h">
- <div><h2>Ask why it failed</h2><p class="lead">Ask Requara is a chat that knows your workspace. It reads the request, the response and your environments, says what went wrong, and drafts the fix. Nothing changes until you click Apply.</p>
+ <div><h2>Ask Requara about failed requests</h2><p class="lead">Ask Requara is a chat about your workspace. It reads the request, the response and your environments, explains the error and drafts a fix. Nothing changes until you select Apply.</p>
   <ul class="pts">
    <li><b>Your provider.</b> Anthropic, OpenRouter, a local model such as Ollama, or any OpenAI-compatible address.</li>
    <li><b>Your secrets stay hidden.</b> Secret values are masked before anything is sent.</li>
    <li><b>Your choice.</b> It is off on a server until an admin turns it on.</li>
   </ul>
-  <p class="cap">In the web app and the desktop app. <a href="%BASE%docs/ask-requara/">Ask Requara docs</a></p></div>
- <div class="ask" role="img" aria-label="Ask Requara example: asked why Retrieve a shipment returns 401, it finds that the request sends no token and proposes to inherit auth from the collection, with Cancel and Apply buttons">
+  <p class="cap">Available in the web app and the desktop app. <a href="%BASE%features/ask-requara/">See what you can ask</a> · <a href="%BASE%docs/ask-requara/">Ask Requara docs</a></p></div>
+ <div class="ask" role="img" aria-label="Ask Requara example: asked why Retrieve a shipment returns 401, it finds that the request has no authentication and proposes a Bearer token, with Cancel and Apply buttons">
   <div class="hd"><b>Ask Requara</b><span>Fieldline Logistics</span></div>
   <div class="bd">
    <p class="q">Why does Retrieve a shipment return 401?</p>
-   <p class="rd">Read 2 items</p>
-   <p>The request has its auth set to <b>None</b>, so no token was sent. The collection already has a bearer token, and the other requests inherit it.</p>
-   <div class="ch"><b>Change Retrieve a shipment</b>
-    <div class="rw"><span>Auth</span><del>None</del><ins>Inherit from collection</ins></div>
+   <p class="rd">Read 3 items</p>
+   <p>The 401 error is because the request has <b>no authentication configured</b>. Your active environment has a <b>secret_key</b> secret.</p>
+   <div class="ch"><b>Set a Bearer token on Retrieve a shipment</b>
+    <div class="rw"><span>Auth</span><del>No auth</del><ins>Bearer token {{secret_key}}</ins></div>
     <div class="ac"><span class="f">Cancel</span><span class="f on">Apply</span></div></div>
   </div>
  </div>

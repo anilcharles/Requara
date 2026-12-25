@@ -62,7 +62,6 @@ export function AppLayout() {
               <AskPanel />
             </div>
           </TopbarSlot.Provider>
-          <ConsoleDock />
         </div>
       </div>
     </Layout>
@@ -128,14 +127,18 @@ const HEADINGS: [prefix: string, title: string][] = [
   ["/admin", "Admin console"],
 ];
 
-// The work area: a rounded panel inset in the window frame, and the page's main landmark.
+// The work area: a rounded panel inset in the window frame. The page is its main landmark; the Console
+// docks at the panel's foot, so it has the panel's edges and corners.
 function Canvas({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   return (
-    <main className="rq-canvas">
-      <h1 className="rq-sr-only">{HEADINGS.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? "Collections"}</h1>
-      {children}
-    </main>
+    <div className="rq-panel">
+      <main className="rq-canvas">
+        <h1 className="rq-sr-only">{HEADINGS.find(([prefix]) => pathname.startsWith(prefix))?.[1] ?? "Collections"}</h1>
+        {children}
+      </main>
+      <ConsoleDock />
+    </div>
   );
 }
 

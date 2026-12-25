@@ -1,4 +1,4 @@
-//! The Console: a bar at the bottom of the window that opens a log of every
+//! The Console: a bar at the foot of the work card that opens a log of every
 //! request sent in this session, with script output and errors, like the web
 //! app's. Kept in memory only; it clears when the app quits.
 
@@ -239,7 +239,8 @@ impl Console {
 
     /// Follows the pointer while the top edge is dragged.
     pub(super) fn drag_to(&mut self, pointer_y: f32, window_height: f32) {
-        self.height = (window_height - pointer_y - 28.).clamp(120., window_height * 0.75);
+        self.height = (window_height - pointer_y - 28. - tokens::size::CANVAS_INSET)
+            .clamp(120., window_height * 0.75);
     }
 
     /// Records a finished send.
@@ -302,6 +303,17 @@ impl Console {
             return;
         }
         self.scroll.scroll_to_bottom();
+    }
+}
+
+/// The toolbar's request count. As the web: a narrow window gets the short form,
+/// so the words are never cut.
+fn count_label(n: usize, window_width: f32) -> String {
+    let requests = if n == 1 { "request" } else { "requests" };
+    if window_width < 1100. {
+        format!("{n} {requests}")
+    } else {
+        format!("{n} {requests} this session")
     }
 }
 
@@ -409,7 +421,9 @@ impl RequaraApp {
                 .flex_none()
                 .border_t_1()
                 .border_color(border)
-                .bg(t.background)
+                .bg(p.canvas)
+                // gpui doesn't clip to the card's corners, so the fill rounds itself.
+                .rounded_b(px(11.))
                 .child(bar)
                 .into_any_element();
         }
@@ -558,14 +572,9 @@ impl RequaraApp {
                     .truncate()
                     .text_size(px(12.))
                     .text_color(p.dim)
-                    .child(format!(
-                        "{} {} this session",
+                    .child(count_label(
                         c.entries.len(),
-                        if c.entries.len() == 1 {
-                            "request"
-                        } else {
-                            "requests"
-                        }
+                        f32::from(window.viewport_size().width) / zoom(),
                     )),
             )
             .child(
@@ -766,7 +775,8 @@ impl RequaraApp {
             .flex_none()
             .border_t_1()
             .border_color(p.line)
-            .bg(t.background)
+            .bg(p.canvas)
+            .rounded_b(px(11.))
             .capture_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if e.keystroke.key != "escape" {
                     return;

@@ -45,7 +45,7 @@ function linesFor(e: ConsoleEntry): Line[] {
   return out;
 }
 
-/** Postman-style console: a status bar at the bottom of the window that opens a log of every send. */
+/** Postman-style console: a status bar at the foot of the work panel that opens a log of every send. */
 export default function ConsoleDock() {
   const { token } = theme.useToken();
   const entries = useConsoleEntries();

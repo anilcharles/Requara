@@ -1,0 +1,33 @@
+/* /features/ask-requara/. Colours and type are site.css's. */
+.aq{padding-bottom:96px}
+.aq-w{max-width:1080px;margin:0 auto;padding:0 40px}
+.aq header{padding-top:72px}
+.aq header h1{font-size:52px;margin:14px 0 18px}
+.aq header p{max-width:64ch}
+.aq header p+p{margin-top:14px}
+.aq h2{font:600 26px/1.25 var(--sans);margin:56px 0 14px;padding-top:28px;border-top:1px solid var(--rule)}
+.aq h3{font:600 19px/1.35 var(--sans);margin-bottom:10px}
+.aq-w>p,.aq-w>ul li,.aq-ex p{color:var(--dim);font-size:16px;line-height:1.7;max-width:72ch}
+.aq-w>p{margin-bottom:14px}
+.aq-w>ul{margin:0 0 16px 20px}
+.aq code{font-size:.86em;color:var(--text);background:var(--raise);padding:2px 6px;border-radius:3px}
+.aq-ex{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);gap:40px;align-items:start;margin-top:48px}
+.aq-ex p{margin-bottom:14px}
+.aq-ex p.q{border-left:2px solid var(--accent);padding-left:14px;color:var(--text)}
+.aq figure{grid-column:auto;margin:0}
+.aq figure a{display:block}
+.aq img{display:block;width:100%;height:auto;border:1px solid var(--line2);border-radius:12px}
+[data-theme="dark"] .aq .on-light,[data-theme="light"] .aq .on-dark{display:none}
+.aq .aq-wide{margin:24px 0}
+.aq table{width:100%;border-collapse:collapse;margin:12px 0 22px;font-size:14px}
+.aq th{text-align:left;font:600 12px var(--sans);color:var(--mute);padding:0 14px 8px 0;border-bottom:1px solid var(--rule)}
+.aq td{padding:10px 14px 10px 0;border-bottom:1px solid var(--line);color:var(--dim);vertical-align:top}
+.aq td:first-child{color:var(--text);font-weight:600}
+@media (max-width:760px){
+  .aq-w{padding:0 20px}
+  .aq header{padding-top:40px}
+  .aq header h1{font-size:34px}
+  .aq h2{font-size:22px}
+  .aq-ex{grid-template-columns:minmax(0,1fr);gap:8px}
+  .aq-ex figure{max-width:420px}
+}
