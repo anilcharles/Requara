@@ -98,6 +98,15 @@ impl Envelope {
                 .wrap(&key)
                 .await
                 .with_context(|| format!("wrap a new data key with {}", provider.name()))?;
+            // Read back before it is stored: a cloud key that wraps and can't unwrap would leave
+            // a data key that stops every later start, with another cloud key too.
+            let back = wrapper
+                .unwrap_key(&kek, &wrapped)
+                .await
+                .with_context(|| format!("unwrap with {} key {kek}", provider.name()))?;
+            if back != key {
+                bail!("{} key {kek} unwraps to another key", provider.name());
+            }
             let id: i64 = sqlx::query_scalar(
                 "INSERT INTO secret_data_keys (provider, kek, wrapped) VALUES ($1,$2,$3) RETURNING id",
             )
@@ -112,8 +121,6 @@ impl Envelope {
         let mut keys = HashMap::new();
         let mut active = String::new();
         for (id, kek, wrapped) in rows {
-            // Unwrapped even when just made: a key that may wrap and not unwrap fails here,
-            // before anything is encrypted with it.
             let key = wrapper.unwrap_key(&kek, &wrapped).await.with_context(|| {
                 format!("unwrap data key {id} with {} key {kek}", provider.name())
             })?;

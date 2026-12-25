@@ -12,14 +12,21 @@ use super::{Provider, Store};
 
 /// The old provider's store. OpenBao and Vault read REQUARA_FROM_BAO_ADDR, _ROLE_ID and
 /// _SECRET_ID, else the BAO_ settings; the others read the same settings as when they were in
-/// use.
+/// use, except that REQUARA_FROM_KMS_KEY names the old key when both use REQUARA_KMS_KEY (AWS and
+/// Google Cloud).
 pub async fn source(
     from: Provider,
     pool: PgPool,
     getenv: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Store> {
     if !from.is_bao() {
-        return Store::sealed(from, pool, getenv).await;
+        let old = |k: &str| match k {
+            "REQUARA_KMS_KEY" => getenv("REQUARA_FROM_KMS_KEY")
+                .filter(|v| !v.is_empty())
+                .or_else(|| getenv(k)),
+            _ => getenv(k),
+        };
+        return Store::sealed(from, pool, &old).await;
     }
     let get = |k: &str| getenv(k).filter(|v| !v.is_empty());
     let addr = get("REQUARA_FROM_BAO_ADDR").unwrap_or_else(crate::config::bao_addr);
@@ -103,6 +110,13 @@ pub async fn run(pool: &PgPool, from: &Store, to: &Store, key_paths: &[String]) 
                 .await
                 .with_context(|| format!("write {path} to {}", to.name()))?;
             moved.keys += 1;
+            // Left behind, an old key would win over a newer one when somebody moves back. Two
+            // providers that keep it in the database share the row, which now holds the new one.
+            if from.provider().is_bao() || to.provider().is_bao() {
+                from.delete_value(path)
+                    .await
+                    .with_context(|| format!("delete {path} from {}", from.name()))?;
+            }
         }
     }
     Ok(moved)
