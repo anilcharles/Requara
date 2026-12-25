@@ -183,7 +183,10 @@ from your [secret store](#choosing-where-secrets-are-kept), like the rest.
 **`s3` (default)**: any S3-compatible service that takes an access key and a secret key, addressed
 path-style. The secret `s3` holds `endpoint`, `access_key`, `secret_key` and `bucket`. `endpoint`
 is `host:port` (plain HTTP, for storage next to the server) or `https://host` for TLS. The Compose
-bundle and the Helm chart write this setting themselves, to the SeaweedFS they start.
+bundle and the Helm chart write this setting themselves, to the SeaweedFS they start. To use AWS S3
+or another service instead, put its settings in the `s3` secret of your own secret store, and with
+Helm also set `bundled.enabled=false`. The bundled OpenBao can't point elsewhere: it sets `s3` to
+SeaweedFS at every start.
 
 **`azure`**: Azure Blob Storage. The secret `blob` holds:
 
@@ -199,7 +202,7 @@ managed identity of the machine or pod (`AZURE_CLIENT_ID` names a user-assigned 
 **Storage Blob Data Contributor** on the container, or on the account if the server should make the
 container. A SAS token is not supported.
 
-- **Docker Compose** with its own OpenBao: set `REQUARA_STORAGE_PROVIDER=azure`,
+- **Docker Compose** with its bundled OpenBao: set `REQUARA_STORAGE_PROVIDER=azure`,
   `REQUARA_AZURE_BLOB_URL` and, unless you use an identity, `REQUARA_AZURE_BLOB_KEY` in `.env`.
   SeaweedFS still starts, unused, and `S3_SECRET_KEY` is still needed.
 - **Helm**: set `bundled.enabled=false` and `storage.provider=azure`, with your own Postgres and
