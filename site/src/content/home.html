@@ -41,31 +41,117 @@
 
 
 <section class="band"><div class="w">
- <div class="sec-h"><div><h2>See every request you send</h2></div><p class="lead">The Console logs each request with its headers, body and timing, next to your script's <code>console.log</code> output and any errors. Filter to what you need; open it with ⌘⌥C or Ctrl Alt C.</p></div>
- <div class="con" role="img" aria-label="Console example: a log of requests, script output and a failed test, with the timing of the selected request">
-  <div class="hd"><b>Console</b><span class="f on">All</span><span class="f">Network</span><span class="f">Logs</span><span class="f">Errors</span><span class="sp"></span><kbd>⌘⌥C</kbd><span class="f">Clear</span></div>
+ <div class="sec-h"><div><h2>Request logging in the Console</h2></div><p class="lead">The Console records each request with its headers, body and timing, together with the <code>console.log</code> output of your scripts and any errors. The log can be filtered, and it opens with ⌘⌥C or Ctrl Alt C.</p></div>
+ <div class="con" data-con role="group" aria-label="Console example you can click through">
+  <div class="hd"><b>Console</b><button type="button" class="f" data-f="all" aria-pressed="true">All</button><button type="button" class="f" data-f="net" aria-pressed="false">Network</button><button type="button" class="f" data-f="log" aria-pressed="false">Logs</button><button type="button" class="f" data-f="er" aria-pressed="false">Errors</button><span class="sp"></span><kbd>⌘⌥C</kbd><button type="button" class="f" data-clear>Clear</button></div>
   <div class="bd">
    <ul>
-    <li><span class="t">10:42:07</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users?limit=20</span><span class="ok">200</span><span class="r">84 ms</span></li>
-    <li class="log"><span class="t">10:42:07</span><span class="u">log  "first user" "usr_1042"</span></li>
-    <li class="sel"><span class="t">10:42:11</span><span class="k">POST</span><span class="u">{{base_url}}/v1/users</span><span class="x">422</span><span class="r">63 ms</span></li>
-    <li class="log er"><span class="t">10:42:11</span><span class="u">FAIL  returns 201: expected 422 to equal 201</span></li>
-    <li><span class="t">10:42:15</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users/usr_1042</span><span class="ok">200</span><span class="r">41 ms</span></li>
+    <li data-k="log"><button type="button" class="row log" data-row="2" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:07</span><span class="u">first user usr_1042</span></button></li>
+    <li data-k="net"><button type="button" class="row" data-row="1" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:07</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users?limit=20</span><span class="ok">200</span><span class="r">84 ms</span></button></li>
+    <li data-k="log er"><button type="button" class="row log er" data-row="4" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:11</span><span class="u">Test failed: returns 201: expected 422 to equal 201</span></button></li>
+    <li data-k="net er-net"><button type="button" class="row" data-row="3" aria-pressed="true" aria-controls="con-detail"><span class="t">10:42:11</span><span class="k">POST</span><span class="u">{{base_url}}/v1/users</span><span class="x">422</span><span class="r">63 ms</span></button></li>
+    <li data-k="net"><button type="button" class="row" data-row="5" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:15</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users/usr_1042</span><span class="ok">200</span><span class="r">41 ms</span></button></li>
+    <li class="none" hidden>The Console has been cleared. <button type="button" class="f on" data-restore>Restore the example</button></li>
    </ul>
-   <div class="dt">
-    <div class="tabs"><span>Request</span><span>Response</span><span class="on">Timing</span><span>Tests 1/2</span></div>
-    <div class="ph"><span>Socket wait</span><i><b style="left:0;width:2%"></b></i><span>0.41 ms</span></div>
-    <div class="ph"><span>DNS lookup</span><i><b style="left:1%;width:9%"></b></i><span>6 ms</span></div>
-    <div class="ph"><span>TCP connect</span><i><b style="left:10%;width:13%"></b></i><span>8 ms</span></div>
-    <div class="ph"><span>TLS handshake</span><i><b style="left:23%;width:24%"></b></i><span>15 ms</span></div>
-    <div class="ph"><span>Request sent</span><i><b style="left:47%;width:2%"></b></i><span>0.62 ms</span></div>
-    <div class="ph"><span>Waiting (TTFB)</span><i><b style="left:49%;width:45%"></b></i><span>28 ms</span></div>
-    <div class="ph"><span>Content download</span><i><b style="left:94%;width:6%"></b></i><span>4 ms</span></div>
-    <div class="phT"><span>Total</span><span class="mono">63 ms</span></div>
+   <div class="dt" id="con-detail">
+    <div class="pane" data-pane="1" data-off>
+     <div class="tabs" role="tablist" aria-label="Request details"><button type="button" role="tab" id="con-1-Request-t" aria-controls="con-1-Request" aria-selected="false" tabindex="-1" data-tab="Request">Request</button><button type="button" role="tab" id="con-1-Response-t" aria-controls="con-1-Response" aria-selected="false" tabindex="-1" data-tab="Response">Response</button><button type="button" role="tab" id="con-1-Timing-t" aria-controls="con-1-Timing" aria-selected="true" tabindex="0" data-tab="Timing">Timing</button><button type="button" role="tab" id="con-1-Tests-t" aria-controls="con-1-Tests" aria-selected="false" tabindex="-1" data-tab="Tests">Tests 1/1</button></div>
+     <div class="stk">
+<div role="tabpanel" id="con-1-Request" aria-labelledby="con-1-Request-t" data-panel="Request" data-off>
+<h4>General</h4><p>GET https://api.example.com/v1/users?limit=20<br><span class="m">List users · environment: Staging</span></p><h4>Request headers</h4><dl><dt>Accept</dt><dd>application/json</dd><dt>Authorization</dt><dd>Bearer ••••••••</dd></dl><h4>Request body</h4><p class="m">No body</p>
+</div>
+<div role="tabpanel" id="con-1-Response" aria-labelledby="con-1-Response-t" data-panel="Response" data-off>
+<h4>Response headers</h4><dl><dt>Content-Type</dt><dd>application/json</dd><dt>Cache-Control</dt><dd>no-store</dd></dl><h4>Response body</h4><pre>[
+  { "id": "usr_1042", "name": "Sam Lee" },
+  { "id": "usr_1043", "name": "Priya Nair" }
+]</pre>
+</div>
+<div role="tabpanel" id="con-1-Timing" aria-labelledby="con-1-Timing-t" data-panel="Timing">
+<div class="ph"><span>Socket wait</span><i><b style="left:0%;width:2%"></b></i><span>0.41 ms</span></div>
+<div class="ph"><span>DNS lookup</span><i><b style="left:0%;width:14%"></b></i><span>12 ms</span></div>
+<div class="ph"><span>TCP connect</span><i><b style="left:15%;width:17%"></b></i><span>14 ms</span></div>
+<div class="ph"><span>TLS handshake</span><i><b style="left:31%;width:26%"></b></i><span>22 ms</span></div>
+<div class="ph"><span>Request sent</span><i><b style="left:58%;width:2%"></b></i><span>0.50 ms</span></div>
+<div class="ph"><span>Waiting (TTFB)</span><i><b style="left:58%;width:36%"></b></i><span>30 ms</span></div>
+<div class="ph"><span>Content download</span><i><b style="left:94%;width:6%"></b></i><span>5 ms</span></div>
+<div class="phT"><span>Total</span><span class="mono">84 ms</span></div>
+</div>
+<div role="tabpanel" id="con-1-Tests" aria-labelledby="con-1-Tests-t" data-panel="Tests" data-off>
+<p class="ok">PASS returns 200</p>
+</div>
+     </div>
+    </div>
+    <div class="pane" data-pane="2" data-off>
+     <div class="tabs"><span class="on">Script log</span></div>
+<h4>Output</h4><pre>first user usr_1042</pre><h4>Source</h4><p>List users, post-response script</p><pre>console.log("first user", pm.response.json()[0].id);</pre>
+    </div>
+    <div class="pane" data-pane="3">
+     <div class="tabs" role="tablist" aria-label="Request details"><button type="button" role="tab" id="con-3-Request-t" aria-controls="con-3-Request" aria-selected="false" tabindex="-1" data-tab="Request">Request</button><button type="button" role="tab" id="con-3-Response-t" aria-controls="con-3-Response" aria-selected="false" tabindex="-1" data-tab="Response">Response</button><button type="button" role="tab" id="con-3-Timing-t" aria-controls="con-3-Timing" aria-selected="true" tabindex="0" data-tab="Timing">Timing</button><button type="button" role="tab" id="con-3-Tests-t" aria-controls="con-3-Tests" aria-selected="false" tabindex="-1" data-tab="Tests">Tests 1/2</button></div>
+     <div class="stk">
+<div role="tabpanel" id="con-3-Request" aria-labelledby="con-3-Request-t" data-panel="Request" data-off>
+<h4>General</h4><p>POST https://api.example.com/v1/users<br><span class="m">Create user · environment: Staging</span></p><h4>Request headers</h4><dl><dt>Content-Type</dt><dd>application/json</dd><dt>Authorization</dt><dd>Bearer ••••••••</dd></dl><h4>Request body</h4><pre>{
+  "name": "Sam Lee",
+  "email": "sam@example.com"
+}</pre>
+</div>
+<div role="tabpanel" id="con-3-Response" aria-labelledby="con-3-Response-t" data-panel="Response" data-off>
+<h4>Response headers</h4><dl><dt>Content-Type</dt><dd>application/json</dd></dl><h4>Response body</h4><pre>{
+  "error": "email is already taken"
+}</pre>
+</div>
+<div role="tabpanel" id="con-3-Timing" aria-labelledby="con-3-Timing-t" data-panel="Timing">
+<div class="ph"><span>Socket wait</span><i><b style="left:0%;width:2%"></b></i><span>0.41 ms</span></div>
+<div class="ph"><span>DNS lookup</span><i><b style="left:1%;width:10%"></b></i><span>6 ms</span></div>
+<div class="ph"><span>TCP connect</span><i><b style="left:10%;width:13%"></b></i><span>8 ms</span></div>
+<div class="ph"><span>TLS handshake</span><i><b style="left:23%;width:24%"></b></i><span>15 ms</span></div>
+<div class="ph"><span>Request sent</span><i><b style="left:47%;width:2%"></b></i><span>0.62 ms</span></div>
+<div class="ph"><span>Waiting (TTFB)</span><i><b style="left:48%;width:45%"></b></i><span>29 ms</span></div>
+<div class="ph"><span>Content download</span><i><b style="left:94%;width:6%"></b></i><span>4 ms</span></div>
+<div class="phT"><span>Total</span><span class="mono">63 ms</span></div>
+</div>
+<div role="tabpanel" id="con-3-Tests" aria-labelledby="con-3-Tests-t" data-panel="Tests" data-off>
+<p class="x">FAIL returns 201: expected 422 to equal 201</p><p class="ok">PASS answers within 500 ms</p>
+</div>
+     </div>
+    </div>
+    <div class="pane" data-pane="4" data-off>
+     <div class="tabs"><span class="on">Failed test</span></div>
+<h4>Error</h4><p class="x">returns 201: expected 422 to equal 201</p><h4>Source</h4><p>Create user, post-response script</p><pre>pm.test("returns 201", () => {
+  pm.expect(pm.response.code).to.equal(201);
+});</pre>
+    </div>
+    <div class="pane" data-pane="5" data-off>
+     <div class="tabs" role="tablist" aria-label="Request details"><button type="button" role="tab" id="con-5-Request-t" aria-controls="con-5-Request" aria-selected="false" tabindex="-1" data-tab="Request">Request</button><button type="button" role="tab" id="con-5-Response-t" aria-controls="con-5-Response" aria-selected="false" tabindex="-1" data-tab="Response">Response</button><button type="button" role="tab" id="con-5-Timing-t" aria-controls="con-5-Timing" aria-selected="true" tabindex="0" data-tab="Timing">Timing</button><button type="button" role="tab" id="con-5-Tests-t" aria-controls="con-5-Tests" aria-selected="false" tabindex="-1" data-tab="Tests">Tests 1/1</button></div>
+     <div class="stk">
+<div role="tabpanel" id="con-5-Request" aria-labelledby="con-5-Request-t" data-panel="Request" data-off>
+<h4>General</h4><p>GET https://api.example.com/v1/users/usr_1042<br><span class="m">Get user · environment: Staging</span></p><h4>Request headers</h4><dl><dt>Accept</dt><dd>application/json</dd><dt>Authorization</dt><dd>Bearer ••••••••</dd></dl><h4>Request body</h4><p class="m">No body</p>
+</div>
+<div role="tabpanel" id="con-5-Response" aria-labelledby="con-5-Response-t" data-panel="Response" data-off>
+<h4>Response headers</h4><dl><dt>Content-Type</dt><dd>application/json</dd></dl><h4>Response body</h4><pre>{
+  "id": "usr_1042",
+  "name": "Sam Lee",
+  "email": "sam@example.com"
+}</pre>
+</div>
+<div role="tabpanel" id="con-5-Timing" aria-labelledby="con-5-Timing-t" data-panel="Timing">
+<div class="ph"><span>Socket wait</span><i><b style="left:0%;width:2%"></b></i><span>0.30 ms</span></div>
+<div class="ph"><span>DNS lookup</span><i><b style="left:1%;width:10%"></b></i><span>4 ms</span></div>
+<div class="ph"><span>TCP connect</span><i><b style="left:11%;width:15%"></b></i><span>6 ms</span></div>
+<div class="ph"><span>TLS handshake</span><i><b style="left:25%;width:27%"></b></i><span>11 ms</span></div>
+<div class="ph"><span>Request sent</span><i><b style="left:52%;width:2%"></b></i><span>0.40 ms</span></div>
+<div class="ph"><span>Waiting (TTFB)</span><i><b style="left:53%;width:39%"></b></i><span>16 ms</span></div>
+<div class="ph"><span>Content download</span><i><b style="left:93%;width:7%"></b></i><span>3 ms</span></div>
+<div class="phT"><span>Total</span><span class="mono">41 ms</span></div>
+</div>
+<div role="tabpanel" id="con-5-Tests" aria-labelledby="con-5-Tests-t" data-panel="Tests" data-off>
+<p class="ok">PASS returns 200</p>
+</div>
+     </div>
+    </div>
    </div>
   </div>
  </div>
- <p class="cap">The same phases appear in the response's Timeline tab. Every send is also kept in History. <a href="%BASE%docs/console/">Console docs</a></p>
+ <p class="cap">The same timing phases appear on the Timeline tab of the response. Requests you send are also saved in History, unless an administrator has turned History off. <a href="%BASE%docs/console/">Console docs</a></p>
 </div></section>
 <section class="band alt"><div class="w sec-h">
  <div><h2>Ask why it failed</h2><p class="lead">Ask Requara is a chat that knows your workspace. It reads the request, the response and your environments, says what went wrong, and drafts the fix. Nothing changes until you click Apply.</p>
