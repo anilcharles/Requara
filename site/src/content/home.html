@@ -47,7 +47,7 @@
   <div class="bd">
    <ul>
     <li data-k="net"><button type="button" class="row" data-row="1" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:07</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users?limit=20</span><span class="ok">200</span><span class="r">84 ms</span></button></li>
-    <li data-k="log"><button type="button" class="row log" data-row="2" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:07</span><span class="u">log  "first user" "usr_1042"</span></button></li>
+    <li data-k="log"><button type="button" class="row log" data-row="2" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:07</span><span class="u">log  first user usr_1042</span></button></li>
     <li data-k="net er-net"><button type="button" class="row" data-row="3" aria-pressed="true" aria-controls="con-detail"><span class="t">10:42:11</span><span class="k">POST</span><span class="u">{{base_url}}/v1/users</span><span class="x">422</span><span class="r">63 ms</span></button></li>
     <li data-k="log er"><button type="button" class="row log er" data-row="4" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:11</span><span class="u">FAIL  returns 201: expected 422 to equal 201</span></button></li>
     <li data-k="net"><button type="button" class="row" data-row="5" aria-pressed="false" aria-controls="con-detail"><span class="t">10:42:15</span><span class="k">GET</span><span class="u">{{base_url}}/v1/users/usr_1042</span><span class="ok">200</span><span class="r">41 ms</span></button></li>
@@ -71,7 +71,7 @@
 <div class="ph"><span>DNS lookup</span><i><b style="left:0%;width:14%"></b></i><span>12 ms</span></div>
 <div class="ph"><span>TCP connect</span><i><b style="left:15%;width:17%"></b></i><span>14 ms</span></div>
 <div class="ph"><span>TLS handshake</span><i><b style="left:31%;width:26%"></b></i><span>22 ms</span></div>
-<div class="ph"><span>Request sent</span><i><b style="left:58%;width:2%"></b></i><span>0.5 ms</span></div>
+<div class="ph"><span>Request sent</span><i><b style="left:58%;width:2%"></b></i><span>0.50 ms</span></div>
 <div class="ph"><span>Waiting (TTFB)</span><i><b style="left:58%;width:36%"></b></i><span>30 ms</span></div>
 <div class="ph"><span>Content download</span><i><b style="left:94%;width:6%"></b></i><span>5 ms</span></div>
 <div class="phT"><span>Total</span><span class="mono">84 ms</span></div>
@@ -83,7 +83,7 @@
     </div>
     <div class="pane" data-pane="2" data-off>
      <div class="tabs"><span class="on">Script log</span></div>
-<h4>Output</h4><pre>"first user" "usr_1042"</pre><h4>Written by</h4><p>List users, post-response script</p><pre>console.log("first user", pm.response.json()[0].id);</pre>
+<h4>Output</h4><pre>first user usr_1042</pre><h4>Written by</h4><p>List users, post-response script</p><pre>console.log("first user", pm.response.json()[0].id);</pre>
     </div>
     <div class="pane" data-pane="3">
      <div class="tabs" role="tablist" aria-label="Request details"><button type="button" role="tab" id="con-3-Request-t" aria-controls="con-3-Request" aria-selected="false" tabindex="-1" data-tab="Request">Request</button><button type="button" role="tab" id="con-3-Response-t" aria-controls="con-3-Response" aria-selected="false" tabindex="-1" data-tab="Response">Response</button><button type="button" role="tab" id="con-3-Timing-t" aria-controls="con-3-Timing" aria-selected="true" tabindex="0" data-tab="Timing">Timing</button><button type="button" role="tab" id="con-3-Tests-t" aria-controls="con-3-Tests" aria-selected="false" tabindex="-1" data-tab="Tests">Tests 1/2</button></div>
@@ -105,7 +105,7 @@
 <div class="ph"><span>TCP connect</span><i><b style="left:10%;width:13%"></b></i><span>8 ms</span></div>
 <div class="ph"><span>TLS handshake</span><i><b style="left:23%;width:24%"></b></i><span>15 ms</span></div>
 <div class="ph"><span>Request sent</span><i><b style="left:47%;width:2%"></b></i><span>0.62 ms</span></div>
-<div class="ph"><span>Waiting (TTFB)</span><i><b style="left:48%;width:45%"></b></i><span>28 ms</span></div>
+<div class="ph"><span>Waiting (TTFB)</span><i><b style="left:48%;width:45%"></b></i><span>29 ms</span></div>
 <div class="ph"><span>Content download</span><i><b style="left:94%;width:6%"></b></i><span>4 ms</span></div>
 <div class="phT"><span>Total</span><span class="mono">63 ms</span></div>
 </div>
@@ -117,7 +117,7 @@
     <div class="pane" data-pane="4" data-off>
      <div class="tabs"><span class="on">Failed test</span></div>
 <h4>Error</h4><p class="x">returns 201: expected 422 to equal 201</p><h4>Written by</h4><p>Create user, post-response script</p><pre>pm.test("returns 201", () => {
-  pm.response.to.have.status(201);
+  pm.expect(pm.response.code).to.equal(201);
 });</pre>
     </div>
     <div class="pane" data-pane="5" data-off>
@@ -134,11 +134,11 @@
 }</pre>
 </div>
 <div role="tabpanel" id="con-5-Timing" aria-labelledby="con-5-Timing-t" data-panel="Timing">
-<div class="ph"><span>Socket wait</span><i><b style="left:0%;width:2%"></b></i><span>0.3 ms</span></div>
+<div class="ph"><span>Socket wait</span><i><b style="left:0%;width:2%"></b></i><span>0.30 ms</span></div>
 <div class="ph"><span>DNS lookup</span><i><b style="left:1%;width:10%"></b></i><span>4 ms</span></div>
 <div class="ph"><span>TCP connect</span><i><b style="left:11%;width:15%"></b></i><span>6 ms</span></div>
 <div class="ph"><span>TLS handshake</span><i><b style="left:25%;width:27%"></b></i><span>11 ms</span></div>
-<div class="ph"><span>Request sent</span><i><b style="left:52%;width:2%"></b></i><span>0.4 ms</span></div>
+<div class="ph"><span>Request sent</span><i><b style="left:52%;width:2%"></b></i><span>0.40 ms</span></div>
 <div class="ph"><span>Waiting (TTFB)</span><i><b style="left:53%;width:39%"></b></i><span>16 ms</span></div>
 <div class="ph"><span>Content download</span><i><b style="left:93%;width:7%"></b></i><span>3 ms</span></div>
 <div class="phT"><span>Total</span><span class="mono">41 ms</span></div>

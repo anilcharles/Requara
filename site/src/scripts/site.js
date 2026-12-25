@@ -74,7 +74,7 @@ if(hv){
   hv.addEventListener('play',setPP);hv.addEventListener('pause',setPP);
 }else applyTheme();
 
-/* console example: rows, filters, tabs and Clear work like the app's Console */
+/* console example: filters, tabs and Clear work like the app's Console; here the log and failed-test lines open too */
 const con=$('[data-con]');
 if(con){
   const all=s=>[...con.querySelectorAll(s)],rows=all('.row'),none=con.querySelector('.none');
