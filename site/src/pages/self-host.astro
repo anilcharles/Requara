@@ -2,6 +2,9 @@
 import Site from '../layouts/Site.astro';
 import arch from '../content/compose-diagram.html?raw';
 import raw from '../content/self-host.html?raw';
+import compose from '../content/quickstart/docker-compose.yml?raw';
+import values from '../content/quickstart/values.yaml?raw';
+import { fileBlock } from '../quickstart';
 const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
 ---
-<Site title="Self-host — Requara" current="self-host"><Fragment set:html={raw.replace('%ARCH%', arch).replaceAll('%BASE%', base)} /></Site>
+<Site title="Self-host — Requara" current="self-host"><Fragment set:html={raw.replace('%ARCH%', arch).replace('%COMPOSE%', () => fileBlock('docker-compose.yml', compose)).replace('%VALUES%', () => fileBlock('values.yaml', values)).replaceAll('%BASE%', base)} /></Site>

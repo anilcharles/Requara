@@ -79,7 +79,9 @@ const tabs=[...$$('[data-t]')];
 const pickTab=b=>{tabs.forEach(x=>{x.setAttribute('aria-selected',x===b);x.tabIndex=x===b?0:-1});$('#t-compose').hidden=b.dataset.t!=='compose';$('#t-helm').hidden=b.dataset.t!=='helm'};
 tabs.forEach((b,i)=>{b.tabIndex=b.getAttribute('aria-selected')==='true'?0:-1;b.onclick=()=>pickTab(b);
   b.onkeydown=e=>{const n={ArrowRight:(i+1)%tabs.length,ArrowLeft:(i-1+tabs.length)%tabs.length,Home:0,End:tabs.length-1}[e.key];if(n===undefined)return;e.preventDefault();tabs[n].focus();pickTab(tabs[n])}});
-$$('.copy').forEach(b=>b.onclick=()=>{const t=b.closest('.code').querySelector('pre:not([hidden])').innerText;navigator.clipboard?.writeText(t).catch(()=>{});
+$$('.copy').forEach(b=>b.onclick=()=>{const p=b.closest('.code').querySelector('pre:not([hidden])'),ls=p.querySelectorAll('.l');
+  /* line by line: innerText would drop a file's blank lines */
+  const t=ls.length?[...ls].map(l=>l.textContent).join('\n')+'\n':p.innerText;navigator.clipboard?.writeText(t).catch(()=>{});
   b.textContent='Copied';b.classList.add('ok');clearTimeout(b._t);b._t=setTimeout(()=>{b.textContent='Copy';b.classList.remove('ok')},1400)});
 
 /* docs (#615): one page per topic; indicator on the current page, search over every page, old #d-… anchors redirect */
