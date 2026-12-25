@@ -164,6 +164,68 @@ pub struct Example {
     pub body: String,
 }
 
+/// One field a save changed, as text.
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct FieldChange {
+    pub field: String,
+    #[serde(default)]
+    pub before: String,
+    #[serde(default)]
+    pub after: String,
+}
+
+/// A kept version of a saved request (`/api/requests/{id}/versions`).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Version {
+    pub id: String,
+    pub author: String,
+    pub created_at: String,
+    pub action: String,
+    pub secrets_changed: bool,
+    pub changes: Vec<FieldChange>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Versions {
+    pub versions: Vec<Version>,
+    pub retention_days: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RestoredVersion {
+    pub request: RequestDoc,
+    #[serde(default)]
+    pub missing: Vec<String>,
+}
+
+/// A deleted request or collection that can be brought back.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct DeletedItem {
+    pub id: String,
+    pub kind: String,
+    pub name: String,
+    pub place: String,
+    pub requests: i64,
+    pub deleted_by: String,
+    pub deleted_at: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Deleted {
+    pub items: Vec<DeletedItem>,
+    pub retention_days: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Restored {
+    #[serde(default)]
+    pub missing: Vec<String>,
+}
+
 /// A cookie the server's request runner keeps for the workspace.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Cookie {
@@ -1347,6 +1409,29 @@ impl Client {
 
     pub fn request(&self, id: &str) -> Result<RequestDoc> {
         self.get(&format!("/api/requests/{id}"))
+    }
+
+    pub fn versions(&self, request_id: &str) -> Result<Versions> {
+        self.get(&format!("/api/requests/{}/versions", encode(request_id)))
+    }
+
+    pub fn restore_version(&self, request_id: &str, version: &str) -> Result<RestoredVersion> {
+        self.post(
+            &format!(
+                "/api/requests/{}/versions/{}/restore",
+                encode(request_id),
+                encode(version)
+            ),
+            json!({}),
+        )
+    }
+
+    pub fn deleted(&self) -> Result<Deleted> {
+        self.get("/api/deleted")
+    }
+
+    pub fn restore_deleted(&self, id: &str) -> Result<Restored> {
+        self.post(&format!("/api/deleted/{}/restore", encode(id)), json!({}))
     }
 
     /// A new WebSocket request in a collection or API of the organization, as the web makes it.
