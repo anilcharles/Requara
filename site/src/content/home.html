@@ -3,7 +3,7 @@
  <div class="w hh">
  <div class="hcopy">
  <h1>The API client you run yourself.</h1>
- <p class="lead">API collections, testing, mock servers and monitoring for your team, hosted on your own servers with your own sign-in. Built-in AI assistance explains why a request fails. Open source, with a native desktop app.</p>
+ <p class="lead">API collections, testing, mock servers and monitoring for your team, hosted on your own servers with your own sign-in. Optional AI assistance, using your own provider, explains why a request fails. Open source, with a native desktop app.</p>
  <div class="row"><a class="btn pri dl-os" href="%BASE%download/">Download for macOS</a><a class="btn" href="%BASE%self-host/">Self-host with Docker</a></div>
  <p class="plat"><span id="also"><span>Also for</span> <a href="%BASE%download/">Windows</a>, <a href="%BASE%download/">Linux</a> and <a href="%BASE%download/">macOS Intel</a></span>. Or <a href="%BASE%docs/install/#web">open the web app</a> without an account.</p>
  </div>
@@ -34,7 +34,7 @@
  <p class="lead" style="margin-top:16px">Send HTTP, GraphQL, WebSocket and server-sent event requests with built-in authentication. A local agent lets the web app reach localhost without CORS restrictions.</p>
  <div class="grid3">
   <div class="card"><h3>Protocols</h3><p>One request screen for all of them, with history and a console.</p><div class="chips"><span class="chip">HTTP</span><span class="chip">GraphQL</span><span class="chip">WebSocket</span><span class="chip">SSE</span></div></div>
-  <div class="card"><h3>Auth</h3><p>Configure it once on a collection and every request inherits it.</p><div class="chips"><span class="chip">OAuth 2.0</span><span class="chip">AWS SigV4</span><span class="chip">JWT</span><span class="chip">Digest</span><span class="chip">Bearer</span><span class="chip">API key</span><span class="chip">Basic</span></div></div>
+  <div class="card"><h3>Auth</h3><p>Configure it once on a collection and its requests can inherit it.</p><div class="chips"><span class="chip">OAuth 2.0</span><span class="chip">AWS SigV4</span><span class="chip">JWT</span><span class="chip">Digest</span><span class="chip">Bearer</span><span class="chip">API key</span><span class="chip">Basic</span></div></div>
   <div class="card"><h3>Environments</h3><p>Maintain separate values for Staging and Production. Secrets are stored encrypted and are never displayed again.</p><div class="chips"><span class="chip">{{base_url}}</span><span class="chip">{{token}}</span></div></div>
  </div>
 </div></section>
@@ -138,7 +138,7 @@
 </div></section>
 
 <section class="band alt"><div class="w sec-h">
- <div><h2>Built for teams</h2><p class="lead">Workspaces and roles, sign-in through your own provider, SCIM provisioning and an audit log. Administrators are defined in a file on the server and cannot be added from the browser.</p></div>
+ <div><h2>Built for teams</h2><p class="lead">Workspaces and roles, sign-in through your own provider, SCIM provisioning and an audit log. Administrators are defined on the server and cannot be added from the browser.</p></div>
  <div><div class="chips"><span class="chip">Okta</span><span class="chip">Microsoft</span><span class="chip">Google</span><span class="chip">GitHub</span><span class="chip">GitLab</span><span class="chip">Auth0</span><span class="chip">Keycloak</span><span class="chip">Any OIDC</span><span class="chip">SAML</span><span class="chip">Email link</span></div>
  <table style="margin-top:24px"><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>
  <tr><td class="mono">10:42</td><td>Alex Morgan</td><td>Updated environment Staging</td></tr>
@@ -172,7 +172,7 @@
   <details><summary>Does it work offline?</summary><p>Yes. The desktop app works on its own as a local client. Signing in to a server adds sharing.</p></details>
   <details><summary>Is AI required?</summary><p>No. Ask Requara answers only after you, or your organization's admin, set up a provider. With a model on your own network, such as Ollama, your questions never leave it. Everything else works without it.</p></details>
   <details><summary>Can the AI see secrets or make changes on its own?</summary><p>No. Secret values are masked before anything goes to the provider, and every change waits for you to click Apply.</p></details>
-  <details><summary>What are the system requirements?</summary><p>Docker and about 1 GB of memory: the Requara server, Postgres, a secret store and S3-compatible storage, all from one Compose file. The file starts OpenBao and SeaweedFS for the last two.</p></details>
+  <details><summary>What are the requirements for self-hosting?</summary><p>Docker and about 1 GB of memory: the Requara server, Postgres, a secret store and S3-compatible storage, all from one Compose file. The file starts OpenBao and SeaweedFS for the last two.</p></details>
   <details><summary>Can we use our existing secret store?</summary><p>Yes. Choose at install: OpenBao, HashiCorp Vault, Kubernetes Secrets (also filled by Sealed Secrets or External Secrets), AWS, Azure or Google Cloud. <a href="%BASE%docs/secret-stores/">Secret stores</a> lists what each one needs.</p></details>
   <details><summary>How are upgrades handled?</summary><p>Update the version and restart. Requara backs up the database before migrating and stops if the backup fails.</p></details>
  </div>
