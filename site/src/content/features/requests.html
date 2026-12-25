@@ -1,0 +1,19 @@
+<p>One request screen serves every protocol. Choose the method, enter the address, set parameters, headers, authentication and body, and select <b>Send</b>. The response appears beside the request.</p>
+{{shot:requests|The List shipments request in the web app, with a 200 OK JSON response beside it|A GET request and its response.}}
+<h2>Protocols</h2>
+<table><thead><tr><th>Protocol</th><th>What you can do</th></tr></thead><tbody>
+<tr><td>HTTP</td><td>Send requests with a JSON, URL-encoded or raw body. The web app also sends form data and binary bodies.</td></tr>
+<tr><td>GraphQL</td><td>In the web app, and for team requests in the desktop app, send a JSON body that holds the query and its variables. A request kept on your computer takes the query alone.</td></tr>
+<tr><td>WebSocket</td><td>Connect to a <code>ws://</code> or <code>wss://</code> address, send messages, search the message log, save the messages you send often and request subprotocols. Available in the web app and the desktop app.</td></tr>
+<tr><td>Server-sent events</td><td>In the web app, read a <code>text/event-stream</code> response as a list of events.</td></tr>
+</tbody></table>
+<h2>Responses</h2>
+<p>Each response shows its status, duration and size, followed by the body, headers, cookies, test results and a timeline of the send. You can save a response as an example, which is kept with its request.</p>
+<p>In the web app, and in the desktop app signed in to a server, cookies that a site sets are kept and sent with later requests to it, and you can view and delete them by domain. In My workspace on the web this needs the local agent.</p>
+<h2>Code snippets</h2>
+<p>Copy the open request, including its headers, body and authentication, as cURL, JavaScript, Python, Go or HTTPie.</p>
+{{shot:snippets|The Code snippet window showing the request as a cURL command|The same request as a cURL command.}}
+<h2>Navigation</h2>
+<p>The command palette (<code>⌘K</code> on macOS, <code>Ctrl K</code> elsewhere) opens a page, request or API by name.</p>
+<h2>Reaching localhost from the browser</h2>
+<p>When you use the web app without signing in, the browser sends your requests, so CORS rules apply and <code>localhost</code> cannot be reached. The <a href="%BASE%docs/agent/">local agent</a>, <code>requara-agent</code>, sends requests from your computer instead. It listens on 127.0.0.1 only and pairs with a token.</p>

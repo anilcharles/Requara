@@ -231,6 +231,15 @@ if(cat){
   $('#dl-retry').onclick=load;load();
 }else latestDesktop(false).then(fillHdr,()=>{});
 
+/* Features menu: the button opens and closes it; Escape and a click elsewhere close it */
+const fm=$('#fm'),fb=$('#fmbtn');
+if(fm){const set=o=>{fm.classList.toggle('open',o);fm.classList.toggle('shut',!o);fb.setAttribute('aria-expanded',o)};
+  fb.onclick=()=>set(!fm.classList.contains('open'));
+  fm.onmouseleave=()=>fm.classList.remove('shut');
+  addEventListener('keydown',e=>{if(e.key==='Escape'&&(fm.classList.contains('open')||fm.matches(':hover'))){if(fm.contains(document.activeElement))fb.focus();set(false)}});
+  addEventListener('click',e=>{if(!fm.contains(e.target)){set(false);fm.classList.remove('shut')}});
+  fm.addEventListener('focusout',e=>{if(e.relatedTarget&&!fm.contains(e.relatedTarget))set(false)});}
+
 const sh=$('#sheet'),mb=$('#mbtn');mb.onclick=()=>{sh.hidden=false;mb.setAttribute('aria-expanded','true');$('#mclose').focus()};
 $('#mclose').onclick=()=>{sh.hidden=true;mb.setAttribute('aria-expanded','false');mb.focus()};
 sh.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>{sh.hidden=true;mb.setAttribute('aria-expanded','false')}));

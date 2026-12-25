@@ -4,11 +4,12 @@ import headerRaw from '../chrome/header.html?raw';
 import footerRaw from '../chrome/footer.html?raw';
 import releaseJs from '../scripts/release.js?raw';
 import siteJs from '../scripts/site.js?raw';
-interface Props { title: string; current: 'home' | 'download' | 'self-host' | 'docs' }
-const { title, current } = Astro.props;
+import { featureMenu } from '../features';
+interface Props { title: string; current: 'home' | 'features' | 'download' | 'self-host' | 'docs'; feature?: string }
+const { title, current, feature } = Astro.props;
 const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
-const hrefs = { home: base, download: base + 'download/', 'self-host': base + 'self-host/', docs: base + 'docs/' };
-const header = headerRaw.replaceAll('%BASE%', base).replace('<nav class="menu" aria-label="Main">', '<nav class="menu" aria-label="Main">').replace(new RegExp('(<nav class="menu"[\\s\\S]*?)<a href="' + hrefs[current] + '">'), '$1<a href="' + hrefs[current] + '" aria-current="page">');
+const hrefs = { home: base, features: base + 'features/', download: base + 'download/', 'self-host': base + 'self-host/', docs: base + 'docs/' };
+const header = headerRaw.replaceAll('%BASE%', base).replaceAll('%FEATURES%', featureMenu(base, feature)).replace(new RegExp('(<nav class="menu"[\\s\\S]*?)<a href="' + hrefs[current] + '">'), '$1<a href="' + hrefs[current] + '" aria-current="page">');
 const footer = footerRaw.replaceAll('%BASE%', base);
 ---
 <!doctype html>

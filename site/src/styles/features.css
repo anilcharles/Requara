@@ -1,0 +1,42 @@
+/* /features/ and the feature pages. Colours and type are site.css's. */
+.fp-w{max-width:1200px;margin:0 auto;padding:0 40px}
+.fp{padding-bottom:96px}
+.fp-head{padding-top:72px;padding-bottom:24px}
+.fp-head h1{font-size:52px;margin:14px 0 18px;text-wrap:balance}
+.fp-head .kicker{margin:0}
+.fp-head p{max-width:64ch}
+.fp-head p+p{margin-top:14px}
+.fp-body h2{font:600 26px/1.25 var(--sans);margin:56px 0 14px;padding-top:28px;border-top:1px solid var(--rule)}
+.fp-body h3{font:600 17px var(--sans);margin:28px 0 8px}
+.fp-body p,.fp-body li{color:var(--dim);font-size:16px;line-height:1.7;max-width:72ch}
+.fp-body p{margin-bottom:14px}
+.fp-body ul{margin:0 0 16px 20px}
+.fp-body :not(pre)>code{font-size:.86em;color:var(--text);background:var(--raise);padding:2px 6px;border-radius:3px;overflow-wrap:anywhere}
+.fp-body table{width:100%;border-collapse:collapse;margin:12px 0 22px;font-size:14px}
+.fp-body th{text-align:left;font:600 12px var(--sans);color:var(--mute);padding:0 14px 8px 0;border-bottom:1px solid var(--rule)}
+.fp-body td{padding:10px 14px 10px 0;border-bottom:1px solid var(--line);color:var(--dim);vertical-align:top}
+.fp-body td:first-child{color:var(--text);font-weight:600}
+.fp-body .code{margin:16px 0 22px}
+.fp-shot{margin:28px 0}
+.fp-shot img{display:block;width:100%;height:auto;border:1px solid var(--line2);border-radius:12px}
+.fp-shot figcaption{margin-top:10px;font:400 13px var(--sans);color:var(--mute)}
+.fp-shot a{display:block}
+[data-theme="dark"] .fp-shot .on-light,[data-theme="light"] .fp-shot .on-dark{display:none}
+.fp-body>:first-child{padding-top:16px}
+.fp-body>.fp-shot:first-child{margin-top:12px}
+.fp-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:20px}
+.fp-card{display:block;border:1px solid var(--line2);border-radius:12px;padding:22px 24px;background:var(--canvas);text-decoration:none;transition:border-color var(--t-fast)}
+.fp-card:hover{border-color:var(--mute)}
+.fp-card b{display:block;font:600 17px/1.35 var(--sans);color:var(--text);margin-bottom:6px}
+.fp-card span{display:block;font-size:15px;color:var(--dim)}
+.fp-next{display:flex;justify-content:space-between;gap:16px;margin-top:56px;font-size:14px}
+.fp-next a{text-decoration:none}
+.fp-next span:last-child{text-align:right}
+@media (max-width:720px){
+  .fp-w{padding:0 20px}
+  .fp-head{padding-top:40px}
+  .fp-head h1{font-size:34px}
+  .fp-body h2{font-size:22px}
+  .fp-cards{grid-template-columns:minmax(0,1fr)}
+  .fp-body table{font-size:13px}
+}

@@ -1,0 +1,22 @@
+---
+import Site from '../../layouts/Site.astro';
+import { GROUPS } from '../../features';
+import '../../styles/features.css';
+const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
+---
+<Site title="Features — Requara" current="features">
+<main class="fp">
+  <header class="fp-head fp-w">
+    <h1 class="display">Features</h1>
+    <p class="lead">A detailed page for each part of Requara. All of them are included in the open-source release.</p>
+  </header>
+  {GROUPS.map(g => (
+    <section class="fp-w fp-body">
+      <h2>{g.name}</h2>
+      <div class="fp-cards">{g.features.map(f => (
+        <a class="fp-card" href={base + 'features/' + f.slug + '/'}><b>{f.title}</b><span>{f.summary}</span></a>
+      ))}</div>
+    </section>
+  ))}
+</main>
+</Site>

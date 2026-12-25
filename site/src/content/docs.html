@@ -29,7 +29,7 @@
           <tr><td>Desktop</td><td>A native GPUI app for macOS, Windows and Linux. It works on its own as a local API client; signing in to your team's server adds collaboration.</td></tr>
         </tbody></table>
         <p>You can also use the web app without signing in. <b>My workspace</b> keeps your APIs, requests, environments, history and mock servers in your own browser and runs the same engine as the server, as WebAssembly (about 1.3 MB, downloaded once and cached; the OpenAPI lint and change list are another 15 MB on first use).</p>
-        <p>The desktop app works without signing in too: collections, folders, requests and environments with their <code>{{variables}}</code> are kept on your computer, and requests are sent from it. History lists what you sent, with the responses; marked Secret variables, auth credentials and Set-Cookie values are redacted before an entry is stored; secrets typed into headers, the query or the body, and short values, are not. Mock servers run on your computer, on <code>127.0.0.1</code>: they answer with the latest response in History for the same method and path, and are stopped again each time the app starts. Postman, Bruno and Insomnia collections, Requara files (.zip) and cURL commands can be imported, and a collection exported as Postman v2.1 or as files, without signing in. Local collections have one level of folders, so a folder nested deeper is flattened into one folder named like "A / B", and the import summary says which folders were flattened.</p>
+        <p>The desktop app works without signing in too: collections, folders, requests and environments with their <code>{{variables}}</code> are kept on your computer, and requests are sent from it. History lists what you sent, with the responses; marked Secret variables, auth credentials and Set-Cookie values are redacted before an entry is stored; secrets typed into headers, the query or the body, and short values, are not. Mock servers run on your computer, on <code>127.0.0.1</code>: they answer with the latest response in History for the same method and path, and are stopped again each time the app starts. Postman, Bruno and Insomnia collections, Requara files (.zip) and cURL commands can be imported, and a collection exported as Postman v2.1 or as files, without signing in. In the desktop app without signing in, scripts and tests do not run, cookies are not kept, and collections have no authentication or variables of their own. Local collections have one level of folders, so a folder nested deeper is flattened into one folder named like "A / B", and the import summary says which folders were flattened.</p>
         <p><b>Ask Requara</b> is a chat inside both apps. It explains why a request fails and drafts changes, which are made only when you click Apply. It is optional: you, or your organization's admin, choose the AI provider or a model on your own network. See <a href="#d-ask">Ask Requara</a>.</p>
 
         <h2 id="d-install">Install</h2>
@@ -61,7 +61,7 @@
         <div class="code"><div class="code-h"><span>Staging</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">base_url</span>  <span class="s">https://staging.api.example.com</span></span><span class="l"><span class="k">token</span>     <span class="c">secret · ••••••••</span></span></pre></div>
 
         <h2 id="d-auth">Auth</h2>
-        <p>Set auth on a request, or once on the collection and leave requests on <b>Inherit from collection</b>.</p>
+        <p>Set auth on a request, or once on the collection and leave requests on <b>Inherit from collection</b>. Collections kept on your computer in the desktop app have no authentication or variables of their own.</p>
         <table><thead><tr><th>Type</th><th>Notes</th></tr></thead><tbody>
           <tr><td>Bearer token</td><td>Sends <code>Authorization: Bearer …</code>.</td></tr>
           <tr><td>Basic auth</td><td>Username and password.</td></tr>
@@ -73,7 +73,7 @@
         </tbody></table>
 
         <h2 id="d-coll">Collections and scripts</h2>
-        <p>Collections work like Postman's: variables, auth and pre-request and test scripts on the collection apply to every request in it. Scripts written for Postman run unchanged: <code>pm.test</code>, <code>pm.expect</code>, <code>pm.response</code>, <code>pm.environment</code> and <code>pm.sendRequest</code>.</p>
+        <p>Collections work like Postman's: variables, auth and pre-request and test scripts on the collection apply to every request in it. Scripts written for Postman run unchanged: <code>pm.test</code>, <code>pm.expect</code>, <code>pm.response</code>, <code>pm.environment</code> and <code>pm.sendRequest</code>. In the desktop app, this applies to your team's collections; requests kept on your computer do not run scripts.</p>
         <div class="code"><div class="code-h"><span>Tests · List users</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">pm.test</span>(<span class="s">"returns admins"</span>, () =&gt; {</span><span class="l">  <span class="k">pm.expect</span>(pm.response.code).to.equal(200);</span><span class="l">  <span class="k">pm.expect</span>(pm.response.json().data.every(u =&gt; u.role === <span class="s">"admin"</span>)).to.be.true;</span><span class="l">});</span></pre></div>
 
         <h3>WebSocket requests</h3>
