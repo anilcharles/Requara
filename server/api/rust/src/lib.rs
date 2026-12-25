@@ -7,6 +7,7 @@ pub use requara_serve as serve;
 
 pub mod app;
 pub mod auth;
+pub mod azure_blob;
 pub mod backup;
 pub mod backup_s3;
 pub mod backup_sftp;

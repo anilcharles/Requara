@@ -192,7 +192,7 @@ async fn get_history(
     };
     let object: String = r.get(10);
     // A body that can't be fetched leaves the entry without one, as in Go.
-    if let (false, Some(store)) = (object.is_empty(), &s.services.s3)
+    if let (false, Some(store)) = (object.is_empty(), &s.services.objects)
         && let Ok(b) = store.get(&object).await
     {
         result.body = go_lossy(&b);
@@ -227,7 +227,7 @@ async fn clear_history(
         Ok(o) => o,
         Err(e) => return server_error(&e),
     };
-    if let Some(store) = &s.services.s3 {
+    if let Some(store) = &s.services.objects {
         for o in objects.iter().filter(|o| !o.is_empty()) {
             let _ = store.delete(o).await;
         }

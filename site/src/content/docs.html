@@ -17,7 +17,7 @@
           <h5>Desktop app</h5>
           <a href="#d-desktop">Install and connect</a>
           <h5>Self-hosting</h5>
-          <a href="#d-compose">Docker Compose</a><a href="#d-helm">Helm on Kubernetes</a><a href="#d-secrets">Secret stores</a><a href="#d-signin">Sign-in providers</a><a href="#d-admins">Admins, SCIM and audit</a><a href="#d-prod">Production, upgrades, backups</a>
+          <a href="#d-compose">Docker Compose</a><a href="#d-helm">Helm on Kubernetes</a><a href="#d-secrets">Secret stores</a><a href="#d-storage">Response storage</a><a href="#d-signin">Sign-in providers</a><a href="#d-admins">Admins, SCIM and audit</a><a href="#d-prod">Production, upgrades, backups</a>
         </nav>
       </aside>
       <article class="dmain">
@@ -25,7 +25,7 @@
         <h1 class="display" id="d-intro">Introduction</h1>
         <p>Requara is an API client and platform for designing, mocking and testing APIs with your team. It ships as two products:</p>
         <table><thead><tr><th>Product</th><th>What it is</th></tr></thead><tbody>
-          <tr><td>Server</td><td>One program, written in Rust, that serves the API and the React web UI. You self-host it with Docker Compose or Helm, next to PostgreSQL, S3-compatible storage and a <a href="#d-secrets">secret store</a> (OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google).</td></tr>
+          <tr><td>Server</td><td>One program, written in Rust, that serves the API and the React web UI. You self-host it with Docker Compose or Helm, next to PostgreSQL, <a href="#d-storage">S3-compatible storage or Azure Blob Storage</a> and a <a href="#d-secrets">secret store</a> (OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google).</td></tr>
           <tr><td>Desktop</td><td>A native GPUI app for macOS, Windows and Linux. It works on its own as a local API client; signing in to your team's server adds collaboration.</td></tr>
         </tbody></table>
         <p>You can also use the web app without signing in. <b>My workspace</b> keeps your APIs, requests, environments, history and mock servers in your own browser and runs the same engine as the server, as WebAssembly (about 1.3 MB, downloaded once and cached; the OpenAPI lint and change list are another 15 MB on first use).</p>
@@ -288,7 +288,7 @@
         <p><a href="#d-ask">Ask Requara</a> works both ways: with your own provider for the workspace on this computer, and with your organization's in its workspaces.</p>
 
         <h2 id="d-compose">Self-host with Docker Compose</h2>
-        <p>The self-host bundle runs everything on one machine: the web UI and API, Postgres, a secret store and SeaweedFS for S3 storage. The bundle starts OpenBao as the store; to use another, see <a href="#d-secrets">Secret stores</a>. Each server release attaches it as <code>requara-selfhost-X.Y.Z.tar.gz</code>, with the version pinned.</p>
+        <p>The self-host bundle runs everything on one machine: the web UI and API, Postgres, a secret store and SeaweedFS for S3 storage. The bundle starts OpenBao as the store; to use another, see <a href="#d-secrets">Secret stores</a>. To keep response bodies elsewhere, see <a href="#d-storage">Response storage</a>. Each server release attaches it as <code>requara-selfhost-X.Y.Z.tar.gz</code>, with the version pinned.</p>
         <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">tar</span> xzf requara-selfhost-*.tar.gz</span><span class="l"><span class="k">cd</span> requara</span><span class="l"><span class="k">cp</span> .env.example .env</span><span class="l"><span class="k">echo</span> you@your-company.com &gt;&gt; admins.txt</span></pre></div>
         <p>In <code>.env</code>, set your URL, your sign-in providers and every value that says <code>change-me</code>. Then start it:</p>
         <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">docker compose</span> up -d</span></pre></div>
@@ -297,7 +297,7 @@
         <div class="code"><div class="code-h"><span>.env</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">REQUARA_URL</span>=https://requara.example.com</span><span class="l"><span class="k">REQUARA_ORG_NAME</span>=Example Inc</span><span class="l"><span class="k">REQUARA_AUTH_PROVIDERS</span>=google,github</span><span class="l"><span class="k">REQUARA_ALLOWED_DOMAINS</span>=example.com</span></pre></div>
 
         <h2 id="d-helm">Helm on Kubernetes</h2>
-        <p>The chart is versioned with the server and, by default, runs its own Postgres, OpenBao and S3 storage, like the Compose setup. To keep secrets elsewhere, see <a href="#d-secrets">Secret stores</a>.</p>
+        <p>The chart is versioned with the server and, by default, runs its own Postgres, OpenBao and S3 storage, like the Compose setup. To keep secrets elsewhere, see <a href="#d-secrets">Secret stores</a>; for response bodies, <a href="#d-storage">Response storage</a>.</p>
         <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">helm</span> install requara oci://ghcr.io/anilcharles/charts/requara \</span><span class="l">  --namespace requara --create-namespace \</span><span class="l">  --set url=https://requara.your-company.com --set <span class="s">'admins={you@your-company.com}'</span></span></pre></div>
         <p>All settings are in the chart's <code>values.yaml</code>. To use a plain manifest instead, adapt <code>kubernetes/requara.yaml</code> from the repository. Every setting: <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md">server/deploy/README.md</a> and the chart's <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/helm/requara/values.yaml">values.yaml</a>.</p>
 
@@ -322,6 +322,20 @@
         <p>An existing install can be moved: configure the new store, set <code>REQUARA_SECRETS_FROM</code> to the old one and run <code>/requara migrate-secrets</code> in the server's container. It moves the saved secrets, not the settings.</p>
         <p>The settings each store needs, examples for each cloud and the steps for moving are in <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#choosing-where-secrets-are-kept">the install guide</a>.</p>
 
+        <h2 id="d-storage">Response storage</h2>
+        <p>A team server keeps response bodies over 64 KB in object storage, so the database stays small. You choose at install which kind, with <code>REQUARA_STORAGE_PROVIDER</code> (Helm: <code>storage.provider</code>). The settings are kept in your <a href="#d-secrets">secret store</a>.</p>
+        <table><thead><tr><th>Storage</th><th>Provider</th><th>Secret</th></tr></thead><tbody>
+          <tr><td>SeaweedFS (bundled), AWS S3 or anything S3-compatible</td><td><code>s3</code> (default)</td><td><code>s3</code>: <code>endpoint</code>, <code>access_key</code>, <code>secret_key</code>, <code>bucket</code></td></tr>
+          <tr><td>Azure Blob Storage</td><td><code>azure</code></td><td><code>blob</code>: <code>url</code>, <code>container</code> and, unless you use a managed identity, <code>account_key</code></td></tr>
+        </tbody></table>
+        <h3>Azure Blob Storage</h3>
+        <p>Without an <code>account_key</code> the server signs in as it does for Key Vault: workload identity, a client secret, else the machine's or pod's managed identity. Give that identity <b>Storage Blob Data Contributor</b> on the container. With Docker Compose and its own OpenBao, set these in <code>.env</code>:</p>
+        <div class="code"><div class="code-h"><span>.env</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">REQUARA_STORAGE_PROVIDER</span>=azure</span><span class="l"><span class="k">REQUARA_AZURE_BLOB_URL</span>=https://mycompany.blob.core.windows.net</span><span class="l"><span class="c"># leave empty to use the managed identity</span></span><span class="l"><span class="k">REQUARA_AZURE_BLOB_KEY</span>=</span></pre></div>
+        <h3>Google Cloud Storage</h3>
+        <p>Use the <code>s3</code> provider with Cloud Storage's S3 interoperability: the endpoint <code>https://storage.googleapis.com</code> and an HMAC key as <code>access_key</code> and <code>secret_key</code>. Create the bucket first. This follows Google's documentation; we haven't tested it against Cloud Storage.</p>
+        <h3>Changing storage</h3>
+        <p>Bodies already saved are not moved. Copy the <code>history/</code> objects under the same names, or older large responses open without their body.</p>
+
         <h2 id="d-signin">Sign-in providers</h2>
         <p>Enable any number in <code>REQUARA_AUTH_PROVIDERS</code>. Every provider uses the same callback URL: <code>&lt;REQUARA_URL&gt;/auth/callback</code>.</p>
         <table><thead><tr><th>Provider</th><th>Settings</th></tr></thead><tbody>
@@ -340,7 +354,7 @@
         <ul><li><b>SCIM 2.0</b> at <code>&lt;REQUARA_URL&gt;/scim/v2</code>, with an admin token, creates and deactivates accounts.</li><li><b>Audit log</b>: sign-ins, membership, keys, settings and publishing events, and changes to collections, requests, environments, mock servers, monitors and APIs, kept for <code>REQUARA_AUDIT_RETENTION_DAYS</code> (default 365); export as CSV.</li><li><b>Ask Requara</b>, under Settings: add an AI provider, choose the models people may use, and turn the chat on. It is off by default. See <a href="#d-ask">Ask Requara</a>.</li><li><b>Admin API</b> under <code>/api/admin</code>, with <code>Authorization: Bearer sa_…</code>.</li></ul>
 
         <h2 id="d-prod">Production, upgrades, backups</h2>
-        <ul><li>Put <code>REQUARA_URL</code> behind HTTPS (Caddy, Traefik or your load balancer) and pin <code>REQUARA_VERSION</code> to a release.</li><li>Back up the volumes <code>pgdata</code>, <code>s3data</code>, <code>openbao-data</code> <b>and</b> <code>openbao-keys</code>.</li><li><code>REQUARA_ALLOW_PRIVATE_NETWORK=true</code> lets the request runner, importing an API from a URL, and <b>Update from file</b> in Design call private and internal addresses, such as 10.x, 192.168.x and the shared range 100.64.0.0/10. Turn it on only when your APIs are internal.</li></ul>
+        <ul><li>Put <code>REQUARA_URL</code> behind HTTPS (Caddy, Traefik or your load balancer) and pin <code>REQUARA_VERSION</code> to a release.</li><li>Back up the volumes <code>pgdata</code>, <code>s3data</code> (or your own <a href="#d-storage">object storage</a>), <code>openbao-data</code> <b>and</b> <code>openbao-keys</code>.</li><li><code>REQUARA_ALLOW_PRIVATE_NETWORK=true</code> lets the request runner, importing an API from a URL, and <b>Update from file</b> in Design call private and internal addresses, such as 10.x, 192.168.x and the shared range 100.64.0.0/10. Turn it on only when your APIs are internal.</li></ul>
         <div class="callout"><b>Keep your <a href="#d-secrets">secret store</a>'s key safe.</b> Losing it makes the encrypted environment secrets unreadable. With the bundled OpenBao, that is the <code>openbao-keys</code> volume.</div>
         <div class="code"><div class="code-h"><span>upgrade</span><button class="copy">Copy</button></div><pre><span class="l"><span class="c"># set REQUARA_VERSION in .env to the new release</span></span><span class="l"><span class="k">docker compose</span> pull &amp;&amp; <span class="k">docker compose</span> up -d</span></pre></div>
         <p>Database migrations run when the API starts.</p>

@@ -417,7 +417,7 @@ async fn save_history(
         Err(e) if is_request_gone(&e) => insert(None).await?,
         r => r?,
     };
-    if large && let Some(store) = &s.services.s3 {
+    if large && let Some(store) = &s.services.objects {
         let object = format!("history/{id}");
         if store
             .put(&object, body.as_bytes(), "application/octet-stream")

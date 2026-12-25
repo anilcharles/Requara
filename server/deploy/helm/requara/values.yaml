@@ -100,6 +100,14 @@ secrets:
     kmsKey: ""            # projects/…/locations/…/keyRings/…/cryptoKeys/…
     project: ""           # for Secret Manager
 
+# Where response bodies over 64 KB are kept: s3 (anything S3-compatible, the
+# bundled SeaweedFS included) or azure (Azure Blob Storage; needs
+# bundled.enabled=false). The settings are the "s3" or "blob" secret, see
+# ../../README.md, "Response storage". secrets.azure.clientId and tenantId below
+# name the identity for Blob Storage too.
+storage:
+  provider: s3
+
 # The service account the server runs as. Cloud identity (IRSA, Azure workload
 # identity, GKE Workload Identity) is set with its annotations and podLabels.
 serviceAccount:
@@ -119,7 +127,8 @@ openbao:
 # (with secrets.provider=kubernetes: Postgres and S3; the clouds: turn it off).
 # Good for evaluation and small teams. For production, run them yourself (or
 # managed) and set openbao.addr; Requara reads the Postgres and S3 settings
-# from OpenBao (secret/requara/prod/{postgres,s3,smtp,session}).
+# from OpenBao (secret/requara/prod/{postgres,s3,smtp,session}; blob instead
+# of s3 with storage.provider=azure).
 bundled:
   enabled: true
   storageClass: ""        # default storage class when empty

@@ -1,7 +1,8 @@
 # Requara server on Kubernetes: an example to adapt, not a turnkey install.
 # For an install, use the Helm chart instead (../helm/requara).
 # It runs the Requara server (web UI, API, sign-in, mock servers) and expects
-# Postgres, OpenBao and S3 storage that already exist; the server reads their
+# Postgres, OpenBao and S3 storage that already exist (or Azure Blob Storage, see
+# ../README.md, "Response storage"); the server reads their
 # credentials from OpenBao (secret/requara/prod/{postgres,s3,smtp,session}).
 #
 #   kubectl create namespace requara

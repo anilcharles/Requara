@@ -13,6 +13,7 @@ use axum::{
 };
 use requara_server::{
     bao::Client,
+    config::Storage,
     config::{Secret, Secrets},
     routes::parse_admins,
 };
@@ -38,6 +39,14 @@ fn secret(key: &str, value: &str) -> Answer {
 
 /// Secrets::read against a stand-in OpenBao that has the required secrets, changed by `answers`.
 async fn read(providers: &str, answers: &[(&'static str, Answer)]) -> anyhow::Result<Secrets> {
+    read_with(Storage::S3, providers, answers).await
+}
+
+async fn read_with(
+    storage: Storage,
+    providers: &str,
+    answers: &[(&'static str, Answer)],
+) -> anyhow::Result<Secrets> {
     let mut all: HashMap<&str, Answer> = ["postgres", "s3", "smtp", "session"]
         .map(|n| (n, secret("k", n)))
         .into();
@@ -62,7 +71,7 @@ async fn read(providers: &str, answers: &[(&'static str, Answer)]) -> anyhow::Re
     let addr = listener.local_addr()?;
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let client = Client::login(&format!("http://{addr}"), "role", "secret").await?;
-    Secrets::read(&client, "prod", providers).await
+    Secrets::read(&client, "prod", providers, storage).await
 }
 
 async fn refused(providers: &str, name: &'static str, answer: Answer) -> String {
@@ -130,6 +139,22 @@ async fn a_required_secret_must_be_there() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn azure_storage_reads_the_blob_secret_instead_of_s3() {
+    let no = || Is(StatusCode::FORBIDDEN, json!({ "errors": ["no"] }));
+    let s = read_with(
+        Storage::Azure,
+        "okta",
+        &[("blob", secret("url", "u")), ("s3", no())],
+    )
+    .await
+    .unwrap();
+    assert_eq!(s.blob.get("url").map(String::as_str), Some("u"));
+    assert!(s.s3.is_empty());
+    let err = read_with(Storage::Azure, "okta", &[]).await.unwrap_err();
+    assert!(format!("{err:#}").contains("requara/prod/blob"), "{err:#}");
 }
 
 #[tokio::test]

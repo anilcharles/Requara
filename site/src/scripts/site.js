@@ -36,8 +36,8 @@ tb.onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':
 const N=(x,y,w,t,d,c='')=>{const l=[].concat(d);return `<g class="n ${c}"><rect x="${x}" y="${y}" width="${w}" height="${46+18*l.length}" rx="8"/><text class="t" x="${x+16}" y="${y+28}">${t}</text>${l.map((v,i)=>`<text class="d" x="${x+16}" y="${y+48+18*i}">${v}</text>`).join('')}</g>`};
 /* every store Requara can keep secrets in, none put first by the drawing */
 const STORES=['OpenBao · Vault','Kubernetes Secrets','AWS · Azure · Google'];
-const BODIES=['large response bodies','any S3-compatible'],BACKUP=['volume · database copy','S3-compatible · SFTP'];
-const desk=`<svg class="dia-d" viewBox="0 0 1040 512" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses a PostgreSQL database, S3-compatible object storage and a secret store (OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google), and writes backups">
+const BODIES=['large response bodies','S3-compatible · Azure Blob'],BACKUP=['volume · database copy','S3-compatible · SFTP'];
+const desk=`<svg class="dia-d" viewBox="0 0 1040 512" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses a PostgreSQL database, object storage (S3-compatible or Azure Blob) and a secret store (OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google), and writes backups">
 <path class="ln" d="M520 74 V150"/><text class="lb" x="530" y="118">HTTPS :8080</text>
 <path class="ln o" d="M640 174 L780 142"/><path class="ln o" d="M640 196 L780 222"/>
 <path class="ln" d="M520 214 V280 M520 280 H190 V300 M520 280 V300 M520 280 H850 V300"/>
@@ -52,7 +52,7 @@ ${N(730,300,240,'object storage',BODIES)}
 ${N(70,420,300,'backups',BACKUP,'v')}
 </svg>`;
 /* phone: one column, backups hanging under postgres as on the wide diagram */
-const mob=`<svg class="dia-m" viewBox="0 0 320 628" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses a PostgreSQL database, S3-compatible object storage and a secret store (OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google); the database is backed up">
+const mob=`<svg class="dia-m" viewBox="0 0 320 628" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses a PostgreSQL database, object storage (S3-compatible or Azure Blob) and a secret store (OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google); the database is backed up">
 <path class="ln" d="M160 74 V110 M160 174 V200 M40 200 H160 M40 200 V568 M40 260 H60 M40 450 H60 M40 568 H60"/>
 <path class="ln o" d="M180 292 V318"/>
 ${N(20,10,280,'Browser · Desktop · CLI',':8080')}${N(40,110,240,'requara','Rust server','m')}

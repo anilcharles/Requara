@@ -154,7 +154,7 @@
   <div><b>Backed up first</b>Before every upgrade that migrates the database, to a file, S3 or SFTP.</div>
   <div><b>Upgrade</b>Change <code>REQUARA_VERSION</code>, then <code>docker compose pull &amp;&amp; docker compose up -d</code>.</div>
   <div><b>Sign-in in .env</b>Providers are set with environment variables, no file edits.</div>
-  <div><b>Kubernetes</b>The Helm chart runs the same parts, or points at your own Postgres, S3 and secret store.</div>
+  <div><b>Kubernetes</b>The Helm chart runs the same parts, or points at your own Postgres, object storage and secret store.</div>
  </div>
  <div class="row" style="margin-top:32px"><a class="btn" href="%BASE%self-host/">Read the self-host guide</a></div>
 </div></section>
@@ -172,7 +172,7 @@
   <details><summary>Does it work offline?</summary><p>The desktop app works on its own as a local client. Signing in to a server adds sharing.</p></details>
   <details><summary>Do I have to use AI?</summary><p>No. Ask Requara answers only after you, or your organization's admin, set up a provider. With a model on your own network, such as Ollama, your questions never leave it. Everything else works without it.</p></details>
   <details><summary>Can the AI see my secrets or change things by itself?</summary><p>No. Secret values are masked before anything goes to the provider, and every change waits for you to click Apply.</p></details>
-  <details><summary>What do I have to run?</summary><p>Docker and about 1 GB of memory: the Requara server, Postgres, a secret store and S3-compatible storage, all from one Compose file. The file starts OpenBao and SeaweedFS for the last two.</p></details>
+  <details><summary>What do I have to run?</summary><p>Docker and about 1 GB of memory: the Requara server, Postgres, a secret store and object storage, all from one Compose file. The file starts OpenBao and SeaweedFS for the last two; you can use your own S3-compatible storage or Azure Blob Storage instead.</p></details>
   <details><summary>Can it use the secret store we already have?</summary><p>Yes. Choose at install: OpenBao, HashiCorp Vault, Kubernetes Secrets (also filled by Sealed Secrets or External Secrets), AWS, Azure or Google Cloud. <a href="%BASE%docs/secret-stores/">Secret stores</a> lists what each one needs.</p></details>
   <details><summary>How do I upgrade safely?</summary><p>Bump the version and restart. Requara backs up the database before it migrates, and stops if the backup fails.</p></details>
  </div>

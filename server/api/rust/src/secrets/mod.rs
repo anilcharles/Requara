@@ -14,11 +14,11 @@ use futures::future::BoxFuture;
 use serde_json::Value;
 
 mod aws;
-mod azure;
+pub(crate) mod azure;
 pub mod envelope;
 mod files;
 mod google;
-mod rest;
+pub(crate) mod rest;
 pub mod transfer;
 
 pub type Secret = HashMap<String, String>;
