@@ -19,4 +19,4 @@ Run the whole collection, here or in CI.
 Mock an API before its backend exists.
 
 00:00:26.801 --> 00:00:30.000
-Watch it on a schedule, with an email when it breaks.
+Monitor it on a schedule, with email alerts on failure.
