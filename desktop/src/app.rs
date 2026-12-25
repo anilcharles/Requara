@@ -1318,6 +1318,13 @@ pub struct RequaraApp {
     /// Whether response tabs are cut off on the right, as measured in the last frame.
     resp_tabs_cut: std::rc::Rc<std::cell::Cell<bool>>,
     ws_scroll: ScrollHandle,
+    /// The menu the last mouse press closed by landing outside it (see `leave_menu`).
+    menu_left: Option<Menu>,
+    /// Holds the focus of a dialog that has no field to give it to, so it hears Escape.
+    dialog_focus: FocusHandle,
+    /// The focus before the open dialog took it. None while no dialog is open.
+    dialog_from: Option<Option<FocusHandle>>,
+    focus_seen: Option<FocusHandle>,
     /// Keyboard focus for the workspace button and the menu's "This computer" row.
     ws_focus: FocusHandle,
     ws_local_focus: FocusHandle,
@@ -1376,6 +1383,7 @@ impl RequaraApp {
         let server_input = text_input("requara.yourcompany.com", "", &mut subs, window, cx);
         let theme = ThemePref::parse(settings.theme.as_deref());
         // With "Match system", follow the system's light/dark changes.
+        subs.push(Self::close_menus_on_escape(cx));
         subs.push(cx.observe_window_appearance(window, |this, window, cx| {
             if this.theme == ThemePref::System {
                 apply_theme(ThemePref::System, Some(window), cx);
@@ -1458,6 +1466,10 @@ impl RequaraApp {
             resp_head_narrow: Default::default(),
             resp_tabs_cut: Default::default(),
             ws_scroll: ScrollHandle::new(),
+            menu_left: None,
+            dialog_focus: cx.focus_handle(),
+            dialog_from: None,
+            focus_seen: None,
             ws_focus: cx.focus_handle().tab_stop(true),
             ws_local_focus: cx.focus_handle(),
             ws_row_focus: Vec::new(),
@@ -2768,8 +2780,66 @@ impl RequaraApp {
 
     fn toggle_menu(&mut self, m: Menu, cx: &mut Context<Self>) {
         self.transfer.menu = None;
-        self.menu = if self.menu == Some(m) { None } else { Some(m) };
+        // The press of this click has closed the menu already when it was open.
+        let was_open = self.menu == Some(m) || self.menu_left.take() == Some(m);
+        self.menu = (!was_open).then_some(m);
         cx.notify();
+    }
+
+    /// Closes the open menu when a mouse press lands outside it. A press on the menu's own
+    /// button is one too: `toggle_menu` then leaves it closed.
+    fn menu_out(cx: &Context<Self>) -> impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static {
+        cx.listener(|this, _: &MouseDownEvent, _, cx| {
+            this.menu_left = this.menu.take();
+            cx.notify();
+        })
+    }
+
+    /// Escape closes the open menu wherever the focus is. The workspace switcher and the
+    /// request's "…" menu hear it themselves: they also give the focus back to their button.
+    fn close_menus_on_escape(cx: &mut Context<Self>) -> Subscription {
+        let app = cx.weak_entity();
+        cx.intercept_keystrokes(move |e, _, cx| {
+            if e.keystroke.key != "escape" || e.keystroke.modifiers.modified() {
+                return;
+            }
+            let closed = app.update(cx, |this, cx| {
+                let own = matches!(this.menu, Some(Menu::Workspace | Menu::Request));
+                let open = (this.menu.is_some() && !own) || this.design.menu_open();
+                if open {
+                    this.menu = None;
+                    this.design.close_menu();
+                    cx.notify();
+                }
+                open
+            });
+            if closed.unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        })
+    }
+
+    /// A dialog takes the focus when it opens, unless it gave it to a field of its own, and
+    /// gives it back when it closes.
+    fn sync_dialog_focus(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let now = window.focused(cx);
+        if open && self.dialog_from.is_none() {
+            let before = self.focus_seen.take();
+            if now == before {
+                window.focus(&self.dialog_focus, cx);
+            }
+            self.dialog_from = Some(before);
+        } else if !open {
+            if let Some(before) = self.dialog_from.take()
+                && self.dialog_focus.is_focused(window)
+            {
+                match before {
+                    Some(h) => window.focus(&h, cx),
+                    None => window.blur(cx),
+                }
+            }
+            self.focus_seen = window.focused(cx);
+        }
     }
 
     // ----- header -----
@@ -3125,6 +3195,7 @@ impl RequaraApp {
                     let room = menu_room(&self.env_spot, top, window_h);
                     d.child(deferred(
                         menu_scroll("env-menu", room, &p)
+                            .on_mouse_down_out(Self::menu_out(cx))
                             .top(top)
                             .right_0()
                             .w(px(220.))
@@ -3188,6 +3259,7 @@ impl RequaraApp {
             .when(self.menu == Some(Menu::Theme), |d| {
                 d.child(deferred(
                     menu(&p)
+                        .on_mouse_down_out(Self::menu_out(cx))
                         .top(px(28. + MENU_GAP))
                         .right_0()
                         .w(px(190.))
@@ -3232,6 +3304,7 @@ impl RequaraApp {
             .when(self.menu == Some(Menu::More), |d| {
                 d.child(deferred(
                     menu(&p)
+                        .on_mouse_down_out(Self::menu_out(cx))
                         .top(px(28. + MENU_GAP))
                         .right_0()
                         .w(px(190.))
@@ -3320,6 +3393,7 @@ impl RequaraApp {
                     );
                 // The account row sits at the bottom of the sidebar: open upwards.
                 let mut m = menu(&p)
+                    .on_mouse_down_out(Self::menu_out(cx))
                     .bottom(px(26. + MENU_GAP))
                     .left_0()
                     .w(px(260.))
@@ -3748,6 +3822,7 @@ impl RequaraApp {
                             .when(new_open, |d| {
                                 d.child(deferred(
                                     side_menu(24., &p)
+                                        .on_mouse_down_out(Self::menu_out(cx))
                                         .child(
                                             menu_item("new-local", &p)
                                                 .child("New request")
@@ -3786,7 +3861,7 @@ impl RequaraApp {
                                         .child(menu_sep(&p))
                                         .child(
                                             menu_item("new-import", &p)
-                                                .child("Import Postman collection or cURL…")
+                                                .child("Import collection or cURL…")
                                                 .on_click(cx.listener(|this, _, window, cx| {
                                                     this.menu = None;
                                                     this.open_import(None, window, cx)
@@ -4260,6 +4335,7 @@ impl RequaraApp {
             .when(self.menu == Some(Menu::GrantType), |d| {
                 d.child(deferred(
                     menu(&pal(cx))
+                        .on_mouse_down_out(Self::menu_out(cx))
                         .top(px(AUTH_CONTROL_H + MENU_GAP))
                         .left_0()
                         .w_full()
@@ -4516,6 +4592,7 @@ impl RequaraApp {
             .when(self.menu == Some(Menu::JwtAlgorithm), |d| {
                 d.child(deferred(
                     menu(&pal(cx))
+                        .on_mouse_down_out(Self::menu_out(cx))
                         .top(px(AUTH_CONTROL_H + MENU_GAP))
                         .left_0()
                         .w(px(160.))
@@ -5119,6 +5196,7 @@ impl RequaraApp {
                             menu_room(&self.request_spot, top, window.viewport_size().height);
                         d.child(deferred(
                             menu_scroll("request-menu", room, &p)
+                                .on_mouse_down_out(Self::menu_out(cx))
                                 .top(top)
                                 .right_0()
                                 .w(px(190.))
@@ -5148,6 +5226,7 @@ impl RequaraApp {
             .when(self.menu == Some(Menu::Method), |d| {
                 d.child(deferred(
                     menu(&p)
+                        .on_mouse_down_out(Self::menu_out(cx))
                         .top(px(40.))
                         .left_0()
                         .w(px(140.))
@@ -5456,6 +5535,7 @@ impl RequaraApp {
                     .when(self.menu == Some(Menu::AuthType), |d| {
                         d.child(deferred(
                             menu(&pal(cx))
+                                .on_mouse_down_out(Self::menu_out(cx))
                                 .top(px(AUTH_CONTROL_H + MENU_GAP))
                                 .left_0()
                                 .w_full()
@@ -5575,11 +5655,15 @@ impl RequaraApp {
                         .into_any_element()
                 } else {
                     div()
+                        .debug_selector(|| "body-editor".into())
+                        .flex_1()
+                        .min_h(px(200.))
                         .font_family(MONO)
-                        .child(Textarea::new(&e.body).h(px(200.)))
+                        .child(Textarea::new(&e.body).h_full())
                         .into_any_element()
                 };
                 v_flex()
+                    .flex_1()
                     .gap_3()
                     .child(modes)
                     .child(editor)
@@ -5594,6 +5678,7 @@ impl RequaraApp {
                         .into_any_element()
                 } else {
                     v_flex()
+                        .flex_1()
                         .gap_3()
                         .child(
                             h_flex()
@@ -5608,7 +5693,7 @@ impl RequaraApp {
                                             e.pre_script_tab = false
                                         })),
                                 )
-                                .child(div().text_xs().text_color(muted).child(if e.pre_script_tab {
+                                .child(div().flex_1().min_w_0().pl_2().text_xs().text_color(muted).child(if e.pre_script_tab {
                                     "req, env.get/set, console.log · runs in a sandbox, 2 s limit"
                                 } else {
                                     "res.status, res.json, res.time, test(), expect(), env.set · runs in a sandbox, 2 s limit"
@@ -5616,8 +5701,10 @@ impl RequaraApp {
                         )
                         .child(
                             div()
+                                .flex_1()
+                                .min_h(px(200.))
                                 .font_family(MONO)
-                                .child(Textarea::new(if e.pre_script_tab { &e.pre } else { &e.post }).h(px(200.))),
+                                .child(Textarea::new(if e.pre_script_tab { &e.pre } else { &e.post }).h_full()),
                         )
                         .into_any_element()
                 }
@@ -6649,6 +6736,7 @@ impl Render for RequaraApp {
         let source = self.render_source_panel(cx);
         let console = self.render_console(window, cx);
         let dialog = self.render_dialog(window, cx);
+        self.sync_dialog_focus(dialog.is_some(), window, cx);
         let toast = self.render_toast(cx);
         let update_row = self.render_update_row(cx);
         let ask_docked = self.render_ask_docked(window, cx);
@@ -6812,6 +6900,11 @@ impl Render for RequaraApp {
             }))
             .on_action(cx.listener(|this, _: &CheckForUpdates, window, cx| {
                 this.open_updates(window, cx);
+            }))
+            // Before an open menu hears that the press is outside it.
+            .capture_any_mouse_down(cx.listener(|this, _, _, _| {
+                this.menu_left = None;
+                this.design.press();
             }))
             // Dragging the console's top edge resizes it.
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, window, cx| {
@@ -7438,6 +7531,58 @@ mod tests {
         app.update(&mut cx, |app, _| assert!(app.menu.is_none()));
         let button = cx.update(|window, cx| app.read(cx).request_focus.is_focused(window));
         assert!(button, "Escape returns the focus to the button");
+    }
+
+    /// Escape and a click elsewhere close an open menu, wherever the focus is. A click on the
+    /// menu's own button closes it too, and doesn't open it again.
+    #[gpui::test]
+    fn a_menu_closes_on_escape_and_on_a_click_outside(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        let show = |cx: &mut VisualTestContext| {
+            app.update(cx, |app, cx| {
+                app.menu = Some(super::Menu::More);
+                cx.notify();
+            });
+            frame(cx);
+        };
+        show(&mut cx);
+        cx.simulate_keystrokes("escape");
+        app.update(&mut cx, |app, _| assert!(app.menu.is_none(), "Escape"));
+
+        show(&mut cx);
+        let empty = gpui::point(gpui::px(700.), gpui::px(600.));
+        cx.simulate_click(empty, gpui::Modifiers::default());
+        app.update(&mut cx, |app, cx| {
+            assert!(app.menu.is_none(), "a click outside");
+            // What a press on the menu's button does: outside the menu, then the button's click.
+            app.menu_left = Some(super::Menu::More);
+            app.toggle_menu(super::Menu::More, cx);
+            assert!(app.menu.is_none(), "its own button");
+            app.toggle_menu(super::Menu::More, cx);
+            assert!(app.menu == Some(super::Menu::More), "and opens it again");
+        });
+    }
+
+    /// The body editor is as tall as the pane leaves room for, and never under 200 px.
+    #[gpui::test]
+    fn the_body_editor_fills_the_pane(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![users()], cx);
+        app.update(&mut cx, |app, cx| {
+            app.editors[0].tab = super::ConfigTab::Body;
+            app.editors[0].body_mode = "json".into();
+            cx.notify();
+        });
+        for (window, least) in [(1000., 500.), (420., 199.)] {
+            cx.simulate_resize(gpui::size(gpui::px(1400.), gpui::px(window)));
+            frame(&mut cx);
+            frame(&mut cx);
+            let h = cx
+                .debug_bounds("body-editor")
+                .expect("it is drawn")
+                .size
+                .height;
+            assert!(h > gpui::px(least), "{h:?} in a window of {window}");
+        }
     }
 
     /// Dragging a Network textarea's grip down makes it taller, as the browser's grip
@@ -8631,6 +8776,15 @@ mod tests {
                 serde_json::from_str(r#"{"name":"Alex","email":"a@b.c","canEdit":true}"#).unwrap(),
                 vec![],
             ));
+            app.open_dialog(super::Dialog::Versions("r1".into()), window, cx);
+        });
+        frame(&mut cx);
+        frame(&mut cx);
+        // It has no field to focus, and still hears Escape.
+        cx.simulate_keystrokes("escape");
+        frame(&mut cx);
+        app.update_in(&mut cx, |app, window, cx| {
+            assert!(app.dialog.is_none(), "Escape closes it");
             app.open_dialog(super::Dialog::Versions("r1".into()), window, cx);
         });
         frame(&mut cx);
