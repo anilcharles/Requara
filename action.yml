@@ -1,0 +1,61 @@
+# Runs a Requara collection with requara-cli: `uses: anilcharles/Requara@<tag>`.
+# Documented on the website's Docs page (site/src/content/docs.html) and tested by
+# .github/workflows/action.yml.
+name: Run a Requara collection
+description: Runs a collection on your Requara server with requara-cli; a failed test fails the job.
+
+inputs:
+  server-url:
+    description: Your Requara server, such as https://requara.example.com. The runner must be able to reach it.
+    required: true
+  api-key:
+    description: An API key with collections:read and runs:write, plus environments:read for environment. Pass a secret.
+    required: true
+  collection:
+    description: The collection to run, by name or id ("Scratch" for loose requests).
+    required: true
+  workspace:
+    description: Workspace id. Default is the key owner's current workspace.
+  environment:
+    description: Environment name or id.
+  data-file:
+    description: CSV or JSON file in the job's workspace, one iteration per row.
+  iterations:
+    description: How many times to run. Default is one per data row, else 1.
+  delay:
+    description: Milliseconds to wait between iterations.
+  reporter:
+    description: cli, junit or json.
+    default: cli
+  report-file:
+    description: Where to write the report. Default is requara-results.xml for junit and requara-results.json for json.
+  version:
+    description: requara-cli version, such as 1.1.0. Default is the version your server runs.
+
+outputs:
+  report:
+    description: Path of the report file, when one was written (also when a test failed).
+    value: ${{ steps.run.outputs.report }}
+  cli-version:
+    description: The requara-cli version that ran.
+    value: ${{ steps.run.outputs.cli-version }}
+
+runs:
+  using: composite
+  steps:
+    - id: run
+      shell: bash
+      # Inputs reach the script as variables, never as script text.
+      env:
+        INPUT_SERVER_URL: ${{ inputs.server-url }}
+        INPUT_API_KEY: ${{ inputs.api-key }}
+        INPUT_COLLECTION: ${{ inputs.collection }}
+        INPUT_WORKSPACE: ${{ inputs.workspace }}
+        INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        INPUT_DATA_FILE: ${{ inputs.data-file }}
+        INPUT_ITERATIONS: ${{ inputs.iterations }}
+        INPUT_DELAY: ${{ inputs.delay }}
+        INPUT_REPORTER: ${{ inputs.reporter }}
+        INPUT_REPORT_FILE: ${{ inputs.report-file }}
+        INPUT_VERSION: ${{ inputs.version }}
+      run: bash "$GITHUB_ACTION_PATH/packaging/action/run.sh"

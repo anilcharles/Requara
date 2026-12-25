@@ -400,6 +400,17 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
     requara-cli run "Orders API" --env Staging --data users.csv --reporter junit --out results.xml
   ```
 
+  In GitHub Actions, the repository's action downloads it, checks it and runs the collection
+  (inputs: [`action.yml`](../../action.yml); the runner must be able to reach your server):
+
+  ```yaml
+  - uses: anilcharles/Requara@main   # or a server-vX.Y.Z tag
+    with:
+      server-url: https://requara.acme.com
+      api-key: ${{ secrets.REQUARA_API_KEY }}
+      collection: Orders API
+  ```
+
   It exits with 1 when a test fails. Download it from your own server, which sends you to the
   file on its own [server release](https://github.com/anilcharles/Requara/releases?q=server-v&expanded=true),
   so the CLI matches the server:
