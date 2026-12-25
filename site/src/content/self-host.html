@@ -3,7 +3,7 @@
     <div class="g">
       <div class="kicker rv" style="grid-column:1/8">Self-host</div>
       <h1 class="display rv">Run it on your own servers.</h1>
-      <p class="lead rv" style="grid-column:1/9;margin-top:20px">One image serves the API and the web UI. It needs Postgres, OpenBao (secrets) and S3 storage next to it; the Docker Compose bundle and the Helm chart start all of them, wired together.</p>
+      <p class="lead rv" style="grid-column:1/9;margin-top:20px">One image serves the API and the web UI. It needs Postgres, a secret store and S3 storage next to it. The Docker Compose bundle and the Helm chart start all of them, wired together, with OpenBao as the store; you can <a href="%BASE%docs/secret-stores/">use yours instead</a>.</p>
       <div class="meta rv"><a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md">Configuration and sign-in setup</a><a href="https://github.com/anilcharles/Requara/tree/main/server/deploy/helm/requara">Helm chart</a><a href="%BASE%docs/docker-compose/">Self-hosting docs</a></div>
     </div>
   </div>

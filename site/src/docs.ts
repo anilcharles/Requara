@@ -7,10 +7,10 @@ export const SLUGS: Record<string, string> = {
   'd-intro': '', 'd-install': 'install', 'd-first': 'first-request', 'd-env': 'environments', 'd-auth': 'auth',
   'd-coll': 'collections', 'd-versions': 'version-history', 'd-import': 'import-export', 'd-design': 'design', 'd-console': 'console', 'd-snippets': 'snippets',
   'd-runner': 'runner', 'd-monitors': 'monitors', 'd-cli': 'cli', 'd-agent': 'agent', 'd-ask': 'ask-requara', 'd-mcp': 'mcp',
-  'd-desktop': 'desktop', 'd-compose': 'docker-compose', 'd-helm': 'helm', 'd-signin': 'sign-in',
+  'd-desktop': 'desktop', 'd-compose': 'docker-compose', 'd-helm': 'helm', 'd-secrets': 'secret-stores', 'd-signin': 'sign-in',
   'd-admins': 'admins', 'd-prod': 'production',
 };
-const SELF = ['d-ask', 'd-compose', 'd-helm', 'd-signin', 'd-admins', 'd-prod'];
+const SELF = ['d-ask', 'd-compose', 'd-helm', 'd-secrets', 'd-signin', 'd-admins', 'd-prod'];
 
 export interface Topic { id: string; slug: string; nav: string; title: string; group: string; html: string; text: string; h3: { id: string; text: string }[]; source: string }
 
