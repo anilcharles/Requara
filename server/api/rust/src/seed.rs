@@ -23,14 +23,14 @@ const LEGACY_SLUG: &str = "acme-payments";
 /// release image's Rust stage has it.
 const SHIPMENTS_YAML: &[u8] = include_bytes!("../fixtures/seed/shipments.yaml");
 
-/// Encrypts a secret for storage (OpenBao Transit in production).
+/// Encrypts a secret for storage (the secrets provider in production).
 pub trait Encrypter: Sync {
     fn encrypt<'a>(&'a self, key: &'a str, plaintext: &'a str) -> BoxFuture<'a, Result<String>>;
 }
 
-impl Encrypter for crate::bao::Client {
+impl Encrypter for crate::secrets::Store {
     fn encrypt<'a>(&'a self, key: &'a str, plaintext: &'a str) -> BoxFuture<'a, Result<String>> {
-        Box::pin(async move { crate::bao::Client::encrypt(self, key, plaintext).await })
+        Box::pin(async move { crate::secrets::Store::encrypt(self, key, plaintext).await })
     }
 }
 

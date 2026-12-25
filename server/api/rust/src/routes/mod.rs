@@ -3,6 +3,7 @@
 //! `AppState`. Groups are ported in turn (#782 auth, account and version;
 //! #783, #784, #785 the rest).
 
+use crate::secrets::Store;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -66,8 +67,9 @@ pub struct AppState {
     pub public_url: String,
     /// Live events for the browsers of a workspace (mock calls).
     pub hub: Arc<crate::events::Hub>,
-    /// OpenBao, for the workspace Transit keys (secret variables). None where there is no OpenBao (tests).
-    pub bao: Option<Arc<crate::bao::Client>>,
+    /// The secrets provider, which encrypts secret variables with a key per workspace. None
+    /// where there is none (tests).
+    pub store: Option<Arc<crate::secrets::Store>>,
     /// Object storage, the request runner and the mail settings.
     pub services: crate::services::Services,
 }
@@ -131,9 +133,14 @@ pub type State = axum::extract::State<Arc<AppState>>;
 /// "auth" and "oidc" secrets are optional; config::load has read them) and builds the shared state.
 pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::Result<AppState> {
     let secrets = &cfg.secrets;
-    let (role_id, secret_id) = crate::bao::credentials()?;
-    let client =
-        crate::bao::Client::login(&crate::config::bao_addr(), &role_id, &secret_id).await?;
+    let store = if cfg.provider.is_bao() {
+        let (role_id, secret_id) = crate::bao::credentials()?;
+        let client =
+            crate::bao::Client::login(&crate::config::bao_addr(), &role_id, &secret_id).await?;
+        Store::Bao(Arc::new(client), cfg.provider)
+    } else {
+        Store::sealed(cfg.provider, pool.clone(), &|k| std::env::var(k).ok()).await?
+    };
     let getenv = |k: &str| std::env::var(k).unwrap_or_default();
     let providers = crate::config_providers::parse_providers(getenv, &secrets.auth, &secrets.oidc)
         .map_err(anyhow::Error::msg)?;
@@ -143,7 +150,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
         .build()?;
     let key = secrets.session.get("hash_key").cloned().unwrap_or_default();
     if key.len() < 32 {
-        anyhow::bail!("session hash_key in OpenBao is too short");
+        anyhow::bail!("session hash_key in {} is too short", cfg.provider.name());
     }
     let bao_admins = secrets.admins.get("emails").map_or("", String::as_str);
     let env_admins = getenv("REQUARA_ADMIN_EMAILS");
@@ -154,10 +161,15 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
         std::fs::read_to_string(&file_path)
             .map_err(|e| anyhow::anyhow!("REQUARA_ADMIN_EMAILS_FILE: {e}"))?
     };
+    let (admin_kind, admin_secret) = if cfg.provider.is_bao() {
+        ("openbao", format!("secret/requara/{}/admins", cfg.env))
+    } else {
+        ("secrets", "the admins secret".to_string())
+    };
     let admins = parse_admins(&[
         ("REQUARA_ADMIN_EMAILS", &env_admins),
         (&file_path, &file_admins),
-        (&format!("secret/requara/{}/admins", cfg.env), bao_admins),
+        (&admin_secret, bao_admins),
     ])
     .map_err(anyhow::Error::msg)?;
     if admins.is_empty() {
@@ -175,11 +187,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
             env_admins.as_str(),
         ),
         ("file", file_path.clone(), file_admins.as_str()),
-        (
-            "openbao",
-            format!("secret/requara/{}/admins", cfg.env),
-            bao_admins,
-        ),
+        (admin_kind, admin_secret.clone(), bao_admins),
     ] {
         if parse_admins(&[(name.as_str(), raw)]).is_ok_and(|l| !l.is_empty()) {
             admin_sources.push((kind.into(), name));
@@ -196,7 +204,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
             cfg.env
         );
     }
-    let store = crate::storage::S3::new(
+    let storage = crate::storage::S3::new(
         &setting(s3, "endpoint"),
         &setting(s3, "access_key"),
         &setting(s3, "secret_key"),
@@ -205,7 +213,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
     )
     .await?;
     let services = crate::services::Services {
-        s3: Some(Arc::new(store)),
+        s3: Some(Arc::new(storage)),
         runner: crate::runner::native::Runner::from_env(cfg.allow_private_network, getenv),
         smtp: crate::jobs::Smtp {
             addr: setting(smtp, "addr"),
@@ -243,7 +251,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
         admin,
         public_url: cfg.public_url.trim_end_matches('/').to_string(),
         hub: crate::events::Hub::new(),
-        bao: Some(Arc::new(client)),
+        store: Some(Arc::new(store)),
         services,
     })
 }

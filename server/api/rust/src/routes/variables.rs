@@ -11,7 +11,7 @@ use crate::http::identify::Principal;
 use crate::runner::spec::KV;
 use crate::sandbox::types::Scopes;
 
-/// The workspace's OpenBao Transit key.
+/// The workspace's encryption key.
 pub fn transit_key(ws: &str) -> String {
     format!("ws-{ws}")
 }
@@ -108,12 +108,12 @@ pub async fn resolve_vars(
         .collect();
     let mut skip = vec![false; all.len()];
     if !secret.is_empty() {
-        let bao = s
-            .bao
+        let store = s
+            .store
             .as_ref()
-            .ok_or_else(|| anyhow!("no OpenBao to decrypt the secrets with"))?;
+            .ok_or_else(|| anyhow!("no secrets provider to decrypt the secrets with"))?;
         let sealed: Vec<String> = secret.iter().map(|&i| all[i].sealed.clone()).collect();
-        let (plain, ok) = bao
+        let (plain, ok) = store
             .decrypt_batch(&transit_key(&p.workspace_id), &sealed)
             .await?;
         for ((&i, plain), ok) in secret.iter().zip(plain).zip(ok) {
@@ -296,11 +296,11 @@ async fn apply_one(s: &AppState, ws: &str, env_id: &str, k: &str, v: &str) -> Re
             v,
         ),
         Some("secret") => {
-            let bao = s
-                .bao
+            let store = s
+                .store
                 .as_ref()
-                .ok_or_else(|| anyhow!("no OpenBao to encrypt the secret with"))?;
-            sealed = bao.encrypt(&transit_key(ws), v).await?;
+                .ok_or_else(|| anyhow!("no secrets provider to encrypt the secret with"))?;
+            sealed = store.encrypt(&transit_key(ws), v).await?;
             (
                 "UPDATE env_vars SET ciphertext=$3, updated_at=now() WHERE env_id=$1::uuid AND key=$2",
                 sealed.as_str(),

@@ -20,6 +20,7 @@ pub mod jobs;
 pub mod migrate;
 pub mod river;
 pub mod routes;
+pub mod secrets;
 pub mod seed;
 pub mod services;
 pub mod static_files;

@@ -68,7 +68,7 @@ struct Started {
 
 async fn start() -> Result<Started> {
     let cfg = config::load().await?;
-    tracing::info!(env = %cfg.env, "secrets loaded from OpenBao");
+    tracing::info!(env = %cfg.env, "secrets loaded from {}", cfg.provider.name());
     let backup = backup::new_with(
         &cfg.backup_method,
         &cfg.backup_dir,
@@ -87,10 +87,10 @@ async fn start() -> Result<Started> {
     tracing::info!(configured = state.admins.len(), changed, "instance admins");
     // The demo workspace is for development only: an install (REQUARA_ENV=prod, as the Helm
     // chart and the compose bundle set it) starts empty.
-    if let ("dev", Some(bao)) = (cfg.env.as_str(), &state.bao) {
+    if let ("dev", Some(store)) = (cfg.env.as_str(), &state.store) {
         seed::run(
             &pool,
-            bao.as_ref(),
+            store.as_ref(),
             &cfg.public_url,
             &state.admins,
             &SavedRequests,

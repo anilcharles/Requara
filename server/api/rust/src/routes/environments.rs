@@ -370,12 +370,12 @@ async fn list_variables(
 }
 
 async fn encrypt(s: &AppState, ws: &str, plain: &str) -> Result<String, Response> {
-    match &s.bao {
+    match &s.store {
         Some(b) => b
             .encrypt(&transit_key(ws), plain)
             .await
             .map_err(|e| server_error(&format!("{e:#}"))),
-        None => Err(server_error(&"OpenBao is not connected")),
+        None => Err(server_error(&"no secrets provider is connected")),
     }
 }
 

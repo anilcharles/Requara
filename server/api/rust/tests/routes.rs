@@ -57,7 +57,7 @@ fn router() -> axum::Router {
         admins: vec![],
         allowed_domains: vec![],
         public_url: String::new(),
-        bao: None,
+        store: None,
         hub: requara_server::events::Hub::new(),
         admin: Default::default(),
         services: Default::default(),
