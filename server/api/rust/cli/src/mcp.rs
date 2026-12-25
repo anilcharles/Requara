@@ -455,7 +455,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "update_request",
-        description: "Change a request: only the fields given in changes are replaced (name, method, url, folder, headers, params, bodyMode, body, auth, preScript, postScript, settings).",
+        description: "Change a request: only the fields given in changes are replaced (name, method, url, folder, headers, params, bodyMode, body, auth, preScript, postScript, settings). Scripts are JavaScript; a test reads res.status, res.json (the parsed body) and res.body (the raw text).",
         params: &["*id:string:request id", "*changes:object:fields to change"],
         hint: None,
         call: update_request,

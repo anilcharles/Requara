@@ -239,9 +239,7 @@ pub fn definitions() -> Vec<ToolDef> {
         ("*name", text("request name")),
         (
             "collection",
-            text(
-                "collection id or name (not an API). Give the one the person named: without it the request goes to Scratch",
-            ),
+            text("collection id or name (not an API). Always give the one the person named"),
         ),
     ];
     create.extend(request_fields());
@@ -997,7 +995,7 @@ async fn plan_raw(
                 let col = collection(ws, id).await?;
                 if str_of(&col, "kind") == "api" {
                     return Err(bad(
-                        "A request can't be added to an API, only to a collection. Tell the person that, and don't put it somewhere else unless they ask",
+                        "This chat can't add a request to an API; the person can, with Add request in the API's menu. Tell them that, and don't put it somewhere else unless they ask",
                     ));
                 }
                 if str_of(&col, "kind") != "scratch" && str_of(&col, "id") != "scratch" {
