@@ -35,7 +35,7 @@ type ApiRow = {
   createdAt: string;
   updatedAt: string;
 };
-type VersionRow = { id: string; apiId: string; version: string; spec: any; changes: any[]; publishedAt: string };
+type VersionRow = { id: string; apiId: string; version: string; spec: any; changes: any[]; publishedAt: string; sourceSpec?: any };
 type RequestRow = {
   id: string;
   apiId: string | null;
@@ -691,7 +691,7 @@ const routes: Route[] = [
       if (db.all<VersionRow>("versions").some((x) => x.apiId === id && x.version === version)) fail(409, `${version} is already published. Pick a new version.`);
       const { doc } = await core<any>("publish", { doc: a.draftSpec, version });
       const updated = await commit(() => {
-        db.put<VersionRow>("versions", { id: newId(), apiId: id, version, spec: doc, changes: ch.changes, publishedAt: now() });
+        db.put<VersionRow>("versions", { id: newId(), apiId: id, version, spec: doc, changes: ch.changes, publishedAt: now(), sourceSpec: a.sourceSpec });
         return db.put<ApiRow>("apis", { ...a, draftSpec: doc, currentVersion: version, draftVersion: version, status: a.status === "deprecated" ? a.status : "published", updatedAt: now() });
       });
       await addRequestsFor(updated, doc, "{{base_url}}");
@@ -706,7 +706,7 @@ const routes: Route[] = [
       const v = latest(id) ?? fail(400, "Nothing published yet, so there's nothing to go back to");
       const names = await core<Renamed[]>("renamed", { before: a.draftSpec, after: v.spec, moved: null });
       await commit(() => {
-        db.put<ApiRow>("apis", { ...a, draftSpec: v.spec, draftVersion: v.version, updatedAt: now() });
+        db.put<ApiRow>("apis", { ...a, draftSpec: v.spec, draftVersion: v.version, sourceSpec: v.sourceSpec, updatedAt: now() });
         followNames(id, names);
       });
       return undefined;

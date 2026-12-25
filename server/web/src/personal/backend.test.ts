@@ -826,6 +826,22 @@ describe("updating an API from its OpenAPI file", () => {
     expect((await backend.snapshot()).apis[0]).toMatchObject({ sourceUrl: url, sourceSpec: doc("3.0.0"), spec: doc("3.0.0") });
   });
 
+  it("offers the file's content again after it is discarded", async () => {
+    const { id, set } = await imported();
+    const engine = core.getMockImplementation()!;
+    core.mockImplementation(async (op: string, input: any) => {
+      if (op === "changes") return { changes: [], suggestedVersion: "v1.0.0" };
+      if (op === "publish") return { doc: input.doc };
+      return engine(op, input);
+    });
+    await call("POST", `/api/apis/${id}/publish`, {});
+    set("2.0.0");
+    const seen = await call("POST", `/api/apis/${id}/source/check`, { url: "" });
+    await call("POST", `/api/apis/${id}/source/apply`, { token: seen.token });
+    await call("POST", `/api/apis/${id}/discard`);
+    expect((await backend.snapshot()).apis[0].sourceSpec).toEqual(doc("1.0.0"));
+  });
+
   it("refuses an address it must not keep, and a file it can't read", async () => {
     const { id } = await imported();
     await call("POST", `/api/apis/${id}/source/check`, { url: "https://me:secret@example.com/a.json" }, 400);
