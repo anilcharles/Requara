@@ -838,7 +838,7 @@ fn another_server(e: &Env, runs: MonitorRuns) -> Arc<requara_server::routes::App
         admin: Default::default(),
         services,
         public_url: String::new(),
-        bao: s.bao.clone(),
+        store: s.store.clone(),
         hub: s.hub.clone(),
         signin: requara_server::auth::manager::Manager::new(
             vec![],

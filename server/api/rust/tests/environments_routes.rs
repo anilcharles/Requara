@@ -146,7 +146,10 @@ async fn setup(name: &str) -> Option<Env> {
         services: Default::default(),
         public_url: String::new(),
         hub: requara_server::events::Hub::new(),
-        bao: Some(Arc::new(bao)),
+        store: Some(Arc::new(requara_server::secrets::Store::Bao(
+            Arc::new(bao),
+            requara_server::secrets::Provider::OpenBao,
+        ))),
         signin: Manager::new(
             vec![],
             "http://localhost",

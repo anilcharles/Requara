@@ -159,7 +159,7 @@ function ServerConfig({ info }: { info: ServerInfo }) {
       </Typography.Title>
       <Typography.Paragraph type="secondary" style={{ marginTop: -4 }}>
         Sign-in, who may join and who the admins are, come from the server's environment and secrets, so they can't be changed from a browser. Change them in your Docker
-        Compose <code>.env</code>, Kubernetes Secret or OpenBao and restart.
+        Compose <code>.env</code>, Kubernetes Secret or secret store and restart.
       </Typography.Paragraph>
       <Card size="small">
         <Descriptions column={1} size="small" labelStyle={{ width: 220, color: token.colorTextSecondary }}>
@@ -173,7 +173,7 @@ function ServerConfig({ info }: { info: ServerInfo }) {
               </Space>
               {sources.length > 0 && (
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  From {sources.map((s) => (s.kind === "env" ? `env ${s.name}` : s.kind === "file" ? `file ${s.name}` : `OpenBao ${s.name}`)).join(" + ")}
+                  From {sources.map((s) => (s.kind === "env" ? `env ${s.name}` : s.kind === "file" ? `file ${s.name}` : s.kind === "openbao" ? `OpenBao ${s.name}` : s.name)).join(" + ")}
                 </Typography.Text>
               )}
             </Space>

@@ -98,6 +98,7 @@ spec:
         resources: { requests: { storage: {{ $b.s3.storage }} } }
 ---
 # ---------------------------------------------------------------- OpenBao
+{{- if or (eq (include "requara.provider" .) "openbao") (eq ((.Values.secrets | default dict).migrateFrom | default "") "openbao") }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -179,4 +180,5 @@ spec:
         storageClassName: {{ . }}
         {{- end }}
         resources: { requests: { storage: {{ $b.openbao.storage }} } }
+{{- end }}
 {{- end }}

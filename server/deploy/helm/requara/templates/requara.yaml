@@ -1,6 +1,26 @@
 {{- $full := include "requara.fullname" . -}}
-{{- if and (not .Values.bundled.enabled) (not .Values.openbao.addr) }}
+{{- $sec := .Values.secrets | default dict -}}
+{{- $provider := include "requara.provider" . -}}
+{{- $bao := or (eq $provider "openbao") (eq $provider "vault") -}}
+{{- if and (eq $provider "openbao") (not .Values.bundled.enabled) (not .Values.openbao.addr) }}
 {{- fail "set openbao.addr (and openbao.existingSecret), or bundled.enabled=true" }}
+{{- end }}
+{{- if and (eq $provider "vault") (or .Values.bundled.enabled (not .Values.openbao.addr)) }}
+{{- fail "secrets.provider=vault uses your own Vault: set openbao.addr, openbao.existingSecret and bundled.enabled=false" }}
+{{- end }}
+{{- if and (not $bao) (ne $provider "kubernetes") .Values.bundled.enabled }}
+{{- fail (printf "secrets.provider=%s: set bundled.enabled=false and run your own Postgres and S3" $provider) }}
+{{- end }}
+{{- if and (eq $provider "kubernetes") (not .Values.bundled.enabled) (not $sec.existingSecret) }}
+{{- fail "secrets.provider=kubernetes: set secrets.existingSecret, or bundled.enabled=true" }}
+{{- end }}
+{{- /* The Secret mounted as the settings folder, if any. */ -}}
+{{- $settings := "" -}}
+{{- if not $bao }}
+{{- $settings = $sec.existingSecret | default "" }}
+{{- if and (eq $provider "kubernetes") (not $settings) }}
+{{- $settings = printf "%s-settings" $full }}
+{{- end }}
 {{- end }}
 apiVersion: v1
 kind: ConfigMap
@@ -13,7 +33,43 @@ data:
   REQUARA_PUBLIC_URL: {{ .Values.url | quote }}
   REQUARA_ORG_NAME: {{ .Values.orgName | quote }}
   REQUARA_AUTH_PROVIDERS: {{ required "auth.providers is required" .Values.auth.providers | quote }}
+  {{- if $bao }}
+  {{- if eq $provider "vault" }}
+  REQUARA_SECRETS_PROVIDER: vault
+  {{- end }}
   BAO_ADDR: {{ .Values.openbao.addr | default (printf "http://%s-openbao:8200" $full) | quote }}
+  {{- else }}
+  REQUARA_SECRETS_PROVIDER: {{ $provider | quote }}
+  {{- if $settings }}
+  REQUARA_SECRETS_DIR: /run/secrets/requara-settings
+  {{- else }}
+  {{- with $sec.prefix }}
+  REQUARA_SECRETS_PREFIX: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if eq $provider "aws" }}
+  REQUARA_KMS_KEY: {{ required "secrets.aws.kmsKey is required" ($sec.aws).kmsKey | quote }}
+  {{- with ($sec.aws).region }}
+  AWS_REGION: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if eq $provider "azure" }}
+  REQUARA_AZURE_VAULT_URL: {{ required "secrets.azure.vaultUrl is required" ($sec.azure).vaultUrl | quote }}
+  REQUARA_AZURE_KEY: {{ required "secrets.azure.key is required" ($sec.azure).key | quote }}
+  {{- with ($sec.azure).clientId }}
+  AZURE_CLIENT_ID: {{ . | quote }}
+  {{- end }}
+  {{- with ($sec.azure).tenantId }}
+  AZURE_TENANT_ID: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- if eq $provider "google" }}
+  REQUARA_KMS_KEY: {{ required "secrets.google.kmsKey is required" ($sec.google).kmsKey | quote }}
+  {{- with ($sec.google).project }}
+  REQUARA_GCP_PROJECT: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
   REQUARA_ADMIN_EMAILS_FILE: /run/secrets/requara/admins
   REQUARA_BACKUP_METHOD: {{ .Values.backup.method | quote }}
   REQUARA_BACKUP_DIR: /var/lib/requara/backups
@@ -69,10 +125,19 @@ spec:
   template:
     metadata:
       labels: {{- include "requara.selector" . | nindent 8 }}
+        {{- range $k, $v := .Values.podLabels }}
+        {{ $k }}: {{ $v | quote }}
+        {{- end }}
       annotations:
         # Restart when the settings change.
         checksum/config: {{ printf "%v%v%v%v%v" .Values.auth .Values.extraEnv .Values.url .Values.admins .Values.backup | sha256sum }}
+        {{- if not $bao }}
+        checksum/secrets: {{ printf "%v%v" $sec .Values.smtp | sha256sum }}
+        {{- end }}
     spec:
+      {{- if or (.Values.serviceAccount).create (.Values.serviceAccount).name }}
+      serviceAccountName: {{ .Values.serviceAccount.name | default $full }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532   # the image's "nonroot" user; a name can't be checked
@@ -89,11 +154,16 @@ spec:
             {{- with .Values.auth.existingSecret }}
             - secretRef: { name: {{ . }} }
             {{- end }}
-            {{- with .Values.openbao.existingSecret }}
-            - secretRef: { name: {{ . }} }
+            {{- if and $bao .Values.openbao.existingSecret }}
+            - secretRef: { name: {{ .Values.openbao.existingSecret }} }
             {{- end }}
-          {{- if and .Values.bundled.enabled (not .Values.openbao.existingSecret) }}
+          {{- $migrate := and (eq ($sec.migrateFrom | default "") "openbao") .Values.bundled.enabled (not $bao) }}
+          {{- if or $migrate (and (eq $provider "openbao") .Values.bundled.enabled (not .Values.openbao.existingSecret)) }}
           env:
+            {{- if $migrate }}
+            - { name: REQUARA_SECRETS_FROM, value: openbao }
+            - { name: BAO_ADDR, value: "http://{{ $full }}-openbao:8200" }
+            {{- end }}
             - name: BAO_ROLE_ID
               valueFrom: { secretKeyRef: { name: {{ $full }}-generated, key: bao-role-id } }
             - name: BAO_SECRET_ID
@@ -101,6 +171,9 @@ spec:
           {{- end }}
           volumeMounts:
             - { name: admins, mountPath: /run/secrets/requara, readOnly: true }
+            {{- if $settings }}
+            - { name: settings, mountPath: /run/secrets/requara-settings, readOnly: true }
+            {{- end }}
             # The root filesystem is read-only; request scripts run in a
             # sandbox that needs a scratch folder.
             - { name: tmp, mountPath: /tmp }
@@ -130,6 +203,11 @@ spec:
           secret:
             secretName: {{ $full }}-admins
             items: [{ key: admins, path: admins }]
+        {{- if $settings }}
+        - name: settings
+          secret:
+            secretName: {{ $settings }}
+        {{- end }}
         - name: tmp
           emptyDir: { sizeLimit: 256Mi }
         {{- if eq .Values.backup.method "file" }}
@@ -146,6 +224,17 @@ spec:
       {{- with .Values.affinity }}
       affinity: {{- toYaml . | nindent 8 }}
       {{- end }}
+{{- if (.Values.serviceAccount).create }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Values.serviceAccount.name | default $full }}
+  labels: {{- include "requara.labels" . | nindent 4 }}
+  {{- with .Values.serviceAccount.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service

@@ -184,7 +184,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
                 <Input.Password
                   variant="borderless"
                   prefix={<LockOutlined style={{ color: token.colorTextTertiary }} />}
-                  placeholder={r.keep ? `•••••••••••• stored in ${personal ? "this browser" : "OpenBao"} · type to replace` : "Enter a secret value"}
+                  placeholder={r.keep ? `•••••••••••• stored in ${personal ? "this browser" : "the server"} · type to replace` : "Enter a secret value"}
                   aria-label={`Secret value of ${named}`}
                   value={r.newValue ?? ""}
                   disabled={!canEdit}
@@ -213,7 +213,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
           );
         })}
       </div>
-      <Alert type="warning" showIcon message={personal ? "Environments in My workspace are kept in this browser, secret values included." : "Secret values are encrypted with OpenBao Transit and never sent back to the browser, written to history, or included in shared links."} />
+      <Alert type="warning" showIcon message={personal ? "Environments in My workspace are kept in this browser, secret values included." : "Secret values are encrypted on the server and never sent back to the browser, written to history, or included in shared links."} />
     </Space>
   );
 }

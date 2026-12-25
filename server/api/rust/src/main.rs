@@ -9,6 +9,7 @@ use requara_server::{
     app, backup, config, db,
     jobs::{self, schedule},
     routes::sync_requests::SavedRequests,
+    secrets::{Provider, Store, transfer},
     seed,
 };
 use tokio::net::TcpListener;
@@ -24,9 +25,52 @@ async fn main() -> Result<()> {
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .init();
-    if let Err(e) = run().await {
+    let done = match std::env::args().nth(1).as_deref() {
+        None => run().await,
+        Some("migrate-secrets") => migrate_secrets().await,
+        Some(other) => Err(anyhow::anyhow!(
+            "unknown command {other:?}: run without one to serve, or migrate-secrets"
+        )),
+    };
+    if let Err(e) = done {
         tracing::error!(error = %format!("{e:#}"), "requara stopped");
         std::process::exit(1);
+    }
+    Ok(())
+}
+
+/// Moves what is saved from the provider REQUARA_SECRETS_FROM names to the configured one
+/// (secrets::transfer). The server may keep running.
+async fn migrate_secrets() -> Result<()> {
+    let from = std::env::var("REQUARA_SECRETS_FROM")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .context("set REQUARA_SECRETS_FROM to the provider the secrets were saved with")?;
+    let from = Provider::parse(&from)?;
+    let cfg = config::load().await?;
+    // The server's own start brings the database up to date.
+    let pool = db::start(&cfg.database_url, None).await?;
+    let to = Store::open(cfg.provider, pool.clone()).await?;
+    let from = transfer::source(from, pool.clone(), &|k| std::env::var(k).ok()).await?;
+    let paths: Vec<String> = requara_ask::provider::Kind::ALL
+        .iter()
+        .map(|k| format!("requara/{}/ask/{}", cfg.env, k.id()))
+        .collect();
+    let moved = transfer::run(&pool, &from, &to, &paths).await?;
+    println!(
+        "Moved {} environment secrets and {} Ask Requara keys from {} to {}; {} were already there.",
+        moved.secrets,
+        moved.keys,
+        from.name(),
+        to.name(),
+        moved.already
+    );
+    if !moved.unreadable.is_empty() {
+        anyhow::bail!(
+            "{} secrets can't be read by either provider and were left as they are: {}",
+            moved.unreadable.len(),
+            moved.unreadable.join(", ")
+        );
     }
     Ok(())
 }
@@ -68,7 +112,7 @@ struct Started {
 
 async fn start() -> Result<Started> {
     let cfg = config::load().await?;
-    tracing::info!(env = %cfg.env, "secrets loaded from OpenBao");
+    tracing::info!(env = %cfg.env, "secrets loaded from {}", cfg.provider.name());
     let backup = backup::new_with(
         &cfg.backup_method,
         &cfg.backup_dir,
@@ -87,10 +131,10 @@ async fn start() -> Result<Started> {
     tracing::info!(configured = state.admins.len(), changed, "instance admins");
     // The demo workspace is for development only: an install (REQUARA_ENV=prod, as the Helm
     // chart and the compose bundle set it) starts empty.
-    if let ("dev", Some(bao)) = (cfg.env.as_str(), &state.bao) {
+    if let ("dev", Some(store)) = (cfg.env.as_str(), &state.store) {
         seed::run(
             &pool,
-            bao.as_ref(),
+            store.as_ref(),
             &cfg.public_url,
             &state.admins,
             &SavedRequests,
