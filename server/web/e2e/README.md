@@ -30,7 +30,7 @@ Every test starts with an empty browser profile, so with the first-use data only
 | `params.spec.ts` | Query parameters in the URL and in Params are sent together, once (#57) |
 | `snippet.spec.ts` | The code snippet in each language |
 | `environments.spec.ts` | Environments: `{{variables}}` in the URL and a header; switching |
-| `import.spec.ts` | Importing a Postman collection and a cURL command (`fixtures/`) |
+| `import.spec.ts` | Importing Postman, Bruno and Insomnia collections and a cURL command (`fixtures/`) |
 | `design.spec.ts` | Design: editing an endpoint, checks, publishing, discarding, a changed path, narrow windows (#1126) |
 | `docs.spec.ts` | An imported API's reference page: moving between endpoints, samples, the OpenAPI download, narrow windows (#1126) |
 | `theme.spec.ts` | Light and dark, kept across a reload |

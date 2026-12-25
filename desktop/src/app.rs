@@ -9777,7 +9777,7 @@ mod tests {
             assert_eq!(c.requests[0].url, "https://a.test/users");
             let toast = app.extras.toast.clone().unwrap();
             assert!(
-                toast.starts_with("Imported Users API with 1 requests."),
+                toast.starts_with("Imported Users API with 1 request."),
                 "{toast}"
             );
             assert!(toast.contains("scripts were left out"), "{toast}");

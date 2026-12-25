@@ -1369,7 +1369,7 @@ impl Client {
         self.get("/api/collections")
     }
 
-    /// Imports a Postman collection, a Requara files zip or a cURL command,
+    /// Imports a Postman, Bruno or Insomnia collection, a Requara files zip or a cURL command,
     /// the same call the web's Import dialog makes.
     pub fn import_collection(&self, body: Value) -> Result<Imported> {
         self.post("/api/collections/import", body)

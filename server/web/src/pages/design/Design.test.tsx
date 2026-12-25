@@ -193,7 +193,7 @@ describe("checks and changes", () => {
     expect(screen.getByText("Describe it").compareDocumentPosition(screen.getByText("Add a contact"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     expect(screen.getByText("Changes since v1.0.0")).toBeTruthy();
     expect(screen.getByText("Added tier")).toBeTruthy();
-    expect(screen.getByText("Non-breaking. Safe to ship as a minor version.")).toBeTruthy();
+    expect(screen.getByText("Non-breaking. Safe to ship as v1.1.0.")).toBeTruthy();
     expect(screen.getByText("Unpublished changes")).toBeTruthy();
   });
 

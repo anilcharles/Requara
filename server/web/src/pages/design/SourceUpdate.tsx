@@ -59,7 +59,7 @@ export function SourceUpdate({ id, saved, before, onClose, onApplied }: { id: st
             />
             <Button loading={check.isPending} disabled={!url.trim()} onClick={run}>Check for updates</Button>
           </div>
-          <div style={{ marginTop: 6, fontSize: 13, color: "var(--rq-text-muted)" }}>A public address, such as a raw file URL from your Git host.</div>
+          <div style={{ marginTop: 6, fontSize: 13, color: "var(--rq-text-muted)" }}>An address the server can reach, such as a raw file URL from your Git host.</div>
         </div>
         {check.isError && <Alert type="error" message={check.error.message} />}
         {apply.isError && <Alert type="error" message={apply.error.message} />}

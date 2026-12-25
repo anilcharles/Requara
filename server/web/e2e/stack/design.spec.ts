@@ -25,7 +25,7 @@ test("an API is edited and published, a viewer only reads it, and an editor can'
   await page.getByRole("button", { name: "+ Add field" }).click();
   await page.keyboard.type("coupon");
   await expect(page.getByText(/coupon/).first()).toBeVisible();
-  await expect(page.getByText("Non-breaking. Safe to ship as a minor version.")).toBeVisible();
+  await expect(page.getByText("Non-breaking. Safe to ship as v1.1.0.")).toBeVisible();
   await publish("v1.1.0");
   await page.getByRole("textbox", { name: "Summary" }).fill("Place an order");
   await expect(page.getByText("Draft saved")).toBeVisible();

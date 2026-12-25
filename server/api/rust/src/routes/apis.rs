@@ -21,7 +21,7 @@ use super::{
     call::{Call, entry, no_content, only},
     go_time,
     import_file::{MAX_IMPORT_FILE, UploadError, read_upload},
-    slug,
+    slug, spec_merge,
     sync_requests::{follow_names, sync_requests},
 };
 use crate::{
@@ -710,6 +710,9 @@ async fn changes_for(pool: &PgPool, a: &ApiRow, draft: &Spec) -> anyhow::Result<
     let list = sidecar::diff(Some(live.root()), draft.root())
         .await
         .map_err(anyhow::Error::msg)?;
+    // What the comparison passes over, such as a summary, is published too. It is listed, and
+    // leaves the suggested version a patch.
+    let places = spec_merge::unpublished(live.root(), draft.root());
     let flags: Vec<ChangeFlag> = list
         .iter()
         .map(|c| ChangeFlag {
@@ -718,7 +721,11 @@ async fn changes_for(pool: &PgPool, a: &ApiRow, draft: &Spec) -> anyhow::Result<
         })
         .collect();
     let next = core::bump(&from, &flags);
-    Ok(Changes { list, from, next })
+    Ok(Changes {
+        list: spec_merge::listed(list, places),
+        from,
+        next,
+    })
 }
 
 async fn api_changes(c: Call) -> Response {

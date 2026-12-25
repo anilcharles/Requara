@@ -90,7 +90,7 @@
 <section class="band"><div class="w sec-h">
  <div><h2>Run the same tests in CI</h2><p class="lead">Run a collection in the app's Runner with a data file, or from a terminal with <code>requara-cli</code>. It runs on your server, prints each request and test, writes JUnit for your CI, and sets the exit code.</p>
  <div class="ex"><div><b>0</b>every test passed</div><div><b class="e">1</b>a test failed or a request errored</div><div><b>2</b>wrong flags or can't reach the server</div></div>
- <p class="cap">On GitHub, the <a href="%BASE%docs/cli/#github-actions">Requara action</a> runs a collection in one step. <a href="%BASE%docs/cli/">Command line docs</a></p></div>
+ <p class="cap">On GitHub, the <a href="%BASE%docs/cli/#github-actions">Requara action</a> runs a collection in one step. Any other CI runs <code>requara-cli</code>. <a href="%BASE%docs/cli/">Command line docs</a></p></div>
  <div class="stack">
  <div class="term" role="img" aria-label="Terminal running requara-cli on the Shipments API: one test fails, exit code 1"><div class="bar"><span>terminal</span></div><pre><span class="c">$</span> requara-cli run <span class="s">"Shipments API"</span> --env Staging \
     --reporter junit --out results.xml
@@ -105,14 +105,13 @@
 <span class="k">3 passed, 1 failed, 0 errors in 0.4s</span>
 <span class="c">$</span> echo $?
 1</pre></div>
- <div class="code"><div class="bar">.github/workflows/api-tests.yml<button class="copy" type="button">Copy</button></div><pre><span class="k">- run: |</span>
-    dl=$REQUARA_URL/api/downloads
-    curl -fL $dl/requara-cli-linux-amd64.tar.gz | tar xz
-    ./requara-cli run "Shipments API" --env Staging \
-      --reporter junit --out results.xml
-  <span class="k">env:</span>
-    REQUARA_URL: https://requara.example.com
-    REQUARA_API_KEY: ${{ secrets.REQUARA_API_KEY }}</pre></div>
+ <div class="code"><div class="bar">.github/workflows/api-tests.yml<button class="copy" type="button">Copy</button></div><pre><span class="k">- uses:</span> anilcharles/Requara@main
+  <span class="k">with:</span>
+    server-url: https://requara.example.com
+    api-key: ${{ secrets.REQUARA_API_KEY }}
+    collection: Shipments API
+    environment: Staging
+    reporter: junit</pre></div>
  </div>
 </div></section>
 

@@ -52,6 +52,10 @@ pub trait Workspace: Send + Sync {
     ) -> BoxFuture<'a, Result<Value, Refused>>;
     /// Every secret value the workspace stores.
     fn secrets<'a>(&'a self) -> BoxFuture<'a, Result<Vec<String>, Refused>>;
+    /// Whether deleted requests and collections can be brought back from Recently deleted.
+    fn keeps_deleted(&self) -> bool {
+        false
+    }
     /// Where a request goes that names no collection.
     fn home(&self) -> String {
         "Scratch".into()

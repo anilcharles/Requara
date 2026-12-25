@@ -18,8 +18,14 @@ Signing in to a team's Requara server is optional and adds the shared workspace.
   company SSO, …), and opens the chosen one in the browser. The app never sees a password
   (RFC 8252 loopback + PKCE, see `src/auth.rs`). The session token is kept in the OS keychain
   and lasts 30 days. Local requests keep working signed in or out.
-- **APIs:** the workspace's APIs and their endpoints.
+- **APIs:** the workspace's APIs and their endpoints. Signed in, create one or import an OpenAPI
+  file, edit it in Design, update it from its file, publish it and read its docs
+  (`src/app/design.rs`).
 - **Requests:** saved requests by collection; send one and see the response.
+- **Version history:** in a team's workspace, see and restore the earlier versions of a request, and
+  bring back requests and collections from Recently deleted (`src/app/versions.rs`).
+- **Import:** Postman, Bruno and Insomnia collections, Requara files (.zip) and cURL commands, signed
+  in or not (`src/imports.rs`, `src/app/transfer.rs`).
 - **WebSocket requests:** connect from this computer to a `ws://` or `wss://` address, send and
   receive messages, and keep the ones you send often with the request (`src/socket.rs`,
   `src/app/websocket.rs`). In a team's workspace too, where the request is shared with the web app.
@@ -37,7 +43,8 @@ Signing in to a team's Requara server is optional and adds the shared workspace.
   installs the update (macOS `.dmg`, Windows installer, Linux AppImage). Installs from a system
   package (`.deb`, pacman) are sent to the release page instead (`src/update.rs`).
 
-Creating APIs, HTTP requests and environments in a team's workspace stays in the web app for now.
+Creating a new HTTP request in a team's workspace, and renaming or deleting a team's collection, stay
+in the web app for now.
 
 ## Look and zoom
 

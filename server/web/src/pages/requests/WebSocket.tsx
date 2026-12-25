@@ -8,6 +8,7 @@ import { mono } from "../../components/bits";
 import CodeEditor from "../../components/CodeEditor";
 import { newId } from "../../personal/db";
 import { useEnvironments } from "../../shell/session";
+import { PHONE, useMedia } from "../../ui/useMedia";
 
 type LogLine = { dir: "out" | "in" | "info" | "error"; data: string; at: number };
 
@@ -16,10 +17,11 @@ export default function WebSocketPanel({ draft, set, readOnly, onSave }: { draft
   const { token } = theme.useToken();
   const { message } = App.useApp();
   const envs = useEnvironments();
+  const phone = useMedia(PHONE);
   const activeId = envs.data?.activeId;
-  // Non-secret variables of the active environment fill in {{name}}.
+  // The active environment's variables fill in {{name}}: not the secret ones, nor those switched off.
   const vars = useQuery({ queryKey: ["variables", activeId], queryFn: () => get<Variable[]>(`/api/environments/${activeId}/variables`), enabled: !!activeId });
-  const sub = (s: string) => s.replace(/\{\{\s*([^}\s]+)\s*\}\}/g, (m, k) => vars.data?.find((v) => v.key === k && v.kind !== "secret")?.value ?? m);
+  const sub = (s: string) => s.replace(/\{\{\s*([^}\s]+)\s*\}\}/g, (m, k) => vars.data?.find((v) => v.key === k && v.enabled && v.kind !== "secret")?.value ?? m);
   const [ws, setWs] = useState<WebSocket | null>(null);
   const [state, setState] = useState<"closed" | "connecting" | "open">("closed");
   const [log, setLog] = useState<LogLine[]>([]);
@@ -65,9 +67,9 @@ export default function WebSocketPanel({ draft, set, readOnly, onSave }: { draft
   const shown = filter ? log.filter((l) => l.data.toLowerCase().includes(filter.toLowerCase())) : log;
 
   return (
-    <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, padding: "16px 24px", gap: 12 }}>
-      <div style={{ display: "flex", gap: 8 }}>
-        <Input size="large" value={draft.url} disabled={readOnly || state !== "closed"} onChange={(e) => set({ url: e.target.value })} onPressEnter={connect} placeholder="wss://echo.websocket.org" aria-label="WebSocket URL" style={{ ...mono, flex: 1 }} prefix={<Tag color="purple">WS</Tag>} />
+    <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, padding: phone ? "12px 16px" : "16px 24px", gap: 12, overflowY: phone ? "auto" : undefined }}>
+      <div style={{ display: "flex", flexWrap: phone ? "wrap" : undefined, gap: 8 }}>
+        <Input size="large" value={draft.url} disabled={readOnly || state !== "closed"} onChange={(e) => set({ url: e.target.value })} onPressEnter={connect} placeholder="wss://echo.websocket.org" aria-label="WebSocket URL" style={{ ...mono, flex: phone ? "1 1 100%" : 1 }} prefix={<Tag color="purple">WS</Tag>} />
         {state === "closed" ? (
           <Button size="large" type="primary" onClick={connect} style={{ width: 120 }}>
             Connect
@@ -91,9 +93,9 @@ export default function WebSocketPanel({ draft, set, readOnly, onSave }: { draft
           })
         }
       />
-      <div style={{ display: "flex", gap: 12, minHeight: 180 }}>
-        <div style={{ flex: 1, display: "flex", flexDirection: "column", gap: 8 }}>
-          <div style={{ flex: 1, minHeight: 120, border: `1px solid ${token.colorBorder}`, borderRadius: 8, overflow: "hidden" }}>
+      <div style={{ display: "flex", flexDirection: phone ? "column" : "row", gap: 12, minHeight: 180, flex: phone ? "none" : undefined }}>
+        <div style={{ flex: phone ? "none" : 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+          <div style={{ flex: phone ? "none" : 1, height: phone ? 140 : undefined, minHeight: 120, border: `1px solid ${token.colorBorder}`, borderRadius: 8, overflow: "hidden" }}>
             <CodeEditor path={`requara://ws/${draft.id}.json`} language={compose.trim().startsWith("{") ? "json" : "plaintext"} value={compose} onChange={setCompose} onSubmit={send} onSave={onSave} />
           </div>
           <Space>
@@ -105,7 +107,7 @@ export default function WebSocketPanel({ draft, set, readOnly, onSave }: { draft
             </Button>
           </Space>
         </div>
-        <div style={{ width: 240, border: `1px solid ${token.colorSplit}`, borderRadius: 8, padding: 8, overflow: "auto" }}>
+        <div style={{ width: phone ? "auto" : 240, boxSizing: "border-box", border: `1px solid ${token.colorSplit}`, borderRadius: 8, padding: 8, overflow: "auto" }}>
           <Typography.Text type="secondary" style={{ fontSize: 12 }}>
             Saved messages
           </Typography.Text>
@@ -131,11 +133,11 @@ export default function WebSocketPanel({ draft, set, readOnly, onSave }: { draft
           ))}
         </div>
       </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <div style={{ display: "flex", flexWrap: phone ? "wrap" : undefined, alignItems: "center", gap: 8 }}>
         <Typography.Text strong>Messages</Typography.Text>
         <Tag color={state === "open" ? "success" : state === "connecting" ? "processing" : "default"}>{state === "open" ? "Connected" : state === "connecting" ? "Connecting" : "Not connected"}</Tag>
         <div style={{ flex: 1 }} />
-        <Input size="small" allowClear placeholder="Search messages" aria-label="Search messages" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 200 }} />
+        <Input size="small" allowClear placeholder="Search messages" aria-label="Search messages" value={filter} onChange={(e) => setFilter(e.target.value)} style={phone ? { flex: "1 1 160px", width: "auto" } : { width: 200 }} />
         <Button size="small" onClick={() => setLog([])}>
           Clear
         </Button>

@@ -215,7 +215,8 @@ jobs:
   # Don't link them via releases/latest/download: "latest" is often a desktop release,
   # which has none. The server redirects /api/downloads/<file> to
   # releases/download/server-v<its version>/<file> (server/api/rust/src/routes/downloads.rs);
-  # keep the file names in step with it. A dry run builds them and attaches nothing.
+  # packaging/action/run.sh (the GitHub Action) asks for the same names. Keep the file names in
+  # step with both. A dry run builds them and attaches nothing.
   server-cli:
     needs: release-please
     if: >-

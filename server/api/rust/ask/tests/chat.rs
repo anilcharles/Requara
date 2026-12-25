@@ -26,6 +26,8 @@ struct Fake {
     /// More collections, as a large workspace has them.
     more: Vec<Value>,
     secrets_work: bool,
+    /// A team workspace has Recently deleted.
+    keeps_deleted: bool,
 }
 
 impl Default for Fake {
@@ -43,6 +45,7 @@ impl Default for Fake {
             writes: Mutex::default(),
             more: vec![],
             secrets_work: true,
+            keeps_deleted: false,
         }
     }
 }
@@ -55,6 +58,10 @@ fn missing() -> Refused {
 }
 
 impl Workspace for Fake {
+    fn keeps_deleted(&self) -> bool {
+        self.keeps_deleted
+    }
+
     fn read<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<Value, Refused>> {
         Box::pin(async move {
             let r = self.request.lock().unwrap().clone();
@@ -489,6 +496,32 @@ async fn sends_and_deletes_say_what_they_do() {
         (gone.rows[0].method.as_str(), gone.rows[0].new.as_str()),
         ("GET", "List users")
     );
+}
+
+#[tokio::test]
+async fn a_delete_says_when_it_can_be_brought_back() {
+    let team = Fake {
+        keeps_deleted: true,
+        ..Fake::default()
+    };
+    for (tool, a) in [
+        ("delete_request", json!({"id": "r1"})),
+        ("delete_collection", json!({"id": "c1"})),
+        (
+            "delete_folder",
+            json!({"collection": "Users API", "folder": "Users"}),
+        ),
+    ] {
+        let change = tools::plan(&team, tool, &args(a), &mask())
+            .await
+            .unwrap()
+            .change;
+        assert!(change.danger, "{tool}");
+        assert_eq!(
+            change.note, "Can be restored from Recently deleted.",
+            "{tool}"
+        );
+    }
 }
 
 #[tokio::test]

@@ -656,6 +656,10 @@ struct Open {
 }
 
 impl Workspace for Open {
+    fn keeps_deleted(&self) -> bool {
+        true
+    }
+
     fn read<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Result<Value, Refused>> {
         Box::pin(self.caller.call("GET", path, None))
     }

@@ -112,6 +112,11 @@ fn saved_text(name: &str, left_out: &str) -> String {
     }
 }
 
+/// "1 request", "2 requests"
+fn requests_text(n: i64) -> String {
+    format!("{n} request{}", if n == 1 { "" } else { "s" })
+}
+
 /// "Imported Shop with 2 requests", with the environments that came too.
 fn imported_text(name: &str, requests: i64, environments: i64) -> String {
     let envs = match environments {
@@ -119,7 +124,7 @@ fn imported_text(name: &str, requests: i64, environments: i64) -> String {
         1 => " and 1 environment".into(),
         n => format!(" and {n} environments"),
     };
-    format!("Imported {name} with {requests} requests{envs}")
+    format!("Imported {name} with {}{envs}", requests_text(requests))
 }
 
 /// The body of `POST /api/collections/import`, as the web sends it; `None`
@@ -398,11 +403,13 @@ impl RequaraApp {
                 let flattened = match (c.flattened.len(), c.flattened_requests) {
                     (0, _) => String::new(),
                     (1, n) => format!(
-                        " The folder \"{}\" was nested deeper than one level and was flattened into one level ({n} requests).",
-                        c.flattened[0]
+                        " The folder \"{}\" was nested deeper than one level and was flattened into one level ({}).",
+                        c.flattened[0],
+                        requests_text(n as i64)
                     ),
                     (f, n) => format!(
-                        " {f} folders nested deeper than one level were flattened into one level ({n} requests)."
+                        " {f} folders nested deeper than one level were flattened into one level ({}).",
+                        requests_text(n as i64)
                     ),
                 };
                 let left_out = if c.left_out {
@@ -440,6 +447,18 @@ impl RequaraApp {
         }
         if std::mem::take(&mut self.transfer.reload) {
             self.reload_collections(cx);
+            // The header's picker offers the environments that came with the collection.
+            if self.client.is_some() {
+                self.fetch(
+                    cx,
+                    |c| c.environments(),
+                    |this, r| {
+                        if let Ok(e) = r {
+                            this.envs = Load::Ready(e);
+                        }
+                    },
+                );
+            }
         }
         if let Some((id, col)) = self.transfer.open_request.take() {
             self.open_team(id, col, String::new(), cx);

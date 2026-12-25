@@ -221,15 +221,20 @@ export function CollectionsSider({ onPick, isSelected, openCollection }: SiderPr
   const [renaming, setRenaming] = useState<Collection | null>(null);
   const collectionItems = (c: Collection): MenuItem[] => [
     ...(c.kind === "api" ? ([{ key: "design", label: "Open in Design" }, { key: "docs", label: "Open docs" }, { type: "separator", key: "s0" }] as MenuItem[]) : []),
-    { key: "add", label: "Add request" },
-    { key: "ws", label: "Add WebSocket request" },
-    ...(c.kind === "collection" ? [{ key: "curl", label: "Import cURL here" }] : []),
-    { type: "separator", key: "s1" },
+    // A viewer can't change what is here, so they don't get the actions that do.
+    ...(canEdit
+      ? ([
+          { key: "add", label: "Add request" },
+          { key: "ws", label: "Add WebSocket request" },
+          ...(c.kind === "collection" ? [{ key: "curl", label: "Import cURL here" }] : []),
+          { type: "separator", key: "s1" },
+        ] as MenuItem[])
+      : []),
     { key: "run", label: "Run collection" },
     ...(c.kind !== "scratch" ? [{ key: "settings", label: "Variables, auth and scripts" }] : []),
     { key: "export", label: "Export (Postman v2.1)" },
     { key: "export-files", label: "Export as files (YAML, for Git)" },
-    ...(c.kind === "collection" ? ([{ type: "separator", key: "s2" }, { key: "rename", label: "Rename" }, { key: "delete", label: "Delete", danger: true }] as MenuItem[]) : []),
+    ...(canEdit && c.kind === "collection" ? ([{ type: "separator", key: "s2" }, { key: "rename", label: "Rename" }, { key: "delete", label: "Delete", danger: true }] as MenuItem[]) : []),
   ];
   const onCollection = (c: Collection, key: string) => {
     const target = c.kind === "collection" ? { collectionId: c.id } : c.kind === "api" ? { apiId: c.id } : {};

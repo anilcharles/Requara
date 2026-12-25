@@ -49,7 +49,7 @@ pub fn source_url(raw: &str) -> Option<&str> {
     (web && !host.is_empty() && !host.contains('@')).then_some(url)
 }
 
-const BAD_URL: &str = "Enter the public http or https address of the file, without a password";
+const BAD_URL: &str = "Enter the http or https address of the file, without a password";
 
 /// The file as it is now, compared with the draft.
 struct Update {
