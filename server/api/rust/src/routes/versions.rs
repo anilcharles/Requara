@@ -288,13 +288,13 @@ async fn locked_request(
     row.as_ref().map(scan_request).transpose()
 }
 
-/// Deletes a request, keeping what brings it back. False when there is none.
-pub(super) async fn delete_request(c: &Call, id: &str) -> anyhow::Result<bool> {
+/// Deletes a request, keeping what brings it back. Its name; None when there is none.
+pub(super) async fn delete_request(c: &Call, id: &str) -> anyhow::Result<Option<String>> {
     let masker = masker(&c.s, c.ws()).await?;
     let mut tx = c.s.pool.begin().await?;
     writing(&mut tx).await?;
     let Some(d) = locked_request(&mut tx, c.ws(), id).await? else {
-        return Ok(false);
+        return Ok(None);
     };
     let mut files = BTreeMap::new();
     let doc = kept_request(&mut tx, &masker, &d, &mut files).await?;
@@ -325,11 +325,11 @@ pub(super) async fn delete_request(c: &Call, id: &str) -> anyhow::Result<bool> {
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(true)
+    Ok(Some(d.name))
 }
 
-/// Deletes a collection, keeping it and its requests. False when there is none.
-pub(super) async fn delete_collection(c: &Call, id: &str) -> anyhow::Result<bool> {
+/// Deletes a collection, keeping it and its requests. Its name; None when there is none.
+pub(super) async fn delete_collection(c: &Call, id: &str) -> anyhow::Result<Option<String>> {
     let masker = masker(&c.s, c.ws()).await?;
     let mut tx = c.s.pool.begin().await?;
     writing(&mut tx).await?;
@@ -342,7 +342,7 @@ pub(super) async fn delete_collection(c: &Call, id: &str) -> anyhow::Result<bool
     .fetch_optional(&mut *tx)
     .await?
     else {
-        return Ok(false);
+        return Ok(None);
     };
     let id: String = row.try_get("id")?;
     let name: String = row.try_get("name")?;
@@ -394,7 +394,7 @@ pub(super) async fn delete_collection(c: &Call, id: &str) -> anyhow::Result<bool
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(true)
+    Ok(Some(name))
 }
 
 #[derive(Serialize)]

@@ -1004,26 +1004,24 @@ async fn delete_environment(
         Ok(p) => p,
         Err(r) => return r,
     };
-    let res = sqlx::query(
-        "DELETE FROM environments WHERE workspace_id=$1::uuid AND id::text=$2 AND NOT is_global",
+    let res: Result<Option<String>, _> = sqlx::query_scalar(
+        "DELETE FROM environments WHERE workspace_id=$1::uuid AND id::text=$2 AND NOT is_global RETURNING name",
     )
     .bind(&p.workspace_id)
     .bind(&id)
-    .execute(&s.pool)
+    .fetch_optional(&s.pool)
     .await;
-    match res {
+    let name = match res {
         Err(e) => return server_error(&e),
-        Ok(r) if r.rows_affected() == 0 => {
-            return http_error(StatusCode::NOT_FOUND, "Environment not found");
-        }
-        Ok(_) => {}
-    }
+        Ok(None) => return http_error(StatusCode::NOT_FOUND, "Environment not found"),
+        Ok(Some(name)) => name,
+    };
     write_audit(
         &s,
         &p,
         &headers,
         peer,
-        env_entry(&p, "environment.deleted", &id, ""),
+        env_entry(&p, "environment.deleted", &id, &name),
     )
     .await;
     // Forget preferences that point at the deleted environment.

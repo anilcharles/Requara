@@ -317,8 +317,8 @@ pub(super) async fn delete_collection(c: Call) -> Response {
     let id = c.param("id");
     match versions::delete_collection(&c, &id).await {
         Ok(deleted) => {
-            if deleted {
-                c.audit_write("collection.deleted", "collection", &id, "")
+            if let Some(name) = deleted {
+                c.audit_write("collection.deleted", "collection", &id, &name)
                     .await;
             }
             no_content()
@@ -415,18 +415,19 @@ async fn delete_example(c: Call) -> Response {
         return r;
     }
     let id = c.param("id");
-    match sqlx::query(
-        "DELETE FROM request_examples e USING requests q WHERE q.id = e.request_id AND q.workspace_id=$1::uuid AND e.id::text=$2",
+    match sqlx::query_scalar::<_, String>(
+        "DELETE FROM request_examples e USING requests q WHERE q.id = e.request_id AND q.workspace_id=$1::uuid AND e.id::text=$2 RETURNING e.name",
     )
     .bind(c.ws())
     .bind(&id)
-    .execute(&c.s.pool)
+    .fetch_optional(&c.s.pool)
     .await
     {
         Err(e) => server_error(&e),
-        Ok(r) => {
-            if r.rows_affected() > 0 {
-                c.audit_write("example.deleted", "example", &id, "").await;
+        Ok(deleted) => {
+            if let Some(name) = deleted {
+                c.audit_write("example.deleted", "example", &id, &name)
+                    .await;
             }
             no_content()
         }
