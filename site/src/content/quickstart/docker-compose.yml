@@ -1,8 +1,8 @@
 # Requara on one machine, in one file. Needs Docker Compose 2.23.1 or newer.
 #   1. Save this as docker-compose.yml.
-#   2. Change every "change-me" and the settings under "Your settings".
+#   2. Change every "change-me" you use, and the settings under "Your settings".
 #   3. docker compose up -d     then open http://localhost:8080
-# Sign-in here is GitHub. Register an OAuth App (GitHub > Settings > Developer
+# Sign-in is GitHub unless you choose another below. Register an OAuth App (GitHub > Settings > Developer
 # settings) with the callback URL http://localhost:8080/auth/callback
 name: requara-selfhost
 
@@ -21,14 +21,87 @@ services:
       REQUARA_FRONTEND_URL: &url http://localhost:8080
       REQUARA_PUBLIC_URL: *url
       REQUARA_ORG_NAME: Your Company
-      # google, microsoft, github, gitlab, email, or your own OIDC/SAML ids.
-      # email also needs SMTP_ADDR, under openbao below.
+      # Sign-in. GitHub is switched on. To use other providers, list them in
+      # REQUARA_AUTH_PROVIDERS (e.g. github,google) and uncomment their lines.
       REQUARA_AUTH_PROVIDERS: github
       REQUARA_AUTH_GITHUB_CLIENT_ID: change-me
       REQUARA_AUTH_GITHUB_CLIENT_SECRET: change-me
+      # REQUARA_AUTH_GITHUB_ALLOWED_ORGS: your-org
+      # REQUARA_AUTH_GITHUB_URL: https://github.your-company.com   # GitHub Enterprise Server
+      # Google (google):
+      # REQUARA_AUTH_GOOGLE_CLIENT_ID: change-me
+      # REQUARA_AUTH_GOOGLE_CLIENT_SECRET: change-me
+      # Microsoft Entra ID (microsoft):
+      # REQUARA_AUTH_MICROSOFT_CLIENT_ID: change-me
+      # REQUARA_AUTH_MICROSOFT_CLIENT_SECRET: change-me
+      # REQUARA_AUTH_MICROSOFT_TENANT: your-tenant-id
+      # GitLab (gitlab):
+      # REQUARA_AUTH_GITLAB_CLIENT_ID: change-me
+      # REQUARA_AUTH_GITLAB_CLIENT_SECRET: change-me
+      # REQUARA_AUTH_GITLAB_URL: https://gitlab.your-company.com
+      # Okta, Auth0, Keycloak or any OpenID Connect provider (okta, or your own id):
+      # REQUARA_AUTH_OKTA_NAME: Your SSO
+      # REQUARA_AUTH_OKTA_ISSUER: https://your-company.okta.com/oauth2/default
+      # REQUARA_AUTH_OKTA_CLIENT_ID: change-me
+      # REQUARA_AUTH_OKTA_CLIENT_SECRET: change-me
+      # SAML 2.0 (corp, or your own id). ACS URL: <your address>/auth/saml/corp/acs
+      # REQUARA_AUTH_CORP_TYPE: saml
+      # REQUARA_AUTH_CORP_NAME: Your SSO
+      # REQUARA_AUTH_CORP_METADATA_URL: https://your-idp.example.com/metadata
+      # Email links (email): needs SMTP_ADDR, under openbao below.
       # Who manages the server (comma-separated), and who may join.
       REQUARA_ADMIN_EMAILS: you@your-company.com
       REQUARA_ALLOWED_DOMAINS: your-company.com
+      # ---- Other choices: the default is on; uncomment a block to change it ----
+      # Backup before an upgrade changes the database. Default: a file in the
+      # backups volume.
+      # REQUARA_BACKUP_METHOD: database      # a copy on the same Postgres server
+      # REQUARA_BACKUP_METHOD: "off"         # no backup
+      # S3-compatible storage. Start once as it is, then store access_key and
+      # secret_key as the "backup" secret before you switch. The command:
+      # https://anilcharles.github.io/Requara/docs/production/
+      # REQUARA_BACKUP_METHOD: s3
+      # REQUARA_BACKUP_S3_ENDPOINT: https://s3.eu-west-1.amazonaws.com
+      # REQUARA_BACKUP_S3_REGION: eu-west-1
+      # REQUARA_BACKUP_S3_BUCKET: requara-backups
+      # A remote host over SFTP. Store private_key and known_hosts as the
+      # "backup" secret first, the same way:
+      # REQUARA_BACKUP_METHOD: sftp
+      # REQUARA_BACKUP_SFTP_HOST: backup.your-company.com
+      # REQUARA_BACKUP_SFTP_USER: requara
+      # REQUARA_BACKUP_SFTP_DIR: /srv/backups/requara
+
+      # Large response bodies. Default: the SeaweedFS below. For Azure Blob
+      # Storage, also fill the REQUARA_AZURE_BLOB_ lines under openbao.
+      # REQUARA_STORAGE_PROVIDER: azure
+
+      # Secret store. Default: the OpenBao below. Choose at install: secrets
+      # saved with one can't be read with another. With any other store, you create
+      # its postgres, s3, smtp and session secrets yourself. What each must hold:
+      # https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#choosing-where-secrets-are-kept
+      # Your own OpenBao or HashiCorp Vault (also change BAO_ADDR below):
+      # REQUARA_SECRETS_PROVIDER: vault      # or openbao
+      # BAO_ROLE_ID: change-me
+      # BAO_SECRET_ID: change-me
+      # AWS (on EC2 or ECS the machine's role is used; elsewhere add AWS_ACCESS_KEY_ID
+      # and AWS_SECRET_ACCESS_KEY):
+      # REQUARA_SECRETS_PROVIDER: aws
+      # REQUARA_KMS_KEY: alias/requara
+      # AWS_REGION: eu-west-1
+      # Azure:
+      # REQUARA_SECRETS_PROVIDER: azure
+      # REQUARA_AZURE_VAULT_URL: https://your-vault.vault.azure.net
+      # REQUARA_AZURE_KEY: requara
+      # AZURE_TENANT_ID: change-me           # with AZURE_CLIENT_ID and AZURE_CLIENT_SECRET,
+      # AZURE_CLIENT_ID: change-me           # or leave all three out to use the
+      # AZURE_CLIENT_SECRET: change-me       # machine's managed identity
+      # Google Cloud (on Google Cloud the machine's service account is used; elsewhere
+      # mount a key file and set GOOGLE_APPLICATION_CREDENTIALS to its path):
+      # REQUARA_SECRETS_PROVIDER: google
+      # REQUARA_KMS_KEY: projects/p/locations/europe-west1/keyRings/r/cryptoKeys/requara
+      # REQUARA_GCP_PROJECT: p
+      # (Kubernetes Secrets is for the Helm chart.)
+
       # ---- Leave these as they are ----
       REQUARA_ENV: prod
       BAO_ADDR: http://openbao:8200
