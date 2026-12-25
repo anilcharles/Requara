@@ -7174,13 +7174,15 @@ impl Render for RequaraApp {
                                         .pt(px(1.))
                                         .bg(p.canvas)
                                         .overflow_hidden()
-                                        .child(page),
+                                        .flex()
+                                        .flex_col()
+                                        .child(div().flex_1().min_h_0().child(page))
+                                        // The console docks at the foot of the card. Its bottom
+                                        // bar stays when the console is closed (#771, as the web #767).
+                                        .child(console),
                                 )
                                 .children(ask_docked),
-                        )
-                        // The console docks in the main column, under the card. Its bottom
-                        // bar stays when the console is closed (#771, as the web #767).
-                        .child(console),
+                        ),
                 ),
             )
             .children(ask_drawer)
