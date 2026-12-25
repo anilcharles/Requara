@@ -9280,11 +9280,19 @@ mod tests {
         let last = cx.debug_bounds("cm-delete-c1").expect("the last row");
         let button = cx.debug_bounds("cm-button-c1").expect("its button");
         assert!(last.bottom() <= button.top(), "{last:?} {button:?}");
+        assert!(last.left() >= button.right(), "{last:?} {button:?}");
         click_on("cm-button-c1", &mut cx);
         app.update(&mut cx, |app, _| {
             assert!(app.transfer.menu.is_none(), "closes");
             assert!(app.dialog.is_none(), "and runs nothing");
         });
+        cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(280.)));
+        menu("c1", true, &mut cx);
+        frame(&mut cx);
+        let button = cx.debug_bounds("cm-button-c1").expect("its button");
+        let row = cx.debug_bounds("cm-delete-c1").expect("the last row");
+        assert!(row.left() >= button.right(), "{row:?} {button:?}");
+        click_on("cm-button-c1", &mut cx);
         cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
 
         menu("c1", true, &mut cx);
