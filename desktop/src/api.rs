@@ -1375,6 +1375,16 @@ impl Client {
         self.post("/api/collections/import", body)
     }
 
+    /// Deletes a saved request. Recently deleted keeps it for a while.
+    pub fn delete_request(&self, id: &str) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::DELETE,
+            &format!("/api/requests/{}", encode(id)),
+            json!({}),
+        )?;
+        Ok(())
+    }
+
     /// Deletes a collection on the server (the rollback of a move, #541).
     pub fn delete_collection(&self, id: &str) -> Result<()> {
         let _: Value = self.send_json(

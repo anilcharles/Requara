@@ -3530,7 +3530,7 @@ impl RequaraApp {
     }
 
     /// The title row of a mock server dialog: 20 px, with the web's 22 px close button.
-    fn mock_dialog_title(&self, title: String, p: &Pal, cx: &mut Context<Self>) -> Div {
+    pub(super) fn mock_dialog_title(&self, title: String, p: &Pal, cx: &mut Context<Self>) -> Div {
         dialog_title(title, p)
             .flex_none()
             .h(px(20.))
@@ -4269,7 +4269,7 @@ fn copy_btn(id: String, p: &Pal) -> Stateful<Div> {
 }
 
 /// The box of the mock server dialogs: the web's 520 px, padded 18 / 20.
-fn mock_dialog(p: &Pal) -> Div {
+pub(super) fn mock_dialog(p: &Pal) -> Div {
     dialog(520., p).px(px(20.)).py(px(18.))
 }
 

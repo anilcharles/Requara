@@ -469,6 +469,11 @@ enum Dialog {
     Versions(String),
     /// The organization's deleted requests and collections.
     Deleted,
+    /// Asks before one of the organization's requests is deleted (`versions.rs`).
+    DeleteRequest {
+        id: String,
+        name: String,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -2805,9 +2810,12 @@ impl RequaraApp {
             }
             let closed = app.update(cx, |this, cx| {
                 let own = matches!(this.menu, Some(Menu::Workspace | Menu::Request));
-                let open = (this.menu.is_some() && !own) || this.design.menu_open();
+                let row = this.local.menu.is_some() || this.transfer.menu.is_some();
+                let open = (this.menu.is_some() && !own) || row || this.design.menu_open();
                 if open {
                     this.menu = None;
+                    this.local.menu = None;
+                    this.transfer.menu = None;
                     this.design.close_menu();
                     cx.notify();
                 }
@@ -3718,12 +3726,16 @@ impl RequaraApp {
                             active,
                         )
                         .group(SharedString::from(format!("rg-{}", r.id)))
+                        .relative()
                         .child(method_badge(
                             self.tree_method(origin, &r.id, &r.method),
                             40.,
                         ))
                         .child(div().flex_1().truncate().child(r.name.clone()))
                         .when(local, |d| d.child(self.local_request_menu(&r.id, &p, cx)))
+                        .when(!local && self.can_edit(), |d| {
+                            d.child(self.team_request_menu(&r.id, &r.name, &p, cx))
+                        })
                         .on_click(cx.listener(move |this, _, window, cx| {
                             if local {
                                 this.open_local(&id, window, cx)
@@ -4925,9 +4937,28 @@ impl RequaraApp {
                 }))
                 .into_any_element()
         });
+        let delete = (e.origin == Origin::Team && self.can_edit()).then(|| {
+            let (id, name) = (e.id.clone(), doc.name.clone());
+            [
+                menu_sep(p).into_any_element(),
+                menu_key_item("editor-delete", "Delete", p)
+                    .debug_selector(|| "editor-delete".to_string())
+                    .child("Delete")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.ask_delete_request(id.clone(), name.clone(), window, cx)
+                    }))
+                    .into_any_element(),
+            ]
+        });
+        let delete = delete.into_iter().flatten();
         // The rest is about an HTTP send and its answer.
         if e.ws.is_some() {
-            return Some(std::iter::once(save).chain(versions).collect());
+            return Some(
+                std::iter::once(save)
+                    .chain(versions)
+                    .chain(delete)
+                    .collect(),
+            );
         }
         let mut items: Vec<AnyElement> = vec![
             save,
@@ -5015,6 +5046,7 @@ impl RequaraApp {
                 );
             }
         }
+        items.extend(delete);
         Some(items)
     }
 
@@ -8805,6 +8837,66 @@ mod tests {
         );
         // The open tab holds what was restored.
         assert_eq!(draft(&app, &mut cx).name, "List everyone");
+    }
+
+    /// Deleting a team's request asks first, then closes its tab. A viewer isn't offered it.
+    #[gpui::test]
+    fn a_team_request_is_deleted_after_a_question(cx: &mut TestAppContext) {
+        let refuse = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let refused = refuse.clone();
+        let server =
+            TestServer::start(
+                move |seen| match (seen.method.as_str(), seen.target.as_str()) {
+                    ("GET", "/api/requests/r1") => Reply::json(200, TEAM_REQUEST),
+                    ("DELETE", "/api/requests/r1")
+                        if refused.swap(false, std::sync::atomic::Ordering::SeqCst) =>
+                    {
+                        Reply::json(500, r#"{"error":"try later"}"#)
+                    }
+                    ("DELETE", "/api/requests/r1") => Reply::json(204, ""),
+                    ("GET", "/api/collections" | "/api/requests/r1/examples") => {
+                        Reply::json(200, "[]")
+                    }
+                    _ => Reply::json(404, r#"{"error":"not found"}"#),
+                },
+            );
+        let (app, mut cx) = open_team(&server, cx);
+        let me = |can_edit: bool, cx: &mut VisualTestContext| {
+            app.update(cx, |app, cx| {
+                let me = format!(r#"{{"name":"Alex","email":"a@b.c","canEdit":{can_edit}}}"#);
+                app.me = super::Load::Ready((serde_json::from_str(&me).unwrap(), vec![]));
+                app.menu = Some(super::Menu::Request);
+                cx.notify();
+            });
+            frame(cx);
+        };
+        me(false, &mut cx);
+        assert!(cx.debug_bounds("editor-delete").is_none(), "not a viewer's");
+        me(true, &mut cx);
+        server.drain();
+        let deletes = || {
+            let seen = server.drain();
+            seen.iter().filter(|s| s.method == "DELETE").count()
+        };
+        click_on("editor-delete", &mut cx);
+        assert_eq!(deletes(), 0, "asks first");
+
+        // Refused: the dialog says why, and the tab stays.
+        click_on("request-delete-ok", &mut cx);
+        frame(&mut cx);
+        assert_eq!(deletes(), 1);
+        app.update(&mut cx, |app, _| {
+            assert!(app.dialog.is_some());
+            assert_eq!(app.editors.len(), 2);
+        });
+
+        click_on("request-delete-ok", &mut cx);
+        frame(&mut cx);
+        assert_eq!(deletes(), 1);
+        app.update(&mut cx, |app, _| {
+            assert!(app.dialog.is_none());
+            assert!(app.editors.iter().all(|e| e.id != "r1"), "its tab closes");
+        });
     }
 
     #[gpui::test]
