@@ -83,6 +83,22 @@ impl Totals {
     }
 }
 
+/// Whether there is something to run: "scratch", or a collection or API of the workspace. Without
+/// this a run of a deleted one has no requests, so nothing in it fails.
+pub async fn target_exists(pool: &PgPool, ws: &str, target: &str) -> Result<bool, sqlx::Error> {
+    if target == "scratch" {
+        return Ok(true);
+    }
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM collections WHERE workspace_id=$1::uuid AND id::text=$2)
+             OR EXISTS (SELECT 1 FROM apis WHERE workspace_id=$1::uuid AND id::text=$2)",
+    )
+    .bind(ws)
+    .bind(target)
+    .fetch_one(pool)
+    .await
+}
+
 /// Go's collectionRequests: a collection's requests in sidebar order, folders in the order they
 /// first appear. target is a collection id, an API id or "scratch".
 async fn collection_requests(
@@ -240,6 +256,11 @@ async fn run_collection_api(mut c: Call) -> Response {
         );
     }
     let target = c.param("id");
+    match target_exists(&c.s.pool, c.ws(), &target).await {
+        Ok(true) => {}
+        Ok(false) => return http_error(StatusCode::NOT_FOUND, "Collection not found"),
+        Err(e) => return server_error(&e),
+    }
     let started = Instant::now();
     let mut iterations = Vec::new();
     let mut totals = Totals::default();

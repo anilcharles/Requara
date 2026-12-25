@@ -14,8 +14,8 @@ use reqwest::{Method, Url};
 
 use super::conn_timing::{ConnTimer, TimingLayer, mark_first_byte, tls_config};
 use super::guard::{
-    BlockedError, BlockingResolver, LookupTimer, check_literal_host, check_proxied_host,
-    check_proxy_host,
+    BLOCKED_FETCH, BlockedError, BlockingResolver, LookupTimer, check_literal_host,
+    check_proxied_host, check_proxy_host, fetch_message, friendly_err,
 };
 use super::wording::go_duration;
 
@@ -209,6 +209,30 @@ fn referer_of(url: &Url) -> Option<header::HeaderValue> {
     from.as_str().parse().ok()
 }
 
+/// Why Guarded::execute has no answer.
+#[derive(Debug)]
+pub enum SendError {
+    Http(reqwest::Error),
+    /// A redirect led to a host the guard refuses.
+    Blocked(BlockedError),
+}
+
+impl From<reqwest::Error> for SendError {
+    fn from(e: reqwest::Error) -> Self {
+        Self::Http(e)
+    }
+}
+
+impl SendError {
+    /// The message a caller shows (see guard::friendly_err).
+    pub fn friendly(&self, timeout: Duration, method: &str, url: &str) -> String {
+        match self {
+            Self::Http(e) => friendly_err(e, timeout, method, url),
+            Self::Blocked(b) => b.to_string(),
+        }
+    }
+}
+
 /// A client with its guard settings, for sends and for Fetch.
 pub struct Guarded {
     client: reqwest::Client,
@@ -236,8 +260,9 @@ impl Guarded {
     /// Sends a request and follows its redirects as Go's client does, which differs from reqwest:
     /// after a 301, 302 or 303 every method but GET and HEAD goes on as a GET (reqwest sends a
     /// PUT or DELETE again after a 301 or 302), and credentials go along to another port or
-    /// scheme of the same host, so to https too, and to its subdomains.
-    pub async fn execute(&self, req: reqwest::Request) -> reqwest::Result<reqwest::Response> {
+    /// scheme of the same host, so to https too, and to its subdomains. Each address a redirect
+    /// leads to is checked as the first one is (check), which the caller does.
+    pub async fn execute(&self, req: reqwest::Request) -> Result<reqwest::Response, SendError> {
         *lock(&self.redirects) = Redirects {
             by_hand: true,
             ..Default::default()
@@ -256,6 +281,7 @@ impl Guarded {
             let Some(next) = next.flatten() else {
                 return Ok(resp);
             };
+            self.check(&next).await.map_err(SendError::Blocked)?;
             let mut body = again.and_then(|mut r| r.body_mut().take());
             if matches!(resp.status().as_u16(), 301..=303) {
                 body = None;
@@ -333,6 +359,15 @@ impl Guarded {
     /// Downloads a URL for an import (Go's Fetch): the same guard, a 20 second
     /// limit, and limit bytes at most.
     pub async fn fetch(&self, raw_url: &str, limit: u64) -> Result<Vec<u8>, FetchError> {
+        self.fetch_within(FETCH_TIMEOUT, raw_url, limit).await
+    }
+
+    async fn fetch_within(
+        &self,
+        time: Duration,
+        raw_url: &str,
+        limit: u64,
+    ) -> Result<Vec<u8>, FetchError> {
         let url = match Url::parse(raw_url) {
             Ok(u) if u.scheme() == "http" || u.scheme() == "https" => u,
             _ => {
@@ -342,25 +377,33 @@ impl Guarded {
                 });
             }
         };
-        if let Err(e) = self.check(&url).await {
-            return Err(FetchError {
-                msg: "Blocked: the host is a private or internal address. Requara only calls public hosts."
-                    .into(),
-                cause: Some(e.to_string()),
-            });
-        }
-        let secs = go_duration(FETCH_TIMEOUT);
-        let fail = |e: reqwest::Error| FetchError {
-            msg: super::guard::fetch_message(&e, FETCH_TIMEOUT),
-            cause: Some(e.to_string()),
-        };
-        let mut resp = tokio::time::timeout(FETCH_TIMEOUT, self.client.get(url).send())
+        tokio::time::timeout(time, self.download(url, limit))
             .await
-            .map_err(|_| FetchError {
-                msg: format!("Timed out after {secs}"),
-                cause: None,
-            })?
-            .map_err(fail)?;
+            .unwrap_or_else(|_| {
+                Err(FetchError {
+                    msg: format!("Timed out after {}", go_duration(time)),
+                    cause: None,
+                })
+            })
+    }
+
+    /// fetch without its time limit.
+    async fn download(&self, url: Url, limit: u64) -> Result<Vec<u8>, FetchError> {
+        let fail = |e: SendError| match e {
+            SendError::Http(e) => FetchError {
+                msg: fetch_message(&e, FETCH_TIMEOUT),
+                cause: Some(e.to_string()),
+            },
+            SendError::Blocked(b) => FetchError {
+                msg: BLOCKED_FETCH.into(),
+                cause: Some(b.to_string()),
+            },
+        };
+        self.check(&url)
+            .await
+            .map_err(|b| fail(SendError::Blocked(b)))?;
+        let req = self.client.get(url).build().map_err(|e| fail(e.into()))?;
+        let mut resp = self.execute(req).await.map_err(fail)?;
         if resp.status().as_u16() >= 400 {
             return Err(FetchError {
                 msg: format!(
@@ -557,6 +600,23 @@ mod tests {
             .unwrap_err();
         let text = crate::runner::guard::friendly_err(&err, Duration::from_secs(30), "GET", "");
         assert!(text.starts_with("Blocked: 127.0.0.1"), "{text}");
+    }
+
+    /// The limit covers the file too, not only the wait for the answer to begin.
+    #[tokio::test]
+    async fn a_file_that_stops_halfway_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut s, _) = listener.accept().await.unwrap();
+            let _ = s.read(&mut [0u8; 4096]).await;
+            let _ = (s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 9\r\n\r\nhalf")).await;
+            std::future::pending::<()>().await;
+        });
+        let g = guarded(true);
+        let read = g.fetch_within(Duration::from_secs(1), &url, 1 << 20);
+        let e = tokio::time::timeout(FETCH_TIMEOUT, read).await;
+        assert_eq!(e.unwrap().unwrap_err().msg, "Timed out after 1s");
     }
 
     #[tokio::test]

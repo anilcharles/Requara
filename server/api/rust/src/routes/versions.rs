@@ -739,8 +739,9 @@ pub async fn retention_days(pool: &PgPool) -> i64 {
     super::admin::settings_of(pool).await.version_retention_days
 }
 
-/// Removes what is older than the admin keeps. The newest version of a request that is still
-/// there stays: the next save is compared with it.
+/// Removes what is older than the admin keeps. A version's time counts from when the next one
+/// replaced it: what a request held for a year can still be brought back after today's save. So
+/// the newest version stays, which the next save is compared with.
 pub async fn prune(pool: &PgPool) {
     let days = retention_days(pool).await;
     if let Err(e) = prune_older(pool, days).await {
@@ -756,8 +757,8 @@ async fn prune_older(pool: &PgPool, days: i64) -> Result<(), sqlx::Error> {
     if days > 0 {
         sqlx::query(
             "DELETE FROM request_versions v WHERE v.created_at < now() - make_interval(days => $1::int)
-             AND NOT (EXISTS (SELECT 1 FROM requests r WHERE r.id = v.request_id)
-                      AND v.seq = (SELECT max(w.seq) FROM request_versions w WHERE w.request_id = v.request_id))",
+             AND EXISTS (SELECT 1 FROM request_versions w WHERE w.request_id = v.request_id
+                         AND w.seq > v.seq AND w.created_at < now() - make_interval(days => $1::int))",
         )
         .bind(days)
         .execute(&mut *tx)

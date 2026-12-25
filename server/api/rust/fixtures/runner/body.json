@@ -961,14 +961,6 @@
           "value": "1",
           "secure": false,
           "httpOnly": false
-        },
-        {
-          "domain": ".x.com",
-          "path": "/",
-          "name": "dd",
-          "value": "1",
-          "secure": false,
-          "httpOnly": false
         }
       ]
     },

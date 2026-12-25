@@ -378,12 +378,15 @@ pub fn friendly_err(err: &reqwest::Error, timeout: Duration, method: &str, url: 
     url_error(method, url, &reason(src, "EOF"))
 }
 
+/// A blocked Fetch, without naming the address.
+pub const BLOCKED_FETCH: &str =
+    "Blocked: the host is a private or internal address. Requara only calls public hosts.";
+
 /// Go's fetchMessage: a message for a failed Fetch that names no address or port.
 pub fn fetch_message(err: &reqwest::Error, timeout: Duration) -> String {
     let src: &(dyn StdError + 'static) = err;
     if chain_has::<BlockedError>(src).is_some() {
-        return "Blocked: the host is a private or internal address. Requara only calls public hosts."
-            .into();
+        return BLOCKED_FETCH.into();
     }
     if err.is_timeout() {
         return format!("Timed out after {}", go_duration(timeout));

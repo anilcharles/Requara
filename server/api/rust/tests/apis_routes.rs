@@ -448,6 +448,55 @@ async fn an_api_is_designed_published_and_discarded() {
 }
 
 /// Import from a URL, edit in Requara, change the file, check and apply (#1137).
+/// The draft is one document, so people who edit different endpoints at once write the same row.
+#[tokio::test]
+async fn edits_at_the_same_time_are_all_kept() {
+    let Some(e) = setup("api_edits").await else {
+        return;
+    };
+    let (_, owner) = e.one_workspace().await;
+    let names: Vec<String> = (0..6).map(|i| format!("/p{i}")).collect();
+    let paths: serde_json::Map<String, Value> = (names.iter())
+        .map(|p| {
+            let get = json!({"get": {"responses": {"200": {"description": "ok"}}}});
+            (p.clone(), get)
+        })
+        .collect();
+    let doc =
+        json!({"openapi": "3.0.3", "info": {"title": "P", "version": "1.0.0"}, "paths": paths});
+    let (_, made) = upload(
+        &e,
+        &owner,
+        Body::from(form("file", doc.to_string().as_bytes())),
+    )
+    .await;
+    let api = format!("/api/apis/{}", made["id"].as_str().unwrap());
+    let path = format!("{api}/operation");
+    let mut edits = tokio::task::JoinSet::new();
+    let e = std::sync::Arc::new(e);
+    for p in &names {
+        let (e, owner, path) = (e.clone(), owner.clone(), path.clone());
+        let edit =
+            json!({"key": format!("GET {p}"), "summary": format!("Edited {p}"), "description": ""});
+        edits.spawn(async move { ok(&e, &owner, "PUT", &path, edit, 200).await });
+    }
+    while let Some(done) = edits.join_next().await {
+        done.unwrap();
+    }
+    let ops = format!("{api}/operations");
+    let ops = ok(&e, &owner, "GET", &ops, Value::Null, 200).await;
+    for p in &names {
+        assert!(
+            ops.to_string().contains(&format!("Edited {p}")),
+            "{p}: {ops}"
+        );
+    }
+    let Ok(e) = std::sync::Arc::try_unwrap(e) else {
+        panic!("the edits are done");
+    };
+    e.done().await;
+}
+
 #[tokio::test]
 async fn an_api_is_updated_from_its_openapi_file() {
     let Some(e) = setup("api_source").await else {

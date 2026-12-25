@@ -6,7 +6,7 @@ use std::{collections::HashSet, sync::Arc};
 
 use axum::{
     Router,
-    http::{HeaderName, HeaderValue, StatusCode},
+    http::{HeaderName, HeaderValue, Method, StatusCode},
     response::Response,
     routing::{MethodFilter, on},
 };
@@ -34,7 +34,10 @@ use crate::{
         model::{Collection, Example, Request},
         postman,
     },
-    http::errors::{http_error, server_error, write_json},
+    http::{
+        errors::{http_error, server_error, write_json},
+        identify::key_allows,
+    },
 };
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -95,10 +98,18 @@ async fn import_collection(mut c: Call) -> Response {
             );
         }
     };
-    let imported = match parsed {
+    let mut imported = match parsed {
         Ok(v) => v,
         Err(msg) => return http_error(StatusCode::BAD_REQUEST, &msg),
     };
+    // The scope for importing is collections:write; environments have one of their own.
+    let may_add = |scopes| key_allows(scopes, &Method::POST, "/api/environments");
+    let environments = !imported.environments.is_empty();
+    if environments && !c.p.key_scopes.as_deref().is_none_or(may_add) {
+        imported.environments.clear();
+        let why = "Environments (the API key doesn't have the environments:write scope)";
+        imported.left_out.push(why.into());
+    }
     let coll = &imported.collection;
     if coll.requests.iter().any(|r| request_too_big(&to_doc(r))) {
         return http_error(StatusCode::PAYLOAD_TOO_LARGE, FILES_TOO_BIG);
