@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.7.0](https://github.com/anilcharles/Requara/compare/desktop-v0.6.0...desktop-v0.7.0) (2026-12-25)
+
+
+### Features
+
+* **desktop:** make new requests in a team workspace ([#1210](https://github.com/anilcharles/Requara/issues/1210)) ([5cff337](https://github.com/anilcharles/Requara/commit/5cff337086b3dc65f43a94ae08728c5c886c7dc7))
+* **desktop:** rename and delete a team's collection ([#1213](https://github.com/anilcharles/Requara/issues/1213)) ([01006eb](https://github.com/anilcharles/Requara/commit/01006eb792275dbd1b8882085c941815f7620159)), closes [#1207](https://github.com/anilcharles/Requara/issues/1207)
+* **web,desktop,server:** version history for environments and collection settings ([#1209](https://github.com/anilcharles/Requara/issues/1209)) ([cbd83a3](https://github.com/anilcharles/Requara/commit/cbd83a384163a657fb6b0539259143fd5499724b))
+
+
+### Bug Fixes
+
+* **desktop,web:** keep the keyboard in the dialog that is open ([#1214](https://github.com/anilcharles/Requara/issues/1214)) ([9ffa4cf](https://github.com/anilcharles/Requara/commit/9ffa4cfa98c2df9c95f5666d12dc64804f5446cc))
+* **web,desktop,server,site:** publish text-only API changes, and close gaps in the features of 1.2.0 ([#1212](https://github.com/anilcharles/Requara/issues/1212)) ([b5c6c15](https://github.com/anilcharles/Requara/commit/b5c6c155ce8f1b5f994703689d5e0425073c249e))
+
 ## [0.6.0](https://github.com/anilcharles/Requara/compare/desktop-v0.5.0...desktop-v0.6.0) (2026-12-25)
 
 

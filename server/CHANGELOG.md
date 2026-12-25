@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.3.0](https://github.com/anilcharles/Requara/compare/server-v1.2.0...server-v1.3.0) (2026-12-25)
+
+
+### Features
+
+* **web,desktop,server:** version history for environments and collection settings ([#1209](https://github.com/anilcharles/Requara/issues/1209)) ([cbd83a3](https://github.com/anilcharles/Requara/commit/cbd83a384163a657fb6b0539259143fd5499724b))
+* **web,server:** update an API from its OpenAPI file in My workspace ([#1211](https://github.com/anilcharles/Requara/issues/1211)) ([d7c8138](https://github.com/anilcharles/Requara/commit/d7c8138c428681309519d1f423e1cfeefedd7eca))
+
+
+### Bug Fixes
+
+* **desktop,web:** keep the keyboard in the dialog that is open ([#1214](https://github.com/anilcharles/Requara/issues/1214)) ([9ffa4cf](https://github.com/anilcharles/Requara/commit/9ffa4cfa98c2df9c95f5666d12dc64804f5446cc))
+* **server,web:** name the secret store in use, and let Compose use your own OpenBao or Vault ([#1199](https://github.com/anilcharles/Requara/issues/1199)) ([59c557f](https://github.com/anilcharles/Requara/commit/59c557fb62ec0ccf62d44ddac38d17fc39c61f8b))
+* **server:** build the image without two cargos unpacking at once ([#1190](https://github.com/anilcharles/Requara/issues/1190)) ([c0832ec](https://github.com/anilcharles/Requara/commit/c0832ec48cf4ddfc619d4ab73925e79952e075d9))
+* **web,desktop,server,site:** publish text-only API changes, and close gaps in the features of 1.2.0 ([#1212](https://github.com/anilcharles/Requara/issues/1212)) ([b5c6c15](https://github.com/anilcharles/Requara/commit/b5c6c155ce8f1b5f994703689d5e0425073c249e))
+
 ## [1.2.0](https://github.com/anilcharles/Requara/compare/server-v1.1.0...server-v1.2.0) (2026-12-25)
 
 
