@@ -33,28 +33,31 @@ tb.onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':
 
 /* self-host diagram (approved design): drawn into [data-dia] on Home */
 {
-const N=(x,y,w,t,d,c='')=>`<g class="n ${c}"><rect x="${x}" y="${y}" width="${w}" height="64" rx="8"/><text class="t" x="${x+16}" y="${y+28}">${t}</text><text class="d" x="${x+16}" y="${y+48}">${d}</text></g>`;
-const desk=`<svg class="dia-d" viewBox="0 0 1040 470" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses postgres, openbao and s3, and writes backups">
+const N=(x,y,w,t,d,c='')=>{const l=[].concat(d);return `<g class="n ${c}"><rect x="${x}" y="${y}" width="${w}" height="${46+18*l.length}" rx="8"/><text class="t" x="${x+16}" y="${y+28}">${t}</text>${l.map((v,i)=>`<text class="d" x="${x+16}" y="${y+48+18*i}">${v}</text>`).join('')}</g>`};
+/* every store Requara can keep secrets in, none put first by the drawing */
+const STORES=['OpenBao · Vault','Kubernetes Secrets','AWS · Azure · Google'];
+const BODIES=['large response bodies','any S3-compatible'],BACKUP=['volume · database copy','S3-compatible · SFTP'];
+const desk=`<svg class="dia-d" viewBox="0 0 1040 512" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses a PostgreSQL database, S3-compatible object storage and a secret store (OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google), and writes backups">
 <path class="ln" d="M520 74 V150"/><text class="lb" x="530" y="118">HTTPS :8080</text>
 <path class="ln o" d="M640 174 L780 142"/><path class="ln o" d="M640 196 L780 222"/>
 <path class="ln" d="M520 214 V280 M520 280 H190 V300 M520 280 V300 M520 280 H850 V300"/>
-<path class="ln o" d="M190 364 V400"/><text class="lb" x="200" y="388">pg_dump before each migration</text>
+<path class="ln o" d="M190 364 V420"/><text class="lb" x="200" y="397">pg_dump before each migration</text>
 ${N(320,10,400,'Browser · Desktop · requara-cli','your people and CI')}
 ${N(400,150,240,'requara','Rust server · web UI · API','m')}
 ${N(780,110,250,'Identity provider','OIDC · SAML · email','v')}
 ${N(780,190,250,'Your APIs','requests · monitors','v')}
-${N(70,300,240,'postgres','postgres:17 · data')}
-${N(400,300,240,'openbao','secrets · or use yours')}
-${N(730,300,240,'s3','seaweedfs · bodies')}
-${N(70,400,360,'backups','volume · or S3 bucket · or SFTP','v')}
+${N(70,300,240,'database','PostgreSQL · data')}
+${N(400,300,240,'secret store',STORES)}
+${N(730,300,240,'object storage',BODIES)}
+${N(70,420,300,'backups',BACKUP,'v')}
 </svg>`;
 /* phone: one column, backups hanging under postgres as on the wide diagram */
-const mob=`<svg class="dia-m" viewBox="0 0 320 572" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses postgres, openbao and s3; postgres is backed up">
-<path class="ln" d="M160 74 V110 M160 174 V200 M40 200 H160 M40 200 V530 M40 260 H60 M40 440 H60 M40 530 H60"/>
+const mob=`<svg class="dia-m" viewBox="0 0 320 628" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses a PostgreSQL database, S3-compatible object storage and a secret store (OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google); the database is backed up">
+<path class="ln" d="M160 74 V110 M160 174 V200 M40 200 H160 M40 200 V568 M40 260 H60 M40 450 H60 M40 568 H60"/>
 <path class="ln o" d="M180 292 V318"/>
 ${N(20,10,280,'Browser · Desktop · CLI',':8080')}${N(40,110,240,'requara','Rust server','m')}
-${N(60,228,240,'postgres','data')}${N(60,318,240,'backups','file · S3 · SFTP','v')}
-${N(60,408,240,'openbao','secrets · or use yours')}${N(60,498,240,'s3','response bodies')}</svg>`;
+${N(60,228,240,'database','PostgreSQL · data')}${N(60,318,240,'backups',BACKUP,'v')}
+${N(60,418,240,'secret store',STORES)}${N(60,536,240,'object storage',BODIES)}</svg>`;
 document.querySelectorAll('[data-dia]').forEach(d=>d.innerHTML=desk+mob);
 }
 /* hero video: autoplay muted loop; reduced motion = poster only */
@@ -107,7 +110,7 @@ const E=[
  {f:'n-idp',t:'n-rq',l:'sign-in',up:1},
  {f:'n-api',t:'n-rq',l:'requests, monitors',up:1},
  {f:'n-rq',t:'n-pg',l:'once healthy',down:1},
- {f:'n-rq',t:'n-bao',l:'AppRole · BAO_ADDR',down:1},
+ {f:'n-rq',t:'n-bao',l:'secrets',down:1},
  {f:'n-rq',t:'n-s3',l:'bodies',down:1},
  {f:'n-adm',t:'n-rq',side:1},{f:'n-rq',t:'n-bak',side:1}];
 const ns='http://www.w3.org/2000/svg';

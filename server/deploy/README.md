@@ -200,6 +200,11 @@ The other providers read the same names OpenBao does: `postgres` (`url`), `s3` (
 characters or more), and when you use them `auth` (`<id>_client_secret`), `oidc`, `admins`
 (`emails`) and `backup`. All of `postgres`, `s3`, `smtp` and `session` must exist.
 
+`s3` is the storage for large response bodies: any S3-compatible service that takes an access key
+and a secret key, addressed path-style. Its `endpoint` is `host:port` (plain HTTP, for storage next
+to the server) or `https://host` for TLS. The Compose bundle writes this setting itself, to the
+SeaweedFS it starts.
+
 - **A mounted Secret** (`REQUARA_SECRETS_DIR`, Helm: `secrets.existingSecret`): one key per value,
   named `<name>.<key>`, such as `postgres.url` and `session.hash_key`. A plain Secret, Sealed
   Secrets and the External Secrets Operator all work.

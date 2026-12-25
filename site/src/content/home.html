@@ -172,8 +172,8 @@
   <details><summary>Does it work offline?</summary><p>The desktop app works on its own as a local client. Signing in to a server adds sharing.</p></details>
   <details><summary>Do I have to use AI?</summary><p>No. Ask Requara answers only after you, or your organization's admin, set up a provider. With a model on your own network, such as Ollama, your questions never leave it. Everything else works without it.</p></details>
   <details><summary>Can the AI see my secrets or change things by itself?</summary><p>No. Secret values are masked before anything goes to the provider, and every change waits for you to click Apply.</p></details>
-  <details><summary>What do I have to run?</summary><p>Docker and about 1 GB of memory: the Requara server, Postgres, OpenBao and SeaweedFS, all from one Compose file.</p></details>
-  <details><summary>Can it use the secret store we already have?</summary><p>Yes. Choose at install: the bundled OpenBao, your own OpenBao or HashiCorp Vault, Kubernetes Secrets (also filled by Sealed Secrets or External Secrets), AWS, Azure or Google Cloud. <a href="%BASE%docs/secret-stores/">Secret stores</a> lists what each one needs.</p></details>
+  <details><summary>What do I have to run?</summary><p>Docker and about 1 GB of memory: the Requara server, Postgres, a secret store and S3-compatible storage, all from one Compose file. The file starts OpenBao and SeaweedFS for the last two.</p></details>
+  <details><summary>Can it use the secret store we already have?</summary><p>Yes. Choose at install: OpenBao, HashiCorp Vault, Kubernetes Secrets (also filled by Sealed Secrets or External Secrets), AWS, Azure or Google Cloud. <a href="%BASE%docs/secret-stores/">Secret stores</a> lists what each one needs.</p></details>
   <details><summary>How do I upgrade safely?</summary><p>Bump the version and restart. Requara backs up the database before it migrates, and stops if the backup fails.</p></details>
  </div>
 </div></section>
