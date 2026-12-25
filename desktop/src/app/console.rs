@@ -306,6 +306,17 @@ impl Console {
     }
 }
 
+/// The toolbar's request count. As the web: a narrow window gets the short form,
+/// so the words are never cut.
+fn count_label(n: usize, window_width: f32) -> String {
+    let requests = if n == 1 { "request" } else { "requests" };
+    if window_width < 1100. {
+        format!("{n} {requests}")
+    } else {
+        format!("{n} {requests} this session")
+    }
+}
+
 fn clip(body: &str) -> String {
     if body.len() <= MAX_BODY {
         return body.to_string();
@@ -561,14 +572,9 @@ impl RequaraApp {
                     .truncate()
                     .text_size(px(12.))
                     .text_color(p.dim)
-                    .child(format!(
-                        "{} {} this session",
+                    .child(count_label(
                         c.entries.len(),
-                        if c.entries.len() == 1 {
-                            "request"
-                        } else {
-                            "requests"
-                        }
+                        f32::from(window.viewport_size().width) / zoom(),
                     )),
             )
             .child(
