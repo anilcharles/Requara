@@ -1,5 +1,6 @@
 //! The Rust port must match the Go outputs in fixtures/spec/expected byte for byte
-//! (#802). The Go server (removed in #790) wrote them.
+//! (#802). The Go server (removed in #790) wrote them. The edit in nested.json is newer: an
+//! edited body keeps what its arrays hold (#1186).
 
 use requara_server::spec::{self, Field, Operation, Param, ResponseInfo};
 use serde::Serialize;
