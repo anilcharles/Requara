@@ -121,6 +121,15 @@ fn post_variables(b: &mut Builder, vars: &[(String, String)], place: &str) -> St
     out
 }
 
+/// A number as JavaScript's own: strict mode refuses 007.
+fn number(v: &str) -> Option<String> {
+    let n: f64 = v.parse().ok().filter(|n: &f64| n.is_finite())?;
+    let digits = v.trim_start_matches(['+', '-']);
+    let padded =
+        digits.len() > 1 && digits.starts_with('0') && digits.as_bytes()[1].is_ascii_digit();
+    Some(if padded { n.to_string() } else { v.to_string() })
+}
+
 /// Assertions, as tests: (expression, operator, value).
 fn assertions(b: &mut Builder, list: &[(String, String, String)], place: &str) -> String {
     let mut out = Vec::new();
@@ -134,7 +143,7 @@ fn assertions(b: &mut Builder, list: &[(String, String, String)], place: &str) -
                 .unwrap_or((v, false));
             match v {
                 (v, false) if v == "true" || v == "false" || v == "null" => v.to_string(),
-                (v, false) if v.parse::<f64>().is_ok_and(f64::is_finite) => v.to_string(),
+                (v, false) if let Some(n) = number(v) => n,
                 (v, _) if v.contains("{{") => format!("pm.variables.replaceIn({})", js(v)),
                 (v, _) => js(v),
             }

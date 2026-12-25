@@ -345,6 +345,76 @@ console.log("end");
     );
 }
 
+/// Each call gets its own answer, also when a test() catches what stops the script for it.
+#[test]
+fn send_request_inside_tests_gets_its_own_answers() {
+    let mut sent = Vec::new();
+    let mut send = |r: SubRequest| {
+        sent.push(r.url.clone());
+        canned(200, &format!("{:?}", r.url))
+    };
+    let out = run::run_with(
+        r#"
+pm.test("a", () => { pm.sendRequest("https://x.example/a", (err, res) => { pm.expect(res.json()).to.equal("https://x.example/a"); }); });
+pm.test("b", () => { pm.sendRequest("https://x.example/b", (err, res) => { pm.expect(res.json()).to.equal("https://x.example/b"); }); });
+"#,
+        get_input("GET", "http://x"),
+        Some(&mut send),
+    )
+    .expect("run");
+    assert_eq!(results(&out), ["a: ok", "b: ok"]);
+    assert_eq!(sent, ["https://x.example/a", "https://x.example/b"]);
+}
+
+/// The tests as "name: ok" or "name: why it failed".
+fn results(out: &Output) -> Vec<String> {
+    let why = |pass: bool, error: &str| if pass { "ok".into() } else { error.to_string() };
+    (out.tests.iter())
+        .map(|t| format!("{}: {}", t.name, why(t.pass, &t.error)))
+        .collect()
+}
+
+#[test]
+fn an_async_test_is_waited_for() {
+    let mut send = |_: SubRequest| canned(201, "{}");
+    let out = run::run_with(
+        r#"
+pm.test("throws", async () => { pm.expect(1).to.equal(2); });
+pm.test("later", async () => { await null; throw new Error("no"); });
+pm.test("promise", () => Promise.reject(new Error("bad")));
+pm.test("fine", async () => { const r = await pm.sendRequest("https://x.example/"); r.to.have.status(201); });
+pm.test("sync", () => {});
+(async () => {
+  const r = await pm.sendRequest("https://x.example/2");
+  pm.test("in a function", () => r.to.have.status(201));
+  pm.environment.set("code", r.code);
+})();
+"#,
+        get_input("GET", "http://x"),
+        Some(&mut send),
+    )
+    .expect("run");
+    assert_eq!(out_error(&out), "");
+    assert_eq!(
+        results(&out),
+        [
+            "throws: expected 1 to equal 2",
+            "later: no",
+            "promise: bad",
+            "fine: ok",
+            "sync: ok",
+            "in a function: ok",
+        ]
+    );
+    assert_eq!(out.env.get("code").map(String::as_str), Some("201"));
+
+    let out = run_ok(
+        "pm.test(\"x\", () => new Promise(() => {}))",
+        Input::default(),
+    );
+    assert_eq!(results(&out), ["x: the test's promise never settled"]);
+}
+
 fn out_error(out: &Output) -> &str {
     &out.error
 }

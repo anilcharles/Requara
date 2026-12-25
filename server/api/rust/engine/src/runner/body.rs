@@ -206,7 +206,7 @@ pub fn cookie_header(cookies: &[Cookie], raw_url: &str, now: DateTime<Utc>) -> S
             continue;
         }
         let cp = if c.path.is_empty() { "/" } else { &c.path };
-        if !path.starts_with(cp) {
+        if !path_matches(&path, cp) {
             continue;
         }
         if c.secure && !u.scheme.eq_ignore_ascii_case("https") {
@@ -218,6 +218,23 @@ pub fn cookie_header(cookies: &[Cookie], raw_url: &str, now: DateTime<Utc>) -> S
         parts.push(format!("{}={}", c.name, c.value));
     }
     parts.join("; ")
+}
+
+/// RFC 6265 5.1.4: /foo covers /foo and /foo/bar, and not /foobar.
+fn path_matches(path: &str, cookie_path: &str) -> bool {
+    path.strip_prefix(cookie_path)
+        .is_some_and(|rest| rest.is_empty() || cookie_path.ends_with('/') || rest.starts_with('/'))
+}
+
+/// RFC 6265 5.3: whether a response of host may set a cookie for domain, which is host itself or
+/// a domain it is under. An address and a name without a dot (com, localhost) have no hosts under
+/// them that share cookies.
+fn may_set_for(host: &str, domain: &str) -> bool {
+    let (host, domain) = (go_lower(host), go_lower(domain));
+    host == domain
+        || (domain.contains('.')
+            && host.ends_with(&format!(".{domain}"))
+            && host.parse::<std::net::IpAddr>().is_err())
 }
 
 /// One parsed Set-Cookie line, before the response's defaults are applied.
@@ -332,7 +349,8 @@ fn parse_set_cookie(line: &str) -> Option<SetCookie> {
 }
 
 /// The cookies a response sets, with the request URL's host and path as the
-/// defaults (Go's responseCookies). now is the clock for Max-Age.
+/// defaults (Go's responseCookies). now is the clock for Max-Age. Go kept a cookie for any
+/// domain; one that isn't the host's is left out, as browsers do.
 pub fn response_cookies(
     set_cookies: &[&str],
     request_url: &str,
@@ -348,8 +366,11 @@ pub fn response_cookies(
         let d = if c.domain.is_empty() {
             host.clone()
         } else {
-            c.domain.clone()
+            c.domain.strip_prefix('.').unwrap_or(&c.domain).to_string()
         };
+        if !c.domain.is_empty() && !may_set_for(&host, &d) {
+            continue;
+        }
         let path = if c.path.is_empty() {
             "/".to_string()
         } else {
@@ -366,7 +387,7 @@ pub fn response_cookies(
             None => c.expires,
         };
         out.push(Cookie {
-            domain: d.strip_prefix('.').unwrap_or(&d).to_string(),
+            domain: d,
             path,
             name: c.name,
             value: c.value,
@@ -437,6 +458,32 @@ mod tests {
                 cookie_header(&stored, text(c, "url"), fixed_now()),
                 text(c, "out")
             );
+        }
+    }
+
+    #[test]
+    fn a_cookie_path_ends_at_a_slash() {
+        let sent = |cookie_path: &str, path: &str| {
+            let c = Cookie {
+                domain: "a.test".into(),
+                path: cookie_path.into(),
+                name: "a".into(),
+                value: "1".into(),
+                expires: None,
+                secure: false,
+                http_only: false,
+            };
+            !cookie_header(&[c], &format!("https://a.test{path}"), fixed_now()).is_empty()
+        };
+        for (cookie_path, path, want) in [
+            ("/", "/x", true),
+            ("/foo", "/foo", true),
+            ("/foo", "/foo/bar", true),
+            ("/foo/", "/foo/bar", true),
+            ("/foo", "/foobar", false),
+            ("/foo/", "/foo", false),
+        ] {
+            assert_eq!(sent(cookie_path, path), want, "{cookie_path} at {path}");
         }
     }
 

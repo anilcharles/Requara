@@ -98,7 +98,15 @@ function expect(actual, negate) {
 }
 function test(name, fn) {
   const t0 = Date.now();
-  try { fn(); __out.tests.push({ name: String(name), pass: true, ms: Date.now() - t0 }); }
+  try {
+    const r = fn();
+    if (r instanceof Promise) {
+      // An async test passes or fails when its promise does (see __finish).
+      const t = { name: String(name), pass: false, error: "the test's promise never settled", ms: 0 };
+      __out.tests.push(t);
+      r.then(() => { t.pass = true; delete t.error; }, (e) => { t.error = String((e && e.message) || e); }).then(() => { t.ms = Date.now() - t0; });
+    } else __out.tests.push({ name: String(name), pass: true, ms: Date.now() - t0 });
+  }
   catch (e) { __out.tests.push({ name: String(name), pass: false, error: String((e && e.message) || e), ms: Date.now() - t0 }); }
 }
 const console = { log: (...a) => { if (__out.logs.length < 100) __out.logs.push(a.map((x) => typeof x === "string" ? x : __fmt(x)).join(" ")); } };
@@ -120,7 +128,8 @@ const __mkResponse = (r) => {
 };
 const __response = res ? __mkResponse(res) : undefined;
 // pm.sendRequest: answered from __in.responses in call order. One not
-// answered yet stops the script; Go sends it and runs the script again.
+// answered yet stops the script; the runner sends it and runs the script again.
+// A script that catches the stop goes on and may call again: the first call is the one to send.
 const __PENDING = { pending: true };
 let __sent = 0;
 const __kvs = (x) => Array.isArray(x) ? x.filter((p) => p && !p.disabled) : Object.keys(x || {}).map((k) => ({ key: k, value: x[k] }));
@@ -145,7 +154,7 @@ function __sendRequest(r, cb) {
   const i = __sent++;
   if (i >= __MAX_SUB__) throw new Error("pm.sendRequest: a script can send at most __MAX_SUB__ requests");
   const answer = (__in.responses || [])[i];
-  if (!answer) { __out.pending = __normRequest(r); throw __PENDING; }
+  if (!answer) { __out.pending = __out.pending || __normRequest(r); throw __PENDING; }
   const err = answer.error ? new Error(answer.error) : null;
   const resp = err ? null : __mkResponse(answer);
   if (typeof cb === "function") cb(err, resp);
@@ -170,3 +179,6 @@ const responseBody = res ? res.body : undefined;
 const responseCode = res ? { code: res.status } : undefined;
 const responseTime = res ? res.time : undefined;
 const responseHeaders = res ? res.headers : undefined;
+// The results, once the script's promises have run. There are no timers here, so one that is
+// still open after so many turns waits for something that never comes.
+const __finish = async () => { for (let i = 0; i < 1000; i++) await null; return JSON.stringify(__out); };

@@ -316,6 +316,47 @@ fn an_insomnia_v4_export_imports() {
     assert_eq!(i.environments[0].name, "Development");
 }
 
+/// Insomnia sends the query written in the URL and the listed parameters, both.
+#[test]
+fn an_insomnia_url_keeps_its_query_beside_the_listed_parameters() {
+    let data = r#"{"_type": "export", "__export_format": 4, "resources": [
+        {"_id": "wrk_1", "_type": "workspace", "name": "W"},
+        {"_id": "req_1", "_type": "request", "parentId": "wrk_1", "name": "Search", "method": "GET",
+         "url": "https://api.test/search?version=2&q=a",
+         "parameters": [{"name": "page", "value": "1"}, {"name": "debug", "value": "1", "disabled": true}]}
+    ]}"#;
+    let i = parse(data).unwrap();
+    let r = find(&i, "Search");
+    assert_eq!(r.url, "https://api.test/search");
+    assert_eq!(
+        pairs(&r.params),
+        [
+            ("version", "2", true),
+            ("q", "a", true),
+            ("page", "1", true),
+            ("debug", "1", false)
+        ]
+    );
+}
+
+/// A script with a number JavaScript refuses would lose all of its tests.
+#[test]
+fn a_bruno_assertion_with_leading_zeros_is_a_number_javascript_reads() {
+    let bru = "meta {\n  name: Codes\n  type: http\n}\n\nget {\n  url: https://api.test\n}\n\nassert {\n  res.body.a: eq 007\n  res.body.b: eq -010.5\n  res.body.c: eq 0.5\n  res.body.d: eq 0\n}\n";
+    let i = parse_zip(&zipped(&[
+        (
+            "c/bruno.json",
+            r#"{"version": "1", "name": "C", "type": "collection"}"#,
+        ),
+        ("c/Codes.bru", bru),
+    ]))
+    .unwrap();
+    let code = &find(&i, "Codes").post_script;
+    for want in ["eql(7)", "eql(-10.5)", "eql(0.5)", "eql(0)"] {
+        assert!(code.contains(want), "{want} in {code}");
+    }
+}
+
 #[test]
 fn postman_and_requara_files_still_import() {
     let pm = r#"{"info":{"name":"P","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},"item":[{"name":"r","request":"https://x.test"}]}"#;

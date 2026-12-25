@@ -301,7 +301,7 @@ async fn monitors_are_managed_as_go_does() {
         )
         .await;
     assert_eq!(st, StatusCode::CREATED);
-    // a stray row with a foreign target lists as Scratch, not the foreign name
+    // a stray row with a foreign target lists as deleted, without the foreign name
     sqlx::query("INSERT INTO monitors (workspace_id, name, target) VALUES ($1::uuid, 'Stray', $2)")
         .bind(&ws)
         .bind(&foreign)
@@ -312,7 +312,7 @@ async fn monitors_are_managed_as_go_does() {
     assert_eq!(st, StatusCode::OK);
     assert_eq!(list.as_array().unwrap().len(), 3);
     assert_eq!(list[1]["targetName"], "Mine");
-    assert_eq!(list[2]["targetName"], "Scratch");
+    assert_eq!(list[2]["targetName"], "Deleted collection");
     assert_eq!(list[0]["name"], "Nightly");
     assert_eq!(list[0]["targetName"], "Scratch");
     assert_eq!(list[0]["intervalMin"], 60);

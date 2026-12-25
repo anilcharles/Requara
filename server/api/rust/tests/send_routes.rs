@@ -671,6 +671,9 @@ async fn a_collection_runs_in_sidebar_order_for_every_row() {
             "Up to 1000 iterations and a delay of up to 60 s"
         );
     }
+    let gone = "/api/collections/00000000-0000-4000-8000-000000000000/run";
+    let v = ok(&e, &owner, "POST", gone, Value::Null, 404).await;
+    assert_eq!(v["error"], "Collection not found");
     // Only a run through MCP is audited as one, once, also when its scripts set variables.
     e.audits("action='collection.run'", &[], 0).await;
     let (st, _) = e.raw(&key, "POST", &run, None, &[MCP]).await;
@@ -739,6 +742,19 @@ async fn monitors_run_as_their_creator_and_mail_failures() {
     e.audits(by_mcp, &[], 1).await;
     e.audits("action='monitor.run' AND details->>'client'='mcp'", &[], 1)
         .await;
+
+    // The collection was deleted: nothing ran, which isn't a pass.
+    e.exec(
+        "UPDATE monitors SET target = gen_random_uuid()::text, notify = '' WHERE id::text=$1",
+        &[&off],
+    )
+    .await;
+    let run = ok(&e, &owner, "POST", &path, Value::Null, 200).await;
+    assert_eq!((&run["requests"], &run["errors"]), (&json!(0), &json!(2)));
+    assert_eq!(
+        run["results"][0]["error"],
+        "the collection was deleted; restore it or delete the monitor"
+    );
 
     // The creator left: the run is kept as failed, and mailed. Go counts that error twice.
     e.exec("UPDATE monitors SET created_by = NULL, notify = 'a@example.com, b@example.com' WHERE id::text=$1", &[&off]).await;

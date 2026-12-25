@@ -2,12 +2,14 @@
 
 use std::time::Duration;
 
+use tokio::time::{Instant, timeout_at};
+
 use super::auth::{
     Form, OAuth2, TokenAnswer, TokenNet, TokenSet, Vars, exchange_code_with, oauth2_token_with,
     request_token_with,
 };
-use super::guard::friendly_err;
-use super::transport::Guarded;
+use super::transport::{Guarded, SendError};
+use super::wording::go_duration;
 
 const LIMIT: Duration = Duration::from_secs(20);
 
@@ -24,21 +26,29 @@ impl TokenNet for Net<'_> {
         headers: &[(&str, String)],
         body: String,
     ) -> Result<TokenAnswer, String> {
-        // reqwest never asks the guard's resolver for an address written as the host; Go's
-        // dialer refuses it before the request goes out.
-        if let Some(g) = self.guard
-            && let Ok(u) = reqwest::Url::parse(url)
-        {
-            g.check(&u).await.map_err(|b| b.to_string())?;
-        }
-        let mut req = self.client.post(url).timeout(LIMIT).body(body);
+        // One limit for the redirects and the answer's body too.
+        let deadline = Instant::now() + LIMIT;
+        let late = |_| format!("Timed out after {}", go_duration(LIMIT));
+        let failed = |e: SendError| e.friendly(LIMIT, "POST", url);
+        let mut req = self.client.post(url).body(body);
         for (k, v) in headers {
             req = req.header(*k, v);
         }
-        let mut resp = req
-            .send()
-            .await
-            .map_err(|e| friendly_err(&e, LIMIT, "POST", url))?;
+        let req = req.build().map_err(|e| failed(e.into()))?;
+        let sent = async {
+            match self.guard {
+                // reqwest never asks the guard's resolver for an address written as the host;
+                // Go's dialer refuses it before the request goes out.
+                Some(g) => {
+                    g.check(req.url()).await.map_err(SendError::Blocked)?;
+                    g.execute(req).await
+                }
+                None => Ok(self.client.execute(req).await?),
+            }
+        };
+        let mut resp = (timeout_at(deadline, sent).await)
+            .map_err(late)?
+            .map_err(failed)?;
         let status = resp.status();
         let reason = resp
             .extensions()
@@ -49,9 +59,9 @@ impl TokenNet for Net<'_> {
         // keeps the bytes that arrived, as Go parses what it got.
         let mut body: Vec<u8> = Vec::new();
         while body.len() < (1 << 20) {
-            match resp.chunk().await {
-                Ok(Some(chunk)) => body.extend_from_slice(&chunk),
-                Ok(None) | Err(_) => break,
+            match timeout_at(deadline, resp.chunk()).await {
+                Ok(Ok(Some(chunk))) => body.extend_from_slice(&chunk),
+                _ => break,
             }
         }
         body.truncate(1 << 20);

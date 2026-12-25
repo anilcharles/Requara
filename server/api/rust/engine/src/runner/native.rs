@@ -13,14 +13,14 @@ use tokio::time::timeout_at;
 
 use super::auth::{self, OAuth2};
 use super::conn_timing::{ConnTimer, mark_first_byte};
-use super::guard::{LookupTimer, friendly_err, read_reason};
+use super::guard::{LookupTimer, read_reason};
 use super::helpers::{MAX_BODY, substitute};
 use super::pipeline::{Answer, Call, Vars, header_lookup, kv};
 use super::send::SendResult;
 use super::spec::{KV, Settings};
 use super::sse::{is_event_stream, read_events};
 use super::timings::phases;
-use super::transport::{FetchError, Guarded, NetOpts};
+use super::transport::{FetchError, Guarded, NetOpts, SendError};
 use super::wording::{go_duration, url_error};
 
 /// Go's Runner: what the operator allows and the operator's own proxy.
@@ -521,14 +521,9 @@ impl Runner {
             return None;
         }
         let start = Instant::now();
-        let answered = |r: Result<reqwest::Result<reqwest::Response>, _>| match r {
+        let answered = |r: Result<Result<reqwest::Response, SendError>, _>| match r {
             Err::<_, tokio::time::error::Elapsed>(_) => Err(timed_out()),
-            Ok(Err(e)) => Err(friendly_err(
-                &e,
-                timeout,
-                call.method,
-                &guarded.failed_at(call.url),
-            )),
+            Ok(Err(e)) => Err(e.friendly(timeout, call.method, &guarded.failed_at(call.url))),
             Ok(Ok(r)) => {
                 mark_first_byte(&conn);
                 Ok(r)

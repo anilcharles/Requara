@@ -11,7 +11,9 @@ pub struct Run(Value);
 impl Run {
     pub fn new(v: Value) -> Result<Self> {
         match v {
-            Value::Null | Value::Obj(_) => Ok(Self(v)),
+            Value::Obj(_) => Ok(Self(v)),
+            // Nothing says how the run went, so it isn't a pass.
+            Value::Null => Err("the server answered without the results of the run".into()),
             v => Err(wrong_type(&v, "main.runResponse")),
         }
     }

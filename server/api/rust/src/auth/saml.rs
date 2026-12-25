@@ -4,6 +4,8 @@
 //! the Go server, so the two servers accept and refuse the same responses. This file builds the
 //! sidecar's input from the provider settings and reads its answers.
 
+use std::time::{Duration, Instant};
+
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
 
@@ -14,17 +16,28 @@ use crate::spec::sidecar;
 pub struct SamlProvider {
     cfg: AuthProvider,
     frontend: String,
-    /// The identity provider's metadata XML, once read from its URL or file. Go builds its
-    /// service provider once and keeps it; a failed read is tried again at the next sign-in.
-    idp_xml: Mutex<Option<String>>,
+    /// The identity provider's metadata XML, once read from its URL or file. A failed read is
+    /// tried again at the next sign-in, and what was read once a response is signed by a
+    /// certificate it doesn't have.
+    idp_xml: Mutex<Metadata>,
 }
+
+#[derive(Default)]
+struct Metadata {
+    xml: Option<String>,
+    /// When it was last read again. Anyone can post a response, so not for each one.
+    renewed: Option<Instant>,
+}
+
+/// The least time between two reads for a certificate that isn't known.
+const RENEW_AFTER: Duration = Duration::from_secs(60);
 
 impl SamlProvider {
     pub fn new(cfg: AuthProvider, frontend: &str) -> Self {
         SamlProvider {
             cfg,
             frontend: frontend.to_string(),
-            idp_xml: Mutex::new(None),
+            idp_xml: Mutex::default(),
         }
     }
 
@@ -82,15 +95,45 @@ impl SamlProvider {
             return Ok(None);
         }
         let mut cached = self.idp_xml.lock().await;
-        if let Some(x) = cached.as_ref() {
+        if let Some(x) = cached.xml.as_ref() {
             return Ok(Some(x.clone()));
         }
+        let xml = self.read_metadata().await?;
+        cached.xml = Some(xml.clone());
+        Ok(Some(xml))
+    }
+
+    async fn read_metadata(&self) -> Result<String, String> {
         let out = call("saml-idp-metadata", &self.input(None))
             .await
-            .map_err(|e| format!("can't load {} SAML metadata: {e}", self.cfg.name))?;
-        let xml = String::from_utf8_lossy(&out).into_owned();
-        *cached = Some(xml.clone());
-        Ok(Some(xml))
+            .map_err(|e| format!("can't load {} SAML metadata: {}", self.cfg.name, e.text))?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+
+    /// The metadata read again, when it isn't what `used` was: the identity provider has a new
+    /// certificate. None when there is nothing newer, or it was looked for a moment ago.
+    async fn newer_metadata(&self, used: &str) -> Option<String> {
+        let mut cached = self.idp_xml.lock().await;
+        // Another sign-in may have read it while this one was checked.
+        if let Some(x) = cached.xml.as_ref().filter(|x| *x != used) {
+            return Some(x.clone());
+        }
+        if cached.renewed.is_some_and(|t| t.elapsed() < RENEW_AFTER) {
+            return None;
+        }
+        cached.renewed = Some(Instant::now());
+        match self.read_metadata().await {
+            Ok(xml) if xml != used => {
+                tracing::info!(provider = %self.cfg.id, "SAML metadata changed");
+                cached.xml = Some(xml.clone());
+                Some(xml)
+            }
+            Ok(_) => None,
+            Err(e) => {
+                tracing::warn!(error = %e, "SAML metadata");
+                None
+            }
+        }
     }
 
     /// The identity provider's sign-in address with an AuthnRequest, and the request ID the
@@ -110,11 +153,18 @@ impl SamlProvider {
     /// Checks the posted form against the request ID and returns the person's claims.
     pub async fn finish(&self, request_id: &str, form: &str) -> Result<Claims, String> {
         let xml = self.idp_metadata().await?;
-        let out = call(
-            "saml-finish",
-            &json!({"provider": self.input(xml.as_deref()), "requestId": request_id, "form": form}),
-        )
-        .await?;
+        let check = async |xml: Option<&str>| {
+            let input = json!({"provider": self.input(xml), "requestId": request_id, "form": form});
+            call("saml-finish", &input).await
+        };
+        let mut out = check(xml.as_deref()).await;
+        if out.as_ref().is_err_and(|e| e.code == UNTRUSTED_CERT)
+            && let Some(used) = &xml
+            && let Some(newer) = self.newer_metadata(used).await
+        {
+            out = check(Some(&newer)).await;
+        }
+        let out = out?;
         let v: Value = serde_json::from_slice(&out).map_err(|e| e.to_string())?;
         let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
         let list = |k: &str| -> Vec<String> {
@@ -142,42 +192,70 @@ impl SamlProvider {
     /// This service provider's metadata XML, to give the identity provider.
     pub async fn metadata(&self) -> Result<Vec<u8>, String> {
         let xml = self.idp_metadata().await?;
-        call("saml-metadata", &self.input(xml.as_deref())).await
+        Ok(call("saml-metadata", &self.input(xml.as_deref())).await?)
+    }
+}
+
+/// The code of a response signed by a certificate the metadata doesn't have.
+const UNTRUSTED_CERT: &str = "untrusted_cert";
+
+/// A failed sidecar command: its message, as the Go server would word it, and its code, if any.
+#[derive(Debug)]
+struct Failure {
+    code: String,
+    text: String,
+}
+
+impl From<Failure> for String {
+    fn from(f: Failure) -> String {
+        f.text
     }
 }
 
 /// Runs one sidecar command. A refusal is JSON on stderr ({"code","error"}); anything else is
 /// "spec-tools: message".
-async fn call(cmd: &str, input: &Value) -> Result<Vec<u8>, String> {
+async fn call(cmd: &str, input: &Value) -> Result<Vec<u8>, Failure> {
     let bin = sidecar::binary();
-    let stdin = serde_json::to_vec(input).map_err(|e| e.to_string())?;
-    sidecar::run(&bin, &[cmd], stdin)
-        .await
-        .map_err(|e| error_text(&e))
+    let failed = |e: String| failure(&e);
+    let stdin = serde_json::to_vec(input).map_err(|e| failed(e.to_string()))?;
+    sidecar::run(&bin, &[cmd], stdin).await.map_err(failed)
 }
 
-/// The message of a sidecar failure, as the Go server would word it.
-fn error_text(stderr: &str) -> String {
+fn failure(stderr: &str) -> Failure {
     if let Ok(v) = serde_json::from_str::<Value>(stderr)
         && let Some(m) = v["error"].as_str()
     {
-        return m.to_string();
+        return Failure {
+            code: v["code"].as_str().unwrap_or_default().into(),
+            text: m.into(),
+        };
     }
-    stderr
-        .strip_prefix("spec-tools: ")
-        .unwrap_or(stderr)
-        .to_string()
+    Failure {
+        code: String::new(),
+        text: stderr
+            .strip_prefix("spec-tools: ")
+            .unwrap_or(stderr)
+            .to_string(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn error_text(stderr: &str) -> String {
+        failure(stderr).text
+    }
+
     #[test]
     fn a_refusal_is_the_message_in_the_json() {
         assert_eq!(
             error_text(r#"{"code":"untrusted_cert","error":"Corp sign-in response rejected: x"}"#),
             "Corp sign-in response rejected: x"
+        );
+        assert_eq!(
+            failure(r#"{"code":"untrusted_cert","error":"x"}"#).code,
+            UNTRUSTED_CERT
         );
     }
 
