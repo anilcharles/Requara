@@ -257,23 +257,6 @@ impl RequaraApp {
         (e.ws.as_ref()).is_some_and(|w| w.state != WsState::Closed || self.ws_read_only(e))
     }
 
-    /// A new WebSocket request in a collection of the organization, opened.
-    pub(super) fn new_team_websocket(&mut self, c: &Collection, cx: &mut Context<Self>) {
-        let (c, name) = (c.clone(), c.name.clone());
-        self.fetch_then(
-            cx,
-            move |client| client.create_websocket(&c),
-            move |this, r, cx| match r {
-                Ok(doc) => {
-                    this.view = View::Requests;
-                    this.pending_open.push((doc, name.clone(), name));
-                    this.reload_collections(cx);
-                }
-                Err(e) => this.toast_error(format!("Couldn't add the request: {e}"), cx),
-            },
-        );
-    }
-
     /// `text` with the active environment's variables filled in, given to `then`. A secret
     /// one stays as {{name}}, as on the web: its value never leaves the server.
     fn ws_fill(
@@ -1147,7 +1130,7 @@ mod tests {
             let c = serde_json::from_value(serde_json::json!(
                 {"id": "c1", "name": "Chat", "kind": "collection", "folders": []}
             ));
-            app.new_team_websocket(&c.unwrap(), cx);
+            app.new_team_request(c.ok(), true, "", cx);
         });
         frame(&mut cx);
         frame(&mut cx);
