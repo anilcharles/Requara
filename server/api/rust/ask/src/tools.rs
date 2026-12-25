@@ -105,6 +105,12 @@ impl From<Refused> for NotApplied {
 
 const NOTHING: &str = "Nothing has changed yet.";
 const NO_UNDO: &str = "This can't be undone.";
+const KEPT: &str = "Recently deleted can bring it back, without the secret values.";
+
+/// What a delete preview says about getting it back.
+fn deleting(ws: &dyn Workspace) -> String {
+    if ws.keeps_deleted() { KEPT } else { NO_UNDO }.into()
+}
 /// Longer values show only their changed lines in a preview row.
 const WHOLE: usize = 600;
 /// The longest old value shown. What a change writes is never cut.
@@ -902,7 +908,7 @@ async fn plan_raw(
             c.title = format!("Delete the {} collection", str_of(&col, "name"));
             c.target = count(inside.len(), "request") + " inside";
             c.rows = listed(&inside, "Deletes");
-            (c.note, c.danger) = (NO_UNDO.into(), true);
+            (c.note, c.danger) = (deleting(ws), true);
             c.stamp = stamp(&[&col]);
             vec![step(
                 "DELETE",
@@ -928,7 +934,7 @@ async fn plan_raw(
             if name == "delete_folder" {
                 c.title = format!("Delete the {folder} folder");
                 c.rows = listed(&inside, "Deletes");
-                (c.note, c.danger) = (NO_UNDO.into(), true);
+                (c.note, c.danger) = (deleting(ws), true);
                 c.stamp = stamp(&[&col]);
                 inside
                     .iter()
@@ -1027,7 +1033,7 @@ async fn plan_raw(
             c.title = format!("Delete the request {n}");
             c.method = str_of(&raw, "method").into();
             c.target = format!("{n}, in {}", place(ws, &raw).await?);
-            (c.note, c.danger) = (NO_UNDO.into(), true);
+            (c.note, c.danger) = (deleting(ws), true);
             c.stamp = stamp(&[&raw]);
             vec![step("DELETE", format!("/api/requests/{}", esc(id)), None)]
         }
@@ -1155,7 +1161,7 @@ async fn plan_raw(
             if !names.is_empty() {
                 c.rows = vec![row("Deletes", "", names.join(", "))];
             }
-            (c.note, c.danger) = (NO_UNDO.into(), true);
+            (c.note, c.danger) = (deleting(ws), true);
             c.stamp = stamp(&[&e["name"], &vars]);
             vec![step(
                 "DELETE",

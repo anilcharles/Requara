@@ -132,8 +132,8 @@ them as CSV in the console, or read them with `GET /api/admin/audit` and an admi
 
 ### Version history
 
-Team workspaces keep earlier versions of saved requests, and deleted requests and collections,
-in Postgres. Admins choose how long in the console (Settings, Version history): 90 days by
+Team workspaces keep earlier versions of saved requests, environments and collection settings,
+and deleted requests, collections and environments, in Postgres. Admins choose how long in the console (Settings, Version history): 90 days by
 default, `0` keeps them for good. Versions hold no secret values. Uploaded files are stored once
 each, so a request with large files saved often does not multiply them.
 
