@@ -65,8 +65,10 @@ services:
       POSTGRES_PASSWORD: *postgres_password
       S3_ACCESS_KEY: requara
       S3_SECRET_KEY: *s3_secret_key
-      # Azure Blob Storage for response bodies instead of SeaweedFS: fill these in and add
-      # REQUARA_STORAGE_PROVIDER: azure under requara. An empty key means the managed identity.
+      # Azure Blob Storage for response bodies instead of SeaweedFS: set the URL
+      # (https://<account>.blob.core.windows.net) and add REQUARA_STORAGE_PROVIDER: azure
+      # under requara. The container is requara-bodies unless you name another; an empty
+      # key means the managed identity.
       REQUARA_AZURE_BLOB_URL: ""
       REQUARA_AZURE_BLOB_CONTAINER: ""
       REQUARA_AZURE_BLOB_KEY: ""
