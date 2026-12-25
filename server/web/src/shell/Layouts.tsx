@@ -368,25 +368,27 @@ export function CollectionsSider({ onPick, isSelected, openCollection }: SiderPr
         <div style={{ display: "flex", alignItems: "center", gap: 2 }}>
           {!personalActive() && <IconButton size="sm" label="Recently deleted" icon={<Trash2 />} onClick={() => setDeleted(true)} />}
           <IconButton size="sm" label="Filter collections" icon={<Filter />} aria-pressed={filterOpen} onClick={() => setFilterOpen((v) => !v)} />
-          <Menu
-          align="end"
-          trigger={<Button variant="ghost" size="sm" icon={<Plus />} aria-label="New" />}
-          items={[
-            { key: "request", label: "New request" },
-            { key: "ws", label: "New WebSocket request" },
-            { key: "collection", label: "New collection" },
-            { type: "separator", key: "s" },
-            { key: "import", label: "Import collection or cURL…" },
-            { key: "api", label: "New API from an OpenAPI spec…" },
-          ]}
-          onSelect={(key) => {
-            if (key === "request") newRequest.mutate({});
-            if (key === "ws") newRequest.mutate({ kind: "websocket" });
-            if (key === "collection") setCreating(true);
-            if (key === "import") setImporting({});
-            if (key === "api") nav("/apis?new=1");
-          }}
-        />
+          {canEdit && (
+            <Menu
+              align="end"
+              trigger={<Button variant="ghost" size="sm" icon={<Plus />} aria-label="New" />}
+              items={[
+                { key: "request", label: "New request" },
+                { key: "ws", label: "New WebSocket request" },
+                { key: "collection", label: "New collection" },
+                { type: "separator", key: "s" },
+                { key: "import", label: "Import collection or cURL…" },
+                { key: "api", label: "New API from an OpenAPI spec…" },
+              ]}
+              onSelect={(key) => {
+                if (key === "request") newRequest.mutate({});
+                if (key === "ws") newRequest.mutate({ kind: "websocket" });
+                if (key === "collection") setCreating(true);
+                if (key === "import") setImporting({});
+                if (key === "api") nav("/apis?new=1");
+              }}
+            />
+          )}
         </div>
       </div>
       {filterOpen && (

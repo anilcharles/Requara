@@ -9,6 +9,7 @@ pub mod left_out;
 pub mod model;
 mod operations;
 pub mod postman;
+pub mod spec_merge;
 pub mod yaml;
 pub(crate) mod yaml_size;
 

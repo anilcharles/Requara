@@ -6,7 +6,7 @@ use requara_engine::core::{
     self, OperationEdit, files, import,
     left_out::{Format, left_out},
     model::Collection,
-    postman, yaml,
+    postman, spec_merge, yaml,
 };
 use requara_engine::runner::{auth, pipeline, spec as request};
 use requara_engine::spec::{self, Spec, marshal};
@@ -31,6 +31,8 @@ pub async fn run(op: &str, input: &[u8]) -> Result<String, Failure> {
         "updateOperation" => update_operation(read(input)?),
         "publish" => publish(read(input)?),
         "changes" => changes(read(input)?),
+        "sourcePlan" => source_plan(read(input)?),
+        "sourceListed" => source_listed(read(input)?),
         "docs" => docs(read(input)?),
         "yaml" => to_yaml(read(input)?),
         "mock" => mock(read(input)?).await,
@@ -69,7 +71,10 @@ fn drop_nulls(v: &mut Value) {
         Value::Object(m) => {
             m.retain(|_, v| !v.is_null());
             for (k, v) in m.iter_mut() {
-                if !matches!(k.as_str(), "doc" | "draft" | "published") {
+                if !matches!(
+                    k.as_str(),
+                    "doc" | "draft" | "published" | "base" | "file" | "merged"
+                ) {
                     drop_nulls(v);
                 }
             }
@@ -234,17 +239,11 @@ struct Publish {
 #[serde(rename_all = "camelCase", default)]
 struct ChangesIn {
     /// None when nothing is published yet.
-    changes: Option<Vec<Change>>,
+    changes: Option<Vec<spec::Change>>,
+    published: Option<Value>,
+    draft: Option<Value>,
     published_version: String,
     draft_version: String,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Change {
-    kind: String,
-    text: String,
-    operation: String,
-    breaking: bool,
 }
 
 fn changes(x: ChangesIn) -> Outcome {
@@ -260,11 +259,60 @@ fn changes(x: ChangesIn) -> Outcome {
             breaking: c.breaking,
         })
         .collect();
+    // What the comparison passes over, such as a summary, is listed too, as on the server.
+    let published = stored(&required(x.published)?);
+    let draft = stored(&required(x.draft)?);
+    let places = spec_merge::unpublished(&published, &draft);
     Ok(json!({
         "suggestedVersion": core::bump(&x.published_version, &flags),
-        "from": x.published_version, "changes": changes,
+        "from": x.published_version, "changes": spec_merge::listed(changes, places),
         "breaking": flags.iter().any(|c| c.breaking),
     }))
+}
+
+/// Updating an API from its OpenAPI file, as the server does (routes/apis_source.rs).
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct SourcePlan {
+    url: String,
+    base: Option<Value>,
+    draft: Option<Value>,
+    /// The file as "parse" gave it, which also checked it.
+    file: Option<Value>,
+}
+
+fn source_plan(x: SourcePlan) -> Outcome {
+    let draft = stored(&required(x.draft)?);
+    let file = stored(&required(x.file)?);
+    let base = x.base.as_ref().map(|b| stored(&document(b)));
+    let plan = spec_merge::plan(base.as_ref(), &draft, &file);
+    let text = |v: &Value| v.to_string();
+    let token = spec_merge::token(&[
+        &x.url,
+        &base.as_ref().map(text).unwrap_or_default(),
+        &text(&draft),
+        &text(&file),
+    ]);
+    Ok(json!({
+        "upToDate": spec_merge::places(&draft, &plan.merged).is_empty(),
+        "merged": plan.merged, "overwritten": plan.overwritten, "editsKnown": plan.edits_known,
+        "token": token,
+    }))
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct SourceListed {
+    draft: Option<Value>,
+    merged: Option<Value>,
+    changes: Vec<spec::Change>,
+}
+
+fn source_listed(x: SourceListed) -> Outcome {
+    let draft = stored(&required(x.draft)?);
+    let merged = stored(&required(x.merged)?);
+    let places = spec_merge::places(&draft, &merged);
+    Ok(json!(spec_merge::listed(x.changes, places)))
 }
 
 fn publish(x: Publish) -> Outcome {

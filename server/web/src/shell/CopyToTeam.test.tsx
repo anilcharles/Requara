@@ -58,9 +58,9 @@ describe("copying to a team workspace", () => {
     const { calls, onClose } = await open();
     await copy();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
-    expect(paths(calls)).toEqual(["/api/apis/import", "/api/requests", "/api/requests", "/api/environments", "/api/environments/env9/variables"]);
+    expect(paths(calls)).toEqual(["/api/apis/import", "/api/apis/env9/source", "/api/requests", "/api/requests", "/api/environments", "/api/environments/env9/variables"]);
     expect(new Set(calls.map((c) => c.workspace))).toEqual(new Set(["w2"]));
-    expect(calls[4].body.map((v: { value: string }) => v.value)).toEqual(["x.test", ""]);
+    expect(calls[5].body.map((v: { value: string }) => v.value)).toEqual(["x.test", ""]);
     expect(JSON.stringify(calls.map((c) => c.body))).not.toContain("hunter2");
   });
 
@@ -87,6 +87,18 @@ describe("copying to a team workspace", () => {
   });
 });
 
+describe("an API that came from a file address", () => {
+  it("takes the address to the copy", async () => {
+    snapshot.mockResolvedValue({ ...mine(), scratch: [], environments: [], collections: [], apis: [{ id: "a1", name: "Payments", spec: {}, sourceUrl: "https://example.com/a.yaml", sourceSpec: { openapi: "3.0.3" } }] });
+    const { calls, onClose } = await open();
+    await copy();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(calls.map((c) => c.method)).toEqual(["POST", "PUT"]);
+    expect(calls[1].path).toMatch(/^\/api\/apis\/[^/]+\/source$/);
+    expect(calls[1].body).toEqual({ url: "https://example.com/a.yaml", spec: { openapi: "3.0.3" } });
+  });
+});
+
 describe("when some items fail", () => {
   it("copies only those on the next try", async () => {
     let broken = true;
@@ -109,7 +121,7 @@ describe("when some items fail", () => {
     await copy();
     const alert = (await screen.findByText("Some items weren't copied")).parentElement!;
     expect(alert.textContent).toBe("Some items weren't copiedCollection Orders: Try again");
-    expect(paths(calls)).toEqual(["/api/apis/import", "/api/collections"]);
+    expect(paths(calls)).toEqual(["/api/apis/import", "/api/apis/env9/source", "/api/collections"]);
     broken = false;
     calls.length = 0;
     await copy();

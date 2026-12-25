@@ -211,7 +211,15 @@ const check = async (name, input) => JSON.parse(await (await start(startChecks()
 const withChecks = {
   lint: ({ doc }) => check("lint", doc),
   changes: async ({ published, draft, ...versions }) =>
-    (await start(engine())).call("changes", { ...versions, changes: published ? ((await check("diff", { published, draft })) ?? []) : null }),
+    (await start(engine())).call("changes", { ...versions, published, draft, changes: published ? ((await check("diff", { published, draft })) ?? []) : null }),
+  // What an update from an API's OpenAPI file would change, listed as for publishing.
+  sourceCheck: async (input) => {
+    const e = await start(engine());
+    const plan = await e.call("sourcePlan", input);
+    const ends = { draft: input.draft, merged: plan.merged };
+    const changes = plan.upToDate ? [] : await e.call("sourceListed", { ...ends, changes: (await check("diff", { published: ends.draft, draft: ends.merged })) ?? [] });
+    return { ...plan, changes };
+  },
 };
 
 // ----- the page -----

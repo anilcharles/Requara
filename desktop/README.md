@@ -21,7 +21,9 @@ Signing in to a team's Requara server is optional and adds the shared workspace.
 - **APIs:** the workspace's APIs and their endpoints. Signed in, create one or import an OpenAPI
   file, edit it in Design, update it from its file, publish it and read its docs
   (`src/app/design.rs`).
-- **Requests:** saved requests by collection; send one and see the response.
+- **Requests:** saved requests by collection; send one and see the response. Signed in to a
+  team, **New request** adds it to the team's workspace (in Scratch, or in a collection or API
+  from its menu); **New request on this computer** keeps it to yourself.
 - **Version history:** in a team's workspace, see and restore the earlier versions of a request, and
   bring back requests and collections from Recently deleted (`src/app/versions.rs`).
 - **Import:** Postman, Bruno and Insomnia collections, Requara files (.zip) and cURL commands, signed
@@ -43,8 +45,7 @@ Signing in to a team's Requara server is optional and adds the shared workspace.
   installs the update (macOS `.dmg`, Windows installer, Linux AppImage). Installs from a system
   package (`.deb`, pacman) are sent to the release page instead (`src/update.rs`).
 
-Creating a new HTTP request in a team's workspace, and renaming or deleting a team's collection, stay
-in the web app for now.
+Renaming or deleting a team's collection stays in the web app for now.
 
 ## Look and zoom
 

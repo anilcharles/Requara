@@ -178,12 +178,9 @@ function Editor({ id, op, named, onKey, onReload }: { id: string; op: OperationD
               Discard
             </Button>
           )}
-          {/* My workspace keeps no server copy to fetch for. */}
-          {me && me.workspaceId !== PERSONAL_ID && (
-            <Button disabled={!canEdit || !info.data} onClick={() => setUpdating(true)}>
-              Update from file
-            </Button>
-          )}
+          <Button disabled={!canEdit || !info.data} onClick={() => setUpdating(true)}>
+            Update from file
+          </Button>
           <Button onClick={() => withEdits(() => nav(designPath("docs", id, key.current, true)))}>Preview docs</Button>
           <Button type="primary" disabled={!canPublish || !changes.data || !info.data || (pending === 0 && !!version)} onClick={() => withEdits(() => setPublishing(true))}>
             {`Publish ${changes.data?.suggestedVersion ?? ""}`.trim()}
@@ -256,6 +253,7 @@ function Editor({ id, op, named, onKey, onReload }: { id: string; op: OperationD
         <SourceUpdate
           id={id}
           saved={info.data.sourceUrl ?? ""}
+          personal={me?.workspaceId === PERSONAL_ID}
           before={save}
           onClose={() => {
             setUpdating(false);

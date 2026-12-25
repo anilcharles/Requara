@@ -562,6 +562,14 @@ async fn an_api_is_updated_from_its_openapi_file() {
     let none = ok(&e, &owner, "POST", &check, json!({}), 200).await;
     assert_eq!(none["upToDate"], true, "{none}");
 
+    // A copy from My workspace is told where it came from.
+    let keep = format!("{api}/source");
+    let body = json!({"url": url, "spec": first});
+    ok(&e, &viewer, "PUT", &keep, body.clone(), 403).await;
+    ok(&e, &owner, "PUT", &keep, body, 200).await;
+    let none = ok(&e, &owner, "POST", &check, json!({}), 200).await;
+    assert_eq!(none["upToDate"], true, "{none}");
+
     // Saving an endpoint as Design does (every field, unchanged) is not an edit of its body.
     let q = format!("{api}/operation?key=POST%20/pets");
     let op = ok(&e, &owner, "GET", &q, Value::Null, 200).await;

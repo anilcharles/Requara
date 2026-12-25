@@ -634,17 +634,29 @@ impl RequaraApp {
             if can_edit {
                 let col = c.clone();
                 items.push(
+                    menu_item(SharedString::from(format!("cm-request-{}", c.id)), p)
+                        .debug_selector(|| format!("cm-request-{}", col.id))
+                        .child("Add request")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.transfer.menu = None;
+                            this.new_team_request(Some(col.clone()), false, "", cx)
+                        }))
+                        .into_any_element(),
+                );
+                let col = c.clone();
+                items.push(
                     menu_item(SharedString::from(format!("cm-websocket-{}", c.id)), p)
                         .child("Add WebSocket request")
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.transfer.menu = None;
-                            this.new_team_websocket(&col, cx)
+                            this.new_team_request(Some(col.clone()), true, "", cx)
                         }))
                         .into_any_element(),
                 );
             }
-            if c.kind == "collection" {
+            if can_edit && c.kind == "collection" {
                 let cid = c.id.clone();
                 items.push(
                     menu_item(SharedString::from(format!("cm-curl-{}", c.id)), p)
@@ -852,7 +864,7 @@ impl RequaraApp {
                         .border_color(p.err.opacity(0.4))
                         .bg(p.err.opacity(0.1))
                         .child(icon(IconName::CircleX, 14., p.err))
-                        .child(div().flex_1().child(e)),
+                        .child(div().flex_1().min_w_0().child(e)),
                 )
             })
             .child(
