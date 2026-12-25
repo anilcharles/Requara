@@ -3,7 +3,11 @@
 //! `AppState`. Groups are ported in turn (#782 auth, account and version;
 //! #783, #784, #785 the rest).
 
+use crate::azure_blob::AzureBlob;
+use crate::config::Storage;
 use crate::secrets::Store;
+use crate::storage::{Objects, S3};
+use anyhow::Context;
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -190,7 +194,7 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
         }
     }
     // Both were read at start (config::load); a missing smtp addr only turns email off.
-    let (smtp, s3) = (&secrets.smtp, &secrets.s3);
+    let smtp = &secrets.smtp;
     let setting = |m: &std::collections::HashMap<String, String>, k: &str| {
         m.get(k).cloned().unwrap_or_default()
     };
@@ -201,16 +205,37 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
             cfg.env
         );
     }
-    let storage = crate::storage::S3::new(
-        &setting(s3, "endpoint"),
-        &setting(s3, "access_key"),
-        &setting(s3, "secret_key"),
-        &setting(s3, "bucket"),
-        false,
-    )
-    .await?;
+    let objects = match cfg.storage {
+        Storage::S3 => Objects::S3(
+            S3::new(
+                &setting(&secrets.s3, "endpoint"),
+                &setting(&secrets.s3, "access_key"),
+                &setting(&secrets.s3, "secret_key"),
+                &setting(&secrets.s3, "bucket"),
+                false,
+            )
+            .await?,
+        ),
+        Storage::Azure => {
+            let container = setting(&secrets.blob, "container");
+            Objects::Azure(
+                AzureBlob::new(
+                    &setting(&secrets.blob, "url"),
+                    if container.is_empty() {
+                        "requara-bodies"
+                    } else {
+                        &container
+                    },
+                    &setting(&secrets.blob, "account_key"),
+                    &|k| Some(getenv(k)),
+                )
+                .await
+                .context("Azure Blob storage")?,
+            )
+        }
+    };
     let services = crate::services::Services {
-        s3: Some(Arc::new(storage)),
+        objects: Some(Arc::new(objects)),
         runner: crate::runner::native::Runner::from_env(cfg.allow_private_network, getenv),
         smtp: crate::jobs::Smtp {
             addr: setting(smtp, "addr"),
@@ -226,12 +251,6 @@ pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::R
         audit_retention_days: cfg.audit_retention_days,
         smtp: smtp.get("addr").is_some_and(|a| !a.is_empty()),
         admin_sources,
-        s3: s3.get("endpoint").map(|endpoint| admin::S3Config {
-            endpoint: endpoint.clone(),
-            access_key: s3.get("access_key").cloned().unwrap_or_default(),
-            secret_key: s3.get("secret_key").cloned().unwrap_or_default(),
-            bucket: s3.get("bucket").cloned().unwrap_or_default(),
-        }),
     };
     let signin = Manager::new(providers, &cfg.frontend_url, key.into_bytes(), http);
     signin.warm_up();

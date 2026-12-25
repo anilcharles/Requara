@@ -44,16 +44,6 @@ pub struct AdminInfo {
     pub smtp: bool,
     /// Where the admin list came from: (kind, name) with kind env, file or openbao.
     pub admin_sources: Vec<(String, String)>,
-    /// The S3 storage the request history keeps large bodies in.
-    pub s3: Option<S3Config>,
-}
-
-#[derive(Debug, Clone)]
-pub struct S3Config {
-    pub endpoint: String,
-    pub access_key: String,
-    pub secret_key: String,
-    pub bucket: String,
 }
 
 pub fn routes() -> Router<Arc<AppState>> {
@@ -1796,19 +1786,8 @@ async fn purge_history(
         .filter_map(|r| r.try_get::<String, _>("obj").ok())
         .filter(|o| !o.is_empty())
         .collect();
-    if let (false, Some(cfg)) = (objects.is_empty(), s.admin.s3.clone()) {
+    if let (false, Some(store)) = (objects.is_empty(), s.services.objects.clone()) {
         tokio::spawn(async move {
-            let Ok(store) = crate::storage::S3::new(
-                &cfg.endpoint,
-                &cfg.access_key,
-                &cfg.secret_key,
-                &cfg.bucket,
-                false,
-            )
-            .await
-            else {
-                return;
-            };
             for o in objects {
                 let _ = store.delete(&o).await;
             }

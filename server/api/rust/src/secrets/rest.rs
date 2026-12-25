@@ -48,7 +48,8 @@ impl Api {
         })
     }
 
-    async fn token(&self, again: bool) -> Result<String> {
+    /// The token to send; `again` signs in anew.
+    pub async fn token(&self, again: bool) -> Result<String> {
         let mut held = self.token.lock().await;
         if let Some((token, until)) = held.as_ref()
             && !again

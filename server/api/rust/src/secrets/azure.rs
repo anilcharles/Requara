@@ -41,9 +41,9 @@ enum Identity {
 }
 
 impl Identity {
-    fn from_env(getenv: &dyn Fn(&str) -> Option<String>) -> Result<(Identity, String)> {
+    /// `scope` is the resource the token is for.
+    fn from_env(scope: &str, getenv: &dyn Fn(&str) -> Option<String>) -> Result<Identity> {
         let get = |k: &str| getenv(k).filter(|v| !v.is_empty());
-        let scope = get("REQUARA_AZURE_SCOPE").unwrap_or_else(|| SCOPE.into());
         let token_url = || -> Result<String> {
             let tenant = get("AZURE_TENANT_ID").context("AZURE_TENANT_ID is required")?;
             let host = get("AZURE_AUTHORITY_HOST")
@@ -72,10 +72,10 @@ impl Identity {
                 endpoint: get("IDENTITY_ENDPOINT").unwrap_or_else(|| METADATA.into()),
                 header: get("IDENTITY_HEADER"),
                 client_id: client_id.clone(),
-                scope: scope.clone(),
+                scope: scope.to_string(),
             }
         };
-        Ok((identity, scope))
+        Ok(identity)
     }
 }
 
@@ -87,7 +87,7 @@ struct SignIn {
 impl Login for SignIn {
     fn login<'a>(&'a self, http: &'a reqwest::Client) -> BoxFuture<'a, Result<Fetched>> {
         Box::pin(async move {
-            let scope = format!("{}/.default", self.scope);
+            let scope = format!("{}/.default", self.scope.trim_end_matches('/'));
             let (url, req) = match &self.identity {
                 Identity::Workload {
                     url,
@@ -156,9 +156,19 @@ impl Login for SignIn {
     }
 }
 
+/// Calls signed in for one Azure resource, as the server's identity.
+pub(crate) fn api_for(scope: &str, getenv: &dyn Fn(&str) -> Option<String>) -> Result<Api> {
+    let identity = Identity::from_env(scope, getenv)?;
+    Api::new(Box::new(SignIn {
+        identity,
+        scope: scope.to_string(),
+    }))
+}
+
+/// For Key Vault.
 fn api(getenv: &dyn Fn(&str) -> Option<String>) -> Result<Api> {
-    let (identity, scope) = Identity::from_env(getenv)?;
-    Api::new(Box::new(SignIn { identity, scope }))
+    let scope = getenv("REQUARA_AZURE_SCOPE").filter(|v| !v.is_empty());
+    api_for(scope.as_deref().unwrap_or(SCOPE), getenv)
 }
 
 pub struct Secrets {

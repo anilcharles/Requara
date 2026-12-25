@@ -93,6 +93,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-requara}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+      REQUARA_AZURE_BLOB_URL: ${REQUARA_AZURE_BLOB_URL:-}
+      REQUARA_AZURE_BLOB_CONTAINER: ${REQUARA_AZURE_BLOB_CONTAINER:-}
+      REQUARA_AZURE_BLOB_KEY: ${REQUARA_AZURE_BLOB_KEY:-}
       SMTP_ADDR: ${SMTP_ADDR:-}
       SMTP_FROM: ${SMTP_FROM:-Requara <no-reply@localhost>}
     volumes:
@@ -105,7 +108,8 @@ services:
       interval: 3s
       retries: 60
 
-  # S3-compatible storage for large response bodies.
+  # S3-compatible storage for large response bodies (or Azure Blob Storage:
+  # README.md, "Response storage").
   s3:
     image: chrislusf/seaweedfs:latest
     restart: unless-stopped

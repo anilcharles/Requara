@@ -99,6 +99,21 @@ REQUARA_ADDR=:8090 REQUARA_PUBLIC_URL=http://localhost:8090 REQUARA_FRONTEND_URL
   worktree's UI or the built UI, use `./dev/scripts/e2e-server.sh ui …` instead of this recipe:
   see "End-to-end scripts" below.
 
+### Azure Blob storage tests
+
+`tests/azure_blob_live.rs` runs against [Azurite](https://github.com/Azure/Azurite) or a real account:
+
+```sh
+npx azurite-blob --inMemoryPersistence --skipApiVersionCheck &
+REQUARA_TEST_AZURE_BLOB_URL=http://127.0.0.1:10000/devstoreaccount1 \
+  REQUARA_TEST_AZURE_BLOB_KEY=<Azurite's development key, from its README> \
+  cargo test --manifest-path server/api/rust/Cargo.toml --test azure_blob_live
+```
+
+Without `REQUARA_TEST_AZURE_BLOB_KEY` it signs in as the server's Azure identity. Azurite takes a
+token over HTTPS only (`--oauth basic --cert … --key …`), and `IDENTITY_ENDPOINT` can point at a
+stand-in for the managed identity.
+
 ### End-to-end tests and the README screenshots
 
 The web UI has a Playwright suite in [`server/web/e2e`](server/web/e2e/README.md). From `server/web`:
