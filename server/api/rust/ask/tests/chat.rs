@@ -574,6 +574,49 @@ async fn the_chat_can_not_set_secrets_or_unknown_fields() {
     );
 }
 
+#[tokio::test]
+async fn a_new_request_goes_to_the_collection_that_was_named() {
+    let ws = Fake::default();
+    for a in [
+        json!({"name": "Cancel", "collection": "users api"}),
+        json!({"name": "Cancel", "collection": "c1"}),
+        json!({"name": "Cancel", "collectionId": "c1"}),
+        json!({"name": "Cancel", "collection": "Users API collection"}),
+    ] {
+        let plan = tools::plan(&ws, "create_request", &args(a.clone()), &mask())
+            .await
+            .unwrap();
+        assert_eq!(plan.change.target, "Cancel, in Users API", "{a}");
+    }
+    let unknown = json!({"name": "Cancel", "collection": "Shipping"});
+    assert!(
+        tools::plan(&ws, "create_request", &args(unknown), &mask())
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_turn_with_nothing_to_show_says_so() {
+    let (at, _) = stub(vec![
+        openai_call("get_request", json!({"id": "r1"})),
+        openai_text(" "),
+    ])
+    .await;
+    let p = Provider {
+        kind: Kind::Other,
+        address: at,
+        key: String::new(),
+    };
+    let ws = Fake::default();
+    let events = chat(&ws, &p, &[user("What is r1?")], &Context::default()).await;
+    let last = events.last().unwrap();
+    assert_eq!(
+        (&last["type"], &last["code"]),
+        (&json!("error"), &json!("no_answer"))
+    );
+}
+
 /// The rows of a preview that sets one field of the request, whose old value is this.
 async fn rows_of(field: &str, old: &str, new: &str) -> Vec<tools::Row> {
     let ws = Fake::default();

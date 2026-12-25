@@ -274,6 +274,7 @@ async fn answer(
         &conversation(q.messages, &context, &mask),
     )?;
     let mut said = false;
+    let mut shown = false;
     for _ in 0..ROUNDS {
         // Text after a tool is a new paragraph.
         let mut gap = said;
@@ -284,11 +285,18 @@ async fn answer(
                 } else {
                     t.to_string()
                 };
-                said = true;
+                said |= !t.trim().is_empty();
                 send(Event::Text { text });
             })
             .await?;
         match turn.stop {
+            // Small models at times stop with nothing to show for their reads.
+            Stop::End if !said && !shown => {
+                return Err(Fail::new(
+                    "no_answer",
+                    "The model gave no answer. Ask again, or choose another model",
+                ));
+            }
             Stop::End => return Ok(false),
             Stop::Limit => return Ok(true),
             Stop::Refused => {
@@ -308,6 +316,7 @@ async fn answer(
                 Err(e) => Err(e.clone()),
             };
             let error = r.is_err();
+            shown |= !error && !tools::is_read(&c.name);
             let text = mask.text(&r.unwrap_or_else(|e| e));
             results.push(ToolResult {
                 id: c.id,
