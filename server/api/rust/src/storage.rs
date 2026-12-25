@@ -1,5 +1,7 @@
-//! S3-compatible object storage (internal/storage/s3.go): large response bodies are kept
-//! here (SeaweedFS locally) so the Postgres rows stay small. Requests are signed with SigV4
+//! Object storage for large response bodies, kept there so the Postgres rows stay small: `Objects`
+//! is S3-compatible storage (`S3`, here) or Azure Blob (azure_blob.rs).
+//!
+//! S3 (internal/storage/s3.go; SeaweedFS locally): requests are signed with SigV4
 //! (headers, path-style addressing) as the Go client signs them. As minio-go does, the bucket's
 //! region is looked up first and used for signing; the signed URL and Host are the ones sent.
 
@@ -15,6 +17,35 @@ use aws_sigv4::{
     sign::v4::SigningParams as V4Params,
 };
 use reqwest::{Method, StatusCode};
+
+/// The storage REQUARA_STORAGE_PROVIDER chose for large response bodies.
+pub enum Objects {
+    S3(S3),
+    Azure(crate::azure_blob::AzureBlob),
+}
+
+impl Objects {
+    pub async fn put(&self, key: &str, body: &[u8], content_type: &str) -> Result<()> {
+        match self {
+            Objects::S3(s) => s.put(key, body, content_type).await,
+            Objects::Azure(a) => a.put(key, body, content_type).await,
+        }
+    }
+
+    pub async fn get(&self, key: &str) -> Result<Vec<u8>> {
+        match self {
+            Objects::S3(s) => s.get(key).await,
+            Objects::Azure(a) => a.get(key).await,
+        }
+    }
+
+    pub async fn delete(&self, key: &str) -> Result<()> {
+        match self {
+            Objects::S3(s) => s.delete(key).await,
+            Objects::Azure(a) => a.delete(key).await,
+        }
+    }
+}
 
 const DEFAULT_REGION: &str = "us-east-1";
 const SERVICE: &str = "s3";

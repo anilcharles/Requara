@@ -1,0 +1,311 @@
+# Requara on one machine, in one file. Needs Docker Compose 2.23.1 or newer.
+#   1. Save this as docker-compose.yml.
+#   2. Change every "change-me" you use, and the settings under "Your settings".
+#   3. docker compose up -d     then open http://localhost:8080
+# Sign-in is GitHub unless you choose another below. Register an OAuth App (GitHub > Settings > Developer
+# settings) with the callback URL http://localhost:8080/auth/callback
+name: requara-selfhost
+
+x-passwords: # generate each with: openssl rand -hex 24
+  postgres: &postgres_password change-me
+  s3: &s3_secret_key change-me
+
+services:
+  requara:
+    image: ghcr.io/anilcharles/requara:${REQUARA_VERSION:-latest}
+    restart: unless-stopped
+    ports: ["8080:8080"]
+    environment:
+      # ---- Your settings ----
+      # Where people open Requara. Behind a TLS proxy, use its https:// address.
+      REQUARA_FRONTEND_URL: &url http://localhost:8080
+      REQUARA_PUBLIC_URL: *url
+      REQUARA_ORG_NAME: Your Company
+      # Sign-in. GitHub is switched on. To use other providers, list them in
+      # REQUARA_AUTH_PROVIDERS (e.g. github,google) and uncomment their lines.
+      REQUARA_AUTH_PROVIDERS: github
+      REQUARA_AUTH_GITHUB_CLIENT_ID: change-me
+      REQUARA_AUTH_GITHUB_CLIENT_SECRET: change-me
+      # REQUARA_AUTH_GITHUB_ALLOWED_ORGS: your-org
+      # REQUARA_AUTH_GITHUB_URL: https://github.your-company.com   # GitHub Enterprise Server
+      # Google (google):
+      # REQUARA_AUTH_GOOGLE_CLIENT_ID: change-me
+      # REQUARA_AUTH_GOOGLE_CLIENT_SECRET: change-me
+      # Microsoft Entra ID (microsoft):
+      # REQUARA_AUTH_MICROSOFT_CLIENT_ID: change-me
+      # REQUARA_AUTH_MICROSOFT_CLIENT_SECRET: change-me
+      # REQUARA_AUTH_MICROSOFT_TENANT: your-tenant-id
+      # GitLab (gitlab):
+      # REQUARA_AUTH_GITLAB_CLIENT_ID: change-me
+      # REQUARA_AUTH_GITLAB_CLIENT_SECRET: change-me
+      # REQUARA_AUTH_GITLAB_URL: https://gitlab.your-company.com
+      # Okta, Auth0, Keycloak or any OpenID Connect provider (okta, or your own id):
+      # REQUARA_AUTH_OKTA_NAME: Your SSO
+      # REQUARA_AUTH_OKTA_ISSUER: https://your-company.okta.com/oauth2/default
+      # REQUARA_AUTH_OKTA_CLIENT_ID: change-me
+      # REQUARA_AUTH_OKTA_CLIENT_SECRET: change-me
+      # SAML 2.0 (corp, or your own id). ACS URL: <your address>/auth/saml/corp/acs
+      # REQUARA_AUTH_CORP_TYPE: saml
+      # REQUARA_AUTH_CORP_NAME: Your SSO
+      # REQUARA_AUTH_CORP_METADATA_URL: https://your-idp.example.com/metadata
+      # Email links (email): needs SMTP_ADDR, under openbao below.
+      # Who manages the server (comma-separated), and who may join.
+      REQUARA_ADMIN_EMAILS: you@your-company.com
+      REQUARA_ALLOWED_DOMAINS: your-company.com
+      # ---- Other choices: the default is on; uncomment a block to change it ----
+      # Backup before an upgrade changes the database. Default: a file in the
+      # backups volume.
+      # REQUARA_BACKUP_METHOD: database      # a copy on the same Postgres server
+      # REQUARA_BACKUP_METHOD: "off"         # no backup
+      # S3-compatible storage. Start once as it is, then store access_key and
+      # secret_key as the "backup" secret before you switch. The command:
+      # https://anilcharles.github.io/Requara/docs/production/
+      # REQUARA_BACKUP_METHOD: s3
+      # REQUARA_BACKUP_S3_ENDPOINT: https://s3.eu-west-1.amazonaws.com
+      # REQUARA_BACKUP_S3_REGION: eu-west-1
+      # REQUARA_BACKUP_S3_BUCKET: requara-backups
+      # A remote host over SFTP. Store private_key and known_hosts as the
+      # "backup" secret first, the same way:
+      # REQUARA_BACKUP_METHOD: sftp
+      # REQUARA_BACKUP_SFTP_HOST: backup.your-company.com
+      # REQUARA_BACKUP_SFTP_USER: requara
+      # REQUARA_BACKUP_SFTP_DIR: /srv/backups/requara
+
+      # Large response bodies. Default: the SeaweedFS below. For Azure Blob
+      # Storage, also fill the REQUARA_AZURE_BLOB_ lines under openbao.
+      # REQUARA_STORAGE_PROVIDER: azure
+
+      # Secret store. Default: the OpenBao below. Choose at install: secrets
+      # saved with one can't be read with another. With any other store, you create
+      # its postgres, s3, smtp and session secrets yourself. What each must hold:
+      # https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#choosing-where-secrets-are-kept
+      # Your own OpenBao or HashiCorp Vault (also change BAO_ADDR below):
+      # REQUARA_SECRETS_PROVIDER: vault      # or openbao
+      # BAO_ROLE_ID: change-me
+      # BAO_SECRET_ID: change-me
+      # AWS (on EC2 or ECS the machine's role is used; elsewhere add AWS_ACCESS_KEY_ID
+      # and AWS_SECRET_ACCESS_KEY):
+      # REQUARA_SECRETS_PROVIDER: aws
+      # REQUARA_KMS_KEY: alias/requara
+      # AWS_REGION: eu-west-1
+      # Azure:
+      # REQUARA_SECRETS_PROVIDER: azure
+      # REQUARA_AZURE_VAULT_URL: https://your-vault.vault.azure.net
+      # REQUARA_AZURE_KEY: requara
+      # AZURE_TENANT_ID: change-me           # with AZURE_CLIENT_ID and AZURE_CLIENT_SECRET,
+      # AZURE_CLIENT_ID: change-me           # or leave all three out to use the
+      # AZURE_CLIENT_SECRET: change-me       # machine's managed identity
+      # Google Cloud (on Google Cloud the machine's service account is used; elsewhere
+      # mount a key file and set GOOGLE_APPLICATION_CREDENTIALS to its path):
+      # REQUARA_SECRETS_PROVIDER: google
+      # REQUARA_KMS_KEY: projects/p/locations/europe-west1/keyRings/r/cryptoKeys/requara
+      # REQUARA_GCP_PROJECT: p
+      # (Kubernetes Secrets is for the Helm chart.)
+
+      # ---- Leave these as they are ----
+      REQUARA_ENV: prod
+      BAO_ADDR: http://openbao:8200
+      BAO_ROLE_ID_FILE: /openbao-creds/role-id
+      BAO_SECRET_ID_FILE: /openbao-creds/secret-id
+    volumes:
+      - openbao-creds:/openbao-creds:ro
+      - backups:/var/lib/requara/backups # database dumps made before upgrades
+    depends_on:
+      postgres: { condition: service_healthy }
+      openbao: { condition: service_healthy }
+      s3: { condition: service_started }
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: requara
+      POSTGRES_PASSWORD: *postgres_password
+      POSTGRES_DB: requara
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U requara"]
+      interval: 3s
+      retries: 30
+
+  # The secret store. It sets itself up with the files at the end of this one.
+  openbao:
+    image: openbao/openbao:2.4
+    restart: unless-stopped
+    user: "0"
+    entrypoint: ["/bin/sh", "/openbao/config/entrypoint.sh"]
+    environment:
+      POSTGRES_PASSWORD: *postgres_password
+      S3_ACCESS_KEY: requara
+      S3_SECRET_KEY: *s3_secret_key
+      # Azure Blob Storage for response bodies instead of SeaweedFS: set the URL
+      # (https://<account>.blob.core.windows.net) and add REQUARA_STORAGE_PROVIDER: azure
+      # under requara. The container is requara-bodies unless you name another; an empty
+      # key means the managed identity.
+      REQUARA_AZURE_BLOB_URL: ""
+      REQUARA_AZURE_BLOB_CONTAINER: ""
+      REQUARA_AZURE_BLOB_KEY: ""
+      SMTP_ADDR: "" # host:port of your mail server, for invites and email sign-in
+      SMTP_FROM: Requara <no-reply@localhost>
+    configs:
+      - { source: entrypoint, target: /openbao/config/entrypoint.sh }
+      - { source: openbao, target: /openbao/config/config.hcl }
+      - { source: policy, target: /openbao/config/requara-backend.hcl }
+    volumes:
+      - openbao-data:/openbao/data
+      - openbao-keys:/openbao/keys
+      - openbao-creds:/openbao/creds
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /openbao/creds/ready"]
+      interval: 3s
+      retries: 60
+
+  # S3-compatible storage for large response bodies (or Azure Blob Storage, see openbao).
+  s3:
+    image: chrislusf/seaweedfs:latest
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        printf '{"identities":[{"name":"requara","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List","Tagging"]}]}' "$$S3_ACCESS_KEY" "$$S3_SECRET_KEY" > /tmp/s3.json
+        exec weed server -dir=/data -s3 -s3.port=8333 -s3.config=/tmp/s3.json -master.volumeSizeLimitMB=1024
+    environment:
+      S3_ACCESS_KEY: requara
+      S3_SECRET_KEY: *s3_secret_key
+    volumes: ["s3data:/data"]
+
+volumes:
+  backups: {}
+  pgdata: {}
+  s3data: {}
+  openbao-data: {}
+  openbao-keys: {}
+  openbao-creds: {}
+
+# The files OpenBao starts with ($$ is how Compose writes a $).
+configs:
+  entrypoint:
+    content: |
+      #!/bin/sh
+      # Runs OpenBao for a single-server Requara install and keeps it ready:
+      #   1. starts the server (file storage in the openbao-data volume)
+      #   2. first run: initializes it and keeps the unseal key in the openbao-keys volume
+      #   3. every start: unseals it
+      #   4. writes Requara's settings from the environment and an AppRole login
+      #      for the API into the openbao-creds volume
+      #
+      # Keeping the unseal key next to the data is the trade-off that makes this
+      # start unattended. For stricter setups use OpenBao's auto-unseal (cloud KMS
+      # or HSM) or an external OpenBao cluster and point BAO_ADDR at it.
+      set -eu
+
+      export BAO_ADDR=http://127.0.0.1:8200
+      KEYS=/openbao/keys
+      CREDS=/openbao/creds
+      mkdir -p "$$KEYS" "$$CREDS"
+      chmod 700 "$$KEYS"
+      rm -f "$$CREDS/ready"
+
+      bao server -config=/openbao/config/config.hcl &
+      SERVER=$$!
+      trap 'kill $$SERVER 2>/dev/null' TERM INT
+
+      # Wait until the server answers (status exits 2 while sealed, 1 while down).
+      while :; do
+        rc=0; bao status >/dev/null 2>&1 || rc=$$?
+        [ "$$rc" -ne 1 ] && break
+        sleep 1
+      done
+
+      json_field() { # $$1 = file, $$2 = key; first string value of that key
+        tr -d '\n ' < "$$1" | sed -n "s/.*\"$$2\":\[\{0,1\}\"\([^\"]*\)\".*/\1/p"
+      }
+
+      if [ ! -s "$$KEYS/init.json" ]; then
+        if bao operator init -status >/dev/null 2>&1; then
+          echo "OpenBao is initialized but $$KEYS/init.json is missing; can't unseal." >&2
+          exit 1
+        fi
+        echo "initializing OpenBao"
+        bao operator init -key-shares=1 -key-threshold=1 -format=json > "$$KEYS/init.json"
+        chmod 600 "$$KEYS/init.json"
+      fi
+      bao operator unseal "$$(json_field "$$KEYS/init.json" unseal_keys_b64)" >/dev/null
+      export BAO_TOKEN="$$(json_field "$$KEYS/init.json" root_token)"
+
+      # --- engines, policy, AppRole (idempotent) ---
+      bao secrets list | grep -q '^secret/' || bao secrets enable -path=secret kv-v2 >/dev/null
+      bao secrets list | grep -q '^transit/' || bao secrets enable transit >/dev/null
+      bao policy write requara-backend /openbao/config/requara-backend.hcl >/dev/null
+      bao auth list | grep -q '^approle/' || bao auth enable approle >/dev/null
+      bao write auth/approle/role/requara-backend \
+        token_policies=requara-backend token_ttl=1h token_max_ttl=24h secret_id_ttl=0 >/dev/null
+
+      # --- Requara's settings, from .env (rewritten each start so edits apply) ---
+      bao kv put -mount=secret requara/prod/postgres \
+        url="postgres://requara:$${POSTGRES_PASSWORD}@postgres:5432/requara?sslmode=disable" >/dev/null
+      bao kv put -mount=secret requara/prod/s3 \
+        endpoint="s3:8333" access_key="$${S3_ACCESS_KEY}" secret_key="$${S3_SECRET_KEY}" bucket=requara-bodies >/dev/null
+      # Azure Blob Storage, for REQUARA_STORAGE_PROVIDER=azure.
+      if [ -n "$${REQUARA_AZURE_BLOB_URL:-}" ]; then
+        bao kv put -mount=secret requara/prod/blob url="$${REQUARA_AZURE_BLOB_URL}" \
+          container="$${REQUARA_AZURE_BLOB_CONTAINER:-requara-bodies}" account_key="$${REQUARA_AZURE_BLOB_KEY:-}" >/dev/null
+      fi
+      bao kv put -mount=secret requara/prod/smtp addr="$${SMTP_ADDR}" from="$${SMTP_FROM}" >/dev/null
+      # The session signing key is generated once and kept.
+      if ! bao kv get -mount=secret requara/prod/session >/dev/null 2>&1; then
+        bao kv put -mount=secret requara/prod/session \
+          hash_key="$$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')" >/dev/null
+      fi
+
+      # --- AppRole credentials for the API ---
+      bao read -field=role_id auth/approle/role/requara-backend/role-id > "$$CREDS/role-id"
+      if [ ! -s "$$CREDS/secret-id" ]; then
+        bao write -f -field=secret_id auth/approle/role/requara-backend/secret-id > "$$CREDS/secret-id"
+      fi
+      chmod 644 "$$CREDS/role-id" "$$CREDS/secret-id"
+      unset BAO_TOKEN
+
+      touch "$$CREDS/ready"
+      echo "OpenBao ready for Requara"
+      wait $$SERVER
+  openbao:
+    content: |
+      storage "file" {
+        path = "/openbao/data"
+      }
+
+      listener "tcp" {
+        address     = "0.0.0.0:8200"
+        tls_disable = true # only reachable inside the compose network
+      }
+
+      api_addr      = "http://openbao:8200"
+      disable_mlock = true
+      ui            = false
+  policy:
+    content: |
+      # The Requara API (AppRole). Reads its own settings and uses Transit to
+      # encrypt/decrypt the secrets people keep in environments.
+      path "secret/data/requara/prod/*" {
+        capabilities = ["read"]
+      }
+      # The provider keys of Ask Requara, which admins set in the admin console.
+      path "secret/data/requara/prod/ask/*" {
+        capabilities = ["create", "read", "update", "delete"]
+      }
+      path "secret/metadata/requara/prod/ask/*" {
+        capabilities = ["create", "read", "update", "delete"]
+      }
+      path "transit/keys/ws-*" {
+        capabilities = ["create", "read", "update"]
+      }
+      path "transit/keys/sessions" {
+        capabilities = ["create", "read", "update"]
+      }
+      path "transit/encrypt/*" {
+        capabilities = ["update"]
+      }
+      path "transit/decrypt/*" {
+        capabilities = ["update"]
+      }

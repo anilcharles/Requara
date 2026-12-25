@@ -58,6 +58,11 @@ bao kv put -mount=secret requara/prod/postgres \
   url="postgres://requara:${POSTGRES_PASSWORD}@postgres:5432/requara?sslmode=disable" >/dev/null
 bao kv put -mount=secret requara/prod/s3 \
   endpoint="s3:8333" access_key="${S3_ACCESS_KEY}" secret_key="${S3_SECRET_KEY}" bucket=requara-bodies >/dev/null
+# Azure Blob Storage, for REQUARA_STORAGE_PROVIDER=azure.
+if [ -n "${REQUARA_AZURE_BLOB_URL:-}" ]; then
+  bao kv put -mount=secret requara/prod/blob url="${REQUARA_AZURE_BLOB_URL}" \
+    container="${REQUARA_AZURE_BLOB_CONTAINER:-requara-bodies}" account_key="${REQUARA_AZURE_BLOB_KEY:-}" >/dev/null
+fi
 bao kv put -mount=secret requara/prod/smtp addr="${SMTP_ADDR}" from="${SMTP_FROM}" >/dev/null
 # The session signing key is generated once and kept.
 if ! bao kv get -mount=secret requara/prod/session >/dev/null 2>&1; then

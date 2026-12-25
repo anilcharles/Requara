@@ -5,23 +5,35 @@ writes <out-base>.mp4, <out-base>.webm, <out-base>.vtt, <out-base>-poster.png an
 Each screenshot is held until the next one, with a short cross-fade where the take asks for one;
 the timeline is stretched to the given seconds (30) and the end fades back into the first frame, so
 the video loops. The mouse pointer is drawn here, from the moves and clicks in the take. The .vtt has
-each scene's caption, which the page shows under the video. Poster and still are the 201 Created frame."""
+each scene's caption, which the page shows under the video. Poster and still are the 201 Created frame.
+    python3 site/hero/compose.py <take-dir> <out-base> [seconds] --readme
+writes only <out-base>.webp, the same film for the repository's README (docs/screenshots/demo-*): an
+animated WebP, which GitHub plays, at 1920x1200 so that it stays sharp on high-density screens."""
 import json, subprocess, sys
 from functools import lru_cache
 from PIL import Image, ImageDraw
 
 FPS, W, H, LOOPFADE = 30, 1440, 900, 0.6
-take, out = sys.argv[1], sys.argv[2]
-LENGTH = float(sys.argv[3]) if len(sys.argv) > 3 else 30.0
+args = [a for a in sys.argv[1:] if a != "--readme"]
+README = len(args) < len(sys.argv) - 1
+S = 4 / 3 if README else 1  # pixels written per page pixel (the take's screenshots have 2)
+if README:
+    FPS = 12
+take, out = args[0], args[1]
+LENGTH = float(args[2]) if len(args) > 2 else 30.0
 log = json.load(open(f"{take}/log.json"))
 shots, k = log["shots"], LENGTH / log["end"]
 times = [s["t"] * k for s in shots]
 RIPPLE = 0.45  # seconds a click's ring takes to spread and fade
 
 
+def px(v):
+    return round(v * S)
+
+
 @lru_cache(maxsize=6)
 def img(i):
-    return Image.open(f"{take}/{shots[i]['file']}").convert("RGB").resize((W, H), Image.LANCZOS)
+    return Image.open(f"{take}/{shots[i]['file']}").convert("RGB").resize((px(W), px(H)), Image.LANCZOS)
 
 
 def ease(u):
@@ -39,7 +51,7 @@ def arrow(pressed):
     d = ImageDraw.Draw(im)
     d.line(pts + pts[:2], fill="white", width=int(3.6 * s), joint="curve")
     d.polygon(pts, fill=(17, 17, 17, 255))
-    return im.resize((40, 52), Image.LANCZOS)
+    return im.resize((px(40), px(52)), Image.LANCZOS)
 
 
 @lru_cache(maxsize=32)
@@ -50,7 +62,7 @@ def ring(step):
     im = Image.new("RGBA", (72 * s, 72 * s), (76, 141, 255, 0))
     box = [(36 - r) * s, (36 - r) * s, (36 + r) * s, (36 + r) * s]
     ImageDraw.Draw(im).ellipse(box, fill=(76, 141, 255, int(90 * a)), outline=(76, 141, 255, int(255 * a)), width=3 * s)
-    return im.resize((72, 72), Image.LANCZOS)
+    return im.resize((px(72), px(72)), Image.LANCZOS)
 
 
 def pointer(t):
@@ -86,8 +98,8 @@ def frame(t):
     def draw():
         f = a.copy()
         if step is not None:
-            f.paste(ring(step), (x - 36, y - 36), ring(step))
-        f.paste(arrow(pressed), (x - 4, y - 4), arrow(pressed))
+            f.paste(ring(step), (px(x - 36), px(y - 36)), ring(step))
+        f.paste(arrow(pressed), (px(x - 4), px(y - 4)), arrow(pressed))
         return f
 
     return (key, x, y, step, pressed) if key is not None else None, draw
@@ -101,26 +113,49 @@ def stamp(t):
     return f"00:{int(t) // 60:02d}:{t % 60:06.3f}"
 
 
-starts = [s["t"] * k for s in log["scenes"]] + [LENGTH]
-with open(f"{out}.vtt", "w") as vtt:
-    vtt.write("WEBVTT\n")
-    for i, s in enumerate(log["scenes"]):
-        vtt.write(f"\n{stamp(starts[i])} --> {stamp(starts[i + 1])}\n{s['caption']}\n")
+def readme():
+    """The same film as an animated WebP. Pillow writes it, not ffmpeg: it can keep a frame of flat
+    UI lossless (allow_mixed), where ffmpeg's lossy frames leave ghosts of the screen before."""
+    pictures, counts, last = [], [], None
+    for n in range(round(LENGTH * FPS)):
+        key, draw = frame(n / FPS)
+        if key is not None and key == last:
+            counts[-1] += 1
+        else:
+            pictures.append(draw())
+            counts.append(1)
+        last = key
+    ends = [round(sum(counts[:i + 1]) * 1000 / FPS) for i in range(len(counts))]
+    pictures[0].save(f"{out}.webp", save_all=True, append_images=pictures[1:], loop=0, quality=90, method=4,
+                     allow_mixed=True, duration=[e - s for s, e in zip([0] + ends, ends)])
 
-ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
-                       "-c:v", "libx264", "-preset", "slow", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", f"{out}.mp4",
-                       "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "40", "-row-mt", "1", "-pix_fmt", "yuv420p", "-an", f"{out}.webm"],
-                      stdin=subprocess.PIPE)
-last, raw = None, b""
-for n in range(round(LENGTH * FPS)):
-    key, draw = frame(n / FPS)
-    if key is None or key != last:
-        raw = draw().tobytes()
-    last = key
-    ff.stdin.write(raw)
-ff.stdin.close()
-if ff.wait():
-    sys.exit("ffmpeg failed")
-still("poster")
-still("still")
+
+def video():
+    ff = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-",
+                           "-c:v", "libx264", "-preset", "slow", "-crf", "24", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", f"{out}.mp4",
+                           "-c:v", "libvpx-vp9", "-b:v", "0", "-crf", "40", "-row-mt", "1", "-pix_fmt", "yuv420p", "-an", f"{out}.webm"],
+                          stdin=subprocess.PIPE)
+    last, raw = None, b""
+    for n in range(round(LENGTH * FPS)):
+        key, draw = frame(n / FPS)
+        if key is None or key != last:
+            raw = draw().tobytes()
+        last = key
+        ff.stdin.write(raw)
+    ff.stdin.close()
+    if ff.wait():
+        sys.exit("ffmpeg failed")
+
+
+if README:
+    readme()
+else:
+    starts = [s["t"] * k for s in log["scenes"]] + [LENGTH]
+    with open(f"{out}.vtt", "w") as vtt:
+        vtt.write("WEBVTT\n")
+        for i, s in enumerate(log["scenes"]):
+            vtt.write(f"\n{stamp(starts[i])} --> {stamp(starts[i + 1])}\n{s['caption']}\n")
+    video()
+    still("poster")
+    still("still")
 print(out, "done")

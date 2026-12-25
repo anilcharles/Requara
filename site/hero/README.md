@@ -22,7 +22,9 @@ To record it again from the current code:
 4. For each theme: `node site/hero/record.mjs <dark|light> <take-dir>` (Firefox, through
    server/web's Playwright, or the Chromium at `HERO_CHROMIUM`), then `python3 site/hero/compose.py <take-dir> site/public/media/hero`
    (dark) or `.../hero-light` (light). Needs ffmpeg and Pillow.
-5. `site/hero/server.sh <state-dir> stop`.
+5. The repository's README shows the same takes: for each theme,
+   `python3 site/hero/compose.py <take-dir> docs/screenshots/demo-<dark|light> --readme`.
+6. `site/hero/server.sh <state-dir> stop`.
 
 Watch both videos to the end before you commit them: no real password or key on screen (the
 password is the dev realm's test one and shows as dots), and the 200 and 201 responses visible.

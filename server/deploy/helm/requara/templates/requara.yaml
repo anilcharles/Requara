@@ -9,7 +9,14 @@
 {{- fail "secrets.provider=vault uses your own Vault: set openbao.addr, openbao.existingSecret and bundled.enabled=false" }}
 {{- end }}
 {{- if and (not $bao) (ne $provider "kubernetes") .Values.bundled.enabled }}
-{{- fail (printf "secrets.provider=%s: set bundled.enabled=false and run your own Postgres and S3" $provider) }}
+{{- fail (printf "secrets.provider=%s: set bundled.enabled=false and run your own Postgres and object storage" $provider) }}
+{{- end }}
+{{- $storage := (.Values.storage).provider | default "s3" }}
+{{- if not (or (eq $storage "s3") (eq $storage "azure")) }}
+{{- fail (printf "storage.provider=%s: use s3 or azure" $storage) }}
+{{- end }}
+{{- if and (eq $storage "azure") .Values.bundled.enabled }}
+{{- fail "storage.provider=azure: set bundled.enabled=false and run your own Postgres and secret store" }}
 {{- end }}
 {{- if and (eq $provider "kubernetes") (not .Values.bundled.enabled) (not $sec.existingSecret) }}
 {{- fail "secrets.provider=kubernetes: set secrets.existingSecret, or bundled.enabled=true" }}
@@ -56,12 +63,6 @@ data:
   {{- if eq $provider "azure" }}
   REQUARA_AZURE_VAULT_URL: {{ required "secrets.azure.vaultUrl is required" ($sec.azure).vaultUrl | quote }}
   REQUARA_AZURE_KEY: {{ required "secrets.azure.key is required" ($sec.azure).key | quote }}
-  {{- with ($sec.azure).clientId }}
-  AZURE_CLIENT_ID: {{ . | quote }}
-  {{- end }}
-  {{- with ($sec.azure).tenantId }}
-  AZURE_TENANT_ID: {{ . | quote }}
-  {{- end }}
   {{- end }}
   {{- if eq $provider "google" }}
   REQUARA_KMS_KEY: {{ required "secrets.google.kmsKey is required" ($sec.google).kmsKey | quote }}
@@ -74,6 +75,17 @@ data:
   REQUARA_BACKUP_METHOD: {{ .Values.backup.method | quote }}
   REQUARA_BACKUP_DIR: /var/lib/requara/backups
   REQUARA_BACKUP_KEEP: {{ .Values.backup.keep | quote }}
+  {{- if eq $storage "azure" }}
+  REQUARA_STORAGE_PROVIDER: azure
+  {{- end }}
+  {{- if or (eq $provider "azure") (eq $storage "azure") }}
+  {{- with ($sec.azure).clientId }}
+  AZURE_CLIENT_ID: {{ . | quote }}
+  {{- end }}
+  {{- with ($sec.azure).tenantId }}
+  AZURE_TENANT_ID: {{ . | quote }}
+  {{- end }}
+  {{- end }}
   {{- if eq .Values.backup.method "s3" }}
   REQUARA_BACKUP_S3_ENDPOINT: {{ required "backup.s3.endpoint is required for the s3 backup method" .Values.backup.s3.endpoint | quote }}
   REQUARA_BACKUP_S3_REGION: {{ .Values.backup.s3.region | quote }}
@@ -130,7 +142,7 @@ spec:
         {{- end }}
       annotations:
         # Restart when the settings change.
-        checksum/config: {{ printf "%v%v%v%v%v" .Values.auth .Values.extraEnv .Values.url .Values.admins .Values.backup | sha256sum }}
+        checksum/config: {{ printf "%v%v%v%v%v%v%v" .Values.auth .Values.extraEnv .Values.url .Values.admins .Values.backup .Values.storage (.Values.secrets).azure | sha256sum }}
         {{- if not $bao }}
         checksum/secrets: {{ printf "%v%v" $sec .Values.smtp | sha256sum }}
         {{- end }}

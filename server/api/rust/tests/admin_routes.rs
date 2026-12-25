@@ -65,7 +65,6 @@ async fn setup(name: &str) -> Option<Env> {
             audit_retention_days: 365,
             smtp: true,
             admin_sources: vec![("env".into(), "REQUARA_ADMIN_EMAILS".into())],
-            s3: None,
         },
         services: Default::default(),
         public_url: String::new(),

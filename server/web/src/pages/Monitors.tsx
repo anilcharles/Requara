@@ -213,7 +213,7 @@ export default function Monitors() {
   if (personalActive()) {
     return (
       <Layout.Content style={{ padding: "28px var(--rq-page-x)" }}>
-        <PageHeader title="Monitors" subtitle="Run a collection on a schedule and get an email when something breaks" />
+        <PageHeader title="Monitors" subtitle="Run a collection on a schedule and get an email when a test fails or a request errors" />
         <Alert
           type="info"
           showIcon

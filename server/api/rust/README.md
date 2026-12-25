@@ -94,6 +94,7 @@ The server reads these environment variables:
 `REQUARA_ENV`, `REQUARA_ADDR`, `REQUARA_FRONTEND_URL`, `REQUARA_PUBLIC_URL`, `REQUARA_ORG_NAME`,
 `REQUARA_STATIC_DIR`, `REQUARA_ALLOW_PRIVATE_NETWORK`, `REQUARA_ALLOWED_DOMAINS` (or
 `REQUARA_SSO_DOMAINS`), `REQUARA_DEV_DEMO_INVITES`, `REQUARA_AUDIT_RETENTION_DAYS`,
+`REQUARA_STORAGE_PROVIDER` (`s3`, the default, or `azure`),
 `REQUARA_BACKUP_METHOD`, `REQUARA_BACKUP_DIR`, `REQUARA_BACKUP_KEEP`, `REQUARA_BACKUP_S3_ENDPOINT`,
 `_REGION`, `_BUCKET`, `_PREFIX`, `_PATH_STYLE`, `REQUARA_BACKUP_SFTP_HOST`, `_PORT`, `_USER`, `_DIR`,
 and the OpenBao settings
@@ -114,7 +115,8 @@ whether it connects): `BAO_MAX_RETRIES` (Go retries a failed call twice; Rust do
 `BAO_RATE_LIMIT`, `BAO_WRAP_TTL`, `BAO_MFA`, `BAO_DISABLE_REDIRECTS`.
 
 From OpenBao it reads, under `secret/requara/<env>/` and before it touches the database:
-`postgres`, `s3`, `smtp` and `session` (required), `admins`, and the sign-in providers' secret
+`postgres`, `s3` (`blob` instead with `REQUARA_STORAGE_PROVIDER=azure`), `smtp` and `session`
+(required), `admins`, and the sign-in providers' secret
 (`auth`, or `oidc` without `REQUARA_AUTH_PROVIDERS`). The last two may be missing, but a read that
 fails stops the start. With `REQUARA_BACKUP_METHOD=s3` it also reads `backup` (`access_key`,
 `secret_key`), and with `sftp` too (`private_key`, `known_hosts`).
@@ -160,7 +162,7 @@ The route groups import the request plumbing from `src/http/` instead of writing
 | `routes/gofields.rs` | `encoding/json` | Reads a body as Go fills a struct: keys match without regard to case, a wrong type is worded as Go words it |
 
 The server's own configuration that the console shows (audit retention, SMTP, where the admin list
-came from, S3) sits in `AppState.admin` (`AdminInfo`). Go writes a map with its keys sorted; the
+came from) sits in `AppState.admin` (`AdminInfo`); the object storage is `services.objects`. Go writes a map with its keys sorted; the
 handlers do the same (`smap`, `deep_sorted`).
 
 ## Ask Requara (#791)

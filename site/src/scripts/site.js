@@ -36,8 +36,8 @@ tb.onclick=()=>{const t=document.documentElement.dataset.theme==='light'?'dark':
 const N=(x,y,w,t,d,c='')=>{const l=[].concat(d);return `<g class="n ${c}"><rect x="${x}" y="${y}" width="${w}" height="${46+18*l.length}" rx="8"/><text class="t" x="${x+16}" y="${y+28}">${t}</text>${l.map((v,i)=>`<text class="d" x="${x+16}" y="${y+48+18*i}">${v}</text>`).join('')}</g>`};
 /* every store Requara can keep secrets in, none put first by the drawing */
 const STORES=['OpenBao · Vault','Kubernetes Secrets','AWS · Azure · Google'];
-const BODIES=['large response bodies','any S3-compatible'],BACKUP=['volume · database copy','S3-compatible · SFTP'];
-const desk=`<svg class="dia-d" viewBox="0 0 1040 512" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses a PostgreSQL database, S3-compatible object storage and a secret store (OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google), and writes backups">
+const BODIES=['large response bodies','S3-compatible · Azure Blob'],BACKUP=['volume · database copy','S3-compatible · SFTP'];
+const desk=`<svg class="dia-d" viewBox="0 0 1040 512" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses a PostgreSQL database, object storage (S3-compatible or Azure Blob) and a secret store (OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google), and writes backups">
 <path class="ln" d="M520 74 V150"/><text class="lb" x="530" y="118">HTTPS :8080</text>
 <path class="ln o" d="M640 174 L780 142"/><path class="ln o" d="M640 196 L780 222"/>
 <path class="ln" d="M520 214 V280 M520 280 H190 V300 M520 280 V300 M520 280 H850 V300"/>
@@ -52,7 +52,7 @@ ${N(730,300,240,'object storage',BODIES)}
 ${N(70,420,300,'backups',BACKUP,'v')}
 </svg>`;
 /* phone: one column, backups hanging under postgres as on the wide diagram */
-const mob=`<svg class="dia-m" viewBox="0 0 320 628" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses a PostgreSQL database, S3-compatible object storage and a secret store (OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google); the database is backed up">
+const mob=`<svg class="dia-m" viewBox="0 0 320 628" role="img" aria-label="Self-host diagram: clients reach requara on port 8080; requara uses a PostgreSQL database, object storage (S3-compatible or Azure Blob) and a secret store (OpenBao, Vault, Kubernetes Secrets, AWS, Azure or Google); the database is backed up">
 <path class="ln" d="M160 74 V110 M160 174 V200 M40 200 H160 M40 200 V568 M40 260 H60 M40 450 H60 M40 568 H60"/>
 <path class="ln o" d="M180 292 V318"/>
 ${N(20,10,280,'Browser · Desktop · CLI',':8080')}${N(40,110,240,'requara','Rust server','m')}
@@ -74,12 +74,38 @@ if(hv){
   hv.addEventListener('play',setPP);hv.addEventListener('pause',setPP);
 }else applyTheme();
 
+/* console example: filters, tabs and Clear work like the app's Console; here the log and failed-test lines open too */
+const con=$('[data-con]');
+if(con){
+  const all=s=>[...con.querySelectorAll(s)],rows=all('.row'),none=con.querySelector('.none');
+  let cleared=false,filter='all';
+  const show=id=>{rows.forEach(r=>r.setAttribute('aria-pressed',r.dataset.row===id));all('.pane').forEach(p=>p.toggleAttribute('data-off',p.dataset.pane!==id))};
+  /* Logs is every line that is not a request; Errors is the failed test and the request that got an error status */
+  const fits={all:()=>true,net:k=>k.includes('net'),log:k=>k.includes('log'),er:k=>k.some(x=>x.startsWith('er'))};
+  const list=()=>{all('[data-f]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===filter));
+    rows.forEach(r=>r.parentElement.hidden=cleared||!fits[filter](r.parentElement.dataset.k.split(' ')));
+    none.hidden=!cleared;con.querySelector('.dt').style.visibility=cleared?'hidden':'';
+    const open=rows.filter(r=>!r.parentElement.hidden);
+    if(open.length&&!open.some(r=>r.getAttribute('aria-pressed')==='true'))show(open[0].dataset.row)};
+  rows.forEach(r=>r.onclick=()=>show(r.dataset.row));
+  all('[data-f]').forEach(b=>b.onclick=()=>{filter=b.dataset.f;list()});
+  con.querySelector('[data-clear]').onclick=()=>{cleared=true;list()};
+  con.querySelector('[data-restore]').onclick=()=>{cleared=false;list();rows.find(r=>!r.parentElement.hidden).focus()};
+  /* the picked tab stays when another request is picked; one Tab stop, arrows move along the tabs */
+  const names=['Request','Response','Timing','Tests'];
+  const tab=n=>{all('[data-tab]').forEach(b=>{const on=b.dataset.tab===n;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});all('[data-panel]').forEach(p=>p.toggleAttribute('data-off',p.dataset.panel!==n))};
+  all('[data-tab]').forEach(b=>{b.onclick=()=>tab(b.dataset.tab);
+    b.onkeydown=e=>{const i=names.indexOf(b.dataset.tab),n={ArrowRight:(i+1)%4,ArrowLeft:(i+3)%4,Home:0,End:3}[e.key];if(n===undefined)return;e.preventDefault();tab(names[n]);b.parentElement.querySelector('[data-tab="'+names[n]+'"]').focus()}});
+}
+
 /* self-host tabs: one Tab stop; Left, Right, Home and End move between them */
 const tabs=[...$$('[data-t]')];
 const pickTab=b=>{tabs.forEach(x=>{x.setAttribute('aria-selected',x===b);x.tabIndex=x===b?0:-1});$('#t-compose').hidden=b.dataset.t!=='compose';$('#t-helm').hidden=b.dataset.t!=='helm'};
 tabs.forEach((b,i)=>{b.tabIndex=b.getAttribute('aria-selected')==='true'?0:-1;b.onclick=()=>pickTab(b);
   b.onkeydown=e=>{const n={ArrowRight:(i+1)%tabs.length,ArrowLeft:(i-1+tabs.length)%tabs.length,Home:0,End:tabs.length-1}[e.key];if(n===undefined)return;e.preventDefault();tabs[n].focus();pickTab(tabs[n])}});
-$$('.copy').forEach(b=>b.onclick=()=>{const t=b.closest('.code').querySelector('pre:not([hidden])').innerText;navigator.clipboard?.writeText(t).catch(()=>{});
+$$('.copy').forEach(b=>b.onclick=()=>{const p=b.closest('.code').querySelector('pre:not([hidden])'),ls=p.querySelectorAll('.l');
+  /* line by line: innerText would drop a file's blank lines. Only a file ends in a newline: a pasted command must not run by itself */
+  const t=ls.length?[...ls].map(l=>l.textContent).join('\n')+(p.closest('.code.file')?'\n':''):p.innerText;navigator.clipboard?.writeText(t).catch(()=>{});
   b.textContent='Copied';b.classList.add('ok');clearTimeout(b._t);b._t=setTimeout(()=>{b.textContent='Copy';b.classList.remove('ok')},1400)});
 
 /* docs (#615): one page per topic; indicator on the current page, search over every page, old #d-… anchors redirect */

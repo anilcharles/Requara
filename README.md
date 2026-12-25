@@ -7,8 +7,8 @@
 **Design, mock and test APIs with your team, on your own servers.**
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/demo-light.gif">
-  <img src="docs/screenshots/demo-dark.gif" alt="A 30 second tour of Requara: signing in, sending requests and checking tests, fixing a 401 with Ask Requara, then collection runs, mock servers and monitors">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/demo-light.webp">
+  <img src="docs/screenshots/demo-dark.webp" alt="A 30 second tour of Requara: signing in, sending requests and checking tests, fixing a 401 with Ask Requara, then collection runs, mock servers and monitors">
 </picture>
 
 [![Website](https://img.shields.io/badge/Website-3D8BFF?style=for-the-badge)](https://anilcharles.github.io/Requara/)
@@ -25,10 +25,10 @@
 ## What you can do
 
 - **Send requests** (HTTP, GraphQL, WebSocket, server-sent events) with collections, environments, secrets, scripts, tests and History.
-- **Bring what you have** from Postman, Bruno, Insomnia, OpenAPI or cURL.
-- **Go back** to an earlier version of a team's request, environment or collection settings, or restore what was deleted.
-- **Run and watch:** run a whole collection, or let a monitor run it on a schedule and email you when it fails.
-- **Mock** an API before it exists.
+- **Import your existing work** from Postman, Bruno, Insomnia, OpenAPI or cURL.
+- **Restore** an earlier version of a team's request, environment or collection settings, or recover deleted items.
+- **Run and monitor:** run a whole collection, or schedule a monitor that emails you when a run fails.
+- **Mock** an API before its backend is built.
 - **Design and publish** APIs with style checks and a list of changes, and update them when their OpenAPI file changes.
 - **Ask Requara**, a chat that explains why a request fails and changes things only when you click Apply.
 - **Use it from the terminal, CI or an AI assistant** with `requara-cli`, its [GitHub Action](https://anilcharles.github.io/Requara/docs/cli/#github-actions) and its MCP server.
@@ -38,7 +38,7 @@
 
 ### Desktop app
 
-Download the installer for your system from the [latest desktop release](https://github.com/anilcharles/requara/releases). The installers aren't signed with a publisher certificate yet, so your system asks you to confirm before the first run. These steps are temporary and go away once signing is in place.
+Download the installer for your system from the [latest desktop release](https://github.com/anilcharles/requara/releases). The installers aren't signed with a publisher certificate yet, so your system blocks the first launch. These steps are temporary and go away once signing is in place.
 
 - **macOS** (`.dmg`, Apple silicon or Intel): drag Requara to Applications. Then, in Terminal, run `xattr -dr com.apple.quarantine /Applications/Requara.app` (the app isn't signed with an Apple Developer ID yet), and open Requara from Applications. The `.dmg` has the same note.
 - **Windows** (`requara_<version>_x64-setup.exe`): SmartScreen shows "Windows protected your PC". Click **More info**, then **Run anyway**.
@@ -54,11 +54,12 @@ The server is one Docker image:
 docker pull ghcr.io/anilcharles/requara:latest   # the newest release; pin one in production with :X.Y.Z
 ```
 
-It needs Postgres, a secret store and S3 storage next to it. For the store,
+It needs Postgres, a secret store and object storage next to it: anything S3-compatible, or
+[Azure Blob Storage](server/deploy/README.md#response-storage). For the store,
 [choose one](server/deploy/README.md#choosing-where-secrets-are-kept): OpenBao, HashiCorp Vault,
-Kubernetes Secrets, AWS, Azure or Google Cloud. Out of the box, an OpenBao is started for you. The Docker Compose
+Kubernetes Secrets, AWS, Azure or Google Cloud. By default, OpenBao is started for you. The Docker Compose
 setup in [`server/deploy/docker-compose.yml`](server/deploy/docker-compose.yml) starts
-all of them, wired together. Each server release attaches it as
+all of them, preconfigured. Each server release attaches it as
 `requara-selfhost-X.Y.Z.tar.gz`, with the version already pinned:
 
 ```sh
@@ -72,6 +73,9 @@ In `.env`, set your URL, your sign-in providers, who may join, and every value t
 ```sh
 docker compose up -d
 ```
+
+To try it without the bundle, copy the single Compose file from the website's
+[Self-host page](https://anilcharles.github.io/Requara/self-host/), which also has an example Helm `values.yaml`.
 
 Configuration and sign-in setup: [`server/deploy/README.md`](server/deploy/README.md).
 On Kubernetes, use the Helm chart. It's versioned with the server, and by default runs its own

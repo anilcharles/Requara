@@ -20,8 +20,14 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
 use requara_server::{
-    app, auth::manager::Manager, db, http::identify::hash_token, routes::AppState,
-    runner::native::Runner, services::Services, storage::S3,
+    app,
+    auth::manager::Manager,
+    db,
+    http::identify::hash_token,
+    routes::AppState,
+    runner::native::Runner,
+    services::Services,
+    storage::{self, S3},
 };
 use serde_json::{Value, json};
 use sqlx::{Connection, PgConnection, PgPool};
@@ -282,7 +288,7 @@ pub async fn setup_with(name: &str, allow_private: bool) -> Option<Env> {
         allowed_domains: vec![],
         admin: Default::default(),
         services: Services {
-            s3: Some(Arc::new(s3)),
+            objects: Some(Arc::new(storage::Objects::S3(s3))),
             runner: Runner {
                 allow_private_network: allow_private,
                 ..Default::default()

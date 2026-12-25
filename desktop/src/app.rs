@@ -6652,7 +6652,9 @@ impl RequaraApp {
             View::History => "Every request your team's server has sent for you.",
             View::Mocks => "Mock servers generated from your organization's API designs.",
             View::Environments => "Variables and encrypted secrets shared with your team.",
-            View::Monitors => "Collections run on a schedule, with an email when a test fails.",
+            View::Monitors => {
+                "Collections run on a schedule, with an email when a test fails or a request errors."
+            }
             View::Requests => "",
         };
         v_flex()
