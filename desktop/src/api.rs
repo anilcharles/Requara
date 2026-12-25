@@ -1392,7 +1392,16 @@ impl Client {
         Ok(())
     }
 
-    /// Deletes a collection on the server (the rollback of a move, #541).
+    pub fn rename_collection(&self, id: &str, name: &str) -> Result<()> {
+        let _: Value = self.send_json(
+            reqwest::Method::PATCH,
+            &format!("/api/collections/{}", encode(id)),
+            json!({ "name": name }),
+        )?;
+        Ok(())
+    }
+
+    /// Deletes a collection on the server. Recently deleted keeps it for a while.
     pub fn delete_collection(&self, id: &str) -> Result<()> {
         let _: Value = self.send_json(
             reqwest::Method::DELETE,

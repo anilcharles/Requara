@@ -1078,12 +1078,29 @@ pub const SIDE_MENU_W: f32 = 240.;
 
 /// A sidebar "…" or "+" menu under a trigger `trigger_h` tall: left edge on
 /// the trigger's left edge, opening down and right (the sidebar is narrower
-/// than the menu), as the signed-in collection menu always has.
+/// than the menu). A menu that may not fit there goes through [`side_menu_in_window`].
 pub fn side_menu(trigger_h: f32, p: &Pal) -> Div {
     menu(p)
         .top(px(trigger_h + MENU_GAP))
         .left_0()
         .w(px(SIDE_MENU_W))
+}
+
+/// A [`side_menu`] that stays in the window: below its button, or above it when there is no
+/// room below (a collection low in the sidebar). It starts at the button's right edge, so it
+/// never covers the button, not even when it fits neither way and has to slide: a second click
+/// there would run whichever row had landed on it. Goes beside the button, in the same
+/// `relative()` box; `trigger` is that button's side.
+pub fn side_menu_in_window(trigger: f32, menu: impl IntoElement) -> Div {
+    let button = Bounds::new(point(px(0.), px(0.)), size(px(trigger), px(trigger)));
+    div().absolute().top_0().left_0().child(deferred(
+        anchored()
+            .position_mode(AnchoredPositionMode::Local)
+            .attach(button, Anchor::BottomRight)
+            .offset(point(px(0.), px(MENU_GAP)))
+            .snap_to_window_with_margin(px(8.))
+            .child(menu),
+    ))
 }
 
 /// The gutter a scrolling menu keeps for its scrollbar, as the web does.

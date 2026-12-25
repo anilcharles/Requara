@@ -409,7 +409,9 @@ impl RequaraApp {
             Dialog::Versions(id) => self.load_versions(id.clone(), false, cx),
             Dialog::EnvVersions(id) => self.load_versions(id.clone(), true, cx),
             Dialog::Deleted => self.load_deleted(cx),
-            Dialog::DeleteRequest { .. } => self.versions = Default::default(),
+            Dialog::DeleteRequest { .. } | Dialog::DeleteCollection { .. } => {
+                self.versions = Default::default()
+            }
             Dialog::Code
             | Dialog::Example(_)
             | Dialog::Import
@@ -513,6 +515,10 @@ impl RequaraApp {
                 Dialog::DeleteRequest { id, name } => (
                     web_top(window),
                     self.render_delete_request(&id, &name, &p, cx),
+                ),
+                Dialog::DeleteCollection { id, name } => (
+                    web_top(window),
+                    self.render_delete_collection(&id, &name, &p, cx),
                 ),
             }
         };
