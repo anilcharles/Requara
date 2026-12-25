@@ -159,7 +159,7 @@ function ServerConfig({ info }: { info: ServerInfo }) {
       </Typography.Title>
       <Typography.Paragraph type="secondary" style={{ marginTop: -4 }}>
         Sign-in, who may join and who the admins are, come from the server's environment and secrets, so they can't be changed from a browser. Change them in your Docker
-        Compose <code>.env</code>, Kubernetes Secret or secret store and restart.
+        Compose file or <code>.env</code>, Kubernetes Secret or secret store and restart.
       </Typography.Paragraph>
       <Card size="small">
         <Descriptions column={1} size="small" labelStyle={{ width: 220, color: token.colorTextSecondary }}>
