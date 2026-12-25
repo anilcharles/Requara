@@ -15,6 +15,7 @@
 [![Download](https://img.shields.io/badge/Download-2EA44F?style=for-the-badge)](https://anilcharles.github.io/Requara/download/)
 [![Docs](https://img.shields.io/badge/Docs-6E56CF?style=for-the-badge)](https://anilcharles.github.io/Requara/docs/)
 [![Self-host](https://img.shields.io/badge/Self--host-F2A900?style=for-the-badge)](https://anilcharles.github.io/Requara/self-host/)
+[![Discord](https://img.shields.io/badge/Discord-5865F2?style=for-the-badge)](https://discord.gg/gHMr3du2s)
 [![Latest desktop release](https://img.shields.io/github/v/release/anilcharles/requara?style=for-the-badge&filter=desktop-v*&label=Desktop)](https://github.com/anilcharles/requara/releases)
 [![Latest server release](https://img.shields.io/github/v/release/anilcharles/requara?style=for-the-badge&filter=server-v*&label=Server)](https://github.com/anilcharles/requara/releases)
 [![MIT license](https://img.shields.io/badge/License-MIT-555555?style=for-the-badge)](LICENSE)
