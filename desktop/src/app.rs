@@ -9272,12 +9272,19 @@ mod tests {
             let seen = server.drain();
             seen.iter().filter(|s| s.method == method).count()
         };
-        // Low in a short window the menu moves up, so its last row can still be reached.
+        // Low in a short window the menu opens above its button: all of it can be reached,
+        // and a second click on the button lands on no row.
         cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(380.)));
         menu("c1", true, &mut cx);
         frame(&mut cx);
         let last = cx.debug_bounds("cm-delete-c1").expect("the last row");
-        assert!(last.bottom() <= gpui::px(380.), "{last:?}");
+        let button = cx.debug_bounds("cm-button-c1").expect("its button");
+        assert!(last.bottom() <= button.top(), "{last:?} {button:?}");
+        click_on("cm-button-c1", &mut cx);
+        app.update(&mut cx, |app, _| {
+            assert!(app.transfer.menu.is_none(), "closes");
+            assert!(app.dialog.is_none(), "and runs nothing");
+        });
         cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
 
         menu("c1", true, &mut cx);

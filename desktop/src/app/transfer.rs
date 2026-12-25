@@ -745,8 +745,9 @@ impl RequaraApp {
                     22.,
                     p,
                 )
-                .when(c.kind == crate::workspace::LOCAL_KIND, |d| {
-                    d.debug_selector(|| "local-collection-menu".to_string())
+                .debug_selector(|| match c.kind.as_str() {
+                    crate::workspace::LOCAL_KIND => "local-collection-menu".to_string(),
+                    _ => format!("cm-button-{}", c.id),
                 })
                 .when(!open, |d| {
                     d.invisible()
