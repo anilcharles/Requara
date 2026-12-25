@@ -71,9 +71,10 @@ impl Client {
             .send()
             .map_err(|e| url_error(&method, &url, &reason(&e)))?;
         let status = resp.status();
-        let raw = resp.bytes().map(|b| b.to_vec()).unwrap_or_default();
+        let raw = resp.bytes();
         if status.is_client_error() || status.is_server_error() {
-            let said = json::parse(&raw).unwrap_or_default();
+            let said = raw.ok().and_then(|raw| json::parse(&raw).ok());
+            let said = said.unwrap_or_default();
             let said = match said.text("error") {
                 "" => format!(
                     "{} {}",
@@ -84,6 +85,11 @@ impl Client {
             };
             return Err(format!("{method} {path}: {said}"));
         }
+        // An answer cut off halfway isn't an empty one.
+        let raw = raw.map_err(|e| {
+            let msg = format!("the answer was cut off: {}", reason(&e));
+            url_error(&method, &url, &msg)
+        })?;
         if raw.trim_ascii().is_empty() {
             return Ok(Value::Null);
         }
@@ -199,6 +205,28 @@ fn escape(s: &str, keep: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that reads one request, answers with these bytes and hangs up.
+    fn answering(raw: &'static str) -> Client {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let _ = s.read(&mut [0; 4096]);
+            let _ = s.write_all(raw.as_bytes());
+        });
+        Client::new(&base, "k".into(), String::new(), "").unwrap()
+    }
+
+    #[test]
+    fn an_answer_that_is_cut_off_is_an_error() {
+        let c = answering("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{\"failed\": 1");
+        let e = c.get("/x").unwrap_err();
+        assert!(e.contains("the answer was cut off"), "{e}");
+        let c = answering("HTTP/1.1 204 No Content\r\n\r\n");
+        assert_eq!(c.get("/x"), Ok(Value::Null));
+    }
 
     #[test]
     fn escapes_as_go_does() {

@@ -119,6 +119,9 @@ fn encode_form(f: &Form) -> String {
 static TOKEN_CACHE: LazyLock<Mutex<HashMap<String, (String, i64)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
+/// With this many cached, the expired ones are dropped first.
+const CACHED_TOKENS: usize = 1000;
+
 /// What a token endpoint answered: at most the first 1 MB of its body.
 pub struct TokenAnswer {
     pub status: u16,
@@ -238,10 +241,11 @@ async fn cached_token(
     } else {
         now.saturating_add(300 - 30)
     };
-    TOKEN_CACHE
-        .lock()
-        .expect("token cache lock")
-        .insert(key, (ts.access_token.clone(), expires));
+    let mut cache = TOKEN_CACHE.lock().expect("token cache lock");
+    if cache.len() >= CACHED_TOKENS {
+        cache.retain(|_, (_, expires)| now < *expires);
+    }
+    cache.insert(key, (ts.access_token.clone(), expires));
     Ok(ts)
 }
 

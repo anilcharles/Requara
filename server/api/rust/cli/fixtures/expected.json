@@ -2027,7 +2027,7 @@
     "stdout": ""
   },
   "run: empty answer, cli": {
-    "exit": 0,
+    "exit": 2,
     "files": {},
     "requests": [
       {
@@ -2047,11 +2047,11 @@
         "request": "POST /api/collections/c-1/run"
       }
     ],
-    "stderr": "",
-    "stdout": "\n0 passed, 0 failed, 0 errors in 0.0s\n"
+    "stderr": "requara-cli: the server answered without the results of the run\n",
+    "stdout": ""
   },
   "run: empty answer, json": {
-    "exit": 0,
+    "exit": 2,
     "files": {},
     "requests": [
       {
@@ -2071,11 +2071,11 @@
         "request": "POST /api/collections/c-1/run"
       }
     ],
-    "stderr": "",
-    "stdout": "{\n  \"iterations\": null,\n  \"passed\": 0,\n  \"failed\": 0,\n  \"errors\": 0,\n  \"durationMs\": 0\n}\n"
+    "stderr": "requara-cli: the server answered without the results of the run\n",
+    "stdout": ""
   },
   "run: empty answer, junit": {
-    "exit": 0,
+    "exit": 2,
     "files": {},
     "requests": [
       {
@@ -2095,8 +2095,8 @@
         "request": "POST /api/collections/c-1/run"
       }
     ],
-    "stderr": "",
-    "stdout": "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<testsuites></testsuites>\n"
+    "stderr": "requara-cli: the server answered without the results of the run\n",
+    "stdout": ""
   },
   "run: every flag": {
     "exit": 0,

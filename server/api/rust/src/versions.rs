@@ -159,14 +159,12 @@ fn unmask(v: &mut Value, raw: &Value, shown: &Value, lost: &mut bool) {
                     .iter()
                     .find_map(|k| v.get(*k)?.as_str().map(str::to_string))
             };
+            let kept = items.clone();
             for (i, x) in items.iter_mut().enumerate() {
-                let found = (showns.get(i) == Some(x))
-                    .then_some(i)
-                    .or_else(|| showns.iter().position(|s| s == x))
-                    .or_else(|| {
-                        let n = name(x)?;
-                        showns.iter().position(|s| name(s).as_deref() == Some(&n))
-                    });
+                let found = counterpart(&kept, i, showns, |a, b| a == b).or_else(|| {
+                    name(x)?;
+                    counterpart(&kept, i, showns, |a, b| name(a) == name(b))
+                });
                 let (r, s) = found
                     .and_then(|j| Some((raws.get(j)?, showns.get(j)?)))
                     .unwrap_or((&Value::Null, &Value::Null));
@@ -197,6 +195,22 @@ fn is_credential(s: &str) -> bool {
         .is_some_and(|scheme| scheme.len() <= 20 && !scheme.contains(['=', '/', '?']))
 }
 
+/// Which of `now` stands for `kept[i]`: the one like it, and among several alike the one in the
+/// same turn. None when there are more or fewer of them now: any could be the wrong one, and a
+/// wrong secret is worse than a missing one, which the person is told about.
+fn counterpart<T>(
+    kept: &[T],
+    i: usize,
+    now: &[T],
+    alike: impl Fn(&T, &T) -> bool,
+) -> Option<usize> {
+    let this = &kept[i];
+    let turn = kept[..i].iter().filter(|k| alike(k, this)).count();
+    let all = kept.iter().filter(|k| alike(k, this)).count();
+    let there: Vec<usize> = (0..now.len()).filter(|&j| alike(&now[j], this)).collect();
+    (there.len() == all).then(|| there[turn])
+}
+
 /// Takes each line with a hidden value from the line of the current text that reads the same.
 fn by_line(text: &str, raw: &str, shown: &str) -> Option<String> {
     let raws: Vec<&str> = raw.lines().collect();
@@ -205,22 +219,30 @@ fn by_line(text: &str, raw: &str, shown: &str) -> Option<String> {
         return None;
     }
     let mut found = false;
-    let out: Vec<&str> = text
-        .split('\n')
-        .map(|line| {
+    let kept: Vec<&str> = text.split('\n').collect();
+    let out: Vec<&str> = (kept.iter().enumerate())
+        .map(|(i, line)| {
             if !line.contains(MASK) {
-                return line;
+                return *line;
             }
-            match showns.iter().position(|s| s.trim() == line.trim()) {
-                Some(i) => {
+            match counterpart(&kept, i, &showns, |a, b| a.trim() == b.trim()) {
+                // The line it hides the value of, unless the lines don't pair up after all.
+                Some(j) if hides(showns[j], raws[j]) => {
                     found = true;
-                    raws[i]
+                    raws[j]
                 }
-                None => line,
+                _ => line,
             }
         })
         .collect();
     found.then(|| out.join("\n"))
+}
+
+/// Whether shown is raw with something hidden: the text around the hidden value is the same.
+fn hides(shown: &str, raw: &str) -> bool {
+    let before = shown.split(MASK).next().unwrap_or_default();
+    let after = shown.rsplit(MASK).next().unwrap_or_default();
+    raw.len() >= before.len() + after.len() && raw.starts_with(before) && raw.ends_with(after)
 }
 
 /// One field that differs between two versions, as text.
@@ -281,7 +303,7 @@ fn text(key: &str, v: &Value) -> String {
             .as_array()
             .map(|a| {
                 a.iter()
-                    .map(|m| match (m["name"].as_str(), m["data"].as_str()) {
+                    .map(|m| match (m["name"].as_str(), m["body"].as_str()) {
                         (Some(n), Some(d)) => format!("{n}: {d}"),
                         _ => m.to_string(),
                     })
@@ -397,6 +419,42 @@ mod tests {
         for f in ["URL", "headers", "body", "authorization", "settings"] {
             assert!(missing.contains(&f.to_string()), "{f} in {missing:?}");
         }
+    }
+
+    #[test]
+    fn two_hidden_values_that_read_the_same_are_not_mixed_up() {
+        let m = masker(&[]);
+        let old = json!({
+            "body": "{\n  \"password\": \"first-1\",\n  \"admin\": {\n    \"password\": \"second-2\"\n  }\n}",
+            "headers": [
+                {"key": "X-Api-Key", "value": "first-1", "enabled": true},
+                {"key": "X-Api-Key", "value": "second-2", "enabled": true}
+            ]
+        });
+        let kept = snapshot(&old, &m).0;
+        let mut now = old.clone();
+        now["body"] = json!(old["body"].as_str().unwrap().replace("admin", "root"));
+        now["headers"]
+            .as_array_mut()
+            .unwrap()
+            .insert(0, json!({"key": "Accept", "value": "a/b", "enabled": true}));
+        let (back, missing) = reveal(&kept, &now, &m);
+        assert_eq!(back, old);
+        assert_eq!(missing, Vec::<String>::new());
+
+        // With one of them gone, nothing tells which it was.
+        now["headers"].as_array_mut().unwrap().remove(1);
+        let (back, missing) = reveal(&kept, &now, &m);
+        assert!(!back["headers"].to_string().contains("second-2"), "{back}");
+        assert_eq!(missing, ["headers"]);
+    }
+
+    #[test]
+    fn a_message_is_shown_as_its_name_and_text() {
+        let with = |body: &str| json!({"messages": [{"id": "m1", "name": "Hello", "body": body}]});
+        let c = changes(&with("one"), &with("two"));
+        assert_eq!(c.len(), 1);
+        assert_eq!((&*c[0].before, &*c[0].after), ("Hello: one", "Hello: two"));
     }
 
     #[test]

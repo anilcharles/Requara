@@ -277,8 +277,9 @@ fn request(b: &mut Builder, v: &Value, name: String, websocket: bool) -> Request
         ..Request::default()
     };
     let url = field(b, v, "url", &name);
-    let params = rows(b, v, "parameters", &name);
-    let (url, params) = split_query(&url, params);
+    // Insomnia sends the URL's query and the listed parameters after it.
+    let (url, mut params) = split_query(&url, Vec::new());
+    params.extend(rows(b, v, "parameters", &name));
     let path: Vec<(String, String)> = rows(b, v, "pathParameters", &name)
         .into_iter()
         .map(|p| (p.key, p.value))

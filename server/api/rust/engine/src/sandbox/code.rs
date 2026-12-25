@@ -4,7 +4,7 @@
 use super::gojson::to_go_json;
 use super::types::{Input, MAX_SUB_REQUESTS};
 
-/// The prelude, byte for byte as sandbox.go has it (fixtures/sandbox/prelude.js).
+/// The prelude (fixtures/sandbox/prelude.js), which began as sandbox.go's.
 pub const PRELUDE: &str = include_str!("../../../fixtures/sandbox/prelude.js");
 
 /// The code for one run of script with input.
@@ -16,6 +16,6 @@ pub fn build_code(script: &str, input: &Input) -> String {
     code.push_str("\ntry { (function () {\n");
     code.push_str(script);
     code.push_str("\n})(); } catch (e) { if (e !== __PENDING) __out.error = String((e && e.message) || e); }\n");
-    code.push_str("Object.keys(tests).forEach((k) => __out.tests.push({ name: k, pass: !!tests[k], ms: 0, error: tests[k] ? undefined : \"failed\" }));\nJSON.stringify(__out);");
+    code.push_str("Object.keys(tests).forEach((k) => __out.tests.push({ name: k, pass: !!tests[k], ms: 0, error: tests[k] ? undefined : \"failed\" }));\n__finish();");
     code
 }

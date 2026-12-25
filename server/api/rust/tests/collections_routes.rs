@@ -1461,10 +1461,57 @@ async fn a_bruno_collection_is_imported_with_its_environments() {
         )
         .await;
     assert!(audited >= 3);
+
+    // A key that may not write environments imports the collection alone.
+    let key = e.api_key("olivia", "importer", "collections:write").await;
+    let body = json!({"format": "postman", "data": data});
+    let v = e
+        .call(&key, "POST", "/api/collections/import", body)
+        .await
+        .want(201);
+    assert_eq!((&v["requests"], &v["environments"]), (&json!(6), &json!(0)));
+    let left = v["leftOut"].to_string();
+    assert!(left.contains("environments:write scope"), "{left}");
+    assert_eq!(e.count("SELECT count(*) FROM environments", &[]).await, 3);
     e.drop_db().await;
 }
 
 // ----- version history -----
+
+/// What a request held for longer than the retention can still be brought back after an edit.
+#[tokio::test]
+async fn the_version_an_edit_replaced_outlives_its_own_age() {
+    let Some((e, _)) = one_workspace("versions_age").await else {
+        return;
+    };
+    let mut r = e.new_request(OWNER, json!({"name": "Old"})).await;
+    let id = id_of(&r);
+    e.exec(
+        "UPDATE requests SET updated_at = now() - interval '200 days'",
+        &[],
+    )
+    .await;
+    r["name"] = json!("New");
+    e.call(OWNER, "PUT", &format!("/api/requests/{id}"), r)
+        .await
+        .want(200);
+    requara_server::jobs::schedule::prune(&e.pool, 0).await;
+    let v = versions_of(&e, &id).await;
+    assert_eq!(v.len(), 2, "{v:?}");
+    assert_eq!(v[1]["action"], "original");
+
+    // Replaced longer ago than that, it goes; the newest stays.
+    e.exec(
+        "UPDATE request_versions SET created_at = created_at - interval '91 days'",
+        &[],
+    )
+    .await;
+    requara_server::jobs::schedule::prune(&e.pool, 0).await;
+    let v = versions_of(&e, &id).await;
+    assert_eq!(v.len(), 1, "{v:?}");
+    assert_eq!(v[0]["action"], "saved");
+    e.drop_db().await;
+}
 
 /// The versions of a request, newest first.
 async fn versions_of(e: &Env, id: &str) -> Vec<Value> {

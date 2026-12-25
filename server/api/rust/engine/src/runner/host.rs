@@ -11,7 +11,6 @@ use reqwest::{Method, Url};
 use tokio::time::timeout_at;
 
 use super::auth::{self, OAuth2};
-use super::guard::friendly_err;
 use super::helpers::MAX_BODY;
 use super::native::{Runner, close_connection, empty_body, go_headers};
 use super::pipeline::{self, Answer, Call, Cancel, Host, Vars};
@@ -149,7 +148,7 @@ async fn sub_request(g: &Guarded, sr: SubRequest) -> SubResponse {
     }
     let mut resp = match timeout_at(deadline, sent).await {
         Err(_) => return fail(format!("Timed out after {}", go_duration(limit))),
-        Ok(Err(e)) => return fail(friendly_err(&e, limit, name, &g.failed_at(u.as_str()))),
+        Ok(Err(e)) => return fail(e.friendly(limit, name, &g.failed_at(u.as_str()))),
         Ok(Ok(r)) => r,
     };
     let mut body = Vec::new();

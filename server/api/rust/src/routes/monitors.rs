@@ -20,7 +20,7 @@ use sqlx::{PgPool, Row};
 
 use super::account::read_body;
 use super::call::only;
-use super::runs::{RunResult, Totals, run_collection_into};
+use super::runs::{RunResult, Totals, run_collection_into, target_exists};
 use super::{AppState, authenticate, go_time, remote_addr, user_agent};
 use crate::app::get_only;
 use crate::http::{
@@ -123,7 +123,7 @@ async fn list_monitors(
     };
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT m.id::text, m.name, m.target,
-                COALESCE((SELECT name FROM collections c WHERE c.id::text = m.target AND c.workspace_id = m.workspace_id AND c.api_id IS NULL), (SELECT name FROM apis a WHERE a.id::text = m.target AND a.workspace_id = m.workspace_id), 'Scratch'),
+                COALESCE((SELECT name FROM collections c WHERE c.id::text = m.target AND c.workspace_id = m.workspace_id AND c.api_id IS NULL), (SELECT name FROM apis a WHERE a.id::text = m.target AND a.workspace_id = m.workspace_id), CASE m.target WHEN 'scratch' THEN 'Scratch' ELSE 'Deleted collection' END),
                 m.environment_id::text, m.interval_min, m.enabled, m.notify,
                 to_char(m.next_run_at AT TIME ZONE 'UTC', {TS}),
                 to_char(lr.started_at AT TIME ZONE 'UTC', {TS}), lr.failed, lr.errors, lr.passed
@@ -558,6 +558,9 @@ impl Monitor<'_> {
             None => Err("the monitor's creator was deleted; recreate the monitor".to_string()),
             Some(user) => match monitor_principal(&s.pool, ws, &user).await {
                 None => Err("the monitor's creator can no longer use this workspace".to_string()),
+                Some(_) if !target_exists(&s.pool, ws, &target).await? => {
+                    Err("the collection was deleted; restore it or delete the monitor".to_string())
+                }
                 Some(mut p) => {
                     p.monitor_id = id.into();
                     let mut sent = Vec::new();

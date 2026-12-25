@@ -600,32 +600,48 @@ async fn update_operation(mut c: Call) -> Response {
     if let Err(r) = c.require_edit() {
         return r;
     }
-    let (a, mut doc) = match api_or_404(&c).await {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
+    if let Err(r) = api_or_404(&c).await {
+        return r;
+    }
     let input: OperationEdit = match c.json().await {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let before = doc.clone();
-    let key = match core::update_operation(&mut doc, &input) {
-        Ok(k) => k,
-        Err(e) => {
-            let status = StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_REQUEST);
-            return http_error(status, &e.msg);
+    // The draft is one document: an edit someone else saved since it was read here stays, and
+    // this one is made again on top of it.
+    let mut tries = 0;
+    let (a, key, names) = loop {
+        let (a, mut doc) = match api_or_404(&c).await {
+            Ok(v) => v,
+            Err(r) => return r,
+        };
+        let before = doc.clone();
+        let key = match core::update_operation(&mut doc, &input) {
+            Ok(k) => k,
+            Err(e) => {
+                let status = StatusCode::from_u16(e.status).unwrap_or(StatusCode::BAD_REQUEST);
+                return http_error(status, &e.msg);
+            }
+        };
+        let saved = sqlx::query(
+            "UPDATE apis SET draft_spec=$2::text::jsonb, updated_at=now()
+             WHERE id=$1::uuid AND draft_spec=$3::text::jsonb",
+        )
+        .bind(&a.id)
+        .bind(to_json(&doc))
+        .bind(&a.draft_spec)
+        .execute(&c.s.pool)
+        .await;
+        match saved {
+            Ok(done) if done.rows_affected() > 0 => {
+                let names = core::renamed(&before, &doc, Some((&input.key, &key)));
+                break (a, key, names);
+            }
+            Ok(_) if tries < 20 => tries += 1,
+            Ok(_) => return http_error(StatusCode::CONFLICT, DRAFT_CHANGED),
+            Err(e) => return server_error(&e),
         }
     };
-    let saved = sqlx::query(
-        "UPDATE apis SET draft_spec=$2::text::jsonb, updated_at=now() WHERE id=$1::uuid",
-    )
-    .bind(&a.id)
-    .bind(to_json(&doc))
-    .execute(&c.s.pool)
-    .await;
-    if let Err(e) = saved {
-        return server_error(&e);
-    }
     if key != input.key {
         let (method, _) = spec::split_key(&key).unwrap_or_default();
         let _ = sqlx::query(
@@ -638,7 +654,6 @@ async fn update_operation(mut c: Call) -> Response {
         .execute(&c.s.pool)
         .await;
     }
-    let names = core::renamed(&before, &doc, Some((&input.key, &key)));
     if let Err(e) = rename_requests(&c.s.pool, &a.id, &names).await {
         return server_error(&e);
     }
@@ -757,13 +772,14 @@ async fn publish_api(mut c: Call) -> Response {
     let plain = version.strip_prefix('v').unwrap_or(&version);
     doc.root_mut()["info"]["version"] = json!(plain);
     match publish(&c, &a, &doc, &version, &changes.list, input.notify).await {
-        Ok(true) => {}
-        Ok(false) => {
+        Ok(Published::Done) => {}
+        Ok(Published::Taken) => {
             return http_error(
                 StatusCode::CONFLICT,
                 &format!("{version} is already published. Pick a new version."),
             );
         }
+        Ok(Published::DraftChanged) => return http_error(StatusCode::CONFLICT, DRAFT_CHANGED),
         Err(e) => return server_error(&e),
     }
     let label = format!("{} {version}", a.name);
@@ -774,8 +790,18 @@ async fn publish_api(mut c: Call) -> Response {
     )
 }
 
-/// Saves the new version, its requests and its email job together. False when the version can't
-/// be added, which Go takes to mean that it exists.
+/// Someone else saved the draft while it was worked on here.
+const DRAFT_CHANGED: &str = "The draft was edited a moment ago. Look at it and try again.";
+
+enum Published {
+    Done,
+    /// The version can't be added, which Go takes to mean that it exists.
+    Taken,
+    /// The draft isn't the one that was read: what was added to it since would be lost.
+    DraftChanged,
+}
+
+/// Saves the new version, its requests and its email job together.
 async fn publish(
     c: &Call,
     a: &ApiRow,
@@ -783,7 +809,7 @@ async fn publish(
     version: &str,
     changes: &[Change],
     notify: bool,
-) -> anyhow::Result<bool> {
+) -> anyhow::Result<Published> {
     let raw = to_json(doc);
     let mut tx = c.s.pool.begin().await?;
     let added = sqlx::query(
@@ -798,18 +824,22 @@ async fn publish(
     .execute(&mut *tx)
     .await;
     if added.is_err() {
-        return Ok(false);
+        return Ok(Published::Taken);
     }
-    sqlx::query(
+    let done = sqlx::query(
         "UPDATE apis SET draft_spec=$2::text::jsonb, current_version=$3, draft_version=$3,
                 status = CASE WHEN status='deprecated' THEN status ELSE 'published' END, updated_at=now()
-         WHERE id=$1::uuid",
+         WHERE id=$1::uuid AND draft_spec=$4::text::jsonb",
     )
     .bind(&a.id)
     .bind(&raw)
     .bind(version)
+    .bind(&a.draft_spec)
     .execute(&mut *tx)
     .await?;
+    if done.rows_affected() == 0 {
+        return Ok(Published::DraftChanged);
+    }
     sync_requests(&mut tx, &a.workspace_id, &a.id, doc, "{{base_url}}").await?;
     if notify {
         let mut lines: Vec<String> = changes.iter().map(|c| c.text.clone()).collect();
@@ -826,7 +856,7 @@ async fn publish(
         queue::insert(&mut *tx, KIND_PUBLISHED, &args).await?;
     }
     tx.commit().await?;
-    Ok(true)
+    Ok(Published::Done)
 }
 
 async fn discard_api(c: Call) -> Response {
