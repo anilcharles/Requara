@@ -30,7 +30,9 @@ services:
       REQUARA_PUBLIC_URL: ${REQUARA_URL:-http://localhost:8080}
       REQUARA_ORG_NAME: ${REQUARA_ORG_NAME:-Requara}
       REQUARA_AUTH_PROVIDERS: ${REQUARA_AUTH_PROVIDERS:?set REQUARA_AUTH_PROVIDERS in .env (e.g. google,github)}
-      BAO_ADDR: http://openbao:8200
+      # The bundled OpenBao. For your own OpenBao or Vault, set REQUARA_BAO_ADDR,
+      # BAO_ROLE_ID and BAO_SECRET_ID in .env (README.md, "Choosing where secrets are kept").
+      BAO_ADDR: ${REQUARA_BAO_ADDR:-http://openbao:8200}
       BAO_ROLE_ID_FILE: /openbao-creds/role-id
       BAO_SECRET_ID_FILE: /openbao-creds/secret-id
       # Instance admins: emails in admins.txt (mounted as a Docker secret),
@@ -42,13 +44,13 @@ services:
       REQUARA_BACKUP_METHOD: ${REQUARA_BACKUP_METHOD:-file}
       REQUARA_BACKUP_DIR: /var/lib/requara/backups
       REQUARA_BACKUP_KEEP: ${REQUARA_BACKUP_KEEP:-5}
-      # For REQUARA_BACKUP_METHOD=s3; the keys come from OpenBao.
+      # For REQUARA_BACKUP_METHOD=s3; the keys come from the secret store.
       REQUARA_BACKUP_S3_ENDPOINT: ${REQUARA_BACKUP_S3_ENDPOINT:-}
       REQUARA_BACKUP_S3_REGION: ${REQUARA_BACKUP_S3_REGION:-}
       REQUARA_BACKUP_S3_BUCKET: ${REQUARA_BACKUP_S3_BUCKET:-}
       REQUARA_BACKUP_S3_PREFIX: ${REQUARA_BACKUP_S3_PREFIX:-}
       REQUARA_BACKUP_S3_PATH_STYLE: ${REQUARA_BACKUP_S3_PATH_STYLE:-false}
-      # For REQUARA_BACKUP_METHOD=sftp; the key and known_hosts come from OpenBao.
+      # For REQUARA_BACKUP_METHOD=sftp; the key and known_hosts come from the secret store.
       REQUARA_BACKUP_SFTP_HOST: ${REQUARA_BACKUP_SFTP_HOST:-}
       REQUARA_BACKUP_SFTP_PORT: ${REQUARA_BACKUP_SFTP_PORT:-22}
       REQUARA_BACKUP_SFTP_USER: ${REQUARA_BACKUP_SFTP_USER:-}

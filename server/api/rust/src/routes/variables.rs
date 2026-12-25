@@ -151,7 +151,7 @@ pub fn undecryptable_note(names: &[String]) -> String {
         ("they were", "them")
     };
     format!(
-        "Couldn't decrypt {}, so {was} left out. OpenBao doesn't have this workspace's key, or the key it has can't read what is stored. Re-enter {them} in Environments.",
+        "Couldn't decrypt {}, so {was} left out. The secret store doesn't have this workspace's key, or the key it has can't read what is stored. Re-enter {them} in Environments.",
         names.join(", ")
     )
 }

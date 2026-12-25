@@ -90,7 +90,7 @@ pub fn new(s: S3Settings) -> Result<S3Backup> {
         missing.push("REQUARA_BACKUP_S3_BUCKET");
     }
     if s.access_key.is_empty() || s.secret_key.is_empty() {
-        missing.push("access_key and secret_key in OpenBao secret/requara/<env>/backup");
+        missing.push("access_key and secret_key in the backup secret (OpenBao or Vault: secret/requara/<env>/backup)");
     }
     if !missing.is_empty() {
         bail!("the s3 backup method needs {}", missing.join(", "));

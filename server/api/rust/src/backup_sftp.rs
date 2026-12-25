@@ -203,7 +203,7 @@ pub fn new(mut s: SftpSettings) -> Result<SftpBackup> {
         missing.push("REQUARA_BACKUP_SFTP_USER");
     }
     if s.private_key.is_empty() || s.known_hosts.is_empty() {
-        missing.push("private_key and known_hosts in OpenBao secret/requara/<env>/backup");
+        missing.push("private_key and known_hosts in the backup secret (OpenBao or Vault: secret/requara/<env>/backup)");
     }
     if !missing.is_empty() {
         bail!("the sftp backup method needs {}", missing.join(", "));
