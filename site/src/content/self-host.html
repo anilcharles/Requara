@@ -22,7 +22,7 @@
           <p style="margin:18px 0;font-size:14px;color:var(--dim)">Each server release also attaches the same setup as a <a href="%BASE%docs/docker-compose/">bundle with a <code style="font-size:.9em">.env</code> file</a>, for SAML certificate files, S3 or SFTP backups and another secret store.</p>
         </div>
         <div id="t-helm" role="tabpanel" aria-labelledby="tab-helm" hidden>
-          <p style="margin:0 0 18px;font-size:14px;color:var(--dim)">Put your sign-in provider's client secret in a Kubernetes Secret:</p>
+          <p style="margin:0 0 18px;font-size:14px;color:var(--dim)">Put your sign-in provider's client secret in a Kubernetes Secret. GitHub is shown; <code style="font-size:.9em">values.yaml</code> below lists the name for every other provider:</p>
           <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">kubectl</span> create namespace requara</span><span class="l"><span class="k">kubectl</span> create secret generic requara-auth --namespace requara \</span><span class="l">  --from-literal=REQUARA_AUTH_GITHUB_CLIENT_SECRET=<span class="s">change-me</span></span></pre></div>
           <p style="margin:18px 0;font-size:14px;color:var(--dim)">Save this as <code style="font-size:.9em">values.yaml</code> and change it. The <a href="https://github.com/anilcharles/Requara/blob/main/server/deploy/helm/requara/values.yaml">chart's values.yaml</a> lists every setting.</p>
 %VALUES%

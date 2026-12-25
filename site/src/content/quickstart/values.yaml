@@ -6,12 +6,43 @@
 url: https://requara.your-company.com
 orgName: Your Company
 
+# ---- Sign-in ----
+# GitHub is switched on. To use other providers, list them in "providers"
+# (several work together, e.g. github,google), uncomment their lines under
+# "env", and put their client secrets in the Secret named below, one
+# --from-literal each. Every provider's callback URL is <url>/auth/callback.
 auth:
-  # google, microsoft, github, gitlab, email, or your own OIDC/SAML ids.
   providers: github
   env:
+    # GitHub. Secret key: REQUARA_AUTH_GITHUB_CLIENT_SECRET
     REQUARA_AUTH_GITHUB_CLIENT_ID: change-me
-  # The Secret with REQUARA_AUTH_GITHUB_CLIENT_SECRET (made before installing).
+    # REQUARA_AUTH_GITHUB_ALLOWED_ORGS: your-org   # only its members may sign in
+
+    # Google (google). Secret key: REQUARA_AUTH_GOOGLE_CLIENT_SECRET
+    # REQUARA_AUTH_GOOGLE_CLIENT_ID: change-me
+
+    # Microsoft Entra ID (microsoft). Secret key: REQUARA_AUTH_MICROSOFT_CLIENT_SECRET
+    # REQUARA_AUTH_MICROSOFT_CLIENT_ID: change-me
+    # REQUARA_AUTH_MICROSOFT_TENANT: your-tenant-id
+
+    # GitLab (gitlab). Secret key: REQUARA_AUTH_GITLAB_CLIENT_SECRET
+    # REQUARA_AUTH_GITLAB_CLIENT_ID: change-me
+    # REQUARA_AUTH_GITLAB_URL: https://gitlab.your-company.com   # self-managed only
+
+    # Okta, Auth0, Keycloak or any OpenID Connect provider (okta, or an id you
+    # choose; it is part of the names). Secret key: REQUARA_AUTH_OKTA_CLIENT_SECRET
+    # REQUARA_AUTH_OKTA_NAME: Your SSO
+    # REQUARA_AUTH_OKTA_ISSUER: https://your-company.okta.com/oauth2/default
+    # REQUARA_AUTH_OKTA_CLIENT_ID: change-me
+
+    # SAML 2.0 (corp, or an id you choose). No client secret. At your identity
+    # provider, set the ACS URL to <url>/auth/saml/corp/acs
+    # REQUARA_AUTH_CORP_TYPE: saml
+    # REQUARA_AUTH_CORP_NAME: Your SSO
+    # REQUARA_AUTH_CORP_METADATA_URL: https://your-idp.example.com/metadata
+
+    # One-time email links (email). No secret; set smtp.addr below.
+  # The Secret with the client secrets (made before installing).
   existingSecret: requara-auth
 
 # Who manages the server, and who may join.
@@ -33,20 +64,107 @@ ingress:
     - secretName: requara-tls
       hosts: [requara.your-company.com]
 
-# openbao (default) or kubernetes. vault, aws, azure and google also work, with
-# bundled.enabled: false and your own Postgres and object storage. Choose now:
-# secrets saved with one provider can't be read with another.
+# ---- Secret store ----
+# Choose at install: secrets saved with one provider can't be read with another.
+# The OpenBao inside the chart is switched on. To use another store, replace the
+# "secrets:" block with one of the blocks below. From "Your own OpenBao or
+# HashiCorp Vault" on, also set bundled.enabled: false and run your own Postgres
+# and object storage. What each store must hold is described here:
+# https://github.com/anilcharles/Requara/blob/main/server/deploy/README.md#choosing-where-secrets-are-kept
 secrets:
   provider: openbao
 
-# For Azure Blob Storage instead of S3, set storage.provider: azure (with
-# bundled.enabled: false, see the docs).
+# Kubernetes Secrets (works with the bundled services; the chart makes the Secret):
+# secrets:
+#   provider: kubernetes
+#   existingSecret: requara-settings-own   # only for your own, e.g. from Sealed
+#                                          # Secrets or External Secrets
+
+# Your own OpenBao or HashiCorp Vault (use "openbao" or "vault"):
+# secrets:
+#   provider: vault
+# openbao:
+#   addr: https://vault.your-company.com:8200
+#   existingSecret: requara-bao      # keys BAO_ROLE_ID and BAO_SECRET_ID
+
+# AWS (Secrets Manager and KMS, with IRSA or EKS Pod Identity):
+# secrets:
+#   provider: aws
+#   aws:
+#     kmsKey: alias/requara
+#     region: eu-west-1
+# serviceAccount:
+#   create: true
+#   annotations:
+#     eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/requara
+
+# Azure (Key Vault, with workload identity):
+# secrets:
+#   provider: azure
+#   azure:
+#     vaultUrl: https://your-vault.vault.azure.net
+#     key: requara                   # an RSA key in that vault
+#     clientId: change-me
+#     tenantId: change-me
+# serviceAccount:
+#   create: true
+#   annotations:
+#     azure.workload.identity/client-id: change-me
+# podLabels:
+#   azure.workload.identity/use: "true"
+
+# Google Cloud (Secret Manager and Cloud KMS, with GKE Workload Identity):
+# secrets:
+#   provider: google
+#   google:
+#     kmsKey: projects/p/locations/europe-west1/keyRings/r/cryptoKeys/requara
+#     project: p
+# serviceAccount:
+#   create: true
+#   annotations:
+#     iam.gke.io/gcp-service-account: requara@p.iam.gserviceaccount.com
+
+# ---- Storage for large response bodies ----
+# The SeaweedFS inside the chart is switched on. Your own storage needs
+# bundled.enabled: false and its settings in your secret store:
+#   S3-compatible (AWS S3, Google Cloud Storage with an HMAC key, others):
+#     storage.provider: s3, and the "s3" secret
+#   Azure Blob Storage: storage.provider: azure, and the "blob" secret
+storage:
+  provider: s3
+# storage:
+#   provider: azure
 
 # Postgres, OpenBao and S3 storage inside the chart: good for trying it out and
 # small teams. For production, run your own and turn this off (see the docs).
 bundled:
   enabled: true
 
-# Back up the database before an upgrade changes it: file, database, s3, sftp or off.
+# ---- Backup before an upgrade changes the database ----
+# A file on a volume is switched on. The others replace the "backup:" block.
 backup:
   method: file
+
+# A copy of the database on the same Postgres server:
+# backup:
+#   method: database
+
+# S3-compatible storage (keys go in the secret store's "backup" secret):
+# backup:
+#   method: s3
+#   s3:
+#     endpoint: https://s3.eu-west-1.amazonaws.com
+#     region: eu-west-1
+#     bucket: requara-backups
+
+# A remote host over SFTP (private key and known_hosts go in the "backup" secret):
+# backup:
+#   method: sftp
+#   sftp:
+#     host: backup.your-company.com
+#     user: requara
+#     dir: /srv/backups/requara
+
+# No backup:
+# backup:
+#   method: "off"
