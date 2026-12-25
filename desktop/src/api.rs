@@ -1444,19 +1444,26 @@ impl Client {
         self.post(&format!("/api/deleted/{}/restore", encode(id)), json!({}))
     }
 
-    /// A new WebSocket request in a collection or API of the organization, as the web makes it.
-    pub fn create_websocket(&self, c: &Collection) -> Result<RequestDoc> {
-        let place = |kind: &str| (c.kind == kind).then_some(&c.id);
+    /// A new request of the organization, as the web makes it: in a collection or API, or in
+    /// Scratch without one. A WebSocket request has its own name and address; `url` is for HTTP.
+    pub fn create_request(
+        &self,
+        c: Option<&Collection>,
+        websocket: bool,
+        url: &str,
+    ) -> Result<RequestDoc> {
+        let place = |kind: &str| c.filter(|c| c.kind == kind).map(|c| &c.id);
+        let (collection, api) = (place("collection"), place("api"));
         self.post(
             "/api/requests",
             json!({
-                "name": "WebSocket request",
+                "name": if websocket { "WebSocket request" } else { "Untitled request" },
                 "method": "GET",
-                "url": "wss://",
-                "folder": if c.kind == "scratch" { "Scratch" } else { "" },
-                "collectionId": place("collection"),
-                "apiId": place("api"),
-                "kind": "websocket",
+                "url": if websocket { "wss://" } else { url },
+                "folder": if collection.is_some() || api.is_some() { "" } else { "Scratch" },
+                "collectionId": collection,
+                "apiId": api,
+                "kind": if websocket { "websocket" } else { "http" },
             }),
         )
     }

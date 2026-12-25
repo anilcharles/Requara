@@ -1238,6 +1238,8 @@ pub struct RequaraApp {
     active: usize,
     /// Team requests fetched and waiting for the next render to get their inputs.
     pending_open: Vec<(RequestDoc, String, String)>,
+    /// A request just made, whose address gets the focus when it opens.
+    focus_url: Option<String>,
     opening: Option<String>,
     /// A dirty team tab the person asked to close.
     confirm_close: Option<String>,
@@ -1422,6 +1424,7 @@ impl RequaraApp {
             editors: vec![],
             active: 0,
             pending_open: vec![],
+            focus_url: None,
             opening: None,
             confirm_close: None,
             quitting: false,
@@ -2085,6 +2088,61 @@ impl RequaraApp {
             self.view = View::Requests;
         }
         cx.notify();
+    }
+
+    /// Whether "New request" makes it in the organization's workspace, as on the web: signed
+    /// in and allowed to change it. Otherwise it is made on this computer.
+    fn makes_team_requests(&self) -> bool {
+        self.client.is_some() && self.can_edit()
+    }
+
+    /// "New request" and "New WebSocket request" outside a collection's menu. `url` is what
+    /// an organization's HTTP request starts with.
+    fn new_request(
+        &mut self,
+        websocket: bool,
+        url: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.view = View::Requests;
+        if self.makes_team_requests() {
+            self.new_team_request(None, websocket, url, cx);
+        } else if websocket {
+            self.add_local(RequestDoc::new_websocket(), None, window, cx);
+        } else {
+            self.new_local(window, cx);
+        }
+    }
+
+    /// A new request in a collection or API of the organization (Scratch without one),
+    /// shown in the sidebar and opened.
+    fn new_team_request(
+        &mut self,
+        c: Option<Collection>,
+        websocket: bool,
+        url: &'static str,
+        cx: &mut Context<Self>,
+    ) {
+        let (id, name) = c.as_ref().map_or_else(
+            || ("scratch".to_string(), "Scratch".to_string()),
+            |c| (c.id.clone(), c.name.clone()),
+        );
+        self.fetch_then(
+            cx,
+            move |client| client.create_request(c.as_ref(), websocket, url),
+            move |this, r, cx| match r {
+                Ok(doc) => {
+                    this.view = View::Requests;
+                    this.tree_open.insert(format!("c{id}"), true);
+                    this.tree_open.insert(format!("c{id}/"), true);
+                    this.focus_url = Some(doc.id.clone());
+                    this.pending_open.push((doc, name, "Requests".to_string()));
+                    this.reload_collections(cx);
+                }
+                Err(e) => this.toast_error(format!("Couldn't add the request: {e}"), cx),
+            },
+        );
     }
 
     fn new_local(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -3840,8 +3898,7 @@ impl RequaraApp {
                                                 .child("New request")
                                                 .on_click(cx.listener(|this, _, window, cx| {
                                                     this.menu = None;
-                                                    this.view = View::Requests;
-                                                    this.new_local(window, cx)
+                                                    this.new_request(false, "", window, cx)
                                                 })),
                                         )
                                         .child(
@@ -3849,11 +3906,27 @@ impl RequaraApp {
                                                 .child("New WebSocket request")
                                                 .on_click(cx.listener(|this, _, window, cx| {
                                                     this.menu = None;
-                                                    this.view = View::Requests;
-                                                    let doc = RequestDoc::new_websocket();
-                                                    this.add_local(doc, None, window, cx)
+                                                    this.new_request(true, "", window, cx)
                                                 })),
                                         )
+                                        // The two above are the organization's then (#1069
+                                        // keeps this computer's collections beside them).
+                                        .when(self.makes_team_requests(), |m| {
+                                            m.child(
+                                                menu_item("new-on-computer", &p)
+                                                    .debug_selector(|| {
+                                                        "new-on-computer".to_string()
+                                                    })
+                                                    .child("New request on this computer")
+                                                    .on_click(cx.listener(
+                                                        |this, _, window, cx| {
+                                                            this.menu = None;
+                                                            this.view = View::Requests;
+                                                            this.new_local(window, cx)
+                                                        },
+                                                    )),
+                                            )
+                                        })
                                         .when(self.client.is_none(), |m| {
                                             m.child(
                                                 menu_item("new-collection", &p)
@@ -3996,8 +4069,12 @@ impl RequaraApp {
                     }))
             }))
             .child(
-                icon_btn("tab-new", IconName::Plus, 28., &p)
-                    .on_click(cx.listener(|this, _, window, cx| this.new_local(window, cx))),
+                icon_btn("tab-new", IconName::Plus, 28., &p).on_click(cx.listener(
+                    |this, _, window, cx| {
+                        // The web's "+" beside the tabs starts with the base URL.
+                        this.new_request(false, "{{base_url}}/", window, cx)
+                    },
+                )),
             );
         tabs.into_any_element()
     }
@@ -4071,7 +4148,9 @@ impl RequaraApp {
                 .child(
                     btn("empty-new", Btn::Primary, false, &p)
                         .child("New request")
-                        .on_click(cx.listener(|this, _, window, cx| this.new_local(window, cx))),
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.new_request(false, "", window, cx)
+                        })),
                 )
                 .into_any_element()
         };
@@ -6536,10 +6615,18 @@ impl Render for RequaraApp {
         style::sync_focus_ring(window, cx);
         // Team requests that finished loading get their inputs here, where a window is at hand.
         for (doc, api, folder) in std::mem::take(&mut self.pending_open) {
-            if !self.activate(&doc.id) {
+            let id = doc.id.clone();
+            if !self.activate(&id) {
                 self.editors
                     .push(Editor::new(Origin::Team, doc, api, folder, window, cx));
                 self.active = self.editors.len() - 1;
+            }
+            if self.focus_url.as_deref() == Some(id.as_str()) {
+                self.focus_url = None;
+                if let Some(e) = self.editor() {
+                    let url = e.url.clone();
+                    url.update(cx, |s, cx| s.focus(window, cx));
+                }
             }
         }
         // Kept until a request is open to take it: a local request opens after the first frame.
@@ -8779,6 +8866,87 @@ mod tests {
         assert_eq!(fetched[0].target, "/api/requests/r1");
         assert_eq!(fetched[0].header("authorization"), Some("Bearer tok"));
         (app, cx)
+    }
+
+    /// The body of the request that `run` asks the organization to make.
+    fn asks_for(
+        can_edit: bool,
+        cx: &mut TestAppContext,
+        run: impl FnOnce(&mut RequaraApp, &mut gpui::Window, &mut gpui::Context<RequaraApp>),
+    ) -> (Option<serde_json::Value>, bool, usize) {
+        let server = TestServer::start(|seen| match (seen.method.as_str(), seen.target.as_str()) {
+            ("POST", "/api/requests") => Reply::json(200, TEAM_REQUEST),
+            ("GET", "/api/collections" | "/api/requests/r1/examples") => Reply::json(200, "[]"),
+            _ => Reply::json(404, r#"{"error":"not found"}"#),
+        });
+        let (app, mut cx) = open(vec![], cx);
+        let client = Client::new(&server.url, Some("tok".into())).unwrap();
+        let before = app.update(&mut cx, |app, _| app.ws.requests().count());
+        app.update_in(&mut cx, |app, window, cx| {
+            app.client = Some(client);
+            app.me = super::Load::Ready((
+                serde_json::from_value(serde_json::json!(
+                    {"name": "Alex", "email": "a@b.c", "canEdit": can_edit}
+                ))
+                .unwrap(),
+                vec![],
+            ));
+            run(app, window, cx);
+        });
+        frame(&mut cx);
+        frame(&mut cx);
+        let posted = server.drain().into_iter().find(|s| s.method == "POST");
+        app.update(&mut cx, |app, _| {
+            let team = app.editor().is_some_and(|e| e.origin == Origin::Team);
+            let made_here = app.ws.requests().count() - before;
+            (posted.map(|s| s.json()), team, made_here)
+        })
+    }
+
+    #[gpui::test]
+    fn signed_in_new_requests_are_made_in_the_organization(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        // "+ New" and the empty screen: Scratch.
+        let (body, team, local) = asks_for(true, cx, |app, window, cx| {
+            app.new_request(false, "", window, cx)
+        });
+        assert_eq!(
+            body.unwrap(),
+            serde_json::json!({"name": "Untitled request", "method": "GET", "url": "",
+                "folder": "Scratch", "collectionId": null, "apiId": null, "kind": "http"})
+        );
+        assert!(team);
+        assert_eq!(local, 0);
+    }
+
+    #[gpui::test]
+    fn an_apis_add_request_makes_it_in_the_api(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        // An API's "Add request".
+        let (body, _, _) = asks_for(true, cx, |app, _, cx| {
+            let c = serde_json::from_value(serde_json::json!(
+                {"id": "a1", "name": "Users API", "kind": "api", "folders": []}
+            ));
+            app.new_team_request(c.ok(), false, "", cx);
+        });
+        let body = body.unwrap();
+        assert_eq!(body["apiId"], "a1");
+        assert_eq!(body["collectionId"], serde_json::Value::Null);
+        assert_eq!(body["folder"], "");
+    }
+
+    #[gpui::test]
+    fn who_may_not_change_the_workspace_gets_a_new_request_on_this_computer(
+        cx: &mut TestAppContext,
+    ) {
+        cx.executor().allow_parking();
+        // Who may not change the workspace still gets one on this computer.
+        let (body, team, local) = asks_for(false, cx, |app, window, cx| {
+            app.new_request(false, "", window, cx)
+        });
+        assert_eq!(body, None);
+        assert!(!team);
+        assert_eq!(local, 1);
     }
 
     #[gpui::test]
