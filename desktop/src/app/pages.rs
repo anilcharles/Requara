@@ -2492,13 +2492,18 @@ impl RequaraApp {
     }
 
     /// Reads the variables on screen again, unless they have edits that are not saved.
-    pub(super) fn reload_env(&mut self, cx: &mut Context<Self>) {
-        let edited = match (&self.pages.env_rows, &self.pages.env_vars) {
+    /// Whether the variables table has unsaved edits.
+    pub(super) fn env_edited(&self, cx: &App) -> bool {
+        match (&self.pages.env_rows, &self.pages.env_vars) {
             (Some(rows), Load::Ready(vars)) => {
                 patch(vars, rows, cx).map_or(true, |p| !p.is_empty())
             }
             _ => false,
-        };
+        }
+    }
+
+    pub(super) fn reload_env(&mut self, cx: &mut Context<Self>) {
+        let edited = self.env_edited(cx);
         if let Some(id) = self.pages.env_selected.clone().filter(|_| !edited) {
             self.select_env(id, cx);
         }
@@ -2860,6 +2865,26 @@ impl RequaraApp {
                             .when(is_active, |d| d.child(tag("Active", tokens::tag_ok(dark)).mr(px(4.))))
                             .when(env.is_global, |d| d.child(tag_plain("Applies to every environment", &pl).mr(px(4.))))
                             .when(self.client.is_none(), |d| d.child(self.local_env_actions(&env.id, cx)))
+                            // Environments on this computer keep no history.
+                            .when(self.client.is_some(), |d| {
+                                let id = env.id.clone();
+                                d.child(
+                                    div()
+                                        .debug_selector(|| "env-versions".to_string())
+                                        .child(
+                                            Button::new("env-versions")
+                                                .outline()
+                                                .label("Versions")
+                                                .on_click(cx.listener(move |this, _, window, cx| {
+                                                    this.open_dialog(
+                                                        Dialog::EnvVersions(id.clone()),
+                                                        window,
+                                                        cx,
+                                                    )
+                                                })),
+                                        ),
+                                )
+                            })
                             .child(
                                 Button::new("save-env")
                                     .primary()
@@ -2944,6 +2969,18 @@ impl RequaraApp {
                 )
                 // The web's header has 20px under it; this page's gap is 16.
                 .mb(px(4.))
+                .when(self.client.is_some(), |d| {
+                    d.child(
+                        div().debug_selector(|| "env-deleted".to_string()).child(
+                            Button::new("env-deleted")
+                                .outline()
+                                .label("Recently deleted")
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.open_dialog(Dialog::Deleted, window, cx)
+                                })),
+                        ),
+                    )
+                })
                 .child(div().w(px(240.)).child(field(Input::new(&p.new_env))))
                 .child(
                     Button::new("new-env")

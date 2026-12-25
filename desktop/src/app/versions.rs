@@ -1,5 +1,6 @@
-//! Version history of the organization's saved requests (the web's Versions drawer and Recently
-//! deleted): what each save changed, going back to a version, and bringing back what was deleted.
+//! Version history of the organization's saved requests and environments (the web's Versions
+//! drawer and Recently deleted): what each save changed, going back to a version, and bringing
+//! back what was deleted.
 
 use super::extras::short_time;
 use super::pages::mock_dialog;
@@ -51,6 +52,13 @@ pub(super) fn summary(v: &Version) -> String {
     }
     let fields: Vec<String> = v.changes.iter().map(|c| c.field.clone()).collect();
     let fields = sentence_list(&fields);
+    if v.action == "script" {
+        return if fields.is_empty() {
+            "Changed by a script".into()
+        } else {
+            format!("Changed by a script: {fields}")
+        };
+    }
     let what = match (v.action.as_str(), fields.is_empty()) {
         ("restored", true) => "Restored an earlier version".to_string(),
         ("restored", false) => format!("Restored an earlier version: {fields}"),
@@ -129,14 +137,20 @@ impl RequaraApp {
         self.me.ready().is_some_and(|(me, _)| me.can_edit)
     }
 
-    pub(super) fn load_versions(&mut self, id: String, cx: &mut Context<Self>) {
+    pub(super) fn load_versions(&mut self, id: String, env: bool, cx: &mut Context<Self>) {
         self.versions = VersionsUi {
             list: Load::Loading,
             ..Default::default()
         };
         self.fetch(
             cx,
-            move |c| c.versions(&id),
+            move |c| {
+                if env {
+                    c.environment_versions(&id)
+                } else {
+                    c.versions(&id)
+                }
+            },
             |this, r| {
                 this.versions.list = match r {
                     Ok(v) => {
@@ -206,6 +220,42 @@ impl RequaraApp {
         cx.notify();
     }
 
+    fn restore_environment_version(
+        &mut self,
+        env: String,
+        version: String,
+        cx: &mut Context<Self>,
+    ) {
+        if self.versions.busy {
+            return;
+        }
+        self.versions.busy = true;
+        self.versions.note = None;
+        let id = env.clone();
+        self.fetch_then(
+            cx,
+            move |c| c.restore_environment_version(&id, &version),
+            move |this, r, cx| {
+                this.versions.busy = false;
+                this.versions.confirm = None;
+                match r {
+                    Ok(restored) => {
+                        this.versions.note = Some(
+                            missing_note(&restored.missing).unwrap_or_else(|| "Restored.".into()),
+                        );
+                        this.versions.shown = None;
+                        this.versions.list = Load::Idle;
+                        this.reload_environment_list(cx);
+                        // The variables are read again; unsaved edits go.
+                        this.select_env(env.clone(), cx);
+                    }
+                    Err(e) => this.versions.note = Some(format!("Couldn't restore: {e}")),
+                }
+            },
+        );
+        cx.notify();
+    }
+
     fn restore_deleted(&mut self, item: DeletedItem, cx: &mut Context<Self>) {
         if self.versions.busy {
             return;
@@ -213,10 +263,10 @@ impl RequaraApp {
         self.versions.busy = true;
         self.versions.note = None;
         let id = item.id.clone();
-        self.fetch(
+        self.fetch_then(
             cx,
             move |c| c.restore_deleted(&id),
-            move |this, r| {
+            move |this, r, cx| {
                 this.versions.busy = false;
                 match r {
                     Ok(back) => {
@@ -228,7 +278,11 @@ impl RequaraApp {
                         if let Load::Ready(items) = &mut this.versions.deleted {
                             items.retain(|i| i.id != item.id);
                         }
-                        this.transfer.reload = true;
+                        if item.kind == "environment" {
+                            this.reload_environment_list(cx);
+                        } else {
+                            this.transfer.reload = true;
+                        }
                     }
                     Err(e) => this.versions.note = Some(format!("Couldn't restore: {e}")),
                 }
@@ -331,21 +385,29 @@ impl RequaraApp {
     pub(super) fn render_versions(
         &mut self,
         id: &str,
+        env: bool,
         p: &Pal,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         // A restore empties the list: it is read again, with the new version on top.
         if matches!(self.versions.list, Load::Idle) && !self.versions.busy {
             let (note, id) = (self.versions.note.take(), id.to_string());
-            self.load_versions(id, cx);
+            self.load_versions(id, env, cx);
             self.versions.note = note;
         }
-        let dirty = self.editors.iter().any(|e| e.id == id && e.is_dirty(cx));
+        let dirty = if env {
+            self.env_edited(cx)
+        } else {
+            self.editors.iter().any(|e| e.id == id && e.is_dirty(cx))
+        };
         let can_edit = self.may_restore();
         let body: AnyElement = match &self.versions.list {
             Load::Ready(list) if list.is_empty() => div()
                 .text_color(p.mute)
-                .child("No earlier versions yet. Each save that changes this request is kept here.")
+                .child(format!(
+                    "No earlier versions yet. Each save that changes this {} is kept here.",
+                    if env { "environment" } else { "request" }
+                ))
                 .into_any_element(),
             Load::Ready(list) => v_flex()
                 .children(list.iter().enumerate().map(|(i, v)| {
@@ -412,11 +474,15 @@ impl RequaraApp {
                                         .on_click(
                                             cx.listener(move |this, _, _, cx| {
                                                 if confirm {
-                                                    this.restore_version(
-                                                        request.clone(),
-                                                        restore_id.clone(),
-                                                        cx,
-                                                    );
+                                                    let (id, version) =
+                                                        (request.clone(), restore_id.clone());
+                                                    if env {
+                                                        this.restore_environment_version(
+                                                            id, version, cx,
+                                                        );
+                                                    } else {
+                                                        this.restore_version(id, version, cx);
+                                                    }
                                                 } else {
                                                     this.versions.confirm =
                                                         Some(restore_id.clone());
@@ -427,6 +493,11 @@ impl RequaraApp {
                                     )
                                 }),
                         )
+                        .when(confirm && env, |d| {
+                            d.child(div().text_size(fs_sm()).text_color(p.mute).child(
+                                "Secret values stay as they are now, and secrets added since stay.",
+                            ))
+                        })
                         .when(open, |d| {
                             d.children(v.changes.iter().map(|c| change_block(c, p)))
                         })
@@ -456,7 +527,9 @@ impl RequaraApp {
         let body: AnyElement = match &self.versions.deleted {
             Load::Ready(items) if items.is_empty() => div()
                 .text_color(p.mute)
-                .child("Nothing deleted. Deleted requests and collections show up here.")
+                .child(
+                    "Nothing deleted. Deleted requests, collections and environments show up here.",
+                )
                 .into_any_element(),
             Load::Ready(items) => v_flex()
                 .children(items.iter().enumerate().map(|(i, d)| {
@@ -464,6 +537,8 @@ impl RequaraApp {
                     let what = if d.kind == "collection" {
                         let s = if d.requests == 1 { "" } else { "s" };
                         format!("Collection with {} request{s}", d.requests)
+                    } else if d.kind == "environment" {
+                        format!("Environment with {}", d.place)
                     } else {
                         format!("Request in {}", d.place)
                     };
