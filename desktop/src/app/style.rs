@@ -1086,6 +1086,18 @@ pub fn side_menu(trigger_h: f32, p: &Pal) -> Div {
         .w(px(SIDE_MENU_W))
 }
 
+/// A [`side_menu`] that stays in the window: near the bottom (a collection low in the
+/// sidebar) it moves up, so every row can be reached.
+pub fn side_menu_in_window(trigger_h: f32, menu: impl IntoElement) -> Div {
+    div()
+        .absolute()
+        .top(px(trigger_h + MENU_GAP))
+        .left_0()
+        .child(deferred(
+            anchored().snap_to_window_with_margin(px(8.)).child(menu),
+        ))
+}
+
 /// The gutter a scrolling menu keeps for its scrollbar, as the web does.
 pub const MENU_BAR_GUTTER: f32 = 11.;
 /// The scrollbar's thumb: this wide, this far from the panel's edge, fully rounded.

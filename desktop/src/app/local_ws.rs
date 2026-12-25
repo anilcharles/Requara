@@ -840,8 +840,11 @@ impl RequaraApp {
                 ),
             )
             .when(open, |d| {
-                d.child(deferred(
+                d.child(style::side_menu_in_window(
+                    22.,
                     side_menu(22., p)
+                        .relative()
+                        .top_0()
                         .font_weight(FontWeight::NORMAL)
                         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                             this.local.menu = None;

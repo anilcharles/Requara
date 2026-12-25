@@ -9272,6 +9272,14 @@ mod tests {
             let seen = server.drain();
             seen.iter().filter(|s| s.method == method).count()
         };
+        // Low in a short window the menu moves up, so its last row can still be reached.
+        cx.simulate_resize(gpui::size(gpui::px(1000.), gpui::px(380.)));
+        menu("c1", true, &mut cx);
+        frame(&mut cx);
+        let last = cx.debug_bounds("cm-delete-c1").expect("the last row");
+        assert!(last.bottom() <= gpui::px(380.), "{last:?}");
+        cx.simulate_resize(gpui::size(gpui::px(1440.), gpui::px(900.)));
+
         menu("c1", true, &mut cx);
         server.drain();
         click_on("cm-rename-c1", &mut cx);
