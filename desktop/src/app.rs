@@ -2912,11 +2912,9 @@ impl RequaraApp {
                     cx.notify();
                     return true;
                 }
-                let panel = !own
-                    && this.dialog.is_none()
-                    && this.view == View::Design
-                    && this.design.close_panels();
+                let panel = !own && this.dialog.is_none() && this.design_panel_open();
                 if panel {
+                    this.design.close_panels();
                     cx.notify();
                 }
                 panel
@@ -2964,6 +2962,17 @@ impl RequaraApp {
             }
         }
         self.focus_seen = window.focused(cx);
+    }
+
+    /// Whether the focus is on something under the open dialog or panel.
+    #[cfg(test)]
+    fn focus_is_behind(&self, window: &Window, cx: &App) -> bool {
+        let top = if self.dialog.is_some() {
+            &self.dialog_hold.focus
+        } else {
+            &self.panel_hold.focus
+        };
+        !top.contains_focused(window, cx)
     }
 
     // ----- header -----
@@ -7061,6 +7070,9 @@ impl Render for RequaraApp {
             .font_family(SANS)
             .text_size(fs())
             .on_action(cx.listener(|this, _: &FocusFilter, window, cx| {
+                if this.dialog.is_some() || this.design_panel_open() {
+                    return;
+                }
                 this.filter_open = true;
                 this.filter.update(cx, |s, cx| s.focus(window, cx));
                 cx.notify();
@@ -7737,6 +7749,10 @@ mod tests {
             cx.simulate_input(text);
             frame(&mut cx);
             assert_eq!(app.read_with(&cx, |app, cx| app.import_text(cx)), text);
+            for _ in 0..40 {
+                cx.simulate_keystrokes("tab");
+                assert!(!cx.update(|window, cx| app.read(cx).focus_is_behind(window, cx)));
+            }
             cx.simulate_keystrokes("escape");
             frame(&mut cx);
             assert!(app.read_with(&cx, |app, _| app.dialog.is_none()), "{text}");

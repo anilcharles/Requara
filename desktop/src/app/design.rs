@@ -2,6 +2,8 @@
 //! changes and publishing) and Docs (the reference page with code samples),
 //! laid out like the web app's.
 
+use gpui_kit::base::FocusTrapElement as _;
+
 use super::*;
 use crate::api::{
     ApiDetail, ChangeReport, Docs, Field, LintReport, OperationDetail, OperationInput, SourceCheck,
@@ -104,12 +106,10 @@ impl Design {
         self.menu = None;
     }
 
-    /// Closes Publish or Update from file, as their Cancel does. Whether one was open.
-    pub(super) fn close_panels(&mut self) -> bool {
-        let open = self.publish_open || self.source_open;
+    /// Closes Publish or Update from file, as their Cancel does.
+    pub(super) fn close_panels(&mut self) {
         self.publish_open = false;
         self.source_open = false;
-        open
     }
 
     /// A mouse press anywhere, before an open menu hears of it.
@@ -695,6 +695,11 @@ impl RequaraApp {
     }
 
     // ----- update from the OpenAPI file -----
+
+    /// Whether Publish or Update from file is on the screen.
+    pub(super) fn design_panel_open(&self) -> bool {
+        self.view == View::Design && (self.design.publish_open || self.design.source_open)
+    }
 
     fn open_source(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // What is compared is what is on the screen.
@@ -1692,7 +1697,6 @@ impl RequaraApp {
         Some(
             div()
                 .id("publish-backdrop")
-                .track_focus(&self.panel_hold.focus)
                 .absolute()
                 .top_0()
                 .left_0()
@@ -1702,7 +1706,18 @@ impl RequaraApp {
                 .justify_center()
                 .bg(black().opacity(0.45))
                 .occlude()
-                .child(panel)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.design.close_panels();
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    panel
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .focus_trap("design-panel", &self.panel_hold.focus),
+                )
                 .into_any_element(),
         )
     }
@@ -1852,7 +1867,6 @@ impl RequaraApp {
         Some(
             div()
                 .id("source-backdrop")
-                .track_focus(&self.panel_hold.focus)
                 .absolute()
                 .top_0()
                 .left_0()
@@ -1863,7 +1877,18 @@ impl RequaraApp {
                 .p_6()
                 .bg(black().opacity(0.45))
                 .occlude()
-                .child(panel)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, _, _, cx| {
+                        this.design.close_panels();
+                        cx.notify();
+                    }),
+                )
+                .child(
+                    panel
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .focus_trap("design-panel", &self.panel_hold.focus),
+                )
                 .into_any_element(),
         )
     }
@@ -2286,6 +2311,14 @@ mod tests {
                 frame(&mut cx);
             }
             cx.simulate_input("typed");
+            cx.simulate_keystrokes("/");
+            // Tab goes round in the open one, and "/" doesn't open the filter behind it.
+            for _ in 0..40 {
+                cx.simulate_keystrokes("tab");
+                let behind = cx.update(|window, cx| app.read(cx).focus_is_behind(window, cx));
+                assert!(!behind);
+            }
+            app.update(&mut cx, |app, _| assert!(!app.filter_open));
             assert_eq!(field.read_with(&cx, |s, _| s.value()), before);
             for _ in 0..closed {
                 assert!(app.read_with(&cx, |app, _| app.design.publish_open));

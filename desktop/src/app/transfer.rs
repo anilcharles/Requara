@@ -176,6 +176,17 @@ pub(super) fn read_picked(path: &Path) -> Result<Picked, String> {
         })
 }
 
+impl Transfer {
+    /// Puts the cursor in the text box of the kind that is chosen.
+    fn focus_text(&self, window: &mut Window, cx: &mut Context<RequaraApp>) {
+        let text = match self.kind {
+            ImportKind::Curl => &self.curl,
+            ImportKind::Postman => &self.postman,
+        };
+        text.update(cx, |s, cx| s.focus(window, cx));
+    }
+}
+
 impl RequaraApp {
     /// Opens the Import dialog; `collection_id` for "Import cURL here".
     pub(super) fn open_import(
@@ -200,12 +211,7 @@ impl RequaraApp {
         for e in [t.postman.clone(), t.curl.clone()] {
             e.update(cx, |s, cx| s.set_value("", window, cx));
         }
-        let focus = if t.kind == ImportKind::Curl {
-            t.curl.clone()
-        } else {
-            t.postman.clone()
-        };
-        focus.update(cx, |s, cx| s.focus(window, cx));
+        t.focus_text(window, cx);
         self.open_dialog(Dialog::Import, window, cx);
     }
 
@@ -785,11 +791,15 @@ impl RequaraApp {
                         .when(k == kind, |d| {
                             d.bg(p.hover).border_1().border_color(p.line2)
                         })
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.transfer.kind = k;
-                            this.transfer.error = None;
-                            cx.notify();
-                        }))
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                this.transfer.kind = k;
+                                this.transfer.error = None;
+                                // The other box may have had the focus, and is gone now.
+                                this.transfer.focus_text(window, cx);
+                                cx.notify();
+                            },
+                        ))
                     }),
                 ),
         );

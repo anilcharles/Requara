@@ -2,6 +2,8 @@
 //! (members and invites), Code (the request in other languages), Cookies,
 //! Monitors and Examples (saved responses).
 
+use gpui_kit::base::FocusTrapElement as _;
+
 use super::*;
 use crate::api::{Cookie, Example, Member, Monitor, MonitorRun, SearchHit};
 use crate::local::{shell_method, sq};
@@ -518,9 +520,17 @@ impl RequaraApp {
         };
         // Every dialog dims per theme, as the web's ui.css: black at 55% dark, 25% light.
         let scrim = cx.theme().overlay;
+        let own_trap = matches!(
+            self.dialog,
+            Some(Dialog::Update | Dialog::Return | Dialog::AskSetup)
+        );
+        let slot = dialog_slot(top)
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(body);
         Some(
             overlay("dialog-overlay", &p)
-                .track_focus(&self.dialog_hold.focus)
+                // Those with a focus trap of their own keep Tab inside themselves.
+                .when(own_trap, |d| d.track_focus(&self.dialog_hold.focus))
                 .bg(scrim)
                 .on_mouse_down(
                     MouseButton::Left,
@@ -553,11 +563,12 @@ impl RequaraApp {
                     }
                     let _ = window;
                 }))
-                .child(
-                    dialog_slot(top)
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(body),
-                )
+                .child(if own_trap {
+                    slot.into_any_element()
+                } else {
+                    slot.focus_trap("dialog", &self.dialog_hold.focus)
+                        .into_any_element()
+                })
                 .into_any_element(),
         )
     }

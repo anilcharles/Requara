@@ -529,7 +529,7 @@ impl RequaraApp {
     }
 
     pub(super) fn open_ask(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ask_on() || self.dialog.is_some() {
+        if !self.ask_on() || self.dialog.is_some() || self.design_panel_open() {
             return;
         }
         self.menu = None;
