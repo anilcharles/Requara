@@ -32,6 +32,9 @@ Signing in to a team's Requara server is optional and adds the shared workspace.
   receive messages, and keep the ones you send often with the request (`src/socket.rs`,
   `src/app/websocket.rs`). In a team's workspace too, where the request is shared with the web app.
   Variables are filled in, except secret ones. The connection lasts while the request's tab is open.
+- **A team's collections:** rename or delete one from its menu in the sidebar, if you can edit; a
+  deleted one is in Recently deleted. An API's menu has Open in Design and Open docs
+  (`src/app/transfer.rs`).
 - **Mock servers:** URLs, status and today's call counts.
 - **Ask Requara:** a chat about the open workspace (`src/ask.rs`, `src/app/ask.rs`). It reads
   requests, environments and History, and proposes changes that you apply one by one. On this
@@ -44,8 +47,6 @@ Signing in to a team's Requara server is optional and adds the shared workspace.
   bottom of the sidebar; its dialog shows the release notes and downloads, verifies (SHA-256) and
   installs the update (macOS `.dmg`, Windows installer, Linux AppImage). Installs from a system
   package (`.deb`, pacman) are sent to the release page instead (`src/update.rs`).
-
-Renaming or deleting a team's collection stays in the web app for now.
 
 ## Look and zoom
 

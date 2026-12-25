@@ -636,6 +636,27 @@ impl RequaraApp {
             };
             items.push(mv.into_any_element());
         } else {
+            if c.kind == "api" {
+                for (view, key, label) in [
+                    (View::Design, "design", "Open in Design"),
+                    (View::Docs, "docs", "Open docs"),
+                ] {
+                    let api = c.id.clone();
+                    items.push(
+                        menu_item(SharedString::from(format!("cm-{key}-{}", c.id)), p)
+                            .debug_selector(|| format!("cm-{key}-{}", c.id))
+                            .child(label)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.transfer.menu = None;
+                                this.view = view;
+                                this.open_design(api.clone(), None, cx)
+                            }))
+                            .into_any_element(),
+                    );
+                }
+                items.push(menu_sep(p).into_any_element());
+            }
             let can_edit = self.can_edit();
             if can_edit {
                 let col = c.clone();
@@ -674,7 +695,7 @@ impl RequaraApp {
                         .into_any_element(),
                 );
             }
-            if !items.is_empty() {
+            if can_edit {
                 items.push(menu_sep(p).into_any_element());
             }
         }
@@ -693,6 +714,33 @@ impl RequaraApp {
                     .into_any_element(),
             );
         }
+        if c.kind == "collection" && self.can_edit() {
+            let (rid, did, name) = (c.id.clone(), c.id.clone(), c.name.clone());
+            items.push(menu_sep(p).into_any_element());
+            items.push(
+                menu_item(SharedString::from(format!("cm-rename-{}", c.id)), p)
+                    .debug_selector(|| format!("cm-rename-{}", c.id))
+                    .child("Rename…")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        let target = local_ws::NameTarget::RenameTeamCollection(rid.clone());
+                        this.ask_local_name(target, window, cx)
+                    }))
+                    .into_any_element(),
+            );
+            items.push(
+                menu_item(SharedString::from(format!("cm-delete-{}", c.id)), p)
+                    .debug_selector(|| format!("cm-delete-{}", c.id))
+                    .child("Delete")
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.transfer.menu = None;
+                        let (id, name) = (did.clone(), name.clone());
+                        this.open_dialog(Dialog::DeleteCollection { id, name }, window, cx)
+                    }))
+                    .into_any_element(),
+            );
+        }
         div()
             .relative()
             .flex_none()
@@ -703,8 +751,9 @@ impl RequaraApp {
                     22.,
                     p,
                 )
-                .when(c.kind == crate::workspace::LOCAL_KIND, |d| {
-                    d.debug_selector(|| "local-collection-menu".to_string())
+                .debug_selector(|| match c.kind.as_str() {
+                    crate::workspace::LOCAL_KIND => "local-collection-menu".to_string(),
+                    _ => format!("cm-button-{}", c.id),
                 })
                 .when(!open, |d| {
                     d.invisible()
@@ -725,8 +774,11 @@ impl RequaraApp {
                 ),
             )
             .when(open, |d| {
-                d.child(deferred(
+                d.child(style::side_menu_in_window(
+                    22.,
                     side_menu(22., p)
+                        .relative()
+                        .top_0()
                         .font_weight(FontWeight::NORMAL)
                         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                             this.transfer.menu = None;
