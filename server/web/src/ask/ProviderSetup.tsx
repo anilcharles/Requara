@@ -203,7 +203,7 @@ function Pane({ kind, settings }: { kind: Kind; settings: AskSettings }) {
           {problem}
           {askKey && (
             <p className="rq-prov-hint" id={`${id}kh`}>
-              {moved && saved?.hasKey ? "The stored key is removed when the address changes, so it never goes to another service." : "Kept in OpenBao and never shown again. Your organization pays the provider for what people ask."}
+              {moved && saved?.hasKey ? "The stored key is removed when the address changes, so it never goes to another service." : "Kept in the server's secret store and never shown again. Your organization pays the provider for what people ask."}
             </p>
           )}
         </div>

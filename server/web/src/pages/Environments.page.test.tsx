@@ -44,7 +44,7 @@ describe("Environments page", () => {
     const secret = await screen.findByLabelText<HTMLInputElement>("Secret value of token");
     expect(secret.type).toBe("password");
     expect(secret.value).toBe("");
-    expect(secret.placeholder).toContain("stored in OpenBao");
+    expect(secret.placeholder).toContain("stored in the server");
     await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>("Value of host").disabled).toBe(false));
     fireEvent.change(screen.getByLabelText("Value of host"), { target: { value: "b.test" } });
     fireEvent.click(save());
@@ -153,7 +153,7 @@ describe("Environments page", () => {
     expect(screen.queryByText("No environments yet")).toBeNull();
   });
 
-  it("doesn't claim OpenBao encryption in My workspace", async () => {
+  it("doesn't claim server encryption in My workspace", async () => {
     stubFetch({ "GET /api/me": signedOutMe() });
     const api = await import("../api");
     await api.get("/api/me");
@@ -164,7 +164,7 @@ describe("Environments page", () => {
     const secret = await screen.findByLabelText<HTMLInputElement>("Secret value of token");
     expect(secret.placeholder).toContain("stored in this browser");
     expect(screen.getByText(/kept in this browser, secret values included/)).toBeTruthy();
-    expect(document.body.textContent).not.toContain("OpenBao");
+    expect(document.body.textContent).not.toContain("on the server");
     expect(document.body.innerHTML).not.toContain("s3cret");
   });
 });

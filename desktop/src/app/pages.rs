@@ -333,7 +333,7 @@ fn var_row(
             if keep && local {
                 "•••••••••••• stored on this computer · type to replace"
             } else if keep {
-                "•••••••••••• stored in OpenBao · type to replace"
+                "•••••••••••• stored on the server · type to replace"
             } else {
                 "Enter a secret value"
             },
@@ -2878,7 +2878,7 @@ impl RequaraApp {
                     } else {
                         alert_warning(
                             // The web's wording, with "this app" where the web says "the browser".
-                            "Secret values are encrypted with OpenBao Transit and never sent back to this app, written to history, or included in shared links.",
+                            "Secret values are encrypted on the server and never sent back to this app, written to history, or included in shared links.",
                             &pl,
                         )
                     }))

@@ -4,8 +4,10 @@
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, bail};
+use futures::future::BoxFuture;
 
 use crate::bao;
+use crate::secrets::{self, Provider};
 
 /// The settings from the environment, and the secrets from OpenBao. routes::build_state turns
 /// the secrets into the sign-in providers, the admin list and the rest.
@@ -30,6 +32,8 @@ pub struct Config {
     pub backup_sftp: crate::backup_sftp::SftpSettings,
     pub database_url: String,
     pub secrets: Secrets,
+    /// REQUARA_SECRETS_PROVIDER: where the secrets live and what encrypts them.
+    pub provider: Provider,
 }
 
 /// What the server reads from OpenBao at start (secret/requara/<env>/*), as Go's config.Load reads
@@ -60,22 +64,41 @@ impl std::fmt::Debug for Secrets {
 }
 
 impl Secrets {
+    /// Reads them from OpenBao or Vault.
     pub async fn read(client: &bao::Client, env: &str, auth_providers: &str) -> Result<Secrets> {
-        let required =
-            |name: &'static str| async move { client.kv(&format!("requara/{env}/{name}")).await };
+        let source = Bao {
+            client,
+            env: env.to_string(),
+        };
+        Self::read_from(&source, auth_providers, |name| {
+            format!(
+                "the OpenBao policy must allow read on secret/data/requara/{env}/{name}, even when \
+                 that secret isn't used"
+            )
+        })
+        .await
+    }
+
+    /// Reads them from a provider's settings source. `access` says what reading a secret needs.
+    async fn read_from(
+        source: &dyn secrets::Settings,
+        auth_providers: &str,
+        access: impl Fn(&str) -> String,
+    ) -> Result<Secrets> {
+        let required = |name: &'static str| async move {
+            source
+                .get(name)
+                .await?
+                .with_context(|| format!("{} is missing", source.location(name)))
+        };
         // Optional, but only a missing secret counts as empty. A failed read says nothing about
         // what the secret holds: an unread admin list would take everyone's admin rights away
         // (sync_admins), an unread client secret would break sign-in (issue #971).
+        let access = &access;
         let optional = |name: &'static str, problem: &'static str| async move {
-            let secret = client
-                .kv_if_present(&format!("requara/{env}/{name}"))
-                .await
-                .with_context(|| {
-                    format!(
-                        "{problem}, so the server does not start: the OpenBao policy must allow read on \
-                         secret/data/requara/{env}/{name}, even when that secret isn't used"
-                    )
-                })?;
+            let secret = source.get(name).await.with_context(|| {
+                format!("{problem}, so the server does not start: {}", access(name))
+            })?;
             anyhow::Ok(secret.unwrap_or_default())
         };
         let mut s = Secrets {
@@ -95,44 +118,88 @@ impl Secrets {
     }
 }
 
-/// Reads the environment and OpenBao (AppRole, then secret/requara/<env>/*).
+/// OpenBao or Vault as a settings source: secret/requara/<env>/<name>.
+struct Bao<'a> {
+    client: &'a bao::Client,
+    env: String,
+}
+
+impl secrets::Settings for Bao<'_> {
+    fn get<'a>(&'a self, name: &'a str) -> BoxFuture<'a, Result<Option<Secret>>> {
+        Box::pin(async move {
+            self.client
+                .kv_if_present(&format!("requara/{}/{name}", self.env))
+                .await
+        })
+    }
+
+    fn location(&self, name: &str) -> String {
+        format!(
+            "read secret/requara/{}/{name}: HTTP 404 Not Found: the secret",
+            self.env
+        )
+    }
+}
+
+/// Reads the environment and the secrets of REQUARA_SECRETS_PROVIDER.
 pub async fn load() -> Result<Config> {
-    let mut cfg = from_env(|k| std::env::var(k).ok())?;
-    let (role_id, secret_id) = bao::credentials()?;
-    let client = bao::Client::login(&bao_addr(), &role_id, &secret_id).await?;
+    let getenv = |k: &str| std::env::var(k).ok();
+    let mut cfg = from_env(getenv)?;
     let providers = std::env::var("REQUARA_AUTH_PROVIDERS").unwrap_or_default();
-    cfg.secrets = Secrets::read(&client, &cfg.env, &providers).await?;
-    if cfg.backup_method == "s3" {
-        cfg.secrets.backup = client
-            .kv(&format!("requara/{}/backup", cfg.env))
-            .await
-            .with_context(|| {
+    if cfg.provider.is_bao() {
+        let (role_id, secret_id) = bao::credentials()?;
+        let client = bao::Client::login(&bao_addr(), &role_id, &secret_id).await?;
+        cfg.secrets = Secrets::read(&client, &cfg.env, &providers).await?;
+        if let "s3" | "sftp" = cfg.backup_method.as_str() {
+            cfg.secrets.backup = client
+                .kv(&format!("requara/{}/backup", cfg.env))
+                .await
+                .with_context(|| {
+                    let what = match cfg.backup_method.as_str() {
+                        "s3" => "keys",
+                        _ => "key",
+                    };
+                    format!(
+                        "the {} backup method reads its {what} from OpenBao secret/requara/{}/backup",
+                        cfg.backup_method, cfg.env
+                    )
+                })?;
+        }
+    } else {
+        let source = secrets::settings(cfg.provider, &cfg.env, &getenv).await?;
+        cfg.secrets = Secrets::read_from(source.as_ref(), &providers, |name| {
+            format!(
+                "the server must be allowed to read {}",
+                source.location(name)
+            )
+        })
+        .await?;
+        if let "s3" | "sftp" = cfg.backup_method.as_str() {
+            cfg.secrets.backup = source.get("backup").await?.with_context(|| {
                 format!(
-                    "the s3 backup method reads its keys from OpenBao secret/requara/{}/backup",
-                    cfg.env
+                    "the {} backup method needs {}",
+                    cfg.backup_method,
+                    source.location("backup")
                 )
             })?;
-        let keys = &cfg.secrets.backup;
-        cfg.backup_s3.access_key = keys.get("access_key").cloned().unwrap_or_default();
-        cfg.backup_s3.secret_key = keys.get("secret_key").cloned().unwrap_or_default();
+        }
+    }
+    let keys = &cfg.secrets.backup;
+    let key = |k: &str| keys.get(k).cloned().unwrap_or_default();
+    if cfg.backup_method == "s3" {
+        cfg.backup_s3.access_key = key("access_key");
+        cfg.backup_s3.secret_key = key("secret_key");
     }
     if cfg.backup_method == "sftp" {
-        cfg.secrets.backup = client
-            .kv(&format!("requara/{}/backup", cfg.env))
-            .await
-            .with_context(|| {
-                format!(
-                    "the sftp backup method reads its key from OpenBao secret/requara/{}/backup",
-                    cfg.env
-                )
-            })?;
-        let keys = &cfg.secrets.backup;
-        cfg.backup_sftp.private_key = keys.get("private_key").cloned().unwrap_or_default();
-        cfg.backup_sftp.known_hosts = keys.get("known_hosts").cloned().unwrap_or_default();
+        cfg.backup_sftp.private_key = key("private_key");
+        cfg.backup_sftp.known_hosts = key("known_hosts");
     }
     cfg.database_url = cfg.secrets.postgres.get("url").cloned().unwrap_or_default();
     if cfg.database_url.is_empty() {
-        bail!("openbao secret/requara/{}/postgres has no url", cfg.env);
+        match cfg.provider.is_bao() {
+            true => bail!("openbao secret/requara/{}/postgres has no url", cfg.env),
+            false => bail!("the postgres secret has no url"),
+        }
     }
     check_secrets(&cfg, |k| std::env::var(k).unwrap_or_default())?;
     Ok(cfg)
@@ -146,15 +213,18 @@ pub fn check_secrets(cfg: &Config, getenv: impl Fn(&str) -> String + Copy) -> Re
     let providers = crate::config_providers::parse_providers(getenv, &s.auth, &s.oidc)
         .map_err(anyhow::Error::msg)?;
     if s.session.get("hash_key").map_or(0, String::len) < 32 {
-        bail!("session hash_key in OpenBao is too short");
+        bail!("session hash_key in {} is too short", cfg.provider.name());
     }
     if s.smtp.get("addr").is_none_or(String::is_empty)
         && providers.iter().any(|p| p.kind == "email")
     {
-        bail!(
-            "the email sign-in provider needs SMTP: set addr in OpenBao secret/requara/{}/smtp",
-            cfg.env
-        );
+        match cfg.provider.is_bao() {
+            true => bail!(
+                "the email sign-in provider needs SMTP: set addr in OpenBao secret/requara/{}/smtp",
+                cfg.env
+            ),
+            false => bail!("the email sign-in provider needs SMTP: set addr in the smtp secret"),
+        }
     }
     Ok(())
 }
@@ -176,6 +246,7 @@ pub fn from_env(getenv: impl Fn(&str) -> Option<String>) -> Result<Config> {
             .unwrap_or_else(|| def.to_string())
     };
     let env_name = get("REQUARA_ENV", "dev");
+    let provider = Provider::parse(&get("REQUARA_SECRETS_PROVIDER", ""))?;
     let (backup_method, backup_dir) = backup_settings(&getenv, &env_name);
     let backup_keep = backup_keep(&getenv)?;
     // Go reads (and checks) these only for the sftp method.
@@ -226,6 +297,7 @@ pub fn from_env(getenv: impl Fn(&str) -> Option<String>) -> Result<Config> {
         database_url: String::new(),
         secrets: Secrets::default(),
         env: env_name,
+        provider,
     })
 }
 

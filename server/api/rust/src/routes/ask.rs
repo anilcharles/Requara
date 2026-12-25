@@ -4,7 +4,7 @@
 //! do what the caller can and nothing else. What it may read, and how secrets stay hidden from the
 //! provider, is in the requara-ask crate. It is off until an admin turns it on.
 //!
-//! The provider keys are kept in OpenBao only. They are never returned, logged or audited.
+//! The provider keys are kept by the secrets provider only (OpenBao, Vault, or encrypted). They are never returned, logged or audited.
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Once};
@@ -39,6 +39,7 @@ use crate::http::{
     mcp::as_chat,
     mcpredact::{Routes, workspace_secrets},
 };
+use crate::secrets::Store;
 
 pub fn routes(app: Routes) -> Router<Arc<AppState>> {
     let applied = app.clone();
@@ -227,16 +228,26 @@ fn key_path(s: &AppState, id: &str) -> String {
     format!("requara/{}/ask/{id}", s.services.ask.env)
 }
 
-const NO_BAO: &str = "This server has no OpenBao to keep the key in";
-const KEY_REFUSED: &str = "OpenBao didn't let the server use its Ask Requara keys. Update the server's OpenBao policy: see Ask Requara in the install guide";
+const NO_STORE: &str = "This server has no secrets provider to keep the key in";
+
+/// What an admin reads when the provider refuses a key.
+fn key_refused(store: &Store) -> String {
+    let name = store.name();
+    match store.provider() {
+        p if p.is_bao() => format!(
+            "{name} didn't let the server use its Ask Requara keys. Update the server's {name} policy: see Ask Requara in the install guide"
+        ),
+        _ => "The server couldn't use its Ask Requara keys: see the server log".to_string(),
+    }
+}
 
 async fn stored_key(s: &AppState, id: &str) -> Result<Option<String>, Response> {
-    let Some(bao) = &s.bao else {
-        return Err(http_error(StatusCode::SERVICE_UNAVAILABLE, NO_BAO));
+    let Some(store) = &s.store else {
+        return Err(http_error(StatusCode::SERVICE_UNAVAILABLE, NO_STORE));
     };
-    bao.value(&key_path(s, id)).await.map_err(|e| {
+    store.value(&key_path(s, id)).await.map_err(|e| {
         tracing::error!(error = %format!("{e:#}"), "ask requara: read the provider key");
-        http_error(StatusCode::BAD_GATEWAY, KEY_REFUSED)
+        http_error(StatusCode::BAD_GATEWAY, &key_refused(store))
     })
 }
 
@@ -393,12 +404,12 @@ async fn check_provider(
         Err(f) => return failed(StatusCode::UNPROCESSABLE_ENTITY, &f),
     };
     if !new_key.is_empty() {
-        let Some(bao) = &s.bao else {
-            return http_error(StatusCode::SERVICE_UNAVAILABLE, NO_BAO);
+        let Some(store) = &s.store else {
+            return http_error(StatusCode::SERVICE_UNAVAILABLE, NO_STORE);
         };
-        if let Err(e) = bao.put_value(&key_path(&s, &id), &new_key).await {
+        if let Err(e) = store.put_value(&key_path(&s, &id), &new_key).await {
             tracing::error!(error = %format!("{e:#}"), "ask requara: store the provider key");
-            return http_error(StatusCode::BAD_GATEWAY, KEY_REFUSED);
+            return http_error(StatusCode::BAD_GATEWAY, &key_refused(store));
         }
     } else if saved.has_key && !has_key {
         ok!(forget_key(&s, &id).await);
@@ -443,12 +454,12 @@ async fn check_provider(
 }
 
 async fn forget_key(s: &AppState, id: &str) -> Result<(), Response> {
-    let Some(bao) = &s.bao else {
+    let Some(store) = &s.store else {
         return Ok(());
     };
-    bao.delete_value(&key_path(s, id)).await.map_err(|e| {
+    store.delete_value(&key_path(s, id)).await.map_err(|e| {
         tracing::error!(error = %format!("{e:#}"), "ask requara: remove the provider key");
-        http_error(StatusCode::BAD_GATEWAY, KEY_REFUSED)
+        http_error(StatusCode::BAD_GATEWAY, &key_refused(store))
     })
 }
 

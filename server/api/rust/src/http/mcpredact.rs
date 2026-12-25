@@ -495,11 +495,11 @@ pub async fn workspace_secrets(s: &AppState, ws: &str) -> anyhow::Result<Vec<Str
     if sealed.is_empty() {
         return Ok(vec![]);
     }
-    let bao = s
-        .bao
+    let store = s
+        .store
         .as_ref()
-        .ok_or_else(|| anyhow::anyhow!("no OpenBao to decrypt the secrets with"))?;
-    let (plain, ok) = bao.decrypt_batch(&format!("ws-{ws}"), &sealed).await?;
+        .ok_or_else(|| anyhow::anyhow!("no secrets provider to decrypt the secrets with"))?;
+    let (plain, ok) = store.decrypt_batch(&format!("ws-{ws}"), &sealed).await?;
     Ok(plain
         .into_iter()
         .zip(ok)

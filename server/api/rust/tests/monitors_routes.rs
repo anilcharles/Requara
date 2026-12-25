@@ -60,7 +60,7 @@ async fn setup(name: &str) -> Option<Env> {
         admin: Default::default(),
         services: Default::default(),
         public_url: String::new(),
-        bao: None,
+        store: None,
         hub: requara_server::events::Hub::new(),
         signin: Manager::new(
             vec![],

@@ -294,7 +294,10 @@ pub async fn setup_with(name: &str, allow_private: bool) -> Option<Env> {
             ..Default::default()
         },
         public_url: String::new(),
-        bao: Some(Arc::new(bao)),
+        store: Some(Arc::new(requara_server::secrets::Store::Bao(
+            Arc::new(bao),
+            requara_server::secrets::Provider::OpenBao,
+        ))),
         hub: requara_server::events::Hub::new(),
         signin: Manager::new(
             vec![],
