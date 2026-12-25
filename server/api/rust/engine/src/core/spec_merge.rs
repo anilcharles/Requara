@@ -5,11 +5,22 @@
 
 use serde::Serialize;
 use serde_json::{Map, Value};
+use sha2::{Digest, Sha256};
 
 use crate::{
     core,
-    spec::{self, Spec, sidecar::Change},
+    spec::{self, Change, Spec},
 };
+
+/// Names what a check saw, so that only that is applied.
+pub fn token(parts: &[&str]) -> String {
+    let mut hash = Sha256::new();
+    for part in parts {
+        hash.update(part.len().to_le_bytes());
+        hash.update(part);
+    }
+    format!("{:x}", hash.finalize())
+}
 
 /// What applying the file would do.
 pub struct Plan {

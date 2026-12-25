@@ -45,7 +45,6 @@ pub mod scim;
 pub mod send;
 pub mod signin;
 pub mod slug;
-pub mod spec_merge;
 pub mod sync_requests;
 pub mod variables;
 pub mod version;
