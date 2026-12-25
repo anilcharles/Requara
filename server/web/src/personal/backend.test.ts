@@ -792,3 +792,45 @@ describe("import, export and delete", () => {
     expect((await call<{ requestId: string | null }[]>("GET", "/api/history"))[0].requestId).toBeNull();
   });
 });
+
+describe("updating an API from its OpenAPI file", () => {
+  const url = "https://example.com/openapi.json";
+  const doc = (v: string) => ({ openapi: "3.0.3", info: { title: "Pets", version: v }, paths: {} });
+
+  /** An API imported from url, with an engine that takes the file as it is. */
+  async function imported() {
+    let file = doc("1.0.0");
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify(file)));
+    core.mockImplementation(async (op: string, input: any) => {
+      if (op === "parse") return { doc: JSON.parse(input.data), name: "Pets", version: "v1.0.0", description: "", operations: 0 };
+      if (op === "requestsFor") return [];
+      if (op === "renamed") return [];
+      const same = JSON.stringify(input.draft) === JSON.stringify(input.file);
+      return { upToDate: same, merged: input.file, overwritten: [], editsKnown: true, changes: [], token: JSON.stringify(input.file) };
+    });
+    const { id } = await call<{ id: string }>("POST", "/api/apis/import", { url });
+    return { id, set: (v: string) => void (file = doc(v)) };
+  }
+
+  it("keeps the address, and applies only what was seen", async () => {
+    const { id, set } = await imported();
+    expect((await call("GET", `/api/apis/${id}`)).sourceUrl).toBe(url);
+    set("2.0.0");
+    const seen = await call("POST", `/api/apis/${id}/source/check`, { url: "" });
+    expect(seen).toMatchObject({ upToDate: false, url });
+    set("3.0.0");
+    await call("POST", `/api/apis/${id}/source/apply`, { token: seen.token }, 409);
+    const again = await call("POST", `/api/apis/${id}/source/check`, { url: "" });
+    await call("POST", `/api/apis/${id}/source/apply`, { token: again.token }, 200);
+    expect((await call("GET", `/api/apis/${id}`)).draftVersion).toBe("v3.0.0");
+    expect((await backend.snapshot()).apis[0]).toMatchObject({ sourceUrl: url, sourceSpec: doc("3.0.0"), spec: doc("3.0.0") });
+  });
+
+  it("refuses an address it must not keep, and a file it can't read", async () => {
+    const { id } = await imported();
+    await call("POST", `/api/apis/${id}/source/check`, { url: "https://me:secret@example.com/a.json" }, 400);
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 404 }));
+    await call("POST", `/api/apis/${id}/source/check`, { url: "https://example.com/gone.json" }, 400);
+    expect((await call("GET", `/api/apis/${id}`)).sourceUrl).toBe(url);
+  });
+});

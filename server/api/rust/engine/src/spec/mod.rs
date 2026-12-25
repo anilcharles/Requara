@@ -27,6 +27,15 @@ use serde_json::{Map, Value, json};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
+/// One change between two documents, as oasdiff reports it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Change {
+    pub kind: String,
+    pub text: String,
+    pub operation: String,
+    pub breaking: bool,
+}
+
 pub use parse::validate as validate_spec;
 pub use parse::{blank, parse};
 pub use samples::samples;

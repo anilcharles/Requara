@@ -29,6 +29,9 @@ type ApiRow = {
   currentVersion: string;
   draftVersion: string;
   draftSpec: any;
+  /** Where the OpenAPI file is, and the file as last taken from it, to update from it. */
+  sourceUrl?: string;
+  sourceSpec?: any;
   createdAt: string;
   updatedAt: string;
 };
@@ -238,7 +241,7 @@ function saveRequestsFor(apiId: string, fresh: any[]) {
   }
 }
 
-async function saveNewAPI(name: string, description: string, version: string, doc: any): Promise<ApiRow> {
+async function saveNewAPI(name: string, description: string, version: string, doc: any, source?: Pick<ApiRow, "sourceUrl" | "sourceSpec">): Promise<ApiRow> {
   // Everything that can fail comes first: an API is stored with its requests or not at all.
   const fresh = await core<any[]>("requestsFor", { doc, existing: [], urlPrefix: baseURL(doc) });
   return commit(() => {
@@ -252,6 +255,7 @@ async function saveNewAPI(name: string, description: string, version: string, do
       currentVersion: "",
       draftVersion: version,
       draftSpec: doc,
+      ...source,
       createdAt: now(),
       updatedAt: now(),
     });
@@ -484,6 +488,65 @@ function toRequestDoc(r: RequestRow) {
 /** The request a history entry was sent from; null once it is deleted, as on the server. */
 const existingRequest = (h: HistoryRow) => (h.requestId && db.get("requests", h.requestId) ? h.requestId : null);
 
+// ----- updating an API from its OpenAPI file, as routes/apis_source.rs does -----
+
+const BAD_SOURCE = "Enter the public http or https address of the file, without a password";
+const MAX_SPEC = 10 << 20;
+
+/** The address to keep and fetch again: http or https, with no password in it; else "". */
+function sourceAddress(raw: string): string {
+  const url = raw.trim();
+  const host = /^https?:\/\/([^/?#]+)/i.exec(url)?.[1];
+  return host && !host.includes("@") ? url : "";
+}
+
+/** The file at the API's address now, and what taking it would do to the draft. */
+async function sourceUpdate<T>(id: string, asked: string, op: "sourcePlan" | "sourceCheck") {
+  const api = apiOr404(id);
+  const url = sourceAddress(asked.trim() || api.sourceUrl || "") || fail(400, BAD_SOURCE);
+  let file: Blob;
+  try {
+    const res = await fetch(url, { credentials: "omit", cache: "no-store", signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) fail(400, `Couldn't read the spec: the server answered ${res.status}`);
+    file = await res.blob();
+  } catch (e) {
+    if (e instanceof LocalError) throw e;
+    return fail(400, "Couldn't read the spec: your browser can't fetch that URL (it may not allow other websites, or it's unreachable). A raw file URL from GitHub works; for other addresses, use a team workspace.");
+  }
+  if (file.size > MAX_SPEC) fail(400, "Couldn't read the spec: it is over 10 MB");
+  // Parsed here rather than in the plan, so its numbers are written as the stored documents' are.
+  const { doc } = await core<any>("parse", { data: await file.text() });
+  const plan = await core<T & { upToDate: boolean; merged: any; token: string }>(op, { url, base: api.sourceSpec ?? null, draft: api.draftSpec, file: doc });
+  // The draft may have been edited, or the API deleted, while the file was being read.
+  const now = apiOr404(id);
+  if (JSON.stringify(now.draftSpec) !== JSON.stringify(api.draftSpec)) fail(409, STALE_SOURCE);
+  return { api: now, url, doc, plan };
+}
+
+const STALE_SOURCE = "The file or the draft changed since you checked. Check for updates again.";
+
+async function applySource(id: string, token: string) {
+  const { api, doc, plan } = await sourceUpdate(id, "", "sourcePlan");
+  if (plan.token !== token) fail(409, STALE_SOURCE);
+  const merged = plan.merged;
+  const existing = db
+    .all<RequestRow>("requests")
+    .filter((r) => r.apiId === id)
+    .map((r) => r.operationKey);
+  const names = await core<Renamed[]>("renamed", { before: api.draftSpec, after: merged, moved: null });
+  // New endpoints get a saved request; those of removed ones are left to their owner.
+  const fresh = await core<any[]>("requestsFor", { doc: merged, existing, urlPrefix: baseURL(merged) });
+  const current = apiOr404(id);
+  if (JSON.stringify(current.draftSpec) !== JSON.stringify(api.draftSpec)) fail(409, STALE_SOURCE);
+  const version = String(merged?.info?.version ?? "");
+  await commit(() => {
+    db.put<ApiRow>("apis", { ...current, draftSpec: merged, sourceSpec: doc, draftVersion: !current.currentVersion && version ? normalizeVersion(version) : current.draftVersion, updatedAt: now() });
+    followNames(id, names);
+    saveRequestsFor(id, fresh);
+  });
+  return { applied: true };
+}
+
 // ----- the router -----
 
 type Ctx = { method: string; path: string; query: URLSearchParams; body: any; signal?: AbortSignal };
@@ -542,6 +605,7 @@ const routes: Route[] = [
     /^\/api\/apis\/import$/,
     async (c) => {
       let text: string;
+      let sourceUrl = "";
       if (c.body instanceof FormData) {
         const f = c.body.get("file");
         if (!(f instanceof Blob)) fail(400, "Choose a file to import");
@@ -557,9 +621,10 @@ const routes: Route[] = [
         }
         if (!res.ok) fail(400, `Couldn't read the spec: the server answered ${res.status}`);
         text = await res.text();
+        sourceUrl = sourceAddress(url);
       }
       const p = await core<any>("parse", { data: text });
-      const api = await saveNewAPI(p.name, p.description, p.version, p.doc);
+      const api = await saveNewAPI(p.name, p.description, p.version, p.doc, { sourceUrl, sourceSpec: p.doc });
       return { id: api.id, name: p.name, operations: p.operations };
     },
   ],
@@ -568,9 +633,21 @@ const routes: Route[] = [
     /^\/api\/apis\/([^/]+)$/,
     (_c, id) => {
       const a = apiOr404(id);
-      return { id: a.id, name: a.name, slug: a.slug, description: a.description, status: a.status, version: a.currentVersion, draftVersion: a.draftVersion, baseUrl: baseURL(a.draftSpec), owner: a.owner };
+      return { id: a.id, name: a.name, slug: a.slug, description: a.description, status: a.status, version: a.currentVersion, draftVersion: a.draftVersion, baseUrl: baseURL(a.draftSpec), owner: a.owner, sourceUrl: a.sourceUrl ?? "" };
     },
   ],
+  [
+    "POST",
+    /^\/api\/apis\/([^/]+)\/source\/check$/,
+    async (c, id) => {
+      const { api, url, doc, plan } = await sourceUpdate<{ changes: unknown[]; overwritten: string[]; editsKnown: boolean }>(id, String(c.body?.url ?? ""), "sourceCheck");
+      // The address is kept once the file at it has been read. With nothing to apply, the file is
+      // also what later edits are told apart from.
+      await commit(() => db.put<ApiRow>("apis", { ...api, sourceUrl: url, ...(plan.upToDate ? { sourceSpec: doc } : {}) }));
+      return { upToDate: plan.upToDate, token: plan.token, changes: plan.changes, overwritten: plan.overwritten, editsKnown: plan.editsKnown, url };
+    },
+  ],
+  ["POST", /^\/api\/apis\/([^/]+)\/source\/apply$/, (c, id) => applySource(id, String(c.body?.token ?? ""))],
   ["GET", /^\/api\/apis\/([^/]+)\/operations$/, (_c, id) => core("operations", { doc: apiOr404(id).draftSpec })],
   ["GET", /^\/api\/apis\/([^/]+)\/operation$/, (c, id) => core("operation", { draft: apiOr404(id).draftSpec, published: latest(id)?.spec ?? null, key: c.query.get("key") ?? "" })],
   [
@@ -1249,7 +1326,13 @@ export async function specFile(apiId: string, format: "yaml" | "json"): Promise<
 export async function snapshot() {
   await init();
   return {
-    apis: db.all<ApiRow>("apis").map((a) => ({ id: a.id, name: a.name, spec: latest(a.id)?.spec ?? a.draftSpec })),
+    apis: db.all<ApiRow>("apis").map((a) => {
+      const spec = latest(a.id)?.spec ?? a.draftSpec;
+      // What was last taken from the file says nothing about an older version than the draft: without
+      // it, an update there asks before it replaces anything.
+      const current = JSON.stringify(spec) === JSON.stringify(a.draftSpec);
+      return { id: a.id, name: a.name, spec, sourceUrl: a.sourceUrl ?? "", sourceSpec: current ? (a.sourceSpec ?? null) : null };
+    }),
     // An API's requests and settings come from its spec; these are the collections made or imported here.
     collections: db
       .all<CollectionRow>("collections")

@@ -3,7 +3,7 @@
 //! PATH. Its stdout is JSON; a non-zero exit is an error with the message on stderr.
 //! Each run is bounded by TIMEOUT, and the child is killed if it passes that.
 
-use serde::{Deserialize, Serialize};
+pub use super::Change;
 use serde_json::{Value, json};
 use std::process::Stdio;
 use std::time::Duration;
@@ -15,15 +15,6 @@ pub const ENV: &str = "REQUARA_SPEC_TOOLS";
 
 /// The longest a sidecar run may take before it is killed.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
-
-/// One change between two documents, as oasdiff reports it.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Change {
-    pub kind: String,
-    pub text: String,
-    pub operation: String,
-    pub breaking: bool,
-}
 
 pub fn binary() -> String {
     std::env::var(ENV)

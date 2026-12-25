@@ -87,6 +87,18 @@ describe("copying to a team workspace", () => {
   });
 });
 
+describe("an API that came from a file address", () => {
+  it("takes the address to the copy", async () => {
+    snapshot.mockResolvedValue({ ...mine(), scratch: [], environments: [], collections: [], apis: [{ id: "a1", name: "Payments", spec: {}, sourceUrl: "https://example.com/a.yaml", sourceSpec: { openapi: "3.0.3" } }] });
+    const { calls, onClose } = await open();
+    await copy();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(calls.map((c) => c.method)).toEqual(["POST", "PUT"]);
+    expect(calls[1].path).toMatch(/^\/api\/apis\/[^/]+\/source$/);
+    expect(calls[1].body).toEqual({ url: "https://example.com/a.yaml", spec: { openapi: "3.0.3" } });
+  });
+});
+
 describe("when some items fail", () => {
   it("copies only those on the next try", async () => {
     let broken = true;

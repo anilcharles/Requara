@@ -28,9 +28,9 @@ export default function CopyToTeamModal({ open, onClose }: { open: boolean; onCl
   const [errors, setErrors] = useState<string[]>([]);
   const [snapError, setSnapError] = useState("");
   // What already reached the chosen workspace, so trying again copies only the rest.
-  const copied = useRef({ done: new Set<string>(), envIds: new Map<string, string>(), collectionIds: new Map<string, string>() });
+  const copied = useRef({ done: new Set<string>(), envIds: new Map<string, string>(), collectionIds: new Map<string, string>(), apiIds: new Map<string, string>() });
   const forget = () => {
-    copied.current = { done: new Set(), envIds: new Map(), collectionIds: new Map() };
+    copied.current = { done: new Set(), envIds: new Map(), collectionIds: new Map(), apiIds: new Map() };
     setErrors([]);
     setProgress(null);
   };
@@ -52,16 +52,22 @@ export default function CopyToTeamModal({ open, onClose }: { open: boolean; onCl
   const copy = async () => {
     if (!snap || !target) return;
     const ws = { "X-Workspace": target };
-    const { done, envIds, collectionIds } = copied.current;
+    const { done, envIds, collectionIds, apiIds } = copied.current;
     const all: [key: string, label: string, run: () => Promise<unknown>][] = [];
     for (const a of snap.apis.filter((a) => pick.has("api:" + a.id))) {
       all.push([
         "api:" + a.id,
         `API ${a.name}`,
-        () => {
-          const fd = new FormData();
-          fd.append("file", new Blob([JSON.stringify(a.spec)], { type: "application/json" }), `${a.name}.json`);
-          return serverApi("/api/apis/import", { method: "POST", body: fd, headers: ws });
+        async () => {
+          let id = apiIds.get(a.id);
+          if (!id) {
+            const fd = new FormData();
+            fd.append("file", new Blob([JSON.stringify(a.spec)], { type: "application/json" }), `${a.name}.json`);
+            id = (await serverApi<{ id: string }>("/api/apis/import", { method: "POST", body: fd, headers: ws })).id;
+            apiIds.set(a.id, id);
+          }
+          // So that Update from file works on the copy too.
+          if (a.sourceUrl) await serverApi(`/api/apis/${id}/source`, { method: "PUT", headers: ws, json: { url: a.sourceUrl, spec: a.sourceSpec } });
         },
       ]);
     }
