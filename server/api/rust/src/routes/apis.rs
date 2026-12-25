@@ -17,6 +17,7 @@ use sqlx::{PgConnection, PgPool, Row};
 use super::{
     AppState,
     account::can_publish,
+    apis_source::source_url,
     call::{Call, entry, no_content, only},
     go_time,
     import_file::{MAX_IMPORT_FILE, UploadError, read_upload},
@@ -104,7 +105,7 @@ pub fn routes() -> Router<Arc<AppState>> {
 }
 
 /// Go's writeJSON for values with floats in them, which serde_json writes its own way.
-fn write_json<T: Serialize>(status: StatusCode, v: &T) -> Response {
+pub(super) fn write_json<T: Serialize>(status: StatusCode, v: &T) -> Response {
     struct GoFloats;
     impl serde_json::ser::Formatter for GoFloats {
         fn write_f64<W: ?Sized + std::io::Write>(
@@ -131,17 +132,17 @@ fn write_json<T: Serialize>(status: StatusCode, v: &T) -> Response {
     (status, [(header::CONTENT_TYPE, "application/json")], text).into_response()
 }
 
-struct ApiRow {
-    id: String,
+pub(super) struct ApiRow {
+    pub(super) id: String,
     workspace_id: String,
-    name: String,
+    pub(super) name: String,
     slug: String,
     description: String,
     owner: String,
     status: String,
     current_version: String,
     draft_version: String,
-    draft_spec: String,
+    pub(super) draft_spec: String,
 }
 
 async fn load_api(pool: &PgPool, ws: &str, id: &str) -> Result<Option<ApiRow>, sqlx::Error> {
@@ -172,13 +173,13 @@ async fn load_api(pool: &PgPool, ws: &str, id: &str) -> Result<Option<ApiRow>, s
 }
 
 /// Go's spec.FromJSON: a stored document, which was validated when it was saved.
-fn from_json(raw: &str) -> Result<Spec, serde_json::Error> {
+pub(super) fn from_json(raw: &str) -> Result<Spec, serde_json::Error> {
     let doc: Value = serde_json::from_str(raw)?;
     Ok(Spec::new(marshal::canonical(&doc)))
 }
 
 /// Go's spec.ToJSON.
-fn to_json(doc: &Spec) -> String {
+pub(super) fn to_json(doc: &Spec) -> String {
     gojson::marshal(&marshal::canonical(doc.root()))
 }
 
@@ -197,7 +198,7 @@ async fn published(pool: &PgPool, api_id: &str) -> anyhow::Result<Option<(Spec, 
 }
 
 /// Go's apiOr404: the API and its draft document, or the answer.
-async fn api_or_404(c: &Call) -> Result<(ApiRow, Spec), Response> {
+pub(super) async fn api_or_404(c: &Call) -> Result<(ApiRow, Spec), Response> {
     let a = match load_api(&c.s.pool, c.ws(), &c.param("id")).await {
         Ok(Some(a)) => a,
         Ok(None) => return Err(http_error(StatusCode::NOT_FOUND, "API not found")),
@@ -320,12 +321,25 @@ async fn get_api(c: Call) -> Response {
         Ok(v) => v,
         Err(r) => return r,
     };
+    // The source address may hold a token of the Git host: only editors see it.
+    let source = if c.require_edit().is_ok() {
+        let url = sqlx::query_scalar("SELECT source_url FROM apis WHERE id=$1::uuid")
+            .bind(&a.id)
+            .fetch_one(&c.s.pool)
+            .await;
+        match url {
+            Ok(url) => url,
+            Err(e) => return server_error(&e),
+        }
+    } else {
+        String::new()
+    };
     write_json(
         StatusCode::OK,
         &json!({
             "baseUrl": spec::base_url(&doc), "description": a.description, "draftVersion": a.draft_version,
-            "id": a.id, "name": a.name, "owner": a.owner, "slug": a.slug, "status": a.status,
-            "version": a.current_version,
+            "id": a.id, "name": a.name, "owner": a.owner, "slug": a.slug, "sourceUrl": source,
+            "status": a.status, "version": a.current_version,
         }),
     )
 }
@@ -363,7 +377,7 @@ async fn create_api(mut c: Call) -> Response {
         core::add_resource_template(&mut doc);
     }
     let doc = Spec::new(doc);
-    match save_new_api(&c, name, &input.description, &version, &doc).await {
+    match save_new_api(&c, name, &input.description, &version, &doc, None).await {
         Ok(id) => {
             c.audit_write("api.created", "api", &id, name).await;
             write_json(StatusCode::CREATED, &json!({"id": id}))
@@ -441,6 +455,8 @@ async fn save_new_api(
     description: &str,
     version: &str,
     doc: &Spec,
+    // The address the document was read from ("" for an uploaded file), when it was imported.
+    imported: Option<&str>,
 ) -> Result<String, SaveError> {
     let doc = Spec::new(marshal::canonical(doc.root()));
     spec::validate_spec(&doc).map_err(|e| SaveError::Spec(format!("invalid OpenAPI: {e}")))?;
@@ -453,6 +469,13 @@ async fn save_new_api(
     let base = spec::base_url(&doc);
     let id = insert_api(&mut tx, c, name, &description, version, &doc, &base).await?;
     sync_requests(&mut tx, c.ws(), &id, &doc, &base).await?;
+    if let Some(url) = imported {
+        sqlx::query("UPDATE apis SET source_url=$2, source_spec=draft_spec WHERE id=$1::uuid")
+            .bind(&id)
+            .bind(url)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     Ok(id)
 }
@@ -464,8 +487,9 @@ struct ImportUrl {
     url: String,
 }
 
-/// The file to import, uploaded (multipart "file") or fetched ({"url": "..."}).
-async fn import_data(c: &mut Call) -> Result<Vec<u8>, Response> {
+/// The file to import, uploaded (multipart "file") or fetched ({"url": "..."}), and the address
+/// to keep for updates.
+async fn import_data(c: &mut Call) -> Result<(Vec<u8>, String), Response> {
     const TOO_LARGE: &str = "Upload a file up to 10 MB";
     let content_type = c.headers.get(header::CONTENT_TYPE);
     let content_type = content_type
@@ -475,6 +499,7 @@ async fn import_data(c: &mut Call) -> Result<Vec<u8>, Response> {
     if content_type.starts_with("multipart/") {
         return read_upload(&content_type, c.take_body())
             .await
+            .map(|data| (data, String::new()))
             .map_err(|e| {
                 let (status, msg) = match e {
                     UploadError::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, TOO_LARGE),
@@ -490,10 +515,14 @@ async fn import_data(c: &mut Call) -> Result<Vec<u8>, Response> {
             });
     }
     let input: ImportUrl = c.json().await?;
-    let fetched =
-        c.s.services
-            .runner
-            .fetch(input.url.trim(), MAX_IMPORT_FILE as u64);
+    let data = fetch_spec(c, input.url.trim()).await?;
+    let keep = source_url(&input.url).unwrap_or("").to_string();
+    Ok((data, keep))
+}
+
+/// Downloads an OpenAPI file from a public address, up to the size an upload may have.
+pub(super) async fn fetch_spec(c: &Call, url: &str) -> Result<Vec<u8>, Response> {
+    let fetched = c.s.services.runner.fetch(url, MAX_IMPORT_FILE as u64);
     fetched.await.map_err(|e| {
         if let Some(cause) = &e.cause {
             // The cause can name the target's addresses: log it, never answer it.
@@ -510,7 +539,7 @@ async fn import_api(mut c: Call) -> Response {
     if let Err(r) = c.require_edit() {
         return r;
     }
-    let data = match import_data(&mut c).await {
+    let (data, url) = match import_data(&mut c).await {
         Ok(d) => d,
         Err(r) => return r,
     };
@@ -525,7 +554,7 @@ async fn import_api(mut c: Call) -> Response {
     }
     let version = core::normalize_version(&spec::str_of(info, "version"));
     let description = spec::str_of(info, "description");
-    match save_new_api(&c, &name, &description, &version, &doc).await {
+    match save_new_api(&c, &name, &description, &version, &doc, Some(&url)).await {
         Ok(id) => {
             c.audit_write("api.imported", "api", &id, &name).await;
             let operations = spec::operations(&doc).len();
@@ -742,7 +771,8 @@ async fn publish(
     let raw = to_json(doc);
     let mut tx = c.s.pool.begin().await?;
     let added = sqlx::query(
-        "INSERT INTO api_versions (api_id, version, spec, changes, published_by) VALUES ($1::uuid,$2,$3::text::jsonb,$4::text::jsonb,$5)",
+        "INSERT INTO api_versions (api_id, version, spec, changes, published_by, source_spec)
+         VALUES ($1::uuid,$2,$3::text::jsonb,$4::text::jsonb,$5,(SELECT source_spec FROM apis WHERE id=$1::uuid))",
     )
     .bind(&a.id)
     .bind(version)
@@ -792,8 +822,8 @@ async fn discard_api(c: Call) -> Response {
         Err(r) => return r,
     };
     let res = sqlx::query(
-        "UPDATE apis SET draft_spec = v.spec, draft_version = v.version, updated_at = now()
-         FROM (SELECT spec, version FROM api_versions WHERE api_id=$1::uuid ORDER BY published_at DESC LIMIT 1) v
+        "UPDATE apis SET draft_spec = v.spec, draft_version = v.version, source_spec = v.source_spec, updated_at = now()
+         FROM (SELECT spec, version, source_spec FROM api_versions WHERE api_id=$1::uuid ORDER BY published_at DESC LIMIT 1) v
          WHERE apis.id = $1::uuid",
     )
     .bind(&a.id)

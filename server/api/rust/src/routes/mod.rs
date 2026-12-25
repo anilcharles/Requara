@@ -20,6 +20,7 @@ use crate::http::{errors::http_error, identify, workspace};
 pub mod account;
 pub mod admin;
 pub mod apis;
+pub mod apis_source;
 pub mod ask;
 pub mod audit;
 pub mod call;
@@ -44,6 +45,7 @@ pub mod scim;
 pub mod send;
 pub mod signin;
 pub mod slug;
+pub mod spec_merge;
 pub mod sync_requests;
 pub mod variables;
 pub mod version;
@@ -133,14 +135,7 @@ pub type State = axum::extract::State<Arc<AppState>>;
 /// "auth" and "oidc" secrets are optional; config::load has read them) and builds the shared state.
 pub async fn build_state(cfg: &crate::config::Config, pool: PgPool) -> anyhow::Result<AppState> {
     let secrets = &cfg.secrets;
-    let store = if cfg.provider.is_bao() {
-        let (role_id, secret_id) = crate::bao::credentials()?;
-        let client =
-            crate::bao::Client::login(&crate::config::bao_addr(), &role_id, &secret_id).await?;
-        Store::Bao(Arc::new(client), cfg.provider)
-    } else {
-        Store::sealed(cfg.provider, pool.clone(), &|k| std::env::var(k).ok()).await?
-    };
+    let store = Store::open(cfg.provider, pool.clone()).await?;
     let getenv = |k: &str| std::env::var(k).unwrap_or_default();
     let providers = crate::config_providers::parse_providers(getenv, &secrets.auth, &secrets.oidc)
         .map_err(anyhow::Error::msg)?;
@@ -288,6 +283,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
             crate::http::mcp::audit_layer,
         ))
         .merge(apis::routes())
+        .merge(apis_source::routes())
         .merge(import_export::routes())
         .merge(ask::routes(me.clone()))
         .with_state(state);

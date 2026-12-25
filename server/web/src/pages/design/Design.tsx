@@ -12,12 +12,14 @@ import { PERSONAL_ID } from "../../personal/backend";
 import { useMe } from "../../shell/session";
 import { IconButton } from "../../ui";
 import { Alert, App, Button, Card, Checkbox, Input, Layout, Modal, Select, Spin, Tag } from "../../ui/kit";
+import { ChangeList } from "./ChangeList";
 import "./design.css";
 import { type Draft, draftOf, editsSaved, fitDepths, maxDepth, newRow, type Row, useAutosave } from "./draft";
 import { designPath } from "./path";
+import { SourceUpdate } from "./SourceUpdate";
 import { CodeTag, PickApi, useTarget } from "./target";
 
-type ApiInfo = { id: string; name: string; version: string };
+type ApiInfo = { id: string; name: string; version: string; sourceUrl?: string };
 
 const METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
 const TYPES = ["string", "integer", "number", "boolean", "object", "array"];
@@ -94,6 +96,7 @@ function Editor({ id, op, named, onKey, onReload }: { id: string; op: OperationD
   const key = useRef(op.key);
   const [discarding, setDiscarding] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [live, setLive] = useState<{ version: string; emailed: boolean } | null>(null);
 
   useLayoutEffect(() => {
@@ -175,6 +178,12 @@ function Editor({ id, op, named, onKey, onReload }: { id: string; op: OperationD
               Discard
             </Button>
           )}
+          {/* My workspace keeps no server copy to fetch for. */}
+          {me && me.workspaceId !== PERSONAL_ID && (
+            <Button disabled={!canEdit || !info.data} onClick={() => setUpdating(true)}>
+              Update from file
+            </Button>
+          )}
           <Button onClick={() => withEdits(() => nav(designPath("docs", id, key.current, true)))}>Preview docs</Button>
           <Button type="primary" disabled={!canPublish || !changes.data || !info.data || (pending === 0 && !!version)} onClick={() => withEdits(() => setPublishing(true))}>
             {`Publish ${changes.data?.suggestedVersion ?? ""}`.trim()}
@@ -243,6 +252,25 @@ function Editor({ id, op, named, onKey, onReload }: { id: string; op: OperationD
           </div>
         </div>
       </div>
+      {updating && info.data && (
+        <SourceUpdate
+          id={id}
+          saved={info.data.sourceUrl ?? ""}
+          before={save}
+          onClose={() => {
+            setUpdating(false);
+            qc.invalidateQueries({ queryKey: ["api", id] }); // a new address is kept by the check
+          }}
+          onApplied={async () => {
+            drop();
+            setUpdating(false);
+            message.success("The draft is updated from the file");
+            const left = await get<Operation[]>(`/api/apis/${id}/operations`).catch(() => []);
+            refresh();
+            onReload(left.some((o) => o.key === key.current) ? key.current : "");
+          }}
+        />
+      )}
       {publishing && changes.data && (
         <PublishDialog
           id={id}
@@ -398,25 +426,6 @@ function StyleGuide({ report, error }: { report?: LintReport; error: Error | nul
   );
 }
 
-const sign = (kind: string) => (kind === "added" ? "+" : kind === "removed" ? "−" : "~");
-const signColor = (kind: string, breaking: boolean) => (breaking || kind === "removed" ? "var(--rq-err)" : kind === "added" ? "var(--rq-ok-text)" : "var(--rq-warn)");
-
-function ChangeList({ report }: { report: ChangeReport }) {
-  return (
-    <ul className="rq-changes">
-      {report.changes.map((c, i) => (
-        <li key={i}>
-          <span aria-hidden className="rq-mono" style={{ fontWeight: 700, color: signColor(c.kind, c.breaking) }}>{sign(c.kind)}</span>
-          <div style={{ minWidth: 0, overflowWrap: "anywhere" }}>
-            {c.text}
-            {c.operation && <div className="rq-mono" style={{ fontSize: 12, color: "var(--rq-text-muted)" }}>{c.operation}</div>}
-          </div>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 function Changes({ report, error }: { report?: ChangeReport; error: Error | null }) {
   const note = (text: string) => <div style={{ color: "var(--rq-text-muted)" }}>{text}</div>;
   return (
@@ -428,7 +437,7 @@ function Changes({ report, error }: { report?: ChangeReport; error: Error | null
           {!report.from ? note("Never published. Everything here is new.") : report.changes.length === 0 && note("No changes since the last publish.")}
           {report.changes.length > 0 && (
             <>
-              <ChangeList report={report} />
+              <ChangeList changes={report.changes} />
               <Alert
                 style={{ marginTop: 12 }}
                 type={report.breaking ? "warning" : "success"}
@@ -465,7 +474,7 @@ function PublishDialog({ id, report, settled, emails, onClose, onPublished }: { 
         </div>
         {n > 0 && (
           <div style={{ padding: "8px 12px", borderRadius: 8, background: "var(--rq-raise)", fontSize: 13, maxHeight: 240, overflow: "auto" }}>
-            <ChangeList report={report} />
+            <ChangeList changes={report.changes} />
           </div>
         )}
         <div>

@@ -19,6 +19,7 @@ pub mod envelope;
 mod files;
 mod google;
 mod rest;
+pub mod transfer;
 
 pub type Secret = HashMap<String, String>;
 
@@ -145,6 +146,17 @@ pub enum Store {
 }
 
 impl Store {
+    /// The configured provider's store: what the server runs with.
+    pub async fn open(provider: Provider, pool: sqlx::PgPool) -> Result<Store> {
+        if !provider.is_bao() {
+            return Store::sealed(provider, pool, &|k| std::env::var(k).ok()).await;
+        }
+        let (role_id, secret_id) = crate::bao::credentials()?;
+        let client =
+            crate::bao::Client::login(&crate::config::bao_addr(), &role_id, &secret_id).await?;
+        Ok(Store::Bao(Arc::new(client), provider))
+    }
+
     /// Opens the store of a provider other than OpenBao and Vault. The database holds the wrapped
     /// data keys, so it must be migrated already.
     pub async fn sealed(
