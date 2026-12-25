@@ -204,7 +204,9 @@ container. A SAS token is not supported.
 
 - **Docker Compose** with its bundled OpenBao: set `REQUARA_STORAGE_PROVIDER=azure`,
   `REQUARA_AZURE_BLOB_URL` and, unless you use an identity, `REQUARA_AZURE_BLOB_KEY` in `.env`.
-  SeaweedFS still starts, unused, and `S3_SECRET_KEY` is still needed.
+  SeaweedFS still starts, unused, and `S3_SECRET_KEY` is still needed. In the website's single
+  Compose file, the `REQUARA_AZURE_BLOB_` settings are under the `openbao` service and
+  `REQUARA_STORAGE_PROVIDER` goes under `requara`.
 - **Helm**: set `bundled.enabled=false` and `storage.provider=azure`, with your own Postgres and
   secret store. For an identity, `secrets.azure.clientId` and `tenantId` with the service account
   and pod label shown [below](#aws-azure-and-google) apply to storage too.
@@ -392,6 +394,11 @@ docker compose up -d
 ```
 
 Open `REQUARA_URL` (default http://localhost:8080) and sign in.
+
+The website's [Self-host page](https://anilcharles.github.io/Requara/self-host/) has the same setup as
+one `docker-compose.yml` to copy. There, the settings this guide puts in `.env` go under the `requara`
+service's `environment`, and admins are listed in `REQUARA_ADMIN_EMAILS`. The page's copy lives in
+`site/src/content/quickstart/`; change it together with this bundle (`npm test` in `site/` checks it).
 
 ## Production
 
