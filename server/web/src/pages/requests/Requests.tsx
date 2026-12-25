@@ -740,7 +740,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   );
   const topBar = (
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-      <Breadcrumb style={{ flex: 1 }} items={[{ title: where?.api ?? "Requests" }, { title: where?.folder || "Scratch" }, { title: <Input variant="borderless" aria-label="Request name" value={draft.name} disabled={!!readOnly} onChange={(e) => set({ name: e.target.value })} style={{ fontWeight: 600, padding: 0, width: Math.max(120, draft.name.length * 8 + 20) }} /> }]} />
+      <Breadcrumb style={{ flex: 1 }} items={[...crumbs(where).map((c) => ({ title: c })), { title: <Input variant="borderless" aria-label="Request name" value={draft.name} disabled={!!readOnly} onChange={(e) => set({ name: e.target.value })} style={{ fontWeight: 600, padding: 0, width: Math.max(120, draft.name.length * 8 + 20) }} /> }]} />
       {!personalActive() && (
         <Button onClick={() => setShowVersions(true)}>Versions</Button>
       )}

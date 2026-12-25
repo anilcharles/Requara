@@ -108,10 +108,18 @@ fn change_block(c: &FieldChange, p: &Pal) -> Div {
             div()
                 .text_size(fs_sm())
                 .font_weight(FontWeight::SEMIBOLD)
-                .child(c.field.clone()),
+                .child(heading(&c.field)),
         )
         .child(side("−", &c.before))
         .child(side("+", &c.after).bg(p.hover))
+}
+
+/// A field's name as a heading, as the web writes it.
+fn heading(field: &str) -> String {
+    let mut c = field.chars();
+    c.next()
+        .map(|f| f.to_uppercase().chain(c).collect())
+        .unwrap_or_default()
 }
 
 impl RequaraApp {
@@ -457,8 +465,15 @@ impl RequaraApp {
 
 #[cfg(test)]
 mod tests {
-    use super::summary;
+    use super::{heading, summary};
     use crate::api::{FieldChange, Version};
+
+    #[test]
+    fn a_change_is_headed_like_the_web() {
+        assert_eq!(heading("pre-request script"), "Pre-request script");
+        assert_eq!(heading("URL"), "URL");
+        assert_eq!(heading(""), "");
+    }
 
     #[test]
     fn a_version_says_who_changed_what() {
