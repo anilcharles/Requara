@@ -12,12 +12,12 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgPool, Row};
+use sqlx::{PgConnection, PgPool, Row};
 
 use super::{
     AppState,
     call::{Call, no_content, only},
-    go_time, requests, versions,
+    go_time, item_versions, requests, versions,
 };
 use crate::call_handler;
 use crate::core::model::{Auth, Kv};
@@ -112,6 +112,15 @@ pub async fn load_settings(
     ws: &str,
     id: &str,
 ) -> Result<Option<CollSettings>, sqlx::Error> {
+    load_settings_conn(&mut *pool.acquire().await?, ws, id).await
+}
+
+/// [load_settings] on a connection that may be in a transaction.
+pub async fn load_settings_conn(
+    conn: &mut PgConnection,
+    ws: &str,
+    id: &str,
+) -> Result<Option<CollSettings>, sqlx::Error> {
     let mut c = CollSettings {
         id: id.to_string(),
         kind: "collection".into(),
@@ -124,7 +133,7 @@ pub async fn load_settings(
     )
     .bind(ws)
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?;
     if let Some(r) = row {
         c.name = r.try_get("name")?;
@@ -148,7 +157,7 @@ pub async fn load_settings(
         sqlx::query_scalar("SELECT name FROM apis WHERE workspace_id=$1::uuid AND id::text=$2")
             .bind(ws)
             .bind(id)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *conn)
             .await?;
     Ok(name.map(|n| {
         c.name = n;
@@ -186,50 +195,68 @@ async fn put_settings(mut c: Call) -> Response {
     if input.auth.kind.is_empty() {
         input.auth.kind = "inherit".into();
     }
-    let vars = serde_json::to_string(&input.variables).unwrap_or_default();
-    let auth = serde_json::to_string(&input.auth).unwrap_or_default();
-    let name = match input.name.trim() {
+    input.name = match input.name.trim() {
         "" => cur.name.clone(),
         n => n.to_string(),
     };
-    let res = if cur.kind == "api" {
+    let name = input.name.clone();
+    let saved = async {
+        let masker = item_versions::masker(&c.s, c.ws(), &[]).await?;
+        let mut tx = c.s.pool.begin().await?;
+        let Some(before) = item_versions::collection(&mut tx, c.ws(), &id).await? else {
+            return Ok(false);
+        };
+        write_settings(&mut tx, c.ws(), &before.0, &input).await?;
+        item_versions::keep_collection(&mut tx, &c.p, &masker, &before, "saved").await?;
+        tx.commit().await?;
+        anyhow::Ok(true)
+    };
+    match saved.await {
+        Ok(true) => {}
+        Ok(false) => return http_error(StatusCode::NOT_FOUND, "Collection not found"),
+        Err(e) => return server_error(&e),
+    }
+    c.audit_write("collection.updated", "collection", &cur.id, &name)
+        .await;
+    settings_answer(&c, &id).await
+}
+
+/// Stores a collection's (or API's) settings over `cur`, what they are now.
+pub(super) async fn write_settings(
+    conn: &mut PgConnection,
+    ws: &str,
+    cur: &CollSettings,
+    new: &CollSettings,
+) -> Result<(), sqlx::Error> {
+    let vars = serde_json::to_string(&new.variables).unwrap_or_default();
+    let auth = serde_json::to_string(&new.auth).unwrap_or_default();
+    let query = if cur.kind == "api" {
         sqlx::query(
             "INSERT INTO collections (workspace_id, api_id, name, description, variables, auth, pre_script, post_script)
              VALUES ($1::uuid, $2::uuid, $3, $4, $5::jsonb, $6::jsonb, $7, $8)
              ON CONFLICT (api_id) DO UPDATE SET description=$4, variables=$5::jsonb, auth=$6::jsonb, pre_script=$7, post_script=$8, updated_at=now()",
         )
-        .bind(c.ws())
+        .bind(ws)
         .bind(&cur.id)
         .bind(&cur.name)
-        .bind(&input.description)
-        .bind(&vars)
-        .bind(&auth)
-        .bind(&input.pre_script)
-        .bind(&input.post_script)
-        .execute(&c.s.pool)
-        .await
     } else {
         sqlx::query(
             "UPDATE collections SET name=$3, description=$4, variables=$5::jsonb, auth=$6::jsonb, pre_script=$7, post_script=$8, updated_at=now()
              WHERE workspace_id=$1::uuid AND id::text=$2",
         )
-        .bind(c.ws())
-        .bind(&id)
-        .bind(&name)
-        .bind(&input.description)
+        .bind(ws)
+        .bind(&cur.id)
+        .bind(&new.name)
+    };
+    query
+        .bind(&new.description)
         .bind(&vars)
         .bind(&auth)
-        .bind(&input.pre_script)
-        .bind(&input.post_script)
-        .execute(&c.s.pool)
-        .await
-    };
-    if let Err(e) = res {
-        return server_error(&e);
-    }
-    c.audit_write("collection.updated", "collection", &cur.id, &name)
-        .await;
-    settings_answer(&c, &id).await
+        .bind(&new.pre_script)
+        .bind(&new.post_script)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 #[derive(Deserialize, Default)]
@@ -289,20 +316,31 @@ pub(super) async fn rename_collection(mut c: Call) -> Response {
         return http_error(StatusCode::BAD_REQUEST, "Give the collection a name");
     }
     let id = c.param("id");
-    match sqlx::query(
-        "UPDATE collections SET name=$3, updated_at=now() WHERE workspace_id=$1::uuid AND id::text=$2 AND api_id IS NULL",
-    )
-    .bind(c.ws())
-    .bind(&id)
-    .bind(&name)
-    .execute(&c.s.pool)
-    .await
-    {
-        Err(e) => server_error(&e),
-        Ok(r) if r.rows_affected() == 0 => {
-            http_error(StatusCode::NOT_FOUND, "Collection not found")
+    let renamed = async {
+        let masker = item_versions::masker(&c.s, c.ws(), &[]).await?;
+        let mut tx = c.s.pool.begin().await?;
+        let Some(before) = item_versions::collection(&mut tx, c.ws(), &id).await? else {
+            return Ok(false);
+        };
+        let done = sqlx::query(
+            "UPDATE collections SET name=$3, updated_at=now() WHERE workspace_id=$1::uuid AND id::text=$2 AND api_id IS NULL",
+        )
+        .bind(c.ws())
+        .bind(&id)
+        .bind(&name)
+        .execute(&mut *tx)
+        .await?;
+        if done.rows_affected() == 0 {
+            return Ok(false);
         }
-        Ok(_) => {
+        item_versions::keep_collection(&mut tx, &c.p, &masker, &before, "saved").await?;
+        tx.commit().await?;
+        anyhow::Ok(true)
+    };
+    match renamed.await {
+        Err(e) => server_error(&e),
+        Ok(false) => http_error(StatusCode::NOT_FOUND, "Collection not found"),
+        Ok(true) => {
             c.audit_write("collection.renamed", "collection", &id, &name)
                 .await;
             no_content()

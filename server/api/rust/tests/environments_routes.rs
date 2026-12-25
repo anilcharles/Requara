@@ -1317,3 +1317,121 @@ async fn answers_to_mcp_callers_mask_the_workspace_secrets() {
     assert!(!text.contains(S));
     env.drop_db().await;
 }
+
+#[tokio::test]
+async fn environment_versions_and_a_deleted_one_never_hold_secrets() {
+    let Some(env) = setup("env_versions").await else {
+        eprintln!("skipped: REQUARA_TEST_DATABASE_URL is not set");
+        return;
+    };
+    let who = env.owner("vera").await;
+    let id = env.make_env(&who, "Staging").await;
+    let vars = format!("/api/environments/{id}/variables");
+    let versions = format!("/api/environments/{id}/versions");
+    let kept = "SELECT count(*) FROM item_versions WHERE doc::text LIKE '%plain-first%' OR doc::text LIKE '%hidden-%'";
+    let patch = |body: Value| env.call(Method::PATCH, &vars, &who, Some(body));
+
+    // "key1" starts as a plain value and is made a secret afterwards.
+    patch(
+        json!({"set": {"base": "https://one.test", "key1": "plain-first"}, "secrets": {"pin": "hidden-1"}}),
+    )
+    .await;
+    patch(json!({"set": {"base": "https://two.test"}, "secrets": {"key1": "plain-first"}})).await;
+    let (st, v) = env.call(Method::GET, &versions, &who, None).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let list = v["versions"].as_array().unwrap();
+    assert_eq!(list.len(), 3, "{v}");
+    assert_eq!(list[2]["action"], "original");
+    assert_eq!(list[0]["secretsChanged"], true);
+    assert_eq!(env.count(kept).await, 0, "a secret value is kept");
+    assert!(!v.to_string().contains("plain-first"), "{v}");
+
+    // A script's change is not a save: the next one keeps it apart.
+    sqlx::query("UPDATE env_vars SET value='https://script.test' WHERE key='base'")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    patch(json!({"set": {"extra": "1"}})).await;
+    let (_, v) = env.call(Method::GET, &versions, &who, None).await;
+    assert_eq!(v["versions"][1]["action"], "script", "{v}");
+    assert_eq!(v["versions"][0]["changes"][0]["field"], "variables");
+
+    // Back to the first save: the secrets stay as they are, one added since too.
+    let first = v["versions"].as_array().unwrap();
+    let first = first[first.len() - 2]["id"].as_str().unwrap().to_string();
+    patch(json!({"secrets": {"later": "hidden-2"}, "rename": {"pin": "code"}})).await;
+    let sealed = env.ciphertext(&id, "code").await;
+    let (st, back) = env
+        .call(
+            Method::POST,
+            &format!("{versions}/{first}/restore"),
+            &who,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{back}");
+    assert_eq!(back["missing"], json!(["pin"]));
+    let (_, now) = env.call(Method::GET, &vars, &who, None).await;
+    assert_eq!(by_key(&now, "base")["value"], "https://one.test");
+    assert_eq!(by_key(&now, "extra"), Value::Null);
+    // It was a plain value then, but a restore doesn't turn a secret back.
+    assert_eq!(by_key(&now, "key1")["kind"], "secret");
+    assert_eq!(by_key(&now, "later")["hasValue"], true);
+    assert_eq!(env.ciphertext(&id, "code").await, sealed);
+    assert_eq!(by_key(&now, "pin")["hasValue"], false);
+
+    // Deleted and brought back under the same id, with its versions and without its secrets.
+    let (st, _) = env
+        .call(
+            Method::DELETE,
+            &format!("/api/environments/{id}"),
+            &who,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NO_CONTENT);
+    requara_server::jobs::schedule::prune(&env.pool, 0).await;
+    env.make_env(&who, "Staging").await;
+    // A key without the environment scopes doesn't reach deleted environments either.
+    sqlx::query("INSERT INTO api_keys (user_id, name, prefix, last4, hash, scopes) VALUES ('vera', 'c', 'rk_test', 'xxxx', $1, ARRAY['collections:read','collections:write'])")
+        .bind(hash_token("rk_test_colls"))
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (st, mine) = env
+        .call(Method::GET, "/api/deleted", "rk_test_colls", None)
+        .await;
+    assert_eq!((st, &mine["items"]), (StatusCode::OK, &json!([])), "{mine}");
+    let (_, all) = env.call(Method::GET, "/api/deleted", &who, None).await;
+    let hidden = all["items"][0]["id"].as_str().unwrap();
+    let (st, _) = env
+        .call(
+            Method::POST,
+            &format!("/api/deleted/{hidden}/restore"),
+            "rk_test_colls",
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (_, d) = env.call(Method::GET, "/api/deleted", &who, None).await;
+    assert_eq!(d["items"][0]["kind"], "environment", "{d}");
+    assert_eq!(d["items"][0]["place"], "5 variables");
+    let item = d["items"][0]["id"].as_str().unwrap();
+    let (st, back) = env
+        .call(
+            Method::POST,
+            &format!("/api/deleted/{item}/restore"),
+            &who,
+            None,
+        )
+        .await;
+    assert_eq!(st, StatusCode::OK, "{back}");
+    assert_eq!(back["id"], json!(id));
+    assert_eq!(back["missing"], json!(["code", "key1", "later", "pin"]));
+    let (_, now) = env.call(Method::GET, &vars, &who, None).await;
+    assert_eq!(by_key(&now, "base")["value"], "https://one.test");
+    let (_, v) = env.call(Method::GET, &versions, &who, None).await;
+    assert!(!v["versions"].as_array().unwrap().is_empty());
+    assert_eq!(env.count(kept).await, 0);
+    env.drop_db().await;
+}

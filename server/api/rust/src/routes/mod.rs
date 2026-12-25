@@ -33,6 +33,7 @@ pub mod gofields;
 pub mod history;
 pub mod import_export;
 pub mod import_file;
+pub mod item_versions;
 pub mod keys;
 pub mod login;
 pub mod mocks;
@@ -274,6 +275,7 @@ pub fn mount(router: Router, state: Arc<AppState>) -> Router {
         .merge(environments::routes())
         .merge(collections::routes())
         .merge(versions::routes())
+        .merge(item_versions::routes())
         .merge(requests::routes())
         .merge(send::routes())
         .merge(runs::routes())

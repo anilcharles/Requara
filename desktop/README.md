@@ -24,8 +24,8 @@ Signing in to a team's Requara server is optional and adds the shared workspace.
 - **Requests:** saved requests by collection; send one and see the response. Signed in to a
   team, **New request** adds it to the team's workspace (in Scratch, or in a collection or API
   from its menu); **New request on this computer** keeps it to yourself.
-- **Version history:** in a team's workspace, see and restore the earlier versions of a request, and
-  bring back requests and collections from Recently deleted (`src/app/versions.rs`).
+- **Version history:** in a team's workspace, see and restore the earlier versions of a request or
+  an environment, and bring back what is in Recently deleted (`src/app/versions.rs`).
 - **Import:** Postman, Bruno and Insomnia collections, Requara files (.zip) and cURL commands, signed
   in or not (`src/imports.rs`, `src/app/transfer.rs`).
 - **WebSocket requests:** connect from this computer to a `ws://` or `wss://` address, send and

@@ -174,7 +174,7 @@ pub struct FieldChange {
     pub after: String,
 }
 
-/// A kept version of a saved request (`/api/requests/{id}/versions`).
+/// A kept version of a saved request or an environment (`…/{id}/versions`).
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Version {
@@ -200,7 +200,14 @@ pub struct RestoredVersion {
     pub missing: Vec<String>,
 }
 
-/// A deleted request or collection that can be brought back.
+/// What restoring a version of an environment could not give back.
+#[derive(Debug, Deserialize)]
+pub struct RestoredItem {
+    #[serde(default)]
+    pub missing: Vec<String>,
+}
+
+/// A deleted request, collection or environment that can be brought back.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DeletedItem {
@@ -1430,6 +1437,21 @@ impl Client {
             &format!(
                 "/api/requests/{}/versions/{}/restore",
                 encode(request_id),
+                encode(version)
+            ),
+            json!({}),
+        )
+    }
+
+    pub fn environment_versions(&self, env_id: &str) -> Result<Versions> {
+        self.get(&format!("/api/environments/{}/versions", encode(env_id)))
+    }
+
+    pub fn restore_environment_version(&self, env_id: &str, version: &str) -> Result<RestoredItem> {
+        self.post(
+            &format!(
+                "/api/environments/{}/versions/{}/restore",
+                encode(env_id),
                 encode(version)
             ),
             json!({}),

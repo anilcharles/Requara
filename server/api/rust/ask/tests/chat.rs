@@ -517,10 +517,7 @@ async fn a_delete_says_when_it_can_be_brought_back() {
             .unwrap()
             .change;
         assert!(change.danger, "{tool}");
-        assert_eq!(
-            change.note, "Can be restored from Recently deleted.",
-            "{tool}"
-        );
+        assert!(change.note.starts_with("Recently deleted can"), "{tool}");
     }
 }
 

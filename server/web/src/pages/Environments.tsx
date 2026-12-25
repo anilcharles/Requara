@@ -7,6 +7,7 @@ import { ApiError, get, patch, personalActive, post, type Variable } from "../ap
 import { ColorSwatches, defaultEnvColor } from "../ui/swatches";
 import { Dot, mono, PageHeader } from "../components/bits";
 import { useEnvironments, useMe } from "../shell/session";
+import VersionsDrawer from "../versions/VersionsDrawer";
 import { isEmptyPatch, type Row, secretsDropped, variablesPatch, withKind } from "./variablesPatch";
 
 const toRows = (vars: Variable[]): Row[] => vars.map((v) => ({ ...v, keep: v.kind === "secret" && v.hasValue }));
@@ -109,6 +110,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
   const me = useMe();
   const vars = useQuery({ queryKey: ["variables", envId], queryFn: () => get<Variable[]>(`/api/environments/${envId}/variables`) });
   const [rows, setRows] = useState<Row[] | null>(null);
+  const [showVersions, setShowVersions] = useState(false);
   // The list the rows were loaded from: saving sends only what differs from it.
   const base = useRef<Variable[]>([]);
   const load = (v: Variable[]) => {
@@ -125,6 +127,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
       load(v);
       qc.setQueryData(["variables", envId], v);
       qc.invalidateQueries({ queryKey: ["environments"] });
+      qc.invalidateQueries({ queryKey: ["versions", envId] });
       message.success("Variables saved");
     },
     // A 409 is a rename onto a name someone else has since taken; your edits stay on screen.
@@ -159,6 +162,7 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
         </Typography.Text>
         {active && <Tag color="success">Active</Tag>}
         {global && <Tag>Applies to every environment</Tag>}
+        {!personal && <Button onClick={() => setShowVersions(true)}>Versions</Button>}
         <Button type="primary" disabled={!dirty || !canEdit} loading={save.isPending} onClick={saveAsking}>
           Save
         </Button>
@@ -213,6 +217,23 @@ function Variables({ envId, name, active, global }: { envId: string; name: strin
           );
         })}
       </div>
+      {!personal && (
+        <VersionsDrawer
+          kind="environment"
+          id={envId}
+          open={showVersions}
+          dirty={dirty}
+          readOnly={!canEdit}
+          onClose={() => setShowVersions(false)}
+          onRestored={async () => {
+            qc.invalidateQueries({ queryKey: ["environments"] });
+            // Unsaved edits go: the rows are read again from what was restored.
+            const v = await get<Variable[]>(`/api/environments/${envId}/variables`);
+            load(v);
+            qc.setQueryData(["variables", envId], v);
+          }}
+        />
+      )}
       <Alert type="warning" showIcon message={personal ? "Environments in My workspace are kept in this browser, secret values included." : "Secret values are encrypted on the server and never sent back to the browser, written to history, or included in shared links."} />
     </Space>
   );

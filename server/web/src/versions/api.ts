@@ -1,4 +1,5 @@
-// Version history of saved requests and the deleted items that can come back (team workspaces).
+// Version history of saved requests, environments and collection settings, and the deleted items
+// that can come back (team workspaces).
 import type { RequestDoc } from "../api";
 
 export type Change = { field: string; before: string; after: string };
@@ -7,7 +8,7 @@ export type Version = {
   id: string;
   author: string;
   createdAt: string;
-  action: "original" | "saved" | "restored";
+  action: "original" | "saved" | "restored" | "script";
   secretsChanged: boolean;
   changes: Change[];
 };
@@ -16,7 +17,7 @@ export type Versions = { versions: Version[]; retentionDays: number };
 
 export type RestoredVersion = { request: RequestDoc; missing: string[] };
 
-export type DeletedItem = { id: string; kind: "request" | "collection"; name: string; place: string; requests: number; deletedBy: string; deletedAt: string };
+export type DeletedItem = { id: string; kind: "request" | "collection" | "environment"; name: string; place: string; requests: number; deletedBy: string; deletedAt: string };
 
 export type Deleted = { items: DeletedItem[]; retentionDays: number };
 
@@ -28,6 +29,7 @@ const list = (words: string[]) => (words.length > 1 ? `${words.slice(0, -1).join
 export function summary(v: Version): string {
   if (v.action === "original") return "Before the first saved change";
   const fields = list(v.changes.map((c) => c.field));
+  if (v.action === "script") return fields ? `Changed by a script: ${fields}` : "Changed by a script";
   if (v.action === "restored") return fields ? `Restored an earlier version: ${fields}` : "Restored an earlier version";
   if (fields) return `Changed the ${fields}`;
   return v.secretsChanged ? "Changed a secret value" : "Saved";

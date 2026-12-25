@@ -468,7 +468,9 @@ enum Dialog {
     AskSetup,
     /// The versions of one of the organization's requests (`versions.rs`).
     Versions(String),
-    /// The organization's deleted requests and collections.
+    /// The versions of one of the organization's environments (`versions.rs`).
+    EnvVersions(String),
+    /// The organization's deleted requests, collections and environments.
     Deleted,
     /// Asks before one of the organization's requests is deleted (`versions.rs`).
     DeleteRequest {
@@ -2531,6 +2533,19 @@ impl RequaraApp {
                     // A list that is shown stays when it can't be loaded again.
                     Err(_) if this.collections.ready().is_some() => {}
                     Err(e) => this.collections = Load::Failed(e),
+                }
+            },
+        );
+    }
+
+    /// The organization's environments again, keeping the one in use.
+    pub(super) fn reload_environment_list(&mut self, cx: &mut Context<Self>) {
+        self.fetch(
+            cx,
+            |c| c.environments(),
+            |this, r| {
+                if let Ok(e) = r {
+                    this.envs = Load::Ready(e);
                 }
             },
         );
@@ -9065,6 +9080,56 @@ mod tests {
         );
         // The open tab holds what was restored.
         assert_eq!(draft(&app, &mut cx).name, "List everyone");
+    }
+
+    #[gpui::test]
+    fn an_old_version_of_a_team_environment_is_restored_after_a_second_click(
+        cx: &mut TestAppContext,
+    ) {
+        let server = TestServer::start(|seen| match (seen.method.as_str(), seen.target.as_str()) {
+            ("GET", "/api/requests/r1") => Reply::json(200, TEAM_REQUEST),
+            ("GET", "/api/environments/e1/versions") => Reply::json(
+                200,
+                r#"{"retentionDays":90,"versions":[
+                    {"id":"v2","author":"Sara","createdAt":"2026-01-02T10:15:00Z","action":"saved","secretsChanged":false,
+                     "changes":[{"field":"variables","before":"a = 1","after":"a = 2"}]},
+                    {"id":"v1","author":"","createdAt":"2026-01-01T10:00:00Z","action":"original","secretsChanged":false,"changes":[]}]}"#,
+            ),
+            ("POST", "/api/environments/e1/versions/v1/restore") => {
+                Reply::json(200, r#"{"missing":["pin"]}"#)
+            }
+            ("GET", "/api/environments") => Reply::json(200, r#"{"items":[],"activeId":""}"#),
+            ("GET", "/api/environments/e1/variables") => Reply::json(200, "[]"),
+            ("GET", "/api/collections" | "/api/requests/r1/examples") => Reply::json(200, "[]"),
+            _ => Reply::json(404, r#"{"error":"not found"}"#),
+        });
+        let (app, mut cx) = open_team(&server, cx);
+        app.update_in(&mut cx, |app, window, cx| {
+            app.me = super::Load::Ready((
+                serde_json::from_str(r#"{"name":"Alex","email":"a@b.c","canEdit":true}"#).unwrap(),
+                vec![],
+            ));
+            app.open_dialog(super::Dialog::EnvVersions("e1".into()), window, cx);
+        });
+        frame(&mut cx);
+        frame(&mut cx);
+        server.drain();
+        click_on("version-restore-1", &mut cx);
+        assert!(
+            server.drain().iter().all(|s| s.method != "POST"),
+            "asks first"
+        );
+        click_on("version-restore-1", &mut cx);
+        frame(&mut cx);
+        frame(&mut cx);
+        let seen = server.drain();
+        for target in [
+            "/api/environments/e1/versions/v1/restore",
+            "/api/environments/e1/variables",
+            "/api/environments",
+        ] {
+            assert!(seen.iter().any(|s| s.target == target), "{target}");
+        }
     }
 
     /// Deleting a team's request asks first, then closes its tab. A viewer isn't offered it.

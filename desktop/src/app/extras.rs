@@ -406,7 +406,8 @@ impl RequaraApp {
                 self.load_members(cx);
             }
             Dialog::Cookies => self.load_cookies(cx),
-            Dialog::Versions(id) => self.load_versions(id.clone(), cx),
+            Dialog::Versions(id) => self.load_versions(id.clone(), false, cx),
+            Dialog::EnvVersions(id) => self.load_versions(id.clone(), true, cx),
             Dialog::Deleted => self.load_deleted(cx),
             Dialog::DeleteRequest { .. } => self.versions = Default::default(),
             Dialog::Code
@@ -506,7 +507,8 @@ impl RequaraApp {
                 Dialog::NewApi => (90., self.render_new_api(&p, cx)),
                 Dialog::ImportApi => (90., self.render_import_api(&p, cx)),
                 Dialog::AskSetup => (web_top(window), self.render_ask_setup(&p, cx)),
-                Dialog::Versions(id) => (70., self.render_versions(&id, &p, cx)),
+                Dialog::Versions(id) => (70., self.render_versions(&id, false, &p, cx)),
+                Dialog::EnvVersions(id) => (70., self.render_versions(&id, true, &p, cx)),
                 Dialog::Deleted => (70., self.render_deleted(&p, cx)),
                 Dialog::DeleteRequest { id, name } => (
                     web_top(window),
