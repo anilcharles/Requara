@@ -48,7 +48,9 @@ RUN rustup target add wasm32-unknown-unknown
 WORKDIR /src
 COPY api/rust .
 ARG CARGO_BUILD_JOBS
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+# Locked: this stage and the other cargo stages (one per platform) run at the
+# same time, and two cargos unpacking into one registry fail with "File exists".
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,id=engine-target,sharing=locked \
     set -eux; \
     cargo build --locked --profile browser -p requara-browser --target wasm32-unknown-unknown; \
@@ -96,7 +98,9 @@ COPY api/rust .
 ARG VERSION=dev
 # Optional: fewer compile jobs on a small or busy builder (--build-arg CARGO_BUILD_JOBS=2).
 ARG CARGO_BUILD_JOBS
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+# Locked: this stage and the other cargo stages (one per platform) run at the
+# same time, and two cargos unpacking into one registry fail with "File exists".
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/src/target,sharing=locked \
     set -eux; . /rust-env; triple=$(cat /rust-target); \
     REQUARA_VERSION="$VERSION" CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release --locked --target "$triple"; \
