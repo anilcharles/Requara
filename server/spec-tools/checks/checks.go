@@ -75,13 +75,13 @@ func Diff(published, draft *openapi3.T) ([]Change, error) {
 	if published == nil {
 		return nil, nil
 	}
-	d, src, err := diff.GetWithOperationsSourcesMap(diff.NewConfig(),
+	d, err := diff.GetFromSpecInfo(diff.NewConfig(),
 		&load.SpecInfo{Source: load.NewFileSource("published"), Spec: published},
 		&load.SpecInfo{Source: load.NewFileSource("draft"), Spec: draft})
 	if err != nil {
 		return nil, fmt.Errorf("diff: %w", err)
 	}
-	changes := checker.CheckBackwardCompatibilityUntilLevel(checker.NewConfig(checker.GetAllChecks()), d, src, checker.INFO)
+	changes := checker.CheckBackwardCompatibilityUntilLevel(checker.NewConfig(checker.GetAllChecks()), d, checker.INFO)
 	loc := checker.NewDefaultLocalizer()
 	var out []Change
 	for _, c := range changes {
