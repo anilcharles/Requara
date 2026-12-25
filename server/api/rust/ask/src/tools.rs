@@ -211,12 +211,14 @@ fn request_fields() -> Vec<(&'static str, Value)> {
         ),
         (
             "preScript",
-            text("JavaScript that runs before the request. env.set(name, value) saves a variable."),
+            text(
+                "JavaScript that runs before the request (team workspaces only). env.set(name, value) saves a variable.",
+            ),
         ),
         (
             "postScript",
             text(
-                "JavaScript test script that runs after the response, e.g. test(\"status is 200\", () => expect(res.status).toBe(200)). res.json is the parsed JSON body (res.body is the raw text), with one expect per check, such as expect(Array.isArray(res.json.data)).toBe(true). env.set(name, value) saves a variable.",
+                "JavaScript test script that runs after the response (team workspaces only), e.g. test(\"status is 200\", () => expect(res.status).toBe(200)). res.json is the parsed JSON body (res.body is the raw text), with one expect per check, such as expect(Array.isArray(res.json.data)).toBe(true). env.set(name, value) saves a variable.",
             ),
         ),
         (
