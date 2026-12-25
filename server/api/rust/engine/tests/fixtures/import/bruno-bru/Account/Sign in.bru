@@ -1,0 +1,21 @@
+meta {
+  name: Sign in
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{base_url}}/login
+  body: formUrlEncoded
+  auth: none
+}
+
+body:form-urlencoded {
+  user: ada lovelace
+  ~off: x
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

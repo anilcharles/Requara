@@ -1,5 +1,5 @@
 //! Import and export, as in the web app (`shell/CollectionActions.tsx`): the
-//! Import dialog (a Postman collection, a Requara files `.zip`, or a cURL
+//! Import dialog (a Postman, Bruno or Insomnia collection, a `.zip`, or a cURL
 //! command), "Import cURL here" on a collection, and the two exports.
 //! Signed in, both go through the server (`POST /api/collections/import`,
 //! `GET /api/collections/{id}/export`). Signed out, and for a collection of this
@@ -40,6 +40,8 @@ pub(super) struct Transfer {
     open_request: Option<(String, String)>,
     /// Signed out, after a cURL import: the local request to open.
     local_open: Option<String>,
+    /// What an import made and what it didn't carry over, shown until it is read.
+    report: Option<(String, Vec<String>)>,
 }
 
 impl Transfer {
@@ -50,7 +52,13 @@ impl Transfer {
     ) -> Self {
         Self {
             kind: ImportKind::Postman,
-            postman: text_area("…or paste the collection JSON", "", subs, window, cx),
+            postman: text_area(
+                "…or paste the collection’s JSON or YAML",
+                "",
+                subs,
+                window,
+                cx,
+            ),
             curl: text_area(CURL_HINT, "", subs, window, cx),
             zip: None,
             file_name: None,
@@ -62,6 +70,7 @@ impl Transfer {
             reload: false,
             open_request: None,
             local_open: None,
+            report: None,
         }
     }
 }
@@ -101,6 +110,16 @@ fn saved_text(name: &str, left_out: &str) -> String {
         "" => format!("Saved {name}"),
         text => format!("Saved {name}. {text}"),
     }
+}
+
+/// "Imported Shop with 2 requests", with the environments that came too.
+fn imported_text(name: &str, requests: i64, environments: i64) -> String {
+    let envs = match environments {
+        0 => String::new(),
+        1 => " and 1 environment".into(),
+        n => format!(" and {n} environments"),
+    };
+    format!("Imported {name} with {requests} requests{envs}")
 }
 
 /// The body of `POST /api/collections/import`, as the web sends it; `None`
@@ -146,7 +165,9 @@ pub(super) fn read_picked(path: &Path) -> Result<Picked, String> {
     String::from_utf8(bytes)
         .map(|t| Picked::Json(name.clone(), t))
         .map_err(|_| {
-            format!("{name} is not a text file. Choose a Postman collection (.json) or a .zip.")
+            format!(
+                "{name} is not a text file. Choose a Postman, Bruno or Insomnia file, or a .zip."
+            )
         })
 }
 
@@ -170,6 +191,7 @@ impl RequaraApp {
         t.file_name = None;
         t.error = None;
         t.busy = false;
+        t.report = None;
         for e in [t.postman.clone(), t.curl.clone()] {
             e.update(cx, |s, cx| s.set_value("", window, cx));
         }
@@ -289,11 +311,17 @@ impl RequaraApp {
                             if let Some(id) = done.id {
                                 this.tree_open.insert(format!("c{id}"), true);
                             }
-                            this.set_toast(format!(
-                                "Imported {} with {} requests",
-                                done.name,
-                                done.requests.unwrap_or(0)
-                            ));
+                            let text = imported_text(
+                                &done.name,
+                                done.requests.unwrap_or(0),
+                                done.environments.unwrap_or(0),
+                            );
+                            if done.left_out.is_empty() {
+                                this.set_toast(text);
+                            } else {
+                                this.dialog = Some(Dialog::Import);
+                                this.transfer.report = Some((text, done.left_out));
+                            }
                         }
                     }
                 }
@@ -351,7 +379,7 @@ impl RequaraApp {
                         .decode(data)
                         .map_err(anyhow::Error::from)
                         .and_then(|zip| crate::imports::parse_files(&zip)),
-                    None => crate::imports::parse_postman(&text),
+                    None => crate::imports::parse_collection(&text),
                 };
                 let c = match read {
                     Ok(c) => c,
@@ -363,6 +391,8 @@ impl RequaraApp {
                 };
                 let count = c.requests.len();
                 let name = c.name.clone();
+                let environments = c.environments.len();
+                let notes = c.notes.clone();
                 // Folders nested deeper than one level are kept as one folder "A / B";
                 // the summary says so, so nothing is lost without a word.
                 let flattened = match (c.flattened.len(), c.flattened_requests) {
@@ -384,9 +414,19 @@ impl RequaraApp {
                 if let Some(id) = done {
                     self.dialog = None;
                     self.tree_open.insert(format!("c{id}"), true);
-                    self.set_toast(format!(
-                        "Imported {name} with {count} requests.{flattened}{left_out}"
-                    ));
+                    let text = imported_text(&name, count as i64, environments as i64);
+                    if notes.is_empty() {
+                        self.set_toast(format!("{text}.{flattened}{left_out}"));
+                    } else {
+                        let lines = [flattened.trim(), left_out.trim()]
+                            .into_iter()
+                            .filter(|l| !l.is_empty())
+                            .map(str::to_string)
+                            .chain(notes)
+                            .collect();
+                        self.dialog = Some(Dialog::Import);
+                        self.transfer.report = Some((text, lines));
+                    }
                 }
             }
         }
@@ -664,6 +704,27 @@ impl RequaraApp {
     // ----- the dialog -----
 
     pub(super) fn render_import(&mut self, p: &Pal, cx: &mut Context<Self>) -> AnyElement {
+        if let Some((done, lines)) = self.transfer.report.clone() {
+            return dialog(620., p)
+                .max_h(px(640.))
+                .child(dialog_title("Import", p).child(self.close_button(p, cx)))
+                .child(div().flex_none().child(done))
+                .child(
+                    div()
+                        .flex_none()
+                        .text_color(p.mute)
+                        .child("Not carried over:"),
+                )
+                .child(
+                    v_flex()
+                        .id("import-left-out")
+                        .max_h(px(360.))
+                        .overflow_y_scroll()
+                        .gap(px(6.))
+                        .children(lines.into_iter().map(|l| div().flex_none().child(l))),
+                )
+                .into_any_element();
+        }
         let t = &self.transfer;
         let kind = t.kind;
         let text = self.import_text(cx);
@@ -679,7 +740,7 @@ impl RequaraApp {
                 .border_color(p.line)
                 .children(
                     [
-                        (ImportKind::Postman, "Postman collection"),
+                        (ImportKind::Postman, "Collection"),
                         (ImportKind::Curl, "cURL command"),
                     ]
                     .map(|(k, label)| {
@@ -703,7 +764,7 @@ impl RequaraApp {
         );
         let drop_text = match (&t.zip, &t.file_name) {
             (Some((name, _)), _) | (None, Some(name)) => name.clone(),
-            _ => "Drop a Postman collection (v2.0 or v2.1) or a Requara files .zip here, or click to choose it".into(),
+            _ => "Drop a Postman, Bruno or Insomnia collection here, or click to choose it".into(),
         };
         let (accent, line, hover) = (p.accent, p.line2, p.hover);
         let body = if kind == ImportKind::Postman {
@@ -735,7 +796,7 @@ impl RequaraApp {
                         .child(div().text_center().text_color(p.text).child(drop_text))
                         .child(
                             div().text_center().text_size(fs_sm()).text_color(p.mute).child(
-                                "In Postman: ··· on the collection → Export → Collection v2.1. A Git folder from Export as files: zip it first.",
+                                "Postman v2.0 or v2.1, Bruno export or OpenCollection, Insomnia YAML or JSON. For a folder of files (Bruno, or Requara’s Export as files), zip it first.",
                             ),
                         ),
                 )

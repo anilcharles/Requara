@@ -1,0 +1,37 @@
+meta {
+  name: Upload
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/files
+  body: multipartForm
+  auth: oauth2
+}
+
+auth:oauth2 {
+  grant_type: client_credentials
+  access_token_url: https://id.example.com/token
+  refresh_token_url: 
+  client_id: cid
+  client_secret: shh
+  scope: orders:write
+  credentials_placement: body
+  credentials_id: 
+  token_source: access_token
+  token_placement: 
+  token_query_key: 
+  auto_fetch_token: true
+  auto_refresh_token: false
+}
+
+body:multipart-form {
+  title: Invoice
+  file: @file(files/invoice.pdf)
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

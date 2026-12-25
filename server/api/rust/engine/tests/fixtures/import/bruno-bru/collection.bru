@@ -1,0 +1,19 @@
+meta {
+  name: Shop API
+}
+
+headers {
+  X-Client: bruno
+}
+
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+vars:pre-request {
+  region: eu
+}

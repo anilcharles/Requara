@@ -3,7 +3,7 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use requara_engine::core::{
-    self, OperationEdit, files,
+    self, OperationEdit, files, import,
     left_out::{Format, left_out},
     model::Collection,
     postman, yaml,
@@ -310,9 +310,7 @@ async fn send(x: Send) -> Outcome {
 }
 
 fn parse_postman(x: Data) -> Outcome {
-    Ok(serde_json::to_value(postman::parse_postman(
-        x.data.as_bytes(),
-    )?)?)
+    Ok(serde_json::to_value(import::parse(&x.data)?)?)
 }
 
 fn parse_curl(x: Data) -> Outcome {
@@ -323,7 +321,7 @@ fn parse_files(x: Data) -> Outcome {
     let zipped = STANDARD
         .decode(&x.data)
         .map_err(|_| "that isn't a zip file")?;
-    Ok(serde_json::to_value(files::parse_files(&zipped)?)?)
+    Ok(serde_json::to_value(import::parse_zip(&zipped)?)?)
 }
 
 #[derive(Default, Deserialize)]

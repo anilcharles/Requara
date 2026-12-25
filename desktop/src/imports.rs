@@ -25,6 +25,10 @@ pub struct Imported {
     /// The file has variables, auth or scripts of the collection itself, which a local
     /// collection has no place for.
     pub left_out: bool,
+    /// Environments that came with a Bruno or Insomnia collection.
+    pub environments: Vec<requara_engine::core::import::Environment>,
+    /// What a Bruno or Insomnia file had that wasn't carried over, a sentence each.
+    pub notes: Vec<String>,
 }
 
 fn kv(key: &str, value: &str) -> Value {
@@ -538,6 +542,8 @@ pub fn parse_postman(data: &str) -> Result<Imported> {
         flattened: vec![],
         flattened_requests: 0,
         left_out: false,
+        environments: vec![],
+        notes: vec![],
     };
     let top_auth = pc.get("auth").filter(|a| a.is_object());
     walk(items, "", 0, top_auth, top_auth, &mut out)?;
@@ -941,10 +947,120 @@ pub fn export_postman(
     Ok(serde_json::to_string_pretty(&pc)?)
 }
 
+// ----- Bruno and Insomnia -----
+
+/// The most text a local import may hold once the collection's auth and scripts are copied onto
+/// its requests, as the engine limits the rest.
+const MAX_COPIED: usize = 50 << 20;
+
+/// Reads a pasted or chosen collection file: Postman here (which keeps the folder counts), Bruno
+/// and Insomnia with the engine, as the server does.
+pub fn parse_collection(data: &str) -> Result<Imported> {
+    let postman = serde_json::from_str::<Value>(data)
+        .is_ok_and(|v| v.get("info").is_some() && v.get("item").is_some());
+    if postman {
+        return parse_postman(data);
+    }
+    match requara_engine::core::import::parse(data) {
+        Ok(read) => local(read),
+        Err(e) => Err(anyhow!(e)),
+    }
+}
+
+/// A Bruno or Insomnia collection as this computer keeps one. Local collections have no auth,
+/// scripts or variables of their own: the auth and scripts go onto the requests, and the
+/// variables into the environments.
+fn local(read: requara_engine::core::import::Imported) -> Result<Imported> {
+    use requara_engine::core::import::{EnvVariable, Environment};
+    let c = read.collection;
+    let mut environments = read.environments;
+    if !c.variables.is_empty() {
+        let shared: Vec<EnvVariable> = c
+            .variables
+            .iter()
+            .map(|v| EnvVariable {
+                key: v.key.clone(),
+                value: v.value.clone(),
+                secret: false,
+                enabled: v.enabled,
+            })
+            .collect();
+        if environments.is_empty() {
+            environments.push(Environment {
+                name: c.name.clone(),
+                variables: shared,
+            });
+        } else {
+            for env in &mut environments {
+                let own: std::collections::HashSet<String> =
+                    env.variables.iter().map(|v| v.key.clone()).collect();
+                let missing: Vec<_> = shared
+                    .iter()
+                    .filter(|v| !own.contains(&v.key))
+                    .cloned()
+                    .collect();
+                env.variables.extend(missing);
+            }
+        }
+    }
+    let mut out = Imported {
+        name: c.name,
+        environments,
+        notes: read.left_out,
+        ..Default::default()
+    };
+    let around = |outer: &str, inner: String| match (outer.trim(), inner.trim()) {
+        ("", _) => inner,
+        (_, "") => outer.to_string(),
+        _ => format!("{{\n{outer}\n}}\n{{\n{inner}\n}}"),
+    };
+    let mut copied = 0usize;
+    for mut r in c.requests {
+        if r.auth.kind == "inherit" && !matches!(c.auth.kind.as_str(), "" | "inherit") {
+            r.auth = c.auth.clone();
+        }
+        copied += c.pre_script.len() + c.post_script.len() + c.auth.token.len();
+        if copied > MAX_COPIED {
+            bail!(
+                "the collection's own scripts are too large to copy onto each of its requests, \
+                 as a collection on this computer needs"
+            );
+        }
+        r.pre_script = around(&c.pre_script, std::mem::take(&mut r.pre_script));
+        r.post_script = around(&c.post_script, std::mem::take(&mut r.post_script));
+        let folder = std::mem::take(&mut r.folder);
+        if folder.contains(" / ") {
+            out.flattened_requests += 1;
+            if !out.flattened.contains(&folder) {
+                out.flattened.push(folder.clone());
+            }
+        }
+        out.requests.push((folder, engine_doc(r)?));
+    }
+    Ok(out)
+}
+
+/// The engine's request as a local one.
+fn engine_doc(r: requara_engine::core::model::Request) -> Result<RequestDoc> {
+    let mut v = serde_json::to_value(r)?;
+    if let Some(o) = v.as_object_mut() {
+        // The folder is the place it goes to, not a field of a local request.
+        o.remove("folder");
+        o.retain(|k, v| !matches!(k.as_str(), "formData" | "examples") || !arr(Some(v)).is_empty());
+    }
+    to_doc(v)
+}
+
 // ----- Requara files (a .zip of YAML files, for Git) -----
 
-/// Reads the .zip that Export as files writes, here, in the web app or on a server.
+/// Reads the .zip that Export as files writes, here, in the web app or on a server, or the
+/// .zip of a Bruno collection's folder.
 pub fn parse_files(zip: &[u8]) -> Result<Imported> {
+    if let Some(read) =
+        requara_engine::core::import::parse_bruno_zip(zip).map_err(|e| anyhow!(e))?
+    {
+        return local(read);
+    }
     let c = requara_engine::core::files::parse_files(zip).map_err(|e| anyhow!(e))?;
     let own_auth = !matches!(c.auth.kind.as_str(), "" | "none" | "inherit");
     let left_out = own_auth
@@ -956,15 +1072,7 @@ pub fn parse_files(zip: &[u8]) -> Result<Imported> {
         .into_iter()
         .map(|mut r| {
             let folder = std::mem::take(&mut r.folder);
-            let mut v = serde_json::to_value(r)?;
-            if let Some(o) = v.as_object_mut() {
-                // The folder is the place it goes to, not a field of a local request.
-                o.remove("folder");
-                o.retain(|k, v| {
-                    !matches!(k.as_str(), "formData" | "examples") || !arr(Some(v)).is_empty()
-                });
-            }
-            Ok((folder, to_doc(v)?))
+            Ok((folder, engine_doc(r)?))
         })
         .collect::<Result<_>>()?;
     Ok(Imported {
@@ -1181,5 +1289,34 @@ mod tests {
         assert_eq!(back.requests[0].1.params[0].value, "1");
         let v: Value = serde_json::from_str(&out).unwrap();
         assert!(s(&v["info"], "schema").contains("v2.1.0"));
+    }
+
+    /// A Bruno collection, which the engine reads: a local collection has no auth or
+    /// variables of its own, so they go onto the requests and into environments.
+    #[test]
+    fn a_bruno_collection_keeps_its_auth_and_variables_on_this_computer() {
+        let c = parse_collection(include_str!(
+            "../../server/api/rust/engine/tests/fixtures/import/bruno-export.json"
+        ))
+        .unwrap();
+        assert_eq!((c.name.as_str(), c.requests.len()), ("Shop API", 6));
+        let (folder, search) = &c.requests[5];
+        assert_eq!(folder, "Account");
+        assert_eq!(search.auth.token, "{{token}}");
+        let names: Vec<&str> = c.environments.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["Development", "Production"]);
+        assert!(
+            c.environments[0]
+                .variables
+                .iter()
+                .any(|v| v.key == "region")
+        );
+        assert!(!c.notes.is_empty());
+
+        let mut ws = crate::workspace::Workspace::default();
+        ws.create_environment("Development");
+        ws.import(c).unwrap();
+        assert_eq!(ws.environments[1].name, "Development (2)");
+        assert_eq!(ws.environments[1].variables[1].kind, "secret");
     }
 }

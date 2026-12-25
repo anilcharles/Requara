@@ -444,7 +444,7 @@ enum Dialog {
     Code,
     Cookies,
     Example(String),
-    /// Import a Postman collection or a cURL command (`transfer.rs`).
+    /// Import a collection or a cURL command (`transfer.rs`).
     Import,
     /// The in-app update, in whichever state it is (see `updater.rs`).
     Update,

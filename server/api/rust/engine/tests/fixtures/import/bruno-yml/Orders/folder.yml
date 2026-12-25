@@ -1,0 +1,15 @@
+info:
+  name: Orders
+  type: folder
+  seq: 1
+
+request:
+  headers:
+    - name: X-Team
+      value: orders
+  auth:
+    type: bearer
+    token: "{{token}}"
+  scripts:
+    - type: before-request
+      code: console.log("orders folder");

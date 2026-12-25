@@ -1,0 +1,38 @@
+info:
+  name: Create order
+  type: http
+  seq: 2
+
+http:
+  method: POST
+  url: "{{base_url}}/orders"
+  body:
+    type: json
+    data: |-
+      {
+        "sku": "A1",
+        "qty": 2
+      }
+  auth:
+    type: basic
+    username: ada
+    password: "{{password}}"
+
+runtime:
+  variables:
+    - name: channel
+      value: web
+  scripts:
+    - type: before-request
+      code: |-
+        bru.setVar("requestId", "r-1");
+        req.setHeader("X-Request-Id", bru.getVar("requestId"));
+    - type: after-response
+      code: bru.setEnvVar("orderId", res.body.id);
+
+settings:
+  encodeUrl: true
+  timeout: 0
+  followRedirects: true
+  maxRedirects: 5
+  forwardAuthorizationHeader: true

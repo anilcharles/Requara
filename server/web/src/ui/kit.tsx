@@ -111,7 +111,7 @@ export const message = {
   warning: (t: ReactNode, seconds?: number) => addToast("warning", t, seconds),
 };
 
-type ConfirmOpts = { title?: ReactNode; content?: ReactNode; okText?: ReactNode; cancelText?: ReactNode; okButtonProps?: { danger?: boolean }; onOk?: () => unknown; onCancel?: () => void };
+type ConfirmOpts = { title?: ReactNode; content?: ReactNode; okText?: ReactNode; cancelText?: ReactNode; okButtonProps?: { danger?: boolean }; onOk?: () => unknown; onCancel?: () => void; /** Only an OK button: something to read, not to decide. */ notice?: boolean };
 let confirms: (ConfirmOpts & { id: number })[] = [];
 const confirmSubs = new Set<() => void>();
 const modalApi = {
@@ -119,6 +119,7 @@ const modalApi = {
     confirms = [...confirms, { ...o, id: ++toastId }];
     confirmSubs.forEach((f) => f());
   },
+  info: (o: ConfirmOpts) => modalApi.confirm({ ...o, notice: true }),
 };
 
 function Toasts() {
@@ -158,6 +159,13 @@ function Confirms() {
       cancelText={c?.cancelText}
       okButtonProps={c?.okButtonProps}
       confirmLoading={busy}
+      footer={
+        c?.notice ? (
+          <Button type="primary" onClick={close}>
+            {c.okText ?? "OK"}
+          </Button>
+        ) : undefined
+      }
       width={420}
       onCancel={() => {
         c?.onCancel?.();

@@ -125,7 +125,7 @@ describe("import", () => {
     const calls = await server(() => Response.json({ id: "c9", name: "Pasted", requests: 1 }));
     show(<ImportModal open onClose={() => {}} />);
     await zip();
-    fireEvent.change(screen.getByPlaceholderText("…or paste the collection JSON"), { target: { value: "{}" } });
+    fireEvent.change(screen.getByPlaceholderText("…or paste the collection’s JSON or YAML"), { target: { value: "{}" } });
     fireEvent.click(button());
     await waitFor(() => expect(calls.some((c) => c.method === "POST")).toBe(true));
     expect(calls.find((c) => c.method === "POST")!.body).toEqual({ format: "postman", data: "{}" });
@@ -139,11 +139,22 @@ describe("import", () => {
     expect(button().disabled).toBe(true);
   });
 
+  it("lists what an import left out", async () => {
+    await server(() => Response.json({ id: "c9", name: "Shop", requests: 2, environments: 1, leftOut: ["gRPC requests: Watch"] }));
+    show(<ImportModal open onClose={() => {}} />);
+    fireEvent.change(screen.getByPlaceholderText("…or paste the collection’s JSON or YAML"), { target: { value: "{}" } });
+    fireEvent.click(button());
+    await screen.findByText("gRPC requests: Watch");
+    expect(screen.getByText("Imported Shop with 2 requests and 1 environment")).toBeTruthy();
+    // The dialog is shared by the app: closed here, or the next test would find it.
+    fireEvent.click(screen.getByRole("button", { name: "OK" }));
+  });
+
   it("shows why an import failed, until the dialog is closed", async () => {
     await server(refuse("That isn't a Postman collection", 400));
     const onClose = vi.fn();
     show(<ImportModal open onClose={onClose} />);
-    fireEvent.change(screen.getByPlaceholderText("…or paste the collection JSON"), { target: { value: "x" } });
+    fireEvent.change(screen.getByPlaceholderText("…or paste the collection’s JSON or YAML"), { target: { value: "x" } });
     fireEvent.click(button());
     await screen.findByText("That isn't a Postman collection");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));

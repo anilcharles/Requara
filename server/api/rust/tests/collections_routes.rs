@@ -1407,3 +1407,59 @@ async fn writes_that_change_something_are_audited() {
     );
     w.e.drop_db().await;
 }
+
+#[tokio::test]
+async fn a_bruno_collection_is_imported_with_its_environments() {
+    let Some((e, ws)) = one_workspace("coll_import").await else {
+        return;
+    };
+    e.call(
+        OWNER,
+        "POST",
+        "/api/environments",
+        json!({"name": "Development"}),
+    )
+    .await
+    .want(201);
+    let data = include_str!("../engine/tests/fixtures/import/bruno-export.json");
+    let v = e
+        .call(
+            OWNER,
+            "POST",
+            "/api/collections/import",
+            json!({"format": "postman", "data": data}),
+        )
+        .await
+        .want(201);
+    assert_eq!(
+        (&v["name"], &v["requests"], &v["environments"]),
+        (&json!("Shop API"), &json!(6), &json!(2))
+    );
+    assert!(v["leftOut"].as_array().is_some_and(|l| !l.is_empty()));
+    let names = e
+        .text(
+            "SELECT string_agg(name, ',' ORDER BY name) FROM environments WHERE workspace_id=$1::uuid",
+            &[&ws],
+        )
+        .await;
+    assert_eq!(names, "Development,Development (2),Production");
+    let vars = e
+        .text(
+            "SELECT string_agg(v.key || '=' || v.value || ':' || v.kind, ',' ORDER BY v.sort) FROM env_vars v JOIN environments n ON n.id=v.env_id WHERE n.name=$1",
+            &["Production"],
+        )
+        .await;
+    assert_eq!(
+        vars,
+        "base_url=https://api.example.com:default,token=:secret"
+    );
+    let audited = e
+        .audit_rows(
+            3,
+            "action IN ($1, 'collection.imported')",
+            &["environment.created"],
+        )
+        .await;
+    assert!(audited >= 3);
+    e.drop_db().await;
+}

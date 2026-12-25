@@ -182,7 +182,7 @@ export const squash = (s: string) => s.replace(/\s+/g, "");
 
 export async function openImport(page: Page) {
   await page.getByRole("complementary").getByRole("button", { name: "New", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Import Postman collection or cURL/ }).click();
+  await page.getByRole("menuitem", { name: /^Import collection or cURL/ }).click();
   const dialog = page.getByRole("dialog", { name: "Import" });
   await expect(dialog).toBeVisible();
   return dialog;
@@ -192,7 +192,7 @@ export async function openImport(page: Page) {
 export async function importUsersApi(page: Page) {
   const dialog = await openImport(page);
   await dialog.locator('input[type="file"]').setInputFiles(fixturePath("users-api.postman_collection.json"));
-  await expect(dialog.getByPlaceholder("…or paste the collection JSON")).toHaveValue(/Users API/);
+  await expect(dialog.getByPlaceholder("…or paste the collection’s JSON or YAML")).toHaveValue(/Users API/);
   await dialog.getByRole("button", { name: "Import", exact: true }).click();
   await expect(page).toHaveURL(/\/collections\//);
   await expect(page.getByRole("heading", { name: "Users API" })).toBeVisible();

@@ -1,0 +1,413 @@
+{
+  "name": "Shop API",
+  "version": "1",
+  "items": [
+    {
+      "type": "folder",
+      "name": "Orders",
+      "seq": 1,
+      "root": {
+        "request": {
+          "headers": [
+            {
+              "name": "X-Team",
+              "value": "orders",
+              "enabled": true
+            }
+          ],
+          "auth": {
+            "mode": "bearer",
+            "bearer": {
+              "token": "{{token}}"
+            }
+          },
+          "script": {
+            "req": "console.log(\"orders folder\");"
+          },
+          "vars": {},
+          "tests": ""
+        },
+        "meta": {
+          "name": "Orders",
+          "seq": 1
+        }
+      },
+      "items": [
+        {
+          "type": "http-request",
+          "name": "List orders",
+          "seq": 1,
+          "settings": {
+            "encodeUrl": true,
+            "timeout": 0
+          },
+          "tags": [],
+          "request": {
+            "url": "{{base_url}}/orders?limit=10",
+            "method": "GET",
+            "headers": [
+              {
+                "name": "Accept",
+                "value": "application/json",
+                "enabled": true
+              },
+              {
+                "name": "X-Debug",
+                "value": "1",
+                "enabled": false
+              }
+            ],
+            "params": [
+              {
+                "name": "limit",
+                "value": "10",
+                "enabled": true,
+                "type": "query"
+              },
+              {
+                "name": "cursor",
+                "value": "abc",
+                "enabled": false,
+                "type": "query"
+              }
+            ],
+            "auth": {
+              "mode": "inherit"
+            },
+            "body": {
+              "mode": "none"
+            },
+            "script": {},
+            "vars": {
+              "res": [
+                {
+                  "name": "first_id",
+                  "value": "res.body.items[0].id",
+                  "enabled": true,
+                  "local": false
+                }
+              ]
+            },
+            "assertions": [
+              {
+                "name": "res.status",
+                "value": "eq 200",
+                "enabled": true
+              },
+              {
+                "name": "res.body.items",
+                "value": "isArray",
+                "enabled": true
+              }
+            ],
+            "tests": "test(\"is ok\", () => {\n  expect(res.getStatus()).to.equal(200);\n  expect(res.getBody().items).to.be.an(\"array\");\n});",
+            "docs": "Lists orders."
+          }
+        },
+        {
+          "type": "http-request",
+          "name": "Create order",
+          "seq": 2,
+          "settings": {
+            "encodeUrl": true,
+            "timeout": 0
+          },
+          "tags": [],
+          "request": {
+            "url": "{{base_url}}/orders",
+            "method": "POST",
+            "headers": [],
+            "params": [],
+            "auth": {
+              "mode": "basic",
+              "basic": {
+                "username": "ada",
+                "password": "{{password}}"
+              }
+            },
+            "body": {
+              "mode": "json",
+              "json": "{\n  \"sku\": \"A1\",\n  \"qty\": 2\n}"
+            },
+            "script": {
+              "req": "bru.setVar(\"requestId\", \"r-1\");\nreq.setHeader(\"X-Request-Id\", bru.getVar(\"requestId\"));",
+              "res": "bru.setEnvVar(\"orderId\", res.body.id);"
+            },
+            "vars": {
+              "req": [
+                {
+                  "name": "channel",
+                  "value": "web",
+                  "enabled": true,
+                  "local": false
+                }
+              ]
+            },
+            "assertions": [],
+            "tests": "",
+            "docs": ""
+          }
+        },
+        {
+          "type": "http-request",
+          "name": "Get one order",
+          "seq": 3,
+          "settings": {
+            "encodeUrl": true,
+            "timeout": 0
+          },
+          "tags": [],
+          "request": {
+            "url": "{{base_url}}/orders/:id",
+            "method": "GET",
+            "headers": [],
+            "params": [
+              {
+                "name": "id",
+                "value": "{{orderId}}",
+                "enabled": true,
+                "type": "path"
+              }
+            ],
+            "auth": {
+              "mode": "apikey",
+              "apikey": {
+                "key": "api_key",
+                "value": "k1",
+                "placement": "queryparams"
+              }
+            },
+            "body": {
+              "mode": "none"
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": ""
+          }
+        }
+      ]
+    },
+    {
+      "type": "folder",
+      "name": "Account",
+      "seq": 2,
+      "root": {
+        "request": {
+          "headers": [],
+          "auth": {
+            "mode": "inherit"
+          },
+          "script": {},
+          "vars": {},
+          "tests": ""
+        },
+        "meta": {
+          "name": "Account",
+          "seq": 2
+        }
+      },
+      "items": [
+        {
+          "type": "http-request",
+          "name": "Sign in",
+          "seq": 1,
+          "settings": {
+            "encodeUrl": true,
+            "timeout": 0
+          },
+          "tags": [],
+          "request": {
+            "url": "{{base_url}}/login",
+            "method": "POST",
+            "headers": [],
+            "params": [],
+            "auth": {
+              "mode": "none"
+            },
+            "body": {
+              "mode": "formUrlEncoded",
+              "formUrlEncoded": [
+                {
+                  "name": "user",
+                  "value": "ada lovelace",
+                  "enabled": true
+                },
+                {
+                  "name": "off",
+                  "value": "x",
+                  "enabled": false
+                }
+              ]
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": ""
+          }
+        },
+        {
+          "type": "http-request",
+          "name": "Upload",
+          "seq": 2,
+          "settings": {
+            "encodeUrl": true,
+            "timeout": 0
+          },
+          "tags": [],
+          "request": {
+            "url": "{{base_url}}/files",
+            "method": "POST",
+            "headers": [],
+            "params": [],
+            "auth": {
+              "mode": "oauth2",
+              "oauth2": {
+                "grantType": "client_credentials",
+                "accessTokenUrl": "https://id.example.com/token",
+                "clientId": "cid",
+                "clientSecret": "shh",
+                "scope": "orders:write",
+                "credentialsPlacement": "body"
+              }
+            },
+            "body": {
+              "mode": "multipartForm",
+              "multipartForm": [
+                {
+                  "type": "text",
+                  "name": "title",
+                  "value": "Invoice",
+                  "enabled": true
+                },
+                {
+                  "type": "file",
+                  "name": "file",
+                  "value": [
+                    "files/invoice.pdf"
+                  ],
+                  "enabled": true
+                }
+              ]
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": ""
+          }
+        },
+        {
+          "type": "graphql-request",
+          "name": "Search",
+          "seq": 3,
+          "settings": {
+            "encodeUrl": true,
+            "timeout": 0
+          },
+          "tags": [],
+          "request": {
+            "url": "{{base_url}}/graphql",
+            "method": "POST",
+            "headers": [],
+            "params": [],
+            "auth": {
+              "mode": "inherit"
+            },
+            "body": {
+              "mode": "graphql",
+              "graphql": {
+                "query": "query Search($q: String) {\n  orders(q: $q) { id }\n}",
+                "variables": "{ \"q\": \"a\" }"
+              }
+            },
+            "script": {},
+            "vars": {},
+            "assertions": [],
+            "tests": "",
+            "docs": ""
+          }
+        }
+      ]
+    }
+  ],
+  "root": {
+    "request": {
+      "headers": [
+        {
+          "name": "X-Client",
+          "value": "bruno",
+          "enabled": true
+        }
+      ],
+      "auth": {
+        "mode": "bearer",
+        "bearer": {
+          "token": "{{token}}"
+        }
+      },
+      "script": {},
+      "vars": {
+        "req": [
+          {
+            "name": "region",
+            "value": "eu",
+            "enabled": true,
+            "local": false
+          }
+        ]
+      },
+      "tests": ""
+    },
+    "meta": {
+      "name": "Shop API"
+    }
+  },
+  "environments": [
+    {
+      "name": "Development",
+      "variables": [
+        {
+          "name": "base_url",
+          "value": "https://dev.example.com",
+          "type": "text",
+          "enabled": true,
+          "secret": false
+        },
+        {
+          "name": "token",
+          "value": "",
+          "type": "text",
+          "enabled": true,
+          "secret": true
+        }
+      ]
+    },
+    {
+      "name": "Production",
+      "variables": [
+        {
+          "name": "base_url",
+          "value": "https://api.example.com",
+          "type": "text",
+          "enabled": true,
+          "secret": false
+        },
+        {
+          "name": "token",
+          "value": "",
+          "type": "text",
+          "enabled": true,
+          "secret": true
+        }
+      ]
+    }
+  ],
+  "brunoConfig": {
+    "version": "1",
+    "name": "Shop API",
+    "type": "collection"
+  }
+}
