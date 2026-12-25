@@ -28,7 +28,7 @@ const answer = {
   status: 200, statusText: "OK", durationMs: 42, sizeBytes: 2, url: "https://x.test/", method: "GET",
   requestHeaders: [], headers: [], body: "{}", truncated: false, timeline: [], tests: null, logs: null,
 };
-type Server = { docs: RequestDoc[]; examples: Example[]; canEdit: boolean; get: (d: RequestDoc) => Response; put: (d: RequestDoc) => Promise<Response>; del: () => Response };
+type Server = { docs: RequestDoc[]; examples: Example[]; canEdit: boolean; folder?: string; get: (d: RequestDoc) => Response; put: (d: RequestDoc) => Promise<Response>; del: () => Response };
 let server: Server;
 let collectionsDown = false;
 let calls: { method: string; path: string; body: any }[];
@@ -48,7 +48,7 @@ beforeEach(() => {
     if (path === "/api/me") return json({ id: "u1", email: "alex@example.com", name: "Alex", workspaceId: "ws1", prefs: {}, canEdit: server.canEdit });
     if (path === "/api/environments") return json({ items: [], activeId: "" });
     if (path === "/api/collections" && collectionsDown) return json({ error: "Something went wrong" }, 500);
-    if (path === "/api/collections") return json([{ id: "a0", kind: "api", name: "Ledger API", folders: [] }, { id: "c1", kind: "collection", name: "Users", folders: [{ name: "Scratch", requests: server.docs.map((d) => ({ id: d.id, name: d.name, method: d.kind === "websocket" ? "WS" : d.method, operationKey: "" })) }] }]);
+    if (path === "/api/collections") return json([{ id: "a0", kind: "api", name: "Ledger API", folders: [] }, { id: "c1", kind: "collection", name: "Users", folders: [{ name: server.folder ?? "Scratch", requests: server.docs.map((d) => ({ id: d.id, name: d.name, method: d.kind === "websocket" ? "WS" : d.method, operationKey: "" })) }] }]);
     if (path.endsWith("/send")) return json({ result: answer, environment: "" });
     if (path.endsWith("/examples")) return json(server.examples);
     if (method === "DELETE") return server.del();
@@ -169,6 +169,17 @@ describe("shortcuts", () => {
     expect(called("POST", "/api/requests/r1/send")).toHaveLength(0);
     const tab = await strip().findByRole("tab", { name: "Live, unsaved changes" });
     expect(tab.textContent).toBe("WSLive");
+  });
+});
+
+describe("a WebSocket request's breadcrumb", () => {
+  it("names no Scratch folder for a request in a collection without one", async () => {
+    server.folder = "";
+    server.docs[0] = requestDoc({ id: "r1", name: "Live", kind: "websocket", url: "wss://x.test/live" });
+    await openScreen();
+    const crumbs = (await screen.findByLabelText("Request name")).closest("nav")!;
+    expect(crumbs.textContent).toContain("Users");
+    expect(crumbs.textContent).not.toContain("Scratch");
   });
 });
 
