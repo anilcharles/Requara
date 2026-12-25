@@ -1,0 +1,20 @@
+meta {
+  name: Orders
+  seq: 1
+}
+
+headers {
+  X-Team: orders
+}
+
+auth {
+  mode: bearer
+}
+
+auth:bearer {
+  token: {{token}}
+}
+
+script:pre-request {
+  console.log("orders folder");
+}

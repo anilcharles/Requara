@@ -1,0 +1,41 @@
+meta {
+  name: Create order
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{base_url}}/orders
+  body: json
+  auth: basic
+}
+
+auth:basic {
+  username: ada
+  password: {{password}}
+}
+
+body:json {
+  {
+    "sku": "A1",
+    "qty": 2
+  }
+}
+
+vars:pre-request {
+  channel: web
+}
+
+script:pre-request {
+  bru.setVar("requestId", "r-1");
+  req.setHeader("X-Request-Id", bru.getVar("requestId"));
+}
+
+script:post-response {
+  bru.setEnvVar("orderId", res.body.id);
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

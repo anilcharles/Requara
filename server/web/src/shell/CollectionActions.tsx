@@ -115,9 +115,10 @@ export function RenameCollectionModal({ collection, onClose }: { collection: Col
   );
 }
 
-/** Import a Postman collection (file or pasted JSON) or a cURL command. */
+/** Import a Postman, Bruno or Insomnia collection (a file or its pasted text) or a cURL command.
+ * The server tells the formats apart by their content; the form's "postman" is any of them. */
 export function ImportModal({ open, onClose, collectionId }: { open: boolean; onClose: () => void; collectionId?: string | null }) {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const qc = useQueryClient();
   const nav = useNavigate();
   const [kind, setKind] = useState<"postman" | "curl">("postman");
@@ -126,7 +127,7 @@ export function ImportModal({ open, onClose, collectionId }: { open: boolean; on
   const [err, setErr] = useState("");
   const run = useMutation({
     mutationFn: () =>
-      post<{ id?: string; requestId?: string; name: string; requests?: number }>(
+      post<{ id?: string; requestId?: string; name: string; requests?: number; environments?: number; leftOut?: string[] }>(
         "/api/collections/import",
         kind === "postman" && zip ? { format: "files", data: zip.data } : { format: kind, data: text, collectionId },
       ),
@@ -138,8 +139,22 @@ export function ImportModal({ open, onClose, collectionId }: { open: boolean; on
       onClose();
       if (r.requestId) nav(`/requests/${r.requestId}`);
       else {
-        message.success(`Imported ${r.name} with ${r.requests} requests`);
+        const envs = r.environments ? ` and ${r.environments} environment${r.environments === 1 ? "" : "s"}` : "";
+        message.success(`Imported ${r.name} with ${r.requests} requests${envs}`);
+        if (r.environments) qc.invalidateQueries({ queryKey: ["environments"] });
         nav(`/collections/${r.id}`);
+        // What the file had that the collection doesn't, until it is read.
+        if (r.leftOut?.length)
+          modal.info({
+            title: "Not carried over",
+            content: (
+              <ul style={{ paddingLeft: 18, margin: 0 }}>
+                {r.leftOut.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
+              </ul>
+            ),
+          });
       }
     },
     onError: (e: Error) => setErr(e.message),
@@ -150,7 +165,7 @@ export function ImportModal({ open, onClose, collectionId }: { open: boolean; on
         value={kind}
         onChange={(v) => (setKind(v as "postman" | "curl"), setErr(""))}
         options={[
-          { value: "postman", label: "Postman collection" },
+          { value: "postman", label: "Collection" },
           { value: "curl", label: "cURL command" },
         ]}
         style={{ marginBottom: 16 }}
@@ -158,7 +173,7 @@ export function ImportModal({ open, onClose, collectionId }: { open: boolean; on
       {kind === "postman" ? (
         <>
           <Upload.Dragger
-            accept=".json,application/json,.zip,application/zip"
+            accept=".json,application/json,.yaml,.yml,.zip,application/zip"
             showUploadList={false}
             beforeUpload={(f) => {
               if (f.name.toLowerCase().endsWith(".zip")) {
@@ -178,10 +193,10 @@ export function ImportModal({ open, onClose, collectionId }: { open: boolean; on
             <p className="rq-dz-icon">
               <InboxOutlined />
             </p>
-            <p className="rq-dz-text">{zip ? zip.name : "Drop a Postman collection (v2.0 or v2.1) or a Requara files .zip here, or click to choose it"}</p>
-            <p className="rq-dz-hint">In Postman: ··· on the collection → Export → Collection v2.1. A Git folder from Export as files: zip it first.</p>
+            <p className="rq-dz-text">{zip ? zip.name : "Drop a Postman, Bruno or Insomnia collection here, or click to choose it"}</p>
+            <p className="rq-dz-hint">Postman v2.0 or v2.1, Bruno export or OpenCollection, Insomnia YAML or JSON. For a folder of files (Bruno, or Requara’s Export as files), zip it first.</p>
           </Upload.Dragger>
-          <Input.TextArea rows={5} style={{ marginTop: 12, fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 12 }} placeholder="…or paste the collection JSON" value={text} onChange={(e) => (setText(e.target.value), setZip(null))} />
+          <Input.TextArea rows={5} style={{ marginTop: 12, fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 12 }} placeholder="…or paste the collection’s JSON or YAML" value={text} onChange={(e) => (setText(e.target.value), setZip(null))} />
         </>
       ) : (
         <Input.TextArea

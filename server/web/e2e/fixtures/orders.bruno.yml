@@ -1,0 +1,29 @@
+opencollection: 1.0.0
+info:
+  name: Bruno Orders
+config:
+  environments:
+    - name: Staging
+      variables:
+        - name: base_url
+          value: https://api.requara.test
+items:
+  - info:
+      name: Orders
+      type: folder
+    request:
+      auth:
+        type: bearer
+        token: bruno-token
+    items:
+      - info:
+          name: List orders
+          type: http
+        http:
+          method: GET
+          url: "{{base_url}}/v1/orders?limit=5"
+          params:
+            - name: limit
+              value: "5"
+              type: query
+          auth: inherit

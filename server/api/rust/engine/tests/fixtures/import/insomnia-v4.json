@@ -1,0 +1,18 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_source": "insomnia.desktop.app:v8.6.1",
+  "resources": [
+    {"_id": "wrk_1", "_type": "workspace", "parentId": null, "name": "Shop API", "scope": "collection"},
+    {"_id": "req_2", "_type": "request", "parentId": "fld_1", "name": "Create order", "method": "POST", "url": "{{ _.base_url }}/orders", "metaSortKey": 2,
+     "headers": [{"name": "Content-Type", "value": "application/json"}], "body": {"mimeType": "application/json", "text": "{\"sku\": \"A1\"}"},
+     "authentication": {"type": "apikey", "key": "X-Key", "value": "{{ _.key }}", "addTo": "header"},
+     "preRequestScript": "insomnia.environment.set(\"a\", \"1\");"},
+    {"_id": "fld_1", "_type": "request_group", "parentId": "wrk_1", "name": "Orders", "authentication": {"type": "bearer", "token": "t"}},
+    {"_id": "req_1", "_type": "request", "parentId": "fld_1", "name": "List orders", "method": "GET", "url": "{{ _.base_url }}/orders?limit=10", "metaSortKey": 1, "parameters": [], "authentication": {}},
+    {"_id": "ws_1", "_type": "websocket_request", "parentId": "wrk_1", "name": "Feed", "url": "wss://echo.example.com", "headers": []},
+    {"_id": "wsp_1", "_type": "websocket_payload", "parentId": "ws_1", "name": "Hello", "value": "{\"hi\": true}"},
+    {"_id": "env_1", "_type": "environment", "parentId": "wrk_1", "name": "Base Environment", "data": {"region": "eu"}},
+    {"_id": "env_2", "_type": "environment", "parentId": "env_1", "name": "Development", "data": {"base_url": "https://dev.example.com", "key": "k"}}
+  ]
+}

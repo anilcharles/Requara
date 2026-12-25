@@ -301,6 +301,22 @@ function inheritFor(r: RequestRow) {
 const joinScripts = (collection: string, request: string) =>
   !collection?.trim() ? request : !request?.trim() ? collection : `{\n${collection}\n}\n{\n${request}\n}`;
 
+/** An environment that came with a collection. A name already taken gets a number. */
+function saveImportedEnvironment(env: { name: string; variables?: { key: string; value: string; secret: boolean; enabled: boolean }[] }) {
+  const taken = new Set(db.all<EnvRow>("environments").map((e) => e.name));
+  const base = env.name.trim() || "Environment";
+  let name = base;
+  for (let n = 2; taken.has(name); n++) name = `${base} (${n})`;
+  const id = db.put<EnvRow>("environments", { id: newId(), name, color: "#3D8BFF", isGlobal: false, sort: 100 }).id;
+  const seen = new Set<string>();
+  (env.variables ?? []).forEach((v, sort) => {
+    const key = v.key.trim();
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    db.put<VarRow>("variables", { id: newId(), envId: id, key, value: v.secret ? "" : v.value, kind: v.secret ? "secret" : "default", enabled: v.enabled, sort });
+  });
+}
+
 function saveImported(collectionId: string | null, r: any, sort: number, folderDefault = "") {
   const row = db.put<RequestRow>("requests", {
     ...blankRequest(),
@@ -842,9 +858,10 @@ const routes: Route[] = [
         const sort = db.all<CollectionRow>("collections").reduce((m, x) => Math.max(m, x.sort + 1), 0);
         const row = db.put<CollectionRow>("collections", { id: newId(), apiId: null, name: pc.name, description: pc.description, variables: pc.variables ?? [], auth: pc.auth, preScript: pc.preScript, postScript: pc.postScript, sort, createdAt: now() });
         (pc.requests ?? []).forEach((r: any, i: number) => saveImported(row.id, r, i));
+        (pc.environments ?? []).forEach(saveImportedEnvironment);
         return row;
       });
-      return { id: col.id, name: pc.name, requests: (pc.requests ?? []).length };
+      return { id: col.id, name: pc.name, requests: (pc.requests ?? []).length, environments: (pc.environments ?? []).length, leftOut: pc.leftOut ?? [] };
     },
   ],
   [

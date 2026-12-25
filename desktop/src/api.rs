@@ -385,6 +385,11 @@ pub struct Imported {
     pub name: String,
     #[serde(default)]
     pub requests: Option<i64>,
+    #[serde(default)]
+    pub environments: Option<i64>,
+    /// What the file had that the collection doesn't, a sentence each.
+    #[serde(default)]
+    pub left_out: Vec<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

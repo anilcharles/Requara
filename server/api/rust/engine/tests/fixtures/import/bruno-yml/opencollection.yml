@@ -1,0 +1,18 @@
+opencollection: 1.0.0
+
+info:
+  name: Shop API
+  version: "1"
+
+request:
+  headers:
+    - name: X-Client
+      value: bruno
+  auth:
+    type: bearer
+    token: "{{token}}"
+  variables:
+    - name: region
+      value: eu
+bundled: false
+extensions: {}

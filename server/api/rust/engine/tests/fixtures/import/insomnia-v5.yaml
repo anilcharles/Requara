@@ -1,0 +1,91 @@
+type: collection.insomnia.rest/5.0
+name: Shop API
+meta:
+  id: wrk_1
+  description: The shop.
+collection:
+  - name: Orders
+    meta:
+      id: fld_1
+    headers:
+      - name: X-Team
+        value: orders
+    authentication:
+      type: bearer
+      token: "{{ _.token }}"
+    children:
+      - url: "{{ _.base_url }}/orders/:id"
+        name: Get one order
+        method: GET
+        meta:
+          id: req_1
+        parameters:
+          - name: expand
+            value: items
+        pathParameters:
+          - name: id
+            value: "42"
+        headers:
+          - name: X-Request-Id
+            value: "{% uuid 'v4' %}"
+        scripts:
+          preRequest: insomnia.environment.set("seen", "1");
+          afterResponse: |-
+            insomnia.test("is ok", () => insomnia.response.to.have.status(200));
+      - url: "{{ _.base_url }}/orders"
+        name: Create order
+        method: POST
+        meta:
+          id: req_2
+        authentication:
+          type: basic
+          username: ada
+          password: "{{ _.vault.password }}"
+        body:
+          mimeType: application/json
+          text: |-
+            {"sku": "{{ _.product.sku }}"}
+        settings:
+          encodeUrl: false
+          followRedirects: "off"
+  - url: "{{ _.base_url }}/login"
+    name: Sign in
+    method: POST
+    meta:
+      id: req_3
+    authentication:
+      type: none
+    body:
+      mimeType: application/x-www-form-urlencoded
+      params:
+        - name: user
+          value: ada lovelace
+        - name: "off"
+          value: x
+          disabled: true
+  - url: wss://echo.example.com
+    name: Feed
+    meta:
+      id: ws-req_1
+  - url: "{{ _.base_url }}"
+    name: Stream
+    protoMethodName: /shop.Orders/Watch
+    meta:
+      id: greq_1
+environments:
+  name: Base Environment
+  meta:
+    id: env_1
+  data:
+    product:
+      sku: A1
+  subEnvironments:
+    - name: Development
+      meta:
+        id: env_2
+      data:
+        base_url: https://dev.example.com
+        token: dev-token
+    - name: Production
+      data:
+        base_url: https://api.example.com

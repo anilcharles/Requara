@@ -359,7 +359,7 @@ export function CollectionsSider({ onPick, isSelected }: SiderProps) {
             { key: "ws", label: "New WebSocket request" },
             { key: "collection", label: "New collection" },
             { type: "separator", key: "s" },
-            { key: "import", label: "Import Postman collection or cURL…" },
+            { key: "import", label: "Import collection or cURL…" },
             { key: "api", label: "New API from an OpenAPI spec…" },
           ]}
           onSelect={(key) => {

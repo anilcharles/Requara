@@ -1,0 +1,26 @@
+meta {
+  name: Search
+  type: graphql
+  seq: 3
+}
+
+post {
+  url: {{base_url}}/graphql
+  body: graphql
+  auth: inherit
+}
+
+body:graphql {
+  query Search($q: String) {
+    orders(q: $q) { id }
+  }
+}
+
+body:graphql:vars {
+  { "q": "a" }
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

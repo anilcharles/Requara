@@ -4,6 +4,7 @@
 
 pub mod curl;
 pub mod files;
+pub mod import;
 pub mod left_out;
 pub mod model;
 mod operations;

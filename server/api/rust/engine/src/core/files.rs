@@ -465,13 +465,7 @@ fn parse_files_within(
     max_unpacked: u64,
     max_files: usize,
 ) -> Result<Collection, String> {
-    let mut budget = Budget {
-        max_unpacked,
-        max_files,
-        unpacked: 0,
-        files: 0,
-        values: Size::default(),
-    };
+    let mut budget = Budget::within(max_unpacked, max_files);
     let mut archive =
         zip::ZipArchive::new(Cursor::new(data)).map_err(|_| "that isn't a zip file".to_string())?;
     // The shallowest collection.yaml is the collection's root.
@@ -688,13 +682,13 @@ fn yaml_value(bytes: &[u8], budget: &mut Budget) -> Result<serde_json::Value, St
     })
 }
 
-fn entry_name(f: &zip::read::ZipFile<'_, Cursor<&[u8]>>) -> Result<String, String> {
+pub(crate) fn entry_name(f: &zip::read::ZipFile<'_, Cursor<&[u8]>>) -> Result<String, String> {
     f.name().map(|n| n.to_string()).map_err(|e| e.to_string())
 }
 
 /// What parse_files may still read from one zip. A small zip can unpack to a lot, so it counts
 /// the bytes read, not the sizes the zip states.
-struct Budget {
+pub(crate) struct Budget {
     max_unpacked: u64,
     max_files: usize,
     unpacked: u64,
@@ -703,6 +697,26 @@ struct Budget {
 }
 
 impl Budget {
+    pub(crate) fn new() -> Self {
+        Self::within(MAX_UNPACKED, MAX_FILES)
+    }
+
+    fn within(max_unpacked: u64, max_files: usize) -> Self {
+        Budget {
+            max_unpacked,
+            max_files,
+            unpacked: 0,
+            files: 0,
+            values: Size::default(),
+        }
+    }
+
+    /// Counts the lines of a text as values, for a format that holds about one on each.
+    pub(crate) fn count_lines(&mut self, text: &str) -> Result<(), ()> {
+        self.values.nodes += text.bytes().filter(|&b| b == b'\n' || b == b',').count() as u64;
+        (self.values.nodes <= MAX_VALUES).then_some(()).ok_or(())
+    }
+
     fn too_large(&self) -> String {
         format!(
             "the zip is too large: its files may hold at most {} MB once unpacked",
@@ -712,9 +726,9 @@ impl Budget {
 
     /// Refuses a document that would take far more memory than its text, by many tiny values or
     /// by aliases that repeat a large one.
-    fn count_values(&mut self, text: &str) -> Result<(), String> {
+    pub(crate) fn count_values(&mut self, text: &str) -> Result<(), String> {
         let left = Size {
-            nodes: MAX_VALUES - self.values.nodes,
+            nodes: MAX_VALUES.saturating_sub(self.values.nodes),
             text: self.max_unpacked.saturating_sub(self.values.text),
         };
         let size = yaml_size::measure(text, left).map_err(|e| match e {
@@ -729,7 +743,7 @@ impl Budget {
     }
 }
 
-fn read_entry(
+pub(crate) fn read_entry(
     archive: &mut zip::ZipArchive<Cursor<&[u8]>>,
     name: &str,
     budget: &mut Budget,

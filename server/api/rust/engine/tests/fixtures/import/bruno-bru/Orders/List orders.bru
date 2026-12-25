@@ -1,0 +1,46 @@
+meta {
+  name: List orders
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{base_url}}/orders?limit=10
+  body: none
+  auth: inherit
+}
+
+params:query {
+  limit: 10
+  ~cursor: abc
+}
+
+headers {
+  Accept: application/json
+  ~X-Debug: 1
+}
+
+vars:post-response {
+  first_id: res.body.items[0].id
+}
+
+assert {
+  res.status: eq 200
+  res.body.items: isArray
+}
+
+tests {
+  test("is ok", () => {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().items).to.be.an("array");
+  });
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}
+
+docs {
+  Lists orders.
+}

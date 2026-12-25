@@ -540,7 +540,40 @@ impl Workspace {
         }
         // The file's saved responses become this computer's examples, in the file's order (#1051).
         self.take_doc_examples();
+        for env in c.environments {
+            self.import_environment(env);
+        }
         Ok(id)
+    }
+
+    /// An environment that came with a collection. A name already taken gets a number.
+    fn import_environment(&mut self, env: requara_engine::core::import::Environment) {
+        let base = match env.name.trim() {
+            "" => "Environment",
+            name => name,
+        };
+        let mut name = base.to_string();
+        let mut n = 2;
+        while self.environments.iter().any(|e| e.name == name) {
+            name = format!("{base} ({n})");
+            n += 1;
+        }
+        let id = self.create_environment(&name);
+        let mut seen = std::collections::HashSet::new();
+        let variables = env
+            .variables
+            .into_iter()
+            .filter(|v| !v.key.trim().is_empty() && seen.insert(v.key.trim().to_string()))
+            .map(|v| LocalVariable {
+                key: v.key.trim().to_string(),
+                value: v.value,
+                enabled: v.enabled,
+                kind: if v.secret { "secret" } else { "default" }.into(),
+            })
+            .collect();
+        if let Some(e) = self.environments.iter_mut().find(|e| e.id == id) {
+            e.variables = variables;
+        }
     }
 
     /// Moves examples kept on a request (an import's `examples`, from the Postman items'

@@ -1,7 +1,8 @@
-//! Collection import and export (internal/api/collections.go): Postman collections, a zip of files,
-//! and cURL commands. The formats themselves are in core (postman.rs, files.rs, curl.rs).
+//! Collection import and export (internal/api/collections.go): Postman, Bruno and Insomnia
+//! collections, a zip of files and cURL commands. The formats themselves are in core (import/,
+//! postman.rs, files.rs, curl.rs).
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use axum::{
     Router,
@@ -28,6 +29,7 @@ use crate::{
     call_handler,
     core::{
         curl, files,
+        import::{self, Environment, Imported},
         left_out::{Format, left_out},
         model::{Collection, Example, Request},
         postman,
@@ -59,16 +61,17 @@ pub fn routes() -> Router<Arc<AppState>> {
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
 struct ImportIn {
-    /// postman (the default), files (a base64 zip from Export as files), requara (a collection
-    /// with everything its requests have, which the desktop app's move sends) or curl.
+    /// postman (the default: a Postman, Bruno or Insomnia file, told apart by its content), files
+    /// (a base64 zip from Export as files, or of a Bruno collection's folder), requara (a
+    /// collection with everything its requests have, which the desktop app's move sends) or curl.
     format: String,
     data: String,
     collection_id: Option<String>,
     folder: String,
 }
 
-/// A Postman collection or a zip of files becomes a new collection; a cURL command becomes a
-/// request in collectionId (or Scratch).
+/// A collection file or a zip becomes a new collection, with any environments that came with
+/// it; a cURL command becomes a request in collectionId (or Scratch).
 async fn import_collection(mut c: Call) -> Response {
     if let Err(r) = c.require_edit() {
         return r;
@@ -79,9 +82,12 @@ async fn import_collection(mut c: Call) -> Response {
     };
     let parsed = match input.format.as_str() {
         "curl" => return import_curl(&c, input).await,
-        "postman" | "" => postman::parse_postman(input.data.as_bytes()),
-        "requara" => parse_requara(&input.data),
-        "files" => decode_base64(&input.data).and_then(|zip| files::parse_files(&zip)),
+        "postman" | "" => import::parse(&input.data),
+        "requara" => parse_requara(&input.data).map(|collection| Imported {
+            collection,
+            ..Imported::default()
+        }),
+        "files" => decode_base64(&input.data).and_then(|zip| import::parse_zip(&zip)),
         _ => {
             return http_error(
                 StatusCode::BAD_REQUEST,
@@ -89,20 +95,31 @@ async fn import_collection(mut c: Call) -> Response {
             );
         }
     };
-    let coll = match parsed {
+    let imported = match parsed {
         Ok(v) => v,
         Err(msg) => return http_error(StatusCode::BAD_REQUEST, &msg),
     };
+    let coll = &imported.collection;
     if coll.requests.iter().any(|r| request_too_big(&to_doc(r))) {
         return http_error(StatusCode::PAYLOAD_TOO_LARGE, FILES_TOO_BIG);
     }
-    match save_collection(&c, &coll).await {
-        Ok(id) => {
+    match save_collection(&c, coll, &imported.environments).await {
+        Ok((id, environments)) => {
             c.audit_write("collection.imported", "collection", &id, &coll.name)
                 .await;
+            for (env, name) in &environments {
+                c.audit_write("environment.created", "environment", env, name)
+                    .await;
+            }
             write_json(
                 StatusCode::CREATED,
-                &json!({"id": id, "name": coll.name, "requests": coll.requests.len()}),
+                &json!({
+                    "id": id,
+                    "name": coll.name,
+                    "requests": coll.requests.len(),
+                    "environments": environments.len(),
+                    "leftOut": imported.left_out,
+                }),
             )
         }
         Err(e) => server_error(&e),
@@ -252,7 +269,13 @@ fn to_json<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_default()
 }
 
-async fn save_collection(c: &Call, coll: &Collection) -> Result<String, sqlx::Error> {
+/// The collection and the environments that came with it; the id of each, and each
+/// environment's name, which gets a number when the workspace has it already.
+async fn save_collection(
+    c: &Call,
+    coll: &Collection,
+    environments: &[Environment],
+) -> Result<(String, Vec<(String, String)>), sqlx::Error> {
     let mut tx = c.s.pool.begin().await?;
     let id: String = sqlx::query_scalar(
         "INSERT INTO collections (workspace_id, name, description, variables, auth, pre_script, post_script, sort)
@@ -270,8 +293,59 @@ async fn save_collection(c: &Call, coll: &Collection) -> Result<String, sqlx::Er
     for (i, req) in coll.requests.iter().enumerate() {
         insert_imported(&mut tx, c.ws(), Some(&id), req, i as i32).await?;
     }
+    let mut made = Vec::new();
+    for env in environments {
+        made.push(insert_environment(&mut tx, c.ws(), env).await?);
+    }
     tx.commit().await?;
-    Ok(id)
+    Ok((id, made))
+}
+
+async fn insert_environment(
+    tx: &mut PgConnection,
+    ws: &str,
+    env: &Environment,
+) -> Result<(String, String), sqlx::Error> {
+    let base = env.name.trim();
+    let base = if base.is_empty() { "Environment" } else { base };
+    let mut number = 1;
+    let (id, name) = loop {
+        let name = match number {
+            1 => base.to_string(),
+            n => format!("{base} ({n})"),
+        };
+        let id: Option<String> = sqlx::query_scalar(
+            "INSERT INTO environments (workspace_id, name, color, sort) VALUES ($1::uuid,$2,'#1677FF', 100) ON CONFLICT DO NOTHING RETURNING id::text",
+        )
+        .bind(ws)
+        .bind(&name)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(id) = id {
+            break (id, name);
+        }
+        number += 1;
+    };
+    // A secret has no value to encrypt: the export doesn't hold one.
+    let mut seen = HashSet::new();
+    for (i, v) in env.variables.iter().enumerate() {
+        let key = v.key.trim();
+        if key.is_empty() || !seen.insert(key) {
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO env_vars (env_id, key, value, ciphertext, kind, enabled, sort) VALUES ($1::uuid,$2,$3,'',$4,$5,$6)",
+        )
+        .bind(&id)
+        .bind(key)
+        .bind(if v.secret { "" } else { v.value.as_str() })
+        .bind(if v.secret { "secret" } else { "default" })
+        .bind(v.enabled)
+        .bind(i as i32)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok((id, name))
 }
 
 /// One imported request and its examples.

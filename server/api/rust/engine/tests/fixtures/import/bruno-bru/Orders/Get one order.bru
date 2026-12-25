@@ -1,0 +1,26 @@
+meta {
+  name: Get one order
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{base_url}}/orders/:id
+  body: none
+  auth: apikey
+}
+
+params:path {
+  id: {{orderId}}
+}
+
+auth:apikey {
+  key: api_key
+  value: k1
+  placement: queryparams
+}
+
+settings {
+  encodeUrl: true
+  timeout: 0
+}

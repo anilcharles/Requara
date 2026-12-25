@@ -734,6 +734,19 @@ describe("import, export and delete", () => {
     expect(core.mock.calls[0][1].requests).toMatchObject([put, socket]);
   });
 
+  it("makes the environments that came with a collection, numbering a name that is taken", async () => {
+    const environments = [{ name: "Personal", variables: [{ key: "base_url", value: "https://x.test", secret: false, enabled: true }, { key: "token", value: "", secret: true, enabled: true }] }];
+    core.mockResolvedValue({ name: "Shop", auth: { type: "inherit" }, requests: [], environments, leftOut: ["gRPC requests: Watch"] });
+    const r = await call("POST", "/api/collections/import", { format: "postman", data: "{}" });
+    expect(r).toMatchObject({ environments: 1, leftOut: ["gRPC requests: Watch"] });
+    const made = (await call("GET", "/api/environments")).items.find((e: any) => e.name === "Personal (2)");
+    const vars = await call("GET", `/api/environments/${made.id}/variables`);
+    expect(vars.items ?? vars).toMatchObject([
+      { key: "base_url", value: "https://x.test", kind: "default" },
+      { key: "token", kind: "secret", hasValue: false },
+    ]);
+  });
+
   it("leaves no API behind when making its requests fails", async () => {
     core.mockImplementation(async (op: string) => {
       if (op === "parse") return { name: "Pets", description: "", version: "v1", doc: { paths: {} }, operations: 1 };

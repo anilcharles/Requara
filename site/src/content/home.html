@@ -19,8 +19,8 @@
 </section>
 
 <section class="band"><div class="w sec-h">
- <div><h2>Bring what you have</h2><p class="lead">Import from Postman, OpenAPI and curl. Your <code>pm.*</code> scripts keep working.</p>
-  <div class="chips" style="margin-top:24px"><span class="chip a">Postman v2.1</span><span class="chip a">OpenAPI 3 / Swagger</span><span class="chip a">curl</span></div></div>
+ <div><h2>Bring what you have</h2><p class="lead">Import from Postman, Bruno, Insomnia, OpenAPI and curl. Your <code>pm.*</code> scripts keep working.</p>
+  <div class="chips" style="margin-top:24px"><span class="chip a">Postman v2.1</span><span class="chip a">Bruno</span><span class="chip a">Insomnia</span><span class="chip a">OpenAPI 3 / Swagger</span><span class="chip a">curl</span></div></div>
  <div class="code"><div class="bar">Tests · List shipments<button class="copy" type="button">Copy</button></div><pre><span class="k">pm</span>.test(<span class="s">"returns 200"</span>, () =&gt; {
   <span class="k">pm</span>.response.to.have.status(200);
 });
@@ -170,7 +170,7 @@
  <h2>Questions</h2>
  <div>
   <details open><summary>Is it free?</summary><p>Yes. Requara is open source under the MIT license. The desktop app, the web app and the server cost nothing; you pay only for where you run it.</p></details>
-  <details><summary>Can I move from Postman?</summary><p>Export your collections from Postman and import them. Scripts that use <code>pm.*</code> run unchanged. Environments can't be imported yet: create them in Requara.</p></details>
+  <details><summary>Can I move from Postman?</summary><p>Export your collections from Postman and import them. Scripts that use <code>pm.*</code> run unchanged. Postman environments can't be imported yet: create them in Requara.</p></details>
   <details><summary>Does it work offline?</summary><p>The desktop app works on its own as a local client. Signing in to a server adds sharing.</p></details>
   <details><summary>Do I have to use AI?</summary><p>No. Ask Requara answers only after you, or your organization's admin, set up a provider. With a model on your own network, such as Ollama, your questions never leave it. Everything else works without it.</p></details>
   <details><summary>Can the AI see my secrets or change things by itself?</summary><p>No. Secret values are masked before anything goes to the provider, and every change waits for you to click Apply.</p></details>

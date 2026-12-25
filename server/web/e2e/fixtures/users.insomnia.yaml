@@ -1,0 +1,21 @@
+type: collection.insomnia.rest/5.0
+name: Insomnia Users
+collection:
+  - name: Users
+    children:
+      - name: Create user
+        url: "{{ _.base_url }}/v1/users"
+        method: POST
+        body:
+          mimeType: application/json
+          text: '{"name": "Ada"}'
+  - name: Watch
+    url: "{{ _.base_url }}"
+    protoMethodName: /users.Users/Watch
+environments:
+  name: Base Environment
+  data: {}
+  subEnvironments:
+    - name: QA
+      data:
+        base_url: https://api.requara.test
