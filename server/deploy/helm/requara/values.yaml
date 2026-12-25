@@ -70,14 +70,50 @@ backup:
 # Any other REQUARA_* settings, e.g. REQUARA_ALLOWED_DOMAINS.
 extraEnv: {}
 
-# OpenBao holds Requara's settings and encrypts the secrets people store.
-# Leave addr empty to run the bundled one (see bundled below).
+# Where Requara keeps its own settings and how it encrypts the secrets people
+# store. See "Choosing where secrets are kept" in server/deploy/README.md.
+secrets:
+  # openbao (default), vault, kubernetes, aws, azure or google. Choose it at
+  # install: secrets saved with one provider can't be read with another.
+  provider: openbao
+  # kubernetes, aws, azure, google: a Secret with the settings, one key per value
+  # (postgres.url, s3.access_key, session.hash_key, …). Sealed Secrets and the
+  # External Secrets Operator can fill it. For kubernetes it also holds
+  # encryption.keys; empty with bundled services, the chart makes it. For the
+  # clouds, leave it empty to read the settings from their secret manager.
+  existingSecret: ""
+  # The secret manager's name prefix. Empty: requara/prod/ (AWS) or
+  # requara-prod- (Azure, Google).
+  prefix: ""
+  aws:
+    kmsKey: ""            # key id, ARN or alias/…
+    region: ""
+  azure:
+    vaultUrl: ""          # https://<name>.vault.azure.net
+    key: ""               # name of an RSA key in that vault
+    clientId: ""          # the user-assigned managed identity or app
+    tenantId: ""          # needed for workload identity
+  google:
+    kmsKey: ""            # projects/…/locations/…/keyRings/…/cryptoKeys/…
+    project: ""           # for Secret Manager
+
+# The service account the server runs as. Cloud identity (IRSA, Azure workload
+# identity, GKE Workload Identity) is set with its annotations and podLabels.
+serviceAccount:
+  create: false
+  name: ""                # default: the release's name when create is true
+  annotations: {}
+podLabels: {}
+
+# For the openbao and vault providers. Leave addr empty to run the bundled
+# OpenBao (see bundled below).
 openbao:
   addr: ""                # e.g. http://openbao.vault.svc:8200
   # A Secret with keys BAO_ROLE_ID and BAO_SECRET_ID (AppRole login).
   existingSecret: ""
 
-# Bundled Postgres, OpenBao and S3 storage, like the Docker Compose setup.
+# Bundled Postgres, OpenBao and S3 storage, like the Docker Compose setup
+# (with secrets.provider=kubernetes: Postgres and S3; the clouds: turn it off).
 # Good for evaluation and small teams. For production, run them yourself (or
 # managed) and set openbao.addr; Requara reads the Postgres and S3 settings
 # from OpenBao (secret/requara/prod/{postgres,s3,smtp,session}).

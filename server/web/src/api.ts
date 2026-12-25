@@ -485,7 +485,7 @@ export type ServerInfo = {
   oauthCallback: string;
   allowedDomains: string[];
   admins: string[] | null;
-  adminSources: { kind: "env" | "file" | "openbao"; name: string }[] | null;
+  adminSources: { kind: "env" | "file" | "openbao" | "secrets"; name: string }[] | null;
   adminGroups: string[];
   publisherGroups: string[];
   smtp: boolean;
