@@ -7,7 +7,6 @@ import { ApiError, get, patch, personalActive, post, type Variable } from "../ap
 import { ColorSwatches, defaultEnvColor } from "../ui/swatches";
 import { Dot, mono, PageHeader } from "../components/bits";
 import { useEnvironments, useMe } from "../shell/session";
-import DeletedModal from "../versions/DeletedModal";
 import VersionsDrawer from "../versions/VersionsDrawer";
 import { isEmptyPatch, type Row, secretsDropped, variablesPatch, withKind } from "./variablesPatch";
 
@@ -60,19 +59,12 @@ export default function Environments() {
   const nav = useNavigate();
   const envs = useEnvironments();
   const [creating, setCreating] = useState(false);
-  const [deleted, setDeleted] = useState(false);
   const selected = envId ?? envs.data?.activeId ?? envs.data?.items[0]?.id;
   const env = envs.data?.items.find((e) => e.id === selected);
 
   return (
     <div style={{ padding: "28px var(--rq-page-x) 32px" }}>
-      <PageHeader title="Environments" subtitle="Variables resolve in URLs, headers, bodies and scripts as {{name}}." extra={
-          <>
-            {/* My workspace lives in this browser and keeps no history. */}
-            {!personalActive() && <Button onClick={() => setDeleted(true)}>Recently deleted</Button>}
-            <Button type="primary" onClick={() => setCreating(true)}>New environment</Button>
-          </>
-        } />
+      <PageHeader title="Environments" subtitle="Variables resolve in URLs, headers, bodies and scripts as {{name}}." extra={<Button type="primary" onClick={() => setCreating(true)}>New environment</Button>} />
       <div className="rq-envs">
         {/* A list that didn't load leaves no empty box: the error beside it says so. */}
         {!(envs.error && !envs.data) && (
@@ -106,7 +98,6 @@ export default function Environments() {
           </EnvironmentPane>
         </div>
       </div>
-      <DeletedModal open={deleted} onClose={() => setDeleted(false)} />
       <NewEnv open={creating} onClose={() => setCreating(false)} onCreated={(id) => nav(`/environments/${id}`)} />
     </div>
   );

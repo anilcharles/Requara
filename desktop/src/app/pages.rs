@@ -2969,18 +2969,6 @@ impl RequaraApp {
                 )
                 // The web's header has 20px under it; this page's gap is 16.
                 .mb(px(4.))
-                .when(self.client.is_some(), |d| {
-                    d.child(
-                        div().debug_selector(|| "env-deleted".to_string()).child(
-                            Button::new("env-deleted")
-                                .outline()
-                                .label("Recently deleted")
-                                .on_click(cx.listener(|this, _, window, cx| {
-                                    this.open_dialog(Dialog::Deleted, window, cx)
-                                })),
-                        ),
-                    )
-                })
                 .child(div().w(px(240.)).child(field(Input::new(&p.new_env))))
                 .child(
                     Button::new("new-env")
