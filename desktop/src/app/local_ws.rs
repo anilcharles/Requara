@@ -1,7 +1,7 @@
 //! The workspace on this computer (`crate::workspace`), as the screens use it
 //! signed out: the sidebar shows its collections, the Environments page and
 //! the environment picker its environments. Signed in, the organization's
-//! server fills the same screens and none of this runs.
+//! server fills the same screens. The name dialog and the row menus here serve it too.
 //!
 //! Also the actions the server's data has no desktop entry for: new, rename
 //! and delete for local collections, folders, requests and environments.
