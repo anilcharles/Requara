@@ -12,17 +12,16 @@ use axum::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
 use super::{
     AppState,
     apis::{ApiRow, api_or_404, fetch_spec, from_json, to_json, write_json},
     call::{Call, only},
-    spec_merge::{self, Plan},
     sync_requests::{follow_names, sync_requests},
 };
 use crate::{
     call_handler,
+    core::spec_merge::{self, Plan},
     http::errors::{http_error, server_error},
     spec::{self, Spec, marshal, sidecar},
 };
@@ -30,6 +29,10 @@ use crate::{
 pub fn routes() -> Router<Arc<AppState>> {
     let post = |h| only(h, &["POST"]);
     Router::new()
+        .route(
+            "/api/apis/{id}/source",
+            only(on(MethodFilter::PUT, call_handler!(keep)), &["PUT"]),
+        )
         .route(
             "/api/apis/{id}/source/check",
             post(on(MethodFilter::POST, call_handler!(check))),
@@ -94,24 +97,57 @@ async fn update(c: &Call, url: &str) -> Result<Update, Response> {
     };
     let draft = draft.root().clone();
     let plan = spec_merge::plan(base.as_ref().map(Spec::root), &draft, file.root());
-    let mut hash = Sha256::new();
-    for part in [
-        url.clone(),
-        base.as_ref().map(to_json).unwrap_or_default(),
-        api.draft_spec.clone(),
-        to_json(&file),
-    ] {
-        hash.update(part.len().to_le_bytes());
-        hash.update(part);
-    }
+    let token = spec_merge::token(&[
+        &url,
+        &base.as_ref().map(to_json).unwrap_or_default(),
+        &api.draft_spec,
+        &to_json(&file),
+    ]);
     Ok(Update {
         api,
         draft,
         file: file.root().clone(),
         plan,
         url,
-        token: format!("{:x}", hash.finalize()),
+        token,
     })
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct KeepIn {
+    url: String,
+    /// The file as last taken from that address; without it, edits can't be told apart.
+    spec: Option<Value>,
+}
+
+/// Sets where the API came from, for one copied here from My workspace.
+async fn keep(mut c: Call) -> Response {
+    if let Err(r) = c.require_edit() {
+        return r;
+    }
+    let input: KeepIn = match c.json().await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let (api, _) = match api_or_404(&c).await {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let base = input
+        .spec
+        .map(|v| to_json(&Spec::new(marshal::canonical(&v))));
+    let saved =
+        sqlx::query("UPDATE apis SET source_url=$2, source_spec=$3::text::jsonb WHERE id=$1::uuid")
+            .bind(&api.id)
+            .bind(source_url(&input.url).unwrap_or(""))
+            .bind(base)
+            .execute(&c.s.pool)
+            .await;
+    match saved {
+        Ok(_) => write_json(StatusCode::OK, &json!({"saved": true})),
+        Err(e) => server_error(&e),
+    }
 }
 
 #[derive(Deserialize, Default)]
