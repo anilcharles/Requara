@@ -395,7 +395,8 @@ Open `REQUARA_URL` (default http://localhost:8080) and sign in.
 - Put `REQUARA_URL` behind HTTPS (Caddy, Traefik or your load balancer) and use the `https://`
   URL in `.env` and at your providers. Sign-in cookies are marked Secure automatically.
 - Pin `REQUARA_VERSION` to a release instead of `latest`.
-- Back up the volumes: `pgdata`, `s3data`, `openbao-data` **and** `openbao-keys`.
+- Back up the volumes: `pgdata`, `s3data` (or your own [object storage](#response-storage)),
+  `openbao-data` **and** `openbao-keys`.
   Losing `openbao-keys` makes the encrypted environment secrets unreadable.
 - OpenBao unseals itself with a key stored in the `openbao-keys` volume. That keeps the
   install unattended; for stricter setups use OpenBao auto-unseal (cloud KMS/HSM) or an

@@ -9,7 +9,7 @@
 {{- fail "secrets.provider=vault uses your own Vault: set openbao.addr, openbao.existingSecret and bundled.enabled=false" }}
 {{- end }}
 {{- if and (not $bao) (ne $provider "kubernetes") .Values.bundled.enabled }}
-{{- fail (printf "secrets.provider=%s: set bundled.enabled=false and run your own Postgres and S3" $provider) }}
+{{- fail (printf "secrets.provider=%s: set bundled.enabled=false and run your own Postgres and object storage" $provider) }}
 {{- end }}
 {{- $storage := (.Values.storage).provider | default "s3" }}
 {{- if not (or (eq $storage "s3") (eq $storage "azure")) }}
@@ -142,7 +142,7 @@ spec:
         {{- end }}
       annotations:
         # Restart when the settings change.
-        checksum/config: {{ printf "%v%v%v%v%v" .Values.auth .Values.extraEnv .Values.url .Values.admins .Values.backup | sha256sum }}
+        checksum/config: {{ printf "%v%v%v%v%v%v%v" .Values.auth .Values.extraEnv .Values.url .Values.admins .Values.backup .Values.storage (.Values.secrets).azure | sha256sum }}
         {{- if not $bao }}
         checksum/secrets: {{ printf "%v%v" $sec .Values.smtp | sha256sum }}
         {{- end }}

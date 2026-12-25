@@ -103,7 +103,7 @@ secrets:
 # Where response bodies over 64 KB are kept: s3 (anything S3-compatible, the
 # bundled SeaweedFS included) or azure (Azure Blob Storage; needs
 # bundled.enabled=false). The settings are the "s3" or "blob" secret, see
-# ../../README.md, "Response storage". secrets.azure.clientId and tenantId below
+# ../../README.md, "Response storage". secrets.azure.clientId and tenantId above
 # name the identity for Blob Storage too.
 storage:
   provider: s3
