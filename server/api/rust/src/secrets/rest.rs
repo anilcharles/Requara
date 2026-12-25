@@ -9,11 +9,21 @@ use reqwest::{Method, StatusCode};
 use serde_json::Value;
 use tokio::sync::Mutex;
 
-pub fn http() -> Result<reqwest::Client> {
+fn builder() -> reqwest::ClientBuilder {
+    // None of these services redirects, and a redirect would take a sign-in's body along.
     reqwest::Client::builder()
         .timeout(Duration::from_secs(30))
-        .build()
-        .context("http client")
+        .redirect(reqwest::redirect::Policy::none())
+}
+
+pub fn http() -> Result<reqwest::Client> {
+    builder().build().context("http client")
+}
+
+/// For the machine's own metadata service. Through the proxy of HTTP_PROXY it would be the
+/// proxy's machine that answers, or nothing.
+pub fn direct() -> Result<reqwest::Client> {
+    builder().no_proxy().build().context("http client")
 }
 
 /// An access token and the seconds it lives.

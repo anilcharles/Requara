@@ -41,7 +41,7 @@ pub struct NetOpts {
     pub identity: Option<reqwest::Identity>,
     /// Extra root certificates added to the system pool (Go's RootCAs).
     pub roots: Vec<reqwest::Certificate>,
-    /// The operator allows private networks: the guard is off.
+    /// The operator allows private networks: only the cloud identity addresses are refused.
     pub allow_private: bool,
     /// Redirects are not followed (the request's Follow redirects setting is off).
     pub no_redirect: bool,
@@ -151,7 +151,7 @@ pub fn build_client(o: NetOpts) -> Result<reqwest::Client, BoxErr> {
     }
     b = b.dns_resolver(Arc::new(BlockingResolver {
         trusted: o.trusted,
-        enforce: !o.allow_private,
+        allow_private: o.allow_private,
         lookup: o.lookup,
     }));
     Ok(b.build()?)
@@ -174,8 +174,8 @@ fn redirect_policy(
         if r.followed + attempt.previous().len() >= MAX_REDIRECTS {
             return attempt.error("stopped after 10 redirects");
         }
-        let literal = attempt.url().host_str().filter(|_| !allow_private);
-        if let Some(Err(e)) = literal.map(check_literal_host) {
+        let host = attempt.url().host_str();
+        if let Some(Err(e)) = host.map(|h| check_literal_host(h, allow_private)) {
             return attempt.error(e);
         }
         if !matches!(attempt.url().scheme(), "http" | "https") {
@@ -342,13 +342,13 @@ impl Guarded {
     /// Checks a URL before it is sent: an IP-literal host, and through a proxy the
     /// target's name (Go's checkHost). The resolver covers names sent direct.
     pub async fn check(&self, url: &Url) -> Result<(), BlockedError> {
-        if self.allow_private {
-            return Ok(());
-        }
         let Some(host) = url.host_str() else {
             return Ok(());
         };
-        check_literal_host(host)?;
+        check_literal_host(host, self.allow_private)?;
+        if self.allow_private {
+            return Ok(());
+        }
         let via_fn = self.proxy_fn.as_ref().is_some_and(|f| f(url).is_some());
         if self.proxied || via_fn {
             check_proxied_host(host).await?;
@@ -600,6 +600,33 @@ mod tests {
             .unwrap_err();
         let text = crate::runner::guard::friendly_err(&err, Duration::from_secs(30), "GET", "");
         assert!(text.starts_with("Blocked: 127.0.0.1"), "{text}");
+    }
+
+    /// Every hop of a send through a proxy has its target's name looked up here, not only the
+    /// first: the proxy would connect to it.
+    #[tokio::test]
+    async fn a_redirect_to_a_private_name_is_refused_through_a_proxy() {
+        let proxy = serve(vec![
+            (
+                "http://203.0.113.1/",
+                "HTTP/1.1 302 Found\r\nLocation: http://localhost/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+            ),
+            ("http://localhost/", ok("secret")),
+        ])
+        .await;
+        let g = Guarded::new(NetOpts {
+            verify: true,
+            proxy: Some(format!("http://{proxy}").parse().unwrap()),
+            trusted: vec![proxy.ip()],
+            ..Default::default()
+        })
+        .unwrap();
+        let first = "http://203.0.113.1/";
+        let e = g.execute(g.client().get(first).build().unwrap()).await;
+        let e = e.unwrap_err().friendly(FETCH_TIMEOUT, "GET", first);
+        assert!(e.starts_with("Blocked:"), "{e}");
+        let e = g.fetch(first, 1 << 20).await.unwrap_err();
+        assert!(e.msg.starts_with("Blocked:"), "{}", e.msg);
     }
 
     /// The limit covers the file too, not only the wait for the answer to begin.

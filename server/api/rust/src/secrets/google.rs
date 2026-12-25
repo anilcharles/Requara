@@ -113,7 +113,9 @@ impl Login for SignIn {
                     let url = format!(
                         "http://{host}/computeMetadata/v1/instance/service-accounts/default/token"
                     );
-                    let req = http.get(&url).header("Metadata-Flavor", "Google");
+                    let req = rest::direct()?
+                        .get(&url)
+                        .header("Metadata-Flavor", "Google");
                     (url, req)
                 }
             };

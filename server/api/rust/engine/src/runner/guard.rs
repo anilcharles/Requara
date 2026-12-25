@@ -134,14 +134,39 @@ pub fn blocked(ip: IpAddr) -> bool {
     }
 }
 
+/// Where a cloud machine or pod gets the token of its own identity: the metadata service of AWS,
+/// Azure and Google Cloud, and the credential endpoints of ECS and EKS Pod Identity.
+const IDENTITY: [IpAddr; 5] = [
+    IpAddr::V4(Ipv4Addr::new(169, 254, 169, 254)),
+    IpAddr::V4(Ipv4Addr::new(169, 254, 170, 2)),
+    IpAddr::V4(Ipv4Addr::new(169, 254, 170, 23)),
+    IpAddr::V6(Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x254)),
+    IpAddr::V6(Ipv6Addr::new(0xfd00, 0xec2, 0, 0, 0, 0, 0, 0x23)),
+];
+
+/// Whether a request may not go to an address. The operator can allow private networks, but the
+/// identity addresses stay refused: with a cloud secrets provider that identity decrypts every
+/// secret on the server.
+pub fn refused(ip: IpAddr, allow_private: bool) -> bool {
+    if !allow_private {
+        return blocked(ip);
+    }
+    match unmapped(ip) {
+        IpAddr::V6(v6) if carried_v4(v6).is_some() => {
+            carried_v4(v6).is_some_and(|v4| IDENTITY.contains(&IpAddr::V4(v4)))
+        }
+        ip => IDENTITY.contains(&ip),
+    }
+}
+
 fn host_ip(host: &str) -> Option<IpAddr> {
     host.trim_matches(['[', ']']).parse::<IpAddr>().ok()
 }
 
-/// Refuses a host written as a blocked IP address.
-pub fn check_literal_host(host: &str) -> Result<(), BlockedError> {
+/// Refuses a host written as a refused IP address.
+pub fn check_literal_host(host: &str, allow_private: bool) -> Result<(), BlockedError> {
     match host_ip(host) {
-        Some(ip) if blocked(ip) => Err(BlockedError { ip: unmapped(ip) }),
+        Some(ip) if refused(ip, allow_private) => Err(BlockedError { ip: unmapped(ip) }),
         _ => Ok(()),
     }
 }
@@ -153,11 +178,10 @@ pub fn check_proxy_host(
     allow_private: bool,
     trusted: &[IpAddr],
 ) -> Result<(), BlockedError> {
-    if allow_private {
-        return Ok(());
-    }
     match host_ip(host) {
-        Some(ip) if blocked(ip) && !trusted.contains(&ip) => Err(BlockedError { ip: unmapped(ip) }),
+        Some(ip) if refused(ip, allow_private) && !trusted.contains(&ip) => {
+            Err(BlockedError { ip: unmapped(ip) })
+        }
         _ => Ok(()),
     }
 }
@@ -188,14 +212,13 @@ pub async fn check_proxied_host(host: &str) -> Result<(), BlockedError> {
 /// When a DNS lookup started and finished (Go's DNSStart and DNSDone).
 pub type LookupTimer = Arc<Mutex<Option<(Instant, Instant)>>>;
 
-/// The DNS resolver for a client. With enforce on, addresses the guard blocks are
-/// dropped (the operator's own proxy addresses in trusted are let through); if
-/// every address is blocked, the lookup fails with BlockedError. With it off the
-/// lookup only runs, so the timing still counts.
+/// The DNS resolver for a client. Addresses the guard refuses are dropped (the
+/// operator's own proxy addresses in trusted are let through); if every address
+/// is refused, the lookup fails with BlockedError.
 #[derive(Debug, Clone, Default)]
 pub struct BlockingResolver {
     pub trusted: Vec<IpAddr>,
-    pub enforce: bool,
+    pub allow_private: bool,
     pub lookup: Option<LookupTimer>,
 }
 
@@ -203,7 +226,7 @@ impl Resolve for BlockingResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_string();
         let trusted = self.trusted.clone();
-        let enforce = self.enforce;
+        let allow_private = self.allow_private;
         let timer = self.lookup.clone();
         Box::pin(async move {
             let began = Instant::now();
@@ -214,13 +237,10 @@ impl Resolve for BlockingResolver {
             let found: Vec<SocketAddr> = looked
                 .map_err(|_| DnsFailure { name: host.clone() })?
                 .collect();
-            if !enforce {
-                return Ok(Box::new(found.into_iter()) as Addrs);
-            }
             let mut allowed = Vec::new();
             let mut first_blocked = None;
             for a in found {
-                if blocked(a.ip()) && !trusted.contains(&a.ip()) {
+                if refused(a.ip(), allow_private) && !trusted.contains(&a.ip()) {
                     first_blocked.get_or_insert(a.ip());
                 } else {
                     allowed.push(a);
@@ -442,7 +462,10 @@ mod tests {
             } else {
                 ip.to_string()
             };
-            assert!(check_literal_host(&host).is_err(), "{host} as a host");
+            assert!(
+                check_literal_host(&host, false).is_err(),
+                "{host} as a host"
+            );
         }
         for ip in ["100.63.255.255", "100.128.0.0", "::ffff:100.128.0.0"] {
             assert!(!blocked(ip.parse().unwrap()), "{ip} should be allowed");
@@ -500,8 +523,27 @@ mod tests {
     }
 
     #[test]
+    fn the_identity_addresses_stay_refused_when_private_networks_are_allowed() {
+        for ip in [
+            "169.254.169.254",
+            "::ffff:169.254.169.254",
+            "64:ff9b::a9fe:a9fe",
+            "169.254.170.2",
+            "169.254.170.23",
+            "fd00:ec2::254",
+            "fd00:ec2::23",
+        ] {
+            assert!(refused(ip.parse().unwrap(), true), "{ip}");
+        }
+        for ip in ["127.0.0.1", "10.0.0.1", "169.254.1.1", "::1", "fd00::1"] {
+            assert!(!refused(ip.parse().unwrap(), true), "{ip}");
+            assert!(refused(ip.parse().unwrap(), false), "{ip}");
+        }
+    }
+
+    #[test]
     fn a_mapped_address_prints_as_ipv4() {
-        let e = check_literal_host("[::ffff:127.0.0.1]").unwrap_err();
+        let e = check_literal_host("[::ffff:127.0.0.1]", false).unwrap_err();
         assert!(e.to_string().starts_with("Blocked: 127.0.0.1 is"), "{e}");
     }
 }

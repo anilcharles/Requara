@@ -462,6 +462,34 @@ mod tests {
     }
 
     #[test]
+    fn a_response_sets_cookies_for_its_own_domain_only() {
+        let kept = |host: &str, domain: &str| {
+            let line = format!("a=1; Domain={domain}");
+            let got = response_cookies(&[&line], &format!("https://{host}/"), fixed_now());
+            got.first().map(|c| c.domain.clone())
+        };
+        for (host, domain, want) in [
+            ("api.example.com", "example.com", Some("example.com")),
+            ("api.example.com", ".example.com", Some("example.com")),
+            ("API.example.com", "Example.com", Some("Example.com")),
+            (
+                "api.example.com",
+                "api.example.com",
+                Some("api.example.com"),
+            ),
+            ("localhost", "localhost", Some("localhost")),
+            ("10.0.0.1", "10.0.0.1", Some("10.0.0.1")),
+            ("example.com", "api.example.com", None),
+            ("example.com", "bank.test", None),
+            ("notexample.com", "example.com", None),
+            ("example.com", "com", None),
+            ("10.0.0.1", "0.0.1", None),
+        ] {
+            assert_eq!(kept(host, domain).as_deref(), want, "{domain} from {host}");
+        }
+    }
+
+    #[test]
     fn a_cookie_path_ends_at_a_slash() {
         let sent = |cookie_path: &str, path: &str| {
             let c = Cookie {

@@ -223,8 +223,13 @@ secrets:
 
 The Secret also holds `encryption.keys`: one line, `1:<key>`, where the key is
 `openssl rand -base64 32`. To replace the key, add a new line above the old one with a new id;
-keep the old line, or what it encrypted can't be read. **Back up this key**: without it the saved
-secrets are lost. With the bundled services the chart makes the Secret `<release>-settings`.
+keep the old line, or what it encrypted can't be read. **Back up this key**, apart from the
+Postgres backups: without it the saved secrets are lost, and with both anyone can read them. With
+the bundled services the chart makes the Secret `<release>-settings`.
+
+Whoever can read Secrets in this namespace can read the key. Kubernetes keeps Secrets unencrypted
+in etcd unless your cluster turns on
+[encryption at rest](https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/).
 
 ### AWS, Azure and Google
 
@@ -236,8 +241,15 @@ identity these permissions:
 | | On the key | On the secrets (only when settings come from them) |
 |---|---|---|
 | AWS | `kms:Encrypt`, `kms:Decrypt` | `secretsmanager:GetSecretValue` |
-| Azure (RBAC) | Key Vault Crypto User | Key Vault Secrets User |
+| Azure (RBAC) | Key Vault Crypto Service Encryption User | Key Vault Secrets User |
 | Google | Cloud KMS CryptoKey Encrypter/Decrypter | Secret Manager Secret Accessor |
+
+Give them on this one key and on Requara's own secrets, not on the whole account or project. On
+AWS, that is the key's ARN and `arn:aws:secretsmanager:<region>:<account>:secret:requara/prod/*`
+(secrets encrypted with a KMS key of your own also need `kms:Decrypt` on that key). On Azure, a
+key vault for Requara alone is the simplest. On Google, grant the role on each secret. The server
+reads `auth`, `oidc` and `admins` at every start, and a cloud can answer "denied" for a secret that
+isn't there: create the ones you don't use with the value `{}`.
 
 ```yaml
 # AWS: IRSA or EKS Pod Identity
@@ -290,10 +302,14 @@ one with whatever that one needs to be reached, then run once, inside the server
 
 It re-encrypts the saved environment secrets and moves the Ask Requara keys. It can run while the
 server does, and can be run again. It does not copy the settings: create those in the new place
-yourself. The old provider must still be running and reachable.
+yourself. The old provider must still be running and reachable. An Ask Requara key is deleted from
+the old provider once the new one holds it. Postgres backups from before the move still need the old
+provider and its key, so keep both as long as you keep those backups.
 
 - From OpenBao or Vault: it signs in with `REQUARA_FROM_BAO_ADDR`, `REQUARA_FROM_BAO_ROLE_ID`
   and `REQUARA_FROM_BAO_SECRET_ID`, or the `BAO_` settings.
+- Between AWS and Google Cloud, which both use `REQUARA_KMS_KEY`: `REQUARA_FROM_KMS_KEY` names the
+  old key.
 - From the OpenBao the Helm chart runs, to `kubernetes`: upgrade with `secrets.provider=kubernetes`
   and `secrets.migrateFrom=openbao` (the bundled OpenBao stays up), run
   `kubectl exec deploy/<release> -- /requara migrate-secrets`, then upgrade again without
@@ -589,4 +605,5 @@ apply to `sftp`; delete old files on the host (e.g. a cron job).
 - `REQUARA_ALLOW_PRIVATE_NETWORK=true` lets the request runner call private and internal
   addresses. Besides 10.x, 172.16.x, 192.168.x and localhost, these include the shared range
   100.64.0.0/10, which some clouds and private networks use for internal services. Only turn it on
-  when your APIs are internal: it lets every user reach anything this server can.
+  when your APIs are internal: it lets every user reach anything this server can. Only the addresses
+  where a cloud machine or pod gets its own identity (such as 169.254.169.254) stay refused.

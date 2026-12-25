@@ -1,6 +1,6 @@
 //! Azure Key Vault: its secrets hold the settings, and one of its keys wraps the data key
 //! (wrapKey/unwrapKey, RSA-OAEP-256). With Azure RBAC the server's identity needs "Key Vault
-//! Crypto User" on the key and "Key Vault Secrets User" on the secrets.
+//! Crypto Service Encryption User" on the key and "Key Vault Secrets User" on the secrets.
 //!
 //! The identity, picked as the Azure SDKs pick it: workload identity (AZURE_FEDERATED_TOKEN_FILE),
 //! a client secret (AZURE_CLIENT_SECRET), else the managed identity of the machine or pod
@@ -137,7 +137,7 @@ impl Login for SignIn {
                     if let Some(id) = client_id {
                         query.push(("client_id", id));
                     }
-                    let req = http.get(endpoint).query(&query);
+                    let req = rest::direct()?.get(endpoint).query(&query);
                     let req = match header {
                         Some(h) => req.header("X-IDENTITY-HEADER", h),
                         None => req.header("Metadata", "true"),
