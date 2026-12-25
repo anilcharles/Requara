@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.4.0](https://github.com/anilcharles/Requara/compare/server-v1.3.0...server-v1.4.0) (2026-12-25)
+
+
+### Features
+
+* **server:** keep large response bodies in Azure Blob Storage ([#1218](https://github.com/anilcharles/Requara/issues/1218)) ([0ebcd11](https://github.com/anilcharles/Requara/commit/0ebcd11de5269994e54a4b476c6d60ac97453848))
+* **site:** copy-and-run Compose file and example Helm values on the self-host page ([#1220](https://github.com/anilcharles/Requara/issues/1220)) ([9102a5a](https://github.com/anilcharles/Requara/commit/9102a5af0c110bc51525911b6e538adb23a14591))
+
+
+### Bug Fixes
+
+* **desktop,web:** dock the Console inside the work panel ([#1222](https://github.com/anilcharles/Requara/issues/1222)) ([c50fbd8](https://github.com/anilcharles/Requara/commit/c50fbd844d3c3505fc2d3fec7833e39b38e7caf9))
+* **server,desktop,cli:** the chat adds a request where asked and says when it has no answer ([#1230](https://github.com/anilcharles/Requara/issues/1230)) ([a8acc76](https://github.com/anilcharles/Requara/commit/a8acc76449fa05435165df9ccef6956bc168e3af))
+* **server:** response body storage can use an https:// endpoint, and the website shows every store choice ([#1216](https://github.com/anilcharles/Requara/issues/1216)) ([927b069](https://github.com/anilcharles/Requara/commit/927b069908108c97f0b9a5fa769fb7f20031bb16))
+
 ## [1.3.0](https://github.com/anilcharles/Requara/compare/server-v1.2.0...server-v1.3.0) (2026-12-25)
 
 
