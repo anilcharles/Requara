@@ -19,7 +19,7 @@ use super::{
     apis::{ApiRow, api_or_404, fetch_spec, from_json, to_json, write_json},
     call::{Call, only},
     spec_merge::{self, Plan},
-    sync_requests::sync_requests,
+    sync_requests::{follow_names, sync_requests},
 };
 use crate::{
     call_handler,
@@ -231,6 +231,8 @@ async fn save(c: &Call, u: &Update) -> Result<bool, sqlx::Error> {
     if done.rows_affected() == 0 {
         return Ok(false);
     }
+    let names = crate::core::renamed(&Spec::new(u.draft.clone()), &doc, None);
+    follow_names(&mut tx, &u.api.id, &names).await?;
     // New endpoints get a saved request; those of removed ones are left to their owner.
     sync_requests(&mut tx, c.ws(), &u.api.id, &doc, &base).await?;
     tx.commit().await?;

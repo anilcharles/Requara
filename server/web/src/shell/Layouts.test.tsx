@@ -109,6 +109,64 @@ describe("collections tree", () => {
     expect((await item("Payments")).getAttribute("aria-expanded")).toBe("true");
   });
 
+  it("shows the collection whose page is open", async () => {
+    await setup("/runner/c2");
+    await waitFor(async () => expect((await item("Users")).getAttribute("aria-expanded")).toBe("true"));
+    expect((await item("Users")).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("goes to an API's Design and Docs from its menu", async () => {
+    await setup();
+    for (const [name, path] of [["Open in Design", "/design/c2"], ["Open docs", "/docs/c2"]]) {
+      fireEvent.keyDown(await screen.findByRole("button", { name: "Users actions" }), { key: "Enter" });
+      fireEvent.click(await screen.findByRole("menuitem", { name }));
+      expect(screen.getByTestId("where").textContent).toBe(path);
+    }
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Payments actions" }), { key: "Enter" });
+    await screen.findByRole("menuitem", { name: "Run collection" });
+    expect(screen.queryByRole("menuitem", { name: "Open in Design" })).toBeNull();
+  });
+
+  const without = (id: string) => json(collections.map((c) => ({ ...c, folders: c.folders.map((f) => ({ ...f, requests: f.requests.filter((r) => r.id !== id) })) })));
+  const deleteFromRow = async (name: string) => {
+    fireEvent.keyDown(await screen.findByRole("button", { name: `${name} actions` }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByRole("treeitem", { name: new RegExp(name) })).toBeNull());
+  };
+
+  it("deletes the open request and goes to the last tab that is left", async () => {
+    localStorage.setItem("requara.openTabs", JSON.stringify(["r3", "r2", "of another workspace", "r1"]));
+    let gone = "";
+    await setup("/requests/r1", { "GET /api/collections": () => without(gone), "DELETE /api/requests/r1": () => ((gone = "r1"), new Response(null, { status: 204 })) });
+    await deleteFromRow("List charges");
+    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/requests/r2"));
+  });
+
+  it("stays where it is when another request is deleted", async () => {
+    let gone = "";
+    await setup("/requests/r1", { "GET /api/collections": () => without(gone), "DELETE /api/requests/r2": () => ((gone = "r2"), new Response(null, { status: 204 })) });
+    await deleteFromRow("Create charge");
+    expect(screen.getByTestId("where").textContent).toBe("/requests/r1");
+  });
+
+  it("stays on the open request when another collection is deleted", async () => {
+    let left = collections;
+    const mine = { ...collections[1], id: "c3", kind: "collection", name: "Old" };
+    await setup("/requests/r1", { "GET /api/collections": () => json(left === collections ? [...collections, mine] : left), "DELETE /api/collections/c3": () => ((left = [...collections]), new Response(null, { status: 204 })) });
+    fireEvent.keyDown(await screen.findByRole("button", { name: "Old actions" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Delete" }));
+    await waitFor(() => expect(screen.queryByRole("treeitem", { name: "Old" })).toBeNull());
+    expect(screen.getByTestId("where").textContent).toBe("/requests/r1");
+  });
+
+  it("offers a viewer no way to delete a request", async () => {
+    await setup("/requests/r1", { "GET /api/me": ownerMe({ memberRole: "viewer", canEdit: false }) });
+    await item(/List charges/);
+    expect(screen.queryByRole("button", { name: "List charges actions" })).toBeNull();
+  });
+
   it("says the collections couldn't be loaded, not that there are none", async () => {
     let calls = 0;
     await setup("/history", { "GET /api/collections": () => (calls++ ? json(collections) : json({ error: "database is down" }, 500)) });

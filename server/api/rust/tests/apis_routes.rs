@@ -398,6 +398,9 @@ async fn an_api_is_designed_published_and_discarded() {
     )
     .await;
     assert!(ops.to_string().contains("Add a pet"), "{ops}");
+    // The saved request made for the endpoint is called what the endpoint is called.
+    let tree = ok(&e, &owner, "GET", "/api/collections", Value::Null, 200).await;
+    assert!(tree.to_string().contains("Add a pet"), "{tree}");
     ok(
         &e,
         &owner,
@@ -417,6 +420,8 @@ async fn an_api_is_designed_published_and_discarded() {
     )
     .await;
     assert!(!ops.to_string().contains("Add a pet"), "{ops}");
+    let tree = ok(&e, &owner, "GET", "/api/collections", Value::Null, 200).await;
+    assert!(!tree.to_string().contains("Add a pet"), "{tree}");
 
     let (st, docs) = e
         .raw(&owner, "GET", &format!("{api}/docs"), None, &[])

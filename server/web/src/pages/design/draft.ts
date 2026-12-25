@@ -30,7 +30,7 @@ export function editOf(d: Draft): Edit {
     fields: d.rows
       .filter((r) => !isBlank(r))
       .map(({ id: _id, options, blank: _blank, new: _new, enum: _enum, ...f }) => {
-        const values = options?.split(",").map((o) => o.trim()).filter(Boolean) ?? [];
+        const values = options?.split(/[,\n]/).map((o) => o.trim()).filter(Boolean) ?? [];
         return values.length ? { ...f, enum: values } : f;
       }),
   };

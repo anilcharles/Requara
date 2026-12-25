@@ -6,7 +6,7 @@ use crate::spec::{self, Field, Operation, Param, ResponseInfo, Spec};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::OnceLock;
 
 /// The first sentence of a description, for the catalog.
@@ -188,14 +188,9 @@ pub fn requests_for(doc: &Spec, existing: &HashSet<String>, url_prefix: &str) ->
                 params.push(m);
             }
         }
-        let name = if op.summary.is_empty() {
-            op.key.clone()
-        } else {
-            op.summary.clone()
-        };
         out.push(NewRequest {
             folder: op.tag.clone(),
-            name,
+            name: request_name(&op),
             method: op.method.clone(),
             url: format!("{}{}", url_prefix, double_braces(&op.path)),
             params,
@@ -207,6 +202,50 @@ pub fn requests_for(doc: &Spec, existing: &HashSet<String>, url_prefix: &str) ->
         });
     }
     out
+}
+
+/// What the saved request of an endpoint is called until someone names it.
+fn request_name(op: &Operation) -> String {
+    if op.summary.is_empty() {
+        op.key.clone()
+    } else {
+        op.summary.clone()
+    }
+}
+
+/// An endpoint whose saved request is to be called something else.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Renamed {
+    /// The endpoint's key now.
+    pub key: String,
+    pub from: String,
+    pub to: String,
+}
+
+/// The endpoints whose name differs between two states of a document. `moved` is one that also
+/// has another key now: its old and its new one.
+pub fn renamed(before: &Spec, after: &Spec, moved: Option<(&str, &str)>) -> Vec<Renamed> {
+    let old: HashMap<String, String> = spec::operations(before)
+        .iter()
+        .map(|op| {
+            let key = match moved {
+                Some((was, is)) if was == op.key => is,
+                _ => &op.key,
+            };
+            (key.to_string(), request_name(op))
+        })
+        .collect();
+    spec::operations(after)
+        .iter()
+        .filter_map(|op| {
+            let (from, to) = (old.get(&op.key)?.clone(), request_name(op));
+            (from != to).then(|| Renamed {
+                key: op.key.clone(),
+                from,
+                to,
+            })
+        })
+        .collect()
 }
 
 fn kv_map(key: &str, value: &str, enabled: bool) -> Map<String, Value> {

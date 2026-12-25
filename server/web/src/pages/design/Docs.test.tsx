@@ -48,6 +48,13 @@ describe("the docs of an API", () => {
     expect(screen.queryByText(/Preview of unpublished changes/)).toBeNull();
   });
 
+  it("goes to the same endpoint in Design", async () => {
+    await setup("/docs/a1?op=POST+%2Fv1%2Forders");
+    await title("Create an order");
+    fireEvent.click(screen.getByRole("button", { name: "Open in Design" }));
+    expect(where()).toBe("/design/a1?op=POST+%2Fv1%2Forders");
+  });
+
   it("opens the first API and its first endpoint when the address names none", async () => {
     await setup("/docs");
     await title("List orders");

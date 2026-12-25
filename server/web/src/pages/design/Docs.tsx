@@ -2,12 +2,13 @@
 // Docs screen (desktop/src/app/design.rs) has the same layout and words.
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { downloadSpec, get, type Docs as DocsData, type DocsOperation } from "../../api";
 import { Method, mono } from "../../components/bits";
 import { Tabs } from "../../ui";
 import { Alert, App, Button, Layout, Spin, Typography } from "../../ui/kit";
 import "./design.css";
+import { designPath } from "./path";
 import { CodeTag, PickApi, useTarget } from "./target";
 
 export default function Docs() {
@@ -17,6 +18,7 @@ export default function Docs() {
 
 function Reference({ id, opKey, draft }: { id: string; opKey: string; draft: boolean }) {
   const { message } = App.useApp();
+  const nav = useNavigate();
   const docs = useQuery({ queryKey: ["api-docs", id, draft], queryFn: () => get<DocsData>(`/api/apis/${id}/docs?source=${draft ? "draft" : ""}`) });
   const d = docs.data;
   const [, setParams] = useSearchParams();
@@ -81,6 +83,7 @@ function Reference({ id, opKey, draft }: { id: string; opKey: string; draft: boo
             ))}
           </Section>
           <div className="rq-docs-links">
+            <Button onClick={() => nav(designPath("design", id, op.key))}>Open in Design</Button>
             <Button onClick={() => download("yaml")}>OpenAPI (YAML)</Button>
             <Button onClick={() => download("json")}>JSON</Button>
             {d.mockUrl && (

@@ -106,8 +106,8 @@ function Editor({ id, op, named, onKey, onReload }: { id: string; op: OperationD
   // Checks, changes, the sidebar and the list of APIs reflect the saved draft.
   const refresh = () => {
     for (const k of ["api", "api-lint", "api-changes", "api-docs"]) qc.invalidateQueries({ queryKey: [k, id] });
-    qc.invalidateQueries({ queryKey: ["collections"] });
-    qc.invalidateQueries({ queryKey: ["apis"] });
+    // The API's saved requests follow its endpoints' names, methods and paths.
+    for (const k of ["collections", "request", "apis"]) qc.invalidateQueries({ queryKey: [k] });
   };
   const mounted = useRef(true);
   useLayoutEffect(() => {
@@ -350,9 +350,9 @@ function Fields({ rows, canEdit, onChange }: { rows: Row[]; canEdit: boolean; on
                 <div role="cell" className="rq-fields-text">
                   <GrowingText label={`Description of ${what}`} disabled={!canEdit} value={r.description} onChange={(description) => change(i, { description })} />
                   {r.options !== null && (
-                    <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--rq-text-muted)" }}>
+                    <span style={{ display: "flex", alignItems: "baseline", gap: 6, fontSize: 12, color: "var(--rq-text-muted)" }}>
                       <span style={{ flex: "none" }}>one of</span>
-                      <Input variant="borderless" className="rq-mono" aria-label={`Values of ${what}`} placeholder="value, other" disabled={!canEdit} value={r.options} onChange={(e) => change(i, { options: e.target.value })} />
+                      <GrowingText mono label={`Values of ${what}`} placeholder="value, other" disabled={!canEdit} value={r.options} onChange={(options) => change(i, { options })} />
                     </span>
                   )}
                 </div>
@@ -371,7 +371,7 @@ function Fields({ rows, canEdit, onChange }: { rows: Row[]; canEdit: boolean; on
 }
 
 /** A borderless text box that is as tall as its text, up to eight lines. */
-function GrowingText({ label, value, disabled, onChange }: { label: string; value: string; disabled: boolean; onChange: (v: string) => void }) {
+function GrowingText({ label, placeholder = "Description", mono, value, disabled, onChange }: { label: string; placeholder?: string; mono?: boolean; value: string; disabled: boolean; onChange: (v: string) => void }) {
   const box = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const el = box.current!;
@@ -391,7 +391,7 @@ function GrowingText({ label, value, disabled, onChange }: { label: string; valu
     seen.observe(el);
     return () => seen.disconnect();
   }, [value]);
-  return <textarea ref={box} rows={1} className="rq-fields-area" aria-label={label} placeholder="Description" disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} />;
+  return <textarea ref={box} rows={1} className={mono ? "rq-fields-area rq-mono" : "rq-fields-area"} aria-label={label} placeholder={placeholder} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} />;
 }
 
 // ----- the side cards -----

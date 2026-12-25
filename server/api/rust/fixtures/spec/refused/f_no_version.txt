@@ -1,1 +1,1 @@
-missing "openapi" or "swagger" version field
+not an OpenAPI file: it has no "openapi" or "swagger" version

@@ -45,7 +45,7 @@ pub fn parse(data: &[u8]) -> Result<Spec, String> {
         return Ok(Spec::new(root));
     }
     if !probe.contains_key("openapi") {
-        return Err("missing \"openapi\" or \"swagger\" version field".into());
+        return Err("not an OpenAPI file: it has no \"openapi\" or \"swagger\" version".into());
     }
     if let Some(err) = probe
         .get("openapi")
@@ -377,9 +377,12 @@ mod tests {
     }
 
     #[test]
-    fn missing_version_field_is_reported_like_go() {
+    fn a_document_that_is_not_openapi_is_refused() {
         let err = parse(b"info: {title: t, version: '1'}\n").unwrap_err();
-        assert_eq!(err, "missing \"openapi\" or \"swagger\" version field");
+        assert_eq!(
+            err,
+            "not an OpenAPI file: it has no \"openapi\" or \"swagger\" version"
+        );
     }
 
     #[test]

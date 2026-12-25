@@ -22,7 +22,7 @@ use super::{
     go_time,
     import_file::{MAX_IMPORT_FILE, UploadError, read_upload},
     slug,
-    sync_requests::sync_requests,
+    sync_requests::{follow_names, sync_requests},
 };
 use crate::{
     call_handler,
@@ -608,6 +608,7 @@ async fn update_operation(mut c: Call) -> Response {
         Ok(v) => v,
         Err(r) => return r,
     };
+    let before = doc.clone();
     let key = match core::update_operation(&mut doc, &input) {
         Ok(k) => k,
         Err(e) => {
@@ -637,12 +638,27 @@ async fn update_operation(mut c: Call) -> Response {
         .execute(&c.s.pool)
         .await;
     }
+    let names = core::renamed(&before, &doc, Some((&input.key, &key)));
+    if let Err(e) = rename_requests(&c.s.pool, &a.id, &names).await {
+        return server_error(&e);
+    }
     c.audit(AuditEntry {
         details: Map::from_iter([("operation".to_string(), json!(key))]),
         ..entry(&c, "api.operation_updated", "api", &a.id, &a.name)
     })
     .await;
     write_json(StatusCode::OK, &json!({"key": key}))
+}
+
+async fn rename_requests(
+    pool: &PgPool,
+    api_id: &str,
+    names: &[core::Renamed],
+) -> Result<(), sqlx::Error> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    follow_names(&mut *pool.acquire().await?, api_id, names).await
 }
 
 async fn lint_api(c: Call) -> Response {
@@ -817,9 +833,13 @@ async fn discard_api(c: Call) -> Response {
     if let Err(r) = c.require_edit() {
         return r;
     }
-    let (a, _) = match api_or_404(&c).await {
+    let (a, draft) = match api_or_404(&c).await {
         Ok(v) => v,
         Err(r) => return r,
+    };
+    let live = match published(&c.s.pool, &a.id).await {
+        Ok(p) => p.map(|(doc, _)| doc),
+        Err(e) => return server_error(&e),
     };
     let res = sqlx::query(
         "UPDATE apis SET draft_spec = v.spec, draft_version = v.version, source_spec = v.source_spec, updated_at = now()
@@ -836,6 +856,10 @@ async fn discard_api(c: Call) -> Response {
             "Nothing published yet, so there's nothing to go back to",
         ),
         Ok(_) => {
+            let names = live.map(|live| core::renamed(&draft, &live, None));
+            if let Err(e) = rename_requests(&c.s.pool, &a.id, &names.unwrap_or_default()).await {
+                return server_error(&e);
+            }
             c.audit_write("api.discarded", "api", &a.id, &a.name).await;
             no_content()
         }
