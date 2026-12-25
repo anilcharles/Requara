@@ -3,7 +3,7 @@
  <div class="w hh">
  <div class="hcopy">
  <h1>The API client you run yourself.</h1>
- <p class="lead">Collections, tests, mocks and monitors for your team, on your own servers, with your own sign-in. Ask it why a request fails. Open source, with a native desktop app.</p>
+ <p class="lead">API collections, testing, mock servers and monitoring for your team, hosted on your own servers with your own sign-in. Optional AI assistance, using your own provider, explains why a request fails. Open source, with a native desktop app.</p>
  <div class="row"><a class="btn pri dl-os" href="%BASE%download/">Download for macOS</a><a class="btn" href="%BASE%self-host/">Self-host with Docker</a></div>
  <p class="plat"><span id="also"><span>Also for</span> <a href="%BASE%download/">Windows</a>, <a href="%BASE%download/">Linux</a> and <a href="%BASE%download/">macOS Intel</a></span>. Or <a href="%BASE%docs/install/#web">open the web app</a> without an account.</p>
  </div>
@@ -18,7 +18,7 @@
 </section>
 
 <section class="band"><div class="w sec-h">
- <div><h2>Bring what you have</h2><p class="lead">Import from Postman, Bruno, Insomnia, OpenAPI and curl. Your <code>pm.*</code> scripts keep working.</p>
+ <div><h2>Import your existing work</h2><p class="lead">Import from Postman, Bruno, Insomnia, OpenAPI and curl. Existing <code>pm.*</code> scripts continue to work.</p>
   <div class="chips" style="margin-top:24px"><span class="chip a">Postman v2.1</span><span class="chip a">Bruno</span><span class="chip a">Insomnia</span><span class="chip a">OpenAPI 3 / Swagger</span><span class="chip a">curl</span></div></div>
  <div class="code"><div class="bar">Tests · List shipments<button class="copy" type="button">Copy</button></div><pre><span class="k">pm</span>.test(<span class="s">"returns 200"</span>, () =&gt; {
   <span class="k">pm</span>.response.to.have.status(200);
@@ -30,12 +30,12 @@
 </div></section>
 
 <section class="band alt"><div class="w">
- <h2>Every protocol, every auth</h2>
- <p class="lead" style="margin-top:16px">Send HTTP, GraphQL, WebSocket and server-sent events, with sign-in schemes built in. A local agent reaches localhost and skips CORS from the browser.</p>
+ <h2>Protocols and authentication</h2>
+ <p class="lead" style="margin-top:16px">Send HTTP, GraphQL, WebSocket and server-sent event requests with built-in authentication. A local agent lets the web app reach localhost without CORS restrictions.</p>
  <div class="grid3">
   <div class="card"><h3>Protocols</h3><p>One request screen for all of them, with history and a console.</p><div class="chips"><span class="chip">HTTP</span><span class="chip">GraphQL</span><span class="chip">WebSocket</span><span class="chip">SSE</span></div></div>
-  <div class="card"><h3>Auth</h3><p>Set once on a collection, inherited by every request.</p><div class="chips"><span class="chip">OAuth 2.0</span><span class="chip">AWS SigV4</span><span class="chip">JWT</span><span class="chip">Digest</span><span class="chip">Bearer</span><span class="chip">API key</span><span class="chip">Basic</span></div></div>
-  <div class="card"><h3>Environments</h3><p>Staging and Production side by side. Secrets are stored encrypted and never shown again.</p><div class="chips"><span class="chip">{{base_url}}</span><span class="chip">{{token}}</span></div></div>
+  <div class="card"><h3>Auth</h3><p>Configure it once on a collection and its requests can inherit it.</p><div class="chips"><span class="chip">OAuth 2.0</span><span class="chip">AWS SigV4</span><span class="chip">JWT</span><span class="chip">Digest</span><span class="chip">Bearer</span><span class="chip">API key</span><span class="chip">Basic</span></div></div>
+  <div class="card"><h3>Environments</h3><p>Maintain separate values for Staging and Production. Secrets are stored encrypted and are never displayed again.</p><div class="chips"><span class="chip">{{base_url}}</span><span class="chip">{{token}}</span></div></div>
  </div>
 </div></section>
 
@@ -174,9 +174,9 @@
  </div>
 </div></section>
 <section class="band"><div class="w sec-h">
- <div><h2>Run the same tests in CI</h2><p class="lead">Run a collection in the app's Runner with a data file, or from a terminal with <code>requara-cli</code>. It runs on your server, prints each request and test, writes JUnit for your CI, and sets the exit code.</p>
- <div class="ex"><div><b>0</b>every test passed</div><div><b class="e">1</b>a test failed or a request errored</div><div><b>2</b>wrong flags or can't reach the server</div></div>
- <p class="cap">On GitHub, the <a href="%BASE%docs/cli/#github-actions">Requara action</a> runs a collection in one step. Any other CI runs <code>requara-cli</code>. <a href="%BASE%docs/cli/">Command line docs</a></p></div>
+ <div><h2>Run the same tests in CI</h2><p class="lead">Run a collection in the app's Runner with a data file, or from a terminal with <code>requara-cli</code>. The run executes on your server, reports each request and test, writes JUnit results for your CI and returns an exit code.</p>
+ <div class="ex"><div><b>0</b>every test passed</div><div><b class="e">1</b>a test failed or a request errored</div><div><b>2</b>invalid flags or unreachable server</div></div>
+ <p class="cap">On GitHub, the <a href="%BASE%docs/cli/#github-actions">Requara action</a> runs a collection in one step. On other CI systems, use <code>requara-cli</code>. <a href="%BASE%docs/cli/">Command line docs</a></p></div>
  <div class="stack">
  <div class="term" role="img" aria-label="Terminal running requara-cli on the Shipments API: one test fails, exit code 1"><div class="bar"><span>terminal</span></div><pre><span class="c">$</span> requara-cli run <span class="s">"Shipments API"</span> --env Staging \
     --reporter junit --out results.xml
@@ -202,29 +202,29 @@
 </div></section>
 
 <section class="band alt"><div class="w">
- <h2>The small things you reach for</h2>
+ <h2>Everyday tools</h2>
  <div class="grid3">
-  <div class="card"><h3>History</h3><p>Every request you sent, grouped by day. Filter by URL, method, status or environment, and open it again.</p></div>
+  <div class="card"><h3>History</h3><p>Every request you have sent, grouped by day. Filter by URL, method, status or environment, and reopen any entry.</p></div>
   <div class="card"><h3>Code snippets</h3><p>Copy any request as code, with its auth and body.</p><div class="chips"><span class="chip">cURL</span><span class="chip">JavaScript</span><span class="chip">Python</span><span class="chip">Go</span><span class="chip">HTTPie</span></div></div>
-  <div class="card"><h3>Version history</h3><p>In a team workspace, see who changed a request, an environment or a collection’s settings and what, restore an earlier version, and bring back what was deleted.</p></div>
-  <div class="card"><h3>Examples</h3><p>Save a response as an example and keep it with its request.</p></div>
-  <div class="card"><h3>Cookies</h3><p>Cookies a site sets are kept and sent with later requests to it. See and delete them by domain.</p></div>
-  <div class="card"><h3>Jump anywhere</h3><p>The command palette (⌘K or Ctrl K) jumps to a page, request or API.</p></div>
-  <div class="card"><h3>Local agent</h3><p><code>requara-agent</code> lets the web app reach <code>localhost</code> without CORS. It listens on 127.0.0.1 only and pairs with a token.</p></div>
+  <div class="card"><h3>Version history</h3><p>Team workspaces record who changed each request, environment and collection setting, and what changed. Restore earlier versions or recover deleted items.</p></div>
+  <div class="card"><h3>Examples</h3><p>Save a response as an example alongside its request.</p></div>
+  <div class="card"><h3>Cookies</h3><p>Cookies set by a site are stored and sent with later requests to it. Review and delete them by domain.</p></div>
+  <div class="card"><h3>Command palette</h3><p>Go to any page, request or API with ⌘K or Ctrl K.</p></div>
+  <div class="card"><h3>Local agent</h3><p><code>requara-agent</code> lets the web app reach <code>localhost</code> without CORS restrictions. It listens on 127.0.0.1 only and pairs with a token.</p></div>
  </div>
 </div></section>
 <section class="band"><div class="w">
- <h2>Mock it, watch it, design it</h2>
+ <h2>Mocking, monitoring and API design</h2>
  <p class="lead" style="margin-top:16px">Mock servers, scheduled monitors and the API catalog run on the same server as your requests.</p>
  <div class="grid3">
-  <div class="card"><h3>Mock servers</h3><p>Serve the example responses in your OpenAPI spec at a stable address, before the backend exists.</p><div class="code" style="margin-top:16px"><pre>GET /mock/users-api/v1/users</pre></div></div>
-  <div class="card"><h3>Monitors</h3><p>Run a collection on a schedule and get an email when it breaks.</p><div class="tl" aria-label="Last 12 runs, one failed"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="x"></i><i></i><i></i><i></i><i></i></div><div class="tlk"><span>every 15 min</span><span>11 passed · 1 failed</span></div></div>
-  <div class="card"><h3>API catalog</h3><p>Keep OpenAPI designs next to the requests that call them, searchable by the whole team. When the file changes, check what differs and bring it in.</p><div class="chips"><span class="chip">Users API</span><span class="chip">Billing API</span><span class="chip">Orders API</span></div></div>
+  <div class="card"><h3>Mock servers</h3><p>Serve the example responses from your OpenAPI spec at a stable address before the backend is built.</p><div class="code" style="margin-top:16px"><pre>GET /mock/users-api/v1/users</pre></div></div>
+  <div class="card"><h3>Monitors</h3><p>Run a collection on a schedule and receive an email when a run fails.</p><div class="tl" aria-label="Last 12 runs, one failed"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="x"></i><i></i><i></i><i></i><i></i></div><div class="tlk"><span>every 15 min</span><span>11 passed · 1 failed</span></div></div>
+  <div class="card"><h3>API catalog</h3><p>Keep OpenAPI designs alongside the requests that call them, searchable by your whole team. When a file changes, review the differences and apply them.</p><div class="chips"><span class="chip">Users API</span><span class="chip">Billing API</span><span class="chip">Orders API</span></div></div>
  </div>
 </div></section>
 
 <section class="band alt"><div class="w sec-h">
- <div><h2>Built for teams</h2><p class="lead">Workspaces and roles, sign-in through your own provider, SCIM provisioning and an audit log. Admins are named in a file on the server, never promoted from the browser.</p></div>
+ <div><h2>Built for teams</h2><p class="lead">Workspaces and roles, sign-in through your own provider, SCIM provisioning and an audit log. Administrators are defined on the server and cannot be added from the browser.</p></div>
  <div><div class="chips"><span class="chip">Okta</span><span class="chip">Microsoft</span><span class="chip">Google</span><span class="chip">GitHub</span><span class="chip">GitLab</span><span class="chip">Auth0</span><span class="chip">Keycloak</span><span class="chip">Any OIDC</span><span class="chip">SAML</span><span class="chip">Email link</span></div>
  <table style="margin-top:24px"><thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>
  <tr><td class="mono">10:42</td><td>Alex Morgan</td><td>Updated environment Staging</td></tr>
@@ -246,26 +246,26 @@
 </div></section>
 
 <section class="band alt"><div class="w sec-h">
- <div><h2>Your desk or your browser</h2><p class="lead">A native desktop app for macOS, Windows and Linux, built in Rust. The web app works too, even without an account: your data stays in the browser.</p></div>
+ <div><h2>Desktop and web</h2><p class="lead">A native desktop app for macOS, Windows and Linux, built in Rust. The web app can also be used without an account, with your data stored in the browser.</p></div>
  <div class="vid" style="margin-top:0"><img class="shot-desk" src="%BASE%img/desktop-dark.png" alt="Requara desktop app with the List users request open"></div>
 </div></section>
 
 <section class="band"><div class="w sec-h">
- <h2>Questions</h2>
+ <h2>Frequently asked questions</h2>
  <div>
-  <details open><summary>Is it free?</summary><p>Yes. Requara is open source under the MIT license. The desktop app, the web app and the server cost nothing; you pay only for where you run it.</p></details>
-  <details><summary>Can I move from Postman?</summary><p>Export your collections from Postman and import them. Scripts that use <code>pm.*</code> run unchanged. Postman environments can't be imported yet: create them in Requara.</p></details>
-  <details><summary>Does it work offline?</summary><p>The desktop app works on its own as a local client. Signing in to a server adds sharing.</p></details>
-  <details><summary>Do I have to use AI?</summary><p>No. Ask Requara answers only after you, or your organization's admin, set up a provider. With a model on your own network, such as Ollama, your questions never leave it. Everything else works without it.</p></details>
-  <details><summary>Can the AI see my secrets or change things by itself?</summary><p>No. Secret values are masked before anything goes to the provider, and every change waits for you to click Apply.</p></details>
-  <details><summary>What do I have to run?</summary><p>Docker and about 1 GB of memory: the Requara server, Postgres, a secret store and S3-compatible storage, all from one Compose file. The file starts OpenBao and SeaweedFS for the last two.</p></details>
-  <details><summary>Can it use the secret store we already have?</summary><p>Yes. Choose at install: OpenBao, HashiCorp Vault, Kubernetes Secrets (also filled by Sealed Secrets or External Secrets), AWS, Azure or Google Cloud. <a href="%BASE%docs/secret-stores/">Secret stores</a> lists what each one needs.</p></details>
-  <details><summary>How do I upgrade safely?</summary><p>Bump the version and restart. Requara backs up the database before it migrates, and stops if the backup fails.</p></details>
+  <details open><summary>Is it free?</summary><p>Yes. Requara is open source under the MIT license. The desktop app, the web app and the server cost nothing; you pay only for your own hosting.</p></details>
+  <details><summary>Can I migrate from Postman?</summary><p>Export your collections from Postman and import them. Scripts that use <code>pm.*</code> run unchanged. Postman environments can't be imported yet: create them in Requara.</p></details>
+  <details><summary>Does it work offline?</summary><p>Yes. The desktop app works on its own as a local client. Signing in to a server adds sharing.</p></details>
+  <details><summary>Is AI required?</summary><p>No. Ask Requara answers only after you, or your organization's admin, set up a provider. With a model on your own network, such as Ollama, your questions never leave it. Everything else works without it.</p></details>
+  <details><summary>Can the AI see secrets or make changes on its own?</summary><p>No. Secret values are masked before anything goes to the provider, and every change waits for you to click Apply.</p></details>
+  <details><summary>What are the requirements for self-hosting?</summary><p>Docker and about 1 GB of memory: the Requara server, Postgres, a secret store and S3-compatible storage, all from one Compose file. The file starts OpenBao and SeaweedFS for the last two.</p></details>
+  <details><summary>Can we use our existing secret store?</summary><p>Yes. Choose at install: OpenBao, HashiCorp Vault, Kubernetes Secrets (also filled by Sealed Secrets or External Secrets), AWS, Azure or Google Cloud. <a href="%BASE%docs/secret-stores/">Secret stores</a> lists what each one needs.</p></details>
+  <details><summary>How are upgrades handled?</summary><p>Update the version and restart. Requara backs up the database before migrating and stops if the backup fails.</p></details>
  </div>
 </div></section>
 
 <section class="band alt cta"><div class="w">
- <h2>Send your first request in a minute.</h2>
+ <h2>Get started in minutes.</h2>
  <div class="row"><a class="btn pri dl-os" href="%BASE%download/">Download for macOS</a><a class="btn" href="%BASE%self-host/">docker compose up -d</a></div>
 </div></section>
 </main>

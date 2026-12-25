@@ -187,7 +187,7 @@ scene('Mock an API before its backend exists.');
 await click(page.getByText('Mock servers', { exact: true }).first()); await settle(1200);
 await shot(0.2); hold(1.4);
 // 7. Monitors, through the command palette
-scene('Watch it on a schedule, with an email when it breaks.');
+scene('Monitor it on a schedule, with email alerts on failure.');
 await page.keyboard.press('ControlOrMeta+k'); await page.getByRole('combobox', { name: /^Jump to/ }).waitFor(); await settle(300);
 await shot(0.15); hold(0.15);
 await typeSlow(kb, 'monitors', 18); await settle(500); await shot(0.08); hold(0.15);

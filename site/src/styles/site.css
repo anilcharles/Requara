@@ -305,6 +305,7 @@ table.cat{grid-column:1/-1;width:100%;border-collapse:collapse;margin-top:48px;f
   figure .web-crop{position:relative;overflow:hidden;aspect-ratio:435/285}
   figure .web-crop img{position:absolute;max-width:none;width:331%;left:-60.9%;top:-40.4%}
   .picked{grid-template-columns:1fr;row-gap:14px}.picked>*{grid-column:1/-1!important;justify-self:start!important}
+  .err{grid-template-columns:1fr;row-gap:14px}.err>*{grid-column:1/-1!important;justify-self:start!important}.err .act{flex-wrap:wrap}
   .dl-top .meta{flex-wrap:wrap;gap:6px 18px}
   .cat thead{display:none}.cat tr{display:grid;grid-template-columns:1fr;row-gap:4px;padding:14px 0 14px 14px;border-bottom:1px solid var(--line)}
   .cat td,.cat td.pl,.cat td.go{border:0;grid-column:1/-1;text-align:left;width:auto;padding:0}
