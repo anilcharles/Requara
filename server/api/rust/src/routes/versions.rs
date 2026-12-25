@@ -1,13 +1,13 @@
 //! Version history of saved requests (src/versions.rs says what a version holds): the versions of
-//! a request and going back to one, the deleted requests and collections and bringing them back,
-//! and the daily removal of what is older than the admin keeps.
+//! a request and going back to one, the deleted requests, collections and environments and
+//! bringing them back, and the daily removal of what is older than the admin keeps.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::{
     Router,
-    http::StatusCode,
+    http::{Method, StatusCode},
     response::Response,
     routing::{MethodFilter, on},
 };
@@ -19,12 +19,13 @@ use sqlx::{PgConnection, PgPool, Row};
 use super::{
     AppState,
     call::{Call, only},
-    go_time,
+    go_time, item_versions,
     requests::{self, REQUEST_COLS, RequestDoc, scan_request},
 };
 use crate::call_handler;
 use crate::http::{
     errors::{http_error, server_error, write_json},
+    identify::{Principal, key_allows},
     mcpredact::workspace_secrets,
 };
 use crate::versions;
@@ -67,13 +68,13 @@ pub(super) async fn masker(s: &AppState, ws: &str) -> anyhow::Result<Masker> {
 }
 
 /// Who is named on a version.
-fn author(c: &Call) -> (Option<String>, String) {
-    let name = [&c.p.name, &c.p.email, &c.p.username, &c.p.token_name]
+pub(super) fn author(p: &Principal) -> (Option<String>, String) {
+    let name = [&p.name, &p.email, &p.username, &p.token_name]
         .into_iter()
         .find(|s| !s.is_empty())
         .cloned()
         .unwrap_or_default();
-    ((!c.p.user_id.is_empty()).then(|| c.p.user_id.clone()), name)
+    ((!p.user_id.is_empty()).then(|| p.user_id.clone()), name)
 }
 
 /// A request as a version takes it: without its id and when it was saved.
@@ -87,7 +88,7 @@ fn document(d: &RequestDoc) -> Value {
 }
 
 /// Holds the removal of old versions back while rows that share files are written.
-async fn writing(conn: &mut PgConnection) -> Result<(), sqlx::Error> {
+pub(super) async fn writing(conn: &mut PgConnection) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtext('requara.versions'))")
         .execute(conn)
         .await?;
@@ -187,7 +188,7 @@ pub(super) async fn keep(
         .await?;
     }
     store_files(conn, ws, &files_after).await?;
-    let (author, name) = author(c);
+    let (author, name) = author(&c.p);
     insert(
         conn,
         ws,
@@ -240,25 +241,30 @@ async fn kept_request(
     Ok(json!({"id": d.id, "sort": sort, "doc": doc, "examples": examples}))
 }
 
-struct Deleted<'a> {
-    kind: &'a str,
-    id: &'a str,
-    name: &'a str,
-    place: String,
-    requests: Vec<String>,
-    doc: Value,
-    files: BTreeMap<String, String>,
+pub(super) struct Deleted<'a> {
+    pub kind: &'a str,
+    pub id: &'a str,
+    pub name: &'a str,
+    pub place: String,
+    pub requests: Vec<String>,
+    pub doc: Value,
+    pub files: BTreeMap<String, String>,
 }
 
-async fn put_deleted(conn: &mut PgConnection, c: &Call, d: Deleted<'_>) -> Result<(), sqlx::Error> {
+pub(super) async fn put_deleted(
+    conn: &mut PgConnection,
+    ws: &str,
+    p: &Principal,
+    d: Deleted<'_>,
+) -> Result<(), sqlx::Error> {
     let refs: Vec<String> = d.files.keys().cloned().collect();
-    store_files(conn, c.ws(), &d.files).await?;
-    let (by, name) = author(c);
+    store_files(conn, ws, &d.files).await?;
+    let (by, name) = author(p);
     sqlx::query(
         "INSERT INTO deleted_items (workspace_id, kind, item_id, name, place, request_ids, doc, files, deleted_by, deleted_name)
          VALUES ($1::uuid, $2, $3::uuid, $4, $5, $6::text[]::uuid[], $7::text::jsonb, $8, $9, $10)",
     )
-    .bind(c.ws())
+    .bind(ws)
     .bind(d.kind)
     .bind(d.id)
     .bind(d.name)
@@ -308,7 +314,8 @@ pub(super) async fn delete_request(c: &Call, id: &str) -> anyhow::Result<Option<
     .await?;
     put_deleted(
         &mut tx,
-        c,
+        c.ws(),
+        &c.p,
         Deleted {
             kind: "request",
             id: &d.id,
@@ -377,7 +384,8 @@ pub(super) async fn delete_collection(c: &Call, id: &str) -> anyhow::Result<Opti
     });
     put_deleted(
         &mut tx,
-        c,
+        c.ws(),
+        &c.p,
         Deleted {
             kind: "collection",
             id: &id,
@@ -399,13 +407,13 @@ pub(super) async fn delete_collection(c: &Call, id: &str) -> anyhow::Result<Opti
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct VersionOut {
-    id: String,
-    author: String,
-    created_at: String,
-    action: String,
-    secrets_changed: bool,
-    changes: Vec<versions::Change>,
+pub(super) struct VersionOut {
+    pub id: String,
+    pub author: String,
+    pub created_at: String,
+    pub action: String,
+    pub secrets_changed: bool,
+    pub changes: Vec<versions::Change>,
 }
 
 async fn list_versions(c: Call) -> Response {
@@ -549,13 +557,28 @@ struct DeletedOut {
     deleted_at: String,
 }
 
+/// Whether the caller may see (or bring back) deleted environments: an API key needs the
+/// environment scope for it, as for /api/environments.
+fn reaches_environments(c: &Call) -> bool {
+    let method = if c.method == Method::GET {
+        Method::GET
+    } else {
+        Method::POST
+    };
+    c.p.key_scopes
+        .as_ref()
+        .is_none_or(|s| key_allows(s, &method, "/api/environments"))
+}
+
 async fn list_deleted(c: Call) -> Response {
     let rows = sqlx::query(
         "SELECT id::text AS id, kind, name, place, cardinality(request_ids) AS requests, deleted_name,
                 to_char(deleted_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US') AS deleted
-         FROM deleted_items WHERE workspace_id=$1::uuid ORDER BY deleted_at DESC LIMIT 200",
+         FROM deleted_items WHERE workspace_id=$1::uuid AND (kind<>'environment' OR $2)
+         ORDER BY deleted_at DESC LIMIT 200",
     )
     .bind(c.ws())
+    .bind(reaches_environments(&c))
     .fetch_all(&c.s.pool)
     .await;
     let out = rows.and_then(|rows| {
@@ -613,11 +636,12 @@ async fn undeleted(c: &Call) -> anyhow::Result<Option<Restored>> {
     let mut tx = c.s.pool.begin().await?;
     writing(&mut tx).await?;
     let Some(row) = sqlx::query(
-        "DELETE FROM deleted_items WHERE workspace_id=$1::uuid AND id::text=$2
+        "DELETE FROM deleted_items WHERE workspace_id=$1::uuid AND id::text=$2 AND (kind<>'environment' OR $3)
          RETURNING kind, item_id::text AS item, name, doc::text AS doc, files",
     )
     .bind(ws)
     .bind(c.param("id"))
+    .bind(reaches_environments(c))
     .fetch_optional(&mut *tx)
     .await?
     else {
@@ -631,7 +655,10 @@ async fn undeleted(c: &Call) -> anyhow::Result<Option<Restored>> {
     };
     let doc: Value = serde_json::from_str(&row.try_get::<String, _>("doc")?)?;
     let files = files_of(&mut tx, ws, &row.try_get::<Vec<String>, _>("files")?).await?;
-    if out.kind == "collection" {
+    if out.kind == "environment" {
+        out.missing =
+            item_versions::undelete_environment(&mut tx, ws, &out.id, &doc, &masker).await?;
+    } else if out.kind == "collection" {
         let (mut settings, missing) = versions::reveal(&doc["settings"], &Value::Null, &masker);
         for m in missing {
             out.missing.push(format!("collection {m}"));
@@ -790,5 +817,6 @@ async fn prune_older(pool: &PgPool, days: i64) -> Result<(), sqlx::Error> {
     )
     .execute(&mut *tx)
     .await?;
+    item_versions::prune(&mut tx, days).await?;
     tx.commit().await
 }

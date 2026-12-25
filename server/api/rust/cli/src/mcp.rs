@@ -394,7 +394,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "delete_collection",
-        description: "Delete a collection and its requests.",
+        description: "Delete a collection and its requests. Recently deleted in Requara can bring it back, without secret values.",
         params: &["*id:string:collection id"],
         hint: DESTRUCTIVE,
         call: |c, a| delete(c, "collections", a),
@@ -419,7 +419,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "delete_folder",
-        description: "Delete a folder and every request in it.",
+        description: "Delete a folder and every request in it. Recently deleted in Requara can bring them back, without secret values.",
         params: &[
             "*collection:string:collection id or name",
             "*folder:string:folder name",
@@ -462,7 +462,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "delete_request",
-        description: "Delete a request.",
+        description: "Delete a request. Recently deleted in Requara can bring it back, without secret values.",
         params: &["*id:string:request id"],
         hint: DESTRUCTIVE,
         call: |c, a| delete(c, "requests", a),
@@ -522,7 +522,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "delete_environment",
-        description: "Delete an environment and its variables.",
+        description: "Delete an environment and its variables. Recently deleted in Requara can bring it back, without its secret values.",
         params: &["*id:string:environment id"],
         hint: DESTRUCTIVE,
         call: |c, a| delete(c, "environments", a),

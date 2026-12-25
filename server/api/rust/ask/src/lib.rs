@@ -56,6 +56,10 @@ pub trait Workspace: Send + Sync {
     fn home(&self) -> String {
         "Scratch".into()
     }
+    /// Whether a deleted request, collection or environment can be brought back.
+    fn keeps_deleted(&self) -> bool {
+        false
+    }
 }
 
 /// What the panel gets while an answer is made.

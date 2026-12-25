@@ -26,7 +26,7 @@
 
 - **Send requests** (HTTP, GraphQL, WebSocket, server-sent events) with collections, environments, secrets, scripts, tests and History.
 - **Bring what you have** from Postman, Bruno, Insomnia, OpenAPI or cURL.
-- **Go back** to an earlier version of a team's request, or restore a deleted one.
+- **Go back** to an earlier version of a team's request, environment or collection settings, or restore what was deleted.
 - **Run and watch:** run a whole collection, or let a monitor run it on a schedule and email you when it fails.
 - **Mock** an API before it exists.
 - **Design and publish** APIs with style checks and a list of changes, and update them when their OpenAPI file changes.

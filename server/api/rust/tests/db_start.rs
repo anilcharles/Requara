@@ -106,13 +106,13 @@ async fn fresh_database_gets_every_migration_and_a_second_start_changes_nothing(
     };
     let pool = db::start(&url, None).await.unwrap();
     pool.close().await;
-    assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
 
     let pool = db::start(&url, None).await.unwrap();
     pool.close().await;
     assert_eq!(
         versions(&url).await,
-        vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+        vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
         "a second start adds nothing"
     );
     drop_db(&name).await;
@@ -136,7 +136,7 @@ async fn older_schema_is_backed_up_before_it_is_migrated() {
         1,
         "one backup, of the database at version 5"
     );
-    assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     drop_db(&name).await;
 }
 
@@ -224,13 +224,13 @@ async fn a_missing_older_migration_stops_it_as_goose_does() {
     pool.close().await;
     let msg = format!("{err:#}");
     assert!(
-        msg.contains("found 1 missing migrations before current version 9"),
+        msg.contains("found 1 missing migrations before current version 10"),
         "{msg}"
     );
     assert!(msg.contains("version 3: 00003_auth_providers.sql"), "{msg}");
     assert_eq!(
         versions(&url).await,
-        vec![0, 1, 2, 4, 5, 6, 7, 8, 9],
+        vec![0, 1, 2, 4, 5, 6, 7, 8, 9, 10],
         "nothing was run"
     );
     drop_db(&name).await;
@@ -277,7 +277,7 @@ async fn the_version_table_is_found_on_the_search_path_not_only_in_public() {
         1,
         "current schema: no backup"
     );
-    assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     drop_db(&name).await;
 }
 
@@ -296,6 +296,6 @@ async fn a_key_value_database_setting_starts_like_a_url() {
         u.password().unwrap_or_default()
     );
     db::start(&dsn, None).await.unwrap().close().await;
-    assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    assert_eq!(versions(&url).await, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     drop_db(&name).await;
 }

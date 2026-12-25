@@ -19,7 +19,7 @@ use serde_json::{Map, Value, json};
 use sqlx::{PgPool, Row};
 
 use super::gofields::{Fields, read_object};
-use super::{AppState, authenticate, remote_addr, user_agent};
+use super::{AppState, authenticate, item_versions, remote_addr, user_agent};
 use crate::http::{
     audit::{self, AuditEntry},
     body::{MAX_JSON_BODY, decode_json},
@@ -499,8 +499,22 @@ async fn save_variables(
         },
         Err(r) => return r,
     };
+    let typed: Vec<String> = input
+        .iter()
+        .filter(|v| v.kind.as_deref() == Some("secret"))
+        .filter_map(|v| v.value.clone())
+        .collect();
+    let masker = match item_versions::masker(&s, &p.workspace_id, &typed).await {
+        Ok(m) => m,
+        Err(e) => return server_error(&format!("{e:#}")),
+    };
     let mut tx = match s.pool.begin().await {
         Ok(t) => t,
+        Err(e) => return server_error(&e),
+    };
+    let was = match item_versions::environment(&mut tx, &p.workspace_id, &id).await {
+        Ok(Some(b)) => b,
+        Ok(None) => return http_error(StatusCode::NOT_FOUND, "Environment not found"),
         Err(e) => return server_error(&e),
     };
     // The stored secrets are read inside the transaction, and a failed read is an error:
@@ -586,6 +600,10 @@ async fn save_variables(
         {
             return server_error(&e);
         }
+    }
+    if let Err(e) = item_versions::keep_environment(&mut tx, &p, &masker, &id, &was, "saved").await
+    {
+        return server_error(&e);
     }
     if let Err(e) = tx.commit().await {
         return server_error(&e);
@@ -755,18 +773,25 @@ async fn patch_variables(
         renamed_to.insert(to.clone(), from.clone());
         renames.push((from, to));
     }
+    let typed: Vec<String> = input
+        .secrets
+        .iter()
+        .flat_map(|m| m.values().cloned())
+        .collect();
+    let masker = match item_versions::masker(&s, &p.workspace_id, &typed).await {
+        Ok(m) => m,
+        Err(e) => return server_error(&format!("{e:#}")),
+    };
     let mut tx = match s.pool.begin().await {
         Ok(t) => t,
         Err(e) => return server_error(&e),
     };
-    // Lock the environment so a full PUT or another patch waits its turn.
-    if let Err(e) = sqlx::query("SELECT 1 FROM environments WHERE id::text=$1 FOR UPDATE")
-        .bind(&id)
-        .execute(&mut *tx)
-        .await
-    {
-        return server_error(&e);
-    }
+    // Reading it locks the environment, so a full PUT or another patch waits its turn.
+    let was = match item_versions::environment(&mut tx, &p.workspace_id, &id).await {
+        Ok(Some(b)) => b,
+        Ok(None) => return http_error(StatusCode::NOT_FOUND, "Environment not found"),
+        Err(e) => return server_error(&e),
+    };
     let remove: Vec<String> = input.remove.clone().unwrap_or_default();
     if !remove.is_empty()
         && let Err(e) = sqlx::query("DELETE FROM env_vars WHERE env_id::text=$1 AND key = ANY($2)")
@@ -835,6 +860,10 @@ async fn patch_variables(
         {
             return server_error(&e);
         }
+    }
+    if let Err(e) = item_versions::keep_environment(&mut tx, &p, &masker, &id, &was, "saved").await
+    {
+        return server_error(&e);
     }
     if let Err(e) = tx.commit().await {
         return server_error(&e);
@@ -952,6 +981,19 @@ async fn update_environment(
         return http_error(StatusCode::BAD_REQUEST, "Give the environment a name");
     }
     let name = input.name.as_deref().map(|n| n.trim().to_string());
+    let masker = match item_versions::masker(&s, &p.workspace_id, &[]).await {
+        Ok(m) => m,
+        Err(e) => return server_error(&format!("{e:#}")),
+    };
+    let mut tx = match s.pool.begin().await {
+        Ok(t) => t,
+        Err(e) => return server_error(&e),
+    };
+    let before = match item_versions::environment(&mut tx, &p.workspace_id, &id).await {
+        Ok(Some(b)) => b,
+        Ok(None) => return http_error(StatusCode::NOT_FOUND, "Environment not found"),
+        Err(e) => return server_error(&e),
+    };
     let res = sqlx::query(
         "UPDATE environments SET name=COALESCE($3, name), color=COALESCE($4, color)
          WHERE workspace_id=$1::uuid AND id::text=$2 AND NOT is_global",
@@ -960,7 +1002,7 @@ async fn update_environment(
     .bind(&id)
     .bind(&name)
     .bind(&input.color)
-    .execute(&s.pool)
+    .execute(&mut *tx)
     .await;
     match res {
         Err(e) if unique_violation(&e) => {
@@ -974,6 +1016,14 @@ async fn update_environment(
             return http_error(StatusCode::NOT_FOUND, "Environment not found");
         }
         Ok(_) => {}
+    }
+    if let Err(e) =
+        item_versions::keep_environment(&mut tx, &p, &masker, &id, &before, "saved").await
+    {
+        return server_error(&e);
+    }
+    if let Err(e) = tx.commit().await {
+        return server_error(&e);
     }
     write_audit(
         &s,
@@ -1004,15 +1054,8 @@ async fn delete_environment(
         Ok(p) => p,
         Err(r) => return r,
     };
-    let res: Result<Option<String>, _> = sqlx::query_scalar(
-        "DELETE FROM environments WHERE workspace_id=$1::uuid AND id::text=$2 AND NOT is_global RETURNING name",
-    )
-    .bind(&p.workspace_id)
-    .bind(&id)
-    .fetch_optional(&s.pool)
-    .await;
-    let name = match res {
-        Err(e) => return server_error(&e),
+    let name = match item_versions::delete_environment(&s, &p, &id).await {
+        Err(e) => return server_error(&format!("{e:#}")),
         Ok(None) => return http_error(StatusCode::NOT_FOUND, "Environment not found"),
         Ok(Some(name)) => name,
     };
