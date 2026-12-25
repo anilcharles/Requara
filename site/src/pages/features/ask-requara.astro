@@ -3,6 +3,5 @@ import Site from '../../layouts/Site.astro';
 import raw from '../../content/features/ask-requara.html?raw';
 import '../../styles/ask.css';
 const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
-// No header entry to mark: the page has none of the four.
 ---
-<Site title="Ask Requara — Requara" current={'features' as never}><Fragment set:html={raw.replaceAll('%BASE%', base)} /></Site>
+<Site title="Ask Requara — Requara" current="features" feature="ask-requara"><Fragment set:html={raw.replaceAll('%BASE%', base)} /></Site>
