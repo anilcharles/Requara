@@ -45,7 +45,7 @@ pub(super) struct LocalUi {
     pub naming: Option<NameTarget>,
     pub(super) name: Entity<InputState>,
     /// The open "…" menu of a local folder ("f-<id>") or request ("r-<id>").
-    menu: Option<String>,
+    pub(super) menu: Option<String>,
     /// "Move to folder…": the request, the chosen place (`None`: the
     /// collection root), and whether the select's list is open.
     pub moving: Option<(String, Option<String>, bool)>,
@@ -710,6 +710,39 @@ impl RequaraApp {
                 .into_any_element(),
         ];
         self.row_menu(format!("r-{id}"), format!("rg-{id}"), items, p, cx)
+    }
+
+    /// The "…" button and menu on an organization's request row.
+    pub(super) fn team_request_menu(
+        &self,
+        id: &str,
+        name: &str,
+        p: &Pal,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let (request, title) = (id.to_string(), name.to_string());
+        let delete = menu_item(SharedString::from(format!("tm-delete-{id}")), p)
+            .debug_selector(|| format!("tm-delete-{id}"))
+            .child("Delete")
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.ask_delete_request(request.clone(), title.clone(), window, cx)
+            }))
+            .into_any_element();
+        let (key, group) = (format!("t-{id}"), format!("rg-{id}"));
+        let open = self.local.menu.as_deref() == Some(key.as_str());
+        let bg = p.frame.blend(p.sel_chrome);
+        // Laid over the row's end, so the name keeps the full width while the button is hidden.
+        h_flex()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(px(4.))
+            .rounded(px(6.))
+            .when(open, |d| d.bg(bg))
+            .group_hover(SharedString::from(group.clone()), move |d| d.bg(bg))
+            .child(self.row_menu(key, group, vec![delete], p, cx))
+            .into_any_element()
     }
 
     /// A "…" button shown on hover of `group`, as the collection rows have.

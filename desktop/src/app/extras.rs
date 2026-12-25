@@ -408,6 +408,7 @@ impl RequaraApp {
             Dialog::Cookies => self.load_cookies(cx),
             Dialog::Versions(id) => self.load_versions(id.clone(), cx),
             Dialog::Deleted => self.load_deleted(cx),
+            Dialog::DeleteRequest { .. } => self.versions = Default::default(),
             Dialog::Code
             | Dialog::Example(_)
             | Dialog::Import
@@ -507,6 +508,10 @@ impl RequaraApp {
                 Dialog::AskSetup => (web_top(window), self.render_ask_setup(&p, cx)),
                 Dialog::Versions(id) => (70., self.render_versions(&id, &p, cx)),
                 Dialog::Deleted => (70., self.render_deleted(&p, cx)),
+                Dialog::DeleteRequest { id, name } => (
+                    web_top(window),
+                    self.render_delete_request(&id, &name, &p, cx),
+                ),
             }
         };
         // Every dialog dims per theme, as the web's ui.css: black at 55% dark, 25% light.

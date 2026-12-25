@@ -2,6 +2,7 @@
 //! deleted): what each save changed, going back to a version, and bringing back what was deleted.
 
 use super::extras::short_time;
+use super::pages::mock_dialog;
 use super::style::*;
 use super::*;
 use crate::api::{DeletedItem, FieldChange, Version};
@@ -234,6 +235,97 @@ impl RequaraApp {
             },
         );
         cx.notify();
+    }
+
+    pub(super) fn ask_delete_request(
+        &mut self,
+        id: String,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.local.menu = None;
+        self.open_dialog(Dialog::DeleteRequest { id, name }, window, cx);
+    }
+
+    fn delete_team_request(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.versions.busy {
+            return;
+        }
+        self.versions.busy = true;
+        self.versions.note = None;
+        let request = id.clone();
+        self.fetch_then(
+            cx,
+            move |c| c.delete_request(&request),
+            move |this, r, cx| {
+                this.versions.busy = false;
+                match r {
+                    Ok(()) => {
+                        if matches!(&this.dialog, Some(Dialog::DeleteRequest { id: open, .. }) if *open == id)
+                        {
+                            this.close_dialog(cx);
+                        }
+                        // Unsaved edits go with it.
+                        this.close_tab(&id, true, cx);
+                        this.reload_collections(cx);
+                    }
+                    Err(e) => this.versions.note = Some(format!("Couldn't delete: {e}")),
+                }
+            },
+        );
+        cx.notify();
+    }
+
+    /// Asks before a request is deleted, in the web's words.
+    pub(super) fn render_delete_request(
+        &self,
+        id: &str,
+        name: &str,
+        p: &Pal,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = id.to_string();
+        mock_dialog(p)
+            .gap(px(14.))
+            .child(self.mock_dialog_title(format!("Delete {name}?"), p, cx))
+            .child(div().text_sm().line_height(px(18.85)).text_color(p.mute).child(
+                "Its saved examples are deleted too. You can bring it back from Recently deleted; secret values typed into it are not kept.",
+            ))
+            .children(
+                self.versions
+                    .note
+                    .clone()
+                    .map(|e| div().text_sm().text_color(p.err).child(e)),
+            )
+            .child(
+                h_flex()
+                    .justify_end()
+                    .gap(px(8.))
+                    .mt(px(4.))
+                    .child(
+                        Button::new("request-delete-cancel")
+                            .outline()
+                            .h(px(28.))
+                            .label("Cancel")
+                            .on_click(cx.listener(|this, _, _, cx| this.close_dialog(cx))),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "request-delete-ok".to_string())
+                            .child(
+                                Button::new("request-delete-ok")
+                                    .danger()
+                                    .h(px(28.))
+                                    .label("Delete")
+                                    .disabled(self.versions.busy)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.delete_team_request(id.clone(), cx)
+                                    })),
+                            ),
+                    ),
+            )
+            .into_any_element()
     }
 
     pub(super) fn render_versions(
