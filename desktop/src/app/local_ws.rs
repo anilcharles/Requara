@@ -3,8 +3,8 @@
 //! the environment picker its environments. Signed in, the organization's
 //! server fills the same screens. The name dialog and the row menus here serve it too.
 //!
-//! Also the actions the server's data has no desktop entry for: new, rename
-//! and delete for local collections, folders, requests and environments.
+//! Also new, rename and delete for local collections, folders, requests and
+//! environments, and the rename of a team's collection.
 
 use super::*;
 use crate::workspace::Place;
