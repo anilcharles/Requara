@@ -522,7 +522,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "delete_environment",
-        description: "Delete an environment and its variables.",
+        description: "Delete an environment and its variables. Recently deleted in Requara can bring it back, without its secret values.",
         params: &["*id:string:environment id"],
         hint: DESTRUCTIVE,
         call: |c, a| delete(c, "environments", a),

@@ -33,6 +33,23 @@ pub const FIELDS: [(&str, &str); 14] = [
 
 const FILE_REF: &str = "sha256:";
 
+/// The same for an environment.
+pub const ENVIRONMENT_FIELDS: [(&str, &str); 3] = [
+    ("name", "name"),
+    ("color", "color"),
+    ("variables", "variables"),
+];
+
+/// The same for a collection's settings.
+pub const COLLECTION_FIELDS: [(&str, &str); 6] = [
+    ("name", "name"),
+    ("description", "description"),
+    ("variables", "variables"),
+    ("auth", "authorization"),
+    ("preScript", "pre-request script"),
+    ("postScript", "post-response script"),
+];
+
 /// A request document (as the API writes it) ready to be kept: the files it holds, by hash, and
 /// the rest with every secret masked.
 pub fn snapshot(doc: &Value, masker: &Masker) -> (Value, BTreeMap<String, String>) {
@@ -126,6 +143,7 @@ pub fn reveal(kept: &Value, current: &Value, masker: &Masker) -> (Value, Vec<Str
             if lost {
                 let label = FIELDS
                     .iter()
+                    .chain(&COLLECTION_FIELDS)
                     .find(|(k, _)| k == key)
                     .map_or(key.as_str(), |(_, l)| l);
                 missing.push(label.to_string());
@@ -258,7 +276,12 @@ const SHOWN: usize = 20_000;
 
 /// What differs between two snapshots, in the order of [FIELDS].
 pub fn changes(old: &Value, new: &Value) -> Vec<Change> {
-    let mut out: Vec<Change> = FIELDS
+    changes_in(&FIELDS, old, new)
+}
+
+/// The same for the fields of another kind of document.
+pub fn changes_in(fields: &[(&str, &'static str)], old: &Value, new: &Value) -> Vec<Change> {
+    let mut out: Vec<Change> = fields
         .iter()
         .filter_map(|(key, label)| {
             let (before, after) = (text(key, &old[key]), text(key, &new[key]));
@@ -295,6 +318,7 @@ fn cut(mut s: String) -> String {
 fn text(key: &str, v: &Value) -> String {
     match key {
         "params" | "headers" => rows(v, ": "),
+        "variables" => variables(v),
         "formData" => rows(v, " = "),
         "bodyFile" => v["name"].as_str().unwrap_or_default().into(),
         "auth" => object(v.as_object()),
@@ -329,6 +353,26 @@ fn rows(v: &Value, between: &str) -> String {
             ""
         };
         format!("{key}{between}{value}{off}")
+    };
+    v.as_array()
+        .map(|a| a.iter().map(one).collect::<Vec<_>>().join("\n"))
+        .unwrap_or_default()
+}
+
+/// Variables, one a line. A secret's value and one a script sets are not kept.
+fn variables(v: &Value) -> String {
+    let one = |r: &Value| {
+        let key = r["key"].as_str().unwrap_or_default();
+        let off = if r["enabled"] == Value::Bool(false) {
+            " (off)"
+        } else {
+            ""
+        };
+        match r["kind"].as_str() {
+            Some("secret") => format!("{key} (secret){off}"),
+            Some("script") => format!("{key} (set by script){off}"),
+            _ => format!("{key} = {}{off}", r["value"].as_str().unwrap_or_default()),
+        }
     };
     v.as_array()
         .map(|a| a.iter().map(one).collect::<Vec<_>>().join("\n"))

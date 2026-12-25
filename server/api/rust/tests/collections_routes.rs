@@ -1710,3 +1710,97 @@ async fn a_deleted_collection_and_request_come_back() {
     );
     e.drop_db().await;
 }
+
+#[tokio::test]
+async fn collection_settings_keep_versions_and_an_old_one_comes_back() {
+    let Some((e, _)) = one_workspace("coll_versions").await else {
+        return;
+    };
+    let coll = e.new_collection(OWNER, "Orders").await;
+    let settings = format!("/api/collections/{coll}/settings");
+    let versions = format!("/api/collections/{coll}/versions");
+    let list = async || {
+        e.get(OWNER, &versions).await.want(200)["versions"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    assert!(list().await.is_empty());
+
+    let mut s = e.get(OWNER, &settings).await.want(200);
+    s["variables"] = json!([{"key": "base", "value": "https://one.test", "enabled": true}]);
+    s["auth"] = json!({"type": "bearer", "token": "literal-token-1"});
+    e.call(OWNER, "PUT", &settings, s.clone()).await.want(200);
+    s["variables"][0]["value"] = json!("https://two.test");
+    s["auth"]["token"] = json!("literal-token-2");
+    s["preScript"] = json!("pm.x = 1;");
+    e.call(OWNER, "PUT", &settings, s.clone()).await.want(200);
+    // Saving it as it is keeps nothing.
+    e.call(OWNER, "PUT", &settings, s.clone()).await.want(200);
+    let v = list().await;
+    assert_eq!(v.len(), 3, "{v:?}");
+    assert_eq!(v[2]["action"], "original");
+    assert_eq!(v[0]["secretsChanged"], true);
+    assert_eq!(
+        v[0]["changes"],
+        json!([
+            {"field": "variables", "before": "base = https://one.test", "after": "base = https://two.test"},
+            {"field": "pre-request script", "before": "", "after": "pm.x = 1;"}
+        ])
+    );
+    let kept = e
+        .text("SELECT string_agg(doc::text, ' ') FROM item_versions", &[])
+        .await;
+    assert!(!kept.contains("literal-token"), "{kept}");
+
+    // Back to the first save: the token is the one it has now.
+    let first = v[1]["id"].as_str().unwrap();
+    let back = e
+        .call(
+            OWNER,
+            "POST",
+            &format!("{versions}/{first}/restore"),
+            Value::Null,
+        )
+        .await
+        .want(200);
+    assert_eq!(back["missing"], json!([]));
+    let now = e.get(OWNER, &settings).await.want(200);
+    assert_eq!(now["variables"][0]["value"], "https://one.test");
+    assert_eq!(now["auth"]["token"], "literal-token-2");
+    assert_eq!(now["preScript"], "");
+    assert_eq!(list().await[0]["action"], "restored");
+
+    // A rename is a version too, and deleting the collection keeps them all.
+    e.call(
+        OWNER,
+        "PATCH",
+        &format!("/api/collections/{coll}"),
+        json!({"name": "Orders v2"}),
+    )
+    .await
+    .want(204);
+    assert_eq!(list().await[0]["changes"][0]["field"], "name");
+    let count = list().await.len();
+    e.call(
+        OWNER,
+        "DELETE",
+        &format!("/api/collections/{coll}"),
+        Value::Null,
+    )
+    .await
+    .want(204);
+    requara_server::jobs::schedule::prune(&e.pool, 0).await;
+    let d = e.get(OWNER, "/api/deleted").await.want(200);
+    let item = d["items"][0]["id"].as_str().unwrap();
+    e.call(
+        OWNER,
+        "POST",
+        &format!("/api/deleted/{item}/restore"),
+        Value::Null,
+    )
+    .await
+    .want(200);
+    assert_eq!(list().await.len(), count);
+    e.drop_db().await;
+}
