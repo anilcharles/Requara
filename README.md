@@ -54,9 +54,9 @@ The server is one Docker image:
 docker pull ghcr.io/anilcharles/requara:latest   # the newest release; pin one in production with :X.Y.Z
 ```
 
-It needs Postgres, a secret store and S3 storage next to it. The store is OpenBao unless you
-[choose another](server/deploy/README.md#choosing-where-secrets-are-kept): your own OpenBao or HashiCorp Vault, Kubernetes Secrets, AWS,
-Azure or Google Cloud. The Docker Compose
+It needs Postgres, a secret store and S3 storage next to it. For the store,
+[choose one](server/deploy/README.md#choosing-where-secrets-are-kept): OpenBao, HashiCorp Vault,
+Kubernetes Secrets, AWS, Azure or Google Cloud. Out of the box, an OpenBao is started for you. The Docker Compose
 setup in [`server/deploy/docker-compose.yml`](server/deploy/docker-compose.yml) starts
 all of them, wired together. Each server release attaches it as
 `requara-selfhost-X.Y.Z.tar.gz`, with the version already pinned:

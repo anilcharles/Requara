@@ -31,8 +31,8 @@ pub struct S3 {
 }
 
 impl S3 {
-    /// Connects to the endpoint (host:port, as the Go server takes it) and makes the bucket
-    /// when it is not there. A bucket that exists is left alone with what is in it.
+    /// Connects to the endpoint (host:port as the Go server took it, or with http:// or
+    /// https:// in front, which wins over `secure`) and makes the bucket when it is not there. A bucket that exists is left alone with what is in it.
     pub async fn new(
         endpoint: &str,
         access: &str,
@@ -40,8 +40,13 @@ impl S3 {
         bucket: &str,
         secure: bool,
     ) -> Result<Self> {
+        let (secure, endpoint) = match endpoint.split_once("://") {
+            Some(("https", rest)) => (true, rest.strip_suffix('/').unwrap_or(rest)),
+            Some(("http", rest)) => (false, rest.strip_suffix('/').unwrap_or(rest)),
+            _ => (secure, endpoint),
+        };
         if endpoint.is_empty() || endpoint.contains('/') || endpoint.contains(char::is_whitespace) {
-            bail!("storage endpoint {endpoint:?} is not host:port");
+            bail!("storage endpoint {endpoint:?} is not host:port or https://host");
         }
         let scheme = if secure { "https" } else { "http" };
         let base = format!("{scheme}://{endpoint}");
@@ -375,6 +380,27 @@ mod tests {
 
     fn object(f: &Shared, bucket: &str, key: &str) -> Option<(Vec<u8>, String)> {
         f.lock().unwrap().buckets.get(bucket)?.get(key).cloned()
+    }
+
+    #[tokio::test]
+    async fn the_endpoint_may_name_its_scheme() {
+        let (ep, _) = fake().await;
+        S3::new(
+            &format!("http://{ep}/"),
+            "test-access",
+            "test-secret",
+            "requara",
+            false,
+        )
+        .await
+        .unwrap();
+        // https:// asks for TLS, which this plain server can't answer.
+        let tls = format!("https://{ep}");
+        assert!(
+            S3::new(&tls, "test-access", "test-secret", "requara", false)
+                .await
+                .is_err()
+        );
     }
 
     #[tokio::test]
