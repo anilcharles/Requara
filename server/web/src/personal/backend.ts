@@ -490,7 +490,7 @@ const existingRequest = (h: HistoryRow) => (h.requestId && db.get("requests", h.
 
 // ----- updating an API from its OpenAPI file, as routes/apis_source.rs does -----
 
-const BAD_SOURCE = "Enter the public http or https address of the file, without a password";
+const BAD_SOURCE = "Enter the http or https address of the file, without a password";
 const MAX_SPEC = 10 << 20;
 
 /** The address to keep and fetch again: http or https, with no password in it; else "". */
