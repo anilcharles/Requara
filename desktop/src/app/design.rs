@@ -1690,22 +1690,20 @@ impl RequaraApp {
                     ),
             );
         Some(
-            deferred(
-                div()
-                    .id("publish-backdrop")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .bg(black().opacity(0.45))
-                    .occlude()
-                    .child(panel),
-            )
-            .with_priority(1)
-            .into_any_element(),
+            div()
+                .id("publish-backdrop")
+                .track_focus(&self.panel_hold.focus)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(black().opacity(0.45))
+                .occlude()
+                .child(panel)
+                .into_any_element(),
         )
     }
 
@@ -1852,23 +1850,21 @@ impl RequaraApp {
                     ),
             );
         Some(
-            deferred(
-                div()
-                    .id("source-backdrop")
-                    .absolute()
-                    .top_0()
-                    .left_0()
-                    .size_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .p_6()
-                    .bg(black().opacity(0.45))
-                    .occlude()
-                    .child(panel),
-            )
-            .with_priority(1)
-            .into_any_element(),
+            div()
+                .id("source-backdrop")
+                .track_focus(&self.panel_hold.focus)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .p_6()
+                .bg(black().opacity(0.45))
+                .occlude()
+                .child(panel)
+                .into_any_element(),
         )
     }
 
@@ -2244,10 +2240,10 @@ mod lint_tag_tests {
 
 #[cfg(test)]
 mod tests {
-    use gpui_kit::gpui::{self, TestAppContext};
+    use gpui_kit::gpui::{self, Focusable as _, TestAppContext};
 
-    use super::super::View;
     use super::super::tests::{frame, open};
+    use super::super::{Dialog, View};
 
     #[gpui::test]
     fn update_from_file_can_be_typed_into_and_escape_closes_it(cx: &mut TestAppContext) {
@@ -2266,5 +2262,39 @@ mod tests {
         assert_eq!(address, "https://x.test/a.yaml");
         cx.simulate_keystrokes("escape");
         assert!(!app.read_with(&cx, |app, _| app.design.source_open));
+    }
+
+    #[gpui::test]
+    fn publish_keeps_the_keyboard_from_the_endpoint_behind_it(cx: &mut TestAppContext) {
+        let (app, mut cx) = open(vec![], cx);
+        // Any field in the window stands for the endpoint's.
+        let field = app.read_with(&cx, |app, _| app.editors[app.active].url.clone());
+        let before = app.read_with(&cx, |_, cx| field.read(cx).value());
+        cx.update(|window, cx| field.update(cx, |s, cx| s.focus(window, cx)));
+        frame(&mut cx);
+        for (search, closed) in [(false, 1), (true, 2)] {
+            app.update(&mut cx, |app, cx| {
+                app.view = View::Design;
+                app.design.publish_open = true;
+                cx.notify();
+            });
+            frame(&mut cx);
+            if search {
+                cx.update(|window, cx| {
+                    app.update(cx, |app, cx| app.open_dialog(Dialog::Search, window, cx))
+                });
+                frame(&mut cx);
+            }
+            cx.simulate_input("typed");
+            assert_eq!(field.read_with(&cx, |s, _| s.value()), before);
+            for _ in 0..closed {
+                assert!(app.read_with(&cx, |app, _| app.design.publish_open));
+                cx.simulate_keystrokes("escape");
+                frame(&mut cx);
+            }
+            assert!(!app.read_with(&cx, |app, _| app.design.publish_open));
+            let back = cx.update(|window, cx| field.read(cx).focus_handle(cx).is_focused(window));
+            assert!(back, "the field has the focus again");
+        }
     }
 }

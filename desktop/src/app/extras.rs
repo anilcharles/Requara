@@ -520,7 +520,7 @@ impl RequaraApp {
         let scrim = cx.theme().overlay;
         Some(
             overlay("dialog-overlay", &p)
-                .track_focus(&self.dialog_focus)
+                .track_focus(&self.dialog_hold.focus)
                 .bg(scrim)
                 .on_mouse_down(
                     MouseButton::Left,

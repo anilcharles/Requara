@@ -293,6 +293,24 @@ enum Load<T> {
     Failed(String),
 }
 
+/// The focus of a dialog that is open.
+struct FocusHold {
+    /// Has the focus when the dialog has no field to give it to, so it hears Escape and
+    /// nothing under it is typed into.
+    focus: FocusHandle,
+    /// The focus before the dialog took it. None while it isn't open.
+    from: Option<Option<FocusHandle>>,
+}
+
+impl FocusHold {
+    fn new(cx: &App) -> Self {
+        FocusHold {
+            focus: cx.focus_handle(),
+            from: None,
+        }
+    }
+}
+
 impl<T> Load<T> {
     fn is_loading(&self) -> bool {
         matches!(self, Load::Loading)
@@ -1330,10 +1348,10 @@ pub struct RequaraApp {
     ws_scroll: ScrollHandle,
     /// The menu the last mouse press closed by landing outside it (see `leave_menu`).
     menu_left: Option<Menu>,
-    /// Holds the focus of a dialog that has no field to give it to, so it hears Escape.
-    dialog_focus: FocusHandle,
-    /// The focus before the open dialog took it. None while no dialog is open.
-    dialog_from: Option<Option<FocusHandle>>,
+    dialog_hold: FocusHold,
+    /// The same for Publish and Update from file in Design.
+    panel_hold: FocusHold,
+    /// The focus in the last frame.
     focus_seen: Option<FocusHandle>,
     /// Keyboard focus for the workspace button and the menu's "This computer" row.
     ws_focus: FocusHandle,
@@ -1478,8 +1496,8 @@ impl RequaraApp {
             resp_tabs_cut: Default::default(),
             ws_scroll: ScrollHandle::new(),
             menu_left: None,
-            dialog_focus: cx.focus_handle(),
-            dialog_from: None,
+            dialog_hold: FocusHold::new(cx),
+            panel_hold: FocusHold::new(cx),
             focus_seen: None,
             ws_focus: cx.focus_handle().tab_stop(true),
             ws_local_focus: cx.focus_handle(),
@@ -2909,27 +2927,43 @@ impl RequaraApp {
         })
     }
 
-    /// A dialog takes the focus when it opens, unless it gave it to a field of its own, and
-    /// gives it back when it closes.
-    fn sync_dialog_focus(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
-        let now = window.focused(cx);
-        if open && self.dialog_from.is_none() {
-            let before = self.focus_seen.take();
-            if now == before {
-                window.focus(&self.dialog_focus, cx);
-            }
-            self.dialog_from = Some(before);
-        } else if !open {
-            if let Some(before) = self.dialog_from.take()
-                && self.dialog_focus.contains_focused(window, cx)
+    /// A dialog, or a panel of Design under it, takes the focus when it opens, unless it gave
+    /// it to a field of its own, and gives it back when it closes.
+    fn sync_dialog_focus(
+        &mut self,
+        panel: bool,
+        dialog: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let seen = self.focus_seen.take();
+        // What closed last was on top: the dialog gives the focus back before the panel does.
+        for (hold, open) in [
+            (&mut self.dialog_hold, dialog),
+            (&mut self.panel_hold, panel),
+        ] {
+            if !open
+                && let Some(before) = hold.from.take()
+                && hold.focus.contains_focused(window, cx)
             {
                 match before {
                     Some(h) => window.focus(&h, cx),
                     None => window.blur(cx),
                 }
             }
-            self.focus_seen = window.focused(cx);
         }
+        for (hold, open) in [
+            (&mut self.panel_hold, panel),
+            (&mut self.dialog_hold, dialog),
+        ] {
+            if open && hold.from.is_none() {
+                if window.focused(cx) == seen {
+                    window.focus(&hold.focus, cx);
+                }
+                hold.from = Some(seen.clone());
+            }
+        }
+        self.focus_seen = window.focused(cx);
     }
 
     // ----- header -----
@@ -6895,7 +6929,8 @@ impl Render for RequaraApp {
         let source = self.render_source_panel(cx);
         let console = self.render_console(window, cx);
         let dialog = self.render_dialog(window, cx);
-        self.sync_dialog_focus(dialog.is_some(), window, cx);
+        let panel = publish.is_some() || source.is_some();
+        self.sync_dialog_focus(panel, dialog.is_some(), window, cx);
         let toast = self.render_toast(cx);
         let update_row = self.render_update_row(cx);
         let ask_docked = self.render_ask_docked(window, cx);

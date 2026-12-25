@@ -198,7 +198,7 @@ export function ImportModal({ open, onClose, collectionId }: { open: boolean; on
             <p className="rq-dz-text">{zip ? zip.name : "Drop a Postman, Bruno or Insomnia collection here, or click to choose it"}</p>
             <p className="rq-dz-hint">Postman v2.0 or v2.1, Bruno export or OpenCollection, Insomnia YAML or JSON. For a folder of files (Bruno, or Requara’s Export as files), zip it first.</p>
           </Upload.Dragger>
-          <Input.TextArea rows={5} style={{ marginTop: 12, fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 12 }} placeholder="…or paste the collection’s JSON or YAML" value={text} onChange={(e) => (setText(e.target.value), setZip(null))} />
+          <Input.TextArea autoFocus rows={5} style={{ marginTop: 12, fontFamily: "'JetBrains Mono Variable', ui-monospace, Menlo, monospace", fontSize: 12 }} placeholder="…or paste the collection’s JSON or YAML" value={text} onChange={(e) => (setText(e.target.value), setZip(null))} />
         </>
       ) : (
         <Input.TextArea
