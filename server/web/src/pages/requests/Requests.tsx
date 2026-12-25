@@ -3,6 +3,7 @@ import { Alert, App, Breadcrumb, Button, Input, Layout, Space, Spin, Switch, the
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { drafts, shownMethod, storeDraft, useDraftVersion } from "./drafts";
+import VersionsDrawer from "../../versions/VersionsDrawer";
 import { api, ApiError, get, personalActive, post, put, type Field, type OperationDetail, type RequestDoc, type SendResult } from "../../api";
 import { mono } from "../../components/bits";
 import CodeEditor from "../../components/CodeEditor";
@@ -20,7 +21,7 @@ import { useCollections } from "../../shell/Layouts";
 import { useEnvironments, useMe, usePrefs } from "../../shell/session";
 import { Button as UIButton, IconButton, Menu, Tabs, TextInput } from "../../ui";
 import { shortcut } from "../../ui/shortcut";
-import { Check, ChevronDown, Code2, Loader2, MoreHorizontal, Plus, Send, X } from "lucide-react";
+import { Check, ChevronDown, Code2, History, Loader2, MoreHorizontal, Plus, Send, X } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useTopbarSlot } from "../../shell/topbar";
 import { logSend } from "../../shell/consoleStore";
@@ -357,6 +358,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   const [split, setSplit] = useState(() => Number(localStorage.getItem("requara.hsplit") ?? 0.5));
   const examples = useExamples(id);
   const [showCode, setShowCode] = useState(false);
+  const [showVersions, setShowVersions] = useState(false);
   const splitRef = useRef(split);
   const abort = useRef<AbortController | null>(null);
 
@@ -399,6 +401,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
       setDraft((d) => (d && d !== sent ? { ...d, updatedAt: r.updatedAt } : r));
       if (drafts.get(id) === sent) storeDraft(id, null); // saved after its tab was left
       qc.invalidateQueries({ queryKey: ["collections"] });
+      qc.invalidateQueries({ queryKey: ["versions", id] });
       message.success("Saved");
     },
     onError: (e: Error) => message.error(e.message),
@@ -720,9 +723,27 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
     }
   };
 
+  // My workspace lives in this browser and keeps no versions.
+  const versions = !personalActive() && (
+    <VersionsDrawer
+      requestId={id}
+      open={showVersions}
+      dirty={dirty}
+      readOnly={!!readOnly}
+      onClose={() => setShowVersions(false)}
+      onRestored={(r) => {
+        taken.current = r;
+        qc.setQueryData(["request", id], r);
+        setDraft(r);
+      }}
+    />
+  );
   const topBar = (
     <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
       <Breadcrumb style={{ flex: 1 }} items={[{ title: where?.api ?? "Requests" }, { title: where?.folder || "Scratch" }, { title: <Input variant="borderless" aria-label="Request name" value={draft.name} disabled={!!readOnly} onChange={(e) => set({ name: e.target.value })} style={{ fontWeight: 600, padding: 0, width: Math.max(120, draft.name.length * 8 + 20) }} /> }]} />
+      {!personalActive() && (
+        <Button onClick={() => setShowVersions(true)}>Versions</Button>
+      )}
       <Button disabled={!dirty || readOnly} loading={save.isPending} onClick={() => saveNow()}>
         Save <Typography.Text type="secondary" style={{ fontSize: 12, marginLeft: 4 }}>{shortcut("⌘S")}</Typography.Text>
       </Button>
@@ -731,6 +752,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   if (draft.kind === "websocket") {
     return (
       <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, background: token.colorBgContainer }}>
+        {versions}
         <div style={{ padding: "16px 24px 0" }}>{topBar}</div>
         <WebSocketPanel draft={draft} set={set} readOnly={!!readOnly} onSave={saveKey} />
       </div>
@@ -743,6 +765,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
   return (
     <div style={{ flex: 1, display: "flex", flexDirection: "column", minHeight: 0, background: "var(--rq-canvas)" }}>
       <CodeSnippetModal request={draft} open={showCode} onClose={() => setShowCode(false)} />
+      {versions}
       {/* The request reads like a document: where it lives, then its name as a title. */}
       <div className="rq-req-head">
         <div style={{ flex: 1, minWidth: 0 }}>
@@ -794,6 +817,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             { key: "save-send", label: "Save and send", disabled: !dirty || !!readOnly },
             { key: "example", label: "Save response as example", disabled: !result || !!readOnly },
             { type: "separator", key: "s" },
+            ...(personalActive() ? [] : [{ key: "versions", label: "Versions", icon: <History /> }]),
             { key: "code", label: "Code snippet", icon: <Code2 /> },
             { key: "curl", label: "Copy as cURL" },
             ...(examples.list.length
@@ -804,6 +828,7 @@ function Editor({ id, where }: { id: string; where?: { api: string; folder: stri
             if (k === "save") saveNow();
             else if (k === "save-send") { if (!timeoutBlocks()) save.mutateAsync(draft).then(send, () => {}); }
             else if (k === "example") saveExample(result!);
+            else if (k === "versions") setShowVersions(true);
             else if (k === "code") setShowCode(true);
             else if (k === "curl") curl();
             else if (k.startsWith("ex:")) examples.show(k.slice(3));

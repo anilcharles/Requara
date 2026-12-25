@@ -1,0 +1,11 @@
+.rq-ver { padding: 12px 0; border-bottom: 1px solid var(--rq-line); }
+.rq-ver-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rq-ver-what { overflow-wrap: anywhere; }
+.rq-ver-when, .rq-ver-empty { font-size: 12.5px; color: var(--rq-dim); }
+.rq-ver-change { margin-top: 10px; }
+.rq-ver-field { font-size: 12px; font-weight: 600; margin-bottom: 4px; text-transform: capitalize; }
+.rq-ver-change pre { margin: 0 0 4px; padding: 8px 10px 8px 24px; position: relative; border: 1px solid var(--rq-line); border-radius: 6px; font: 12px/1.6 "JetBrains Mono Variable", ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 180px; overflow: auto; color: var(--rq-text); }
+.rq-ver-change pre::before { position: absolute; left: 9px; color: var(--rq-dim); }
+.rq-ver-before::before { content: "−"; }
+.rq-ver-after { background: color-mix(in srgb, var(--rq-accent) 9%, transparent); }
+.rq-ver-after::before { content: "+"; }

@@ -567,5 +567,5 @@ export type AskEvent =
   | { type: "error"; code: string; message: string };
 export type AskProvider = { id: string; address: string; hasKey: boolean; keyAddedAt: string; keyAddedBy: string; models: AskModel[] };
 export type AskSettings = { enabled: boolean; defaultModel: string; providers: AskProvider[] };
-export type InstanceSettings = { banner: Banner; historyEnabled: boolean; allowWorkspaceCreation: boolean };
+export type InstanceSettings = { banner: Banner; historyEnabled: boolean; allowWorkspaceCreation: boolean; versionRetentionDays: number };
 export type DirectoryUser = { id: string; userName: string; email: string; name: string; active: boolean; externalId: string; updatedAt: string };
