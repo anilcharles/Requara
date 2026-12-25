@@ -220,7 +220,9 @@ export function useDeleteCollection() {
   return (c: Collection) =>
     modal.confirm({
       title: `Delete ${c.name}?`,
-      content: "Its requests, examples and settings are deleted too.",
+      content: personalActive()
+        ? "Its requests, examples and settings are deleted too."
+        : "Its requests, examples and settings are deleted too. You can bring it back from Recently deleted; secret values typed into it are not kept.",
       okText: "Delete",
       okButtonProps: { danger: true },
       onOk: async () => {
@@ -231,6 +233,7 @@ export function useDeleteCollection() {
           return;
         }
         qc.invalidateQueries({ queryKey: ["collections"] });
+        qc.invalidateQueries({ queryKey: ["deleted"] });
         nav("/requests");
       },
     });

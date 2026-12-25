@@ -130,6 +130,13 @@ token, SCIM, settings and publishing events are kept in Postgres for
 `REQUARA_AUDIT_RETENTION_DAYS` (default 365, `0` keeps them forever). Admins filter and export
 them as CSV in the console, or read them with `GET /api/admin/audit` and an admin token.
 
+### Version history
+
+Team workspaces keep earlier versions of saved requests, and deleted requests and collections,
+in Postgres. Admins choose how long in the console (Settings, Version history): 90 days by
+default, `0` keeps them for good. Versions hold no secret values. Uploaded files are stored once
+each, so a request with large files saved often does not multiply them.
+
 ### Ask Requara
 
 Ask Requara is a chat about the open workspace: it reads requests, environments and History, and

@@ -17,7 +17,7 @@ use sqlx::{PgPool, Row};
 use super::{
     AppState,
     call::{Call, no_content, only},
-    go_time, requests,
+    go_time, requests, versions,
 };
 use crate::call_handler;
 use crate::core::model::{Auth, Kv};
@@ -315,22 +315,15 @@ pub(super) async fn delete_collection(c: Call) -> Response {
         return r;
     }
     let id = c.param("id");
-    match sqlx::query(
-        "DELETE FROM collections WHERE workspace_id=$1::uuid AND id::text=$2 AND api_id IS NULL",
-    )
-    .bind(c.ws())
-    .bind(&id)
-    .execute(&c.s.pool)
-    .await
-    {
-        Err(e) => server_error(&e),
-        Ok(r) => {
-            if r.rows_affected() > 0 {
+    match versions::delete_collection(&c, &id).await {
+        Ok(deleted) => {
+            if deleted {
                 c.audit_write("collection.deleted", "collection", &id, "")
                     .await;
             }
             no_content()
         }
+        Err(e) => server_error(&e),
     }
 }
 

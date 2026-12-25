@@ -257,7 +257,7 @@ fn role_label(role: &str) -> &'static str {
 }
 
 /// "2026-12-04T19:29:30+01:00" → "Dec 4, 19:29".
-fn short_time(s: &str) -> String {
+pub(super) fn short_time(s: &str) -> String {
     s.parse::<jiff::Timestamp>()
         .map(|t| {
             t.to_zoned_datetime(jiff::tz::TimeZone::system())
@@ -406,6 +406,8 @@ impl RequaraApp {
                 self.load_members(cx);
             }
             Dialog::Cookies => self.load_cookies(cx),
+            Dialog::Versions(id) => self.load_versions(id.clone(), cx),
+            Dialog::Deleted => self.load_deleted(cx),
             Dialog::Code
             | Dialog::Example(_)
             | Dialog::Import
@@ -503,6 +505,8 @@ impl RequaraApp {
                 Dialog::NewApi => (90., self.render_new_api(&p, cx)),
                 Dialog::ImportApi => (90., self.render_import_api(&p, cx)),
                 Dialog::AskSetup => (web_top(window), self.render_ask_setup(&p, cx)),
+                Dialog::Versions(id) => (70., self.render_versions(&id, &p, cx)),
+                Dialog::Deleted => (70., self.render_deleted(&p, cx)),
             }
         };
         // Every dialog dims per theme, as the web's ui.css: black at 55% dark, 25% light.

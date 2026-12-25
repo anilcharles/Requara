@@ -1463,3 +1463,203 @@ async fn a_bruno_collection_is_imported_with_its_environments() {
     assert!(audited >= 3);
     e.drop_db().await;
 }
+
+// ----- version history -----
+
+/// The versions of a request, newest first.
+async fn versions_of(e: &Env, id: &str) -> Vec<Value> {
+    e.get(OWNER, &format!("/api/requests/{id}/versions"))
+        .await
+        .want(200)["versions"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+#[tokio::test]
+async fn a_save_keeps_a_version_and_an_old_one_comes_back_without_holding_secrets() {
+    let Some((e, _)) = one_workspace("versions").await else {
+        return;
+    };
+    let mut r = e
+        .new_request(
+            OWNER,
+            json!({"name": "Get order", "url": "https://api.test/1",
+                   "auth": {"type": "bearer", "token": "literal-token-1"},
+                   "bodyMode": "binary", "bodyFile": {"name": "a.bin", "contentType": "x/y", "data": "aGVsbG8="}}),
+        )
+        .await;
+    let id = id_of(&r);
+    assert!(versions_of(&e, &id).await.is_empty());
+
+    // Saving it as it is keeps nothing.
+    let path = format!("/api/requests/{id}");
+    r = e.call(OWNER, "PUT", &path, r.clone()).await.want(200);
+    assert!(versions_of(&e, &id).await.is_empty());
+
+    r["url"] = json!("https://api.test/2");
+    r["auth"]["token"] = json!("literal-token-2");
+    e.call(OWNER, "PUT", &path, r.clone()).await.want(200);
+    let v = versions_of(&e, &id).await;
+    assert_eq!(v.len(), 2);
+    assert_eq!(v[0]["author"], "olivia");
+    assert_eq!(v[0]["action"], "saved");
+    assert_eq!(v[0]["secretsChanged"], true);
+    assert_eq!(
+        v[0]["changes"],
+        json!([{"field": "URL", "before": "https://api.test/1", "after": "https://api.test/2"}])
+    );
+    assert_eq!(v[1]["action"], "original");
+    let kept = e
+        .text(
+            "SELECT string_agg(doc::text, ' ') FROM request_versions",
+            &[],
+        )
+        .await;
+    assert!(!kept.contains("literal-token"), "{kept}");
+    assert_eq!(e.count("SELECT count(*) FROM version_files", &[]).await, 1);
+
+    // Back to the first: the URL returns, the token is the one it has now.
+    let first = v[1]["id"].as_str().unwrap();
+    let back = e
+        .call(
+            OWNER,
+            "POST",
+            &format!("{path}/versions/{first}/restore"),
+            Value::Null,
+        )
+        .await
+        .want(200);
+    assert_eq!(back["missing"], json!([]));
+    assert_eq!(back["request"]["url"], "https://api.test/1");
+    assert_eq!(back["request"]["auth"]["token"], "literal-token-2");
+    assert_eq!(back["request"]["bodyFile"]["data"], "aGVsbG8=");
+    let v = versions_of(&e, &id).await;
+    assert_eq!((v.len(), &v[0]["action"]), (3, &json!("restored")));
+
+    // Someone who may only look sees them and can't restore.
+    let ws = e.text("SELECT id::text FROM workspaces LIMIT 1", &[]).await;
+    e.user("vera").await;
+    e.join(&ws, "vera", "viewer").await;
+    e.get("sd_vera", &format!("{path}/versions"))
+        .await
+        .want(200);
+    e.call(
+        "sd_vera",
+        "POST",
+        &format!("{path}/versions/{first}/restore"),
+        Value::Null,
+    )
+    .await
+    .refused(403, VIEW_ONLY);
+    e.get(OWNER, &format!("/api/requests/{MISSING}/versions"))
+        .await
+        .want(404);
+    e.drop_db().await;
+}
+
+#[tokio::test]
+async fn a_deleted_collection_and_request_come_back() {
+    let Some((e, _)) = one_workspace("deleted").await else {
+        return;
+    };
+    let coll = e.new_collection(OWNER, "Orders").await;
+    e.call(
+        OWNER,
+        "PUT",
+        &format!("/api/collections/{coll}/settings"),
+        json!({"name": "Orders", "description": "d", "auth": {"type": "basic", "username": "u", "password": "pw-literal"},
+               "variables": [{"key": "base", "value": "https://api.test", "enabled": true}]}),
+    )
+    .await
+    .want(200);
+    let r = e
+        .new_request(
+            OWNER,
+            json!({"name": "List", "collectionId": coll, "folder": "A", "url": "{{base}}/o"}),
+        )
+        .await;
+    let id = id_of(&r);
+    e.call(
+        OWNER,
+        "POST",
+        &format!("/api/requests/{id}/examples"),
+        json!({"name": "ok", "status": 200, "headers": [{"key": "Set-Cookie", "value": "sid=abc123", "enabled": true}], "body": "hi"}),
+    )
+    .await
+    .want(201);
+
+    e.call(
+        OWNER,
+        "DELETE",
+        &format!("/api/collections/{coll}"),
+        Value::Null,
+    )
+    .await
+    .want(204);
+    let d = e.get(OWNER, "/api/deleted").await.want(200);
+    assert_eq!(d["retentionDays"], 90);
+    assert_eq!(d["items"][0]["kind"], "collection");
+    assert_eq!(d["items"][0]["name"], "Orders");
+    assert_eq!(d["items"][0]["requests"], 1);
+    assert_eq!(d["items"][0]["deletedBy"], "olivia");
+    let kept = e.text("SELECT doc::text FROM deleted_items", &[]).await;
+    assert!(
+        !kept.contains("pw-literal") && !kept.contains("abc123"),
+        "{kept}"
+    );
+
+    let item = d["items"][0]["id"].as_str().unwrap();
+    let back = e
+        .call(
+            OWNER,
+            "POST",
+            &format!("/api/deleted/{item}/restore"),
+            Value::Null,
+        )
+        .await
+        .want(200);
+    assert_eq!(back["id"], json!(coll));
+    assert_eq!(
+        back["missing"],
+        json!(["collection authorization", "saved examples"])
+    );
+    let again = e.get(OWNER, &format!("/api/requests/{id}")).await.want(200);
+    assert_eq!(
+        (&again["folder"], &again["url"]),
+        (&json!("A"), &json!("{{base}}/o"))
+    );
+    assert_eq!(again["collectionId"], json!(coll));
+    assert_eq!(
+        e.count("SELECT count(*) FROM request_examples", &[]).await,
+        1
+    );
+    let s = e
+        .get(OWNER, &format!("/api/collections/{coll}/settings"))
+        .await
+        .want(200);
+    assert_eq!(s["variables"][0]["value"], "https://api.test");
+    assert_eq!(s["auth"]["username"], "u");
+
+    // A single request, then retention removes what is old.
+    e.call(OWNER, "DELETE", &format!("/api/requests/{id}"), Value::Null)
+        .await
+        .want(204);
+    let d = e.get(OWNER, "/api/deleted").await.want(200);
+    assert_eq!(
+        (&d["items"][0]["kind"], &d["items"][0]["place"]),
+        (&json!("request"), &json!("Orders"))
+    );
+    e.exec(
+        "UPDATE deleted_items SET deleted_at = now() - interval '91 days'",
+        &[],
+    )
+    .await;
+    requara_server::jobs::schedule::prune(&e.pool, 0).await;
+    assert_eq!(e.count("SELECT count(*) FROM deleted_items", &[]).await, 0);
+    assert_eq!(
+        e.count("SELECT count(*) FROM request_versions", &[]).await,
+        0
+    );
+    e.drop_db().await;
+}
