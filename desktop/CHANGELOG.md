@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/anilcharles/Requara/compare/desktop-v0.7.0...desktop-v0.7.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **desktop,web:** dock the Console inside the work panel ([#1222](https://github.com/anilcharles/Requara/issues/1222)) ([c50fbd8](https://github.com/anilcharles/Requara/commit/c50fbd844d3c3505fc2d3fec7833e39b38e7caf9))
+
 ## [0.7.0](https://github.com/anilcharles/Requara/compare/desktop-v0.6.0...desktop-v0.7.0) (2026-12-25)
 
 
