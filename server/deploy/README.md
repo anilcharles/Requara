@@ -395,9 +395,9 @@ docker compose up -d
 
 Open `REQUARA_URL` (default http://localhost:8080) and sign in.
 
-The website's [Self-host page](https://anilcharles.github.io/Requara/self-host/) has the same setup as
+The website's [Docker Compose docs](https://anilcharles.github.io/Requara/docs/docker-compose/) have the same setup as
 one `docker-compose.yml` to copy. There, the settings this guide puts in `.env` go under the `requara`
-service's `environment`, and admins are listed in `REQUARA_ADMIN_EMAILS`. The page's copy lives in
+service's `environment`, and admins are listed in `REQUARA_ADMIN_EMAILS`. The website's copy (those docs and the Self-host page) lives in
 `site/src/content/quickstart/`; change it together with this bundle (`npm test` in `site/` checks it).
 
 ## Production

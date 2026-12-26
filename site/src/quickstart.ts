@@ -1,4 +1,4 @@
-// A whole config file as a numbered code block with its Copy button (the self-host page).
+// A whole config file as a numbered code block with its Copy button (the self-host page and the docs).
 const esc = (s: string) => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 
 export function fileBlock(name: string, text: string): string {

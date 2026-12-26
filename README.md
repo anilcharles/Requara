@@ -75,19 +75,21 @@ docker compose up -d
 ```
 
 To try it without the bundle, copy the single Compose file from the website's
-[Self-host page](https://anilcharles.github.io/Requara/self-host/), which also has an example Helm `values.yaml`.
+[Docker Compose docs](https://anilcharles.github.io/Requara/docs/docker-compose/).
 
 Configuration and sign-in setup: [`server/deploy/README.md`](server/deploy/README.md).
 On Kubernetes, use the Helm chart. It's versioned with the server, and by default runs its own
 Postgres, OpenBao and S3 storage, like the Compose setup:
 
+Put your sign-in provider's client secret in a Kubernetes Secret, save the example `values.yaml` from the
+[Helm docs](https://anilcharles.github.io/Requara/docs/helm/), change it, then install:
+
 ```sh
 helm install requara oci://ghcr.io/anilcharles/charts/requara \
-  --namespace requara --create-namespace \
-  --set url=https://requara.your-company.com --set 'admins={you@your-company.com}'
+  --namespace requara -f values.yaml
 ```
 
-Settings: [`server/deploy/helm/requara/values.yaml`](server/deploy/helm/requara/values.yaml).
+Every setting: [`server/deploy/helm/requara/values.yaml`](server/deploy/helm/requara/values.yaml).
 Without `--version`, Helm installs the chart of the newest release.
 
 ## Two products
