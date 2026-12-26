@@ -162,7 +162,9 @@ def check_links(lines):
         host = urllib.parse.urlsplit(url).hostname or ""
         # The website is checked against what is built (a new page is not live yet).
         local = "." not in host or re.match(r"(127\.|10\.|192\.168\.)", host) or re.search(r"(^|\.)(example\.(com|org|net)|example|test|internal|local)$", host)
-        if local or host == "anilcharles.github.io" or re.search(r"[{}$*]|\.\.\.", url):
+        # Addresses a reader replaces with their own, and one a page only connects to early.
+        stand_in = re.search(r"(^|[./])(your-|mycompany\.)|(^|\.)acme\.com$", host) or url == "https://fonts.googleapis.com"
+        if local or stand_in or host == "anilcharles.github.io" or re.search(r"[{}$*]|\.\.\.", url):
             continue
         try:
             urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "link-check"}), timeout=20).close()
