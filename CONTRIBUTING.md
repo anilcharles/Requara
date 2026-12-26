@@ -171,6 +171,11 @@ python3 dev/scripts/e2e_desktop_signin.py http://localhost:18080   # the server'
 
 `--app`, `--user`, `--timeout` and `--screenshot <file>` change the app's path, who signs in, how long each step may take, and keep a picture of the signed-in app. It starts the app only from the signed install and in screenshot mode, where the app leaves the keychain and its saved settings alone, so no password prompt appears and nothing of yours changes. It prints no password, sign-in code or token, and removes its temporary files.
 
+## Changing the website
+
+The website and its docs are in `site/`. Before calling a change to them done, go through the
+[website checklist](site/CHECKLIST.md).
+
 ## Releases
 
 [release-please](https://github.com/googleapis/release-please) reads commit messages (the PR title, since PRs are squash-merged) and keeps one release PR open per product:
