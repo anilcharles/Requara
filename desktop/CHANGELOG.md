@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/anilcharles/Requara/compare/desktop-v0.7.1...desktop-v0.8.0) (2026-12-26)
+
+
+### Features
+
+* **web,desktop,cli:** set up Codex as well as Claude Code over MCP ([#1235](https://github.com/anilcharles/Requara/issues/1235)) ([8ad8351](https://github.com/anilcharles/Requara/commit/8ad8351613bd7074f6e63f6d73874fe06e9ff9b5))
+
 ## [0.7.1](https://github.com/anilcharles/Requara/compare/desktop-v0.7.0...desktop-v0.7.1) (2026-12-25)
 
 
