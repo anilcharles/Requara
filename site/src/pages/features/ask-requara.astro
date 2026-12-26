@@ -1,7 +1,7 @@
 ---
-import Site from '../../layouts/Site.astro';
+import FeaturePage from '../../layouts/FeaturePage.astro';
 import raw from '../../content/features/ask-requara.html?raw';
 import '../../styles/ask.css';
 const base = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
 ---
-<Site title="Ask Requara — Requara" current="features" feature="ask-requara"><Fragment set:html={raw.replaceAll('%BASE%', base)} /></Site>
+<FeaturePage slug="ask-requara"><Fragment set:html={raw.replaceAll('%BASE%', base)} /></FeaturePage>
