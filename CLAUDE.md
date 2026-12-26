@@ -17,3 +17,6 @@ done. This is an explicit request to use that subagent.
   Opus and tell it to follow that file.
 
 Not needed for changes nobody can notice: dependency bumps, CI, tests only, refactors.
+
+A change to the website (`site/`, or docs the site is built from) also goes through
+[site/CHECKLIST.md](site/CHECKLIST.md) before it is called done.
