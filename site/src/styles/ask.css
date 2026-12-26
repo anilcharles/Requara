@@ -3,11 +3,12 @@
 .fp-body section.aq-ex{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,380px);gap:40px;align-items:start;margin-top:56px;padding-top:28px;border-top:1px solid var(--rule)}
 .fp-body section.aq-ex h2{border:0;margin:0 0 14px;padding:0}
 .fp-body .aq-ex p.q{border-left:2px solid var(--accent);padding-left:14px;color:var(--text)}
-.fp-body figure{margin:0}
+.fp-body figure{grid-column:auto;margin:0}
 .fp-body figure a,.fp-body figure picture{display:block}
 .fp-body figure img{display:block;width:100%;height:auto;border:1px solid var(--line2);border-radius:12px}
 [data-theme="dark"] .fp-body .on-light,[data-theme="light"] .fp-body .on-dark{display:none}
 .fp-body .aq-wide{margin:24px 0 8px}
+.fp-body>p:first-child{margin-top:24px}
 @media (max-width:760px){
   .fp-body section.aq-ex{grid-template-columns:minmax(0,1fr);gap:8px}
   .aq-ex figure{max-width:420px}
