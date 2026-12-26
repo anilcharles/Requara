@@ -65,8 +65,8 @@ services:
       # REQUARA_BACKUP_S3_ENDPOINT: https://s3.eu-west-1.amazonaws.com
       # REQUARA_BACKUP_S3_REGION: eu-west-1
       # REQUARA_BACKUP_S3_BUCKET: requara-backups
-      # REQUARA_BACKUP_S3_PREFIX: requara     # a folder in the bucket
-      # REQUARA_BACKUP_S3_PATH_STYLE: "true"  # for stores without bucket host names, such as MinIO
+      # REQUARA_BACKUP_S3_PREFIX: requara/    # a folder in the bucket
+      # REQUARA_BACKUP_S3_PATH_STYLE: "true"  # for SeaweedFS and similar stores
       # A remote host over SFTP. Store private_key and known_hosts as the
       # "backup" secret first, the same way:
       # REQUARA_BACKUP_METHOD: sftp
