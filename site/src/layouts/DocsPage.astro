@@ -19,9 +19,9 @@ const edit = 'https://github.com/anilcharles/Requara/blob/main/site/src/content/
     <div class="g">
       <aside class="dnav" aria-label="Documentation" tabindex="-1">
         <input class="dsearch" id="dsearch" type="search" placeholder="Search docs" aria-label="Search docs" autocomplete="off">
-        <button class="dtoggle" id="dtoggle" aria-expanded="false"><span id="dcur">{t.nav}</span><span aria-hidden="true">+</span></button>
+        <button class="dtoggle" id="dtoggle" aria-expanded="false"><span><small>Docs menu · {t.group}</small>{t.nav}</span></button>
         <nav>
-          {groups.map(g => (<Fragment><h5>{g}</h5>{all.filter(x => x.group === g).map(x => (<a href={url(x.slug)} aria-current={x === t ? 'page' : undefined}>{x.nav}</a>))}</Fragment>))}
+          {groups.map(g => (<details class="dg" open={g === t.group}><summary>{g}</summary>{all.filter(x => x.group === g).map(x => (<a href={url(x.slug)} aria-current={x === t ? 'page' : undefined}>{x.nav}</a>))}</details>))}
           <p class="dnone" id="dnone" hidden>No pages match.</p>
           <p class="sr" id="dcount" role="status" aria-live="polite"></p>
         </nav>

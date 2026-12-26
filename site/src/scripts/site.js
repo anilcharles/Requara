@@ -108,24 +108,28 @@ $$('.copy').forEach(b=>b.onclick=()=>{const p=b.closest('.code').querySelector('
   const t=ls.length?[...ls].map(l=>l.textContent).join('\n')+(p.closest('.code.file')?'\n':''):p.innerText;navigator.clipboard?.writeText(t).catch(()=>{});
   b.textContent='Copied';b.classList.add('ok');clearTimeout(b._t);b._t=setTimeout(()=>{b.textContent='Copy';b.classList.remove('ok')},1400)});
 
-/* docs (#615): one page per topic; indicator on the current page, search over every page, old #d-… anchors redirect */
+/* docs (#615): one page per topic; groups that fold, search over every page, old #d-… anchors redirect */
 const dnav=$('.dnav nav');
 if(dnav){
   const amap=JSON.parse($('#danchors').textContent);
   const goOld=()=>{const k=location.hash.slice(1);if(/^d-[a-z0-9-]+$/.test(k)&&amap[k]&&amap[k]!==location.pathname)location.replace(amap[k])};
   goOld();addEventListener('hashchange',goOld);
-  const ind=document.createElement('i');ind.className='dind';dnav.prepend(ind);
-  const moveInd=a=>{if(!a||!a.offsetHeight){ind.style.height='0';return}ind.style.height=a.offsetHeight+'px';ind.style.transform='translateY('+a.offsetTop+'px)'};
-  const showCur=()=>{const c=$('.dnav a[aria-current]');moveInd(c);const d=$('.dnav');if(c&&d.scrollHeight>d.clientHeight){const cr=c.getBoundingClientRect(),vb=Math.min(d.getBoundingClientRect().bottom,innerHeight)-16;if(cr.bottom>vb)d.scrollTop+=cr.bottom-vb}};
+  /* with many groups open the list scrolls on its own: keep the current page in sight */
+  const showCur=()=>{const c=$('.dnav a[aria-current]'),d=$('.dnav');if(c&&d.scrollHeight>d.clientHeight){const cr=c.getBoundingClientRect(),vb=Math.min(d.getBoundingClientRect().bottom,innerHeight)-16;if(cr.bottom>vb)d.scrollTop+=cr.bottom-vb}};
   requestAnimationFrame(showCur);document.fonts?.ready.then(showCur);
   const idx=new Map(JSON.parse($('#dindex').textContent));const links=[...dnav.querySelectorAll('a')];
+  const groups=[...dnav.querySelectorAll('.dg')];
+  /* which groups were open before a search, to put them back when it is cleared */
+  let kept=null;
+  const menu=o=>{$('.dnav').classList.toggle('open',o);$('#dtoggle').setAttribute('aria-expanded',o)};
   $('#dsearch').addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.value){e.preventDefault();e.target.value='';e.target.dispatchEvent(new Event('input'))}});
   $('#dsearch').addEventListener('input',e=>{const q=e.target.value.trim().toLowerCase();
-    if(q){$('.dnav').classList.add('open');$('#dtoggle').setAttribute('aria-expanded','true');$('#dtoggle').lastChild.textContent='−'}
+    if(q){menu(true);kept=kept||groups.map(g=>g.open)}
     links.forEach(a=>a.hidden=!!q&&!(a.textContent.toLowerCase().includes(q)||(idx.get(a.getAttribute('href'))||'').includes(q)));
-    dnav.querySelectorAll('h5').forEach(h=>{let n=h.nextElementSibling,any=false;while(n&&n.tagName==='A'){if(!n.hidden)any=true;n=n.nextElementSibling}h.hidden=!any});
-    const n=links.filter(a=>!a.hidden).length;$('#dnone').hidden=n>0;$('#dcount').textContent=q?(n?n+(n===1?' page matches':' pages match'):'No pages match'):'';moveInd($('.dnav a[aria-current]:not([hidden])'))});
-  $('#dtoggle').onclick=e=>{const d=$('.dnav'),o=d.classList.toggle('open');e.currentTarget.setAttribute('aria-expanded',o);e.currentTarget.lastChild.textContent=o?'−':'+';if(o)moveInd($('.dnav a[aria-current]'))};
+    groups.forEach((g,i)=>{const any=!!g.querySelector('a:not([hidden])');g.hidden=!any;if(q)g.open=any;else if(kept)g.open=kept[i]});
+    if(!q)kept=null;
+    const n=links.filter(a=>!a.hidden).length;$('#dnone').hidden=n>0;$('#dcount').textContent=q?(n?n+(n===1?' page matches':' pages match'):'No pages match'):''});
+  $('#dtoggle').onclick=()=>menu(!$('.dnav').classList.contains('open'));
 }
 
 /* Compose diagram (#334): wires drawn from the nodes' boxes; hidden at phone width, where each node says its link */
