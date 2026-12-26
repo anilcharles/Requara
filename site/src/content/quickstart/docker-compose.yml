@@ -241,7 +241,7 @@ configs:
       bao write auth/approle/role/requara-backend \
         token_policies=requara-backend token_ttl=1h token_max_ttl=24h secret_id_ttl=0 >/dev/null
 
-      # --- Requara's settings, from .env (rewritten each start so edits apply) ---
+      # --- Requara's settings, from the environment (rewritten each start so edits apply) ---
       bao kv put -mount=secret requara/prod/postgres \
         url="postgres://requara:$${POSTGRES_PASSWORD}@postgres:5432/requara?sslmode=disable" >/dev/null
       bao kv put -mount=secret requara/prod/s3 \

@@ -90,7 +90,7 @@ test('the self-host page names the newest server release that has its bundle', (
   assert.equal(pickServer([{ ...s3, prerelease: true }, s2]), s2);
 });
 
-// The self-host page's single-file Compose setup and example values.yaml are copies: they
+// The website's single-file Compose setup and example values.yaml are copies: they
 // have to stay in step with server/deploy, which they are copied from.
 const deploy = path.join(root, '../server/deploy');
 const quickstart = path.join(root, 'src/content/quickstart');
