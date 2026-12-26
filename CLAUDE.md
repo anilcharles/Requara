@@ -1,7 +1,8 @@
 # Requara
 
 Web app, desktop app, server, CLI and website live in this repository. How to build and
-test them: [CONTRIBUTING.md](CONTRIBUTING.md).
+test them: [CONTRIBUTING.md](CONTRIBUTING.md). Follow the checklists listed there that fit the
+change.
 
 ## Before a change is done
 
