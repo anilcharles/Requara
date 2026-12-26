@@ -199,6 +199,7 @@ table.cat{grid-column:1/-1;width:100%;border-collapse:collapse;margin-top:48px;f
 .dg a{display:block;margin-left:10px;padding:5px 10px 5px 12px;border-left:1px solid var(--line2);color:var(--dim);line-height:1.45;text-decoration:none;transition:color var(--t-fast),background var(--t-fast)}
 .dg summary:hover,.dg a:hover{background:var(--hover);color:var(--text)}
 .dg a[aria-current]{color:var(--atext);background:var(--soft);border-left:2px solid var(--accent);padding-left:11px;font-weight:600}
+.dg summary:focus-visible,.dg a:focus-visible{outline-offset:-2px}
 .dmain{grid-column:4/10;min-width:0}
 .dmain h1{font-size:52px;margin-bottom:20px}
 .dmain h2{font:600 24px/1.25 var(--sans);margin:72px 0 14px;padding-top:28px;border-top:1px solid var(--rule)}
@@ -355,9 +356,11 @@ table.cat{grid-column:1/-1;width:100%;border-collapse:collapse;margin-top:48px;f
 .otp-m a:first-of-type{margin-top:8px}
 .otp-m a:hover{color:var(--text)}
 @media (max-width:1180px){.otp-m{display:block}}
-.dsearch{position:sticky;top:3px;z-index:1;box-shadow:0 -3px 0 3px var(--frame),0 14px 0 6px var(--frame)}
+.dsearch{position:sticky;top:3px;z-index:1;box-shadow:0 -3px 0 3px var(--frame),0 6px 0 6px var(--frame)}
 @media (max-width:1180px){.dsearch{position:static;box-shadow:none}}
 @media (max-width:720px){.dnav{padding:3px 0 0 3px;margin:-3px 0 24px -3px}}
+/* tablets: a quarter of the width is too narrow for the sidebar */
+@media (max-width:1000px){.dnav{grid-column:1/5}.dmain{grid-column:5/-1}}
 
 /* home § 1 Features and the Compose diagram (#334) */
 .feat{grid-column:3/13;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));column-gap:24px;margin-top:40px}
