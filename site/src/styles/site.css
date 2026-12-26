@@ -356,7 +356,7 @@ table.cat{grid-column:1/-1;width:100%;border-collapse:collapse;margin-top:48px;f
 .otp-m a:first-of-type{margin-top:8px}
 .otp-m a:hover{color:var(--text)}
 @media (max-width:1180px){.otp-m{display:block}}
-.dsearch{position:sticky;top:3px;z-index:1;box-shadow:0 -3px 0 3px var(--frame),0 6px 0 6px var(--frame)}
+.dsearch{position:sticky;top:3px;z-index:1;box-shadow:0 -3px 0 3px var(--frame),0 3px 0 6px var(--frame)}
 @media (max-width:1180px){.dsearch{position:static;box-shadow:none}}
 @media (max-width:720px){.dnav{padding:3px 0 0 3px;margin:-3px 0 24px -3px}}
 /* tablets: a quarter of the width is too narrow for the sidebar */
