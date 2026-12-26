@@ -2,7 +2,7 @@ name: CI
 
 # Every job runs on a GitHub-hosted runner. Nothing here runs on a machine of ours.
 #
-# Pull requests run only quick checks (seconds to about a minute):
+# Every pull request runs quick checks (seconds to a few minutes):
 #   Secret scan; Server API (Go): gofmt, go vet and tests of server/spec-tools;
 #   Server API (Rust, server/api/rust): rustfmt and the requara-cli tests (MCP drift); Server web UI (React): type-check and unit tests;
 #   Desktop (macOS): cargo fmt; Dependency vulnerabilities: govulncheck, npm audit,
@@ -10,12 +10,12 @@ name: CI
 #   Repository checks: website tests, every website page in a browser, the Helm
 #   chart renders, picture sizes, video and README animation together, broken
 #   links (.github/scripts/repo_checks.py).
+# Server, web browser and desktop tests run when their files change (What changed).
 # Pull requests that change desktop files also build the app on a Mac (desktop-macos.yml).
 # Pushes to main also build the Rust server crate and the server's Docker image.
 # The release itself (images, desktop installers, CLI) is built by release.yml.
 #
-# The other tests (server, web end-to-end, desktop) are not run in CI; run them
-# locally before a merge (docs/checklists/testing.md).
+# The end-to-end scripts with sign-in run nightly (nightly.yml), not here.
 #
 # "Docker image (api)" and "Docker image (web)" are required by the rules for
 # main, so they always report: on a pull request they pass when the quick
@@ -217,6 +217,107 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: cargo build --locked
 
+  # Which of the slower test jobs below have work to do. On main all of them run,
+  # which also saves the build caches that pull requests start from.
+  changes:
+    name: What changed
+    timeout-minutes: 5
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    outputs:
+      server: ${{ steps.f.outputs.server }}
+      web: ${{ steps.f.outputs.web }}
+      desktop: ${{ steps.f.outputs.desktop }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0 }
+      - id: f
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ -n "$BASE_SHA" ]; then files="$(git diff --name-only --no-renames "$BASE_SHA...HEAD")"; fi
+          want() {
+            if [ -z "$BASE_SHA" ] || grep -qE "$2" <<<"$files"; then echo "$1=true"; else echo "$1=false"; fi >>"$GITHUB_OUTPUT"
+          }
+          want server  '^(server/(api/rust|spec-tools)/|dev/|branding/|\.github/workflows/ci\.yml$)'
+          want web     '^(server/(web|spec-tools)/|server/api/rust/(browser|engine|ask|serve|agent)/|server/api/rust/Cargo\.(toml|lock)$|branding/|\.github/workflows/ci\.yml$)'
+          want desktop '^(desktop/|server/api/rust/(ask|engine)/|branding/provider-logos/|\.github/workflows/ci\.yml$)'
+
+  server-tests:
+    name: Server tests
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: t }
+        ports: ['55432:5432']
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+    env:
+      REQUARA_TEST_DATABASE_URL: postgres://postgres:t@127.0.0.1:55432/postgres
+      # Without this the database tests skip themselves and pass.
+      REQUARA_TEST_DATABASE_REQUIRED: "1"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults: { run: { working-directory: server/api/rust } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/spec-tools/go.mod
+          cache-dependency-path: server/spec-tools/go.sum
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with: { workspaces: server/api/rust }
+      - run: cargo test --locked --workspace --no-fail-fast
+
+  web-tests:
+    name: Web browser tests
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    timeout-minutes: 30
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: server/web } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/spec-tools/go.mod
+          cache-dependency-path: server/spec-tools/go.sum
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/web/package-lock.json
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with: { workspaces: server/api/rust, key: wasm }
+      - run: rustup target add wasm32-unknown-unknown
+        working-directory: server/api/rust
+      - run: npm ci --no-audit --no-fund
+      - run: npm run core && npm run build
+      - run: npx playwright install --with-deps chromium firefox
+      - run: npm run e2e
+
+  desktop-tests:
+    name: Desktop tests
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    timeout-minutes: 45
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults: { run: { working-directory: desktop } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Linux libraries for GPUI and the keychain
+        run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libdbus-1-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with: { workspaces: desktop }
+      - run: cargo test --locked
+      # Code under this feature compiles only with it; the plain build above covers the rest.
+      - run: cargo build --locked --features screenshot
+
   # The image a release ships: the Rust server.
   image:
     name: Docker image
@@ -239,7 +340,7 @@ jobs:
   image-required:
     name: Docker image (${{ matrix.part }})
     timeout-minutes: 5
-    needs: [secrets, api, rust, web, desktop, vulnerabilities, repo, image]
+    needs: [secrets, api, rust, web, desktop, vulnerabilities, repo, changes, server-tests, web-tests, desktop-tests, image]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     strategy:
@@ -257,10 +358,16 @@ jobs:
           DESKTOP: ${{ needs.desktop.result }}
           VULNERABILITIES: ${{ needs.vulnerabilities.result }}
           REPO: ${{ needs.repo.result }}
+          CHANGES: ${{ needs.changes.result }}
+          SERVER_TESTS: ${{ needs.server-tests.result }}
+          WEB_TESTS: ${{ needs.web-tests.result }}
+          DESKTOP_TESTS: ${{ needs.desktop-tests.result }}
           IMAGE: ${{ needs.image.result }}
         run: |
-          echo "event=$EVENT secrets=$SECRETS api=$API rust=$RUST web=$WEB desktop=$DESKTOP vulnerabilities=$VULNERABILITIES repo=$REPO image=$IMAGE"
+          echo "event=$EVENT secrets=$SECRETS api=$API rust=$RUST web=$WEB desktop=$DESKTOP vulnerabilities=$VULNERABILITIES repo=$REPO changes=$CHANGES tests=$SERVER_TESTS/$WEB_TESTS/$DESKTOP_TESTS image=$IMAGE"
           [ "$SECRETS" = success ] || { echo "Secret scan: $SECRETS"; exit 1; }
-          for r in "$API" "$RUST" "$WEB" "$DESKTOP" "$VULNERABILITIES" "$REPO"; do [ "$r" = success ] || { echo "A quick check: $r"; exit 1; }; done
+          for r in "$API" "$RUST" "$WEB" "$DESKTOP" "$VULNERABILITIES" "$REPO" "$CHANGES"; do [ "$r" = success ] || { echo "A quick check: $r"; exit 1; }; done
+          # A test job with nothing to do is skipped.
+          for r in "$SERVER_TESTS" "$WEB_TESTS" "$DESKTOP_TESTS"; do [ "$r" = success ] || [ "$r" = skipped ] || { echo "Tests: $r"; exit 1; }; done
           if [ "$EVENT" = pull_request ]; then exit 0; fi
           [ "$IMAGE" = success ] || { echo "Docker image: $IMAGE"; exit 1; }
