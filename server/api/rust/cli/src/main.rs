@@ -33,8 +33,9 @@ const USAGE: &str = r#"Run Requara collections from the command line and CI.
 Usage:
   requara-cli run <collection> [flags]     run a collection (name or id; "Scratch" for loose requests)
   requara-cli collections [flags]          list the collections you can run
-  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code and other MCP clients:
+  requara-cli mcp [flags]                  MCP server over stdio, for Claude Code, Codex and other MCP clients:
                                            claude mcp add requara -- requara-cli mcp --server URL --key KEY
+                                           codex mcp add requara -- requara-cli mcp --server URL --key KEY
                                            (turn on MCP access in Requara Settings first)
 
 Flags:

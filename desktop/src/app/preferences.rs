@@ -141,6 +141,8 @@ pub(super) struct McpState {
     pub(super) scopes: Vec<String>,
     /// Expiry in days.
     pub(super) days: i64,
+    /// The assistant the command is written for.
+    pub(super) assistant: &'static str,
     /// The key name field, made when the switch first turns on.
     pub(super) name: Option<Entity<InputState>>,
     subs: Vec<Subscription>,
@@ -156,6 +158,7 @@ impl Default for McpState {
         Self {
             scopes: vec![],
             days: 90,
+            assistant: MCP_ASSISTANTS[0].0,
             name: None,
             subs: vec![],
             created: None,
@@ -166,9 +169,14 @@ impl Default for McpState {
     }
 }
 
-/// The command that adds the MCP server to Claude Code.
-pub(super) fn mcp_command(server: &str, key: &str) -> String {
-    format!("claude mcp add requara -- requara-cli mcp --server {server} --key {key}")
+/// The assistants the card writes the command for: the program's name and the
+/// label. Both take the same arguments after their own name.
+pub(super) const MCP_ASSISTANTS: [(&str, &str); 2] =
+    [("claude", "Claude Code"), ("codex", "Codex")];
+
+/// The command that adds the MCP server to an assistant.
+pub(super) fn mcp_command(assistant: &str, server: &str, key: &str) -> String {
+    format!("{assistant} mcp add requara -- requara-cli mcp --server {server} --key {key}")
 }
 
 /// The requara-cli download for a system, from the server's own download
@@ -468,6 +476,29 @@ impl RequaraApp {
             )
             .into_any_element()
     }
+    /// The setup's key name field and default scopes, made where there is a
+    /// window: when Settings opens (access may already be on) and when the
+    /// switch turns on.
+    pub(super) fn ensure_mcp_fields(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.mcp.name.is_none() {
+            let name = text_input(
+                "AI assistant on laptop",
+                "AI assistant on laptop",
+                &mut self.mcp.subs,
+                window,
+                cx,
+            );
+            self.mcp.name = Some(name);
+        }
+        if self.mcp.scopes.is_empty() {
+            self.mcp.scopes = MCP_SCOPES
+                .iter()
+                .filter(|(_, on)| *on)
+                .map(|(s, _)| s.to_string())
+                .collect();
+        }
+    }
+
     /// Turns MCP access on or off for the signed-in person. On: the setup
     /// opens, with its key name field made now (it needs the window).
     fn toggle_mcp(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -475,23 +506,7 @@ impl RequaraApp {
             return;
         }
         if on {
-            if self.mcp.name.is_none() {
-                let name = text_input(
-                    "Claude Code on laptop",
-                    "Claude Code on laptop",
-                    &mut self.mcp.subs,
-                    window,
-                    cx,
-                );
-                self.mcp.name = Some(name);
-            }
-            if self.mcp.scopes.is_empty() {
-                self.mcp.scopes = MCP_SCOPES
-                    .iter()
-                    .filter(|(_, on)| *on)
-                    .map(|(s, _)| s.to_string())
-                    .collect();
-            }
+            self.ensure_mcp_fields(window, cx);
         }
         // Show the change now; put it back if the server refuses.
         if let Load::Ready((me, _)) = &mut self.me {
@@ -539,7 +554,7 @@ impl RequaraApp {
             .as_ref()
             .map(|n| n.read(cx).value().trim().to_string())
             .filter(|n| !n.is_empty())
-            .unwrap_or_else(|| "Claude Code on laptop".into());
+            .unwrap_or_else(|| "AI assistant on laptop".into());
         let (scopes, days) = (self.mcp.scopes.clone(), self.mcp.days);
         self.mcp.busy = true;
         self.mcp.error = None;
@@ -549,7 +564,11 @@ impl RequaraApp {
             |this, r| {
                 this.mcp.busy = false;
                 match r {
-                    Ok(key) => this.mcp.created = Some(key),
+                    Ok(key) => {
+                        this.mcp.created = Some(key);
+                        // The command changed, so it has not been copied.
+                        this.mcp.copied = false;
+                    }
                     Err(_) => {
                         this.mcp.error = Some(
                             "Couldn't create the key. You may not have permission to create API keys; ask your admin."
@@ -568,7 +587,7 @@ impl RequaraApp {
         let signed_in = self.client.is_some();
         let on = matches!(&self.me, Load::Ready((me, _)) if me.prefs.mcp_access);
         let text = if signed_in {
-            "Let Claude Code and other MCP clients read and change your collections, environments and history with an API key."
+            "Let Claude Code, Codex and other MCP clients read and change your collections, environments and history with an API key."
         } else {
             "MCP access needs a server sign-in. Sign in to your organization to turn it on."
         };
@@ -633,7 +652,7 @@ impl RequaraApp {
             .as_ref()
             .map(|k| k.key.clone())
             .unwrap_or_else(|| "<key>".into());
-        let command = mcp_command(&server, &key);
+        let command = mcp_command(self.mcp.assistant, &server, &key);
         let cli = cli_download_url(&server, std::env::consts::OS, std::env::consts::ARCH);
         let s = &self.mcp;
 
@@ -725,10 +744,29 @@ impl RequaraApp {
         }
 
         let copied = s.copied;
+        let mut assistants = h_flex().gap_1p5();
+        for (program, text) in MCP_ASSISTANTS {
+            let picked = s.assistant == program;
+            assistants = assistants.child(
+                btn(
+                    format!("mcp-assistant-{program}"),
+                    if picked { Btn::Primary } else { Btn::Secondary },
+                    false,
+                    p,
+                )
+                .child(text)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.mcp.assistant = program;
+                    this.mcp.copied = false;
+                    cx.notify();
+                })),
+            );
+        }
         let mut second = v_flex()
             .gap_2()
             .pl(px(32.))
             .child(step("2", "Run this in a terminal"))
+            .child(assistants)
             .child(
                 h_flex()
                     .gap_2()
@@ -798,8 +836,12 @@ mod mcp_tests {
     #[test]
     fn the_command_names_this_server_and_the_key() {
         assert_eq!(
-            mcp_command("https://requara.example", "rq_key"),
+            mcp_command("claude", "https://requara.example", "rq_key"),
             "claude mcp add requara -- requara-cli mcp --server https://requara.example --key rq_key"
+        );
+        assert_eq!(
+            mcp_command("codex", "https://requara.example", "rq_key"),
+            "codex mcp add requara -- requara-cli mcp --server https://requara.example --key rq_key"
         );
     }
 

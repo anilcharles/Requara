@@ -13,7 +13,7 @@
           <h5>Testing and automation</h5>
           <a href="#d-runner">Collection Runner</a><a href="#d-mocks">Mock servers</a><a href="#d-monitors">Monitors</a><a href="#d-cli">Command line (requara-cli)</a><a href="#d-agent">Local agent (requara-agent)</a>
           <h5>AI assistants</h5>
-          <a href="#d-ask">Ask Requara</a><a href="#d-mcp">Claude Code (MCP)</a>
+          <a href="#d-ask">Ask Requara</a><a href="#d-mcp">Claude Code and Codex (MCP)</a>
           <h5>Desktop app</h5>
           <a href="#d-desktop">Install and connect</a>
           <h5>Self-hosting</h5>
@@ -205,7 +205,7 @@
         <table><thead><tr><th>Command</th><th>Does</th></tr></thead><tbody>
           <tr><td><code>run &lt;collection&gt;</code></td><td>Runs a collection, by name or id; <code>Scratch</code> for loose requests.</td></tr>
           <tr><td><code>collections</code></td><td>Lists the collections you can run: id, kind and name.</td></tr>
-          <tr><td><code>mcp</code></td><td>MCP server for Claude Code; see <a href="#d-mcp">Claude Code (MCP)</a>.</td></tr>
+          <tr><td><code>mcp</code></td><td>MCP server for Claude Code, Codex and other MCP clients; see <a href="#d-mcp">Claude Code and Codex (MCP)</a>.</td></tr>
         </tbody></table>
         <h3>Flags</h3>
         <table><thead><tr><th>Flag</th><th>Meaning</th></tr></thead><tbody>
@@ -285,17 +285,21 @@
         <ul><li>Your question, and what the chat reads to answer it: requests, plain variables, responses and History.</li><li>Not your secrets. Secret variables, and values that look like credentials, are replaced by <code>••••••••</code> before anything is sent.</li><li>With a model on your own network, none of this leaves it.</li><li>In a team workspace, the chat can read and change only what your role allows, and the audit log records each applied change as yours, marked <code>chat</code>.</li></ul>
         <h3>Not covered</h3>
         <ul><li><b>My workspace</b> (the web app without signing in): a web page can't keep a provider's key safely. Use the desktop app, or sign in to a server.</li></ul>
-        <p>To work on your workspace from a terminal or an editor instead, see <a href="#d-mcp">Claude Code (MCP)</a>.</p>
+        <p>To work on your workspace from a terminal or an editor instead, see <a href="#d-mcp">Claude Code and Codex (MCP)</a>.</p>
 
-        <h2 id="d-mcp">Use Requara from Claude Code (MCP)</h2>
-        <p><code>requara-cli mcp</code> is a Model Context Protocol server. Add it to Claude Code, or another MCP client, and Claude can read and change your collections, folders, requests and environments, send saved requests, run collections and read History in your team workspace, as you, with an API key you create for it. Sending and running need a key with <code>runs:write</code> (see Scopes).</p>
+        <h2 id="d-mcp">Use Requara from Claude Code or Codex (MCP)</h2>
+        <p><code>requara-cli mcp</code> is a Model Context Protocol server. Add it to Claude Code, Codex or another MCP client, and the assistant can read and change your collections, folders, requests and environments, send saved requests, run collections and read History in your team workspace, as you, with an API key you create for it. Sending and running need a key with <code>runs:write</code> (see Scopes).</p>
         <h3>Set it up</h3>
-        <ol><li>Get <code>requara-cli</code> (see <a href="#d-cli">Command line</a>) and put it on your <code>PATH</code>.</li><li>In Requara, open Settings › Preferences and turn on <b>MCP access</b> in the AI assistants card. It is off by default, for each person.</li><li>Under <b>Create an API key for it</b>, pick the scopes, a name and an expiry (90 days unless you change it), then choose Create key.</li><li>Copy the command from <b>Run this in a terminal</b>. Settings fills in your server and the new key; the key is shown only once.</li></ol>
-        <div class="code"><div class="code-h"><span>terminal</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">claude mcp add</span> requara -- <span class="k">requara-cli</span> mcp \</span><span class="l">  --server https://requara.example.com --key rk_live_…</span></pre></div>
+        <ol><li>Get <code>requara-cli</code> (see <a href="#d-cli">Command line</a>) and put it on your <code>PATH</code>.</li><li>In Requara, open Settings › Preferences and turn on <b>MCP access</b> in the AI assistants card. It is off by default, for each person.</li><li>Under <b>Create an API key for it</b>, pick the scopes, a name and an expiry (90 days unless you change it), then choose Create key.</li><li>Under <b>Run this in a terminal</b>, choose <b>Claude Code</b> or <b>Codex</b> and copy the command. Settings fills in your server and the new key; the key is shown only once.</li></ol>
+        <div class="code"><div class="code-h"><span>Claude Code</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">claude mcp add</span> requara -- <span class="k">requara-cli</span> mcp \</span><span class="l">  --server https://requara.example.com --key rk_live_…</span></pre></div>
+        <div class="code"><div class="code-h"><span>Codex</span><button class="copy">Copy</button></div><pre><span class="l"><span class="k">codex mcp add</span> requara -- <span class="k">requara-cli</span> mcp \</span><span class="l">  --server https://requara.example.com --key rk_live_…</span></pre></div>
         <p>Add <code>--workspace &lt;id&gt;</code> to use another workspace than your current one. <code>--server</code> and <code>--key</code> can also come from <code>REQUARA_URL</code> and <code>REQUARA_API_KEY</code>.</p>
+        <h3>Codex</h3>
+        <p>The command saves the server in <code>~/.codex/config.toml</code>, which the Codex CLI and its IDE extension share. Codex asks for your approval before a tool that changes or sends something. <code>codex exec</code> runs without prompts and therefore refuses those calls; to allow them, add the first line below under <code>[mcp_servers.requara]</code>, the section that the command created. For collection runs that take longer than Codex's time limit for a tool call, add the second line.</p>
+        <div class="code"><div class="code-h"><span>~/.codex/config.toml</span><button class="copy">Copy</button></div><pre><span class="l">default_tools_approval_mode = "approve"</span><span class="l">tool_timeout_sec = 900</span></pre></div>
         <h3>Scopes</h3>
-        <p>The key's scopes decide what Claude may do. A call outside them is refused by the server.</p>
-        <table><thead><tr><th>Scope</th><th>Lets Claude</th></tr></thead><tbody>
+        <p>The key's scopes decide what the assistant may do. A call outside them is refused by the server.</p>
+        <table><thead><tr><th>Scope</th><th>Lets the assistant</th></tr></thead><tbody>
           <tr><td><code>collections:read</code></td><td>List collections, folders and requests, and read a request. Ticked by default.</td></tr>
           <tr><td><code>collections:write</code></td><td>Create, rename and delete collections, folders and requests. Off by default.</td></tr>
           <tr><td><code>environments:read</code></td><td>List and read environments. Ticked by default.</td></tr>
@@ -314,9 +318,9 @@
           <tr><td>History</td><td><code>list_history</code> (the latest 200), <code>get_history</code></td></tr>
         </tbody></table>
         <h3>Security</h3>
-        <ul><li>While MCP access is off, the server refuses every call that comes through <code>requara-cli mcp</code>, whatever the key's scopes.</li><li>Every change Claude makes is recorded in the audit log as you, marked MCP.</li><li>Secret variables are shown by name only, never their value. In everything Claude reads (requests, collections, environments, sent requests, responses and History), every secret value of the workspace is replaced by <code>••••••••</code> (secrets shorter than 4 characters are not masked). A field Claude writes back as it read it keeps its value; a changed field that holds <code>••••••••</code> is refused.</li><li>Turning MCP access off doesn't revoke keys: they keep working for other uses until you revoke them in Settings › API keys.</li></ul>
+        <ul><li>While MCP access is off, the server refuses every call that comes through <code>requara-cli mcp</code>, whatever the key's scopes.</li><li>Every change the assistant makes is recorded in the audit log as you, marked MCP.</li><li>Secret variables are shown by name only, never their value. In everything the assistant reads (requests, collections, environments, sent requests, responses and History), every secret value of the workspace is replaced by <code>••••••••</code> (secrets shorter than 4 characters are not masked). A field the assistant writes back as it read it keeps its value; a changed field that holds <code>••••••••</code> is refused.</li><li>Turning MCP access off doesn't revoke keys: they keep working for other uses until you revoke them in Settings › API keys.</li></ul>
         <h3>Not covered</h3>
-        <ul><li><b>My workspace</b> (the web app without signing in): its data stays in your browser, so there is no server for Claude to reach.</li><li>The <b>desktop app used alone</b> (local mode): its data stays on your computer. Connect the app to your server to share the team workspaces Claude works in.</li></ul>
+        <ul><li><b>My workspace</b> (the web app without signing in): its data stays in your browser, so there is no server for the assistant to reach.</li><li>The <b>desktop app used alone</b> (local mode): its data stays on your computer. Connect the app to your server to share the team workspaces the assistant works in.</li></ul>
 
         <h2 id="d-desktop">Desktop app: install and connect</h2>
         <p>The desktop app is a full API client without a server; your work stays on your computer. To collaborate, connect it to your team's server:</p>

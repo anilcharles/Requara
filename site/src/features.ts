@@ -17,7 +17,7 @@ export const GROUPS: { name: string; features: Feature[] }[] = [
   ] },
   { name: 'AI assistants', features: [
     { slug: 'ask-requara', nav: 'Ask Requara', title: 'Ask Requara', summary: 'A chat that explains why a request fails and proposes changes that you approve.', docs: 'ask-requara', own: true },
-    { slug: 'claude-code', nav: 'Claude Code (MCP)', title: 'Claude Code and other MCP clients', summary: 'Let an AI assistant work on your team workspace with the access that you grant.', docs: 'mcp' },
+    { slug: 'claude-code', nav: 'Claude Code and Codex', title: 'Claude Code, Codex and other MCP clients', summary: 'Let an AI assistant work on your team workspace with the access that you grant.', docs: 'mcp' },
   ] },
   { name: 'Teams and apps', features: [
     { slug: 'teams', nav: 'Teams and administration', title: 'Teams, sign-in and administration', summary: 'Shared workspaces, roles, single sign-on, SCIM provisioning and an audit log.', docs: 'admins' },

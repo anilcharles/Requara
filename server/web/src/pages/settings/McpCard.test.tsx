@@ -59,15 +59,26 @@ describe("MCP access card", () => {
     const expiresAt = new Date(Date.now() + 90 * 86400e3).toISOString();
     api.post.mockResolvedValue({
       key: "test-key-for-unit-test",
-      apiKey: { id: "k1", name: "Claude Code on laptop", prefix: "rq_", last4: "c123", scopes: ["collections:read", "environments:read", "history:read"], expiresAt, lastUsedAt: null, revokedAt: null, createdAt: "" },
+      apiKey: { id: "k1", name: "AI assistant on laptop", prefix: "rq_", last4: "c123", scopes: ["collections:read", "environments:read", "history:read"], expiresAt, lastUsedAt: null, revokedAt: null, createdAt: "" },
     });
     setup({ mcpAccess: true });
-    expect(screen.getByText(/--key/).textContent).toContain("<key>");
+    expect(document.querySelector(".rq-mcp-cmd code")!.textContent).toContain("<key>");
     fireEvent.click(screen.getByRole("button", { name: "Create key" }));
-    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/me/keys", { name: "Claude Code on laptop", scopes: ["collections:read", "environments:read", "history:read"], expiresInDays: 90 }));
-    await screen.findByText("Key created: Claude Code on laptop");
-    expect(screen.getByText(/--key/).textContent).toContain("--key test-key-for-unit-test");
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith("/api/me/keys", { name: "AI assistant on laptop", scopes: ["collections:read", "environments:read", "history:read"], expiresInDays: 90 }));
+    await screen.findByText("Key created: AI assistant on laptop");
+    expect(document.querySelector(".rq-mcp-cmd code")!.textContent).toContain("--key test-key-for-unit-test");
     expect(screen.getByText(/won't be shown again/)).toBeTruthy();
+  });
+
+  it("writes the command for the assistant that is picked, and copies that one", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    setup({ mcpAccess: true });
+    expect(document.querySelector(".rq-mcp-cmd code")!.textContent).toMatch(/^claude mcp add requara -- /);
+    fireEvent.click(screen.getByText("Codex"));
+    expect(document.querySelector(".rq-mcp-cmd code")!.textContent).toMatch(/^codex mcp add requara -- /);
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(`codex mcp add requara -- requara-cli mcp --server ${location.origin} --key <key>`));
   });
 
   it("says Copy failed when the clipboard refuses", async () => {
