@@ -179,6 +179,7 @@ The website and its docs are in `site/`. Before calling a change to them done, g
 ## Checklists
 
 - [Testing before a merge](docs/checklists/testing.md)
+- [Reviewing a change](docs/checklists/reviewing-a-change.md)
 - [Checking a release](docs/checklists/release.md)
 - [Testing desktop updates](docs/checklists/desktop-updates.md)
 - [Writing style](docs/checklists/writing-style.md)
