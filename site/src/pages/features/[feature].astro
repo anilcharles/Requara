@@ -12,7 +12,7 @@ if (!html) throw new Error(`features.ts: ${slug} has no content/features/${slug}
 // {{shot:name|alt}} is a screenshot of the web app in both themes (public/img/features): the whole
 // window in 4K, and on phones the part the section is about (-phone).
 const body = html.replace(/\{\{shot:([\w-]+)\|([^}]*)\}\}/g, (_, n, alt) =>
-  `<figure class="fp-shot">${['dark', 'light'].map(t => { const u = `${base}img/features/${n}-${t}`; return `<a class="on-${t}" href="${u}.webp" title="Open full size"><picture><source media="(max-width:720px)" srcset="${u}-phone.webp"><img src="${u}.webp" loading="lazy" alt="${alt}"></picture></a>`; }).join('')}</figure>`,
+  `<figure class="fp-shot">${['dark', 'light'].map(t => { const u = `${base}img/features/${n}-${t}`; return `<a class="on-${t}" href="${u}.webp" title="Open full size"><picture><source media="(max-width:720px)" srcset="${u}-phone.webp"><img src="${u}.webp" width="1600" height="1000" loading="lazy" alt="${alt}"></picture></a>`; }).join('')}</figure>`,
 ).replaceAll('%BASE%', base);
 ---
 <FeaturePage slug={slug}><Fragment set:html={body} /></FeaturePage>
