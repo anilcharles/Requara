@@ -132,7 +132,7 @@ give the same files.
 
 ### End-to-end scripts
 
-`dev/scripts/e2e_admin.py`, `e2e_parity.py` and `e2e_collections.py` don't run against the dev server above: they sign in through the providers `company`, `corp` and `email`, as CI's Helm job sets them up. Start a server for them with `e2e-server.sh`, on top of `dev-up.sh`:
+`dev/scripts/e2e_admin.py`, `e2e_parity.py` and `e2e_collections.py` don't run against the dev server above: they sign in through the providers `company`, `corp` and `email`, as the Helm chart's CI values set them up. Start a server for them with `e2e-server.sh`, on top of `dev-up.sh`:
 
 ```sh
 ./dev/scripts/dev-up.sh              # if it isn't running: Postgres, S3 and Mailpit come from it

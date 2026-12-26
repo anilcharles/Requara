@@ -1,0 +1,110 @@
+name: Nightly
+
+# What is too slow for every pull request: the end-to-end scripts and the signed-in
+# browser tests (with real sign-in), the website's Compose file starting from a
+# freshly built image, the newest release's files, and on Mondays the links to
+# other sites. A failure on main opens an issue (report.yml).
+on:
+  schedule:
+    - cron: '17 2 * * 0,2-6'
+    - cron: '17 2 * * 1'
+  workflow_dispatch:
+  # A change to this check is tried on its own pull request.
+  pull_request:
+    paths: ['.github/workflows/nightly.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    name: End to end with sign-in
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: server/spec-tools/go.mod
+          cache-dependency-path: server/spec-tools/go.sum
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/web/package-lock.json
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with: { workspaces: server/api/rust }
+      # The dev scripts run OpenBao on the host: take the binary from its image.
+      - name: OpenBao
+        run: |
+          id="$(docker create openbao/openbao:2.4)"
+          sudo docker cp "$id:/bin/bao" /usr/local/bin/bao
+          docker rm "$id" >/dev/null
+      - name: Dev services
+        run: ./dev/scripts/dev-up.sh
+      - name: End-to-end scripts
+        run: ./dev/scripts/e2e-server.sh run
+      - name: Signed-in browser tests
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          rustup target add wasm32-unknown-unknown
+          (cd server/web && npm ci --no-audit --no-fund && npm run core && npm run build && npx playwright install --with-deps chromium firefox)
+          ./dev/scripts/e2e-server.sh ui built > e2e-server.out 2>&1 &
+          server=$!
+          # TERM, not INT: a shell starts a background job with INT ignored.
+          trap 'kill -TERM $server 2>/dev/null || true; wait $server || true; cat e2e-server.out' EXIT
+          for _ in $(seq 1 600); do
+            grep -q '^End-to-end server' e2e-server.out && break
+            kill -0 $server || exit 1
+            sleep 2
+          done
+          (cd server/web && REQUARA_E2E_URL=http://localhost:18080 npm run e2e:stack)
+
+  compose:
+    name: The website's Compose file starts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: server
+          build-contexts: |
+            branding=${{ github.workspace }}/branding
+          build-args: VERSION=nightly
+          tags: ghcr.io/anilcharles/requara:nightly
+          cache-from: type=gha,scope=nightly
+          cache-to: type=gha,mode=max,scope=nightly
+          load: true
+      - name: Start it and ask for its version
+        env:
+          REQUARA_VERSION: nightly
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/compose" && mkdir -p "$dir"
+          cp site/src/content/quickstart/docker-compose.yml "$dir/"
+          cd "$dir"
+          trap 'docker compose logs --tail 60' ERR
+          docker compose up -d
+          "$GITHUB_WORKSPACE/.github/scripts/wait_version.sh" http://localhost:8080 nightly
+
+  links:
+    name: Links to other sites
+    # Mondays, or by hand: other sites change too often to ask every night.
+    if: github.event_name != 'schedule' || github.event.schedule == '17 2 * * 1'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - run: python3 .github/scripts/repo_checks.py --all-links
+
+  release:
+    name: Newest release
+    uses: ./.github/workflows/release-check.yml
+    permissions:
+      contents: read
+      packages: read

@@ -8,8 +8,8 @@ Set `PLAYWRIGHT_BROWSERS_PATH` to keep them somewhere other than your home folde
 
 The app in its signed-out, in-browser mode ("My workspace"), served from the built UI
 (`npm run core && npm run build` first) by `vite preview` on port 4319
-(`REQUARA_E2E_PORT` to change it). Runs on Chromium and Firefox. CI does not run it: run it
-before a merge. If the port is taken the run fails, it never uses another run's server.
+(`REQUARA_E2E_PORT` to change it). Runs on Chromium and Firefox. CI runs it on pull requests
+that change the web app, and on main. If the port is taken the run fails, it never uses another run's server.
 
 Nothing outside the test is reached (`support/app.ts`):
 
@@ -52,7 +52,7 @@ the server's `REQUARA_FRONTEND_URL` (sign-in comes back there), and Keycloak mus
 a redirect: the dev realm allows `http://localhost:5173` to `5179`. To run against a second
 copy on other ports, see "A second copy on other ports" in the repo's README. Without
 `REQUARA_E2E_URL` every test is skipped and says why.
-These tests are not part of the pull-request job.
+These tests are not part of the pull-request job; they run nightly.
 
 To leave the dev server and its data alone, run them against the throwaway end-to-end server
 (`dev/scripts/e2e-server.sh`, on top of `dev-up.sh`; its database, Keycloak and OpenBao are

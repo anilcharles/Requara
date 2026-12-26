@@ -1,0 +1,42 @@
+name: Report a red main
+
+# A run on main that fails is easy to miss once its pull request is merged: this
+# keeps one issue open for each workflow that is red, and closes it when the
+# workflow passes again.
+on:
+  workflow_run:
+    workflows: [CI, Release, Nightly, Website]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  issues: write
+
+concurrency:
+  group: report-${{ github.event.workflow_run.name }}
+
+jobs:
+  report:
+    name: Open or close the issue
+    if: >-
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      contains(fromJSON('["success","failure","timed_out"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TITLE: "${{ github.event.workflow_run.name }} is failing on main"
+      CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+      RUN: ${{ github.event.workflow_run.html_url }}
+    steps:
+      - run: |
+          set -euo pipefail
+          open="$(gh issue list --state open --limit 200 --json number,title,author -q "[.[] | select(.title == \"$TITLE\" and .author.login == \"app/github-actions\")][0].number")"
+          if [ "$CONCLUSION" = success ]; then
+            [ -z "$open" ] || gh issue close "$open" --comment "Passing again: $RUN"
+          elif [ -z "$open" ]; then
+            gh issue create --title "$TITLE" --body "This run failed: $RUN"
+          else
+            gh issue comment "$open" --body "Failed again: $RUN"
+          fi

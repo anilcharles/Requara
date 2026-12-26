@@ -457,6 +457,17 @@ jobs:
           TAG: ${{ needs.release-please.outputs.desktop_tag }}
         run: find target/packages -maxdepth 1 -type f -print0 | xargs -0 gh release upload "$TAG" --clobber
 
+  # Is what was just released complete, and does it start? (release-check.yml)
+  verify:
+    needs: [release-please, server-chart, server-checksums, desktop]
+    if: >-
+      !cancelled() && !contains(needs.*.result, 'failure') &&
+      (needs.release-please.outputs.server == 'true' || needs.release-please.outputs.desktop == 'true')
+    uses: ./.github/workflows/release-check.yml
+    permissions:
+      contents: read
+      packages: read
+
   # The website goes live with a release, if it changed since it was last
   # published: pages.yml checks that and otherwise skips it. Events made by
   # GITHUB_TOKEN don't start workflows, so this job dispatches it. Only a push

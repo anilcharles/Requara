@@ -1,0 +1,92 @@
+name: Release check
+
+# The newest server and desktop releases are complete and work: every file is
+# attached and matches its checksum, the image exists for both processors, the
+# chart can be pulled, the released Compose bundle answers with the right version
+# (also after an upgrade from the release before), and the website is up.
+# release.yml calls it after a release, nightly.yml every night.
+on:
+  workflow_call:
+  workflow_dispatch:
+  # A change to this check is tried on its own pull request.
+  pull_request:
+    paths: ['.github/workflows/release-check.yml']
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  files:
+    name: Release files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Server release
+        run: |
+          set -euo pipefail
+          tag="$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName -q '[.[].tagName | select(startswith("server-v"))][0]')"
+          v="${tag#server-v}"
+          gh release download "$tag" --dir server
+          cd server
+          for f in requara-cli-{linux,darwin}-{amd64,arm64}.tar.gz requara-cli-windows-amd64.zip "requara-selfhost-$v.tar.gz" requara-cli-checksums.txt; do
+            test -s "$f" || { echo "::error::$tag has no $f"; exit 1; }
+          done
+          sha256sum -c requara-cli-checksums.txt
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          platforms="$(docker buildx imagetools inspect "$image:$v" --raw | jq -r '.manifests[].platform | .os + "/" + .architecture')"
+          for p in linux/amd64 linux/arm64; do
+            grep -qx "$p" <<<"$platforms" || { echo "::error::$image:$v has no $p"; exit 1; }
+          done
+          helm pull "oci://ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/charts/requara" --version "$v"
+      - name: Desktop release
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          tag="$(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName -q '[.[].tagName | select(startswith("desktop-v"))][0]')"
+          v="${tag#desktop-v}"
+          names="$(gh release view "$tag" --json assets -q '.assets[] | select(.size > 0) | .name')"
+          for f in "Requara_${v}_aarch64.dmg" "Requara_${v}_x64.dmg" "requara_${v}_x64-setup.exe" "requara_${v}_x86_64.AppImage" "requara_${v}_amd64.deb" "requara_${v}_x86_64.tar.gz" PKGBUILD; do
+            grep -qxF "$f" <<<"$names" || { echo "::error::$tag has no $f"; exit 1; }
+          done
+      - name: The website is up
+        if: ${{ !cancelled() }}
+        run: |
+          for page in "" download/ self-host/ docs/ site-source.txt; do
+            curl -fsS --retry 3 -o /dev/null "https://anilcharles.github.io/Requara/$page"
+          done
+
+  start:
+    name: Released bundle starts (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: The release before, then an upgrade to the newest
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          mapfile -t tags < <(gh release list --exclude-drafts --exclude-pre-releases --limit 100 --json tagName -q '.[].tagName | select(startswith("server-v"))' | head -2)
+          # One project name for both, so the second starts on the first one's data.
+          export COMPOSE_PROJECT_NAME=release-check
+          for tag in "${tags[1]}" "${tags[0]}"; do
+            v="${tag#server-v}"
+            mkdir -p "$RUNNER_TEMP/$v"
+            gh release download "$tag" --pattern "requara-selfhost-$v.tar.gz" --dir "$RUNNER_TEMP/$v"
+            tar xzf "$RUNNER_TEMP/$v/requara-selfhost-$v.tar.gz" -C "$RUNNER_TEMP/$v"
+            cd "$RUNNER_TEMP/$v/requara"
+            cp .env.example .env
+            docker compose up -d || { docker compose logs --tail 60; exit 1; }
+            "$GITHUB_WORKSPACE/.github/scripts/wait_version.sh" http://localhost:8080 "$v" || { docker compose logs --tail 60; exit 1; }
+          done
