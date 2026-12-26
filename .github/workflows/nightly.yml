@@ -54,7 +54,8 @@ jobs:
           (cd server/web && npm ci --no-audit --no-fund && npm run core && npm run build && npx playwright install --with-deps chromium firefox)
           ./dev/scripts/e2e-server.sh ui built > e2e-server.out 2>&1 &
           server=$!
-          trap 'kill -INT $server 2>/dev/null || true; wait $server || true; cat e2e-server.out' EXIT
+          # TERM, not INT: a shell starts a background job with INT ignored.
+          trap 'kill -TERM $server 2>/dev/null || true; wait $server || true; cat e2e-server.out' EXIT
           for _ in $(seq 1 600); do
             grep -q '^End-to-end server' e2e-server.out && break
             kill -0 $server || exit 1
@@ -76,6 +77,8 @@ jobs:
             branding=${{ github.workspace }}/branding
           build-args: VERSION=nightly
           tags: ghcr.io/anilcharles/requara:nightly
+          cache-from: type=gha,scope=nightly
+          cache-to: type=gha,mode=max,scope=nightly
           load: true
       - name: Start it and ask for its version
         env:
