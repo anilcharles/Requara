@@ -144,6 +144,29 @@ test('the single Compose file runs the same setup as the bundle', { skip: !hasCo
   assert.equal(Object.keys(files).length, fs.readdirSync(path.join(deploy, 'openbao')).length, 'a new OpenBao file');
 });
 
+// Settings the single file leaves out on purpose: it has no admin list of its own to point at, and
+// the backup folder is fixed inside the container.
+const NOT_IN_SINGLE_FILE = ['REQUARA_ADMIN_EMAILS_FILE', 'REQUARA_BACKUP_DIR'];
+
+test('the single Compose file offers every setting of the bundle', () => {
+  const keys = (file) => new Set([...fs.readFileSync(file, 'utf8').matchAll(/^\s*(?:#\s*)?(REQUARA_[A-Z0-9_]+):/gm)].map((m) => m[1]));
+  const one = keys(path.join(quickstart, 'docker-compose.yml'));
+  const missing = [...keys(path.join(deploy, 'docker-compose.yml'))].filter((k) => !one.has(k) && !NOT_IN_SINGLE_FILE.includes(k));
+  assert.deepEqual(missing, []);
+});
+
+test('every feature page is in the menu and built', () => {
+  const list = fs.readFileSync(path.join(root, 'src/features.ts'), 'utf8');
+  const slugs = [...list.matchAll(/slug: '([\w-]+)'/g)].map((m) => m[1]);
+  for (const file of fs.readdirSync(path.join(root, 'src/content/features'))) {
+    assert.ok(slugs.includes(file.replace('.html', '')), `${file} is not listed in features.ts`);
+  }
+  for (const slug of slugs) {
+    assert.ok(pages.get(`${BASE}features/${slug}/`), `features/${slug}/ is not built`);
+    assert.ok(home.includes(`href="${BASE}features/${slug}/"`), `features/${slug}/ is not in the menu`);
+  }
+});
+
 test('the example values.yaml only sets what the chart has', () => {
   const keys = (file) => [...fs.readFileSync(file, 'utf8').matchAll(/^([A-Za-z]\w*):/gm)].map((m) => m[1]);
   const known = keys(path.join(deploy, 'helm/requara/values.yaml'));

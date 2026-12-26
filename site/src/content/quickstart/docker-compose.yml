@@ -57,6 +57,7 @@ services:
       # backups volume.
       # REQUARA_BACKUP_METHOD: database      # a copy on the same Postgres server
       # REQUARA_BACKUP_METHOD: "off"         # no backup
+      # REQUARA_BACKUP_KEEP: 5               # how many backups are kept
       # S3-compatible storage. Start once as it is, then store access_key and
       # secret_key as the "backup" secret before you switch. The command:
       # https://anilcharles.github.io/Requara/docs/production/
@@ -64,10 +65,13 @@ services:
       # REQUARA_BACKUP_S3_ENDPOINT: https://s3.eu-west-1.amazonaws.com
       # REQUARA_BACKUP_S3_REGION: eu-west-1
       # REQUARA_BACKUP_S3_BUCKET: requara-backups
+      # REQUARA_BACKUP_S3_PREFIX: requara     # a folder in the bucket
+      # REQUARA_BACKUP_S3_PATH_STYLE: "true"  # for stores without bucket host names, such as MinIO
       # A remote host over SFTP. Store private_key and known_hosts as the
       # "backup" secret first, the same way:
       # REQUARA_BACKUP_METHOD: sftp
       # REQUARA_BACKUP_SFTP_HOST: backup.your-company.com
+      # REQUARA_BACKUP_SFTP_PORT: 22
       # REQUARA_BACKUP_SFTP_USER: requara
       # REQUARA_BACKUP_SFTP_DIR: /srv/backups/requara
 
