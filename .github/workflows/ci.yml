@@ -6,7 +6,9 @@ name: CI
 #   Secret scan; Server API (Go): gofmt, go vet, the route list is up to date;
 #   Server API (Rust, server/api/rust): rustfmt and the requara-cli tests (MCP drift); Server web UI (React): type-check;
 #   Desktop (macOS): cargo fmt; Dependency vulnerabilities: govulncheck, npm audit,
-#   cargo audit (desktop and server/api/rust).
+#   cargo audit (desktop and server/api/rust);
+#   Repository checks: website tests, picture sizes, video and README animation
+#   together, broken links (.github/scripts/repo_checks.py).
 # Pull requests that change desktop files also build the app on a Mac (desktop-macos.yml).
 # Pushes to main also build the Rust server crate and the server's Docker images
 # (the Rust server, and the Go server kept as the fallback).
@@ -168,6 +170,29 @@ jobs:
         working-directory: server/api/rust
         run: cargo audit
 
+  # What a written checklist can miss: pictures too small, a theme or the README
+  # animation left behind, broken links (the script and site/test say what).
+  repo:
+    name: Repository checks
+    timeout-minutes: 10
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - name: Website links, claims and copies (site/test)
+        run: cd site && npm ci --no-audit --no-fund && npm test
+      - name: Pictures, video and links (.github/scripts/repo_checks.py)
+        if: ${{ !cancelled() }}
+        run: python3 .github/scripts/repo_checks.py "$BASE_SHA"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+
   # Main only: the crate must build from the committed Cargo.lock.
   rust-build:
     name: Server API (Rust) build
@@ -183,7 +208,7 @@ jobs:
   image:
     name: Docker image
     timeout-minutes: 45
-    needs: [secrets, api, web, desktop, vulnerabilities]
+    needs: [secrets, api, web, desktop, vulnerabilities, repo]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
@@ -201,7 +226,7 @@ jobs:
   image-required:
     name: Docker image (${{ matrix.part }})
     timeout-minutes: 5
-    needs: [secrets, api, web, desktop, vulnerabilities, image]
+    needs: [secrets, api, web, desktop, vulnerabilities, repo, image]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-24.04
     strategy:
@@ -217,10 +242,11 @@ jobs:
           WEB: ${{ needs.web.result }}
           DESKTOP: ${{ needs.desktop.result }}
           VULNERABILITIES: ${{ needs.vulnerabilities.result }}
+          REPO: ${{ needs.repo.result }}
           IMAGE: ${{ needs.image.result }}
         run: |
-          echo "event=$EVENT secrets=$SECRETS api=$API web=$WEB desktop=$DESKTOP vulnerabilities=$VULNERABILITIES image=$IMAGE"
+          echo "event=$EVENT secrets=$SECRETS api=$API web=$WEB desktop=$DESKTOP vulnerabilities=$VULNERABILITIES repo=$REPO image=$IMAGE"
           [ "$SECRETS" = success ] || { echo "Secret scan: $SECRETS"; exit 1; }
-          for r in "$API" "$WEB" "$DESKTOP" "$VULNERABILITIES"; do [ "$r" = success ] || { echo "A quick check: $r"; exit 1; }; done
+          for r in "$API" "$WEB" "$DESKTOP" "$VULNERABILITIES" "$REPO"; do [ "$r" = success ] || { echo "A quick check: $r"; exit 1; }; done
           if [ "$EVENT" = pull_request ]; then exit 0; fi
           [ "$IMAGE" = success ] || { echo "Docker image: $IMAGE"; exit 1; }

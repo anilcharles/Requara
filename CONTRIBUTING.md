@@ -176,6 +176,16 @@ python3 dev/scripts/e2e_desktop_signin.py http://localhost:18080   # the server'
 The website and its docs are in `site/`. Before calling a change to them done, go through the
 [website checklist](site/CHECKLIST.md).
 
+Some of it is checked on every pull request (`Repository checks`), and a failure blocks the merge:
+
+```sh
+(cd site && npm test)                             # links and anchors in and into the website
+python3 .github/scripts/repo_checks.py origin/main # pictures, video, Markdown links, new links
+```
+
+It fails when a picture is below the size its kind needs, a theme or phone crop is missing, the home
+page video changes without the README animation, or a link leads nowhere.
+
 ## Checklists
 
 - [Testing before a merge](docs/checklists/testing.md)
