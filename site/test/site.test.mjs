@@ -30,6 +30,21 @@ test('internal links, images and anchors exist', () => {
   assert.deepEqual(bad, []);
 });
 
+// The README, the apps and the deploy files point into the website too.
+test('links to the website from the repository exist', () => {
+  const repo = path.join(root, '..');
+  const git = spawnSync('git', ['grep', '-hIoE', 'https://anilcharles\\.github\\.io/Requara/[A-Za-z0-9_./#-]*', '--', '.', ':!*CHANGELOG.md', ':!site/test'], { cwd: repo, encoding: 'utf8' });
+  const urls = [...new Set(git.stdout.split('\n').filter(Boolean).map((u) => u.replace(/\.$/, '')))];
+  assert.ok(urls.length, git.stderr);
+  const bad = urls.filter((u) => {
+    const { pathname, hash } = new URL(u);
+    const target = pages.get(pathname) ?? pages.get(pathname + '/');
+    if (target) return hash && !target.includes(`id="${hash.slice(1)}"`);
+    return !fs.existsSync(path.join(dist, pathname.slice(BASE.length)));
+  });
+  assert.deepEqual(bad, []);
+});
+
 test('links that name a Docs topic open that topic', () => {
   const href = (label) => home.match(new RegExp(`<a href="([^"]+)"[^>]*>${label}</a>`))?.[1];
   assert.equal(href('Console docs'), BASE + 'docs/console/');
